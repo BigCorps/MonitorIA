@@ -25,7 +25,7 @@ test("counts and chronology bypass semantic top-k",()=>{
 });
 test("embedding text sends only allowlisted concepts, never secrets/names/paths/identifiers",()=>{
   const safe=projectEmbeddingQuery("João Silva entregou pacote email@x.com RTSP://secret@10.1.2.3 CPF 12345678910");
-  assert.equal(safe,"acontecimento entrega pacote");assert.ok(isSafeEmbeddingText(safe!));
+  assert.equal(safe,null);assert.ok(isSafeEmbeddingText(projectEmbeddingQuery("entregou pacote")!));
   assert.equal(isSafeEmbeddingText("acontecimento João"),false);
   assert.equal(projectEmbeddingQuery('entrega sem pacote'),null);
   assert.equal(projectEmbeddingQuery('"pacote vermelho"'),null);
@@ -58,7 +58,7 @@ test("every structured filter is identical in probe and hybrid RPC; dedupe query
   const constrained={...scope,operation:{...op,zoneId:'zone',eventTypes:['object_removed'],apparentAgeGroup:'child' as const,afterConfirmedClosing:true}};
   const first=await search(constrained);await search(constrained);
   assert.equal(calls,1);assert.equal(first?.telemetry.embeddingTokens,10);
-  const {p_embedding:_,...base}=args[0];const {p_embedding:__,...second}=args[1];assert.deepEqual(base,second);
+  const {p_embedding:_,p_semantic_query:___,...base}=args[0];const {p_embedding:__,p_semantic_query:____,...second}=args[1];assert.deepEqual(base,second);
   assert.equal(second.p_zone_id,'zone');assert.equal(second.p_apparent_age_group,'child');assert.equal(second.p_after_confirmed_closing,true);
 });
 test("new request/tenant cannot reuse another request's query cache",async()=>{

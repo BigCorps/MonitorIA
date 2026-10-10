@@ -1,3 +1,5 @@
+> Correção vigente da issue #5: [precisão semântica v2](ASSISTANT-HYBRID-SEARCH-V3-SEMANTIC-CORRECTION.md) e [smoke integrado](ASSISTANT-HYBRID-SEARCH-V3-INTEGRATED-SMOKE.md). Experimento real v1 executado, mas reprovado em precisão; calibração v2 e smoke real pendentes. Usar os novos hashes das três migrations ainda não aplicadas, versão textual 2. Resultados anteriores abaixo são históricos e não aprovam ativação.
+
 # Pesquisa IA 3.0 — inclusão automática e conclusão da issue #5
 
 Base revisada: `b3af7c73d6a067e4622bc950f42c77642b03615a`, após merge da PR #4.

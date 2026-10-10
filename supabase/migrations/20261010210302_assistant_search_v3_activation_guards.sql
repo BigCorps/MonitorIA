@@ -154,7 +154,7 @@ begin
   end if;
   if extensions.vector_dims(p_embedding)<>768 then raise exception 'embedding_dimensions_invalid'; end if;
   insert into public.event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,source_updated_at,expires_at)
-    values(p_event_id,v_event.organization_id,'text-embedding-3-small',768,p_embedding,p_source_hash,1,v_event.updated_at,v_event.expires_at)
+    values(p_event_id,v_event.organization_id,'text-embedding-3-small',768,p_embedding,p_source_hash,2,v_event.updated_at,v_event.expires_at)
   on conflict(event_id) do update set organization_id=excluded.organization_id,model=excluded.model,dimensions=excluded.dimensions,
     embedding=excluded.embedding,source_hash=excluded.source_hash,text_version=excluded.text_version,
     source_updated_at=excluded.source_updated_at,expires_at=excluded.expires_at,created_at=now();
@@ -174,7 +174,7 @@ begin
     where e.organization_id=p_organization_id and e.started_at>=p_from and e.started_at<p_to
       and e.deleted_at is null and e.expires_at>now()
       and not exists(select 1 from private.assistant_embedding_jobs_v3 q where q.event_id=e.id)
-      and not exists(select 1 from public.event_embeddings b where b.event_id=e.id and b.source_hash=e.assistant_embedding_hash and b.text_version=1)
+      and not exists(select 1 from public.event_embeddings b where b.event_id=e.id and b.source_hash=e.assistant_embedding_hash and b.text_version=2)
     order by e.started_at,e.id limit greatest(1,least(coalesce(p_limit,100),100)) on conflict do nothing;
   get diagnostics v_count=row_count; return v_count;
 end; $$;

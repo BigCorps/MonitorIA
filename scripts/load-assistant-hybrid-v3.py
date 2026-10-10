@@ -13,7 +13,7 @@ def run(native, socket, database, c):
       from generate_series(1,4000)i''',[native.ORG,native.CAM,native.SITE,native.uid(940)])
     noise=json.dumps([math.sin(i+1) for i in range(768)])
     c.execute('''insert into public.event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
-      select id,organization_id,'text-embedding-3-small',768,%s,assistant_embedding_hash,1,expires_at
+      select id,organization_id,'text-embedding-3-small',768,%s,assistant_embedding_hash,2,expires_at
       from public.events where id::text like '20000000-%%' ''',[noise])
     c.execute('analyze')
     results=[]

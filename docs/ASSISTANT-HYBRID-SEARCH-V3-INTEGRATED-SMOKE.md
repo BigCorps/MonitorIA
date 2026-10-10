@@ -1,0 +1,22 @@
+# Smoke integrado isolado — Standard/VIP, Auth, MFA e Storage
+
+Runner: `scripts/smoke-assistant-v3-integrated.ts`. Manifesto de exemplo: `fixtures/assistant-integrated-smoke-manifest.example.json`. Preparado/testado por mocks; **serviços reais ainda não executados nesta correção**.
+
+## Preparar runtime sem produção
+
+1. Usar serviços Supabase Auth/PostgREST/Storage locais reais e dois servidores web locais Standard/VIP, sem projetos pagos novos. Vincular somente banco isolado com catálogo compatível; 153 migrations registradas e bundle pendente validado localmente. O repositório não possui setup completo Supabase CLI: não executar `db reset`/replay cego dos 173 arquivos. Reconstrução de catálogo usa stubs de plataforma e não prova serviços reais; preservar tabelas/grants de Auth/Storage da instalação local e reconciliar schemas public/private antes do smoke.
+2. Verificar manualmente que URL/chaves públicas/admin dos dois apps pertencem ao backend LOCAL. Remover OPENAI_API_KEY e demais credenciais pagas; não habilitar provedor remoto. Se uma rota exigir provedor, usar stub local determinístico, registrar a limitação e repetir integração após aprovação própria. Nenhum cliente/registro/imagem real.
+3. Criar duas organizações sintéticas, uma elegível Standard e uma VIP, câmeras próprias e estrangeiras, eventos dentro da retenção, pessoas estruturadas adulto/criança ≥0,6, criança de baixa confiança, adolescente e menção textual sem classe. IDs esperados no manifesto correspondem somente aos eventos locais próprios. Configurar autorizações locais necessárias; flags de produção continuam OFF.
+4. Criar usuários locais via Auth real, vínculos de organização reais e TOTP real (enroll/challenge/verify). Obter AAL2 e AAL1 por fluxo real; jamais forjar JWT ou usar user_metadata como autorização. Criar outsider; revogar membership de outro usuário mantendo token válido; obter token realmente expirado. Criar sessão com access token expirado e refresh token válido para SSR.
+5. Upload de PNG sintético ao bucket privado local via Storage real. Criar assets ready retidos, ready vencidos (simula atraso da limpeza) e de outra organização. Nenhuma URL externa nem evidência de produção.
+6. Guardar cookies/JWT em variáveis temporárias locais; manifesto contém **nomes** dessas variáveis, nunca valores. Cookies devem ser os serializados pelo SDK SSR real, inclusive chunks. Manifesto particular, tokens e saída bruta nunca entram em git/artifacts públicos. Usar `work/` ignorado.
+
+## Executar e conferir
+
+Com `MONITORIA_SMOKE_MANIFEST` apontando para o manifesto local, definir `MONITORIA_SMOKE_ISOLATED_APPROVED=synthetic-local-only` e `MONITORIA_SMOKE_PAID_PROVIDERS_DISABLED=true`; executar `npx tsx scripts/smoke-assistant-v3-integrated.ts`. Runner aceita somente HTTP localhost/loopback/*.local, não segue redirects automaticamente e aplica timeout de 10 s. Estes marcadores exigem verificação do operador: URL local não prova vínculo local do backend nem custo zero.
+
+34 verificações: para cada superfície, RPC AAL2 positiva/AAL1-outsider-revogado-expirado negadas, consulta SSR autenticada com evidência própria, anônimo negado, AAL1 sem evidência, câmera estrangeira negada, refresh SSR com Set-Cookie, asset assinado privado/no-store, destino local e PNG real, asset vencido/estrangeiro/AAL1 negados. AAL1 web pode retornar 503 do guard existente; isso sozinho não comprova MFA: RPC deve negar e o controle AAL2 deve funcionar. Relatório redige apenas nomes/checks, não cookies/tokens/corpos/URLs assinadas.
+
+Verificar também no navegador real Standard/VIP: login/MFA/refresh, navegação mobile, evidências e cookies canônicos Secure/SameSite/domínio compartilhado. Localhost não comprova domínio `.monitoria.cam`; usar sandbox de rede descartável com nomes canônicos resolvidos só para loopback, TLS local e egress bloqueado, sem mudar DNS/Vercel de produção. Documentar divergências. Verificar expiração efetiva de URL assinada e retenção durante a sessão, além dos testes unitários de TTL.
+
+Publicar somente relatório redigido, SHA, versões dos serviços e resultado, incluindo falhas. Limpar fixtures/sessões/bucket locais e credenciais temporárias. Nunca converter smoke incompleto em aprovação operacional. Após autorização de piloto real, repetir controles positivos/negativos no runtime autorizado conforme revisão operacional, sem usar dados reais como corpus de testes.

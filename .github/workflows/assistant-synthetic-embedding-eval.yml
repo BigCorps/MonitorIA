@@ -1,6 +1,12 @@
 name: Assistant synthetic embedding calibration
 on:
   workflow_dispatch:
+    inputs:
+      paid_v2_experiment_authorized:
+        description: "Confirm separate owner authorization for synthetic v2 experiment <= US$ 0.01"
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -8,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synthetic-only:
+    if: inputs.paid_v2_experiment_authorized == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -19,6 +26,7 @@ jobs:
       - run: npm ci
       - name: Fixed synthetic corpus, maximum US$ 0.01
         env:
+          MONITORIA_SYNTHETIC_EVAL_APPROVED: issue5-v2
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           test -n "$OPENAI_API_KEY" || { echo "OPENAI_API_KEY indisponível neste runtime."; exit 1; }

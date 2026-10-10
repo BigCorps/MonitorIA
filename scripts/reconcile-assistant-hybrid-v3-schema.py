@@ -283,6 +283,9 @@ def main():
                 http_spec=importlib.util.spec_from_file_location('http_test',ROOT/'scripts/http-assistant-hybrid-v3.py')
                 http_test=importlib.util.module_from_spec(http_spec);http_spec.loader.exec_module(http_test)
                 report['httpTest']=http_test.run(native,socket,'monitoria_corrected',c,out)
+            spec=importlib.util.spec_from_file_location('semantic_v2',ROOT/'scripts/validate-assistant-semantic-v2-native.py')
+            semantic_v2=importlib.util.module_from_spec(spec);spec.loader.exec_module(semantic_v2)
+            report['semanticV2Checks']=semantic_v2.run(native,c)
             if args.benchmark:report['benchmark']=native.benchmark(c,source,out,'reconciled',40)
             if args.load_test:
                 load_spec=importlib.util.spec_from_file_location('load_test',ROOT/'scripts/load-assistant-hybrid-v3.py')

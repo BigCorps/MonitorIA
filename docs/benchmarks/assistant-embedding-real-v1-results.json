@@ -1,0 +1,3345 @@
+{
+  "label": "Real text-embedding-3-small, exclusively fixed SYNTHETIC data; NOT production relevance",
+  "model": "text-embedding-3-small",
+  "dimensions": 768,
+  "scenes": 16,
+  "questions": 20,
+  "semanticProjectionCoverage": 0.75,
+  "unmappedOrUnsafeQuestions": [
+    "violão sobre mesa",
+    "papéis organizados",
+    "incêndio",
+    "pessoa sem mochila",
+    "\"caixa vermelha\""
+  ],
+  "results": [
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.2,
+      "evaluated": 20,
+      "precision": 1,
+      "recall": 0.16666666666666666,
+      "falsePositives": 0,
+      "emptyFalsePositives": 0,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": []
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": []
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1791
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": []
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": []
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "motorbike",
+              "distance": 0.1825
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": []
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0.139
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": []
+        },
+        {
+          "question": "violão sobre mesa",
+          "expected": [
+            "guitar"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1642
+            }
+          ]
+        },
+        {
+          "question": "papéis organizados",
+          "expected": [
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "pessoa sem mochila",
+          "expected": [
+            "adult",
+            "removal",
+            "queue",
+            "helmet",
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "expected": [],
+          "selected": []
+        }
+      ]
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.25,
+      "evaluated": 20,
+      "precision": 1,
+      "recall": 0.20833333333333334,
+      "falsePositives": 0,
+      "emptyFalsePositives": 0,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": []
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "receiving",
+              "distance": 0.2245
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": []
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1791
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": []
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": []
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "motorbike",
+              "distance": 0.1825
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": []
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0.139
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": []
+        },
+        {
+          "question": "violão sobre mesa",
+          "expected": [
+            "guitar"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1642
+            }
+          ]
+        },
+        {
+          "question": "papéis organizados",
+          "expected": [
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "pessoa sem mochila",
+          "expected": [
+            "adult",
+            "removal",
+            "queue",
+            "helmet",
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "expected": [],
+          "selected": []
+        }
+      ]
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.3,
+      "evaluated": 20,
+      "precision": 1,
+      "recall": 0.3333333333333333,
+      "falsePositives": 0,
+      "emptyFalsePositives": 0,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": []
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "receiving",
+              "distance": 0.2245
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.2555
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2775
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1791
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": []
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2504
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "motorbike",
+              "distance": 0.1825
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": []
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0.139
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": []
+        },
+        {
+          "question": "violão sobre mesa",
+          "expected": [
+            "guitar"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1642
+            }
+          ]
+        },
+        {
+          "question": "papéis organizados",
+          "expected": [
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "pessoa sem mochila",
+          "expected": [
+            "adult",
+            "removal",
+            "queue",
+            "helmet",
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "expected": [],
+          "selected": []
+        }
+      ]
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.35,
+      "evaluated": 20,
+      "precision": 0.9166666666666666,
+      "recall": 0.4583333333333333,
+      "falsePositives": 1,
+      "emptyFalsePositives": 0,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": []
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "receiving",
+              "distance": 0.2245
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.2555
+            },
+            {
+              "id": "receiving",
+              "distance": 0.3246
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2775
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1791
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": []
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2504
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "motorbike",
+              "distance": 0.1825
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.3487
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0.3374
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0.139
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": []
+        },
+        {
+          "question": "violão sobre mesa",
+          "expected": [
+            "guitar"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1642
+            }
+          ]
+        },
+        {
+          "question": "papéis organizados",
+          "expected": [
+            "papers"
+          ],
+          "selected": [
+            {
+              "id": "papers",
+              "distance": 0.3231
+            }
+          ]
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "pessoa sem mochila",
+          "expected": [
+            "adult",
+            "removal",
+            "queue",
+            "helmet",
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "expected": [],
+          "selected": []
+        }
+      ]
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.4,
+      "evaluated": 20,
+      "precision": 0.8666666666666667,
+      "recall": 0.5416666666666666,
+      "falsePositives": 2,
+      "emptyFalsePositives": 0,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.3654
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "receiving",
+              "distance": 0.2245
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": []
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.2555
+            },
+            {
+              "id": "receiving",
+              "distance": 0.3246
+            },
+            {
+              "id": "removal",
+              "distance": 0.3718
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2775
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1791
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": []
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2504
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "motorbike",
+              "distance": 0.1825
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.3487
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0.3374
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0.139
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.3927
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "expected": [
+            "guitar"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1642
+            }
+          ]
+        },
+        {
+          "question": "papéis organizados",
+          "expected": [
+            "papers"
+          ],
+          "selected": [
+            {
+              "id": "papers",
+              "distance": 0.3231
+            }
+          ]
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "pessoa sem mochila",
+          "expected": [
+            "adult",
+            "removal",
+            "queue",
+            "helmet",
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "expected": [],
+          "selected": []
+        }
+      ]
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.5,
+      "evaluated": 20,
+      "precision": 0.6923076923076923,
+      "recall": 0.75,
+      "falsePositives": 8,
+      "emptyFalsePositives": 3,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.3654
+            },
+            {
+              "id": "receiving",
+              "distance": 0.4038
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "receiving",
+              "distance": 0.2245
+            },
+            {
+              "id": "delivery",
+              "distance": 0.4931
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.4002
+            },
+            {
+              "id": "child",
+              "distance": 0.4778
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.2555
+            },
+            {
+              "id": "receiving",
+              "distance": 0.3246
+            },
+            {
+              "id": "removal",
+              "distance": 0.3718
+            },
+            {
+              "id": "delivery",
+              "distance": 0.4998
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2775
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1791
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.4971
+            }
+          ]
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "removal",
+              "distance": 0.4844
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2504
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "motorbike",
+              "distance": 0.1825
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.3487
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0.3374
+            },
+            {
+              "id": "adult",
+              "distance": 0.489
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": []
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0.139
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.3927
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "expected": [
+            "guitar"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1642
+            }
+          ]
+        },
+        {
+          "question": "papéis organizados",
+          "expected": [
+            "papers"
+          ],
+          "selected": [
+            {
+              "id": "papers",
+              "distance": 0.3231
+            }
+          ]
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "pessoa sem mochila",
+          "expected": [
+            "adult",
+            "removal",
+            "queue",
+            "helmet",
+            "papers"
+          ],
+          "selected": []
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "expected": [],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.424
+            },
+            {
+              "id": "box",
+              "distance": 0.4361
+            },
+            {
+              "id": "text-child",
+              "distance": 0.4528
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.2,
+      "evaluated": 15,
+      "precision": 0.7222222222222222,
+      "recall": 0.7647058823529411,
+      "falsePositives": 5,
+      "emptyFalsePositives": 0,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1448
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.0858
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.0858
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1543
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0
+            },
+            {
+              "id": "motorbike",
+              "distance": 0
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1424
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ]
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "semanticSkipped": true
+        },
+        {
+          "question": "papéis organizados",
+          "semanticSkipped": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": []
+        },
+        {
+          "question": "incêndio",
+          "semanticSkipped": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "semanticSkipped": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "semanticSkipped": true
+        }
+      ]
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.25,
+      "evaluated": 15,
+      "precision": 0.5161290322580645,
+      "recall": 0.9411764705882353,
+      "falsePositives": 15,
+      "emptyFalsePositives": 2,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "text-child",
+              "distance": 0.245
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            },
+            {
+              "id": "box",
+              "distance": 0.2296
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            },
+            {
+              "id": "delivery",
+              "distance": 0.2388
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            },
+            {
+              "id": "papers",
+              "distance": 0.2348
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": []
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1448
+            },
+            {
+              "id": "papers",
+              "distance": 0.2203
+            },
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.0858
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.0858
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1543
+            },
+            {
+              "id": "guitar",
+              "distance": 0.226
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0
+            },
+            {
+              "id": "motorbike",
+              "distance": 0
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1424
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2452
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            },
+            {
+              "id": "papers",
+              "distance": 0.231
+            }
+          ]
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "semanticSkipped": true
+        },
+        {
+          "question": "papéis organizados",
+          "semanticSkipped": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2239
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.2239
+            }
+          ]
+        },
+        {
+          "question": "incêndio",
+          "semanticSkipped": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "semanticSkipped": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "semanticSkipped": true
+        }
+      ]
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.3,
+      "evaluated": 15,
+      "precision": 0.3953488372093023,
+      "recall": 1,
+      "falsePositives": 26,
+      "emptyFalsePositives": 3,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "text-child",
+              "distance": 0.245
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            },
+            {
+              "id": "box",
+              "distance": 0.2517
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2581
+            },
+            {
+              "id": "neutral",
+              "distance": 0.2768
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            },
+            {
+              "id": "box",
+              "distance": 0.2296
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2937
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            },
+            {
+              "id": "delivery",
+              "distance": 0.2388
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2771
+            },
+            {
+              "id": "removal",
+              "distance": 0.2996
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            },
+            {
+              "id": "papers",
+              "distance": 0.2348
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ]
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1448
+            },
+            {
+              "id": "papers",
+              "distance": 0.2203
+            },
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.0858
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.0858
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1543
+            },
+            {
+              "id": "guitar",
+              "distance": 0.226
+            },
+            {
+              "id": "helmet",
+              "distance": 0.2549
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0
+            },
+            {
+              "id": "motorbike",
+              "distance": 0
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1424
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2452
+            },
+            {
+              "id": "papers",
+              "distance": 0.2927
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            },
+            {
+              "id": "papers",
+              "distance": 0.231
+            }
+          ]
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0
+            },
+            {
+              "id": "papers",
+              "distance": 0.2598
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2967
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "semanticSkipped": true
+        },
+        {
+          "question": "papéis organizados",
+          "semanticSkipped": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2239
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.2239
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2881
+            }
+          ]
+        },
+        {
+          "question": "incêndio",
+          "semanticSkipped": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "semanticSkipped": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "semanticSkipped": true
+        }
+      ]
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.35,
+      "evaluated": 15,
+      "precision": 0.27419354838709675,
+      "recall": 1,
+      "falsePositives": 45,
+      "emptyFalsePositives": 5,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "text-child",
+              "distance": 0.245
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            },
+            {
+              "id": "box",
+              "distance": 0.2517
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3159
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2581
+            },
+            {
+              "id": "neutral",
+              "distance": 0.2768
+            },
+            {
+              "id": "papers",
+              "distance": 0.3187
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            },
+            {
+              "id": "box",
+              "distance": 0.2296
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2937
+            },
+            {
+              "id": "car",
+              "distance": 0.3226
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.3226
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            },
+            {
+              "id": "delivery",
+              "distance": 0.2388
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2771
+            },
+            {
+              "id": "removal",
+              "distance": 0.2996
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            },
+            {
+              "id": "papers",
+              "distance": 0.2348
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3431
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ]
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1448
+            },
+            {
+              "id": "papers",
+              "distance": 0.2203
+            },
+            {
+              "id": "removal",
+              "distance": 0.2238
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3023
+            },
+            {
+              "id": "car",
+              "distance": 0.3377
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.0858
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.0858
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1543
+            },
+            {
+              "id": "guitar",
+              "distance": 0.226
+            },
+            {
+              "id": "helmet",
+              "distance": 0.2549
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0
+            },
+            {
+              "id": "motorbike",
+              "distance": 0
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1424
+            },
+            {
+              "id": "helmet",
+              "distance": 0.316
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3161
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2452
+            },
+            {
+              "id": "papers",
+              "distance": 0.2927
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3022
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            },
+            {
+              "id": "papers",
+              "distance": 0.231
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3075
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3086
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3212
+            }
+          ]
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0
+            },
+            {
+              "id": "papers",
+              "distance": 0.2598
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2967
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3153
+            },
+            {
+              "id": "car",
+              "distance": 0.316
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3056
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3422
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "semanticSkipped": true
+        },
+        {
+          "question": "papéis organizados",
+          "semanticSkipped": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2239
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.2239
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2881
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3248
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3279
+            }
+          ]
+        },
+        {
+          "question": "incêndio",
+          "semanticSkipped": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "semanticSkipped": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "semanticSkipped": true
+        }
+      ]
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.4,
+      "evaluated": 15,
+      "precision": 0.25757575757575757,
+      "recall": 1,
+      "falsePositives": 49,
+      "emptyFalsePositives": 5,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "text-child",
+              "distance": 0.245
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            },
+            {
+              "id": "box",
+              "distance": 0.2517
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3159
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2581
+            },
+            {
+              "id": "neutral",
+              "distance": 0.2768
+            },
+            {
+              "id": "papers",
+              "distance": 0.3187
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            },
+            {
+              "id": "box",
+              "distance": 0.2296
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2937
+            },
+            {
+              "id": "car",
+              "distance": 0.3226
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.3226
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            },
+            {
+              "id": "delivery",
+              "distance": 0.2388
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2771
+            },
+            {
+              "id": "removal",
+              "distance": 0.2996
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            },
+            {
+              "id": "papers",
+              "distance": 0.2348
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3431
+            },
+            {
+              "id": "queue",
+              "distance": 0.3729
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ]
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1448
+            },
+            {
+              "id": "papers",
+              "distance": 0.2203
+            },
+            {
+              "id": "removal",
+              "distance": 0.2238
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3023
+            },
+            {
+              "id": "car",
+              "distance": 0.3377
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.0858
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.0858
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1543
+            },
+            {
+              "id": "guitar",
+              "distance": 0.226
+            },
+            {
+              "id": "helmet",
+              "distance": 0.2549
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0
+            },
+            {
+              "id": "motorbike",
+              "distance": 0
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1424
+            },
+            {
+              "id": "helmet",
+              "distance": 0.316
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3161
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2452
+            },
+            {
+              "id": "papers",
+              "distance": 0.2927
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3022
+            },
+            {
+              "id": "text-child",
+              "distance": 0.3907
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            },
+            {
+              "id": "papers",
+              "distance": 0.231
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3075
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3086
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3212
+            }
+          ]
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0
+            },
+            {
+              "id": "papers",
+              "distance": 0.2598
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2967
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3153
+            },
+            {
+              "id": "car",
+              "distance": 0.316
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3056
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3422
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3571
+            },
+            {
+              "id": "car",
+              "distance": 0.3631
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "semanticSkipped": true
+        },
+        {
+          "question": "papéis organizados",
+          "semanticSkipped": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2239
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.2239
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2881
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3248
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3279
+            }
+          ]
+        },
+        {
+          "question": "incêndio",
+          "semanticSkipped": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "semanticSkipped": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "semanticSkipped": true
+        }
+      ]
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.5,
+      "evaluated": 15,
+      "precision": 0.2537313432835821,
+      "recall": 1,
+      "falsePositives": 50,
+      "emptyFalsePositives": 5,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "text-child",
+              "distance": 0.245
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            },
+            {
+              "id": "box",
+              "distance": 0.2517
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3159
+            }
+          ]
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2581
+            },
+            {
+              "id": "neutral",
+              "distance": 0.2768
+            },
+            {
+              "id": "papers",
+              "distance": 0.3187
+            }
+          ]
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "selected": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            },
+            {
+              "id": "box",
+              "distance": 0.2296
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2937
+            },
+            {
+              "id": "car",
+              "distance": 0.3226
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.3226
+            }
+          ]
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "selected": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            },
+            {
+              "id": "delivery",
+              "distance": 0.2388
+            },
+            {
+              "id": "text-child",
+              "distance": 0.2771
+            },
+            {
+              "id": "removal",
+              "distance": 0.2996
+            }
+          ]
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ]
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "selected": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            },
+            {
+              "id": "papers",
+              "distance": 0.2348
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3431
+            },
+            {
+              "id": "queue",
+              "distance": 0.3729
+            },
+            {
+              "id": "removal",
+              "distance": 0.4258
+            }
+          ]
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "selected": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ]
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "selected": [
+            {
+              "id": "guitar",
+              "distance": 0.1448
+            },
+            {
+              "id": "papers",
+              "distance": 0.2203
+            },
+            {
+              "id": "removal",
+              "distance": 0.2238
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3023
+            },
+            {
+              "id": "car",
+              "distance": 0.3377
+            }
+          ]
+        },
+        {
+          "question": "carro vermelho",
+          "expected": [
+            "car"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.0858
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.0858
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1543
+            },
+            {
+              "id": "guitar",
+              "distance": 0.226
+            },
+            {
+              "id": "helmet",
+              "distance": 0.2549
+            }
+          ]
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0
+            },
+            {
+              "id": "motorbike",
+              "distance": 0
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.1424
+            },
+            {
+              "id": "helmet",
+              "distance": 0.316
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3161
+            }
+          ]
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "selected": [
+            {
+              "id": "dog",
+              "distance": 0
+            },
+            {
+              "id": "guitar",
+              "distance": 0.2452
+            },
+            {
+              "id": "papers",
+              "distance": 0.2927
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3022
+            },
+            {
+              "id": "text-child",
+              "distance": 0.3907
+            }
+          ]
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "selected": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            },
+            {
+              "id": "papers",
+              "distance": 0.231
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3075
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3086
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3212
+            }
+          ]
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "selected": [
+            {
+              "id": "helmet",
+              "distance": 0
+            },
+            {
+              "id": "papers",
+              "distance": 0.2598
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2967
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3153
+            },
+            {
+              "id": "car",
+              "distance": 0.316
+            }
+          ]
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "selected": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            },
+            {
+              "id": "helmet",
+              "distance": 0.3056
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3422
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3571
+            },
+            {
+              "id": "car",
+              "distance": 0.3631
+            }
+          ]
+        },
+        {
+          "question": "violão sobre mesa",
+          "semanticSkipped": true
+        },
+        {
+          "question": "papéis organizados",
+          "semanticSkipped": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "selected": [
+            {
+              "id": "car",
+              "distance": 0.2239
+            },
+            {
+              "id": "motorbike",
+              "distance": 0.2239
+            },
+            {
+              "id": "bicycle",
+              "distance": 0.2881
+            },
+            {
+              "id": "guitar",
+              "distance": 0.3248
+            },
+            {
+              "id": "neutral",
+              "distance": 0.3279
+            }
+          ]
+        },
+        {
+          "question": "incêndio",
+          "semanticSkipped": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "semanticSkipped": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "semanticSkipped": true
+        }
+      ]
+    }
+  ],
+  "latency": {
+    "attempts": 20,
+    "successes": 20,
+    "providerFailures": 0,
+    "p50Ms": 157.24687799999992,
+    "p95Ms": 487.19964700000037,
+    "over1000Ms": 0,
+    "over1500Ms": 0,
+    "over2000Ms": 0,
+    "measurementTimeoutMs": 5000
+  },
+  "usage": {
+    "requests": 24,
+    "tokens": 538,
+    "estimatedCostUsd": 0.00001076,
+    "conservativeInputTokenCeiling": 2236
+  },
+  "limitations": [
+    "Small hand-authored Portuguese synthetic corpus; no camera/customer data",
+    "Gold labels are subjective and do not validate vision detection",
+    "Age filter uses synthetic structured data, never a semantic inference",
+    "Samples from one region/time; provider failures may still have incurred uncertain charges",
+    "Raw-text baseline exists only in this isolated script; product never sends free text"
+  ]
+}

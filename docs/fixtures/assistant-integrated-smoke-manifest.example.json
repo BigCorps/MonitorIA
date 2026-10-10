@@ -1,0 +1,61 @@
+{
+  "syntheticOnly": true,
+  "supabaseOrigin": "http://127.0.0.1:54321",
+  "publishableKeyEnv": "SMOKE_LOCAL_PUBLISHABLE_KEY",
+  "surfaces": [
+    {
+      "label": "standard",
+      "origin": "http://127.0.0.1:3000",
+      "organizationId": "10000000-0000-4000-8000-000000000101",
+      "cameraId": "10000000-0000-4000-8000-000000000102",
+      "foreignCameraId": "10000000-0000-4000-8000-000000000103",
+      "fromDate": "2026-10-09T00:00:00Z",
+      "toDate": "2026-10-10T23:59:59Z",
+      "evidenceIds": [
+        "10000000-0000-4000-8000-000000000104"
+      ],
+      "assetId": "10000000-0000-4000-8000-000000000105",
+      "expiredAssetId": "10000000-0000-4000-8000-000000000106",
+      "foreignAssetId": "10000000-0000-4000-8000-000000000107",
+      "cookies": {
+        "aal2": "SMOKE_STANDARD_COOKIE_AAL2",
+        "aal1": "SMOKE_STANDARD_COOKIE_AAL1",
+        "refresh": "SMOKE_STANDARD_COOKIE_REFRESH"
+      },
+      "tokens": {
+        "aal2": "SMOKE_STANDARD_TOKEN_AAL2",
+        "aal1": "SMOKE_STANDARD_TOKEN_AAL1",
+        "outsider": "SMOKE_STANDARD_TOKEN_OUTSIDER",
+        "revoked": "SMOKE_STANDARD_TOKEN_REVOKED",
+        "expired": "SMOKE_STANDARD_TOKEN_EXPIRED"
+      }
+    },
+    {
+      "label": "vip",
+      "origin": "http://127.0.0.1:3001",
+      "organizationId": "10000000-0000-4000-8000-000000000201",
+      "cameraId": "10000000-0000-4000-8000-000000000202",
+      "foreignCameraId": "10000000-0000-4000-8000-000000000203",
+      "fromDate": "2026-10-09T00:00:00Z",
+      "toDate": "2026-10-10T23:59:59Z",
+      "evidenceIds": [
+        "10000000-0000-4000-8000-000000000204"
+      ],
+      "assetId": "10000000-0000-4000-8000-000000000205",
+      "expiredAssetId": "10000000-0000-4000-8000-000000000206",
+      "foreignAssetId": "10000000-0000-4000-8000-000000000207",
+      "cookies": {
+        "aal2": "SMOKE_VIP_COOKIE_AAL2",
+        "aal1": "SMOKE_VIP_COOKIE_AAL1",
+        "refresh": "SMOKE_VIP_COOKIE_REFRESH"
+      },
+      "tokens": {
+        "aal2": "SMOKE_VIP_TOKEN_AAL2",
+        "aal1": "SMOKE_VIP_TOKEN_AAL1",
+        "outsider": "SMOKE_VIP_TOKEN_OUTSIDER",
+        "revoked": "SMOKE_VIP_TOKEN_REVOKED",
+        "expired": "SMOKE_VIP_TOKEN_EXPIRED"
+      }
+    }
+  ]
+}
