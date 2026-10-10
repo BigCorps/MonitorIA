@@ -59,3 +59,11 @@ Implementação aditiva nesta mesma branch, com flags OFF e migration **pendente
 - Replanejar operações individuais com zero resultado em perguntas compostas, sem executar dados desnecessários.
 - Persistir benchmarks/evals reproduzíveis e revisados; medir falsos positivos antes de reanálise visual seletiva.
 - Separar explicitamente match textual, semântico, classificação visual e comprovação por evidência, sem sugerir identidade civil.
+
+## Continuação integral e ativação preparada
+
+Consulte [ASSISTANT-HYBRID-SEARCH-V3-ACTIVATION-REVIEW.md](ASSISTANT-HYBRID-SEARCH-V3-ACTIVATION-REVIEW.md)
+para melhorias implementadas, validação PG17/PostgREST, carga, otimização RLS,
+proveniência na UI e procedimento atômico das duas migrations pendentes.
+Experimento real e smoke dos serviços Auth/Storage permanecem requisitos de
+acesso ao runtime autorizado; flags OFF não são declaração de ativação concluída.

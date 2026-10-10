@@ -1,3 +1,6 @@
+import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
+import { evidenceMatches } from "@/src/assistant/evidence-presentation-v3";
+import { sanitizeAssistantScope } from "@/src/assistant/scope-v3";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { addAssistantUsage, answerAssistantQuery, planAssistantQuery, suggestEmptySearchTerms } from "@/src/assistant/openai";
@@ -220,41 +223,10 @@ function applySelectedAgeGroup(
   });
 }
 
-function sanitizePlan(plan: AssistantPlanV2, directory: AssistantDirectoryV2, selectedCameraId: string | null, selectedSiteId: string | null): AssistantPlanV2 {
-  const sites = new Set(directory.sites.map((x) => x.id));
-  const cameras = new Map(directory.cameras.map((x) => [x.id, x]));
-  const zones = new Set(directory.zones.map((x) => x.id));
-  const entities = new Set(directory.visualEntities.map((x) => x.id));
-  const processes = new Set(directory.processes.map((x) => x.id));
-  const safeSite = (id: string | null) => selectedSiteId ?? (id && sites.has(id) ? id : null);
-  const safeCamera = (id: string | null, siteId: string | null) => {
-    const wanted = selectedCameraId ?? id;
-    if (!wanted || !cameras.has(wanted)) return null;
-    const camera = cameras.get(wanted)!;
-    return !siteId || camera.siteId === siteId ? wanted : null;
-  };
-  const siteId = safeSite(plan.legacyPlan.siteId);
-  const cameraId = safeCamera(plan.legacyPlan.cameraId, siteId);
-  return AssistantPlanV2Schema.parse({
-    ...plan,
-    legacyPlan: { ...plan.legacyPlan, siteId, cameraId },
-    operations: plan.operations.map((op) => {
-      const opSite = safeSite(op.siteId ?? siteId);
-      return {
-        ...op,
-        siteId: opSite,
-        cameraId: safeCamera(op.cameraId ?? cameraId, opSite),
-        fromCameraId: safeCamera(op.fromCameraId, opSite),
-        toCameraId: safeCamera(op.toCameraId, opSite),
-        zoneId: op.zoneId && zones.has(op.zoneId) ? op.zoneId : null,
-        visualEntityId: op.visualEntityId && entities.has(op.visualEntityId) ? op.visualEntityId : null,
-        processId: op.processId && processes.has(op.processId) ? op.processId : null,
-      };
-    }),
-  });
-}
 
 export async function POST(request: Request) {
+  const started = performance.now();
+  const executionSignal = AbortSignal.any([request.signal, AbortSignal.timeout(55000)]);
   const user = await getAuthenticatedUser();
   if (!user) return NextResponse.json({ ok: false, error: "authentication_required" }, { status: 401 });
   let body: z.infer<typeof RequestSchema>;
@@ -269,7 +241,11 @@ export async function POST(request: Request) {
   const allowedCameraIds = new Set(cameras.map((x) => x.id));
   const selectedSiteId = body.siteId && allowedSiteIds.has(body.siteId) ? body.siteId : null;
   const selectedCamera = body.cameraId && allowedCameraIds.has(body.cameraId) ? cameras.find((x) => x.id === body.cameraId) ?? null : null;
-  const selectedCameraId = selectedCamera && (!selectedSiteId || selectedCamera.siteId === selectedSiteId) ? selectedCamera.id : null;
+  if ((body.siteId && !allowedSiteIds.has(body.siteId)) || (body.cameraId && !selectedCamera) ||
+    (selectedCamera && selectedSiteId && selectedCamera.siteId !== selectedSiteId)) {
+    return NextResponse.json({ ok: false, error: "invalid_scope" }, { status: 400 });
+  }
+  const selectedCameraId = selectedCamera?.id ?? null;
   const timeZone = siteTimezone(sites, selectedSiteId);
   const currentDate = currentDateInZone(timeZone);
 
@@ -286,7 +262,10 @@ export async function POST(request: Request) {
     zones: [], visualEntities: [], processes: [],
   };
   const directoryRpc = await supabase.rpc("assistant_context_directory_v2", { p_organization_id: organization.id });
-  const directory = directoryRpc.error ? fallbackDirectory : directoryFromRpc(directoryRpc.data, fallbackDirectory);
+  if (directoryRpc.error || objectValue(directoryRpc.data).error || !Array.isArray(objectValue(directoryRpc.data).zones)) {
+    return NextResponse.json({ ok: false, error: "search_temporarily_unavailable" }, { status: 503 });
+  }
+  const directory = directoryFromRpc(directoryRpc.data, fallbackDirectory);
 
   const isNewThread = !body.threadId;
   let threadId = body.threadId;
@@ -337,10 +316,11 @@ export async function POST(request: Request) {
 
   try {
     const planned = await planAssistantQuery({
+      signal: executionSignal,
       organizationId: organization.id, message: body.message, currentDate, timezone: timeZone,
       selectedFrom: body.fromDate, selectedTo: body.toDate, selectedCameraId, selectedSiteId, directory, history,
     });
-    const sanitizedPlan = sanitizePlan(
+    const sanitizedPlan = sanitizeAssistantScope(
       planned.plan,
       directory,
       selectedCameraId,
@@ -378,7 +358,7 @@ export async function POST(request: Request) {
     const compareFromIso = needsComparison ? dateOnlyToIso(compareFromDate, effectiveTimeZone)! : null;
     const compareToIso = needsComparison ? dateOnlyToIso(addDaysToDateOnly(compareToDate, 1), effectiveTimeZone)! : null;
 
-    let executed = await executeAssistantPlanV2({ supabase, organizationId: organization.id, plan, fromIso, toIso, compareFromIso, compareToIso });
+    let executed = await executeAssistantPlanV2({ supabase, organizationId: organization.id, plan, fromIso, toIso, compareFromIso, compareToIso, signal: executionSignal, timeZone: effectiveTimeZone, selectedPeriod: Boolean(body.fromDate || body.toDate) });
     let recoveryUsage = ZERO_ASSISTANT_USAGE;
     let recoveryKind: "not_needed" | "none" | "textual" | "lexical" | "unavailable" = "not_needed";
     if (shouldRecoverEmptySearch(plan, executed)) {
@@ -387,6 +367,7 @@ export async function POST(request: Request) {
       } else {
         try {
           const suggestion = await suggestEmptySearchTerms({
+            signal: executionSignal,
             organizationId: organization.id, message: body.message, plan, history,
           });
           recoveryUsage = suggestion.usage;
@@ -416,12 +397,14 @@ export async function POST(request: Request) {
         candidateEvidenceIds: executed.candidateEvidenceIds.filter((id) => allowed.has(id)),
         retrievedData: { ...original, operationResults: Object.fromEntries(Object.entries(operations).map(([id, value]) => {
           const payload = objectValue(value);
-          if (payload.totalIsExact !== false || !Array.isArray(payload.events)) return [id, value];
+          if (!Array.isArray(payload.events)) return [id, value];
           const events = payload.events.filter((event) => allowed.has(String(objectValue(event).id)));
           return [id, { ...payload, events, returnedCount: events.length }];
         })) },
       };
     }
+    executionSignal.throwIfAborted();
+    const matches = evidenceMatches(executed.retrievedData, plan.operations);
     const localizedData = localizeAssistantPayload(executed.retrievedData, effectiveTimeZone);
     const answered = await answerAssistantQuery({
       organizationId: organization.id, message: body.message, plan,
@@ -452,6 +435,10 @@ export async function POST(request: Request) {
     const embeddingCostUsd = Array.isArray(hybridMetrics) ? hybridMetrics.reduce((sum, metric) =>
       sum + Number(objectValue(metric).embeddingCostUsd ?? 0), 0) : 0;
     const totalCostUsd = cost.totalCostUsd + embeddingCostUsd;
+    const aggregateMetrics = assistantQueryMetrics({ elapsedMs: performance.now() - started,
+      categories: plan.operations.map(op => op.kind), coverage: objectValue(executed.coverage).dataState,
+      hybrid: hybridMetrics, costUsd: totalCostUsd });
+    console.info("assistant_search_v3", aggregateMetrics);
     const storedPlan = {
       ...plan,
       periodLabel: displayPeriodLabel,
@@ -464,6 +451,7 @@ export async function POST(request: Request) {
       answerResponseId: answered.responseId,
       dataState: objectValue(executed.coverage).dataState ?? null,
       recoveryKind,
+      evidenceMatches: Object.fromEntries(evidenceIds.filter(id => matches[id]).map(id => [id, matches[id]])),
     };
 
     const { data: assistantMessage, error: assistantError } = await admin.from("assistant_messages").insert({
@@ -486,7 +474,7 @@ export async function POST(request: Request) {
           assistant_message_id: assistantMessage.id, operations: plan.operations.map((op) => op.kind),
           planner_source: planned.source, data_state: objectValue(executed.coverage).dataState ?? null,
           recovery_kind: recoveryKind, cost_breakdown: cost,
-          hybrid_search_v3: hybridMetrics ?? null, embedding_cost_usd: embeddingCostUsd,
+          hybrid_search_v3: hybridMetrics ?? null, embedding_cost_usd: embeddingCostUsd, assistant_search_v3: aggregateMetrics,
         },
       }),
     ]);
@@ -497,13 +485,14 @@ export async function POST(request: Request) {
       ok: true,
       threadId: activeThreadId,
       userMessage: { id: String(userMessage.id), role: "user", content: body.message, createdAt: String(userMessage.created_at), evidenceEventIds: [], periodLabel: null, caution: null, suggestions: [], chart: null },
-      assistantMessage: { id: String(assistantMessage.id), role: "assistant", content: answered.answer.answer, createdAt: String(assistantMessage.created_at), evidenceEventIds: evidenceIds, periodLabel: displayPeriodLabel, caution: answered.answer.caution, suggestions: answered.answer.suggestions, chart },
+      assistantMessage: { id: String(assistantMessage.id), role: "assistant", content: answered.answer.answer, createdAt: String(assistantMessage.created_at), evidenceEventIds: evidenceIds, periodLabel: displayPeriodLabel, caution: answered.answer.caution, suggestions: answered.answer.suggestions, chart, evidenceMatches: storedPlan.evidenceMatches },
       evidence,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Falha no Assistente MonitorIA 2.0:", error);
+    console.error("assistant_query_failed", { category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : "unavailable" });
     await admin.from("assistant_messages").delete().eq("id", userMessage.id).eq("organization_id", organization.id).eq("thread_id", activeThreadId).eq("created_by", user.id);
     if (isNewThread) await admin.from("assistant_threads").delete().eq("id", activeThreadId).eq("organization_id", organization.id).eq("created_by", user.id);
-    return NextResponse.json({ ok: false, error: "assistant_query_failed" }, { status: 503 });
+    const scopeInvalid = error instanceof Error && error.message === "assistant_scope_invalid";
+    return NextResponse.json({ ok: false, error: scopeInvalid ? "assistant_scope_invalid" : "assistant_query_failed" }, { status: scopeInvalid ? 400 : 503 });
   }
 }

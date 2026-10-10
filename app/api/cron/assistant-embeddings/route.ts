@@ -17,8 +17,12 @@ export async function GET(request: NextRequest) {
   }
   try {
     const admin = createAdminClient();
+    const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(50000)]);
     const metrics = await processEmbeddingBatchV3({ enabled: true,
-      rpc: async (name, args) => admin.rpc(name, args) });
+      rpc: async (name, args) => {
+        deadline.throwIfAborted();
+        return admin.rpc(name, args).abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(2000)]));
+      } });
     // No prompts, raw errors, evidence IDs or scene text in logs/metrics.
     console.info("assistant_embeddings_v3", metrics);
     return NextResponse.json({ ok: true, ...metrics }, { headers: { "Cache-Control": "no-store" } });

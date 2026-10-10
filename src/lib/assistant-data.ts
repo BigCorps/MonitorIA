@@ -3,6 +3,7 @@ import {
   type AssistantChartSpec,
 } from "@/src/assistant/contracts";
 import { createClient } from "@/src/lib/supabase/server";
+import { parseEvidenceMatches, type EvidenceMatch } from "@/src/assistant/evidence-presentation-v3";
 
 export type AssistantThreadSummary = {
   id: string;
@@ -31,6 +32,7 @@ export type AssistantMessageView = {
   caution: string | null;
   suggestions: string[];
   chart: AssistantChartSpec | null;
+  evidenceMatches?: Record<string, EvidenceMatch>;
   createdAt: string;
 };
 
@@ -128,6 +130,7 @@ export async function getAssistantWorkspace(
           message.role === "assistant" ? "assistant" : "user",
         content: String(message.content),
         evidenceEventIds: stringArray(message.evidence_event_ids),
+        evidenceMatches: parseEvidenceMatches(plan.evidenceMatches),
         periodLabel: plan.periodLabel
           ? String(plan.periodLabel)
           : null,
@@ -171,14 +174,16 @@ export async function getAssistantWorkspace(
       `)
       .eq("organization_id", organizationId)
       .in("id", evidenceIds)
-      .is("deleted_at", null),
+      .is("deleted_at", null)
+      .gt("expires_at", new Date().toISOString()),
     supabase
       .from("storage_assets")
-      .select("id,event_id,captured_at,storage_path")
+      .select("id,event_id,captured_at")
       .eq("organization_id", organizationId)
       .in("event_id", evidenceIds)
       .eq("status", "ready")
       .is("deleted_at", null)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
       .order("captured_at", { ascending: false }),
   ]);
 

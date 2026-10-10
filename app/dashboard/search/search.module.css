@@ -468,7 +468,9 @@
 
 .evidenceCard small {
   color: #8b99aa;
-  font-size: 7px;
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .evidenceCard > i {

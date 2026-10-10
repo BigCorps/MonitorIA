@@ -197,6 +197,9 @@ def main():
     if not __debug__:raise ValueError('validation requires Python assertions enabled')
     parser=argparse.ArgumentParser();parser.add_argument('--input',default='work');parser.add_argument('--output',default='work/reconciled-native')
     parser.add_argument('--benchmark',action='store_true',help='fixed isolated 4009-vector/40-sample measurement; no provider or stress load')
+    parser.add_argument('--activation-guards',action='store_true',help='test pending follow-up activation guards locally only')
+    parser.add_argument('--load-test',action='store_true',help='bounded synthetic concurrency/cancellation suite locally only')
+    parser.add_argument('--http-test',action='store_true',help='real isolated PostgREST JWT/RLS HTTP tests, no Auth/Storage service claims')
     args=parser.parse_args()
     folder=(ROOT/args.input).resolve();out=(ROOT/args.output).resolve();out.mkdir(parents=True,exist_ok=True)
     history=load(folder,'remote-history.json');cat=load(folder,'remote-catalog.json');functions=load(folder,'remote-functions.json')
@@ -245,8 +248,40 @@ def main():
         source=native.MIGRATION.read_text();report['migrationSha256']=hashlib.sha256(native.MIGRATION.read_bytes()).hexdigest();report['migration']=native.migration_locks_and_atomicity(socket,source)
         with native.connect(socket,'postgres') as c:c.execute('create database monitoria_corrected template monitoria_schema')
         with native.connect(socket,'monitoria_corrected') as c:
-            execute(c,source);native.seed(c)
+            if args.activation_guards:
+                guards=ROOT/'supabase/migrations/20261010210302_assistant_search_v3_activation_guards.sql'
+                prepare_spec=importlib.util.spec_from_file_location('prepare',ROOT/'scripts/prepare-assistant-search-v3-activation.py')
+                prepare=importlib.util.module_from_spec(prepare_spec);prepare_spec.loader.exec_module(prepare)
+                prepare.prepare(out/'activation-review');bundle=(out/'activation-review/apply-reviewed.sql').read_text()
+                failing=bundle.rsplit('commit;',1)[0]+"do $$begin raise exception 'injected_activation_failure'; end;$$; commit;"
+                try:execute(c,failing)
+                except psycopg.Error:c.execute('rollback')
+                else:raise AssertionError('expected activation rollback')
+                assert c.execute("select count(*) from information_schema.columns where table_schema='public' and table_name='events' and column_name='assistant_embedding_hash'").fetchone()[0]==0
+                assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==153
+                execute(c,bundle)
+                assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==155
+                report['activationBundle']='both pending files + history atomic; injected late error rolls all back; applied locally with OFF/empty allowlist'
+                report['activationGuardsSha256']=hashlib.sha256(guards.read_bytes()).hexdigest()
+                assert c.execute('select organization_ids from private.assistant_embedding_control_v3').fetchone()[0]==[]
+                # Test fixtures, never a remote enablement. Controls remain OFF.
+                c.execute('update private.assistant_embedding_control_v3 set organization_ids=%s',[[native.ORG]])
+            else:execute(c,source)
+            native.seed(c)
+            if args.activation_guards:
+                activation_spec=importlib.util.spec_from_file_location('activation',ROOT/'scripts/validate-assistant-activation-v3.py')
+                activation=importlib.util.module_from_spec(activation_spec);activation_spec.loader.exec_module(activation)
+                report['activationChecks']=activation.run(native,c,socket,'monitoria_corrected')
+            if args.http_test:
+                if not args.activation_guards:raise ValueError('HTTP suite requires activation guards')
+                http_spec=importlib.util.spec_from_file_location('http_test',ROOT/'scripts/http-assistant-hybrid-v3.py')
+                http_test=importlib.util.module_from_spec(http_spec);http_spec.loader.exec_module(http_test)
+                report['httpTest']=http_test.run(native,socket,'monitoria_corrected',c,out)
             if args.benchmark:report['benchmark']=native.benchmark(c,source,out,'reconciled',40)
+            if args.load_test:
+                load_spec=importlib.util.spec_from_file_location('load_test',ROOT/'scripts/load-assistant-hybrid-v3.py')
+                load_test=importlib.util.module_from_spec(load_spec);load_spec.loader.exec_module(load_test)
+                report['loadTest']=load_test.run(native,socket,'monitoria_corrected',c)
             report['checks']=native.validate(c,socket,'monitoria_corrected')
         report['success']=True
     finally:

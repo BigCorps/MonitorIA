@@ -1,12 +1,13 @@
 import type { AssistantOperation } from "./v2-contracts";
 import { embedTexts, projectEmbeddingQuery, type EmbedTexts } from "./embedding-v3";
+import { expandLexicalQueryV3 } from "./lexical-v3";
 
 export type HybridScope = {
   organizationId: string; from: string; to: string; query: string;
   cameraId: string | null; siteId: string | null; operation: AssistantOperation; limit: number;
 };
 export type HybridTelemetry = {
-  mode: "lexical" | "hybrid"; fallback: "none" | "no_embeddings" | "provider_unavailable" | "unsafe_or_empty_query";
+  mode: "lexical" | "hybrid"; fallback: "none" | "no_embeddings" | "provider_unavailable" | "unsafe_or_empty_query" | "semantic_timeout";
   latencyMs: number; embeddingTokens: number; embeddingCostUsd: number; returnedCount: number; embeddingCoverage: number;
 };
 export type HybridResult = Record<string, unknown> & { events: Array<Record<string, unknown>>; total: null; totalIsExact: false; returnedCount: number };
@@ -29,14 +30,15 @@ function resultValue(data: unknown): HybridResult {
 }
 
 /** A request-scoped cache: never persisted, never shared between users/tenants. */
-export function createHybridSearchV3(rpc: SearchRpc, embed: EmbedTexts = embedTexts) {
+export function createHybridSearchV3(rpc: SearchRpc, embed: EmbedTexts = embedTexts,
+  revalidateAccess?: (organizationId: string) => Promise<boolean>) {
   const cache = new Map<string, ReturnType<EmbedTexts>>();
   let providerUnavailable = false;
   let embeddingCalls = 0;
   return async (scope: HybridScope): Promise<{ result: HybridResult; telemetry: HybridTelemetry } | null> => {
     const started = performance.now();
     const args = {
-      p_organization_id: scope.organizationId, p_from: scope.from, p_to: scope.to, p_query: scope.query,
+      p_organization_id: scope.organizationId, p_from: scope.from, p_to: scope.to, p_query: expandLexicalQueryV3(scope.query),
       p_camera_id: scope.cameraId, p_site_id: scope.siteId, p_zone_id: scope.operation.zoneId,
       p_event_types: scope.operation.eventTypes.length ? scope.operation.eventTypes : null,
       p_apparent_age_group: scope.operation.apparentAgeGroup,
@@ -70,14 +72,30 @@ export function createHybridSearchV3(rpc: SearchRpc, embed: EmbedTexts = embedTe
         telemetry.fallback = "provider_unavailable";
       }
       if (batch) {
-        // Database failures must escape. Only optional provider failures degrade.
-        const second = await rpc({ ...args, p_embedding: JSON.stringify(batch.vectors[0]) });
-        if (second.error) throw new Error("hybrid_database_unavailable");
-        result = resultValue(second.data); telemetry.mode = "hybrid";
+        // Only a recognized optional timeout can reuse the completed lexical
+        // selection. Recheck current membership/MFA before returning it; evidence
+        // hydration still checks current RLS/retention before composing the answer.
+        try {
+          const second = await rpc({ ...args, p_embedding: JSON.stringify(batch.vectors[0]) });
+          if (second.error) {
+            if (second.error.code === "57014" && /statement timeout/i.test(second.error.message ?? "")) {
+              throw new DOMException("semantic_timeout", "TimeoutError");
+            }
+            throw new Error("hybrid_database_unavailable");
+          }
+          result = resultValue(second.data); telemetry.mode = "hybrid";
+        } catch (error) {
+          const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+          if (!timedOut || !revalidateAccess || !await revalidateAccess(scope.organizationId)) {
+            throw new Error("hybrid_database_unavailable");
+          }
+          telemetry.fallback = "semantic_timeout";
+        }
       }
     }
     telemetry.latencyMs = Math.round(performance.now() - started);
     telemetry.returnedCount = result.returnedCount;
+    result = { ...result, retrievalFallback: telemetry.fallback };
     return { result, telemetry };
   };
 }

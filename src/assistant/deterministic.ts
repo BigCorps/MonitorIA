@@ -312,7 +312,7 @@ function resolvePeriod(
     return { fromDate: value, toDate: value, compareFromDate: null, compareToDate: null, confidence: 1 };
   }
 
-  if (/\bsemana passada\b/.test(normalized)) {
+  if (/\bsemana (passada|anterior)\b/.test(normalized)) {
     const thisMonday = startOfWeek(currentDate);
     return {
       fromDate: addDays(thisMonday, -7),
@@ -599,7 +599,7 @@ function isElliptical(normalized: string) {
   return (
     normalized.length <= 55 &&
     (/^e\b/.test(normalized) ||
-      /^(ontem|anteontem|semana passada|no|na|s[oó]|apenas|viu|encontrou|achou|teve|houve)\b/.test(
+      /^(mostre so|mostre apenas|ontem|anteontem|semana passada|no|na|s[oó]|apenas|viu|encontrou|achou|teve|houve)\b/.test(
         normalized,
       ))
   );

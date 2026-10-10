@@ -1,4 +1,4 @@
-import { embedTexts, validEmbedding, type EmbedTexts } from "./embedding-v3";
+import { embedTexts, validEmbedding, isSafeEmbeddingText, type EmbedTexts } from "./embedding-v3";
 
 type Job = { eventId: string; organizationId: string; sourceHash: string; text: string; leaseToken: string };
 export type WorkerRpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
@@ -9,6 +9,10 @@ export async function processEmbeddingBatchV3(input: { rpc: WorkerRpc; embed?: E
   const claimed = await input.rpc("assistant_claim_embedding_jobs_v3", { p_limit: 16 });
   if (claimed.error || !Array.isArray(claimed.data)) throw new Error("embedding_claim_failed");
   const jobs = claimed.data as Job[];
+  if (jobs.length > 16 || jobs.some(job => !job || typeof job.text !== "string" || !isSafeEmbeddingText(job.text) ||
+    ![job.eventId, job.organizationId, job.sourceHash, job.leaseToken].every(v => typeof v === "string" && v.length > 0))) {
+    throw new Error("embedding_jobs_invalid");
+  }
   const metrics = { enabled: true, claimed: jobs.length, completed: 0, stale: 0, failed: 0, tokens: 0, costUsd: 0 };
   if (!jobs.length) return metrics;
   let vectors: number[][] | null = null;
