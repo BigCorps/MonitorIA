@@ -15,7 +15,17 @@ export type SearchRpc = (args: Record<string, unknown>) => Promise<{ data: unkno
 
 export function hybridSearchEnabled(organizationId: string, env: Record<string, string | undefined> = process.env): boolean {
   return env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED === "true" &&
-    (env.MONITORIA_ASSISTANT_HYBRID_V3_ORGANIZATIONS ?? "").split(",").map((v) => v.trim()).includes(organizationId);
+    (env.MONITORIA_ASSISTANT_HYBRID_V3_ROLLOUT === "automatic" ||
+      (env.MONITORIA_ASSISTANT_HYBRID_V3_ORGANIZATIONS ?? "").split(",").map((v) => v.trim()).includes(organizationId));
+}
+export async function resolveHybridRolloutV3(organizationId: string,
+  rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{data: unknown; error: {code?: string} | null}>,
+  env: Record<string,string|undefined> = process.env) {
+  if (!hybridSearchEnabled(organizationId,env)) return false;
+  const checked=await rpc("assistant_hybrid_rollout_v3",{p_organization_id:organizationId});
+  if (checked.error && ["PGRST202","42883"].includes(checked.error.code??"")) return false;
+  if (checked.error || typeof checked.data!=="boolean") throw new Error("hybrid_rollout_unavailable");
+  return checked.data;
 }
 export function hybridOperationEligible(op: AssistantOperation): boolean {
   // Exact counts / first / last / duration keep the existing deterministic engine.

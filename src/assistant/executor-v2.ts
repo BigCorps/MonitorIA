@@ -1,4 +1,4 @@
-import { createHybridSearchV3, hybridSearchEnabled, hybridOperationEligible } from "./hybrid-search-v3";
+import { createHybridSearchV3, resolveHybridRolloutV3, hybridOperationEligible } from "./hybrid-search-v3";
 import { searchEvents, dateOnlyToIso, addDaysToDateOnly } from "@/src/lib/event-search-data";
 import type { AssistantExecutionResult, AssistantPlanV2 } from "./v2-contracts";
 
@@ -70,7 +70,7 @@ export async function executeAssistantPlanV2(input: {
 
   const operationResults: Record<string, unknown> = {};
   const hybridTelemetry: unknown[] = [];
-  const hybrid = hybridSearchEnabled(organizationId) ? createHybridSearchV3(async (args) => {
+  const hybrid = await resolveHybridRolloutV3(organizationId, (name,args) => supabase.rpc(name,args)) ? createHybridSearchV3(async (args) => {
     const timeout = AbortSignal.timeout(2000);
     const request = input.supabase.rpc("assistant_hybrid_event_search_v3", args);
     const result = await request.abortSignal(AbortSignal.any([deadline, timeout]));

@@ -1,3 +1,5 @@
+> Atualização da issue #5: o procedimento atual inclui uma terceira migration e histórico 153 → 156. Consulte [inclusão automática e ativação](ASSISTANT-HYBRID-SEARCH-V3-AUTOMATIC-ENROLLMENT.md). As medições abaixo anteriores à inclusão automática não incluem sua RPC adicional.
+
 # Pesquisa IA 3.0 — implementação e revisão operacional
 
 Continuação da PR #4, branch `feature/assistant-hybrid-search-v3`, base
@@ -70,7 +72,7 @@ Exportações de catálogo são intermediários locais; não versionar dados bru
 Containers têm rede `none`, apenas sockets Unix e são removidos ao terminar.
 Fixtures incluem 36 perguntas, isolamento entre organizações, RLS/MFA/MCP,
 gatilhos BEFORE/AFTER reais, alterações indiretas de headline, leases concorrentes,
-hash/CAS obsoleto, exclusão, retenção, orçamento e rollback. O bundle das duas
+hash/CAS obsoleto, exclusão, retenção, orçamento e rollback. O bundle das três
 migrations + registros de histórico é atômico; erro injetado no final reverte
 tudo. O DDL requer `AccessExclusiveLock` em events; duração no schema vazio
 **não estima** tempo de alteração em produção.
@@ -165,11 +167,12 @@ Mudança de captura/runtime nativo, se necessária, pertence ao backlog 1.0.4.
    Não usar `db push` para reconciliar as migrations antigas.
 4. Após autorização operacional explícita, aplicar em uma transação o bundle:
    `20261010190245_assistant_hybrid_search_v3.sql` e
-   `20261010210302_assistant_search_v3_activation_guards.sql`, incluindo registro
-   das duas no histórico. Guard: 153 migrations/fingerprint, PG17/vector0.8.2;
+   `20261010210302_assistant_search_v3_activation_guards.sql` e
+   `20261010220258_assistant_search_v3_automatic_enrollment.sql`, incluindo registro
+   das três no histórico. Guard: 153 migrations/fingerprint, PG17/vector0.8.2;
    `lock_timeout=2s`, `statement_timeout=120s`. Timeout aborta a transação;
    não aumentar limites nem repetir em loop sem revisão. Controles nascem OFF,
-   allowlist vazia. Conferir 155 registros e hashes após commit.
+   allowlist vazia. Conferir 156 registros e hashes após commit.
 5. Configurar, com nova autorização, `OPENAI_API_KEY` existente no worker,
    `MONITORIA_ASSISTANT_EMBEDDINGS_V3_ENABLED=true` e segredo cron >=16 caracteres.
    Em private.assistant_embedding_control_v3, autorizar somente organizações

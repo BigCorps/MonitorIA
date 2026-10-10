@@ -28,7 +28,7 @@ test("flag OFF keeps legacy RPC and evidence behavior; gated composite searches 
     const calls:Array<{name:string;args:any}>=[];
     const supabase={rpc(name:string,args:any){
       calls.push({name,args});
-      const data=name==='assistant_coverage_summary_v2'?{dataState:'AVAILABLE'}:
+      const data=name==='assistant_hybrid_rollout_v3'?true:name==='assistant_coverage_summary_v2'?{dataState:'AVAILABLE'}:
         name==='assistant_hybrid_event_search_v3'?{events:[{id:eventId}],total:null,totalIsExact:false,returnedCount:1,embeddingCoverage:0}:
         {total:1,events:[{id:eventId}]};
       return {abortSignal:()=>Promise.resolve({data,error:null}),then:(resolve:any,reject:any)=>Promise.resolve({data,error:null}).then(resolve,reject)};

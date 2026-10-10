@@ -4,7 +4,7 @@ All production steps still require the owner's separate operational approval.
 import argparse, hashlib, json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-FILES=['20261010190245_assistant_hybrid_search_v3.sql','20261010210302_assistant_search_v3_activation_guards.sql']
+FILES=['20261010190245_assistant_hybrid_search_v3.sql','20261010210302_assistant_search_v3_activation_guards.sql','20261010220258_assistant_search_v3_automatic_enrollment.sql']
 
 def prepare(output):
     statements=[];metadata=[];records=[]

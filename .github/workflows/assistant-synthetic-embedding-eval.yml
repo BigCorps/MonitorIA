@@ -1,0 +1,35 @@
+name: Assistant synthetic embedding calibration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: assistant-synthetic-embedding-calibration
+  cancel-in-progress: false
+jobs:
+  synthetic-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Fixed synthetic corpus, maximum US$ 0.01
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "$OPENAI_API_KEY" || { echo "OPENAI_API_KEY indisponível neste runtime."; exit 1; }
+          mkdir -p work
+          if ! node --import tsx scripts/eval-assistant-embedding-v3-real.ts >work/embedding-eval-runtime.log 2>&1; then
+            echo "Experimento não concluído. Nenhum log bruto do provedor será publicado."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-embedding-calibration-${{ github.sha }}
+          path: work/embedding-real-eval.json
+          if-no-files-found: error
+          retention-days: 7
