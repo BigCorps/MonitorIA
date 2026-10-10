@@ -1,4 +1,5 @@
-import { searchEvents } from "@/src/lib/event-search-data";
+import { createHybridSearchV3, hybridSearchEnabled, hybridOperationEligible } from "./hybrid-search-v3";
+import { searchEvents, dateOnlyToIso, addDaysToDateOnly } from "@/src/lib/event-search-data";
 import type { AssistantExecutionResult, AssistantPlanV2 } from "./v2-contracts";
 
 function objectValue(value: unknown): Record<string, unknown> {
@@ -35,8 +36,17 @@ export async function executeAssistantPlanV2(input: {
   toIso: string;
   compareFromIso: string | null;
   compareToIso: string | null;
+  signal?: AbortSignal;
+  timeZone?: string;
+  selectedPeriod?: boolean;
 }): Promise<AssistantExecutionResult> {
-  const { supabase, organizationId, plan, fromIso, toIso } = input;
+  const { organizationId, plan, fromIso, toIso } = input;
+  const deadline = input.signal ?? AbortSignal.timeout(50000);
+  const supabase = { rpc(name: string, args: Record<string, unknown>) {
+    deadline.throwIfAborted();
+    const request = input.supabase.rpc(name, args);
+    return typeof request.abortSignal === "function" ? request.abortSignal(deadline) : request;
+  } };
   const coverage = objectValue(await rpc(supabase, "assistant_coverage_summary_v2", {
     p_organization_id: organizationId,
     p_from: fromIso,
@@ -44,39 +54,81 @@ export async function executeAssistantPlanV2(input: {
     p_camera_id: plan.legacyPlan.cameraId,
     p_site_id: plan.legacyPlan.siteId,
   }));
+  const coverageCache = new Map<string, Record<string, unknown>>([
+    [JSON.stringify([plan.legacyPlan.cameraId, plan.legacyPlan.siteId, fromIso, toIso]), coverage],
+  ]);
 
-  let calibratedCache: unknown | undefined;
-  const calibrated = async () => {
-    if (calibratedCache !== undefined) return calibratedCache;
-    calibratedCache = await rpc(supabase, "assistant_calibrated_activity_summary_v1", {
-      p_organization_id: organizationId,
-      p_from: fromIso,
-      p_to: toIso,
-      p_camera_id: plan.legacyPlan.cameraId,
-      p_site_id: plan.legacyPlan.siteId,
-    });
-    return calibratedCache;
+  const calibratedCache = new Map<string, unknown>();
+  const calibrated = async (cameraId: string | null, siteId: string | null, from: string, to: string) => {
+    const key = JSON.stringify([cameraId, siteId, from, to]);
+    if (!calibratedCache.has(key)) calibratedCache.set(key, await rpc(supabase, "assistant_calibrated_activity_summary_v1", {
+      p_organization_id: organizationId, p_from: from, p_to: to,
+      p_camera_id: cameraId, p_site_id: siteId,
+    }));
+    return calibratedCache.get(key);
   };
 
   const operationResults: Record<string, unknown> = {};
+  const hybridTelemetry: unknown[] = [];
+  const hybrid = hybridSearchEnabled(organizationId) ? createHybridSearchV3(async (args) => {
+    const timeout = AbortSignal.timeout(2000);
+    const request = input.supabase.rpc("assistant_hybrid_event_search_v3", args);
+    const result = await request.abortSignal(AbortSignal.any([deadline, timeout]));
+    deadline.throwIfAborted();
+    if (result.error && !result.error.code && timeout.aborted) throw timeout.reason;
+    return result;
+  }, undefined, async (id) => {
+    deadline.throwIfAborted();
+    const checked = await supabase.rpc("assistant_search_access_v3", { p_organization_id: id });
+    return !checked.error && checked.data === true;
+  }) : null;
 
   for (const op of plan.operations) {
+    deadline.throwIfAborted();
     const cameraId = op.cameraId ?? plan.legacyPlan.cameraId;
     const siteId = op.siteId ?? plan.legacyPlan.siteId;
+    const opFrom = !input.selectedPeriod && op.fromDate && input.timeZone ? dateOnlyToIso(op.fromDate, input.timeZone)! : fromIso;
+    const opTo = !input.selectedPeriod && op.toDate && input.timeZone ? dateOnlyToIso(addDaysToDateOnly(op.toDate, 1), input.timeZone)! : toIso;
+    const scopeKey = JSON.stringify([cameraId, siteId, opFrom, opTo]);
+    if (!coverageCache.has(scopeKey)) coverageCache.set(scopeKey, objectValue(await rpc(supabase,
+      "assistant_coverage_summary_v2", { p_organization_id: organizationId, p_from: opFrom,
+        p_to: opTo, p_camera_id: cameraId, p_site_id: siteId })));
+    const scopeCoverage = coverageCache.get(scopeKey)!;
 
     switch (op.kind) {
       case "period_summary": {
+        if (op.metric === "people") {
+          if (!hybrid || op.apparentAgeGroup) { operationResults[op.id] = { available: false }; break; }
+          operationResults[op.id] = await rpc(supabase, "assistant_people_appearances_v3", {
+            p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
+            p_camera_id: cameraId, p_site_id: siteId, p_zone_id: op.zoneId,
+            p_after_confirmed_closing: op.afterConfirmedClosing,
+            p_event_types: op.eventTypes.length ? op.eventTypes : null,
+          });
+          break;
+        }
         const summary = await rpc(supabase, "assistant_period_summary", {
           p_organization_id: organizationId,
-          p_from: fromIso,
-          p_to: toIso,
+          p_from: opFrom,
+          p_to: opTo,
           p_camera_id: cameraId,
           p_site_id: siteId,
         });
-        operationResults[op.id] = { summary, calibratedActivity: await calibrated() };
+        operationResults[op.id] = { summary, calibratedActivity: await calibrated(cameraId, siteId, opFrom, opTo) };
         break;
       }
       case "search_events": {
+        const hybridResult = hybrid && hybridOperationEligible(op) &&
+          !plan.plannerNotes.includes("adolescent:unsupported_separate_class") &&
+          !["NO_COVERAGE", "FEATURE_DISABLED"].includes(String(scopeCoverage.dataState))
+          ? await hybrid({ organizationId, from: opFrom, to: opTo,
+            query: op.query ?? plan.legacyPlan.query ?? "", cameraId, siteId,
+            operation: op, limit: plan.legacyPlan.evidenceLimit }) : null;
+        if (hybridResult) {
+          operationResults[op.id] = hybridResult.result;
+          hybridTelemetry.push(hybridResult.telemetry);
+          break;
+        }
         if (
           op.zoneId ||
           op.apparentAgeGroup ||
@@ -88,8 +140,8 @@ export async function executeAssistantPlanV2(input: {
             "assistant_structured_event_search_v3",
             {
               p_organization_id: organizationId,
-              p_from: fromIso,
-              p_to: toIso,
+              p_from: opFrom,
+              p_to: opTo,
               p_camera_id: cameraId,
               p_site_id: siteId,
               p_zone_id: op.zoneId,
@@ -102,13 +154,14 @@ export async function executeAssistantPlanV2(input: {
           );
         } else {
           const result = await searchEvents(organizationId, {
-            query: plan.legacyPlan.query || null,
-            from: fromIso,
-            to: toIso,
+            query: (op.query ?? plan.legacyPlan.query) || null,
+            from: opFrom,
+            to: opTo,
             cameraId,
             siteId,
             limit: plan.legacyPlan.evidenceLimit,
             offset: 0,
+            throwOnError: true,
           });
           operationResults[op.id] = { total: result.total, events: result.rows };
         }
@@ -121,7 +174,7 @@ export async function executeAssistantPlanV2(input: {
         }
         const [a, b] = await Promise.all([
           rpc(supabase, "assistant_period_summary", {
-            p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+            p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
             p_camera_id: cameraId, p_site_id: siteId,
           }),
           rpc(supabase, "assistant_period_summary", {
@@ -137,13 +190,13 @@ export async function executeAssistantPlanV2(input: {
       }
       case "routine_deviation":
         operationResults[op.id] = await rpc(supabase, "assistant_routine_deviation_summary", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "operating_hours":
         operationResults[op.id] = await rpc(supabase, "assistant_operating_hours_summary", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
@@ -154,15 +207,15 @@ export async function executeAssistantPlanV2(input: {
         break;
       case "camera_health_history":
         operationResults[op.id] = await rpc(supabase, "assistant_camera_health_history_v2", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "cross_camera_sequence":
         operationResults[op.id] = await rpc(supabase, "assistant_cross_camera_journeys_v2", {
           p_organization_id: organizationId,
-          p_from: fromIso,
-          p_to: toIso,
+          p_from: opFrom,
+          p_to: opTo,
           p_site_id: siteId,
           p_from_camera_id: op.fromCameraId,
           p_to_camera_id: op.toCameraId,
@@ -171,25 +224,25 @@ export async function executeAssistantPlanV2(input: {
         break;
       case "visual_state":
         operationResults[op.id] = await rpc(supabase, "assistant_visual_state_summary", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "interactions":
         operationResults[op.id] = await rpc(supabase, "assistant_operational_sessions_summary", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "continuity_people":
         operationResults[op.id] = await rpc(supabase, "assistant_continuity_summary", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "continuity_vehicles":
         operationResults[op.id] = await rpc(supabase, "assistant_vehicle_continuity_summary", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
@@ -198,36 +251,46 @@ export async function executeAssistantPlanV2(input: {
           rpc(supabase, "assistant_staff_operational_profile_summary_v1", {
             p_organization_id: organizationId, p_camera_id: cameraId, p_site_id: siteId,
           }),
-          calibrated(),
+          calibrated(cameraId, siteId, opFrom, opTo),
         ]);
         operationResults[op.id] = { profiles, calibratedActivity: activity };
         break;
       }
       case "queue_analysis":
         operationResults[op.id] = await rpc(supabase, "assistant_queue_analysis_v1", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "process_summary":
         operationResults[op.id] = await rpc(supabase, "assistant_operational_process_summary_v1", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
       case "attention_summary":
         operationResults[op.id] = await rpc(supabase, "assistant_attention_summary_v2", {
-          p_organization_id: organizationId, p_from: fromIso, p_to: toIso,
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
           p_camera_id: cameraId, p_site_id: siteId,
         });
         break;
     }
+    operationResults[op.id] = { ...objectValue(operationResults[op.id]), coverage: scopeCoverage };
   }
 
-  const retrievedData = { operationResults, coverage };
+  deadline.throwIfAborted();
+  const retrievedData = { operationResults, coverage, ...(hybridTelemetry.length ? { hybridTelemetry } : {}) };
   return {
     retrievedData,
-    candidateEvidenceIds: collectEvidence(retrievedData).slice(0, 12),
+    candidateEvidenceIds: [...new Set([
+      ...collectEvidence(retrievedData),
+      ...Object.values(operationResults).flatMap((value) => {
+        const payload = objectValue(value);
+        const events = hybrid ? payload.events : null;
+        return Array.isArray(events) ? events.map((event) => objectValue(event).id)
+          .filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)) : [];
+      }),
+    ])].slice(0, 12),
     coverage,
   };
 }

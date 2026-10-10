@@ -19,6 +19,7 @@ import type {
 import styles from "./search.module.css";
 import { useDashboardSourceContext } from "../dashboard-source-context";
 import { allSourcesLabel } from "@/src/lib/source-mode";
+import { evidenceMatchLabel, type EvidenceMatch } from "@/src/assistant/evidence-presentation-v3";
 
 type SiteOption = {
   id: string;
@@ -329,12 +330,14 @@ function AssistantChart({ chart }: { chart: AssistantChartSpec }) {
   );
 }
 
-function EvidenceCard({
+export function EvidenceCard({
   event,
   timeZone,
+  match,
 }: {
   event: AssistantEvidence;
   timeZone: string;
+  match?: EvidenceMatch;
 }) {
   return (
     <Link
@@ -355,8 +358,9 @@ function EvidenceCard({
         <strong>{event.headline}</strong>
         <small>
           {formatDate(event.startedAt, timeZone)} ·{" "}
-          {Math.round(event.confidence * 100)}%
+          confiança do registro: {Math.round(event.confidence * 100)}%
         </small>
+        {evidenceMatchLabel(match) ? <small title="A correspondência da busca não confirma uma detecção visual.">{evidenceMatchLabel(match)}</small> : null}
       </div>
       <i aria-hidden="true">›</i>
     </Link>
@@ -448,6 +452,9 @@ export function AssistantChat({
           throw new Error(
             "Muitas mensagens em sequência. Aguarde um minuto e tente novamente.",
           );
+        }
+        if (code === "assistant_scope_invalid") {
+          throw new Error("Os filtros não são compatíveis. Confira a câmera, o local e o período e tente novamente.");
         }
         throw new Error(
           "O Assistente não conseguiu concluir a pesquisa agora.",
@@ -763,6 +770,7 @@ export function AssistantChat({
                             key={event.id}
                             event={event}
                             timeZone={timeZone}
+                            match={item.evidenceMatches?.[event.id]}
                           />
                         ))}
                       </div>

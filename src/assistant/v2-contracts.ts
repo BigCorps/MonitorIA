@@ -41,6 +41,7 @@ export const AssistantOperationSchema = z.object({
   ]),
   metric: z.enum([
     "events",
+    "people",
     "customers",
     "staff",
     "deliveries",
@@ -53,6 +54,9 @@ export const AssistantOperationSchema = z.object({
     "none",
   ]),
   subject: z.string().trim().max(120).nullable(),
+  query: z.string().trim().max(240).nullable().optional(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   cameraId: z.string().uuid().nullable(),
   siteId: z.string().uuid().nullable(),
   fromCameraId: z.string().uuid().nullable(),

@@ -55,6 +55,7 @@ export function addAssistantUsage(left: AssistantUsage, right: AssistantUsage): 
 }
 
 export async function planAssistantQuery(input: {
+  signal?: AbortSignal;
   organizationId: string;
   message: string;
   currentDate: string;
@@ -141,7 +142,12 @@ export async function planAssistantQuery(input: {
       }],
     }],
     text: { format: zodTextFormat(AssistantPlanV2Schema, "monitoria_assistant_v2_plan") },
-  });
+  }, { signal: input.signal, timeout: 12000, maxRetries: 0 }).catch(() => null);
+  input.signal?.throwIfAborted();
+  if (!response) return {
+    plan: local.plan, responseId: null, usage: ZERO_ASSISTANT_USAGE, model,
+    source: "deterministic_after_fallback" as const, localConfidence: local.confidence,
+  };
 
   const usage = usageFromResponse(response.usage);
   const parsed = AssistantPlanV2Schema.safeParse(response.output_parsed);
@@ -181,6 +187,7 @@ const RecoveryTermsSchema = z.object({
  * não executa consultas nem decide se um evento é evidência.
  */
 export async function suggestEmptySearchTerms(input: {
+  signal?: AbortSignal;
   organizationId: string;
   message: string;
   plan: AssistantPlanV2;
@@ -217,7 +224,7 @@ export async function suggestEmptySearchTerms(input: {
       }],
     }],
     text: { format: zodTextFormat(RecoveryTermsSchema, "monitoria_empty_search_terms") },
-  }, { timeout: 12000, maxRetries: 0 });
+  }, { signal: input.signal, timeout: 12000, maxRetries: 0 });
   const parsed = RecoveryTermsSchema.safeParse(response.output_parsed);
   return { terms: parsed.success ? parsed.data.terms : [], usage: usageFromResponse(response.usage), responseId: response.id };
 }

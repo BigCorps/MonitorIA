@@ -1,0 +1,25 @@
+name: Assistant embeddings worker
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: monitoria-assistant-embeddings-worker
+  cancel-in-progress: false
+jobs:
+  batch:
+    # Deploying code never authorizes processing. Only the owner can approve
+    # this repository variable after the separate operational review.
+    if: github.ref == 'refs/heads/main' && vars.MONITORIA_ASSISTANT_WORKER_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: One bounded batch
+        env:
+          CRON_SECRET: ${{ secrets.MONITORIA_ASSISTANT_CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET"
+          curl --fail --silent --show-error --max-time 55 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://monitoria.cam/api/cron/assistant-embeddings

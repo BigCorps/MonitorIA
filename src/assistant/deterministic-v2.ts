@@ -71,7 +71,7 @@ function explicitNamedZoneMatch<T extends { name: string; aliases?: string[] }>(
   const articles = ["", "da ", "de ", "do ", "das ", "dos "];
   const explicitlyMentioned = items.filter((item) =>
     names(item).some((name) =>
-      prefixes.some((prefix) =>
+      (prefixes.some(prefix => name.startsWith(`${prefix} `)) && query.includes(` ${name} `)) || prefixes.some((prefix) =>
         articles.some((article) =>
           query.includes(` ${prefix} ${article}${name} `),
         ),
@@ -102,6 +102,9 @@ function operation(
     aggregation,
     metric,
     subject: null,
+    query: kind === "search_events" ? legacy.query : null,
+    fromDate: legacy.fromDate,
+    toDate: legacy.toDate,
     cameraId: legacy.cameraId,
     siteId: legacy.siteId,
     fromCameraId: null,
@@ -117,6 +120,7 @@ function operation(
 }
 
 function metricFromText(n: string): AssistantOperation["metric"] {
+  if (/\bpessoas?\b/.test(n)) return "people";
   if (/\b(clientes?|atendimentos? de clientes?)\b/.test(n)) return "customers";
   if (/\b(funcionarios?|funcionarios|equipe|staff)\b/.test(n)) return "staff";
   if (/\b(entregas?|pacotes?|entregadores?)\b/.test(n)) return "deliveries";
@@ -179,6 +183,9 @@ function uniqueOperations(ops: AssistantOperation[]) {
       op.processId,
       op.fromCameraId,
       op.toCameraId,
+      op.query,
+      op.fromDate,
+      op.toDate,
     ].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
@@ -321,7 +328,7 @@ export function planDeterministicallyV2(input: {
     legacy = AssistantPlanSchema.parse({
       ...legacy,
       intent: "search_events",
-      query: "",
+      query: base.plan.query.replace(/\b(criancas?|crianca|adultos?|adulto|provavel|pessoas?)\b/gi, " ").replace(/\s+/g," ").trim(),
     });
     ops.push(
       operation(
@@ -348,7 +355,7 @@ export function planDeterministicallyV2(input: {
     notes.push("adolescent:unsupported_separate_class");
   }
 
-  const explicitCountMetric = n.match(/\bquantos?|quantas?|total\b/) && /\b(clientes?|funcionarios?|funcionários|entregas?|veiculos?|veículos|carros?|motos?|eventos?)\b/.test(n);
+  const explicitCountMetric = n.match(/\bquantos?|quantas?|total\b/) && /\b(pessoas?|clientes?|funcionarios?|funcionários|entregas?|veiculos?|veículos|carros?|motos?|eventos?)\b/.test(n);
   if (explicitCountMetric && !apparentAgeGroup) {
     ops.push(operation("count_metric", "period_summary", "count", metricFromText(n), legacy));
   }
@@ -376,6 +383,45 @@ export function planDeterministicallyV2(input: {
   }
 
   let operations = uniqueOperations(ops);
+  // Each requested subject has its own retrieval text. Never reuse all clauses
+  // as an AND query for every operation in the same HTTP request.
+  const clauses = input.message.split(/[,;?]+|\s+e\s+(?=(?:houve|quais|quantas?|quantos?|mostre|teve|encontre)\b)/i).map(normalize).filter(Boolean);
+  if (clauses.length > 1) {
+    // Parse each clause's explicit camera/date separately, inheriting only
+    // absent constraints. Never merge two periods into an arbitrary global one.
+    for (const clause of clauses) {
+      const clauseBase = planDeterministically({ ...input, message: clause,
+        directory: { sites: input.directory.sites, cameras: input.directory.cameras }, history: [] }).plan;
+      const explicitPeriod = /\b(hoje|ontem|anteontem|semana|mes|ultimos?)\b|20\d{2}-|\d{1,2}\/\d{1,2}/.test(clause);
+      const clauseLegacy = { ...legacy, cameraId: clauseBase.cameraId ?? legacy.cameraId,
+        siteId: clauseBase.siteId ?? legacy.siteId,
+        fromDate: explicitPeriod ? clauseBase.fromDate : legacy.fromDate,
+        toDate: explicitPeriod ? clauseBase.toDate : legacy.toDate };
+      const hard = { zoneId: zone.item?.id ?? null,
+        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(n) ? true : null };
+      if (/\b(houve|teve|mostre|encontre)\b.*\b(entregas?|encomendas?|pacotes?)\b/.test(clause)) {
+        operations.push(operation("deliveries", "search_events", "exists", "deliveries", clauseLegacy,
+          { ...hard, query: "entrega OR encomenda OR pacote OR remessa", subject: "Entregas" }));
+      }
+      if (/\b(acontecimentos? importantes?|merece.*atencao)\b/.test(clause)) {
+        operations.push(operation("important", "search_events", "list", "attention", clauseLegacy,
+          { ...hard, query: "@important", subject: "Acontecimentos importantes" }));
+      }
+      if (/\b(quantos?|quantas?)\b.*\bpessoas?\b/.test(clause)) {
+        operations = operations.filter(op => !(op.kind === "period_summary" && op.metric === "people"));
+        operations.push(operation("people", "period_summary", "count", "people", clauseLegacy, hard));
+      }
+      if (/\b(mostre|encontre)\b/.test(clause) && !/\b(entregas?|encomendas?|pacotes?|acontecimentos? importantes?)\b/.test(clause)) {
+        const age = /\bcriancas?\b/.test(clause) ? "child" : /\badultos?\b/.test(clause) ? "adult" : null;
+        operations.push(operation(`clause${operations.length}`, "search_events", "list", "events", clauseLegacy,
+          { ...hard, query: clauseBase.query.replace(/\b(criancas?|adultos?|pessoas?|provaveis|provavel)\b/g, "").trim(), apparentAgeGroup: age }));
+      }
+    }
+    if (operations.some(op => op.subject === "Entregas" || op.subject === "Acontecimentos importantes")) {
+      operations = operations.filter(op => !(op.kind === "search_events" && op.query === legacy.query && !op.apparentAgeGroup));
+    }
+    operations = uniqueOperations(operations);
+  }
   if (!operations.length) {
     operations = [operation("op1", legacyKind(legacy.intent), aggregationFromText(n), metricFromText(n), legacy)];
   }
@@ -384,16 +430,31 @@ export function planDeterministicallyV2(input: {
   const elliptical =
     n.length <= 55 &&
     (/^e\b/.test(n) ||
-      /^(ontem|anteontem|semana passada|no|na|so|só|apenas|viu|encontrou|achou|teve|houve)\b/.test(
+      /^(mostre so|mostre apenas|ontem|anteontem|semana passada|no|na|so|só|apenas|viu|encontrou|achou|teve|houve)\b/.test(
         n,
       ));
-  if (elliptical && prior && operations.length === 1 && base.plan.intent === "period_summary") {
-    operations = prior.operations.map((op, index) => ({
+  const refinement = /^(e\b|mostre so\b|mostre apenas\b|so\b|apenas\b)/.test(n);
+  if (elliptical && prior && operations.length === 1 && (base.plan.intent === "period_summary" || refinement)) {
+    const newSubject = /\b(criancas?|adultos?|pacotes?|encomendas?|objetos?|entregas?|veiculos?|animais|capacetes?|mochilas?)\b/.test(n);
+    if (refinement && newSubject && !apparentAgeGroup) {
+      const fresh = planDeterministically({ ...input, history: [], directory: { sites: input.directory.sites, cameras: input.directory.cameras } });
+      legacy = AssistantPlanSchema.parse({ ...legacy, intent: "search_events", query: fresh.plan.query });
+    }
+    const inheritedOperations = refinement && newSubject ? operations : prior.operations;
+    operations = inheritedOperations.map((op, index) => ({
       ...op,
+      ...(refinement && newSubject && !op.apparentAgeGroup ? { kind: "search_events" as const, aggregation: "list" as const, query: legacy.query } : {}),
       id: `op${index + 1}`,
-      cameraId: legacy.cameraId ?? op.cameraId,
-      siteId: legacy.siteId ?? op.siteId,
+      cameraId: legacy.cameraId ?? op.cameraId ?? prior.legacyPlan.cameraId,
+      siteId: legacy.siteId ?? op.siteId ?? prior.legacyPlan.siteId,
+      zoneId: zone.item?.id ?? op.zoneId ?? prior.operations[index]?.zoneId ?? null,
+      afterConfirmedClosing: op.afterConfirmedClosing ?? prior.operations[index]?.afterConfirmedClosing ?? null,
+      fromDate: legacy.fromDate,
+      toDate: legacy.toDate,
     }));
+    legacy = AssistantPlanSchema.parse({ ...legacy, query: refinement && newSubject ? legacy.query : prior.legacyPlan.query,
+      cameraId: legacy.cameraId ?? prior.legacyPlan.cameraId,
+      siteId: legacy.siteId ?? prior.legacyPlan.siteId });
     notes.push("structured_context_reused");
   }
 
@@ -431,6 +492,17 @@ function coverageCaution(coverage: Record<string, unknown> | null) {
 }
 
 function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>) {
+  if (op.kind === "period_summary" && op.metric === "people") {
+    if (payload.available === false || typeof payload.totalAppearances !== "number") return "A contagem de aparições de pessoas ainda não está disponível neste recorte. Isso não significa zero pessoas.";
+    return `Foram registradas ${numberValue(payload.totalAppearances)} aparições de pessoas em ${numberValue(payload.totalEvents)} acontecimentos. São observações registradas, não pessoas únicas; a mesma pessoa pode aparecer mais de uma vez.`;
+  }
+  if (op.kind === "search_events" && payload.totalIsExact === false) {
+    const events = arrayValue(payload.events).map(objectValue);
+    if (!events.length) return "Não encontrei registros compatíveis no recorte disponível. Isso não comprova ausência de acontecimentos.";
+    const details = events.slice(0, 4).map((event) =>
+      `${stringValue(event.cameraName) || "Câmera"}: ${stringValue(event.headline) || "Acontecimento"}${formatTime(event.startedAt) ? `, às ${formatTime(event.startedAt)}` : ""}.`).join(" ");
+    return `Selecionei ${events.length} registro(s) compatível(is) para consulta; esta seleção não é uma contagem total. A semelhança de palavras ou significado não confirma uma detecção visual. ${details}`;
+  }
   if (op.kind === "search_events" && op.apparentAgeGroup) {
     const total = numberValue(payload.total ?? payload.totalFound);
     const events = arrayValue(payload.events).map(objectValue);
@@ -571,6 +643,7 @@ function legacyIntentForOperation(op: AssistantOperation): AssistantPlan["intent
 
 function messageForOperation(op: AssistantOperation, original: string) {
   const metricWord: Record<AssistantOperation["metric"], string> = {
+    people: "pessoas",
     events: "eventos", customers: "clientes", staff: "funcionários", deliveries: "entregas",
     vehicles: "veículos", objects: "objetos", camera_health: "câmeras", routine: "rotina",
     attention: "atenção", processes: "processos", none: "eventos",
@@ -617,9 +690,18 @@ export function answerDeterministicallyV2(input: {
 
   for (const op of input.plan.operations) {
     const payload = objectValue(operationResults[op.id]);
+    const scopedAnswer = (text: string) => input.plan.operations.length > 1 && op.fromDate && op.toDate
+      ? `${op.fromDate === op.toDate ? op.fromDate : `${op.fromDate} a ${op.toDate}`}: ${text}` : text;
+    const scopedCaution = coverageCaution(objectValue(payload.coverage));
+    if (scopedCaution) cautions.add(scopedCaution);
     const custom = customOperationAnswer(op, payload);
     if (custom) {
-      parts.push(custom);
+      parts.push(scopedAnswer(custom));
+      if (payload.retrievalFallback === "semantic_timeout" || payload.retrievalFallback === "provider_unavailable") {
+        cautions.add("A busca por significado está temporariamente indisponível. Apresentei os resultados seguros encontrados por palavras.");
+      } else if (payload.retrievalFallback === "no_embeddings") {
+        cautions.add("A busca por significado ainda não cobre este recorte; a resposta usa os registros encontrados por palavras.");
+      }
       if (op.kind === "cross_camera_sequence") cautions.add("Passagens entre câmeras são hipóteses por tempo e características visíveis; não confirmam identidade, rosto ou placa.");
       if (op.kind === "camera_health_history") cautions.add("Incidentes de saúde descrevem qualidade, conexão ou enquadramento; não determinam causa ou intenção.");
       if (op.kind === "search_events" && objectValue(payload).recoveryMatchType === "text_only") {
@@ -645,7 +727,7 @@ export function answerDeterministicallyV2(input: {
       retrievedData: legacyPayload(op, payload),
       allowedEvidenceIds: input.allowedEvidenceIds,
     });
-    parts.push(answer.answer);
+    parts.push(scopedAnswer(answer.answer));
     if (answer.caution) cautions.add(answer.caution);
     for (const id of answer.evidenceEventIds) evidence.add(id);
   }

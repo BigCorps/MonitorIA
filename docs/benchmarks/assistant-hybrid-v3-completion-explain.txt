@@ -1,0 +1,107 @@
+Native PostgreSQL 17 / synthetic corpus only. Constants and vector values omitted.
+Optimized canonical membership predicates; MFA restrictive policies unchanged.
+
+probe: Execution Time=14.52 ms; Planning Time=1.213 ms
+Node Type=Result | Actual Total Time=14.334 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=625 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Nested Loop | Subplan Name=CTE scoped | Actual Total Time=5.636 | Actual Rows=4008 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 1 | Actual Total Time=0.172 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 2 | Actual Total Time=0.19 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 3 | Actual Total Time=0.311 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 4 | Actual Total Time=0.237 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 5 | Actual Total Time=0.173 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 6 | Actual Total Time=0.251 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Nested Loop | Actual Total Time=0.991 | Actual Rows=4 | Actual Loops=1 | Shared Hit Blocks=17 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Seq Scan | Relation Name=cameras | Actual Total Time=0.554 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=8 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Seq Scan | Relation Name=sites | Actual Total Time=0.215 | Actual Rows=2 | Actual Loops=2 | Shared Hit Blocks=9 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Index Scan | Relation Name=events | Index Name=events_site_idx | Actual Total Time=0.853 | Actual Rows=2004 | Actual Loops=4 | Shared Hit Blocks=585 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Result | Subplan Name=CTE vectors | Actual Total Time=0.002 | Actual Rows=0 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 14 | Actual Total Time=0.0 | Actual Rows=0 | Actual Loops=0 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 15 | Actual Total Time=0.0 | Actual Rows=0 | Actual Loops=0 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Hash Join | Subplan Name=CTE fused | Actual Total Time=11.384 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Limit | Actual Total Time=0.007 | Actual Rows=0 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=WindowAgg | Actual Total Time=0.006 | Actual Rows=0 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Sort | Actual Total Time=0.006 | Actual Rows=0 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+          Node Type=CTE Scan | Actual Total Time=0.001 | Actual Rows=0 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Hash | Actual Total Time=11.367 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Subquery Scan | Actual Total Time=11.365 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Limit | Actual Total Time=11.363 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+          Node Type=Sort | Actual Total Time=11.363 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+            Node Type=WindowAgg | Actual Total Time=11.36 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+              Node Type=Sort | Actual Total Time=11.355 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+                Node Type=CTE Scan | Actual Total Time=11.296 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Limit | Subplan Name=CTE selected | Actual Total Time=13.214 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Sort | Actual Total Time=13.213 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Subquery Scan | Actual Total Time=13.208 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=WindowAgg | Actual Total Time=13.206 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+          Node Type=Sort | Actual Total Time=13.201 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+            Node Type=Hash Join | Actual Total Time=13.197 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+              Node Type=CTE Scan | Actual Total Time=1.556 | Actual Rows=4008 | Actual Loops=1 | Shared Hit Blocks=26 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+              Node Type=Hash | Actual Total Time=11.385 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+                Node Type=CTE Scan | Actual Total Time=11.384 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Aggregate | Subplan Name=InitPlan 19 | Actual Total Time=13.218 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=13.214 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Nested Loop | Subplan Name=InitPlan 28 | Actual Total Time=1.076 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=23 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 26 | Actual Total Time=0.348 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 27 | Actual Total Time=0.286 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=0.001 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Index Scan | Relation Name=event_embeddings | Index Name=event_embeddings_pkey | Actual Total Time=1.071 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=23 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Index Scan | Relation Name=events | Index Name=events_pkey | Subplan Name=SubPlan 22 | Actual Total Time=0.41 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=10 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Result | Subplan Name=InitPlan 20 | Actual Total Time=0.184 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Result | Subplan Name=InitPlan 21 | Actual Total Time=0.195 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Aggregate | Subplan Name=InitPlan 29 | Actual Total Time=0.022 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=0.001 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+
+hybrid: Execution Time=48.11 ms; Planning Time=1.371 ms
+Node Type=Result | Actual Total Time=47.646 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=50235 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Nested Loop | Subplan Name=CTE scoped | Actual Total Time=6.367 | Actual Rows=4008 | Actual Loops=1 | Shared Hit Blocks=602 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 1 | Actual Total Time=0.218 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 2 | Actual Total Time=0.234 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 3 | Actual Total Time=0.328 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 4 | Actual Total Time=0.287 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 5 | Actual Total Time=0.179 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 6 | Actual Total Time=0.198 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Nested Loop | Actual Total Time=1.021 | Actual Rows=4 | Actual Loops=1 | Shared Hit Blocks=17 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Seq Scan | Relation Name=cameras | Actual Total Time=0.625 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=8 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Seq Scan | Relation Name=sites | Actual Total Time=0.193 | Actual Rows=2 | Actual Loops=2 | Shared Hit Blocks=9 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Index Scan | Relation Name=events | Index Name=events_site_idx | Actual Total Time=1.021 | Actual Rows=2004 | Actual Loops=4 | Shared Hit Blocks=585 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Nested Loop | Subplan Name=CTE vectors | Actual Total Time=31.379 | Actual Rows=4008 | Actual Loops=1 | Shared Hit Blocks=49610 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 14 | Actual Total Time=0.3 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 15 | Actual Total Time=0.229 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=0.596 | Actual Rows=4008 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Index Scan | Relation Name=event_embeddings | Index Name=event_embeddings_pkey | Actual Total Time=0.006 | Actual Rows=1 | Actual Loops=4008 | Shared Hit Blocks=37586 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Index Scan | Relation Name=events | Index Name=events_pkey | Subplan Name=SubPlan 10 | Actual Total Time=0.001 | Actual Rows=1 | Actual Loops=4008 | Shared Hit Blocks=12781 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Result | Subplan Name=InitPlan 8 | Actual Total Time=0.177 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Result | Subplan Name=InitPlan 9 | Actual Total Time=0.233 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Hash Join | Subplan Name=CTE fused | Actual Total Time=44.281 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50186 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Limit | Actual Total Time=32.254 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=49610 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=WindowAgg | Actual Total Time=32.252 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=49610 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Sort | Actual Total Time=32.246 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=49610 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+          Node Type=CTE Scan | Actual Total Time=32.236 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=49610 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Hash | Actual Total Time=12.011 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Subquery Scan | Actual Total Time=12.008 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Limit | Actual Total Time=12.007 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+          Node Type=Sort | Actual Total Time=12.005 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+            Node Type=WindowAgg | Actual Total Time=12.002 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+              Node Type=Sort | Actual Total Time=11.996 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+                Node Type=CTE Scan | Actual Total Time=11.991 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=576 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Limit | Subplan Name=CTE selected | Actual Total Time=46.309 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Sort | Actual Total Time=46.308 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Subquery Scan | Actual Total Time=46.299 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=WindowAgg | Actual Total Time=46.296 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+          Node Type=Sort | Actual Total Time=46.288 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+            Node Type=Hash Join | Actual Total Time=46.281 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+              Node Type=CTE Scan | Actual Total Time=1.749 | Actual Rows=4008 | Actual Loops=1 | Shared Hit Blocks=26 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+              Node Type=Hash | Actual Total Time=44.282 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50186 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+                Node Type=CTE Scan | Actual Total Time=44.279 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50186 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Aggregate | Subplan Name=InitPlan 19 | Actual Total Time=46.313 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=46.308 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=50212 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Nested Loop | Subplan Name=InitPlan 28 | Actual Total Time=1.266 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=23 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 26 | Actual Total Time=0.536 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Result | Subplan Name=InitPlan 27 | Actual Total Time=0.256 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=0.001 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=Index Scan | Relation Name=event_embeddings | Index Name=event_embeddings_pkey | Actual Total Time=1.26 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=23 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+      Node Type=Index Scan | Relation Name=events | Index Name=events_pkey | Subplan Name=SubPlan 22 | Actual Total Time=0.445 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=10 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Result | Subplan Name=InitPlan 20 | Actual Total Time=0.183 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=2 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+        Node Type=Result | Subplan Name=InitPlan 21 | Actual Total Time=0.253 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=5 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+  Node Type=Aggregate | Subplan Name=InitPlan 29 | Actual Total Time=0.035 | Actual Rows=1 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
+    Node Type=CTE Scan | Actual Total Time=0.002 | Actual Rows=2 | Actual Loops=1 | Shared Hit Blocks=0 | Shared Read Blocks=0 | Temp Read Blocks=0 | Temp Written Blocks=0
