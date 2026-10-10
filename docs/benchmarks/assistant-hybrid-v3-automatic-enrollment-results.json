@@ -1,0 +1,152 @@
+{
+  "sourceSha": "e9d5e89c409c5a91615ed10b6b5461bc6e0a20a9",
+  "catalogCapturedAt": "2026-10-10T20:26:10.862261+00:00",
+  "historyFingerprint": "bd5a8c218e2171af91dcfe36f1744a4f",
+  "method": "current catalog reconstruction; history stored as metadata, NOT inferred replay",
+  "platformLimitations": [
+    "Auth/Storage dependency tables synthetic; auth uid/jwt/role and product hooks observed",
+    "Supabase services, vault, extension ACLs, pool/API not reproduced; privileged platform role grants outside app scope not copied",
+    "No table rows/customer data copied; no paid provider calls"
+  ],
+  "roleAttributesAndMemberships": {
+    "roles": 8,
+    "memberships": 14,
+    "matched": true,
+    "postgresSuperuser": false,
+    "postgresBypassRls": true
+  },
+  "comparison": {
+    "schemas": {
+      "remoteCount": 2,
+      "localCount": 2,
+      "differences": []
+    },
+    "defaultAcls": {
+      "remoteCount": 6,
+      "localCount": 6,
+      "differences": []
+    },
+    "relations": {
+      "remoteCount": 153,
+      "localCount": 153,
+      "differences": []
+    },
+    "columns": {
+      "remoteCount": 2422,
+      "localCount": 2422,
+      "differences": []
+    },
+    "constraints": {
+      "remoteCount": 1302,
+      "localCount": 1302,
+      "differences": []
+    },
+    "indexes": {
+      "remoteCount": 660,
+      "localCount": 660,
+      "differences": []
+    },
+    "sequences": {
+      "remoteCount": 10,
+      "localCount": 10,
+      "differences": []
+    },
+    "enums": {
+      "remoteCount": 13,
+      "localCount": 13,
+      "differences": []
+    },
+    "policies": {
+      "remoteCount": 276,
+      "localCount": 276,
+      "differences": []
+    },
+    "triggers": {
+      "remoteCount": 102,
+      "localCount": 102,
+      "differences": []
+    },
+    "functions": {
+      "remoteCount": 333,
+      "localCount": 333,
+      "differences": []
+    }
+  },
+  "postgres": "PostgreSQL 17.10 (Debian 17.10-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+  "databaseLocale": {
+    "remote": {
+      "collation": "en_US.UTF-8",
+      "ctype": "en_US.UTF-8",
+      "encoding": "UTF8",
+      "provider": "i",
+      "text_search_config": "pg_catalog.english",
+      "locale": "en-US",
+      "collation_version": "153.121",
+      "icu_rules": null
+    },
+    "local": {
+      "collation": "en_US.UTF-8",
+      "ctype": "en_US.UTF-8",
+      "encoding": "UTF8",
+      "provider": "i",
+      "locale": "en-US",
+      "collation_version": "153.120",
+      "text_search_config": "pg_catalog.english"
+    }
+  },
+  "migrationSha256": "85440bc3775cff17f723303a09e519faaef9e7d0326fc8c0cec49f621c936c62",
+  "migration": {
+    "observedLock": "AccessExclusiveLock on events; deployment requires maintenance/lock budget",
+    "readerBlockedApplyMs": 174.79872900003102,
+    "rollbackAfterInjectedFailure": "all additive objects rolled back",
+    "scope": "empty reconstructed schema; NOT a production DDL duration estimate"
+  },
+  "activationBundle": "all three pending files + history atomic; injected late error rolls all back; applied locally with OFF/empty allowlist/automatic enrollment OFF",
+  "activationGuardsSha256": "9fb857f54d74e6e9b7b871c4ef2fe712fd02cbef50bbe8eb69cb6d76ffe63b45",
+  "automaticEnrollmentChecks": [
+    "automatic mode needs no UUID list; nonexistent/unentitled denied; canonical legacy allowed",
+    "new eligible tenant auto-enqueues; expiry between claim/finish prevents vector publication",
+    "canonical trial onboarding/capture/exploration/expiration/purge transitions",
+    "manual allowance expiration re-evaluated; quota not used as entitlement substitute",
+    "Standard activation/cancel-at-period-end/grace/suspension/payment/expiry canonical transitions",
+    "VIP active/grace/suspended/cancelled contract and project use canonical eligibility",
+    "opt-out, OFF kill switch, member/MFA/tenant guards and anon deny"
+  ],
+  "activationChecks": [
+    "optimized/canonical SELECT policies identical for four JWT/MFA/tenant contexts",
+    "private membership helper restricted to current UID",
+    "finish blocked on source then control disabled: no vector published; fixture restored"
+  ],
+  "httpTest": {
+    "postgrestImage": "postgrest/postgrest@sha256:0a46780309a604cdc8b56c776c6e5e15788ce58174d709e40459ab5a2d44d228",
+    "network": "none; HTTP over Unix socket; no paid project",
+    "checks": [
+      "anon denied",
+      "aal1 denied",
+      "outsider denied",
+      "expired denied",
+      "bad-signature denied",
+      "valid AAL2 RPC; tenant spoof denied; expired/deleted evidence excluded",
+      "direct event/embedding reads retain RLS",
+      "exact six structured appearances over HTTP; semantic top-k not counted",
+      "membership revocation denies still-valid JWT"
+    ],
+    "limitations": [
+      "JWT signed locally; actual Auth issuance/cookie renewal/MFA enrollment not exercised",
+      "Storage signing service and Next SSR browser flow require approved environment verification"
+    ]
+  },
+  "checks": [
+    "new private tables reject anon/authenticated despite observed default ACLs; indexing/backfill controls OFF",
+    "RLS/MFA/membership/MCP/role execute isolation",
+    "36 golden scoped questions with real canonical types",
+    "empty embeddings retain lexical retrieval; transaction rollback restores vectors",
+    "real BEFORE/AFTER triggers, generated hash, tags/payload, undelete and expiration atomicity",
+    "hard delete FK cascade; cross-tenant write rejected",
+    "two worker connections: unique leases and exact shared reservation; updater/finish lock wait and stale CAS rejected",
+    "clock expiry hidden by RLS/search before physical cleanup; claim purges expired vectors",
+    "exhausted lease terminal; worker returns empty with control OFF"
+  ],
+  "success": true,
+  "validatedBaseSha": "b3af7c73d6a067e4622bc950f42c77642b03615a"
+}

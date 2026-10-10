@@ -260,14 +260,20 @@ def main():
                 assert c.execute("select count(*) from information_schema.columns where table_schema='public' and table_name='events' and column_name='assistant_embedding_hash'").fetchone()[0]==0
                 assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==153
                 execute(c,bundle)
-                assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==155
-                report['activationBundle']='both pending files + history atomic; injected late error rolls all back; applied locally with OFF/empty allowlist'
+                assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==153+len(prepare.FILES)
+                report['activationBundle']='all three pending files + history atomic; injected late error rolls all back; applied locally with OFF/empty allowlist/automatic enrollment OFF'
                 report['activationGuardsSha256']=hashlib.sha256(guards.read_bytes()).hexdigest()
                 assert c.execute('select organization_ids from private.assistant_embedding_control_v3').fetchone()[0]==[]
                 # Test fixtures, never a remote enablement. Controls remain OFF.
                 c.execute('update private.assistant_embedding_control_v3 set organization_ids=%s',[[native.ORG]])
             else:execute(c,source)
             native.seed(c)
+            if args.activation_guards:
+                # Explicit synthetic legacy entitlement for the existing queue tests.
+                c.execute('insert into public.billing_accounts(organization_id,entitlement_enforcement_enabled) values(%s,false) on conflict(organization_id) do update set entitlement_enforcement_enabled=false',[native.ORG])
+                auto_spec=importlib.util.spec_from_file_location('automatic',ROOT/'scripts/validate-assistant-automatic-enrollment-v3.py')
+                automatic=importlib.util.module_from_spec(auto_spec);auto_spec.loader.exec_module(automatic)
+                report['automaticEnrollmentChecks']=automatic.run(native,c)
             if args.activation_guards:
                 activation_spec=importlib.util.spec_from_file_location('activation',ROOT/'scripts/validate-assistant-activation-v3.py')
                 activation=importlib.util.module_from_spec(activation_spec);activation_spec.loader.exec_module(activation)

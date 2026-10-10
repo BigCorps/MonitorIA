@@ -15,9 +15,11 @@ where created_at>=now()-interval '7 days' and metadata->>'purpose'='assistant_qu
   and metadata->'assistant_search_v3'->>'version'='3'
 group by 1 order by 1;
 
-select enabled,backfill_enabled,cardinality(organization_ids) as allowed_organizations,
+select enabled,backfill_enabled,automatic_enrollment,cardinality(organization_ids) as canary_organizations,
   daily_token_limit,budget_day,reserved_tokens
 from private.assistant_embedding_control_v3;
+select count(*) as currently_eligible_organizations from public.organizations
+where private.assistant_embedding_org_enabled_v3(id);
 select status,count(*) as jobs,min(next_retry_at) as next_due from private.assistant_embedding_jobs_v3 group by status;
 -- CPU/connection/spill/request usage must additionally be checked in the native
 -- Supabase/Vercel monitoring; these counters do not estimate compute billing.

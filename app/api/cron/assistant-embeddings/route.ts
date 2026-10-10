@@ -15,6 +15,9 @@ export async function GET(request: NextRequest) {
   if (process.env.MONITORIA_ASSISTANT_EMBEDDINGS_V3_ENABLED !== "true") {
     return NextResponse.json({ ok: true, enabled: false });
   }
+  if (!process.env.OPENAI_API_KEY?.trim()) {
+    return NextResponse.json({ ok: false, error: "embedding_provider_unconfigured" }, { status: 503 });
+  }
   try {
     const admin = createAdminClient();
     const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(50000)]);
