@@ -159,6 +159,14 @@ def benchmark(c,source,out,label,samples):
 
 def validate(c,socket,database):
     checks=[]
+    identity(c,'postgres')
+    assert c.execute('select enabled,backfill_enabled from private.assistant_embedding_control_v3').fetchone()==(False,False)
+    for table in ['private.assistant_embedding_control_v3','private.assistant_embedding_jobs_v3']:
+        for role in ['anon','authenticated']:
+            assert c.execute("select has_table_privilege(%s,%s,'SELECT,INSERT,UPDATE,DELETE')",[role,table]).fetchone()[0] is False
+        for privilege in ['SELECT','INSERT','UPDATE','DELETE']:
+            assert c.execute("select has_table_privilege('service_role',%s,%s)",[table,privilege]).fetchone()[0] is True
+    checks.append('new private tables reject anon/authenticated despite observed default ACLs; indexing/backfill controls OFF')
     for role,user,aal,client in [('anon',USER,'aal2',None),('service_role',USER,'aal2',None),('authenticated',OTHER_USER,'aal2',None),('authenticated',USER,'aal1',None),('authenticated',USER,'aal2','not-granted')]:assert_denied(c,role,user,aal,client)
     identity(c,'postgres')
     c.execute('insert into public.mcp_oauth_grants(user_id,client_id,organization_id) values(%s,%s,%s)',[USER,'synthetic-granted',ORG])
@@ -166,7 +174,8 @@ def validate(c,socket,database):
     identity(c);assert search(c)['returnedCount']>0;checks.append('RLS/MFA/membership/MCP/role execute isolation')
     identity(c,'postgres')
     assert c.execute("select has_function_privilege('authenticated','private.assistant_embedding_event_changed_v3()','EXECUTE')").fetchone()[0] is False
-    assert c.execute("select bool_and(not prosecdef) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'assistant_%%_v3'").fetchone()[0] is True
+    # Assert only the four new RPCs, not historical v3 RPCs already in production.
+    assert c.execute("select count(*)=4 and bool_and(not prosecdef) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('assistant_claim_embedding_jobs_v3','assistant_finish_embedding_job_v3','assistant_enqueue_embedding_backfill_v3','assistant_hybrid_event_search_v3')").fetchone()[0] is True
     identity(c)
     assert c.execute('select count(*) from public.event_embeddings').fetchone()[0]==9
     identity(c,aal='aal1');assert c.execute('select count(*) from public.event_embeddings').fetchone()[0]==0
@@ -280,6 +289,7 @@ def migration_locks_and_atomicity(socket,source):
       'scope':'empty reconstructed schema; NOT a production DDL duration estimate'}
 
 def main():
+    if not __debug__:raise ValueError('validation requires Python assertions enabled')
     parser=argparse.ArgumentParser();parser.add_argument('--output',default='work/hybrid-native');parser.add_argument('--samples',type=int,default=40)
     parser.add_argument('--skip-baseline',action='store_true',help='only corrected measurement; no remote connection')
     parser.add_argument('--skip-benchmark',action='store_true',help='schema/lifecycle checks only; no timing claims')

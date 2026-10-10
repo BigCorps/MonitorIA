@@ -1,5 +1,7 @@
 # Pesquisa IA 3.0 — revisão corretiva dos Gates 2/3
 
+Validação posterior contra o catálogo atual: [reconciliação do histórico, PostgreSQL 17 e bloqueadores do piloto](ASSISTANT-HYBRID-SEARCH-V3-SCHEMA-RECONCILIATION.md). Substitui a pendência anterior de reconstrução do schema de aplicação; não resolve o histórico divergente nem reproduz toda a plataforma Supabase.
+
 Base aprovada: `6584e0094faf29a06315b799b5e4acb59655310a`, PR #4, branch `feature/assistant-hybrid-search-v3`. Validação em 10/10/2026, sem produção, deploy, backfill ou ativação. Flags e controles permanecem OFF. Este relatório complementa os resultados WASM anteriores.
 
 ## Correção e contrato

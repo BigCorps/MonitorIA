@@ -1,5 +1,7 @@
 # Pesquisa IA 3.0 — Gates 2/3 para revisão
 
+Validação posterior contra o catálogo atual: [reconciliação do histórico, PostgreSQL 17 e bloqueadores do piloto](ASSISTANT-HYBRID-SEARCH-V3-SCHEMA-RECONCILIATION.md). Substitui a pendência anterior de reconstrução do schema de aplicação; não resolve o histórico divergente nem reproduz toda a plataforma Supabase.
+
 Revisão corretiva posterior: [gatilhos, PostgreSQL nativo, performance e pendências de ativação](ASSISTANT-HYBRID-SEARCH-V3-CORRECTIVE-REVIEW.md). Os números WASM abaixo são históricos e não substituem as novas medições.
 
 Base: branch `feature/assistant-hybrid-search-v3`, commit inicial `ca4efcefe9f4d122ca32211c71aa4049255645a5`, main observada `eab74ed0e36103dbbe7f810e35f85b7fbc4cf4ec`. Gate 1 preservado. Código dos Gates 2/3 entregue atrás de flags OFF; não equivale a autorização de rollout. PR #4. Agent 1.0.3 e workflows nativos intactos.
