@@ -52,7 +52,7 @@ export function createHybridSearchV3(rpc: SearchRpc, embed: EmbedTexts = embedTe
     const telemetry: HybridTelemetry = { mode: "lexical", fallback: "none", latencyMs: 0,
       embeddingTokens: 0, embeddingCostUsd: 0, returnedCount: result.returnedCount,
       embeddingCoverage: Number(result.embeddingCoverage ?? 0) };
-    // The first RPC reports eligible embedding count even without query vector.
+    // The first RPC reports eligible presence (0/1), never a total/percentage.
     if (!telemetry.embeddingCoverage) telemetry.fallback = "no_embeddings";
     else if (!text) telemetry.fallback = "unsafe_or_empty_query";
     else if (providerUnavailable || embeddingCalls >= 3 && !cache.has(text)) telemetry.fallback = "provider_unavailable";

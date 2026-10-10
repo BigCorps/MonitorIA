@@ -99,8 +99,10 @@ begin
     delete from private.assistant_embedding_jobs_v3 where event_id=new.id;
     return new;
   end if;
-  if tg_op='UPDATE' and old.assistant_embedding_hash=new.assistant_embedding_hash
-    and old.organization_id=new.organization_id and old.expires_at=new.expires_at then return new; end if;
+  if tg_op='UPDATE' and old.assistant_embedding_hash is not distinct from new.assistant_embedding_hash
+    and old.organization_id is not distinct from new.organization_id
+    and old.expires_at is not distinct from new.expires_at
+    and old.deleted_at is not distinct from new.deleted_at then return new; end if;
   delete from public.event_embeddings where event_id=new.id;
   if (select enabled from private.assistant_embedding_control_v3 where singleton) then
     insert into private.assistant_embedding_jobs_v3(event_id,organization_id,source_hash)
@@ -113,8 +115,9 @@ begin
   return new;
 end; $$;
 revoke all on function private.assistant_embedding_event_changed_v3() from public,anon,authenticated,service_role;
-create trigger assistant_embedding_event_changed_v3 after insert or update of
-  headline,summary,primary_event_type,corrected_event_type,deleted_at,expires_at,organization_id
+-- AFTER observes stored generated columns after every BEFORE trigger. UPDATE OF
+-- would miss headline edits made by events_refresh_headline on payload/tags.
+create trigger assistant_embedding_event_changed_v3 after insert or update
   on public.events for each row execute function private.assistant_embedding_event_changed_v3();
 
 create function private.assistant_embedding_validate_v3()
@@ -232,7 +235,8 @@ create function public.assistant_hybrid_event_search_v3(
   p_after_confirmed_closing boolean default null,p_requires_review boolean default null,
   p_review_filter text default 'all',p_has_people boolean default null,p_has_vehicles boolean default null,
   p_min_confidence numeric default null,p_limit integer default 12)
-returns jsonb language plpgsql stable security invoker set search_path = '' set statement_timeout = '1500ms' as $$
+returns jsonb language plpgsql stable security invoker set search_path = ''
+  set statement_timeout = '1500ms' set plan_cache_mode = 'force_custom_plan' as $$
 declare v_query text; v_important boolean; v_range text; v_start time; v_end time; v_result jsonb;
 begin
   if (select auth.uid()) is null or not private.is_org_member(p_organization_id)
@@ -246,8 +250,13 @@ begin
   v_range=substring(coalesce(p_query,'') from '@time=([0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})');
   if v_range is not null then v_start=split_part(v_range,'-',1)::time; v_end=split_part(v_range,'-',2)::time; end if;
   v_query=btrim(regexp_replace(regexp_replace(coalesce(p_query,''),'@time=[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}',' ','g'),'@important',' ','gi'));
+  -- Share one RLS/filter pass across ranking and evidence hydration. Spool only
+  -- the columns needed below, not analyzed_payload/tags or unrelated metadata.
   with scoped as materialized (
-    select e.*,c.name as camera_name,s.name as site_name
+    select e.id,e.started_at,e.ended_at,e.headline,e.summary,e.confidence,e.requires_review,
+      e.camera_id,e.site_id,e.corrected_event_type,e.primary_event_type,
+      e.operational_session_id,e.interaction_group_id,e.assistant_embedding_hash,e.search_document,
+      c.name as camera_name,s.name as site_name
     from public.events e join public.cameras c on c.id=e.camera_id and c.organization_id=p_organization_id
       join public.sites s on s.id=e.site_id and s.organization_id=p_organization_id
     where e.organization_id=p_organization_id and e.deleted_at is null and e.expires_at>now()
@@ -278,15 +287,18 @@ begin
     from scoped where v_query='' or search_document @@ websearch_to_tsquery('portuguese'::regconfig,v_query)
       or headline ilike '%'||v_query||'%' or summary ilike '%'||v_query||'%'
     order by rank limit 100
-  ), vectors as materialized (
-    select e.id,b.embedding operator(extensions.<=>) p_embedding as distance
+  ), eligible_embeddings as not materialized (
+    select e.id,b.embedding
     from scoped e join public.event_embeddings b on b.event_id=e.id and b.organization_id=p_organization_id
     where b.model='text-embedding-3-small' and b.dimensions=768 and b.text_version=1
       and b.source_hash=e.assistant_embedding_hash and b.expires_at>now() and extensions.vector_dims(b.embedding)=768
+  ), vectors as materialized (
+    select id,embedding operator(extensions.<=>) p_embedding as distance
+    from eligible_embeddings where p_embedding is not null
   ), semantic as (
     select id,row_number() over(order by distance,id) as rank from vectors
     where distance<=0.35 order by distance,id limit 100
-  ), fused as (
+  ), fused as materialized (
     select coalesce(l.id,s.id) as id,coalesce(1.0/(60+l.rank),0)+coalesce(1.0/(60+s.rank),0) as score,
       l.id is not null as lexical_match,s.id is not null as semantic_match
     from lexical l full join semantic s on l.id=s.id
@@ -299,7 +311,10 @@ begin
     limit greatest(1,least(coalesce(p_limit,12),50))
   )
   select jsonb_build_object('total',null,'totalIsExact',false,'returnedCount',(select count(*) from selected),
-    'embeddingCoverage',(select count(*) from vectors),'retrievalMode',case when p_embedding is null then 'lexical' else 'hybrid' end,
+    -- Presence only (0/1), NOT a count or coverage percentage. EXISTS stops at
+    -- the first eligible source and never computes cosine for the lexical probe.
+    'embeddingCoverage',case when exists(select 1 from eligible_embeddings) then 1 else 0 end,
+    'retrievalMode',case when p_embedding is null then 'lexical' else 'hybrid' end,
     'events',coalesce((select jsonb_agg(jsonb_build_object('id',id,'startedAt',started_at,'endedAt',ended_at,
       'headline',headline,'summary',summary,'eventType',coalesce(corrected_event_type,primary_event_type),
       'confidence',confidence,'requiresReview',requires_review,'cameraId',camera_id,'cameraName',camera_name,

@@ -43,6 +43,7 @@ test("Gates 2/3 — PostgreSQL real isolado, pgvector, RLS, MFA, lifecycle e mat
       await asUser(db,async()=>{
         await assert.rejects(searchFixture(db,{p_embedding:'[1,0]'}),/embedding_dimensions_invalid/);
         const result=await searchFixture(db);assert.ok(result.returnedCount>0);assert.equal(result.retrievalMode,'lexical');
+        assert.equal(result.embeddingCoverage,1); // presence, not an expensive exact coverage count
       });
       await db.exec('begin; delete from event_embeddings;');
       try {
@@ -56,6 +57,44 @@ test("Gates 2/3 — PostgreSQL real isolado, pgvector, RLS, MFA, lifecycle e mat
       await assert.rejects(db.query("update event_embeddings set organization_id=$1 where event_id=$2",[OTHER_ORG,uuid(1)]),/embedding_source_invalid/);
       await assert.rejects(asUser(db,()=>db.query("select public.assistant_claim_embedding_jobs_v3(16)")),/permission denied/);
       await assert.rejects(asUser(db,()=>db.query("delete from event_embeddings")),/permission denied/);
+    });
+    await t.test("real BEFORE headline refresh invalidates derived vectors on payload/tags updates and undelete", async () => {
+      const canonical=await readFile('supabase/migrations/20260729184500_profile_editor_headlines_roles.sql','utf8');
+      const triggers=canonical.slice(canonical.indexOf('create or replace function private.monitoria_event_headline('),canonical.indexOf('update public.events\nset headline'));
+      await db.exec('begin');
+      try {
+        await db.exec(triggers);
+        await db.exec('update private.assistant_embedding_control_v3 set enabled=true');
+        const id=uuid(99);
+        await db.query(`insert into events(id,organization_id,camera_id,site_id,summary,primary_event_type,started_at,ended_at,expires_at)
+          values($1,$2,$3,$4,'Registro','scene_change',now(),now(),'2099-01-01')`,[id,ORG,CAM,SITE]);
+        const store=()=>db.query(`insert into event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
+          select id,organization_id,'text-embedding-3-small',768,$2,assistant_embedding_hash,1,expires_at from events where id=$1`,[id,vector768()]);
+        const state=async()=>(await db.query<{hash:string;headline:string}>(`select assistant_embedding_hash as hash,headline from events where id=$1`,[id])).rows[0];
+        const checkJob=async(hash:string)=>assert.equal((await db.query<{source_hash:string}>('select source_hash from private.assistant_embedding_jobs_v3 where event_id=$1',[id])).rows[0].source_hash,hash);
+        const initial=await state();await store();
+        const jobs=await asUser(db,async()=>(await db.query<{jobs:any[]}>('select public.assistant_claim_embedding_jobs_v3(16) as jobs')).rows[0].jobs,{},'service_role') as any[];
+        const lease=jobs.find(job=>job.eventId===id);assert.ok(lease);
+        await db.query('update events set tags=$1 where id=$2',[['package_handled'],id]);
+        const tagged=await state();assert.match(tagged.headline,/pacote/);assert.notEqual(tagged.hash,initial.hash);
+        assert.equal((await db.query('select 1 from event_embeddings where event_id=$1',[id])).rows.length,0);await checkJob(tagged.hash);
+        await asUser(db,async()=>assert.equal((await db.query<{ok:boolean}>(
+          'select public.assistant_finish_embedding_job_v3($1,$2,$3,$4) as ok',[id,lease.leaseToken,lease.sourceHash,vector768()])).rows[0].ok,false),{},'service_role');
+        await store();
+        await db.query('update events set tags=tags where id=$1',[id]);
+        assert.equal((await db.query('select 1 from event_embeddings where event_id=$1',[id])).rows.length,1);
+        await db.query('update events set analyzed_payload=$1 where id=$2',[JSON.stringify({headline:'Animal no portão'}),id]);
+        const payload=await state();assert.equal(payload.headline,'Animal no portão');assert.notEqual(payload.hash,tagged.hash);
+        assert.equal((await db.query('select 1 from event_embeddings where event_id=$1',[id])).rows.length,0);await checkJob(payload.hash);
+        await db.query('update events set deleted_at=now() where id=$1',[id]);
+        assert.equal((await db.query('select 1 from private.assistant_embedding_jobs_v3 where event_id=$1',[id])).rows.length,0);
+        await db.query('update events set deleted_at=null where id=$1',[id]);await checkJob(payload.hash);
+        await store();
+        await db.exec('update private.assistant_embedding_control_v3 set enabled=false');
+        await db.query('update events set analyzed_payload=$1 where id=$2',[JSON.stringify({headline:'Pessoa na entrada'}),id]);
+        assert.equal((await db.query('select 1 from event_embeddings where event_id=$1',[id])).rows.length,0);
+        assert.equal((await db.query('select 1 from private.assistant_embedding_jobs_v3 where event_id=$1',[id])).rows.length,0);
+      } finally {await db.exec('rollback');}
     });
     await t.test("idempotent updates, soft deletion, expiry and hard-delete cascade", async () => {
       await db.query('update events set summary=summary where id=$1',[uuid(1)]);

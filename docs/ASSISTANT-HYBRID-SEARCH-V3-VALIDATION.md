@@ -1,5 +1,7 @@
 # Pesquisa IA 3.0 — Gates 2/3 para revisão
 
+Revisão corretiva posterior: [gatilhos, PostgreSQL nativo, performance e pendências de ativação](ASSISTANT-HYBRID-SEARCH-V3-CORRECTIVE-REVIEW.md). Os números WASM abaixo são históricos e não substituem as novas medições.
+
 Base: branch `feature/assistant-hybrid-search-v3`, commit inicial `ca4efcefe9f4d122ca32211c71aa4049255645a5`, main observada `eab74ed0e36103dbbe7f810e35f85b7fbc4cf4ec`. Gate 1 preservado. Código dos Gates 2/3 entregue atrás de flags OFF; não equivale a autorização de rollout. PR #4. Agent 1.0.3 e workflows nativos intactos.
 
 ## Implementação
@@ -21,7 +23,7 @@ Migration pendente: `supabase/migrations/20261010190245_assistant_hybrid_search_
 - Organização, câmera, local, período semiaberto, zona, tipo efetivo corrigido, idade visual com confiança >=0,60, encerramento confirmado, revisão, confiança, presença de pessoas/veículos e diretivas locais `@time`/`@important` entram **antes** do ranking.
 - FTS português + busca exata de cosseno dos vetores elegíveis, RRF k=60. Modelo/dimensão/versão/hash/expiração precisam coincidir. Limiar experimental de distância 0,35, ainda não calibrado com embeddings reais.
 - Deduplicação por evento e sessão/grupo de interação, com desempate estável. IDs reais e tipo de match lexical/semantic/hybrid, nunca nova confirmação visual.
-- Primeiro probe lexical mede cobertura de embeddings; tabela vazia evita OpenAI. Cache somente na requisição e limite de três consultas distintas por requisição. Falha/timeout do provedor retorna o resultado lexical do mesmo RPC, preservando filtros. Falha de banco não vira zero. RPC ainda não instalada é fallback legado explícito.
+- Primeiro probe lexical verifica presença de embeddings válidos (`embeddingCoverage` é 0/1, não uma contagem ou percentual); tabela vazia evita OpenAI. Cache somente na requisição e limite de três consultas distintas por requisição. Falha/timeout do provedor retorna o resultado lexical do mesmo RPC, preservando filtros. Falha de banco não vira zero. RPC ainda não instalada é fallback legado explícito.
 - Top-k retorna `total=null`, `totalIsExact=false`, `returnedCount`. Agregações count/rank/first/last/duration continuam no motor determinístico existente, sem “total semântico”. A resposta descreve seleção, não contagem total; ausência de resultado não prova ausência de acontecimento.
 - Recuperação composta permanece no executor da mesma requisição, com uma resposta. Nenhuma nova requisição/frontend ou segundo balão. Replanejamento individual de operações permanece Gate 4.
 - No caminho v3, hidratação usa cliente autenticado, valida RLS, eventos/ativos não apagados nem expirados, remove evidências que perderam acesso **antes** da resposta/persistência e propaga falhas técnicas sanitizadas. Flag OFF preserva RPCs, coleta de evidências e recuperação atuais.

@@ -1,0 +1,91 @@
+{
+  "date": "2026-10-10",
+  "baselineSha": "6584e0094faf29a06315b799b5e4acb59655310a",
+  "scope": "isolated synthetic native PostgreSQL; no HTTP/provider/production; measurements and corrected checks performed separately",
+  "postgres": "PostgreSQL 17.10 (Debian 17.10-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+  "pgvector": "0.8.2",
+  "image": "pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966",
+  "schema": {
+    "complete": false,
+    "appliedCount": 119,
+    "failed": "20260820223000_dashboard_operation_patterns_production.sql",
+    "error": "syntax error at or near \"window\"\nLINE 808:               nullif(window->>'weekday', '')::integer,\n                               ^",
+    "sqlstate": "42601",
+    "platform": "synthetic Auth/Storage dependencies; no Supabase services"
+  },
+  "baseline": {
+    "probe": {
+      "p50Ms": 1584.5772259999649,
+      "p95Ms": 1758.874907000063,
+      "samples": 40,
+      "returned": 1,
+      "coverage": 4008,
+      "explainExecutionMs": 1506.016
+    },
+    "hybrid": {
+      "p50Ms": 1548.082579000038,
+      "p95Ms": 1703.2811689996379,
+      "samples": 40,
+      "returned": 2,
+      "coverage": 4008,
+      "explainExecutionMs": 1525.762
+    },
+    "twoRpcWithoutProviderOrHttp": {
+      "p50Ms": 3171.028856000248,
+      "p95Ms": 3491.1981779996495
+    },
+    "activeTenantVectors": 4009,
+    "dimensions": 768,
+    "ann": false
+  },
+  "corrected": {
+    "probe": {
+      "p50Ms": 744.6391299999959,
+      "p95Ms": 817.3708539998188,
+      "samples": 40,
+      "returned": 1,
+      "coverage": 1,
+      "explainExecutionMs": 787.222
+    },
+    "hybrid": {
+      "p50Ms": 1494.365259999995,
+      "p95Ms": 1620.2033360000314,
+      "samples": 40,
+      "returned": 2,
+      "coverage": 1,
+      "explainExecutionMs": 1611.958
+    },
+    "twoRpcWithoutProviderOrHttp": {
+      "p50Ms": 2248.695518999739,
+      "p95Ms": 2452.0069779996447
+    },
+    "activeTenantVectors": 4009,
+    "dimensions": 768,
+    "ann": false
+  },
+  "migration": {
+    "observedLock": "AccessExclusiveLock on events; deployment requires maintenance/lock budget",
+    "readerBlockedApplyMs": 181.42271100032303,
+    "rollbackAfterInjectedFailure": "all additive objects rolled back",
+    "scope": "empty reconstructed schema; NOT a production DDL duration estimate"
+  },
+  "checks": [
+    "RLS/MFA/membership/MCP/role execute isolation",
+    "36 golden scoped questions with real canonical types",
+    "empty embeddings retain lexical retrieval; transaction rollback restores vectors",
+    "real BEFORE/AFTER triggers, generated hash, tags/payload, undelete and expiration atomicity",
+    "hard delete FK cascade; cross-tenant write rejected",
+    "two worker connections: unique leases and exact shared reservation; updater/finish lock wait and stale CAS rejected",
+    "clock expiry hidden by RLS/search before physical cleanup; claim purges expired vectors",
+    "exhausted lease terminal; worker returns empty with control OFF"
+  ],
+  "checksSuccess": true,
+  "limitations": [
+    "One golden query/scope, 40 samples and five warmups; not statistical superiority or load test",
+    "Dense deterministic vectors plus one-hot golden fixtures; not real model relevance",
+    "Historical schema replay stopped at first syntax error; no repairs/skips",
+    "Inner EXPLAIN node times are inclusive; not pure cosine cost",
+    "Native 17.10 does not reproduce full Supabase services/production version",
+    "Provider experiment not executed; threshold and query timeout uncalibrated"
+  ]
+}

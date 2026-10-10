@@ -1,0 +1,183 @@
+EXPLAIN (ANALYZE, BUFFERS), inner RPC CTE; authenticated AAL2, real RLS.
+Synthetic 4,009 active tenant vectors; 4,008 scoped; 768 dimensions; no ANN.
+PG17.10 / pgvector0.8.2, historical replay partial (119 migrations).
+Vector literals omitted; tree retains actual nodes/times/rows/loops/buffers.
+Reproduce full JSON with scripts/validate-assistant-hybrid-v3-native.py.
+
+baseline probe: planning 1.132 ms; execution 1506.016 ms
+Result: actual 1505.839..1505.853 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+  Nested Loop CTE scoped: actual 1.112..722.754 ms rows=4008 loops=1; shared hit/read=40697/0, temp read/write=0/0
+    Result InitPlan 1: actual 0.162..0.163 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 2: actual 0.233..0.233 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 3: actual 0.162..0.162 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Nested Loop: actual 0.785..1.151 ms rows=4 loops=1; shared hit/read=37/0, temp read/write=0/0
+      Seq Scan cameras: actual 0.424..0.521 ms rows=2 loops=1; shared hit/read=13/0, temp read/write=0/0
+      Seq Scan sites: actual 0.224..0.312 ms rows=2 loops=2; shared hit/read=24/0, temp read/write=0/0
+    Index Scan events events_site_idx: actual 0.108..179.66 ms rows=2004 loops=4; shared hit/read=40660/0, temp read/write=0/0
+  Nested Loop CTE vectors: actual 0.761..766.618 ms rows=4008 loops=1; shared hit/read=77656/0, temp read/write=0/0
+    Result InitPlan 9: actual 0.241..0.242 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.701 ms rows=4008 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Index Scan event_embeddings event_embeddings_pkey: actual 0.19..0.19 ms rows=1 loops=4008; shared hit/read=77656/0, temp read/write=0/0
+      Index Scan SubPlan 6 events events_pkey: actual 0.094..0.094 ms rows=1 loops=4008; shared hit/read=32816/0, temp read/write=0/0
+        Result InitPlan 5: actual 0.175..0.175 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+  Limit CTE selected: actual 1505.457..1505.464 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+    Sort: actual 1505.457..1505.463 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+      Subquery Scan: actual 1505.449..1505.456 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+        WindowAgg: actual 1505.447..1505.453 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+          Sort: actual 1505.441..1505.446 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+            Hash Join: actual 1504.991..1505.44 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+              CTE Scan: actual 1.115..1.323 ms rows=4008 loops=1; shared hit/read=26/0, temp read/write=0/0
+              Hash: actual 1503.865..1503.869 ms rows=1 loops=1; shared hit/read=118327/0, temp read/write=0/0
+                Hash Join: actual 1503.861..1503.866 ms rows=1 loops=1; shared hit/read=118327/0, temp read/write=0/0
+                  Limit: actual 768.46..768.461 ms rows=0 loops=1; shared hit/read=77656/0, temp read/write=0/0
+                    WindowAgg: actual 768.459..768.459 ms rows=0 loops=1; shared hit/read=77656/0, temp read/write=0/0
+                      Sort: actual 768.457..768.457 ms rows=0 loops=1; shared hit/read=77656/0, temp read/write=0/0
+                        CTE Scan: actual 768.451..768.451 ms rows=0 loops=1; shared hit/read=77656/0, temp read/write=0/0
+                  Hash: actual 735.396..735.399 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                    Subquery Scan: actual 735.392..735.395 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                      Limit: actual 735.391..735.394 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                        Sort: actual 735.39..735.392 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                          WindowAgg: actual 735.387..735.389 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                            Sort: actual 735.382..735.383 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                              CTE Scan: actual 0.005..735.379 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+  Aggregate InitPlan 12: actual 1505.465..1505.465 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+    CTE Scan: actual 1505.458..1505.459 ms rows=1 loops=1; shared hit/read=118353/0, temp read/write=0/0
+  Aggregate InitPlan 13: actual 0.336..0.337 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.191 ms rows=4008 loops=1; shared hit/read=0/0, temp read/write=0/0
+  Aggregate InitPlan 14: actual 0.027..0.027 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.0 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+
+baseline hybrid: planning 1.117 ms; execution 1525.762 ms
+Result: actual 1525.551..1525.566 ms rows=1 loops=1; shared hit/read=128823/0, temp read/write=0/0
+  Nested Loop CTE scoped: actual 1.116..712.716 ms rows=4008 loops=1; shared hit/read=40643/0, temp read/write=0/0
+    Result InitPlan 1: actual 0.185..0.185 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 2: actual 0.241..0.241 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 3: actual 0.165..0.165 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Nested Loop: actual 0.76..1.191 ms rows=4 loops=1; shared hit/read=37/0, temp read/write=0/0
+      Seq Scan cameras: actual 0.431..0.553 ms rows=2 loops=1; shared hit/read=13/0, temp read/write=0/0
+      Seq Scan sites: actual 0.207..0.315 ms rows=2 loops=2; shared hit/read=24/0, temp read/write=0/0
+    Index Scan events events_site_idx: actual 0.114..177.097 ms rows=2004 loops=4; shared hit/read=40606/0, temp read/write=0/0
+  Nested Loop CTE vectors: actual 0.787..796.377 ms rows=4008 loops=1; shared hit/read=88180/0, temp read/write=0/0
+    Result InitPlan 9: actual 0.22..0.221 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.59 ms rows=4008 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Index Scan event_embeddings event_embeddings_pkey: actual 0.195..0.195 ms rows=1 loops=4008; shared hit/read=76156/0, temp read/write=0/0
+      Index Scan SubPlan 6 events events_pkey: actual 0.097..0.097 ms rows=1 loops=4008; shared hit/read=32066/0, temp read/write=0/0
+        Result InitPlan 5: actual 0.172..0.172 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+  Limit CTE selected: actual 1525.184..1525.19 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+    Sort: actual 1525.183..1525.189 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+      Subquery Scan: actual 1525.172..1525.18 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+        WindowAgg: actual 1525.169..1525.177 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+          Sort: actual 1525.164..1525.169 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+            Hash Join: actual 1524.655..1525.161 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+              CTE Scan: actual 1.119..1.378 ms rows=4008 loops=1; shared hit/read=26/0, temp read/write=0/0
+              Hash: actual 1523.526..1523.531 ms rows=2 loops=1; shared hit/read=128797/0, temp read/write=0/0
+                Hash Join: actual 1523.52..1523.528 ms rows=2 loops=1; shared hit/read=128797/0, temp read/write=0/0
+                  Limit: actual 798.602..798.605 ms rows=2 loops=1; shared hit/read=88180/0, temp read/write=0/0
+                    WindowAgg: actual 798.601..798.603 ms rows=2 loops=1; shared hit/read=88180/0, temp read/write=0/0
+                      Sort: actual 798.596..798.597 ms rows=2 loops=1; shared hit/read=88180/0, temp read/write=0/0
+                        CTE Scan: actual 0.789..798.59 ms rows=2 loops=1; shared hit/read=88180/0, temp read/write=0/0
+                  Hash: actual 724.913..724.916 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+                    Subquery Scan: actual 724.91..724.913 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+                      Limit: actual 724.908..724.911 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+                        Sort: actual 724.907..724.909 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+                          WindowAgg: actual 724.904..724.906 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+                            Sort: actual 724.9..724.901 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+                              CTE Scan: actual 0.005..724.895 ms rows=1 loops=1; shared hit/read=40617/0, temp read/write=0/0
+  Aggregate InitPlan 12: actual 1525.191..1525.192 ms rows=1 loops=1; shared hit/read=128823/0, temp read/write=0/0
+    CTE Scan: actual 1525.185..1525.186 ms rows=2 loops=1; shared hit/read=128823/0, temp read/write=0/0
+  Aggregate InitPlan 13: actual 0.31..0.311 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.166 ms rows=4008 loops=1; shared hit/read=0/0, temp read/write=0/0
+  Aggregate InitPlan 14: actual 0.037..0.037 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.001 ms rows=2 loops=1; shared hit/read=0/0, temp read/write=0/0
+
+corrected probe: planning 1.226 ms; execution 787.222 ms
+Result: actual 787.041..787.057 ms rows=1 loops=1; shared hit/read=40720/0, temp read/write=0/0
+  Nested Loop CTE scoped: actual 1.122..774.251 ms rows=4008 loops=1; shared hit/read=40697/0, temp read/write=0/0
+    Result InitPlan 1: actual 0.157..0.158 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 2: actual 0.264..0.265 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 3: actual 0.165..0.165 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Nested Loop: actual 0.799..1.216 ms rows=4 loops=1; shared hit/read=37/0, temp read/write=0/0
+      Seq Scan cameras: actual 0.464..0.567 ms rows=2 loops=1; shared hit/read=13/0, temp read/write=0/0
+      Seq Scan sites: actual 0.209..0.321 ms rows=2 loops=2; shared hit/read=24/0, temp read/write=0/0
+    Index Scan events events_site_idx: actual 0.106..192.492 ms rows=2004 loops=4; shared hit/read=40660/0, temp read/write=0/0
+  Result CTE vectors: actual 0.001..0.001 ms rows=0 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Result InitPlan 9: actual 0.0..0.0 ms rows=0 loops=0; shared hit/read=0/0, temp read/write=0/0
+  Hash Join CTE fused: actual 784.292..784.296 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+    Limit: actual 0.007..0.008 ms rows=0 loops=1; shared hit/read=0/0, temp read/write=0/0
+      WindowAgg: actual 0.007..0.008 ms rows=0 loops=1; shared hit/read=0/0, temp read/write=0/0
+        Sort: actual 0.006..0.006 ms rows=0 loops=1; shared hit/read=0/0, temp read/write=0/0
+          CTE Scan: actual 0.001..0.002 ms rows=0 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Hash: actual 784.277..784.279 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+      Subquery Scan: actual 784.262..784.264 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+        Limit: actual 784.261..784.263 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+          Sort: actual 784.26..784.261 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+            WindowAgg: actual 784.256..784.258 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+              Sort: actual 784.252..784.253 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                CTE Scan: actual 0.006..784.248 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+  Limit CTE selected: actual 785.884..785.887 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+    Sort: actual 785.884..785.886 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+      Subquery Scan: actual 785.878..785.881 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+        WindowAgg: actual 785.876..785.878 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+          Sort: actual 785.873..785.874 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+            Hash Join: actual 785.426..785.87 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+              CTE Scan: actual 1.124..1.333 ms rows=4008 loops=1; shared hit/read=26/0, temp read/write=0/0
+              Hash: actual 784.297..784.298 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                CTE Scan: actual 784.294..784.295 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+  Aggregate InitPlan 13: actual 785.89..785.891 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+    CTE Scan: actual 785.885..785.886 ms rows=1 loops=1; shared hit/read=40697/0, temp read/write=0/0
+  Nested Loop InitPlan 19: actual 1.117..1.118 ms rows=1 loops=1; shared hit/read=23/0, temp read/write=0/0
+    Result InitPlan 18: actual 0.506..0.506 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.0 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Index Scan event_embeddings event_embeddings_pkey: actual 1.114..1.114 ms rows=1 loops=1; shared hit/read=23/0, temp read/write=0/0
+      Index Scan SubPlan 15 events events_pkey: actual 0.41..0.41 ms rows=1 loops=1; shared hit/read=10/0, temp read/write=0/0
+        Result InitPlan 14: actual 0.212..0.212 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+  Aggregate InitPlan 20: actual 0.024..0.024 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    CTE Scan: actual 0.001..0.001 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+
+corrected hybrid: planning 1.497 ms; execution 1611.958 ms
+Result: actual 1611.728..1611.745 ms rows=1 loops=1; shared hit/read=130400/0, temp read/write=0/0
+  Nested Loop CTE scoped: actual 1.253..771.379 ms rows=4008 loops=1; shared hit/read=40697/0, temp read/write=0/0
+    Result InitPlan 1: actual 0.157..0.157 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 2: actual 0.268..0.269 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Result InitPlan 3: actual 0.167..0.167 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    Nested Loop: actual 0.802..1.186 ms rows=4 loops=1; shared hit/read=37/0, temp read/write=0/0
+      Seq Scan cameras: actual 0.468..0.58 ms rows=2 loops=1; shared hit/read=13/0, temp read/write=0/0
+      Seq Scan sites: actual 0.212..0.3 ms rows=2 loops=2; shared hit/read=24/0, temp read/write=0/0
+    Index Scan events events_site_idx: actual 0.138..191.754 ms rows=2004 loops=4; shared hit/read=40660/0, temp read/write=0/0
+  Nested Loop CTE vectors: actual 0.784..825.375 ms rows=4008 loops=1; shared hit/read=89680/0, temp read/write=0/0
+    Result InitPlan 9: actual 0.25..0.25 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.947 ms rows=4008 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Index Scan event_embeddings event_embeddings_pkey: actual 0.203..0.203 ms rows=1 loops=4008; shared hit/read=77656/0, temp read/write=0/0
+      Index Scan SubPlan 6 events events_pkey: actual 0.1..0.1 ms rows=1 loops=4008; shared hit/read=32816/0, temp read/write=0/0
+        Result InitPlan 5: actual 0.179..0.179 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+  Hash Join CTE fused: actual 1609.156..1609.165 ms rows=2 loops=1; shared hit/read=130351/0, temp read/write=0/0
+    Limit: actual 827.321..827.323 ms rows=2 loops=1; shared hit/read=89680/0, temp read/write=0/0
+      WindowAgg: actual 827.32..827.322 ms rows=2 loops=1; shared hit/read=89680/0, temp read/write=0/0
+        Sort: actual 827.315..827.316 ms rows=2 loops=1; shared hit/read=89680/0, temp read/write=0/0
+          CTE Scan: actual 0.786..827.309 ms rows=2 loops=1; shared hit/read=89680/0, temp read/write=0/0
+    Hash: actual 781.826..781.829 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+      Subquery Scan: actual 781.822..781.825 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+        Limit: actual 781.821..781.824 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+          Sort: actual 781.82..781.822 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+            WindowAgg: actual 781.816..781.819 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+              Sort: actual 781.812..781.813 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+                CTE Scan: actual 0.006..781.807 ms rows=1 loops=1; shared hit/read=40671/0, temp read/write=0/0
+  Limit CTE selected: actual 1610.903..1610.905 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+    Sort: actual 1610.902..1610.904 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+      Subquery Scan: actual 1610.893..1610.897 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+        WindowAgg: actual 1610.891..1610.895 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+          Sort: actual 1610.888..1610.889 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+            Hash Join: actual 1610.427..1610.883 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+              CTE Scan: actual 1.255..1.467 ms rows=4008 loops=1; shared hit/read=26/0, temp read/write=0/0
+              Hash: actual 1609.167..1609.167 ms rows=2 loops=1; shared hit/read=130351/0, temp read/write=0/0
+                CTE Scan: actual 1609.159..1609.164 ms rows=2 loops=1; shared hit/read=130351/0, temp read/write=0/0
+  Aggregate InitPlan 13: actual 1610.909..1610.91 ms rows=1 loops=1; shared hit/read=130377/0, temp read/write=0/0
+    CTE Scan: actual 1610.903..1610.904 ms rows=2 loops=1; shared hit/read=130377/0, temp read/write=0/0
+  Nested Loop InitPlan 19: actual 0.775..0.776 ms rows=1 loops=1; shared hit/read=23/0, temp read/write=0/0
+    Result InitPlan 18: actual 0.235..0.235 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.001 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    Index Scan event_embeddings event_embeddings_pkey: actual 0.771..0.772 ms rows=1 loops=1; shared hit/read=23/0, temp read/write=0/0
+      Index Scan SubPlan 15 events events_pkey: actual 0.384..0.384 ms rows=1 loops=1; shared hit/read=10/0, temp read/write=0/0
+        Result InitPlan 14: actual 0.21..0.21 ms rows=1 loops=1; shared hit/read=2/0, temp read/write=0/0
+  Aggregate InitPlan 20: actual 0.033..0.033 ms rows=1 loops=1; shared hit/read=0/0, temp read/write=0/0
+    CTE Scan: actual 0.0..0.001 ms rows=2 loops=1; shared hit/read=0/0, temp read/write=0/0
