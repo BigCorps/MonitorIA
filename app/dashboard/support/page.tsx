@@ -147,14 +147,13 @@ export default async function SupportPage() {
               oferece atendimento humano e WhatsApp.
             </p>
             <small>
-              O chat abre em outra aba. Não compartilhamos automaticamente
+              O chat abre nesta página. Não compartilhamos automaticamente
               imagens, vídeos, credenciais das câmeras ou dados da sua conta.
             </small>
           </div>
-          <a href="https://www.minhai.app/monitoria/suporte"
-            target="_blank" rel="noopener noreferrer">
-            Abrir chat do suporte ↗
-          </a>
+          <button type="button" data-bigcorps-support-open="monitoria">
+            Abrir chat do suporte
+          </button>
         </section>
 
         <section className={styles.helpGrid} aria-label="Ajuda rápida">
