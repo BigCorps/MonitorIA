@@ -1,3 +1,5 @@
+> Checkpoint operacional atual: [rollout de produção](ASSISTANT-HYBRID-SEARCH-V3-PRODUCTION-ROLLOUT.md). Inclui preflight real, bundle serializado e smoke HTTPS local; produção continua aguardando recuperação comprovada, runtime e autorização específica.
+
 > Estado atual da issue #5: [validação v2 e smoke real](ASSISTANT-HYBRID-SEARCH-V3-V2-FOLLOWUP.md). Calibração v2 real e smoke local real concluídos; hashes/procedimento atuais nesse relatório. Resultados e pendências descritos abaixo são o registro histórico da rodada anterior, não o status atual nem autorização de produção.
 
 > Atualização da issue #5: o procedimento atual inclui uma terceira migration e histórico 153 → 156. Consulte [inclusão automática e ativação](ASSISTANT-HYBRID-SEARCH-V3-AUTOMATIC-ENROLLMENT.md). As medições abaixo anteriores à inclusão automática não incluem sua RPC adicional.
