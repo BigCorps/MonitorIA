@@ -19,3 +19,16 @@ test("dashboard support keeps WhatsApp and adds central chat with privacy notice
   assert.match(code, /Abrir chat do suporte/);
   assert.match(code, /Não compartilhamos automaticamente/);
 });
+
+test("launcher is the same circular message icon used across BigCorps products", () => {
+  const code = read("src/components/support/external-support-launcher.tsx");
+  const css = read("src/components/support/external-support-launcher.module.css");
+  assert.match(code, /<svg[\s\S]*?viewBox="0 0 24 24"[\s\S]*?<path/);
+  assert.match(code, /className=\{styles\.srOnly\}>Suporte MonitorIA/);
+  assert.doesNotMatch(code, /<span aria-hidden="true">◉<\/span>/);
+  assert.match(css, /width: 56px/);
+  assert.match(css, /height: 56px/);
+  assert.match(css, /border-radius: 50%/);
+  assert.match(css, /\.standard \{ background: #58e2c7; color: #061916; \}/);
+  assert.match(css, /\.vip \{ background: #d4af37; color: #18202a; \}/);
+});
