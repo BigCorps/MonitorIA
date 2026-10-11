@@ -23,8 +23,13 @@ Fonte: preflight da issue #5, comentário `6109782787`, reinspecionado somente l
   Manter o UUID em registro operacional privado (`MEETING_ORGANIZATION_ID`),
   fora do código; revalidar elegibilidade e confirmar escopo com proprietário
   antes de ativar.
-- Backup/PITR: ainda sem prova de último backup restaurável, retenção/RPO e
-  procedimento/operador de recuperação. Solicitação enviada ao proprietário.
+- Backup físico diário de 11/10/2026 às 14:15:16 UTC confirmado pelo proprietário
+  no painel; Restore disponível conforme issue #5, comentário 6111425896.
+  Existência do backup não é bloqueador. Antes da instalação, confirmar operador
+  autorizado, ponto/RPO aceito e janela de indisponibilidade. No Dashboard,
+  Database > Backups > Restore exige confirmação operacional separada; não executar
+  restauração nesta rodada. Escritas posteriores ao ponto recuperado podem ser perdidas.
+  PITR não foi comprovado; não contratar serviço adicional.
   Backup do banco contém metadados de Storage, NÃO os arquivos. Não apagar ou
   substituir objetos na instalação/rollback. Confirmar retenção dos arquivos e
   acesso do operador à recuperação; não testar restauração em produção.
@@ -152,3 +157,23 @@ próprio: monitorar separadamente. Sem aumento automático de orçamento.
 Não encerrar issue #5 enquanto schema, scheduler, vetores, semântica real,
 HTTPS, isolamento/evidência, inclusão automática e rollback não estiverem
 comprovados em produção. Aprovação do código não autoriza operação por si só.
+
+## Revalidação em 11/10/2026 após PR #11
+
+Main auditada: `c7e13aec8a9935fa772f195685ea3f58728c83e1`. Preflight somente
+leitura reconfirmou PG17.6/vector0.8.2, 153 migrations com o mesmo fingerprint,
+zero embeddings e nenhuma das três migrations instalada. Executor MCP possui
+privilégios compatíveis e GUC de Storage; isso não comprova um executor concreto
+de arquivo inteiro na mesma conexão. Nenhuma migration ou configuração foi executada.
+
+O proprietário autorizou contas, organizações e imagens sintéticas temporárias
+nos ambientes reais. Não foram criadas: o runtime atual não tem segredos/bindings
+e bloqueia os hosts reais; o proprietário informou não conseguir disponibilizar
+outro runtime nesta rodada. GET por connector não comprova Auth/MFA, cookies SSR,
+isolamento ou Storage autenticados. O checkpoint HTTPS real continua pendente,
+com registro dos IDs criados e limpeza exclusivamente desses recursos ao final.
+
+Bloqueadores operacionais: checkpoint HTTPS autenticado Standard/VIP; bindings
+existentes de OpenAI/cron confirmados sem revelar valores; executor atômico concreto,
+janela acompanhada e recuperação acordada; autorização operacional específica.
+Não habilitar worker, backfill, flags ou inclusão automática antes desses gates.

@@ -151,7 +151,7 @@ export default async function SupportPage() {
               imagens, vídeos, credenciais das câmeras ou dados da sua conta.
             </small>
           </div>
-          <button type="button" data-bigcorps-support-open="monitoria">
+          <button type="button" data-monitoria-support-open="monitoria">
             Abrir chat do suporte
           </button>
         </section>
