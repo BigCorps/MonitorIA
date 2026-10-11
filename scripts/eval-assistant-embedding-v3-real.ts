@@ -8,6 +8,7 @@ import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, estimateEmbeddingCost, projectEm
 import fixture from "../test/fixtures/assistant-semantic-relevance-v2.json";
 import { projectEmbeddingSource, EMBEDDING_TEXT_VERSION } from "../src/assistant/embedding-v3";
 import { semanticCompatible } from "../src/assistant/semantic-compatibility-v3";
+import { relevanceMetrics } from "../src/assistant/relevance-metrics-v3";
 const { scenes, questions } = fixture;
 const projectedScenes=scenes.map(s=>projectEmbeddingSource(s.text,s.type));
 const projectedQuestions=questions.map(q=>projectEmbeddingQuery(q.text));
@@ -45,7 +46,7 @@ const distance=(a:number[],b:number[])=>1-a.reduce((sum,v,i)=>sum+v*b[i],0)/Math
 const results:any[]=[];
 for(const mode of ["rawSynthetic","controlledProjectionV2Ungated","controlledProjectionV2Compatible"] as const)
  for(const split of ["calibration","holdout","all"] as const)
-  for(const threshold of [.15,.2,.25,.3,.35]) {
+  for(const threshold of [.15,.2,.25,.3,.35]) for(const k of [5,12]) {
     let hits=0,retrieved=0,goldEligible=0,goldAll=0,emptyFalsePositives=0,evaluated=0,skipped=0;const details:any[]=[];
     for(const [i,q] of questions.entries()) {
       if(split!=="all"&&q.split!==split)continue;
@@ -56,13 +57,14 @@ for(const mode of ["rawSynthetic","controlledProjectionV2Ungated","controlledPro
       const selected=scenes.map((scene,index)=>({scene,distance:distance(vectors.get(text)!,vectors.get(mode==="rawSynthetic"?scene.text:projectedScenes[index])!)}))
         .filter(({scene,distance})=>(!q.age||(scene.age===q.age&&(scene.ageConfidence??0)>=.6))&&distance<=threshold&&
           (mode!=="controlledProjectionV2Compatible"||semanticCompatible(q.text,scene,q.age)))
-        .sort((a,b)=>a.distance-b.distance||a.scene.id.localeCompare(b.scene.id)).slice(0,5);
+        .sort((a,b)=>a.distance-b.distance||a.scene.id.localeCompare(b.scene.id)).slice(0,k);
       const found=selected.filter(({scene})=>expected.has(scene.id)).length;hits+=found;retrieved+=selected.length;
       if(!expected.size)emptyFalsePositives+=selected.length;
       details.push({question:q.text,expected:q.gold,selected:selected.map(({scene,distance})=>({id:scene.id,distance:+distance.toFixed(4)}))});
     }
     const precision=retrieved?hits/retrieved:null,recall=goldEligible?hits/goldEligible:null;
-    results.push({mode,split,threshold,evaluated,skipped,truePositives:hits,retrieved,goldEligible,goldAll,precision,
+    const ranking=relevanceMetrics(details.map(q=>({expected:q.expected,selected:q.selected?.map((s:any)=>s.id)??[],skipped:q.semanticSkipped})),k);
+    results.push({mode,split,threshold,...ranking,evaluated,skipped,truePositives:hits,retrieved,goldEligible,goldAll,precision,
       recallEligible:recall,semanticRecallAll:goldAll?hits/goldAll:null,
       f1Eligible:precision!==null&&recall!==null&&precision+recall?2*precision*recall/(precision+recall):null,
       falsePositives:retrieved-hits,emptyFalsePositives,details});

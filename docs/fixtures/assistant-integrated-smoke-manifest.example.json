@@ -9,8 +9,8 @@
       "organizationId": "10000000-0000-4000-8000-000000000101",
       "cameraId": "10000000-0000-4000-8000-000000000102",
       "foreignCameraId": "10000000-0000-4000-8000-000000000103",
-      "fromDate": "2026-10-09T00:00:00Z",
-      "toDate": "2026-10-10T23:59:59Z",
+      "fromDate": "2026-10-09",
+      "toDate": "2026-10-10",
       "evidenceIds": [
         "10000000-0000-4000-8000-000000000104"
       ],
@@ -28,7 +28,8 @@
         "outsider": "SMOKE_STANDARD_TOKEN_OUTSIDER",
         "revoked": "SMOKE_STANDARD_TOKEN_REVOKED",
         "expired": "SMOKE_STANDARD_TOKEN_EXPIRED"
-      }
+      },
+      "dashboardPath": "/dashboard"
     },
     {
       "label": "vip",
@@ -36,8 +37,8 @@
       "organizationId": "10000000-0000-4000-8000-000000000201",
       "cameraId": "10000000-0000-4000-8000-000000000202",
       "foreignCameraId": "10000000-0000-4000-8000-000000000203",
-      "fromDate": "2026-10-09T00:00:00Z",
-      "toDate": "2026-10-10T23:59:59Z",
+      "fromDate": "2026-10-09",
+      "toDate": "2026-10-10",
       "evidenceIds": [
         "10000000-0000-4000-8000-000000000204"
       ],
@@ -55,7 +56,8 @@
         "outsider": "SMOKE_VIP_TOKEN_OUTSIDER",
         "revoked": "SMOKE_VIP_TOKEN_REVOKED",
         "expired": "SMOKE_VIP_TOKEN_EXPIRED"
-      }
+      },
+      "dashboardPath": "/vip/dashboard"
     }
   ]
 }

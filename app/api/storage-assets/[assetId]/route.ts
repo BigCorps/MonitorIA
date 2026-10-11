@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
-import { signedAssetLifetimeSeconds } from "@/src/lib/storage-asset-retention";
+import { signedAssetLifetimeSeconds, signedEvidenceLifetimeSeconds } from "@/src/lib/storage-asset-retention";
 import {
   consumeRateLimit,
   rateLimitHeaders,
@@ -55,7 +55,7 @@ export async function GET(
   const supabase = await createClient();
   const { data: asset, error } = await supabase
     .from("storage_assets")
-    .select("id,bucket,storage_path,status,deleted_at,kind,expires_at")
+    .select("id,bucket,storage_path,status,deleted_at,kind,expires_at,event_id,organization_id")
     .eq("id", assetId)
     .eq("status", "ready")
     .is("deleted_at", null)
@@ -69,18 +69,36 @@ export async function GET(
     );
   }
 
+  // An asset may outlive its event while cleanup is delayed. Authorize through
+  // the user/RLS client before using the administrative signing capability.
+  let eventExpiresAt: string | null = null;
+  if (asset.event_id) {
+    const { data: event, error: eventError } = await supabase
+      .from("events").select("id,expires_at").eq("id", asset.event_id)
+      .eq("organization_id", asset.organization_id).is("deleted_at", null)
+      .gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (eventError || !event) return NextResponse.json(
+      { ok: false, error: "asset_not_found" }, { status: 404 },
+    );
+    eventExpiresAt=String(event.expires_at);
+  }
+
   const wantsDownload =
     new URL(request.url).searchParams.get("download") === "1";
   const isPreservedClip =
     String(asset.kind) === "preserved_clip";
 
   const admin = createAdminClient();
+  const lifetime=signedEvidenceLifetimeSeconds(asset.expires_at ?? null,eventExpiresAt);
+  if (lifetime===null) return NextResponse.json(
+    { ok: false, error: "asset_not_found" }, { status: 404 },
+  );
   const { data: signed, error: signedError } =
     await admin.storage
       .from(String(asset.bucket))
       .createSignedUrl(
         String(asset.storage_path),
-        signedLifetime,
+        lifetime,
         wantsDownload && isPreservedClip
           ? {
               download: `monitoria-evento-${assetId}.mp4`,

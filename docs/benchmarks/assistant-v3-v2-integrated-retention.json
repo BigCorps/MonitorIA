@@ -1,0 +1,118 @@
+{
+  "syntheticOnly": true,
+  "realStorage": true,
+  "checks": [
+    {
+      "name": "standard_event_expired_broker_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_event_expired_direct_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_event_deleted_broker_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_event_deleted_direct_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_asset_deleted_broker_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_asset_deleted_direct_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_optional_event_broker",
+      "passed": true
+    },
+    {
+      "name": "standard_optional_event_direct",
+      "passed": true
+    },
+    {
+      "name": "standard_null_asset_retention_broker",
+      "passed": true
+    },
+    {
+      "name": "standard_null_asset_retention_direct",
+      "passed": true
+    },
+    {
+      "name": "standard_event_bounded_signed_ttl",
+      "passed": true
+    },
+    {
+      "name": "standard_signed_png_before_expiry",
+      "passed": true
+    },
+    {
+      "name": "standard_signed_png_after_expiry_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_expired_event_broker_after_ttl",
+      "passed": true
+    },
+    {
+      "name": "vip_event_expired_broker_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_event_expired_direct_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_event_deleted_broker_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_event_deleted_direct_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_asset_deleted_broker_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_asset_deleted_direct_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_optional_event_broker",
+      "passed": true
+    },
+    {
+      "name": "vip_optional_event_direct",
+      "passed": true
+    },
+    {
+      "name": "vip_null_asset_retention_broker",
+      "passed": true
+    },
+    {
+      "name": "vip_null_asset_retention_direct",
+      "passed": true
+    },
+    {
+      "name": "vip_event_bounded_signed_ttl",
+      "passed": true
+    },
+    {
+      "name": "vip_signed_png_before_expiry",
+      "passed": true
+    },
+    {
+      "name": "vip_signed_png_after_expiry_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_expired_event_broker_after_ttl",
+      "passed": true
+    }
+  ]
+}

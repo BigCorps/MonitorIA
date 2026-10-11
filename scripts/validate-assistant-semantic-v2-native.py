@@ -33,6 +33,10 @@ def run(native,c):
             return {e['id'] for e in result['events'] if e['matchType']!='lexical' and e['id'] in ids.values()}
         assert semantic('moto na entrada',['moto','entrada'])=={ids['motorbike']}
         assert semantic('objeto retirado',['objeto','retirada'])=={ids['removal'],ids['box-removed']}
+        assert ids['box-removed'] not in semantic('caixa no balcão',['pacote','balcao'])
+        assert ids['box-removed'] in semantic('caixa retirada do balcão',['pacote','retirada','balcao'])
+        assert ids['car'] not in semantic('carro na entrada',['carro','entrada'])
+        assert ids['car'] in semantic('carro entrou',['carro','entrada'])
         assert semantic('caminhão',['caminhao'])==set()
         assert semantic('criança',['pessoa'],'child')=={ids['child']}
         assert semantic('criança',['pessoa'])==set()
@@ -44,5 +48,5 @@ def run(native,c):
     native.identity(c,'postgres')
     return {'syntheticScenes':len(fixture['scenes']),'checks':['v2 source projection parity with accents/types and negative scenes',
       'perfect-vector vehicle subtype and canonical removal guards','missing/low-confidence/textual child remains excluded',
-      'direct RPC negation/exact/missing compatibility cannot broaden semantics','multiple vehicle constraints require every subtype'],
+      'direct RPC negation/exact/missing compatibility cannot broaden semantics','multiple vehicle constraints require every subtype','removed-from location never becomes present-at location; entered action is not entrance location'],
       'scope':'synthetic identical vectors test guards, NOT measured model precision/recall'}

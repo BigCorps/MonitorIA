@@ -1,0 +1,190 @@
+{
+  "syntheticOnly": true,
+  "realServices": true,
+  "flagsOff": true,
+  "paidCalls": 0,
+  "latency": {
+    "samples": 24,
+    "p50Ms": 156.05,
+    "p95Ms": 194.52,
+    "scope": "local HTTP, lexical-only; no production SLA"
+  },
+  "checks": [
+    {
+      "name": "standard_unknown_vocabulary",
+      "passed": true,
+      "latencyMs": 196.69
+    },
+    {
+      "name": "standard_instrument",
+      "passed": true,
+      "latencyMs": 194.52
+    },
+    {
+      "name": "standard_no_results",
+      "passed": true,
+      "latencyMs": 174.52
+    },
+    {
+      "name": "standard_negation",
+      "passed": true,
+      "latencyMs": 185.91
+    },
+    {
+      "name": "standard_quoted_phrase",
+      "passed": true,
+      "latencyMs": 136.19
+    },
+    {
+      "name": "standard_age_and_text",
+      "passed": true,
+      "latencyMs": 161.49
+    },
+    {
+      "name": "standard_structured_child",
+      "passed": true,
+      "latencyMs": 169.88
+    },
+    {
+      "name": "standard_quoted_age_subject",
+      "passed": true,
+      "latencyMs": 164.39
+    },
+    {
+      "name": "standard_composed_age_subject",
+      "passed": true,
+      "latencyMs": 151.39
+    },
+    {
+      "name": "standard_composed_textual_child",
+      "passed": true,
+      "latencyMs": 138.29
+    },
+    {
+      "name": "standard_composed_alternate_verbs",
+      "passed": true,
+      "latencyMs": 140.38
+    },
+    {
+      "name": "standard_composed_qualified_delivery",
+      "passed": true,
+      "latencyMs": 147.67
+    },
+    {
+      "name": "standard_ambiguous_exclusion_rejected",
+      "passed": true
+    },
+    {
+      "name": "standard_qualified_attention_rejected",
+      "passed": true
+    },
+    {
+      "name": "standard_canonical_summary_aal2",
+      "passed": true
+    },
+    {
+      "name": "standard_canonical_summary_aal1",
+      "passed": true
+    },
+    {
+      "name": "standard_canonical_summary_outsider",
+      "passed": true
+    },
+    {
+      "name": "standard_canonical_summary_revoked",
+      "passed": true
+    },
+    {
+      "name": "standard_real_rpc_no_embeddings_fallback",
+      "passed": true
+    },
+    {
+      "name": "vip_unknown_vocabulary",
+      "passed": true,
+      "latencyMs": 144.84
+    },
+    {
+      "name": "vip_instrument",
+      "passed": true,
+      "latencyMs": 166.5
+    },
+    {
+      "name": "vip_no_results",
+      "passed": true,
+      "latencyMs": 138.58
+    },
+    {
+      "name": "vip_negation",
+      "passed": true,
+      "latencyMs": 170.44
+    },
+    {
+      "name": "vip_quoted_phrase",
+      "passed": true,
+      "latencyMs": 156.05
+    },
+    {
+      "name": "vip_age_and_text",
+      "passed": true,
+      "latencyMs": 167.73
+    },
+    {
+      "name": "vip_structured_child",
+      "passed": true,
+      "latencyMs": 138.9
+    },
+    {
+      "name": "vip_quoted_age_subject",
+      "passed": true,
+      "latencyMs": 156.64
+    },
+    {
+      "name": "vip_composed_age_subject",
+      "passed": true,
+      "latencyMs": 170.71
+    },
+    {
+      "name": "vip_composed_textual_child",
+      "passed": true,
+      "latencyMs": 147.29
+    },
+    {
+      "name": "vip_composed_alternate_verbs",
+      "passed": true,
+      "latencyMs": 150.42
+    },
+    {
+      "name": "vip_composed_qualified_delivery",
+      "passed": true,
+      "latencyMs": 147.3
+    },
+    {
+      "name": "vip_ambiguous_exclusion_rejected",
+      "passed": true
+    },
+    {
+      "name": "vip_qualified_attention_rejected",
+      "passed": true
+    },
+    {
+      "name": "vip_canonical_summary_aal2",
+      "passed": true
+    },
+    {
+      "name": "vip_canonical_summary_aal1",
+      "passed": true
+    },
+    {
+      "name": "vip_canonical_summary_outsider",
+      "passed": true
+    },
+    {
+      "name": "vip_canonical_summary_revoked",
+      "passed": true
+    },
+    {
+      "name": "vip_real_rpc_no_embeddings_fallback",
+      "passed": true
+    }
+  ]
+}

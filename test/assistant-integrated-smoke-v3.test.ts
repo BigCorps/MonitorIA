@@ -13,7 +13,12 @@ test('smoke protocol covers Standard/VIP real-service assertions without publish
   const fake:typeof fetch=async(input,init)=>{
     const url=new URL(String(input)),h=new Headers(init?.headers);
     const s=manifest.surfaces.find(s=>new URL(s.origin).port===url.port)??manifest.surfaces[0];
-    if(url.pathname.includes('/rpc/'))return new Response(JSON.stringify(h.get('authorization')?.endsWith('_AAL2')?true:{}),{status:h.get('authorization')?.endsWith('_AAL2')?200:403});
+    if(url.pathname.includes('/rpc/')) {
+      if(h.get('authorization')?.endsWith('_EXPIRED'))return new Response('{}',{status:401});
+      const allowed=h.get('authorization')?.endsWith('_AAL2');
+      const access=url.pathname.endsWith('/assistant_search_access_v3');
+      return new Response(JSON.stringify(access?Boolean(allowed):{}),{status:allowed||access?200:403});
+    }
     if(url.pathname==='/dashboard')return new Response('synthetic SSR',{headers:{'set-cookie':'sb-test=opaque; Path=/'}});
     if(url.pathname==='/api/assistant/query') {
       const body=JSON.parse(String(init?.body));
@@ -26,7 +31,7 @@ test('smoke protocol covers Standard/VIP real-service assertions without publish
     return new Response('synthetic PNG',{headers:{'content-type':'image/png'}});
   };
   const report=await runIntegratedSmoke(manifest,env,fake);
-  assert.equal(report.checks.length,34);assert.ok(report.checks.every(c=>c.passed));
+  assert.equal(report.checks.length,44);assert.ok(report.checks.every(c=>c.passed));
   assert.doesNotMatch(JSON.stringify(report),/sb-test|private-url|TOKEN_|COOKIE_|localhost/);
 });
 test('production origins and missing isolation/cost attestation are blocked before HTTP',async()=>{

@@ -1,3 +1,4 @@
+import { AssistantScopedSearchUnavailableError, scopedSearchFunctionMissing } from "./search-compatibility-v3";
 import { createHybridSearchV3, resolveHybridRolloutV3, hybridOperationEligible } from "./hybrid-search-v3";
 import { searchEvents, dateOnlyToIso, addDaysToDateOnly } from "@/src/lib/event-search-data";
 import type { AssistantExecutionResult, AssistantPlanV2 } from "./v2-contracts";
@@ -24,7 +25,12 @@ function collectEvidence(value: unknown) {
 
 async function rpc(supabase: any, name: string, args: Record<string, unknown>) {
   const result = await supabase.rpc(name, args);
-  if (result.error) throw new Error(`${name}: ${result.error.message}`);
+  if (result.error) {
+    if (name === "assistant_hybrid_event_search_v3" && scopedSearchFunctionMissing(result.error)) {
+      throw new AssistantScopedSearchUnavailableError();
+    }
+    throw new Error(`${name}: ${result.error.message}`);
+  }
   return result.data;
 }
 
@@ -135,9 +141,14 @@ export async function executeAssistantPlanV2(input: {
           op.afterConfirmedClosing !== null ||
           op.eventTypes.length
         ) {
+          // The canonical structured RPC has no text argument. Never discard
+          // an additional subject (e.g. child WITH piano). The pending scoped
+          // RPC can run lexical-only without enabling semantic rollout/embeddings.
+          // If absent on the old schema, fail explicitly; never drop text/filters.
+          const lexicalQuery = (op.query ?? plan.legacyPlan.query ?? "").trim();
           operationResults[op.id] = await rpc(
             supabase,
-            "assistant_structured_event_search_v3",
+            lexicalQuery ? "assistant_hybrid_event_search_v3" : "assistant_structured_event_search_v3",
             {
               p_organization_id: organizationId,
               p_from: opFrom,
@@ -150,6 +161,7 @@ export async function executeAssistantPlanV2(input: {
               p_requires_review: null,
               p_apparent_age_group: op.apparentAgeGroup,
               p_limit: plan.legacyPlan.evidenceLimit,
+              ...(lexicalQuery ? { p_query: lexicalQuery, p_embedding: null, p_semantic_query: null } : {}),
             },
           );
         } else {
@@ -284,9 +296,9 @@ export async function executeAssistantPlanV2(input: {
     retrievedData,
     candidateEvidenceIds: [...new Set([
       ...collectEvidence(retrievedData),
-      ...Object.values(operationResults).flatMap((value) => {
-        const payload = objectValue(value);
-        const events = hybrid ? payload.events : null;
+      ...plan.operations.filter((op) => op.kind === "search_events").flatMap((op) => {
+        const payload = objectValue(operationResults[op.id]);
+        const events = payload.events;
         return Array.isArray(events) ? events.map((event) => objectValue(event).id)
           .filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)) : [];
       }),

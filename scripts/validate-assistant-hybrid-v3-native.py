@@ -58,6 +58,12 @@ create table storage.buckets(id text primary key,name text,public boolean,file_s
 create table storage.objects(id uuid primary key,bucket_id text,name text,owner uuid,owner_id text,metadata jsonb);
 alter table storage.objects enable row level security;
 create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;
+-- Native fixture dependency mirrors Storage's operation helper; real service
+-- integration uses the function installed by Storage itself.
+create function storage.allow_any_operation(text[]) returns boolean language sql stable as $$
+  select exists(select 1 from unnest($1) expected where
+    regexp_replace(current_setting('storage.operation',true),'^storage\.','')=regexp_replace(expected,'^storage\.',''))
+$$;
 create publication supabase_realtime;
 grant usage on schema auth,storage,extensions,public to anon,authenticated,service_role,supabase_auth_admin;
 grant all on all tables in schema auth,storage to service_role,supabase_auth_admin;

@@ -1,0 +1,10 @@
+import {runIntegratedSmoke} from '../../../src/assistant/integrated-smoke-v3';
+import {readFile,writeFile} from 'node:fs/promises';
+const dir='work/real-smoke',users=JSON.parse(await readFile(dir+'/auth-fixtures.json','utf8')),fixtures=JSON.parse(await readFile(dir+'/fixtures.json','utf8')),keys=JSON.parse(await readFile(dir+'/keys.json','utf8'));
+const env:Record<string,string>={MONITORIA_SMOKE_ISOLATED_APPROVED:'synthetic-local-only',MONITORIA_SMOKE_PAID_PROVIDERS_DISABLED:'true',SMOKE_LOCAL_PUBLIC_KEY:keys.anon};
+const surfaces=['standard','vip'].map((label,i)=>{const f=fixtures[label],other=fixtures[label==='standard'?'vip':'standard'];const cookies={aal1:label.toUpperCase()+'_COOKIE_AAL1',aal2:label.toUpperCase()+'_COOKIE_AAL2',refresh:label.toUpperCase()+'_COOKIE_REFRESH'},tokens={aal1:label.toUpperCase()+'_TOKEN_AAL1',aal2:label.toUpperCase()+'_TOKEN_AAL2',outsider:label.toUpperCase()+'_TOKEN_OUTSIDER',revoked:label.toUpperCase()+'_TOKEN_REVOKED',expired:label.toUpperCase()+'_TOKEN_EXPIRED'};
+ env[cookies.aal1]=users[label].aal1Cookie;env[cookies.aal2]=users[label].aal2Cookie;env[cookies.refresh]=users[label].refreshCookie;
+ env[tokens.aal1]=users[label].aal1Token;env[tokens.aal2]=users[label].aal2Token;env[tokens.outsider]=users.outsider.aal2Token;env[tokens.revoked]=users['revoked-'+label].aal2Token;env[tokens.expired]=users[label].expiredToken;
+ return {label,origin:'http://127.0.0.1:'+ (3000+i),organizationId:f.org,cameraId:f.cam,foreignCameraId:other.cam,fromDate:'2026-10-10',toDate:'2026-10-10',dashboardPath:label==='vip'?'/vip/dashboard':'/dashboard',evidenceIds:f.events,assetId:f.assets.ready,expiredAssetId:f.assets.expired,foreignAssetId:other.assets.ready,cookies,tokens};});
+const manifest={syntheticOnly:true,supabaseOrigin:'http://127.0.0.1:54321',publishableKeyEnv:'SMOKE_LOCAL_PUBLIC_KEY',surfaces};
+const report=await runIntegratedSmoke(manifest,env);await writeFile(dir+'/integrated-report.json',JSON.stringify(report,null,2)+'\n');console.log('Actual SSR/Auth/MFA/Storage '+report.checks.length+' checks passed.');

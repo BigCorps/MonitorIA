@@ -393,6 +393,10 @@ begin
       and (case when p_apparent_age_group is not null then array_remove(v_semantic_concepts,'pessoa') else v_semantic_concepts end) <@ string_to_array(b.assistant_embedding_text,' ')
       and (not 'entrar'=any(v_semantic_concepts) or b.event_type in ('person_entered','person_entry','vehicle_entered','vehicle_entry'))
       and (not 'retirada'=any(v_semantic_concepts) or b.event_type='object_removed')
+      -- Former location of a removed object is not an unqualified presence
+      -- match. This only gates semantic candidates; FTS is kept intact.
+      and (b.event_type<>'object_removed' or 'retirada'=any(v_semantic_concepts)
+        or not (v_semantic_concepts && array['pacote','objeto'] and v_semantic_concepts && array['entrada','porta','balcao']))
       and (not 'presenca'=any(v_semantic_concepts) or b.event_type not in ('object_removed','person_exited','vehicle_exited'))
       and (not 'saida'=any(v_semantic_concepts) or b.event_type in ('person_exited','person_exit','vehicle_exited','vehicle_exit'))
       and (v_query !~* '(crian[cç]a|beb[eê])' or p_apparent_age_group='child')

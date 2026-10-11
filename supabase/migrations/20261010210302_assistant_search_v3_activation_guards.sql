@@ -39,6 +39,39 @@ $$;
 revoke all on function public.assistant_search_access_v3(uuid) from public,anon,service_role;
 grant execute on function public.assistant_search_access_v3(uuid) to authenticated;
 
+-- Direct Storage API reads must not bypass the app's MFA/retention broker.
+-- Operation-aware helpers belong to Storage; fail closed on an incompatible
+-- platform rather than install guessed provider functions in production.
+do $$ begin
+  if to_regprocedure('storage.allow_any_operation(text[])') is null then
+    raise exception 'assistant_storage_operation_helper_required';
+  end if;
+end; $$;
+create policy monitoria_assets_session_retention_v3 on storage.objects
+as restrictive for select to authenticated using (
+  bucket_id <> all(array['analysis-frames','event-keyframes','preserved-clips'])
+  or (
+    (select public.current_session_meets_mfa_policy())
+    -- User sessions may read/list, but only the authorized server broker may
+    -- sign. Otherwise a caller could request a token lasting past retention.
+    and storage.allow_any_operation(array['object.list','object.list_v2',
+      'object.get_authenticated','object.get_authenticated_info',
+      'object.head_authenticated_info','object.info_authenticated',
+      'render.image_authenticated'])
+    and exists (
+      select 1 from public.storage_assets a
+      where a.bucket=objects.bucket_id and a.storage_path=objects.name
+        and a.status='ready' and a.deleted_at is null
+        and (a.expires_at is null or a.expires_at>now())
+        and (a.event_id is null or exists (
+          select 1 from public.events e where e.id=a.event_id
+            and e.organization_id=a.organization_id
+            and e.deleted_at is null and e.expires_at>now()
+        ))
+    )
+  )
+);
+
 -- Counts registered person observations, NEVER identities or semantic top-k.
 create function public.assistant_people_appearances_v3(p_organization_id uuid,p_from timestamptz,p_to timestamptz,
   p_camera_id uuid default null,p_site_id uuid default null,p_zone_id uuid default null,
@@ -178,5 +211,114 @@ begin
     order by e.started_at,e.id limit greatest(1,least(coalesce(p_limit,100),100)) on conflict do nothing;
   get diagnostics v_count=row_count; return v_count;
 end; $$;
+
+
+-- Repair the observed canonical summary: event_vehicles already has vehicle_instance_id.
+-- Explicit projection avoids duplicate CTE columns; same counts, retained tenant scope, MFA.
+create or replace function public.assistant_calibrated_activity_summary_v1(
+  p_organization_id uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_camera_id uuid default null,
+  p_site_id uuid default null
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_result jsonb;
+begin
+  if not public.assistant_search_access_v3(p_organization_id) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  with selected_events as (
+    select event.id, event.started_at, event.ended_at
+    from public.events event
+    where event.organization_id = p_organization_id
+      and event.deleted_at is null
+      and event.expires_at > now()
+      and event.started_at >= p_from
+      and event.started_at < p_to
+      and (p_camera_id is null or event.camera_id = p_camera_id)
+      and (p_site_id is null or event.site_id = p_site_id)
+  ),
+  selected_people as (
+    select person.operational_role, person.engaged_at_counter, link.person_instance_id
+    from public.event_people person
+    join selected_events event on event.id = person.event_id
+    left join public.event_person_memory_links link
+      on link.event_person_id = person.id and link.organization_id = p_organization_id
+    where person.organization_id = p_organization_id
+  ),
+  selected_vehicles as (
+    select link.vehicle_instance_id
+    from public.event_vehicles vehicle
+    join selected_events event on event.id = vehicle.event_id
+    left join public.event_vehicle_memory_links link
+      on link.event_vehicle_id = vehicle.id and link.organization_id = p_organization_id
+    where vehicle.organization_id = p_organization_id
+  )
+  select jsonb_build_object(
+    'eventCount', (select count(*) from selected_events),
+    'staffAppearances', (
+      select count(*) from selected_people
+      where operational_role = 'staff'
+    ),
+    'probableDistinctStaff', (
+      select count(distinct person_instance_id) from selected_people
+      where operational_role = 'staff'
+        and person_instance_id is not null
+    ),
+    'qualifiedCustomerAppearances', (
+      select count(*) from selected_people
+      where operational_role in ('customer','delivery_person')
+        and engaged_at_counter
+    ),
+    'qualifiedCustomerVisits', (
+      select count(distinct person_instance_id) from selected_people
+      where operational_role in ('customer','delivery_person')
+        and engaged_at_counter
+        and person_instance_id is not null
+    ),
+    'outsideOrPasserAppearances', (
+      select count(*) from selected_people
+      where operational_role = 'visitor'
+        and not engaged_at_counter
+    ),
+    'rawVehicleAppearances', (select count(*) from selected_vehicles),
+    'probableDistinctParkedVehicles', (
+      select count(distinct vehicle_instance_id) from selected_vehicles
+      where vehicle_instance_id is not null
+    ),
+    'visualStateObservations', (
+      select count(*)
+      from public.visual_state_observations observation
+      join selected_events event on event.id = observation.event_id
+      where observation.organization_id = p_organization_id
+    ),
+    'firstObservedAt', (select min(started_at) from selected_events),
+    'lastObservedAt', (select max(ended_at) from selected_events),
+    'countingRules', jsonb_build_array(
+      'Aparições repetidas não são somadas como novos funcionários.',
+      'Cliente qualificado precisa alcançar o balcão com sinal visual de atendimento.',
+      'Pessoas na rua, simples passagens e visitas ao estabelecimento vizinho ficam fora da contagem de clientes.',
+      'Veículos estacionados compatíveis são agrupados sem usar placa.'
+    )
+  ) into v_result;
+
+  return v_result;
+end;
+$$;
+
+revoke all on function public.assistant_calibrated_activity_summary_v1(
+  uuid, timestamptz, timestamptz, uuid, uuid
+) from public, anon;
+grant execute on function public.assistant_calibrated_activity_summary_v1(
+  uuid, timestamptz, timestamptz, uuid, uuid
+) to authenticated, service_role;
 
 commit;

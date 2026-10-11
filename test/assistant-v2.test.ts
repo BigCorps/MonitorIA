@@ -286,3 +286,77 @@ test("busca textual genérica recupera evidências sem segundo balão", async ()
   });
   assert.equal(result.kind, "lexical");
 });
+
+
+test("explicit lexical subjects outside embedding vocabulary retain attributes, quotes and exclusion", () => {
+  for (const [message,query] of [["Encontre piano","piano"],["Mostre instrumento musical","instrumento musical"],["Mostre eventos com unicórnio","unicórnio"],["Mostre eventos com carro vermelho","carro vermelho"],["Mostre eventos sem piano","-piano"],['Mostre eventos com "piano no balcão"','"piano no balcão"']]) {
+    const result=plan(message).plan;
+    assert.equal(result.operations[0].kind,"search_events");
+    assert.equal(result.operations[0].query,query);
+  }
+  assert.equal(plan("Mostre acontecimentos").plan.operations[0].query,"");
+});
+
+
+test("lexical subject survives extracted time, known camera and structured age; ambiguous exclusions fail closed", () => {
+  const piano=plan("Encontre piano ontem").plan;
+  assert.equal(piano.operations[0].query,"piano");
+  assert.equal(piano.legacyPlan.fromDate,"2026-09-30");
+  const child=plan("Mostre crianças com piano ontem").plan;
+  assert.equal(child.operations[0].query,"piano");
+  assert.equal(child.operations[0].apparentAgeGroup,"child");
+  const scoped=plan("Encontre piano na câmera Entrada ontem").plan;
+  assert.equal(scoped.operations[0].query,"piano");
+  assert.equal(scoped.operations[0].cameraId,directory.cameras[0].id);
+  assert.throws(()=>plan("Mostre eventos sem piano vermelho"),/assistant_scope_invalid/);
+  assert.throws(()=>plan("Encontre "+"piano ".repeat(50)),/assistant_scope_invalid/);
+  assert.equal(plan('Mostre eventos sem "piano vermelho"').plan.operations[0].query,'-"piano vermelho"');
+});
+
+
+test("quoted age words remain lexical and quoted subjects are not edited by structured age", () => {
+  const child=plan('Mostre crianças com "piano adulto"').plan.operations[0];
+  assert.equal(child.apparentAgeGroup,"child");assert.equal(child.query,'"piano adulto"');
+  const text=plan('Mostre eventos com "criança na área"').plan.operations[0];
+  assert.equal(text.apparentAgeGroup,null);assert.equal(text.query,'"criança na área"');
+});
+
+
+test("composed explicit searches preserve original quoted subjects and per-clause age", () => {
+  const result=plan('Mostre crianças com "piano adulto" e depois mostre entregas').plan;
+  const searches=result.operations.filter(op=>op.kind==="search_events");
+  assert.ok(searches.some(op=>op.query==='"piano adulto"'&&op.apparentAgeGroup==="child"));
+  assert.ok(searches.some(op=>op.subject==="Entregas"&&op.apparentAgeGroup===null));
+  assert.ok(!searches.some(op=>op.query===""));
+  assert.ok(!result.operations.some(op=>op.kind==="interactions"));
+  const text=plan('Mostre eventos com "piano criança" e depois mostre entregas').plan.operations.filter(op=>op.kind==="search_events");
+  assert.ok(text.some(op=>op.query==='"piano criança"'&&op.apparentAgeGroup===null));
+  const comma=plan('Mostre eventos com "piano, adulto" e mostre eventos com violão').plan.operations.filter(op=>op.kind==="search_events");
+  assert.ok(comma.some(op=>op.query==='"piano, adulto"'));assert.ok(comma.some(op=>op.query==="violão"));
+});
+
+
+test("words inside an exact quoted subject never create camera, age, count or delivery operations", () => {
+  const result=plan('Mostre eventos com "entrega de criança na Entrada" e mostre eventos com piano').plan;
+  const quoted=result.operations.find(op=>op.query==='"entrega de criança na Entrada"');
+  assert.ok(quoted);assert.equal(quoted.apparentAgeGroup,null);assert.equal(quoted.cameraId,null);
+  assert.ok(!result.operations.some(op=>op.subject==="Entregas"));
+  const count=plan('Mostre eventos com "quantas pessoas"').plan;
+  assert.ok(count.operations.every(op=>op.kind==="search_events"));
+  const periods=plan('Mostre eventos com piano ontem e mostre eventos com "piano hoje"').plan;
+  assert.ok(periods.operations.every(op=>op.fromDate==="2026-09-30"));
+});
+
+
+test("every explicit compound search executes, including alternate verbs and qualified deliveries", () => {
+  const both=plan("Encontre piano e depois busque violão").plan.operations;
+  assert.ok(both.some(op=>op.query==="piano"));assert.ok(both.some(op=>op.query==="violão"));
+  const deliveries=plan("Mostre entregas com piano e depois mostre crianças").plan.operations;
+  assert.ok(deliveries.some(op=>op.query==="entregas com piano"&&op.subject==="Entregas"));
+  assert.ok(!deliveries.some(op=>op.query==="entrega OR encomenda OR pacote OR remessa"));
+});
+
+
+test("qualified compound attention fails closed instead of dropping its subject", () => {
+  assert.throws(()=>plan("Mostre acontecimentos importantes com piano e depois busque violão"),/assistant_scope_invalid/);
+});

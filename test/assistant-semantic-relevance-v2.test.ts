@@ -33,6 +33,11 @@ test("compatibility rejects contradictory evidence even at perfect semantic dist
   assert.equal(semanticCompatible("cachorro",fixture.scenes.find(s=>s.id==='cat')!),false);
   assert.equal(semanticCompatible("pessoa entrou",fixture.scenes.find(s=>s.id==='person-waiting')!),false);
   assert.equal(semanticCompatible("violão",fixture.scenes.find(s=>s.id==='piano')!),false);
+  const removed=fixture.scenes.find(s=>s.id==='box-removed')!;
+  assert.equal(semanticCompatible("caixa no balcão",removed),false);
+  assert.equal(semanticCompatible("caixa retirada do balcão",removed),true);
+  assert.equal(semanticCompatible("carro na entrada",car),false);
+  assert.equal(semanticCompatible("carro entrou",car),true);
 });
 
 test("pending SQL v2 projection and semantic compatibility agree with local evaluator",async(t)=>{
