@@ -1,0 +1,1209 @@
+{
+  "recordedAt": "2026-10-11T16:41:06.441693+00:00",
+  "branch": "feature/assistant-v3-production-rollout",
+  "sourceBase": "aa43be219adf32e2182fb6237633853127d4ddf7",
+  "productionChanged": false,
+  "productionActivation": false,
+  "paidCalls": 0,
+  "validation": {
+    "check": "PASS",
+    "automatedTests": {
+      "passed": 634,
+      "failed": 0
+    },
+    "webBuild": "PASS",
+    "integrationChecks": 244,
+    "independentReview": "preparation approved; not operational authorization"
+  },
+  "migrationSourceHashes": [
+    {
+      "file": "20261010190245_assistant_hybrid_search_v3.sql",
+      "sha256": "7d84596e4eacf25a9c55ae58782746039b1e7b71e0ffbae49dc0411df08e5bec"
+    },
+    {
+      "file": "20261010210302_assistant_search_v3_activation_guards.sql",
+      "sha256": "5c1a5450f7cf9fbc1ef5c25b521c6ed1a3fb519decfe536b9c83873b2ac4bb79"
+    },
+    {
+      "file": "20261010220258_assistant_search_v3_automatic_enrollment.sql",
+      "sha256": "21121d7a625398b03a76cffc10d7e38d621ae2f16f1bf44157d48ee210fbf4b1"
+    }
+  ],
+  "bundleSha256": "5aaff44e2fd6f743d5cef8aa01f8f51c63d77534d58b098e088f56dafe798357",
+  "runtime": {
+    "syntheticOnly": true,
+    "realPlatform": true,
+    "compatibilitySchemas": [
+      153,
+      156
+    ],
+    "paidCalls": 0,
+    "controlsOff": true,
+    "image": "generated 1x1 PNG",
+    "images": {
+      "postgres": "pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966",
+      "auth": "supabase/gotrue@sha256:c0c25187a6b835e65a6f6e6c6b39d090e832d40e6de5186f2c038e0411944232",
+      "storage": "supabase/storage-api@sha256:f1546fac6d1c7e345428ac904bfaa7be7cecd50a1f549fe1cf38c628a7b15c85",
+      "postgrest": "postgrest/postgrest:v13.0.7"
+    },
+    "limitations": [
+      "HTTPS checks validate TLS and cookie attributes, not browser SameSite enforcement or actual Vercel deployment",
+      "platform services are pinned local releases, not exact hosted Supabase services",
+      "catalog captured previously; history rechecked, not full recapture",
+      "signed bearer URLs remain valid until bounded TTL after revocation",
+      "plain PG17 lacks hosted supautils.policy_grants: temporary LOCAL-only Storage owner membership used for DDL and revoked before smoke"
+    ]
+  },
+  "reports": {
+    "compatibility-old": {
+      "syntheticOnly": true,
+      "realServices": true,
+      "schemaMigrations": 153,
+      "flagsOff": true,
+      "paidCalls": 0,
+      "checks": [
+        {
+          "name": "standard_lexical",
+          "passed": true
+        },
+        {
+          "name": "standard_quoted",
+          "passed": true
+        },
+        {
+          "name": "standard_child",
+          "passed": true
+        },
+        {
+          "name": "standard_adult",
+          "passed": true
+        },
+        {
+          "name": "standard_legacy_structured_all_filters",
+          "passed": true
+        },
+        {
+          "name": "standard_real_rpc_schema",
+          "passed": true
+        },
+        {
+          "name": "standard_executor_all_filters",
+          "passed": true
+        },
+        {
+          "name": "standard_no_broadened_fallback",
+          "passed": true
+        },
+        {
+          "name": "standard_qualified_explicit_unavailable",
+          "passed": true
+        },
+        {
+          "name": "standard_qualified_no_partial_persistence",
+          "passed": true
+        },
+        {
+          "name": "standard_compound_partial_explicit_unavailable",
+          "passed": true
+        },
+        {
+          "name": "standard_compound_partial_no_partial_persistence",
+          "passed": true
+        },
+        {
+          "name": "standard_existing_thread_unavailable",
+          "passed": true
+        },
+        {
+          "name": "standard_existing_history_preserved",
+          "passed": true
+        },
+        {
+          "name": "standard_mfa_not_capability",
+          "passed": true
+        },
+        {
+          "name": "vip_lexical",
+          "passed": true
+        },
+        {
+          "name": "vip_quoted",
+          "passed": true
+        },
+        {
+          "name": "vip_child",
+          "passed": true
+        },
+        {
+          "name": "vip_adult",
+          "passed": true
+        },
+        {
+          "name": "vip_legacy_structured_all_filters",
+          "passed": true
+        },
+        {
+          "name": "vip_real_rpc_schema",
+          "passed": true
+        },
+        {
+          "name": "vip_executor_all_filters",
+          "passed": true
+        },
+        {
+          "name": "vip_no_broadened_fallback",
+          "passed": true
+        },
+        {
+          "name": "vip_qualified_explicit_unavailable",
+          "passed": true
+        },
+        {
+          "name": "vip_qualified_no_partial_persistence",
+          "passed": true
+        },
+        {
+          "name": "vip_compound_partial_explicit_unavailable",
+          "passed": true
+        },
+        {
+          "name": "vip_compound_partial_no_partial_persistence",
+          "passed": true
+        },
+        {
+          "name": "vip_existing_thread_unavailable",
+          "passed": true
+        },
+        {
+          "name": "vip_existing_history_preserved",
+          "passed": true
+        },
+        {
+          "name": "vip_mfa_not_capability",
+          "passed": true
+        }
+      ]
+    },
+    "compatibility-v3": {
+      "syntheticOnly": true,
+      "realServices": true,
+      "schemaMigrations": 156,
+      "flagsOff": true,
+      "paidCalls": 0,
+      "checks": [
+        {
+          "name": "standard_lexical",
+          "passed": true
+        },
+        {
+          "name": "standard_quoted",
+          "passed": true
+        },
+        {
+          "name": "standard_child",
+          "passed": true
+        },
+        {
+          "name": "standard_adult",
+          "passed": true
+        },
+        {
+          "name": "standard_legacy_structured_all_filters",
+          "passed": true
+        },
+        {
+          "name": "standard_real_rpc_schema",
+          "passed": true
+        },
+        {
+          "name": "standard_executor_all_filters",
+          "passed": true
+        },
+        {
+          "name": "standard_no_broadened_fallback",
+          "passed": true
+        },
+        {
+          "name": "standard_qualified_installed",
+          "passed": true
+        },
+        {
+          "name": "standard_compound_partial_installed",
+          "passed": true
+        },
+        {
+          "name": "standard_existing_thread_installed",
+          "passed": true
+        },
+        {
+          "name": "standard_mfa_not_capability",
+          "passed": true
+        },
+        {
+          "name": "vip_lexical",
+          "passed": true
+        },
+        {
+          "name": "vip_quoted",
+          "passed": true
+        },
+        {
+          "name": "vip_child",
+          "passed": true
+        },
+        {
+          "name": "vip_adult",
+          "passed": true
+        },
+        {
+          "name": "vip_legacy_structured_all_filters",
+          "passed": true
+        },
+        {
+          "name": "vip_real_rpc_schema",
+          "passed": true
+        },
+        {
+          "name": "vip_executor_all_filters",
+          "passed": true
+        },
+        {
+          "name": "vip_no_broadened_fallback",
+          "passed": true
+        },
+        {
+          "name": "vip_qualified_installed",
+          "passed": true
+        },
+        {
+          "name": "vip_compound_partial_installed",
+          "passed": true
+        },
+        {
+          "name": "vip_existing_thread_installed",
+          "passed": true
+        },
+        {
+          "name": "vip_mfa_not_capability",
+          "passed": true
+        }
+      ]
+    },
+    "direct-storage": {
+      "syntheticOnly": true,
+      "realStorage": true,
+      "checks": [
+        {
+          "name": "standard_direct_download_aal2",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_list_aal2",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_download_aal1",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_list_aal1",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_download_outsider",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_list_outsider",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_download_foreign",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_list_foreign",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_download_anonymous",
+          "passed": true
+        },
+        {
+          "name": "standard_direct_list_anonymous",
+          "passed": true
+        },
+        {
+          "name": "standard_expired_direct_download_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_user_sign_300_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_user_sign_31536000_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_user_sign_many_long_ttl_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_download_aal2",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_list_aal2",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_download_aal1",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_list_aal1",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_download_outsider",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_list_outsider",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_download_foreign",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_list_foreign",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_download_anonymous",
+          "passed": true
+        },
+        {
+          "name": "vip_direct_list_anonymous",
+          "passed": true
+        },
+        {
+          "name": "vip_expired_direct_download_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_user_sign_300_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_user_sign_31536000_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_user_sign_many_long_ttl_denied",
+          "passed": true
+        }
+      ]
+    },
+    "integrated": {
+      "syntheticOnly": true,
+      "targetPolicy": "local-only; operator must verify backend binding",
+      "paidProviderPolicy": "disabled required; cost not measured by runner",
+      "checks": [
+        {
+          "surface": "standard",
+          "check": "rpc_aal2",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_aal2",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_aal1",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_aal1",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_outsider",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_outsider",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_revoked",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_revoked",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_expired",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_expired",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "ssr_authenticated_query",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "evidence_scope",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "anonymous_query_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "mfa_query_no_evidence",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "foreign_camera_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "real_ssr_refresh",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_private_signed_redirect",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_test_origin",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "real_synthetic_storage_image",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_expired_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_foreign_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_aal1_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_aal2",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_aal2",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_aal1",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_aal1",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_outsider",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_outsider",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_revoked",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_revoked",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_expired",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_expired",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "ssr_authenticated_query",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "evidence_scope",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "anonymous_query_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "mfa_query_no_evidence",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "foreign_camera_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "real_ssr_refresh",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_private_signed_redirect",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_test_origin",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "real_synthetic_storage_image",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_expired_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_foreign_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_aal1_denied",
+          "passed": true
+        }
+      ]
+    },
+    "https": {
+      "syntheticOnly": true,
+      "targetPolicy": "local-only; operator must verify backend binding",
+      "paidProviderPolicy": "disabled required; cost not measured by runner",
+      "checks": [
+        {
+          "surface": "standard",
+          "check": "rpc_aal2",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_aal2",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_aal1",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_aal1",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_outsider",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_outsider",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_revoked",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_revoked",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "rpc_expired",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "protected_search_expired",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "ssr_authenticated_query",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "evidence_scope",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "anonymous_query_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "mfa_query_no_evidence",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "foreign_camera_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "real_ssr_refresh",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_private_signed_redirect",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_test_origin",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "real_synthetic_storage_image",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_expired_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_foreign_denied",
+          "passed": true
+        },
+        {
+          "surface": "standard",
+          "check": "storage_aal1_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_aal2",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_aal2",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_aal1",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_aal1",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_outsider",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_outsider",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_revoked",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_revoked",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "rpc_expired",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "protected_search_expired",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "ssr_authenticated_query",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "evidence_scope",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "anonymous_query_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "mfa_query_no_evidence",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "foreign_camera_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "real_ssr_refresh",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_private_signed_redirect",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_test_origin",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "real_synthetic_storage_image",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_expired_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_foreign_denied",
+          "passed": true
+        },
+        {
+          "surface": "vip",
+          "check": "storage_aal1_denied",
+          "passed": true
+        }
+      ],
+      "trustedTLS": true,
+      "tlsRejections": {
+        "hostname": true,
+        "untrustedCA": true
+      },
+      "resolution": "process-local loopback only; certificate CA and hostname verified",
+      "cookieChecks": [
+        {
+          "surface": "monitoria.cam",
+          "passed": true
+        },
+        {
+          "surface": "vip.monitoria.cam",
+          "passed": true
+        }
+      ],
+      "limitations": [
+        "HTTP client, not browser: SameSite enforcement and browser domain sharing not proven",
+        "local backend, not actual Vercel deployment",
+        "Supabase gateway remains loopback HTTP; signed image tested through real local Storage"
+      ]
+    },
+    "lexical": {
+      "syntheticOnly": true,
+      "realServices": true,
+      "flagsOff": true,
+      "paidCalls": 0,
+      "latency": {
+        "samples": 24,
+        "p50Ms": 148.27,
+        "p95Ms": 190.62,
+        "scope": "local HTTP, lexical-only; no production SLA"
+      },
+      "checks": [
+        {
+          "name": "standard_unknown_vocabulary",
+          "passed": true,
+          "latencyMs": 227.6
+        },
+        {
+          "name": "standard_instrument",
+          "passed": true,
+          "latencyMs": 176.89
+        },
+        {
+          "name": "standard_no_results",
+          "passed": true,
+          "latencyMs": 161.42
+        },
+        {
+          "name": "standard_negation",
+          "passed": true,
+          "latencyMs": 190.62
+        },
+        {
+          "name": "standard_quoted_phrase",
+          "passed": true,
+          "latencyMs": 177.4
+        },
+        {
+          "name": "standard_age_and_text",
+          "passed": true,
+          "latencyMs": 153.96
+        },
+        {
+          "name": "standard_structured_child",
+          "passed": true,
+          "latencyMs": 140.81
+        },
+        {
+          "name": "standard_quoted_age_subject",
+          "passed": true,
+          "latencyMs": 146.71
+        },
+        {
+          "name": "standard_composed_age_subject",
+          "passed": true,
+          "latencyMs": 150.74
+        },
+        {
+          "name": "standard_composed_textual_child",
+          "passed": true,
+          "latencyMs": 157.52
+        },
+        {
+          "name": "standard_composed_alternate_verbs",
+          "passed": true,
+          "latencyMs": 161.64
+        },
+        {
+          "name": "standard_composed_qualified_delivery",
+          "passed": true,
+          "latencyMs": 156.5
+        },
+        {
+          "name": "standard_ambiguous_exclusion_rejected",
+          "passed": true
+        },
+        {
+          "name": "standard_qualified_attention_rejected",
+          "passed": true
+        },
+        {
+          "name": "standard_canonical_summary_aal2",
+          "passed": true
+        },
+        {
+          "name": "standard_canonical_summary_aal1",
+          "passed": true
+        },
+        {
+          "name": "standard_canonical_summary_outsider",
+          "passed": true
+        },
+        {
+          "name": "standard_canonical_summary_revoked",
+          "passed": true
+        },
+        {
+          "name": "standard_real_rpc_no_embeddings_fallback",
+          "passed": true
+        },
+        {
+          "name": "vip_unknown_vocabulary",
+          "passed": true,
+          "latencyMs": 144.07
+        },
+        {
+          "name": "vip_instrument",
+          "passed": true,
+          "latencyMs": 147.29
+        },
+        {
+          "name": "vip_no_results",
+          "passed": true,
+          "latencyMs": 148.27
+        },
+        {
+          "name": "vip_negation",
+          "passed": true,
+          "latencyMs": 157.36
+        },
+        {
+          "name": "vip_quoted_phrase",
+          "passed": true,
+          "latencyMs": 132.92
+        },
+        {
+          "name": "vip_age_and_text",
+          "passed": true,
+          "latencyMs": 139.54
+        },
+        {
+          "name": "vip_structured_child",
+          "passed": true,
+          "latencyMs": 129.79
+        },
+        {
+          "name": "vip_quoted_age_subject",
+          "passed": true,
+          "latencyMs": 131.8
+        },
+        {
+          "name": "vip_composed_age_subject",
+          "passed": true,
+          "latencyMs": 145.16
+        },
+        {
+          "name": "vip_composed_textual_child",
+          "passed": true,
+          "latencyMs": 140.17
+        },
+        {
+          "name": "vip_composed_alternate_verbs",
+          "passed": true,
+          "latencyMs": 148.58
+        },
+        {
+          "name": "vip_composed_qualified_delivery",
+          "passed": true,
+          "latencyMs": 148.22
+        },
+        {
+          "name": "vip_ambiguous_exclusion_rejected",
+          "passed": true
+        },
+        {
+          "name": "vip_qualified_attention_rejected",
+          "passed": true
+        },
+        {
+          "name": "vip_canonical_summary_aal2",
+          "passed": true
+        },
+        {
+          "name": "vip_canonical_summary_aal1",
+          "passed": true
+        },
+        {
+          "name": "vip_canonical_summary_outsider",
+          "passed": true
+        },
+        {
+          "name": "vip_canonical_summary_revoked",
+          "passed": true
+        },
+        {
+          "name": "vip_real_rpc_no_embeddings_fallback",
+          "passed": true
+        }
+      ]
+    },
+    "retention": {
+      "syntheticOnly": true,
+      "realStorage": true,
+      "checks": [
+        {
+          "name": "standard_event_expired_broker_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_event_expired_direct_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_event_deleted_broker_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_event_deleted_direct_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_asset_deleted_broker_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_asset_deleted_direct_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_optional_event_broker",
+          "passed": true
+        },
+        {
+          "name": "standard_optional_event_direct",
+          "passed": true
+        },
+        {
+          "name": "standard_null_asset_retention_broker",
+          "passed": true
+        },
+        {
+          "name": "standard_null_asset_retention_direct",
+          "passed": true
+        },
+        {
+          "name": "standard_event_bounded_signed_ttl",
+          "passed": true
+        },
+        {
+          "name": "standard_signed_png_before_expiry",
+          "passed": true
+        },
+        {
+          "name": "standard_signed_png_after_expiry_denied",
+          "passed": true
+        },
+        {
+          "name": "standard_expired_event_broker_after_ttl",
+          "passed": true
+        },
+        {
+          "name": "vip_event_expired_broker_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_event_expired_direct_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_event_deleted_broker_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_event_deleted_direct_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_asset_deleted_broker_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_asset_deleted_direct_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_optional_event_broker",
+          "passed": true
+        },
+        {
+          "name": "vip_optional_event_direct",
+          "passed": true
+        },
+        {
+          "name": "vip_null_asset_retention_broker",
+          "passed": true
+        },
+        {
+          "name": "vip_null_asset_retention_direct",
+          "passed": true
+        },
+        {
+          "name": "vip_event_bounded_signed_ttl",
+          "passed": true
+        },
+        {
+          "name": "vip_signed_png_before_expiry",
+          "passed": true
+        },
+        {
+          "name": "vip_signed_png_after_expiry_denied",
+          "passed": true
+        },
+        {
+          "name": "vip_expired_event_broker_after_ttl",
+          "passed": true
+        }
+      ]
+    },
+    "atomic-bundle": {
+      "localOnly": true,
+      "checks": [
+        "history_writer_lock_timeout",
+        "canonical_source_mismatch_rollback",
+        "late_failure_complete_rollback",
+        "atomic_153_to_156_off"
+      ]
+    }
+  },
+  "effectiveProductionBlockers": [
+    "Backup/PITR/restorable timestamp and recovery operator/procedure unconfirmed",
+    "Real browser/deployment HTTPS checkpoint requires authorized runtime/network and synthetic accounts",
+    "Existing secret bindings/scheduler metadata and single-connection SQL executor/window must be confirmed",
+    "Final explicit operational authorization required after those checkpoints"
+  ]
+}

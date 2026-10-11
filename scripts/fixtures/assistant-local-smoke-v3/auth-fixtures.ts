@@ -28,6 +28,11 @@ for(const label of ['standard','vip','outsider','revoked-standard','revoked-vip'
   aal1Token:aal1.access_token,aal2Token:session.access_token,aal1Cookie:await cookie(aal1),aal2Cookie:await cookie(session),refreshCookie:await cookie(session),session};
  const claims=JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url').toString());
  if(claims.aal!=='aal2')throw new Error('real_aal2_not_issued');
+ // Independent real session reserved for the TLS refresh: never reuse the HTTP refresh token.
+ const tlsClient=createClient(url,keys.anon,{auth:{persistSession:false,autoRefreshToken:false}});
+ const tlsLogin=await tlsClient.auth.signInWithPassword({email,password});if(tlsLogin.error)throw new Error('tls_signin_failed');
+ const tlsVerify=await tlsClient.auth.mfa.challengeAndVerify({factorId:enrolled.data.id,code:totp(enrolled.data.totp.secret)});if(tlsVerify.error)throw new Error('tls_totp_failed');
+ users[label].httpsRefreshCookie=await cookie((await tlsClient.auth.getSession()).data.session!);
  console.log(label+': Auth-issued AAL1/AAL2, TOTP verified, cookie encoded by SSR SDK, TTL seconds='+ (claims.exp-Math.floor(Date.now()/1000)));
 }
 await writeFile(dir+'/auth-fixtures.json',JSON.stringify(users));await chmod(dir+'/auth-fixtures.json',0o600);
