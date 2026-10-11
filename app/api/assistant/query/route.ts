@@ -1,3 +1,4 @@
+import { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
 import { evidenceMatches } from "@/src/assistant/evidence-presentation-v3";
 import { sanitizeAssistantScope } from "@/src/assistant/scope-v3";
@@ -487,9 +488,13 @@ export async function POST(request: Request) {
       evidence,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("assistant_query_failed", { category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : "unavailable" });
+    const scopedUnavailable = error instanceof AssistantScopedSearchUnavailableError;
+    console.error("assistant_query_failed", { category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : scopedUnavailable ? "capability" : "unavailable" });
     await admin.from("assistant_messages").delete().eq("id", userMessage.id).eq("organization_id", organization.id).eq("thread_id", activeThreadId).eq("created_by", user.id);
     if (isNewThread) await admin.from("assistant_threads").delete().eq("id", activeThreadId).eq("organization_id", organization.id).eq("created_by", user.id);
+    if (scopedUnavailable) return NextResponse.json({
+      ok: false, error: SCOPED_SEARCH_UNAVAILABLE, message: SCOPED_SEARCH_UNAVAILABLE_MESSAGE,
+    }, { status: 503, headers: { "Cache-Control": "no-store" } });
     const scopeInvalid = error instanceof Error && error.message === "assistant_scope_invalid";
     return NextResponse.json({ ok: false, error: scopeInvalid ? "assistant_scope_invalid" : "assistant_query_failed" }, { status: scopeInvalid ? 400 : 503 });
   }

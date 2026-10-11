@@ -1,3 +1,4 @@
+import { AssistantScopedSearchUnavailableError, scopedSearchFunctionMissing } from "./search-compatibility-v3";
 import { createHybridSearchV3, resolveHybridRolloutV3, hybridOperationEligible } from "./hybrid-search-v3";
 import { searchEvents, dateOnlyToIso, addDaysToDateOnly } from "@/src/lib/event-search-data";
 import type { AssistantExecutionResult, AssistantPlanV2 } from "./v2-contracts";
@@ -24,7 +25,12 @@ function collectEvidence(value: unknown) {
 
 async function rpc(supabase: any, name: string, args: Record<string, unknown>) {
   const result = await supabase.rpc(name, args);
-  if (result.error) throw new Error(`${name}: ${result.error.message}`);
+  if (result.error) {
+    if (name === "assistant_hybrid_event_search_v3" && scopedSearchFunctionMissing(result.error)) {
+      throw new AssistantScopedSearchUnavailableError();
+    }
+    throw new Error(`${name}: ${result.error.message}`);
+  }
   return result.data;
 }
 
@@ -138,6 +144,7 @@ export async function executeAssistantPlanV2(input: {
           // The canonical structured RPC has no text argument. Never discard
           // an additional subject (e.g. child WITH piano). The pending scoped
           // RPC can run lexical-only without enabling semantic rollout/embeddings.
+          // If absent on the old schema, fail explicitly; never drop text/filters.
           const lexicalQuery = (op.query ?? plan.legacyPlan.query ?? "").trim();
           operationResults[op.id] = await rpc(
             supabase,

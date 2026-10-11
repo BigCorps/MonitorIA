@@ -1,0 +1,105 @@
+{
+  "syntheticOnly": true,
+  "realServices": true,
+  "schemaMigrations": 156,
+  "flagsOff": true,
+  "paidCalls": 0,
+  "checks": [
+    {
+      "name": "standard_lexical",
+      "passed": true
+    },
+    {
+      "name": "standard_quoted",
+      "passed": true
+    },
+    {
+      "name": "standard_child",
+      "passed": true
+    },
+    {
+      "name": "standard_adult",
+      "passed": true
+    },
+    {
+      "name": "standard_legacy_structured_all_filters",
+      "passed": true
+    },
+    {
+      "name": "standard_real_rpc_schema",
+      "passed": true
+    },
+    {
+      "name": "standard_executor_all_filters",
+      "passed": true
+    },
+    {
+      "name": "standard_no_broadened_fallback",
+      "passed": true
+    },
+    {
+      "name": "standard_qualified_installed",
+      "passed": true
+    },
+    {
+      "name": "standard_compound_partial_installed",
+      "passed": true
+    },
+    {
+      "name": "standard_existing_thread_installed",
+      "passed": true
+    },
+    {
+      "name": "standard_mfa_not_capability",
+      "passed": true
+    },
+    {
+      "name": "vip_lexical",
+      "passed": true
+    },
+    {
+      "name": "vip_quoted",
+      "passed": true
+    },
+    {
+      "name": "vip_child",
+      "passed": true
+    },
+    {
+      "name": "vip_adult",
+      "passed": true
+    },
+    {
+      "name": "vip_legacy_structured_all_filters",
+      "passed": true
+    },
+    {
+      "name": "vip_real_rpc_schema",
+      "passed": true
+    },
+    {
+      "name": "vip_executor_all_filters",
+      "passed": true
+    },
+    {
+      "name": "vip_no_broadened_fallback",
+      "passed": true
+    },
+    {
+      "name": "vip_qualified_installed",
+      "passed": true
+    },
+    {
+      "name": "vip_compound_partial_installed",
+      "passed": true
+    },
+    {
+      "name": "vip_existing_thread_installed",
+      "passed": true
+    },
+    {
+      "name": "vip_mfa_not_capability",
+      "passed": true
+    }
+  ]
+}

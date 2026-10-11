@@ -13,6 +13,8 @@ with psycopg.connect(host=str(out/'socket'),dbname='postgres',user='postgres',au
   c.execute('insert into sites(id,organization_id,name) values(%s,%s,%s)',[site,org,'Local sintético'])
   c.execute('insert into cameras(id,organization_id,site_id,name) values(%s,%s,%s,%s)',[cam,org,site,'Entrada sintética'])
   c.execute("insert into camera_profiles(id,organization_id,camera_id,version,environment_description,monitoring_goals) values(%s,%s,%s,1,'Synthetic','[]')",[profile,org,cam])
+  zone=uid(i*100+90)
+  c.execute("insert into camera_zones(id,organization_id,camera_profile_id,name,zone_type,polygon) values(%s,%s,%s,'Perímetro QA','restricted','[]')",[zone,org,profile])
   events=[]
   for n,text,kind in [(10,'Entrega de pacote na porta','delivery'),(11,'Pessoa tocou instrumento musical violão','object_present'),(12,'Piano no balcão','object_present'),(13,'Caixa foi retirada do balcão','object_removed')]:
    event=uid(i*100+n);events.append(event)
@@ -27,7 +29,8 @@ with psycopg.connect(host=str(out/'socket'),dbname='postgres',user='postgres',au
   for n,kind in [(20,'ready'),(21,'expired')]:
    asset=uid(i*100+n);assets[kind]=asset;path=org+'/synthetic-'+kind+'.png'
    c.execute("insert into storage_assets(id,organization_id,camera_id,event_id,kind,status,bucket,storage_path,mime_type,captured_at,expires_at) values(%s,%s,%s,%s,'event_keyframe','ready','event-keyframes',%s,'image/png',now(),%s)",[asset,org,cam,events[0],path,'2000-01-01' if kind=='expired' else '2099-01-01'])
-  fixture[label]=dict(org=org,site=site,cam=cam,profile=profile,events=events,assets=assets)
+  c.execute("update events set zone_ids=array[%s::uuid],after_confirmed_closing=true where id=any(%s::uuid[])",[zone,[events[2],events[4]]])
+  fixture[label]=dict(org=org,site=site,cam=cam,profile=profile,zone=zone,events=events,assets=assets)
  # Standard canonical commercial eligibility is explicit, no feature flags.
  c.execute("insert into camera_plan_catalog(code,display_name,long_term_keyframes,temporary_frame_days,maximum_analysis_frames) values('basic','Synthetic',1,1,1),('intensive','Synthetic VIP',1,1,1) on conflict do nothing")
  price=uid(900);c.execute("insert into camera_plan_price_versions(id,plan_code,amount_cents) values(%s,'basic',100)",[price])
@@ -43,7 +46,8 @@ with psycopg.connect(host=str(out/'socket'),dbname='postgres',user='postgres',au
  c.execute("update cameras set analysis_plan_code='intensive' where id=%s",[fixture['vip']['cam']])
  for f in fixture.values():
   c.execute("insert into assistant_allowances(organization_id,source,period_start,period_end,included_interactions,expires_at) values(%s,'manual',now()-interval '1 day',now()+interval '1 day',100,now()+interval '1 day')",[f['org']])
- assert c.execute('select enabled,backfill_enabled,automatic_enrollment from private.assistant_embedding_control_v3').fetchone()==(False,False,False)
+ assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==153
+ assert c.execute("select to_regclass('private.assistant_embedding_control_v3') is null").fetchone()[0]
  assert c.execute('select count(*) from event_embeddings').fetchone()[0]==0
  c.execute("notify pgrst,'reload schema'")
 (out/'fixtures.json').write_text(json.dumps(fixture))

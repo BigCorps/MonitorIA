@@ -23,11 +23,8 @@ with psycopg.connect(host=str(root/'work/real-smoke/socket'),dbname='postgres',u
   definition=sql.SQL('create policy {} on storage.objects as permissive for select to {} using (').format(sql.Identifier(policy['policyname']),sql.SQL(',').join(map(sql.Identifier,roles))).as_string()+policy['qual']+')'
   c.execute(definition,prepare=False)
  c.execute('grant select on storage.objects to authenticated; grant usage on schema storage to authenticated;')
- prepare_spec=importlib.util.spec_from_file_location('prepare',root/'scripts/prepare-assistant-search-v3-activation.py')
- prepare=importlib.util.module_from_spec(prepare_spec);prepare_spec.loader.exec_module(prepare)
- prepare.prepare(root/'work/real-smoke/activation-review')
- c.execute((root/'work/real-smoke/activation-review/apply-reviewed.sql').read_text(),prepare=False)
- assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==156
+ assert c.execute('select count(*) from supabase_migrations.schema_migrations').fetchone()[0]==153
+ assert c.execute("select to_regprocedure('public.assistant_hybrid_event_search_v3(uuid,timestamptz,timestamptz,text,extensions.vector,uuid,uuid,uuid,text[],text,boolean,boolean,text,boolean,boolean,numeric,integer,text)') is null").fetchone()[0]
  with psycopg.connect(host=str(root/'work/real-smoke/socket'),dbname='postgres',user='monitoria_test_admin',autocommit=True) as ddl:
   ddl.execute('revoke supabase_storage_admin from postgres')
-print('Observed public/private restored over REAL platform tables; reviewed atomic bundle applied LOCAL ONLY, flags OFF.')
+print('Observed public/private restored over REAL platform tables; old schema153, pending RPC absent; no application migration applied yet.')

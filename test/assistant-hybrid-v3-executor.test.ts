@@ -60,3 +60,48 @@ test("flag OFF keeps legacy RPC and returns canonical evidence; gated composite 
     if(oldOrgs===undefined)delete process.env.MONITORIA_ASSISTANT_HYBRID_V3_ORGANIZATIONS;else process.env.MONITORIA_ASSISTANT_HYBRID_V3_ORGANIZATIONS=oldOrgs;
   }
 });
+
+test("pre-migration qualified searches fail explicitly, never substitute unqualified results", async () => {
+  const { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE } = await import('../src/assistant/search-compatibility-v3');
+  const previous=process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED;
+  process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED='false';
+  try {
+    const base=plan('Mostre crianças com piano ontem');
+    const op={...base.operations[0],cameraId:camera,siteId:site,zoneId:zone,eventTypes:['person_entered'],afterConfirmedClosing:true};
+    const input={organizationId:'org',plan:{...base,operations:[op]},fromIso:'2026-10-09T00:00Z',toIso:'2026-10-10T00:00Z',compareFromIso:null,compareToIso:null};
+    for (const error of [
+      {code:'PGRST202',message:'Could not find the function public.assistant_hybrid_event_search_v3 in the schema cache'},
+      {code:'42883',message:'function public.assistant_hybrid_event_search_v3(uuid, timestamptz) does not exist'},
+    ]) {
+      const calls:Array<{name:string;args:any}>=[];
+      const supabase={rpc(name:string,args:any){calls.push({name,args});return Promise.resolve(name==='assistant_hybrid_event_search_v3'?{error,data:null}:{error:null,data:{dataState:'AVAILABLE',events:[{id:eventId}],total:1}});}};
+      await assert.rejects(executeAssistantPlanV2({...input,supabase}),e=>e instanceof AssistantScopedSearchUnavailableError&&e.message===SCOPED_SEARCH_UNAVAILABLE);
+      assert.deepEqual(calls.map(c=>c.name),['assistant_coverage_summary_v2','assistant_coverage_summary_v2','assistant_hybrid_event_search_v3']);
+      const args=calls.at(-1)!.args;
+      assert.equal(args.p_query,'piano');assert.equal(args.p_embedding,null);assert.equal(args.p_semantic_query,null);
+      assert.equal(args.p_organization_id,'org');assert.equal(args.p_camera_id,camera);assert.equal(args.p_site_id,site);assert.equal(args.p_zone_id,zone);
+      assert.equal(args.p_apparent_age_group,'child');assert.equal(args.p_after_confirmed_closing,true);assert.deepEqual(args.p_event_types,['person_entered']);
+      assert.equal(args.p_from,input.fromIso);assert.equal(args.p_to,input.toIso);
+    }
+    // Installed schema: the exact same qualified request succeeds with lexical-only retrieval.
+    const installed={rpc(name:string){return Promise.resolve({error:null,data:name==='assistant_hybrid_event_search_v3'?{events:[{id:eventId}],total:null,totalIsExact:false}:{dataState:'AVAILABLE'}});}};
+    const result=await executeAssistantPlanV2({...input,supabase:installed});assert.deepEqual(result.candidateEvidenceIds,[eventId]);
+  } finally {if(previous===undefined)delete process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED;else process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED=previous;}
+});
+
+test("authorization, timeouts, internal missing functions and cancellation are not capability absence", async () => {
+  const { AssistantScopedSearchUnavailableError } = await import('../src/assistant/search-compatibility-v3');
+  const previous=process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED;process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED='false';
+  try {
+    const base=plan('Mostre crianças com piano');
+    const input={organizationId:'org',plan:base,fromIso:'2026-10-09',toIso:'2026-10-10',compareFromIso:null,compareToIso:null};
+    for(const error of [{code:'42501',message:'not authorized'},{code:'57014',message:'statement timeout'},
+      {code:'PGRST301',message:'invalid JWT'}, {code:'42883',message:'function private.unrelated_helper(uuid) does not exist'},
+      {code:'XX000',message:'internal error'}, {message:'network unavailable'}]){
+      const supabase={rpc(name:string){return Promise.resolve(name==='assistant_hybrid_event_search_v3'?{data:null,error}:{data:{dataState:'AVAILABLE'},error:null});}};
+      await assert.rejects(executeAssistantPlanV2({...input,supabase}),e=>e instanceof Error&&!(e instanceof AssistantScopedSearchUnavailableError));
+    }
+    let calls=0;const supabase={rpc(){calls++;throw new Error('should not reach RPC');}};
+    await assert.rejects(executeAssistantPlanV2({...input,supabase,signal:AbortSignal.abort(new Error('cancelled'))}),/cancelled/);assert.equal(calls,0);
+  } finally {if(previous===undefined)delete process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED;else process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED=previous;}
+});

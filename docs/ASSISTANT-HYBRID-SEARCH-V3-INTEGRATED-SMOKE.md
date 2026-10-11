@@ -10,9 +10,11 @@ Prerequisitos: Docker local, Node22, dependências do projeto instaladas, Python
 work/native-venv/bin/python scripts/validate-assistant-integrated-local-v3.py --input work
 ```
 
-O script recusa colisões de containers/portas/network, cria rede Docker interna **sem egress**, restaura public/private sobre schemas reais instalados de Auth/Storage, aplica bundle pendente **somente local**, gera chaves/usuários descartáveis e executa check/test/build web Node22 antes de subir duas aplicações Next. `OPENAI_API_KEY` e provedor pago explicitamente vazios no build/runtime, flags OFF, nenhuma chamada de embedding. Remove processos/containers/network próprios e credenciais em finally, mesmo sob falha. Relatórios públicos têm apenas nomes/checks/durações; logs, cookies, JWT e URLs assinadas ficam em `work/` e não devem ser publicados.
+O script recusa colisões de containers/portas/network, cria rede Docker interna **sem egress**, restaura public/private observado (histórico153) sobre schemas reais instalados de Auth/Storage, gera chaves/usuários descartáveis e executa check/test/build web Node22 antes de subir duas aplicações Next. Valida primeiro a compatibilidade sem as migrations; só então aplica o bundle pendente **somente local**, confirma histórico156 e repete as consultas e o smoke completo. `OPENAI_API_KEY` e provedor pago explicitamente vazios no build/runtime, flags OFF, nenhuma chamada de embedding. Remove processos/containers/network próprios e credenciais em finally, mesmo sob falha. Relatórios públicos têm apenas nomes/checks/durações; logs, cookies, JWT e URLs assinadas ficam em `work/` e não devem ser publicados.
 
 Versões: PostgreSQL17/pgvector digest `feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966`; GoTrue2.196.0 digest `c0c25187a6b835e65a6f6e6c6b39d090e832d40e6de5186f2c038e0411944232`; Storage1.74.0 digest `f1546fac6d1c7e345428ac904bfaa7be7cecd50a1f549fe1cf38c628a7b15c85`; PostgREST13.0.7. Auth/Storage schema migrate via os próprios serviços locais. Gateway transparente de loopback preserva respostas reais, inclusive HEAD.
+
+> Gate pré-migration adicional da PR #8: [comportamento antigo/instalado e relatórios](ASSISTANT-HYBRID-SEARCH-V3-PRE-MIGRATION-COMPATIBILITY.md). As 138 verificações abaixo continuam sendo repetidas depois desse gate.
 
 ## Cobertura
 

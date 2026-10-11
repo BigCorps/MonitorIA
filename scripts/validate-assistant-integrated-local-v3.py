@@ -43,7 +43,7 @@ def wait_http(path):
   except Exception:pass
   time.sleep(.2)
  raise RuntimeError('local_service_not_ready')
-def ts(name):run(name,'npx','--yes','--package=node@22','--call','node --import tsx '+str(FIX/(name+'.ts')))
+def ts(name,*args):run(name+('-'+args[0] if args else ''),'npx','--yes','--package=node@22','--call','node --import tsx '+str(FIX/(name+'.ts'))+' '+ ' '.join(args))
 try:
  run('setup',sys.executable,str(FIX/'setup.py'))
  start('gateway',sys.executable,str(FIX/'gateway.py'))
@@ -66,11 +66,13 @@ try:
  while time.time()<=expiry+35:time.sleep(min(1,expiry+36-time.time()))
  start('standard-web',sys.executable,str(FIX/'start-web.py'),'3000');start('vip-web',sys.executable,str(FIX/'start-web.py'),'3001')
  wait_http('http://127.0.0.1:3000/');wait_http('http://127.0.0.1:3001/')
- ts('refresh-fixtures');ts('direct-storage');ts('run-integrated');ts('lexical-checks');run('retention-checks',sys.executable,str(FIX/'retention-checks.py'))
+ ts('refresh-fixtures');ts('compatibility-checks','old')
+ run('apply-local-bundle',sys.executable,str(FIX/'apply-local-bundle.py'));ts('compatibility-checks','v3')
+ ts('direct-storage');ts('run-integrated');ts('lexical-checks');run('retention-checks',sys.executable,str(FIX/'retention-checks.py'))
  with psycopg.connect(host=str(OUT/'socket'),dbname='postgres',user='postgres') as c:
   assert c.execute('select enabled,backfill_enabled,automatic_enrollment from private.assistant_embedding_control_v3').fetchone()[0:3]==(False,False,False)
   assert c.execute('select count(*) from public.event_embeddings').fetchone()[0]==0
- metadata={'syntheticOnly':True,'realPlatform':True,'paidCalls':0,'controlsOff':True,'image':'generated 1x1 PNG','images':{'postgres':native.IMAGE,'auth':'supabase/gotrue@sha256:c0c25187a6b835e65a6f6e6c6b39d090e832d40e6de5186f2c038e0411944232','storage':'supabase/storage-api@sha256:f1546fac6d1c7e345428ac904bfaa7be7cecd50a1f549fe1cf38c628a7b15c85','postgrest':'postgrest/postgrest:v13.0.7'},'limitations':['loopback HTTP cannot prove Secure/SameSite canonical-domain browser behavior','platform services are pinned local releases, not exact hosted Supabase services','catalog captured previously; history rechecked, not full recapture','signed bearer URLs remain valid until bounded TTL after revocation','plain PG17 lacks hosted supautils.policy_grants: temporary LOCAL-only Storage owner membership used for DDL and revoked before smoke']}
+ metadata={'syntheticOnly':True,'realPlatform':True,'compatibilitySchemas':[153,156],'paidCalls':0,'controlsOff':True,'image':'generated 1x1 PNG','images':{'postgres':native.IMAGE,'auth':'supabase/gotrue@sha256:c0c25187a6b835e65a6f6e6c6b39d090e832d40e6de5186f2c038e0411944232','storage':'supabase/storage-api@sha256:f1546fac6d1c7e345428ac904bfaa7be7cecd50a1f549fe1cf38c628a7b15c85','postgrest':'postgrest/postgrest:v13.0.7'},'limitations':['loopback HTTP cannot prove Secure/SameSite canonical-domain browser behavior','platform services are pinned local releases, not exact hosted Supabase services','catalog captured previously; history rechecked, not full recapture','signed bearer URLs remain valid until bounded TTL after revocation','plain PG17 lacks hosted supautils.policy_grants: temporary LOCAL-only Storage owner membership used for DDL and revoked before smoke']}
  (OUT/'runtime-report.json').write_text(json.dumps(metadata,indent=2)+'\n')
  print('Actual isolated Standard/VIP integration passed; no production operation or paid provider call.')
 finally:

@@ -1,3 +1,5 @@
+> Atualização corretiva da PR #8: [compatibilidade pré-migration](ASSISTANT-HYBRID-SEARCH-V3-PRE-MIGRATION-COMPATIBILITY.md). Consultas qualificadas têm resposta específica segura quando a nova RPC ainda não existe; o harness agora testa os dois estados. Métricas de embeddings abaixo não foram alteradas.
+
 # Pesquisa IA 3.0 — validação v2 e smoke real da issue #5
 
 Base: `main` `06b2363d0bec36b55be7d37d53d890c3381f250a`. Continuação corretiva; não houve chamada paga, migration/backfill/ativação/deploy manual em produção. Flags permanecem OFF. Agent 1.0.3, main e staging preservados.

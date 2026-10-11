@@ -1,5 +1,7 @@
 "use client";
 
+import { SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -452,6 +454,9 @@ export function AssistantChat({
           throw new Error(
             "Muitas mensagens em sequência. Aguarde um minuto e tente novamente.",
           );
+        }
+        if (code === SCOPED_SEARCH_UNAVAILABLE) {
+          throw new Error(SCOPED_SEARCH_UNAVAILABLE_MESSAGE);
         }
         if (code === "assistant_scope_invalid") {
           throw new Error("Os filtros não são compatíveis. Confira a câmera, o local e o período e tente novamente.");
