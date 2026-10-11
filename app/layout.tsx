@@ -3,6 +3,7 @@ import { JetBrains_Mono, Rubik } from "next/font/google";
 import { appConfig } from "@/src/lib/app-config";
 import { MonitoriaAnalytics } from "@/src/components/analytics/monitoria-analytics";
 import { CookieConsent } from "@/src/components/analytics/cookie-consent";
+import { ExternalSupportLauncher } from "@/src/components/support/external-support-launcher";
 import { OpenAiAdsBootstrap } from "@/src/components/analytics/openai-ads-bootstrap";
 import "./globals.css";
 
@@ -105,6 +106,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         {children}
+        <ExternalSupportLauncher />
         <MonitoriaAnalytics />
         <CookieConsent />
       </body>

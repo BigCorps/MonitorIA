@@ -138,6 +138,25 @@ export default async function SupportPage() {
           <Link href="/ajuda">Abrir central de ajuda</Link>
         </section>
 
+        <section className={styles.assistantHelp} aria-label="Suporte inteligente BigCorps">
+          <div>
+            <strong>Converse com o suporte MonitorIA</strong>
+            <p>
+              Tire dúvidas sobre funcionamento, planos e configurações com o
+              assistente BigCorps. Se precisar de uma pessoa, o mesmo chat
+              oferece atendimento humano e WhatsApp.
+            </p>
+            <small>
+              O chat abre em outra aba. Não compartilhamos automaticamente
+              imagens, vídeos, credenciais das câmeras ou dados da sua conta.
+            </small>
+          </div>
+          <a href="https://www.minhai.app/monitoria/suporte"
+            target="_blank" rel="noopener noreferrer">
+            Abrir chat do suporte ↗
+          </a>
+        </section>
+
         <section className={styles.helpGrid} aria-label="Ajuda rápida">
           {helpItems.map((item) => (
             <article className={styles.helpCard} key={item.title}>
