@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const Surface = z.object({
   label:z.enum(["standard","vip"]),origin:z.string().url(),organizationId:z.string().uuid(),
-  cameraId:z.string().uuid(),foreignCameraId:z.string().uuid(),fromDate:z.string(),toDate:z.string(),
+  cameraId:z.string().uuid(),foreignCameraId:z.string().uuid(),fromDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),toDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dashboardPath:z.enum(["/dashboard","/vip/dashboard"]).optional(),
   evidenceIds:z.array(z.string().uuid()).min(1),assetId:z.string().uuid(),expiredAssetId:z.string().uuid(),foreignAssetId:z.string().uuid(),
   cookies:z.object({aal2:z.string(),aal1:z.string(),refresh:z.string()}),
   tokens:z.object({aal2:z.string(),aal1:z.string(),outsider:z.string(),revoked:z.string(),expired:z.string()}),
@@ -29,7 +30,11 @@ export async function runIntegratedSmoke(input:unknown,env:Record<string,string|
     const origin=isolatedOrigin(surface.origin),label=surface.label;
     for(const kind of ["aal2","aal1","outsider","revoked","expired"] as const) {
       const response=await request(db+"/rest/v1/rpc/assistant_search_access_v3",{method:"POST",headers:{"content-type":"application/json",apikey:credential(manifest.publishableKeyEnv),authorization:"Bearer "+credential(surface.tokens[kind])},body:JSON.stringify({p_organization_id:surface.organizationId})});
-      verify(label,"rpc_"+kind,kind==='aal2'?response.status===200&&await response.json()===true:[401,403].includes(response.status));
+      const value=response.status===200?await response.json():null;
+      verify(label,"rpc_"+kind,kind==='aal2'?response.status===200&&value===true:
+        kind==='expired'?response.status===401:[401,403].includes(response.status)||response.status===200&&value===false);
+      const probe=await request(db+"/rest/v1/rpc/assistant_hybrid_event_search_v3",{method:"POST",headers:{"content-type":"application/json",apikey:credential(manifest.publishableKeyEnv),authorization:"Bearer "+credential(surface.tokens[kind])},body:JSON.stringify({p_organization_id:surface.organizationId,p_from:surface.fromDate+'T00:00:00Z',p_to:new Date(Date.parse(surface.toDate+'T00:00:00Z')+86400000).toISOString(),p_query:'entrega',p_limit:5})});
+      verify(label,"protected_search_"+kind,kind==='aal2'?probe.status===200:[401,403].includes(probe.status));
     }
     const body={message:"Mostre acontecimentos",threadId:null,fromDate:surface.fromDate,toDate:surface.toDate,cameraId:surface.cameraId,siteId:null,ageGroup:null};
     const query=(cookie:string|null,payload=body)=>request(origin+"/api/assistant/query",{method:"POST",headers:{"content-type":"application/json",...(cookie?{cookie:credential(cookie)}:{})},body:JSON.stringify(payload)});
@@ -38,9 +43,9 @@ export async function runIntegratedSmoke(input:unknown,env:Record<string,string|
     verify(label,"evidence_scope",data.evidence.every((e:any)=>surface.evidenceIds.includes(e.id))&&data.assistantMessage.evidenceEventIds.every((id:string)=>surface.evidenceIds.includes(id)));
     const anonymous=await query(null);verify(label,"anonymous_query_denied",anonymous.status===401);
     const aal1=await query(surface.cookies.aal1),denied=await aal1.json();
-    verify(label,"mfa_query_no_evidence",[401,403,503].includes(aal1.status)&&denied.ok===false&&!denied.evidence);
+    verify(label,"mfa_query_no_evidence",[401,403,404,503].includes(aal1.status)&&denied.ok===false&&!denied.evidence);
     const foreign=await query(surface.cookies.aal2,{...body,cameraId:surface.foreignCameraId});verify(label,"foreign_camera_denied",foreign.status===400);
-    const refresh=await request(origin+"/dashboard",{headers:{cookie:credential(surface.cookies.refresh)}});
+    const refresh=await request(origin+(surface.dashboardPath??"/dashboard"),{headers:{cookie:credential(surface.cookies.refresh)}});
     verify(label,"real_ssr_refresh",refresh.status===200&&Boolean(refresh.headers.get("set-cookie")));
     for(const [kind,id,cookie] of [["ready",surface.assetId,surface.cookies.aal2],["expired",surface.expiredAssetId,surface.cookies.aal2],["foreign",surface.foreignAssetId,surface.cookies.aal2],["aal1",surface.assetId,surface.cookies.aal1]] as const) {
       const response=await request(origin+"/api/storage-assets/"+id,{headers:{cookie:credential(cookie)}});

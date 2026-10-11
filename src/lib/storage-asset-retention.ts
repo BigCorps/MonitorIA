@@ -6,3 +6,9 @@ export function signedAssetLifetimeSeconds(expiresAt: string | null, nowMs = Dat
   const remaining = Math.floor((deadline - nowMs) / 1000);
   return remaining > 0 ? Math.min(300, remaining) : null;
 }
+
+export function signedEvidenceLifetimeSeconds(assetExpiresAt: string | null, eventExpiresAt: string | null, nowMs = Date.now()): number | null {
+  const asset=signedAssetLifetimeSeconds(assetExpiresAt,nowMs);
+  const event=signedAssetLifetimeSeconds(eventExpiresAt,nowMs);
+  return asset===null||event===null?null:Math.min(asset,event);
+}

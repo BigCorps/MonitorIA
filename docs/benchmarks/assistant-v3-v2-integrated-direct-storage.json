@@ -1,0 +1,118 @@
+{
+  "syntheticOnly": true,
+  "realStorage": true,
+  "checks": [
+    {
+      "name": "standard_direct_download_aal2",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_list_aal2",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_download_aal1",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_list_aal1",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_download_outsider",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_list_outsider",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_download_foreign",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_list_foreign",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_download_anonymous",
+      "passed": true
+    },
+    {
+      "name": "standard_direct_list_anonymous",
+      "passed": true
+    },
+    {
+      "name": "standard_expired_direct_download_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_user_sign_300_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_user_sign_31536000_denied",
+      "passed": true
+    },
+    {
+      "name": "standard_user_sign_many_long_ttl_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_download_aal2",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_list_aal2",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_download_aal1",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_list_aal1",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_download_outsider",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_list_outsider",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_download_foreign",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_list_foreign",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_download_anonymous",
+      "passed": true
+    },
+    {
+      "name": "vip_direct_list_anonymous",
+      "passed": true
+    },
+    {
+      "name": "vip_expired_direct_download_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_user_sign_300_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_user_sign_31536000_denied",
+      "passed": true
+    },
+    {
+      "name": "vip_user_sign_many_long_ttl_denied",
+      "passed": true
+    }
+  ]
+}

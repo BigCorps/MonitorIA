@@ -19,7 +19,7 @@ test("planner keeps composite operations, periods and follow-ups before hybrid e
   assert.equal(plan('Mostre eventos da Área Restrita hoje').operations[0].zoneId,zone);
 });
 
-test("flag OFF keeps legacy RPC and evidence behavior; gated composite searches stay inside one execution",async()=>{
+test("flag OFF keeps legacy RPC and returns canonical evidence; gated composite searches stay inside one execution",async()=>{
   const oldFlag=process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED;
   const oldOrgs=process.env.MONITORIA_ASSISTANT_HYBRID_V3_ORGANIZATIONS;
   try {
@@ -38,7 +38,14 @@ test("flag OFF keeps legacy RPC and evidence behavior; gated composite searches 
     const legacy=await executeAssistantPlanV2(input);
     assert.ok(calls.some(c=>c.name==='assistant_structured_event_search_v3'));
     assert.ok(!calls.some(c=>c.name==='assistant_hybrid_event_search_v3'));
-    assert.deepEqual(legacy.candidateEvidenceIds,[]); // identical to pre-v3 collector for bare id fields
+    assert.deepEqual(legacy.candidateEvidenceIds,[eventId]);
+    calls.length=0;
+    await executeAssistantPlanV2({...input,plan:{...base,operations:[{...searchOp,query:'piano',apparentAgeGroup:'child'}]}});
+    const lexicalScoped=calls.find(c=>c.name==='assistant_hybrid_event_search_v3');
+    assert.equal(lexicalScoped?.args.p_query,'piano');
+    assert.equal(lexicalScoped?.args.p_apparent_age_group,'child');
+    assert.equal(lexicalScoped?.args.p_zone_id,zone);
+    assert.equal(lexicalScoped?.args.p_embedding,null);
     calls.length=0;
     process.env.MONITORIA_ASSISTANT_HYBRID_V3_ENABLED='true';process.env.MONITORIA_ASSISTANT_HYBRID_V3_ORGANIZATIONS='org';
     const hybrid=await executeAssistantPlanV2({...input,plan:{...base,operations:[searchOp,{...searchOp,id:'second',cameraId:camera}]}});

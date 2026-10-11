@@ -1,0 +1,20 @@
+{
+  "syntheticOnly": true,
+  "realPlatform": true,
+  "paidCalls": 0,
+  "controlsOff": true,
+  "image": "generated 1x1 PNG",
+  "images": {
+    "postgres": "pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966",
+    "auth": "supabase/gotrue@sha256:c0c25187a6b835e65a6f6e6c6b39d090e832d40e6de5186f2c038e0411944232",
+    "storage": "supabase/storage-api@sha256:f1546fac6d1c7e345428ac904bfaa7be7cecd50a1f549fe1cf38c628a7b15c85",
+    "postgrest": "postgrest/postgrest:v13.0.7"
+  },
+  "limitations": [
+    "loopback HTTP cannot prove Secure/SameSite canonical-domain browser behavior",
+    "platform services are pinned local releases, not exact hosted Supabase services",
+    "catalog captured previously; history rechecked, not full recapture",
+    "signed bearer URLs remain valid until bounded TTL after revocation",
+    "plain PG17 lacks hosted supautils.policy_grants: temporary LOCAL-only Storage owner membership used for DDL and revoked before smoke"
+  ]
+}

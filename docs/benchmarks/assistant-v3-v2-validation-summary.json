@@ -1,0 +1,30 @@
+{
+  "baseSha": "06b2363d0bec36b55be7d37d53d890c3381f250a",
+  "syntheticOnly": true,
+  "paidCalls": 0,
+  "flagsOff": true,
+  "unitTests": 632,
+  "unitTestsFailed": 0,
+  "check": "passed",
+  "webBuild": "passed",
+  "realIntegratedChecks": 138,
+  "independentReview": "approved; 37 directed tests independently passed; read-only reviewer",
+  "gitDiffCheck": "passed",
+  "credentialsCleaned": true,
+  "migrationHashes": [
+    {
+      "file": "20261010190245_assistant_hybrid_search_v3.sql",
+      "sha256": "7d84596e4eacf25a9c55ae58782746039b1e7b71e0ffbae49dc0411df08e5bec"
+    },
+    {
+      "file": "20261010210302_assistant_search_v3_activation_guards.sql",
+      "sha256": "5c1a5450f7cf9fbc1ef5c25b521c6ed1a3fb519decfe536b9c83873b2ac4bb79"
+    },
+    {
+      "file": "20261010220258_assistant_search_v3_automatic_enrollment.sql",
+      "sha256": "21121d7a625398b03a76cffc10d7e38d621ae2f16f1bf44157d48ee210fbf4b1"
+    }
+  ],
+  "goldFixtureSha256": "f01008db7355168f887b915235f867e7b2a4a381d58507a226091ae3a6b18203",
+  "latencyScope": "local HTTP lexical only; no production SLA"
+}

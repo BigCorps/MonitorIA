@@ -119,6 +119,27 @@ function operation(
   };
 }
 
+// Preserve explicit lexical subjects outside the controlled embedding vocabulary.
+// Keep attributes/quoted phrases; never replace an unknown subject with an unfiltered list.
+function explicitLexicalSubject(message: string, directory: AssistantDirectoryV2) {
+  const match = message.trim().replace(/\?$/, "").match(/^(?:encontre|encontrar|busque|procure|pesquise|mostre|liste)\s+(?:(?:os?\s+)?(?:eventos?|acontecimentos?|crianças?|criancas?|adultos?|pessoas?)\s+(com|sobre|contendo|sem)\s+)?(.+)$/i);
+  if (!match || /[?,;]|\b(?:e depois|e quais|quantos|quantas|resumo|compare)\b/i.test(match[2].replace(/"[^"]*"/g, ""))) return null;
+  let subject = match[2].trim();
+  subject = subject.replace(/\s+(?:hoje|ontem|anteontem|na semana passada|nos [uú]ltimos? \d+ dias?)$/i, "");
+  // Strip only explicit, known directory scopes; their filters remain in legacy.
+  for (const item of [...directory.cameras, ...directory.sites]) {
+    const escaped = item.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    subject = subject.replace(new RegExp(`\\s+(?:na|no|da|do)\\s+(?:c[aâ]mera|local|loja)\\s+${escaped}$`, "i"), "");
+  }
+  if (/\b(?:sa[uú]de|movimento|c[aâ]meras?|problemas|offline|hor[aá]rios?)\b/i.test(subject.replace(/"[^"]*"/g, ""))) return null;
+  if (!subject || /^(?:os?\s+)?(?:eventos?|acontecimentos?|tudo|todos|so|apenas)\b/i.test(subject)) return null;
+  if (subject.length > 240) throw new Error("assistant_scope_invalid");
+  if (match[1]?.toLocaleLowerCase("pt-BR") !== "sem") return subject;
+  // Only single terms or explicitly quoted phrases have unambiguous websearch exclusion.
+  if (/\s/.test(subject) && !/^"[^"]+"$/.test(subject)) throw new Error("assistant_scope_invalid");
+  return `-${subject}`;
+}
+
 function metricFromText(n: string): AssistantOperation["metric"] {
   if (/\bpessoas?\b/.test(n)) return "people";
   if (/\b(clientes?|atendimentos? de clientes?)\b/.test(n)) return "customers";
@@ -193,6 +214,23 @@ function uniqueOperations(ops: AssistantOperation[]) {
   }).slice(0, 6).map((op, index) => ({ ...op, id: `op${index + 1}` }));
 }
 
+function originalClauses(message: string) {
+  const clauses: string[] = [];let start=0,inQuote=false;
+  for(let i=0;i<message.length;i++) {
+    if(message[i]==='"'){inQuote=!inQuote;continue;}
+    if(inQuote)continue;
+    const connector=message.slice(i).match(/^\s+e\s+(?:depois\s+)?(?=(?:houve|quais|quantas?|quantos?|mostre|teve|encontre|busque|procure|pesquise)\b)/i);
+    if(/[,;?]/.test(message[i])||connector){
+      const clause=message.slice(start,i).trim();if(clause)clauses.push(clause);
+      if(connector)i+=connector[0].length-1;
+      start=i+1;
+    }
+  }
+  if(inQuote)throw new Error("assistant_scope_invalid");
+  const last=message.slice(start).trim();if(last)clauses.push(last);
+  return clauses;
+}
+
 function priorStructuredPlan(history: AssistantHistoryItemV2[]) {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const parsed = AssistantPlanV2Schema.safeParse(history[i]?.plan);
@@ -212,28 +250,34 @@ export function planDeterministicallyV2(input: {
   directory: AssistantDirectoryV2;
   history: AssistantHistoryItemV2[];
 }) {
+  const structuralMessage = input.message.replace(/"[^"]*"/g, "");
   const base = planDeterministically({
-    ...input,
+    ...input, message: structuralMessage,
     directory: { sites: input.directory.sites, cameras: input.directory.cameras },
     history: input.history.map(({ role, content }) => ({ role, content })),
   });
-  const n = normalize(input.message);
+  const n = normalize(structuralMessage);
   let legacy = base.plan;
+  const lexicalSubject = explicitLexicalSubject(input.message, input.directory);
+  if (lexicalSubject) {
+    legacy = AssistantPlanSchema.parse({ ...legacy, intent: "search_events", query: lexicalSubject });
+  }
   const notes: string[] = [];
   const ops: AssistantOperation[] = [];
 
   const entity = bestNamedMatch(n, input.directory.visualEntities);
   const process = bestNamedMatch(n, input.directory.processes);
+  const ageIntentText = normalize(input.message.replace(/"[^"]*"/g, ""));
   const apparentAgeGroup: AssistantOperation["apparentAgeGroup"] =
-    /\b(criancas?|crianca|bebes?|bebe|infantil|infancia)\b/.test(n)
+    /\b(criancas?|crianca|bebes?|bebe|infantil|infancia)\b/.test(ageIntentText)
       ? "child"
-      : /\badultos?\b/.test(n)
+      : /\badultos?\b/.test(ageIntentText)
         ? "adult"
         : null;
   const zone = apparentAgeGroup
     ? explicitNamedZoneMatch(n, input.directory.zones)
     : bestNamedMatch(n, input.directory.zones);
-  const mentionsAdolescent = /\badolescentes?\b/.test(n);
+  const mentionsAdolescent = /\badolescentes?\b/.test(ageIntentText);
   const availablePeriod =
     /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro)\b/.test(
       n,
@@ -328,7 +372,9 @@ export function planDeterministicallyV2(input: {
     legacy = AssistantPlanSchema.parse({
       ...legacy,
       intent: "search_events",
-      query: base.plan.query.replace(/\b(criancas?|crianca|adultos?|adulto|provavel|pessoas?)\b/gi, " ").replace(/\s+/g," ").trim(),
+      query: lexicalSubject && /^(?:encontre|encontrar|busque|procure|pesquise|mostre|liste)\s+(?:crian[cç]as?|adultos?|pessoas?)\s+(?:com|sobre|contendo|sem)\s+/i.test(input.message.trim())
+        ? legacy.query
+        : legacy.query.replace(/\b(crian[cç]as?|adultos?|prov[aá]vel|pessoas?)\b/gi, " ").replace(/\s+/g," ").trim(),
     });
     ops.push(
       operation(
@@ -385,36 +431,57 @@ export function planDeterministicallyV2(input: {
   let operations = uniqueOperations(ops);
   // Each requested subject has its own retrieval text. Never reuse all clauses
   // as an AND query for every operation in the same HTTP request.
-  const clauses = input.message.split(/[,;?]+|\s+e\s+(?=(?:houve|quais|quantas?|quantos?|mostre|teve|encontre)\b)/i).map(normalize).filter(Boolean);
+  const clauses = originalClauses(input.message);
   if (clauses.length > 1) {
     // Parse each clause's explicit camera/date separately, inheriting only
     // absent constraints. Never merge two periods into an arbitrary global one.
-    for (const clause of clauses) {
-      const clauseBase = planDeterministically({ ...input, message: clause,
+    // Global search/age subjects span clauses and could silently broaden them.
+    // Rebuild searches from each original clause, preserving quoted phrases.
+    operations = operations.filter(op => op.kind !== "search_events" && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
+    for (const rawClause of clauses) {
+      const operationCount = operations.length;
+      const clause = normalize(rawClause);
+      const clauseAgeText = normalize(rawClause.replace(/"[^"]*"/g, ""));
+      const clauseBase = planDeterministically({ ...input, message: rawClause.replace(/"[^"]*"/g, ""),
         directory: { sites: input.directory.sites, cameras: input.directory.cameras }, history: [] }).plan;
-      const explicitPeriod = /\b(hoje|ontem|anteontem|semana|mes|ultimos?)\b|20\d{2}-|\d{1,2}\/\d{1,2}/.test(clause);
+      const explicitPeriod = /\b(hoje|ontem|anteontem|semana|mes|ultimos?)\b|20\d{2}-|\d{1,2}\/\d{1,2}/.test(clauseAgeText);
       const clauseLegacy = { ...legacy, cameraId: clauseBase.cameraId ?? legacy.cameraId,
         siteId: clauseBase.siteId ?? legacy.siteId,
         fromDate: explicitPeriod ? clauseBase.fromDate : legacy.fromDate,
         toDate: explicitPeriod ? clauseBase.toDate : legacy.toDate };
       const hard = { zoneId: zone.item?.id ?? null,
         afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(n) ? true : null };
-      if (/\b(houve|teve|mostre|encontre)\b.*\b(entregas?|encomendas?|pacotes?)\b/.test(clause)) {
+      if (/\b(houve|teve|mostre|encontre|busque|procure|pesquise)\b.*\b(entregas?|encomendas?|pacotes?)\b/.test(clauseAgeText)) {
+        const deliverySubject=explicitLexicalSubject(rawClause.replace(/^(?:houve|teve)\b/i,"Mostre"),input.directory);
+        if (!deliverySubject) throw new Error("assistant_scope_invalid");
         operations.push(operation("deliveries", "search_events", "exists", "deliveries", clauseLegacy,
-          { ...hard, query: "entrega OR encomenda OR pacote OR remessa", subject: "Entregas" }));
+          { ...hard, query: /^(?:entregas?|encomendas?|pacotes?)$/i.test(deliverySubject)
+            ? "entrega OR encomenda OR pacote OR remessa" : deliverySubject, subject: "Entregas" }));
       }
-      if (/\b(acontecimentos? importantes?|merece.*atencao)\b/.test(clause)) {
+      if (/\b(acontecimentos? importantes?|merece.*atencao)\b/.test(clauseAgeText)) {
+        // Qualified attention cannot be represented by the canonical sentinel.
+        // Reject instead of discarding its subject during compound cleanup.
+        const attentionSubject = explicitLexicalSubject(rawClause.replace(/^quais (?:foram|são|sao) (?:os )?/i, "Mostre ").replace(/acontecimentos?/i, "eventos com"), input.directory);
+        if (/\bacontecimentos? importantes?\b/.test(clauseAgeText) && (!attentionSubject || !/^importantes?$/.test(normalize(attentionSubject)))) {
+          throw new Error("assistant_scope_invalid");
+        }
         operations.push(operation("important", "search_events", "list", "attention", clauseLegacy,
           { ...hard, query: "@important", subject: "Acontecimentos importantes" }));
       }
-      if (/\b(quantos?|quantas?)\b.*\bpessoas?\b/.test(clause)) {
+      if (/\b(quantos?|quantas?)\b.*\bpessoas?\b/.test(clauseAgeText)) {
         operations = operations.filter(op => !(op.kind === "period_summary" && op.metric === "people"));
         operations.push(operation("people", "period_summary", "count", "people", clauseLegacy, hard));
       }
-      if (/\b(mostre|encontre)\b/.test(clause) && !/\b(entregas?|encomendas?|pacotes?|acontecimentos? importantes?)\b/.test(clause)) {
-        const age = /\bcriancas?\b/.test(clause) ? "child" : /\badultos?\b/.test(clause) ? "adult" : null;
+      if (/\b(mostre|encontre|busque|procure|pesquise)\b/.test(clause) && !/\b(entregas?|encomendas?|pacotes?|acontecimentos? importantes?)\b/.test(clauseAgeText)) {
+        const age = /\bcriancas?\b/.test(clauseAgeText) ? "child" : /\badultos?\b/.test(clauseAgeText) ? "adult" : null;
         operations.push(operation(`clause${operations.length}`, "search_events", "list", "events", clauseLegacy,
-          { ...hard, query: clauseBase.query.replace(/\b(criancas?|adultos?|pessoas?|provaveis|provavel)\b/g, "").trim(), apparentAgeGroup: age }));
+          { ...hard, query: (() => {
+            const subject=explicitLexicalSubject(rawClause, input.directory) ?? clauseBase.query;
+            return age && /^(?:crian[cç]as?|adultos?|pessoas?)$/i.test(subject.trim()) ? "" : subject;
+          })(), apparentAgeGroup: age }));
+      }
+      if (/^(?:mostre|encontre|busque|procure|pesquise)\b/.test(clause) && operations.length === operationCount) {
+        throw new Error("assistant_scope_invalid");
       }
     }
     if (operations.some(op => op.subject === "Entregas" || op.subject === "Acontecimentos importantes")) {

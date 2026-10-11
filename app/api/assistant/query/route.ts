@@ -104,18 +104,18 @@ function previousPeriod(fromDate: string, toDate: string) {
   return { compareFrom: addDaysToDateOnly(compareTo, -(days - 1)), compareTo };
 }
 
-async function hydrateEvidence(organizationId: string, eventIds: string[], userClient?: any): Promise<EvidenceResponse[]> {
+async function hydrateEvidence(organizationId: string, eventIds: string[], userClient: any): Promise<EvidenceResponse[]> {
   const ids = [...new Set(eventIds)].slice(0, 12);
   if (!ids.length) return [];
-  const admin = userClient ?? createAdminClient();
+  const admin = userClient;
   const now = new Date().toISOString();
   const currentEvents = admin.from("events").select(`id,started_at,headline,summary,confidence,camera:cameras(name),site:sites(name)`).eq("organization_id", organizationId).in("id", ids).is("deleted_at", null);
   const currentAssets = admin.from("storage_assets").select("id,event_id,captured_at").eq("organization_id", organizationId).in("event_id", ids).eq("status", "ready").is("deleted_at", null).order("captured_at", { ascending: false });
   const [{ data: events, error: eventError }, { data: assets, error: assetError }] = await Promise.all([
-    userClient ? currentEvents.gt("expires_at", now) : currentEvents,
-    userClient ? currentAssets.or(`expires_at.is.null,expires_at.gt.${now}`) : currentAssets,
+    currentEvents.gt("expires_at", now),
+    currentAssets.or(`expires_at.is.null,expires_at.gt.${now}`),
   ]);
-  if (userClient && (eventError || assetError)) throw new Error("assistant_evidence_unavailable");
+  if (eventError || assetError) throw new Error("assistant_evidence_unavailable");
   const assetByEvent = new Map<string, string>();
   for (const asset of assets ?? []) {
     const eventId = String((asset as any).event_id);
@@ -387,10 +387,9 @@ export async function POST(request: Request) {
         }
       }
     }
-    const usedHybrid = Array.isArray(objectValue(executed.retrievedData).hybridTelemetry);
-    const hybridEvidence = usedHybrid ? await hydrateEvidence(organization.id, executed.candidateEvidenceIds, supabase) : null;
-    if (hybridEvidence) {
-      const allowed = new Set(hybridEvidence.map((event) => event.id));
+    const authorizedEvidence = await hydrateEvidence(organization.id, executed.candidateEvidenceIds, supabase);
+    if (authorizedEvidence) {
+      const allowed = new Set(authorizedEvidence.map((event) => event.id));
       const original = objectValue(executed.retrievedData);
       const operations = objectValue(original.operationResults);
       executed = { ...executed,
@@ -479,8 +478,7 @@ export async function POST(request: Request) {
       }),
     ]);
 
-    const evidence = hybridEvidence ? hybridEvidence.filter((item) => evidenceIds.includes(item.id))
-      : await hydrateEvidence(organization.id, evidenceIds);
+    const evidence = authorizedEvidence.filter((item) => evidenceIds.includes(item.id));
     return NextResponse.json({
       ok: true,
       threadId: activeThreadId,

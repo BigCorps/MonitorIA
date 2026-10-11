@@ -1,0 +1,227 @@
+{
+  "syntheticOnly": true,
+  "targetPolicy": "local-only; operator must verify backend binding",
+  "paidProviderPolicy": "disabled required; cost not measured by runner",
+  "checks": [
+    {
+      "surface": "standard",
+      "check": "rpc_aal2",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "protected_search_aal2",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "rpc_aal1",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "protected_search_aal1",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "rpc_outsider",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "protected_search_outsider",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "rpc_revoked",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "protected_search_revoked",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "rpc_expired",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "protected_search_expired",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "ssr_authenticated_query",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "evidence_scope",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "anonymous_query_denied",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "mfa_query_no_evidence",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "foreign_camera_denied",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "real_ssr_refresh",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "storage_private_signed_redirect",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "storage_test_origin",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "real_synthetic_storage_image",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "storage_expired_denied",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "storage_foreign_denied",
+      "passed": true
+    },
+    {
+      "surface": "standard",
+      "check": "storage_aal1_denied",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "rpc_aal2",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "protected_search_aal2",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "rpc_aal1",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "protected_search_aal1",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "rpc_outsider",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "protected_search_outsider",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "rpc_revoked",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "protected_search_revoked",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "rpc_expired",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "protected_search_expired",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "ssr_authenticated_query",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "evidence_scope",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "anonymous_query_denied",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "mfa_query_no_evidence",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "foreign_camera_denied",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "real_ssr_refresh",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "storage_private_signed_redirect",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "storage_test_origin",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "real_synthetic_storage_image",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "storage_expired_denied",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "storage_foreign_denied",
+      "passed": true
+    },
+    {
+      "surface": "vip",
+      "check": "storage_aal1_denied",
+      "passed": true
+    }
+  ]
+}

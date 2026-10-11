@@ -1,3 +1,5 @@
+> Estado atual da issue #5: [validação v2 e smoke real](ASSISTANT-HYBRID-SEARCH-V3-V2-FOLLOWUP.md). Calibração v2 real e smoke local real concluídos; hashes/procedimento atuais nesse relatório. Resultados e pendências descritos abaixo são o registro histórico da rodada anterior, não o status atual nem autorização de produção.
+
 # Issue #5 — correção de precisão semântica
 
 Base revisada: main `b4bf229badfd7eb56a303b36159cc4344a85cbe2`. Flags permanecem OFF. Nenhuma chamada paga adicional, migration, backfill, configuração ou deploy manual em produção foi executado nesta correção.
