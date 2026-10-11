@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { projectEmbeddingQuery } from "../../src/assistant/embedding-v3";
 import { vector } from "@electric-sql/pglite/vector";
 import { readFile } from "node:fs/promises";
 
@@ -40,7 +41,7 @@ export async function createHybridFixture() {
       search_document tsvector generated always as(to_tsvector('portuguese',coalesce(headline,'')||' '||coalesce(summary,''))) stored);
     create index on public.events using gin(search_document);
     create table public.event_people(event_id uuid,organization_id uuid);
-    create table public.event_vehicles(event_id uuid,organization_id uuid);
+    create table public.event_vehicles(event_id uuid,organization_id uuid,vehicle_type text);
     create table public.event_embeddings(event_id uuid primary key references public.events(id) on delete cascade,
       organization_id uuid references public.organizations(id),model text,dimensions int,embedding extensions.vector,created_at timestamptz default now());
     create table public.intelligent_alerts(organization_id uuid,status text,evidence_event_ids uuid[]);
@@ -85,7 +86,7 @@ export async function createHybridFixture() {
     ]);
     if (item.age) await db.query('insert into event_people values($1,$2)',[uuid(item.n),org]);
     if (!item.expired && !item.deleted) await db.query(`insert into event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
-      select id,organization_id,'text-embedding-3-small',768,$2,assistant_embedding_hash,1,expires_at from events where id=$1`,[uuid(item.n),vector768(item.axis)]);
+      select id,organization_id,'text-embedding-3-small',768,$2,assistant_embedding_hash,2,expires_at from events where id=$1`,[uuid(item.n),vector768(item.axis)]);
   }
   return db;
 }
@@ -98,6 +99,7 @@ export async function asUser(db: PGlite, callback: () => Promise<unknown>, claim
 
 export async function searchFixture(db: PGlite, overrides: Record<string, unknown> = {}) {
   const args: Record<string, unknown> = { p_organization_id: ORG,p_from:"2026-10-09T00:00:00Z",p_to:"2026-10-10T00:00:00Z",p_query:"entrega",p_limit:50,...overrides };
+  if(args.p_embedding && !Object.hasOwn(args,"p_semantic_query")) args.p_semantic_query=String(args.p_query);
   const keys=Object.keys(args); const params=keys.map((k,i)=>`${k} => $${i+1}`);
   const response=await db.query<{ result: any }>(`select public.assistant_hybrid_event_search_v3(${params.join(',')}) as result`,keys.map(k=>args[k]));
   return response.rows[0].result;

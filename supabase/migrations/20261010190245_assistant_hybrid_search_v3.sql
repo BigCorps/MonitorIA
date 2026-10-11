@@ -3,42 +3,131 @@ begin;
 
 -- Free text never leaves the database. This deliberately lossy, versioned projection
 -- retains only known scene concepts; it is NOT a new visual classification.
-create function public.assistant_embedding_projection_v1(p_text text, p_type text default '')
+create function public.assistant_embedding_projection_v2(p_text text, p_type text default '')
 returns text language sql immutable parallel safe set search_path = '' as $$
+  with normalized as (
+    select regexp_replace(translate(lower(coalesce(p_text,'')),
+      'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc'),'[^a-z0-9]+',' ','g') as body,
+      regexp_replace(lower(coalesce(p_type,'')),'[^a-z0-9]+',' ','g') as kind
+  )
   select 'acontecimento ' || coalesce(string_agg(concept, ' ' order by concept), 'atividade')
   from (values
-    ('entrega', '(entreg|delivery|encomenda|remessa|recebimento)'),
-    ('pacote', '(pacot|encomenda|caixa|volume)'),
-    ('pessoa', '(pessoa|person|cliente|visitante|funcion|entregador|crianc|criança|adult)'),
-    ('crianca', '(crianc|criança|infantil|bebe|bebê)'),
-    ('adulto', '(adult)'),
-    ('veiculo', '(veicul|veícul|carro|moto|vehicle)'),
-    ('objeto', '(objet|object)'),
-    ('retirada', '(retir|remov|removed)'),
-    ('entrada', '(entrad|entrou|entry)'),
-    ('saida', '(saída|saida|saiu|exit)'),
-    ('atendimento', '(atend|service)'),
-    ('fila', '(fila|queue|espera)'),
-    ('porta', '(porta|door)'),
-    ('balcao', '(balcão|balcao|counter)'),
-    ('movimento', '(moviment|motion|activity)'),
-    ('intrusao', '(intrus|intrusion)'),
-    ('mudanca', '(mudan|change)'),
-    ('capacete', '(capacete|helmet)'),
-    ('mochila', '(mochila|backpack)'),
-    ('bicicleta', '(biciclet|bicycle)'),
-    ('animal', '(animal|cachorro|gato)'),
-    ('caminhao', '(caminhão|caminhao|truck)')
-  ) concepts(concept, pattern)
-  where lower(coalesce(p_text,'') || ' ' || coalesce(p_type,'')) ~ pattern;
+    ('entrega', '(^| )(entrega(s)?|entregou|entregaram|entregando|delivery|recebimento(s)?|remessa(s)?)( |$)'),
+    ('pacote', '(^| )(pacote(s)?|encomenda(s)?|caixa(s)?|remessa(s)?|package(s)?)( |$)'),
+    ('pessoa', '(^| )(pessoa(s)?|person(s)?|cliente(s)?|visitante(s)?|funcionario(s)?|entregador(es)?|crianca(s)?|bebe(s)?|adulto(s)?|adulta(s)?)( |$)'),
+    ('veiculo', '(^| )(veiculo(s)?|vehicle(s)?)( |$)'),
+    ('carro', '(^| )(carro(s)?|automovel|automoveis|car(s)?)( |$)'),
+    ('moto', '(^| )(moto(s)?|motocicleta(s)?|motorcycle(s)?)( |$)'),
+    ('bicicleta', '(^| )(bicicleta(s)?|bicycle(s)?)( |$)'),
+    ('caminhao', '(^| )(caminhao|caminhoes|truck(s)?)( |$)'),
+    ('objeto', '(^| )(objeto(s)?|object(s)?)( |$)'),
+    ('retirada', '(^| )(retirada(s)?|retirado(s)?|retirada(s)?|retirou|removed|removal|removeu|removido(s)?)( |$)'),
+    ('presenca', '(^| )(presenca|presente(s)?|present|permaneceu|permaneceram|parado(s)?|parada(s)?|estacionado(s)?|estacionada(s)?)( |$)'),
+    ('entrada', '(^| )(entrada(s)?)( |$)'),
+    ('saida', '(^| )(saida(s)?|saiu|sairam|saindo|exited|exit)( |$)'),
+    ('atendimento', '(^| )(atendimento(s)?|service)( |$)'),
+    ('fila', '(^| )(fila(s)?|queue(s)?|espera|esperaram)( |$)'),
+    ('porta', '(^| )(porta(s)?|portao|portoes|door(s)?)( |$)'),
+    ('balcao', '(^| )(balcao|balcoes|counter(s)?)( |$)'),
+    ('movimento', '(^| )(movimento(s)?|movimentacao|motion|activity)( |$)'),
+    ('intrusao', '(^| )(intrusao|intrusion)( |$)'),
+    ('mudanca', '(^| )(mudanca(s)?|change)( |$)'),
+    ('capacete', '(^| )(capacete(s)?|helmet(s)?)( |$)'),
+    ('mochila', '(^| )(mochila(s)?|backpack(s)?)( |$)'),
+    ('animal', '(^| )(animal|animais)( |$)'),
+    ('violao', '(^| )(violao|violoes|guitar(s)?)( |$)'),
+    ('documento', '(^| )(papel|papeis|documento(s)?|paper(s)?|document(s)?)( |$)'),
+    ('incendio', '(^| )(incendio(s)?|fire)( |$)'),
+    ('entregador', '(^| )(entregador(es)?|entregadora(s)?)( |$)'),
+    ('funcionario', '(^| )(funcionario(s)?|funcionaria(s)?|staff)( |$)'),
+    ('cliente', '(^| )(cliente(s)?|customer(s)?)( |$)'),
+    ('visitante', '(^| )(visitante(s)?|visitor(s)?)( |$)'),
+    ('entrar', '(^| )(entrou|entraram|entered|entry)( |$)'),
+    ('cachorro', '(^| )(cachorro(s)?|cao|caes|dog(s)?)( |$)'),
+    ('gato', '(^| )(gato(s)?|cat(s)?)( |$)')
+  ) concepts(concept, pattern), normalized
+  where (body || ' ' || kind) ~ pattern
+    and body !~ '(^| )(nao|sem|exceto|menos|not|nenhuma?|ninguem|nunca|nem|ausencia)( |$)';
 $$;
-revoke all on function public.assistant_embedding_projection_v1(text,text) from public, anon;
-grant execute on function public.assistant_embedding_projection_v1(text,text) to authenticated, service_role;
+revoke all on function public.assistant_embedding_projection_v2(text,text) from public, anon;
+grant execute on function public.assistant_embedding_projection_v2(text,text) to authenticated, service_role;
+
+-- Mirror the application closed grammar. Direct authenticated RPC calls cannot
+-- discard unknown attributes or supply an unrelated projection.
+create function public.assistant_embedding_query_v2(p_query text)
+returns text language plpgsql immutable parallel safe set search_path='' as $$
+declare original text; remainder text; words text[]='{}'; item record;
+begin
+  if p_query is null or length(p_query)>2048 then return null; end if;
+  original=regexp_replace(regexp_replace(p_query,'@time=[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}',' ','g'),'@important',' ','gi');
+  if original ~ '["''“”‘’-]' then return null; end if;
+  original=btrim(regexp_replace(translate(lower(original),'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc'),'[^a-z0-9]+',' ','g'));
+  if original ~ '(^| )(nao|sem|exceto|menos|not|nenhuma?|ninguem|nunca|nem|ausencia)( |$)'
+    or (original ~ '(^| )(criancas?|bebes?)( |$)' and original ~ '(^| )adult[oa]s?( |$)') then return null; end if;
+  remainder=original;
+  for item in select * from (values
+    ('entrega', '(^| )(entrega(s)?|entregou|entregaram|entregando|delivery|recebimento(s)?|remessa(s)?)(?= |$)'),
+    ('pacote', '(^| )(pacote(s)?|encomenda(s)?|caixa(s)?|remessa(s)?|package(s)?)(?= |$)'),
+    ('pessoa', '(^| )(pessoa(s)?|person(s)?|cliente(s)?|visitante(s)?|funcionario(s)?|entregador(es)?|crianca(s)?|bebe(s)?|adulto(s)?|adulta(s)?)(?= |$)'),
+    ('veiculo', '(^| )(veiculo(s)?|vehicle(s)?)(?= |$)'),
+    ('carro', '(^| )(carro(s)?|automovel|automoveis|car(s)?)(?= |$)'),
+    ('moto', '(^| )(moto(s)?|motocicleta(s)?|motorcycle(s)?)(?= |$)'),
+    ('bicicleta', '(^| )(bicicleta(s)?|bicycle(s)?)(?= |$)'),
+    ('caminhao', '(^| )(caminhao|caminhoes|truck(s)?)(?= |$)'),
+    ('objeto', '(^| )(objeto(s)?|object(s)?)(?= |$)'),
+    ('retirada', '(^| )(retirada(s)?|retirado(s)?|retirada(s)?|retirou|removed|removal|removeu|removido(s)?)(?= |$)'),
+    ('presenca', '(^| )(presenca|presente(s)?|present|permaneceu|permaneceram|parado(s)?|parada(s)?|estacionado(s)?|estacionada(s)?)(?= |$)'),
+    ('entrada', '(^| )(entrada(s)?)(?= |$)'),
+    ('saida', '(^| )(saida(s)?|saiu|sairam|saindo|exited|exit)(?= |$)'),
+    ('atendimento', '(^| )(atendimento(s)?|service)(?= |$)'),
+    ('fila', '(^| )(fila(s)?|queue(s)?|espera|esperaram)(?= |$)'),
+    ('porta', '(^| )(porta(s)?|portao|portoes|door(s)?)(?= |$)'),
+    ('balcao', '(^| )(balcao|balcoes|counter(s)?)(?= |$)'),
+    ('movimento', '(^| )(movimento(s)?|movimentacao|motion|activity)(?= |$)'),
+    ('intrusao', '(^| )(intrusao|intrusion)(?= |$)'),
+    ('mudanca', '(^| )(mudanca(s)?|change)(?= |$)'),
+    ('capacete', '(^| )(capacete(s)?|helmet(s)?)(?= |$)'),
+    ('mochila', '(^| )(mochila(s)?|backpack(s)?)(?= |$)'),
+    ('animal', '(^| )(animal|animais)(?= |$)'),
+    ('violao', '(^| )(violao|violoes|guitar(s)?)(?= |$)'),
+    ('documento', '(^| )(papel|papeis|documento(s)?|paper(s)?|document(s)?)(?= |$)'),
+    ('incendio', '(^| )(incendio(s)?|fire)(?= |$)'),
+    ('entregador', '(^| )(entregador(es)?|entregadora(s)?)(?= |$)'),
+    ('funcionario', '(^| )(funcionario(s)?|funcionaria(s)?|staff)(?= |$)'),
+    ('cliente', '(^| )(cliente(s)?|customer(s)?)(?= |$)'),
+    ('visitante', '(^| )(visitante(s)?|visitor(s)?)(?= |$)'),
+    ('entrar', '(^| )(entrou|entraram|entered|entry)(?= |$)'),
+    ('cachorro', '(^| )(cachorro(s)?|cao|caes|dog(s)?)(?= |$)'),
+    ('gato', '(^| )(gato(s)?|cat(s)?)(?= |$)')
+  ) concepts(concept,pattern) loop
+    if original ~ item.pattern then words=array_append(words,item.concept); end if;
+    remainder=regexp_replace(remainder,item.pattern,' ','g');
+  end loop;
+  remainder=btrim(regexp_replace(remainder,'\m(mostre|mostrar|liste|listar|busque|buscar|encontre|encontrar|quero|houve|acontecimento|acontecimentos|o|a|os|as|um|uma|uns|umas|de|da|do|das|dos|na|no|nas|nos|em|com|pela|pelo|pelas|pelos)\M',' ','g'));
+  if remainder<>'' or cardinality(words)=0 then return null; end if;
+  if words && array['cachorro','gato'] and not 'animal'=any(words) then words=array_append(words,'animal'); end if;
+  return 'acontecimento '||(select string_agg(word,' ' order by word) from unnest(words) word);
+end; $$;
+revoke all on function public.assistant_embedding_query_v2(text) from public,anon;
+grant execute on function public.assistant_embedding_query_v2(text) to authenticated,service_role;
+
+create function public.assistant_lexical_expansion_v3(p_query text)
+returns text language sql immutable parallel safe set search_path='' as $$
+  select case
+    when btrim(p_query) ~* '^(entrega|encomenda|remessa|pacote)$' then 'entrega OR encomenda OR remessa OR pacote'
+    when btrim(p_query) ~* '^(cachorro|cao|cão|canino)$' then 'cachorro OR cão OR canino'
+    when btrim(p_query) ~* '^(violao|violão|instrumento musical)$' then 'violão OR "instrumento musical"'
+    when btrim(p_query) ~* '^(papeis|papéis|documentos)$' then 'papéis OR documentos'
+    when btrim(p_query) ~* '^(capacete|helmet)$' then 'capacete OR helmet'
+    else p_query end;
+$$;
+revoke all on function public.assistant_lexical_expansion_v3(text) from public,anon;
+grant execute on function public.assistant_lexical_expansion_v3(text) to authenticated,service_role;
 
 alter table public.events add column assistant_embedding_text text generated always as
-  (public.assistant_embedding_projection_v1(headline || ' ' || summary, coalesce(corrected_event_type,primary_event_type))) stored;
+  (public.assistant_embedding_projection_v2(headline || ' ' || summary, coalesce(corrected_event_type,primary_event_type))) stored;
 alter table public.events add column assistant_embedding_hash text generated always as
-  (md5('v1:' || public.assistant_embedding_projection_v1(headline || ' ' || summary, coalesce(corrected_event_type,primary_event_type)))) stored;
+  (md5('v2:' || public.assistant_embedding_projection_v2(headline || ' ' || summary, coalesce(corrected_event_type,primary_event_type)))) stored;
 
 alter table public.event_embeddings
   add column source_hash text,
@@ -47,15 +136,15 @@ alter table public.event_embeddings
   add column expires_at timestamptz;
 -- Existing/legacy rows remain stored but ineligible for client reads until rebuilt.
 alter table public.event_embeddings add constraint event_embeddings_v3_shape check
-  (text_version is null or (text_version = 1 and model = 'text-embedding-3-small'
+  (text_version is null or (text_version = 2 and model = 'text-embedding-3-small'
    and dimensions = 768 and embedding is not null and extensions.vector_dims(embedding) = 768
    and source_hash is not null and expires_at is not null));
 create index event_embeddings_v3_scope_idx on public.event_embeddings(organization_id,expires_at)
-  where text_version = 1;
+  where text_version = 2;
 
 -- Restrictive direct-read policy also excludes stale/expired/deleted vectors.
 create policy assistant_embeddings_current_v3 on public.event_embeddings as restrictive for select to authenticated
-  using (text_version=1 and exists(select 1 from public.events e where e.id=event_id
+  using (text_version=2 and exists(select 1 from public.events e where e.id=event_id
     and e.organization_id=event_embeddings.organization_id and e.deleted_at is null and e.expires_at>now()
     and e.assistant_embedding_hash=source_hash));
 
@@ -196,7 +285,7 @@ begin
   end if;
   if extensions.vector_dims(p_embedding)<>768 then raise exception 'embedding_dimensions_invalid'; end if;
   insert into public.event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,source_updated_at,expires_at)
-    values(p_event_id,v_event.organization_id,'text-embedding-3-small',768,p_embedding,p_source_hash,1,v_event.updated_at,v_event.expires_at)
+    values(p_event_id,v_event.organization_id,'text-embedding-3-small',768,p_embedding,p_source_hash,2,v_event.updated_at,v_event.expires_at)
   on conflict(event_id) do update set organization_id=excluded.organization_id,model=excluded.model,dimensions=excluded.dimensions,
     embedding=excluded.embedding,source_hash=excluded.source_hash,text_version=excluded.text_version,
     source_updated_at=excluded.source_updated_at,expires_at=excluded.expires_at,created_at=now();
@@ -219,7 +308,7 @@ begin
     where e.organization_id=p_organization_id and e.started_at>=p_from and e.started_at<p_to
       and e.deleted_at is null and e.expires_at>now()
       and not exists(select 1 from private.assistant_embedding_jobs_v3 q where q.event_id=e.id)
-      and not exists(select 1 from public.event_embeddings b where b.event_id=e.id and b.source_hash=e.assistant_embedding_hash and b.text_version=1)
+      and not exists(select 1 from public.event_embeddings b where b.event_id=e.id and b.source_hash=e.assistant_embedding_hash and b.text_version=2)
     order by e.started_at,e.id limit greatest(1,least(coalesce(p_limit,100),100)) on conflict do nothing;
   get diagnostics v_count=row_count; return v_count;
 end; $$;
@@ -234,10 +323,10 @@ create function public.assistant_hybrid_event_search_v3(
   p_zone_id uuid default null,p_event_types text[] default null,p_apparent_age_group text default null,
   p_after_confirmed_closing boolean default null,p_requires_review boolean default null,
   p_review_filter text default 'all',p_has_people boolean default null,p_has_vehicles boolean default null,
-  p_min_confidence numeric default null,p_limit integer default 12)
+  p_min_confidence numeric default null,p_limit integer default 12,p_semantic_query text default null)
 returns jsonb language plpgsql stable security invoker set search_path = ''
   set statement_timeout = '1500ms' set plan_cache_mode = 'force_custom_plan' as $$
-declare v_query text; v_important boolean; v_range text; v_start time; v_end time; v_result jsonb;
+declare v_semantic_text text; v_semantic_concepts text[]; v_query text; v_important boolean; v_range text; v_start time; v_end time; v_result jsonb;
 begin
   if (select auth.uid()) is null or not private.is_org_member(p_organization_id)
     or not public.current_session_meets_mfa_policy() then raise exception 'not_authorized' using errcode='42501'; end if;
@@ -250,12 +339,16 @@ begin
   v_range=substring(coalesce(p_query,'') from '@time=([0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})');
   if v_range is not null then v_start=split_part(v_range,'-',1)::time; v_end=split_part(v_range,'-',2)::time; end if;
   v_query=btrim(regexp_replace(regexp_replace(coalesce(p_query,''),'@time=[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}',' ','g'),'@important',' ','gi'));
+  if p_query is not distinct from p_semantic_query or p_query=public.assistant_lexical_expansion_v3(p_semantic_query) then
+    v_semantic_text=public.assistant_embedding_query_v2(p_semantic_query);
+    if v_semantic_text is not null then v_semantic_concepts=string_to_array(substr(v_semantic_text,15),' '); end if;
+  end if;
   -- Share one RLS/filter pass across ranking and evidence hydration. Spool only
   -- the columns needed below, not analyzed_payload/tags or unrelated metadata.
   with scoped as materialized (
     select e.id,e.started_at,e.ended_at,e.headline,e.summary,e.confidence,e.requires_review,
       e.camera_id,e.site_id,e.corrected_event_type,e.primary_event_type,
-      e.operational_session_id,e.interaction_group_id,e.assistant_embedding_hash,e.search_document,
+      e.operational_session_id,e.interaction_group_id,e.assistant_embedding_hash,e.assistant_embedding_text,e.search_document,
       c.name as camera_name,s.name as site_name
     from public.events e join public.cameras c on c.id=e.camera_id and c.organization_id=p_organization_id
       join public.sites s on s.id=e.site_id and s.organization_id=p_organization_id
@@ -288,15 +381,33 @@ begin
       or headline ilike '%'||v_query||'%' or summary ilike '%'||v_query||'%'
     order by rank limit 100
   ), eligible_embeddings as not materialized (
-    select e.id,b.embedding
+    select e.id,b.embedding,e.assistant_embedding_text,coalesce(e.corrected_event_type,e.primary_event_type) as event_type
     from scoped e join public.event_embeddings b on b.event_id=e.id and b.organization_id=p_organization_id
-    where b.model='text-embedding-3-small' and b.dimensions=768 and b.text_version=1
+    where b.model='text-embedding-3-small' and b.dimensions=768 and b.text_version=2
       and b.source_hash=e.assistant_embedding_hash and b.expires_at>now() and extensions.vector_dims(b.embedding)=768
   ), vectors as materialized (
     select id,embedding operator(extensions.<=>) p_embedding as distance
-    from eligible_embeddings where p_embedding is not null
+    from eligible_embeddings b where p_embedding is not null
+      -- Closed candidate compatibility BEFORE cosine/ranking; never changes lexical selection.
+      and v_semantic_concepts is not null and cardinality(v_semantic_concepts) between 1 and 16
+      and (case when p_apparent_age_group is not null then array_remove(v_semantic_concepts,'pessoa') else v_semantic_concepts end) <@ string_to_array(b.assistant_embedding_text,' ')
+      and (not 'entrar'=any(v_semantic_concepts) or b.event_type in ('person_entered','person_entry','vehicle_entered','vehicle_entry'))
+      and (not 'retirada'=any(v_semantic_concepts) or b.event_type='object_removed')
+      and (not 'presenca'=any(v_semantic_concepts) or b.event_type not in ('object_removed','person_exited','vehicle_exited'))
+      and (not 'saida'=any(v_semantic_concepts) or b.event_type in ('person_exited','person_exit','vehicle_exited','vehicle_exit'))
+      and (v_query !~* '(crian[cç]a|beb[eê])' or p_apparent_age_group='child')
+      and (v_query !~* 'adult' or p_apparent_age_group='adult')
+      and not exists (
+        select 1 from unnest(v_semantic_concepts) required(concept)
+        where required.concept in ('carro','moto','bicicleta','caminhao')
+          and not exists (select 1 from public.event_vehicles v
+            where v.event_id=b.id and v.organization_id=p_organization_id
+              and v.vehicle_type=case required.concept
+                when 'carro' then 'car' when 'moto' then 'motorcycle'
+                when 'bicicleta' then 'bicycle' when 'caminhao' then 'truck' end))
   ), semantic as (
     select id,row_number() over(order by distance,id) as rank from vectors
+    -- Provisional maximum, not evidence of relevance; next real v2 eval must pass before rollout.
     where distance<=0.35 order by distance,id limit 100
   ), fused as materialized (
     select coalesce(l.id,s.id) as id,coalesce(1.0/(60+l.rank),0)+coalesce(1.0/(60+s.rank),0) as score,
@@ -322,6 +433,6 @@ begin
       order by score desc,started_at desc,id) from selected),'[]'::jsonb)) into v_result;
   return v_result;
 end; $$;
-revoke all on function public.assistant_hybrid_event_search_v3(uuid,timestamptz,timestamptz,text,extensions.vector,uuid,uuid,uuid,text[],text,boolean,boolean,text,boolean,boolean,numeric,integer) from public,anon,service_role;
-grant execute on function public.assistant_hybrid_event_search_v3(uuid,timestamptz,timestamptz,text,extensions.vector,uuid,uuid,uuid,text[],text,boolean,boolean,text,boolean,boolean,numeric,integer) to authenticated;
+revoke all on function public.assistant_hybrid_event_search_v3(uuid,timestamptz,timestamptz,text,extensions.vector,uuid,uuid,uuid,text[],text,boolean,boolean,text,boolean,boolean,numeric,integer,text) from public,anon,service_role;
+grant execute on function public.assistant_hybrid_event_search_v3(uuid,timestamptz,timestamptz,text,extensions.vector,uuid,uuid,uuid,text[],text,boolean,boolean,text,boolean,boolean,numeric,integer,text) to authenticated;
 commit;

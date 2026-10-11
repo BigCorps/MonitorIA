@@ -4,7 +4,7 @@ measurements/EXPLAIN only. Stops at the first historical schema replay error;
 never repairs, skips or rewrites an old migration to claim a complete schema.
 """
 from __future__ import annotations
-import argparse, concurrent.futures, json, math, os, re, subprocess, time
+import argparse, concurrent.futures, json, math, os, re, subprocess, time, unicodedata
 from pathlib import Path
 import psycopg
 from psycopg import sql
@@ -30,6 +30,7 @@ def identity(c,role='authenticated',user=USER,aal='aal2',client=None):
     c.execute(sql.SQL('set role {}').format(sql.Identifier(role)))
 def search(c,overrides=None):
     args={'p_organization_id':ORG,'p_from':'2026-10-09T00:00:00Z','p_to':'2026-10-10T00:00:00Z','p_query':'entrega','p_limit':50,**(overrides or {})}
+    if args.get('p_embedding') is not None and 'p_semantic_query' not in args:args['p_semantic_query']=args.get('p_query')
     # psycopg binds Python floats as float8; the canonical RPC accepts numeric.
     placeholders=sql.SQL(',').join(sql.SQL('{} => %s'+('::numeric' if k=='p_min_confidence' else '')).format(sql.Identifier(k)) for k in args)
     return c.execute(sql.SQL('select public.assistant_hybrid_event_search_v3({})').format(placeholders),list(args.values())).fetchone()[0]
@@ -117,7 +118,7 @@ def seed(c):
 
 def store(c,event,embedding):
     c.execute('''insert into public.event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
-      select id,organization_id,'text-embedding-3-small',768,%s,assistant_embedding_hash,1,expires_at from public.events where id=%s''',[embedding,event])
+      select id,organization_id,'text-embedding-3-small',768,%s,assistant_embedding_hash,2,expires_at from public.events where id=%s''',[embedding,event])
 
 def benchmark(c,source,out,label,samples):
     noise=json.dumps([math.sin(i+1) for i in range(768)])
@@ -125,7 +126,7 @@ def benchmark(c,source,out,label,samples):
     c.execute('''insert into public.events(id,organization_id,camera_id,site_id,profile_id,profile_version,summary,primary_event_type,started_at,ended_at,expires_at,confidence,analyzed_payload)
       select ('20000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,%s,%s,%s,%s,1,'Registro neutro','scene_change','2026-10-09T14:00:00Z','2026-10-09T14:00:00Z','2099-01-01',.9,'{}' from generate_series(1,4000)i''',[ORG,CAM,SITE,uid(940)])
     c.execute('''insert into public.event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
-      select id,organization_id,'text-embedding-3-small',768,%s,assistant_embedding_hash,1,expires_at from public.events where id::text like '20000000-%%' ''',[noise])
+      select id,organization_id,'text-embedding-3-small',768,%s,assistant_embedding_hash,2,expires_at from public.events where id::text like '20000000-%%' ''',[noise])
     c.execute('analyze')
     identity(c)
     results={}
@@ -138,7 +139,7 @@ def benchmark(c,source,out,label,samples):
         # EXPLAIN the actual inner CTE, not an opaque PL/pgSQL Result node.
         core=source[source.index('  with scoped as '):source.index(' into v_result;')].strip()+';'
         literals={'p_organization_id':sql.Literal(ORG).as_string(c)+'::uuid','p_from':"'2026-10-09'::timestamptz",'p_to':"'2026-10-10'::timestamptz",
-          'p_embedding':sql.Literal(vector()).as_string(c)+'::extensions.vector' if mode=='hybrid' else 'null::extensions.vector',
+          'v_semantic_concepts':"array['entrega']::text[]",'p_embedding':sql.Literal(vector()).as_string(c)+'::extensions.vector' if mode=='hybrid' else 'null::extensions.vector',
           'p_camera_id':'null::uuid','p_site_id':'null::uuid','p_zone_id':'null::uuid','p_event_types':'null::text[]','p_apparent_age_group':'null::text',
           'p_after_confirmed_closing':'null::boolean','p_requires_review':'null::boolean','p_review_filter':"'all'::text",'p_has_people':'null::boolean',
           'p_has_vehicles':'null::boolean','p_min_confidence':'null::numeric','p_limit':'50','v_query':"'entrega'::text",'v_start':'null::time','v_end':'null::time','v_important':'false'}

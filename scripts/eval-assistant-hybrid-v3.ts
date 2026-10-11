@@ -32,7 +32,7 @@ try {
     select ('20000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,$1,$2,$3,'Registro neutro','Registro neutro','scene_change',
       '2026-10-09T14:00:00Z','2026-10-09T14:00:00Z','2099-01-01' from generate_series(1,4000) i`,[ORG,CAM,SITE]);
   await db.query(`insert into event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
-    select id,organization_id,'text-embedding-3-small',768,$1,assistant_embedding_hash,1,expires_at from events
+    select id,organization_id,'text-embedding-3-small',768,$1,assistant_embedding_hash,2,expires_at from events
     where id::text like '20000000-%'`,[vector768(6)]);
   await db.exec('analyze events; analyze event_embeddings; analyze organization_members;');
   const times:number[]=[];

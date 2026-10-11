@@ -2,15 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createHybridFixture, asUser, searchFixture, uuid, USER, OTHER_USER, ORG, OTHER_ORG, CAM, STOCK, SITE, ZONE, vector768 } from "./support/assistant-hybrid-db";
-import { projectEmbeddingQuery } from "../src/assistant/embedding-v3";
+import { projectEmbeddingQuery, projectEmbeddingSource } from "../src/assistant/embedding-v3";
 
 test("Gates 2/3 — PostgreSQL real isolado, pgvector, RLS, MFA, lifecycle e matriz", async (t) => {
   const db = await createHybridFixture();
   try {
     await t.test("projection contains only controlled words and matches query projection", async () => {
       const raw = "João Silva CPF 123.456.789-10 entregou pacote RTSP://admin:password@192.168.1.2 email@x.com";
-      const result = await db.query<{ text: string }>("select public.assistant_embedding_projection_v1($1,'') as text", [raw]);
-      assert.equal(result.rows[0].text, projectEmbeddingQuery(raw.replace("123.456.789-10", "")));
+      const result = await db.query<{ text: string }>("select public.assistant_embedding_projection_v2($1,'') as text", [raw]);
+      assert.equal(result.rows[0].text, projectEmbeddingSource(raw));
+      assert.equal(projectEmbeddingQuery(raw),null);
       assert.doesNotMatch(result.rows[0].text, /João|123|RTSP|password|email/);
     });
     await t.test("anon, service-role search, outsider and AAL1 are denied; AAL2 member passes", async () => {
@@ -69,7 +70,7 @@ test("Gates 2/3 — PostgreSQL real isolado, pgvector, RLS, MFA, lifecycle e mat
         await db.query(`insert into events(id,organization_id,camera_id,site_id,summary,primary_event_type,started_at,ended_at,expires_at)
           values($1,$2,$3,$4,'Registro','scene_change',now(),now(),'2099-01-01')`,[id,ORG,CAM,SITE]);
         const store=()=>db.query(`insert into event_embeddings(event_id,organization_id,model,dimensions,embedding,source_hash,text_version,expires_at)
-          select id,organization_id,'text-embedding-3-small',768,$2,assistant_embedding_hash,1,expires_at from events where id=$1`,[id,vector768()]);
+          select id,organization_id,'text-embedding-3-small',768,$2,assistant_embedding_hash,2,expires_at from events where id=$1`,[id,vector768()]);
         const state=async()=>(await db.query<{hash:string;headline:string}>(`select assistant_embedding_hash as hash,headline from events where id=$1`,[id])).rows[0];
         const checkJob=async(hash:string)=>assert.equal((await db.query<{source_hash:string}>('select source_hash from private.assistant_embedding_jobs_v3 where event_id=$1',[id])).rows[0].source_hash,hash);
         const initial=await state();await store();

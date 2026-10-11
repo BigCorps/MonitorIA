@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
+import { signedAssetLifetimeSeconds } from "@/src/lib/storage-asset-retention";
 import {
   consumeRateLimit,
   rateLimitHeaders,
@@ -54,13 +55,14 @@ export async function GET(
   const supabase = await createClient();
   const { data: asset, error } = await supabase
     .from("storage_assets")
-    .select("id,bucket,storage_path,status,deleted_at,kind")
+    .select("id,bucket,storage_path,status,deleted_at,kind,expires_at")
     .eq("id", assetId)
     .eq("status", "ready")
     .is("deleted_at", null)
     .maybeSingle();
 
-  if (error || !asset) {
+  const signedLifetime = asset ? signedAssetLifetimeSeconds(asset.expires_at ?? null) : null;
+  if (error || !asset || signedLifetime === null) {
     return NextResponse.json(
       { ok: false, error: "asset_not_found" },
       { status: 404 },
@@ -78,7 +80,7 @@ export async function GET(
       .from(String(asset.bucket))
       .createSignedUrl(
         String(asset.storage_path),
-        5 * 60,
+        signedLifetime,
         wantsDownload && isPreservedClip
           ? {
               download: `monitoria-evento-${assetId}.mp4`,

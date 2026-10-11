@@ -1,5 +1,5 @@
 import type { AssistantOperation } from "./v2-contracts";
-import { embedTexts, projectEmbeddingQuery, type EmbedTexts } from "./embedding-v3";
+import { embedTexts, projectEmbeddingQuery, embeddingQueryAge, type EmbedTexts } from "./embedding-v3";
 import { expandLexicalQueryV3 } from "./lexical-v3";
 
 export type HybridScope = {
@@ -54,13 +54,15 @@ export function createHybridSearchV3(rpc: SearchRpc, embed: EmbedTexts = embedTe
       p_apparent_age_group: scope.operation.apparentAgeGroup,
       p_after_confirmed_closing: scope.operation.afterConfirmedClosing, p_requires_review: null,
       p_limit: Math.max(1, Math.min(scope.limit, 50)), p_embedding: null as string | null,
+      p_semantic_query: null as string | null,
     };
     const first = await rpc(args);
     // Pending migration is an explicitly observable legacy path, not an empty result.
     if (first.error && ["PGRST202", "42883"].includes(first.error.code ?? "")) return null;
     if (first.error) throw new Error("hybrid_database_unavailable");
     let result = resultValue(first.data);
-    const text = projectEmbeddingQuery(scope.query);
+    const requestedAge = embeddingQueryAge(scope.query);
+    const text = requestedAge && scope.operation.apparentAgeGroup !== requestedAge ? null : projectEmbeddingQuery(scope.query);
     const telemetry: HybridTelemetry = { mode: "lexical", fallback: "none", latencyMs: 0,
       embeddingTokens: 0, embeddingCostUsd: 0, returnedCount: result.returnedCount,
       embeddingCoverage: Number(result.embeddingCoverage ?? 0) };
@@ -86,7 +88,7 @@ export function createHybridSearchV3(rpc: SearchRpc, embed: EmbedTexts = embedTe
         // selection. Recheck current membership/MFA before returning it; evidence
         // hydration still checks current RLS/retention before composing the answer.
         try {
-          const second = await rpc({ ...args, p_embedding: JSON.stringify(batch.vectors[0]) });
+          const second = await rpc({ ...args, p_embedding: JSON.stringify(batch.vectors[0]), p_semantic_query: scope.query });
           if (second.error) {
             if (second.error.code === "57014" && /statement timeout/i.test(second.error.message ?? "")) {
               throw new DOMException("semantic_timeout", "TimeoutError");

@@ -1,0 +1,1479 @@
+{
+  "sourceRun": 38092106914,
+  "sourceSha": "b4bf229badfd7eb56a303b36159cc4344a85cbe2",
+  "label": "Censored post-hoc compatibility diagnostic on OLD v1 distances; NOT new v2 quality",
+  "baseline": [
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.2,
+      "evaluated": 20,
+      "precision": 1,
+      "recall": 0.16666666666666666,
+      "falsePositives": 0,
+      "emptyFalsePositives": 0
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.25,
+      "evaluated": 20,
+      "precision": 1,
+      "recall": 0.20833333333333334,
+      "falsePositives": 0,
+      "emptyFalsePositives": 0
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.3,
+      "evaluated": 20,
+      "precision": 1,
+      "recall": 0.3333333333333333,
+      "falsePositives": 0,
+      "emptyFalsePositives": 0
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.35,
+      "evaluated": 20,
+      "precision": 0.9166666666666666,
+      "recall": 0.4583333333333333,
+      "falsePositives": 1,
+      "emptyFalsePositives": 0
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.4,
+      "evaluated": 20,
+      "precision": 0.8666666666666667,
+      "recall": 0.5416666666666666,
+      "falsePositives": 2,
+      "emptyFalsePositives": 0
+    },
+    {
+      "mode": "rawSynthetic",
+      "threshold": 0.5,
+      "evaluated": 20,
+      "precision": 0.6923076923076923,
+      "recall": 0.75,
+      "falsePositives": 8,
+      "emptyFalsePositives": 3
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.2,
+      "evaluated": 15,
+      "precision": 0.7222222222222222,
+      "recall": 0.7647058823529411,
+      "falsePositives": 5,
+      "emptyFalsePositives": 0
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.25,
+      "evaluated": 15,
+      "precision": 0.5161290322580645,
+      "recall": 0.9411764705882353,
+      "falsePositives": 15,
+      "emptyFalsePositives": 2
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.3,
+      "evaluated": 15,
+      "precision": 0.3953488372093023,
+      "recall": 1,
+      "falsePositives": 26,
+      "emptyFalsePositives": 3
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.35,
+      "evaluated": 15,
+      "precision": 0.27419354838709675,
+      "recall": 1,
+      "falsePositives": 45,
+      "emptyFalsePositives": 5
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.4,
+      "evaluated": 15,
+      "precision": 0.25757575757575757,
+      "recall": 1,
+      "falsePositives": 49,
+      "emptyFalsePositives": 5
+    },
+    {
+      "mode": "controlledProjection",
+      "threshold": 0.5,
+      "evaluated": 15,
+      "precision": 0.2537313432835821,
+      "recall": 1,
+      "falsePositives": 50,
+      "emptyFalsePositives": 5
+    }
+  ],
+  "providerLatency": {
+    "attempts": 20,
+    "successes": 20,
+    "providerFailures": 0,
+    "p50Ms": 157.24687799999992,
+    "p95Ms": 487.19964700000037,
+    "over1000Ms": 0,
+    "over1500Ms": 0,
+    "over2000Ms": 0,
+    "measurementTimeoutMs": 5000
+  },
+  "providerUsage": {
+    "requests": 24,
+    "tokens": 538,
+    "estimatedCostUsd": 0.00001076,
+    "conservativeInputTokenCeiling": 2236
+  },
+  "rows": [
+    {
+      "threshold": 0.2,
+      "eligibleQuestions": 14,
+      "precision": 1,
+      "recallEligible": 0.75,
+      "semanticRecallAll": 0.5,
+      "truePositives": 12,
+      "falsePositives": 0,
+      "falseEmpty": 0,
+      "relevantSkipped": 8,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "kept": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "kept": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "kept": [],
+          "rejected": 0
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "kept": [],
+          "rejected": 1
+        },
+        {
+          "question": "carro vermelho",
+          "lexicalOnly": true
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "kept": [
+            {
+              "id": "motorbike",
+              "distance": 0
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "kept": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "kept": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "kept": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "kept": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "violão sobre mesa",
+          "lexicalOnly": true
+        },
+        {
+          "question": "papéis organizados",
+          "lexicalOnly": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "kept": [],
+          "rejected": 0
+        },
+        {
+          "question": "incêndio",
+          "lexicalOnly": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "lexicalOnly": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "lexicalOnly": true
+        }
+      ]
+    },
+    {
+      "threshold": 0.25,
+      "eligibleQuestions": 14,
+      "precision": 1,
+      "recallEligible": 0.9375,
+      "semanticRecallAll": 0.625,
+      "truePositives": 15,
+      "falsePositives": 0,
+      "falseEmpty": 0,
+      "relevantSkipped": 8,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "kept": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "kept": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "kept": [],
+          "rejected": 0
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "kept": [
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "carro vermelho",
+          "lexicalOnly": true
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "kept": [
+            {
+              "id": "motorbike",
+              "distance": 0
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "kept": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "kept": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "kept": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "kept": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "violão sobre mesa",
+          "lexicalOnly": true
+        },
+        {
+          "question": "papéis organizados",
+          "lexicalOnly": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "kept": [],
+          "rejected": 2
+        },
+        {
+          "question": "incêndio",
+          "lexicalOnly": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "lexicalOnly": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "lexicalOnly": true
+        }
+      ]
+    },
+    {
+      "threshold": 0.3,
+      "eligibleQuestions": 14,
+      "precision": 1,
+      "recallEligible": 1,
+      "semanticRecallAll": 0.6666666666666666,
+      "truePositives": 16,
+      "falsePositives": 0,
+      "falseEmpty": 0,
+      "relevantSkipped": 8,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "kept": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "kept": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "kept": [
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "carro vermelho",
+          "lexicalOnly": true
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "kept": [
+            {
+              "id": "motorbike",
+              "distance": 0
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "kept": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "kept": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ],
+          "rejected": 1
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "kept": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "kept": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "violão sobre mesa",
+          "lexicalOnly": true
+        },
+        {
+          "question": "papéis organizados",
+          "lexicalOnly": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "kept": [],
+          "rejected": 3
+        },
+        {
+          "question": "incêndio",
+          "lexicalOnly": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "lexicalOnly": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "lexicalOnly": true
+        }
+      ]
+    },
+    {
+      "threshold": 0.35,
+      "eligibleQuestions": 14,
+      "precision": 1,
+      "recallEligible": 1,
+      "semanticRecallAll": 0.6666666666666666,
+      "truePositives": 16,
+      "falsePositives": 0,
+      "falseEmpty": 0,
+      "relevantSkipped": 8,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "kept": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "kept": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "kept": [
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "carro vermelho",
+          "lexicalOnly": true
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "kept": [
+            {
+              "id": "motorbike",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "kept": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "kept": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "kept": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "kept": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ],
+          "rejected": 2
+        },
+        {
+          "question": "violão sobre mesa",
+          "lexicalOnly": true
+        },
+        {
+          "question": "papéis organizados",
+          "lexicalOnly": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "kept": [],
+          "rejected": 5
+        },
+        {
+          "question": "incêndio",
+          "lexicalOnly": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "lexicalOnly": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "lexicalOnly": true
+        }
+      ]
+    },
+    {
+      "threshold": 0.4,
+      "eligibleQuestions": 14,
+      "precision": 1,
+      "recallEligible": 1,
+      "semanticRecallAll": 0.6666666666666666,
+      "truePositives": 16,
+      "falsePositives": 0,
+      "falseEmpty": 0,
+      "relevantSkipped": 8,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "kept": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "kept": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "kept": [
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "carro vermelho",
+          "lexicalOnly": true
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "kept": [
+            {
+              "id": "motorbike",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "kept": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "kept": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "kept": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "kept": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "violão sobre mesa",
+          "lexicalOnly": true
+        },
+        {
+          "question": "papéis organizados",
+          "lexicalOnly": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "kept": [],
+          "rejected": 5
+        },
+        {
+          "question": "incêndio",
+          "lexicalOnly": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "lexicalOnly": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "lexicalOnly": true
+        }
+      ]
+    },
+    {
+      "threshold": 0.5,
+      "eligibleQuestions": 14,
+      "precision": 1,
+      "recallEligible": 1,
+      "semanticRecallAll": 0.6666666666666666,
+      "truePositives": 16,
+      "falsePositives": 0,
+      "falseEmpty": 0,
+      "relevantSkipped": 8,
+      "details": [
+        {
+          "question": "entrega de encomenda",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1125
+            },
+            {
+              "id": "receiving",
+              "distance": 0.2471
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "recebimento de remessa",
+          "expected": [
+            "delivery",
+            "receiving"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1939
+            },
+            {
+              "id": "receiving",
+              "distance": 0.202
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "pacote na porta",
+          "expected": [
+            "delivery"
+          ],
+          "kept": [
+            {
+              "id": "delivery",
+              "distance": 0.1243
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "caixa no balcão",
+          "expected": [
+            "receiving",
+            "box"
+          ],
+          "kept": [
+            {
+              "id": "box",
+              "distance": 0.0765
+            },
+            {
+              "id": "receiving",
+              "distance": 0.1473
+            }
+          ],
+          "rejected": 3
+        },
+        {
+          "question": "criança com mochila",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.0957
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "pessoa adulta saindo",
+          "expected": [
+            "adult"
+          ],
+          "kept": [
+            {
+              "id": "adult",
+              "distance": 0.1443
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "criança",
+          "expected": [
+            "child"
+          ],
+          "kept": [
+            {
+              "id": "child",
+              "distance": 0.2603
+            }
+          ],
+          "rejected": 0
+        },
+        {
+          "question": "objeto retirado",
+          "expected": [
+            "removal"
+          ],
+          "kept": [
+            {
+              "id": "removal",
+              "distance": 0.2238
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "carro vermelho",
+          "lexicalOnly": true
+        },
+        {
+          "question": "moto na entrada",
+          "expected": [
+            "motorbike"
+          ],
+          "kept": [
+            {
+              "id": "motorbike",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "animal no portão",
+          "expected": [
+            "dog"
+          ],
+          "kept": [
+            {
+              "id": "dog",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "fila de clientes",
+          "expected": [
+            "queue"
+          ],
+          "kept": [
+            {
+              "id": "queue",
+              "distance": 0.1145
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "pessoa com capacete",
+          "expected": [
+            "helmet"
+          ],
+          "kept": [
+            {
+              "id": "helmet",
+              "distance": 0
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "bicicleta",
+          "expected": [
+            "bicycle"
+          ],
+          "kept": [
+            {
+              "id": "bicycle",
+              "distance": 0.1199
+            }
+          ],
+          "rejected": 4
+        },
+        {
+          "question": "violão sobre mesa",
+          "lexicalOnly": true
+        },
+        {
+          "question": "papéis organizados",
+          "lexicalOnly": true
+        },
+        {
+          "question": "caminhão",
+          "expected": [],
+          "kept": [],
+          "rejected": 5
+        },
+        {
+          "question": "incêndio",
+          "lexicalOnly": true
+        },
+        {
+          "question": "pessoa sem mochila",
+          "lexicalOnly": true
+        },
+        {
+          "question": "\"caixa vermelha\"",
+          "lexicalOnly": true
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Only stored top-5 distances available; rejected candidates cannot be replaced or reranked",
+    "New source/query projection changes embeddings; these OLD distances cannot validate v2 thresholds",
+    "Lexical fallback remains; semanticRecallAll is not end-to-end recall",
+    "Rules motivated by calibration examples; independent holdout and paid v2 evaluation still required"
+  ]
+}

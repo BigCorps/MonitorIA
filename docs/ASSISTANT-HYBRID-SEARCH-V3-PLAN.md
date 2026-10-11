@@ -64,6 +64,10 @@ Implementação aditiva nesta mesma branch, com flags OFF e migration **pendente
 
 Consulte [ASSISTANT-HYBRID-SEARCH-V3-ACTIVATION-REVIEW.md](ASSISTANT-HYBRID-SEARCH-V3-ACTIVATION-REVIEW.md)
 para melhorias implementadas, validação PG17/PostgREST, carga, otimização RLS,
-proveniência na UI e procedimento atômico das duas migrations pendentes.
+proveniência na UI e procedimento atômico das três migrations pendentes.
 Experimento real e smoke dos serviços Auth/Storage permanecem requisitos de
 acesso ao runtime autorizado; flags OFF não são declaração de ativação concluída.
+
+## Correção da issue #5
+
+[Relatório de precisão v2 e requisitos de ativação](ASSISTANT-HYBRID-SEARCH-V3-SEMANTIC-CORRECTION.md). Experimento v1 real concluído/reprovado em precisão; não confundir guardas offline com calibração v2 real.

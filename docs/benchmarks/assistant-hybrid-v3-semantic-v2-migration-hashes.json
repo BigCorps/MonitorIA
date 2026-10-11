@@ -1,0 +1,14 @@
+[
+  {
+    "file": "20261010190245_assistant_hybrid_search_v3.sql",
+    "sha256": "ce0fad77d73f372503ed2963aa7312ed9e9eb8f988f66e26cdc70e04d742d423"
+  },
+  {
+    "file": "20261010210302_assistant_search_v3_activation_guards.sql",
+    "sha256": "6e47241dcf391ffd5cac971a4f6913eb60d0f5021042fe8be17b8cdfff8779c9"
+  },
+  {
+    "file": "20261010220258_assistant_search_v3_automatic_enrollment.sql",
+    "sha256": "21121d7a625398b03a76cffc10d7e38d621ae2f16f1bf44157d48ee210fbf4b1"
+  }
+]

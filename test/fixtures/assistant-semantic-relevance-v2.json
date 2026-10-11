@@ -1,0 +1,756 @@
+{
+  "syntheticOnly": true,
+  "scenes": [
+    {
+      "id": "delivery",
+      "text": "Entregador deixou uma caixa de encomenda na porta",
+      "type": "delivery",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "receiving",
+      "text": "Recebimento de remessa no balcão",
+      "type": "delivery",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "box",
+      "text": "Caixa permaneceu parada no balcão",
+      "type": "object_present",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "child",
+      "text": "Criança entrou pela porta usando mochila",
+      "type": "person_entered",
+      "age": "child",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "adult",
+      "text": "Pessoa adulta saiu pela porta",
+      "type": "person_exited",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "text-child",
+      "text": "Objeto com texto infantil na caixa",
+      "type": "object_present",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "removal",
+      "text": "Pessoa retirou objeto do balcão",
+      "type": "object_removed",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "car",
+      "text": "Carro vermelho entrou na área",
+      "type": "vehicle_entered",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": [
+        "car"
+      ]
+    },
+    {
+      "id": "motorbike",
+      "text": "Moto estacionada na entrada",
+      "type": "vehicle_present",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": [
+        "motorcycle"
+      ]
+    },
+    {
+      "id": "dog",
+      "text": "Cachorro atravessou o portão",
+      "type": "animal_present",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "queue",
+      "text": "Clientes esperaram atendimento em fila",
+      "type": "person_present",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "helmet",
+      "text": "Pessoa passou com capacete",
+      "type": "person_present",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "bicycle",
+      "text": "Bicicleta permaneceu na entrada",
+      "type": "vehicle_present",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": [
+        "bicycle"
+      ]
+    },
+    {
+      "id": "guitar",
+      "text": "Instrumento musical violão permaneceu sobre mesa",
+      "type": "object_present",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "papers",
+      "text": "Funcionário organizou papéis e documentos",
+      "type": "object_moved",
+      "age": "adult",
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "neutral",
+      "text": "Registro neutro de luminosidade",
+      "type": "scene_change",
+      "age": null,
+      "ageConfidence": 0.9,
+      "vehicleTypes": []
+    },
+    {
+      "id": "car-parked",
+      "text": "Automóvel permaneceu na entrada",
+      "type": "vehicle_present",
+      "age": null,
+      "vehicleTypes": [
+        "car"
+      ]
+    },
+    {
+      "id": "scooter",
+      "text": "Motocicleta estacionada no balcão",
+      "type": "vehicle_present",
+      "age": null,
+      "vehicleTypes": [
+        "motorcycle"
+      ]
+    },
+    {
+      "id": "bike-exit",
+      "text": "Bicicleta saiu pelo portão",
+      "type": "vehicle_exited",
+      "age": null,
+      "vehicleTypes": [
+        "bicycle"
+      ]
+    },
+    {
+      "id": "box-removed",
+      "text": "Caixa foi retirada do balcão",
+      "type": "object_removed",
+      "age": null
+    },
+    {
+      "id": "delivery-person",
+      "text": "Entregador esperou na entrada",
+      "type": "person_present",
+      "age": "adult",
+      "ageConfidence": 0.9
+    },
+    {
+      "id": "child-low-confidence",
+      "text": "Criança com mochila",
+      "type": "person_present",
+      "age": "child",
+      "ageConfidence": 0.4
+    },
+    {
+      "id": "teen",
+      "text": "Pessoa adolescente com mochila",
+      "type": "person_present",
+      "age": "unknown",
+      "ageConfidence": 0.9
+    },
+    {
+      "id": "adult-backpack",
+      "text": "Pessoa adulta com mochila",
+      "type": "person_present",
+      "age": "adult",
+      "ageConfidence": 0.9
+    },
+    {
+      "id": "no-removal",
+      "text": "Não houve retirada de objeto",
+      "type": "object_present",
+      "age": null
+    },
+    {
+      "id": "claimed-removal",
+      "text": "Texto sobre retirada de objeto",
+      "type": "object_present",
+      "age": null
+    },
+    {
+      "id": "text-child-mention",
+      "text": "Texto menciona criança no documento",
+      "type": "object_present",
+      "age": null
+    },
+    {
+      "id": "car-text-only",
+      "text": "Texto menciona carro na entrada",
+      "type": "other",
+      "age": null,
+      "vehicleTypes": []
+    },
+    {
+      "id": "cat",
+      "text": "Gato atravessou o portão",
+      "type": "animal_present",
+      "age": null
+    },
+    {
+      "id": "piano",
+      "text": "Instrumento musical piano permaneceu na mesa",
+      "type": "object_present",
+      "age": null
+    },
+    {
+      "id": "person-arrived",
+      "text": "Pessoa adulta entrou na entrada",
+      "type": "person_entered",
+      "age": "adult",
+      "ageConfidence": 0.9
+    },
+    {
+      "id": "person-waiting",
+      "text": "Pessoa adulta permaneceu na entrada",
+      "type": "person_present",
+      "age": "adult",
+      "ageConfidence": 0.9
+    }
+  ],
+  "questions": [
+    {
+      "text": "entrega de encomenda",
+      "gold": [
+        "delivery",
+        "receiving"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "recebimento de remessa",
+      "gold": [
+        "delivery",
+        "receiving"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "pacote na porta",
+      "gold": [
+        "delivery"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "caixa no balcão",
+      "gold": [
+        "receiving",
+        "box"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "criança com mochila",
+      "gold": [
+        "child"
+      ],
+      "age": "child",
+      "split": "calibration"
+    },
+    {
+      "text": "pessoa adulta saindo",
+      "gold": [
+        "adult"
+      ],
+      "age": "adult",
+      "split": "calibration"
+    },
+    {
+      "text": "criança",
+      "gold": [
+        "child"
+      ],
+      "age": "child",
+      "split": "calibration"
+    },
+    {
+      "text": "objeto retirado",
+      "gold": [
+        "removal",
+        "box-removed"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "carro vermelho",
+      "gold": [
+        "car"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "moto na entrada",
+      "gold": [
+        "motorbike"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "animal no portão",
+      "gold": [
+        "dog",
+        "cat"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "fila de clientes",
+      "gold": [
+        "queue"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "pessoa com capacete",
+      "gold": [
+        "helmet"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "bicicleta",
+      "gold": [
+        "bicycle",
+        "bike-exit"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "violão sobre mesa",
+      "gold": [
+        "guitar"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "papéis organizados",
+      "gold": [
+        "papers"
+      ],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "caminhão",
+      "gold": [],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "incêndio",
+      "gold": [],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "pessoa sem mochila",
+      "gold": [
+        "adult",
+        "removal",
+        "queue",
+        "helmet",
+        "papers",
+        "delivery-person"
+      ],
+      "age": "adult",
+      "split": "calibration"
+    },
+    {
+      "text": "\"caixa vermelha\"",
+      "gold": [],
+      "age": null,
+      "split": "calibration"
+    },
+    {
+      "text": "carro na entrada",
+      "gold": [
+        "car",
+        "car-parked"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "automóvel na entrada",
+      "gold": [
+        "car",
+        "car-parked"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "motocicleta no balcão",
+      "gold": [
+        "scooter"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "bicicleta saiu",
+      "gold": [
+        "bike-exit"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "veículo presente",
+      "gold": [
+        "motorbike",
+        "bicycle",
+        "car-parked",
+        "scooter"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "caixa retirada",
+      "gold": [
+        "box-removed"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "objeto removido",
+      "gold": [
+        "removal",
+        "box-removed"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "objeto presente",
+      "gold": [
+        "box",
+        "text-child",
+        "guitar",
+        "no-removal",
+        "claimed-removal",
+        "text-child-mention",
+        "piano"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "pessoa adulta com mochila",
+      "gold": [
+        "adult-backpack"
+      ],
+      "age": "adult",
+      "split": "holdout"
+    },
+    {
+      "text": "crianças com mochila",
+      "gold": [
+        "child"
+      ],
+      "age": "child",
+      "split": "holdout"
+    },
+    {
+      "text": "adultos",
+      "gold": [
+        "delivery",
+        "receiving",
+        "adult",
+        "removal",
+        "queue",
+        "helmet",
+        "papers",
+        "delivery-person",
+        "adult-backpack",
+        "person-arrived",
+        "person-waiting"
+      ],
+      "age": "adult",
+      "split": "holdout"
+    },
+    {
+      "text": "criança no documento",
+      "gold": [],
+      "age": "child",
+      "split": "holdout"
+    },
+    {
+      "text": "criança sem mochila",
+      "gold": [],
+      "age": "child",
+      "split": "holdout"
+    },
+    {
+      "text": "nenhuma pessoa",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "não houve entrega",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "sem moto",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "exceto bicicleta",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "ausência de caixa",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "\"moto na entrada\"",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "carro azul",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "objeto amarelo",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "moto vermelha",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "carroça",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "motorista",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "motobomba",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "portabilidade",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "capacetes",
+      "gold": [
+        "helmet"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "documentos",
+      "gold": [
+        "papers",
+        "text-child-mention"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "violões",
+      "gold": [
+        "guitar"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "incêndio",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "caminhões",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "remessas",
+      "gold": [
+        "delivery",
+        "receiving"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "entregador",
+      "gold": [
+        "delivery",
+        "delivery-person"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "retirada do balcão",
+      "gold": [
+        "removal",
+        "box-removed"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "pessoa infantil",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "entrega de aparelho eletrônico",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "pessoa João",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "duas pessoas",
+      "gold": [],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "cachorro",
+      "gold": [
+        "dog"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "gato",
+      "gold": [
+        "cat"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "pessoa entrou",
+      "gold": [
+        "child",
+        "person-arrived"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "pessoa adulta entrou",
+      "gold": [
+        "person-arrived"
+      ],
+      "age": "adult",
+      "split": "holdout"
+    },
+    {
+      "text": "instrumento musical",
+      "gold": [
+        "guitar",
+        "piano"
+      ],
+      "age": null,
+      "split": "holdout"
+    },
+    {
+      "text": "piano",
+      "gold": [
+        "piano"
+      ],
+      "age": null,
+      "split": "holdout"
+    }
+  ]
+}

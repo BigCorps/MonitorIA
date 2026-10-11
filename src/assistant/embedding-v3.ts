@@ -1,36 +1,51 @@
 import OpenAI from "openai";
+import conceptCatalog from "./embedding-concepts-v3.json";
 
 export const EMBEDDING_MODEL = "text-embedding-3-small";
 export const EMBEDDING_DIMENSIONS = 768;
-export const EMBEDDING_TEXT_VERSION = 1;
+export const EMBEDDING_TEXT_VERSION = 2;
 // Published standard price, configurable rollout estimates should be rechecked.
 export const EMBEDDING_USD_PER_MILLION_TOKENS = 0.02;
 export const estimateEmbeddingCost = (tokens: number) => tokens * EMBEDDING_USD_PER_MILLION_TOKENS / 1_000_000;
 
-const concepts: Array<[string, RegExp]> = [
-  ["entrega", /entreg|delivery|encomenda|remessa|recebimento/i],
-  ["pacote", /pacot|encomenda|caixa|volume/i],
-  ["pessoa", /pessoa|person|cliente|visitante|funcion|entregador|crianc|criança|adult/i],
-  ["crianca", /crianc|criança|infantil|bebe|bebê/i], ["adulto", /adult/i],
-  ["veiculo", /veicul|veícul|carro|moto|vehicle/i], ["objeto", /objet|object/i],
-  ["retirada", /retir|remov|removed/i], ["entrada", /entrad|entrou|entry/i],
-  ["saida", /saída|saida|saiu|exit/i], ["atendimento", /atend|service/i],
-  ["fila", /fila|queue|espera/i], ["porta", /porta|door/i],
-  ["balcao", /balcão|balcao|counter/i], ["movimento", /moviment|motion|activity/i],
-  ["intrusao", /intrus|intrusion/i], ["mudanca", /mudan|change/i],
-  ["capacete", /capacete|helmet/i], ["mochila", /mochila|backpack/i],
-  ["bicicleta", /biciclet|bicycle/i], ["animal", /animal|cachorro|gato/i],
-  ["caminhao", /caminhão|caminhao|truck/i],
-];
-const safeWords = new Set(["acontecimento", "atividade", ...concepts.map(([word]) => word)]);
-
-/** Intent projection, not PII redaction by best effort. No free-text token is sent. */
+// SQL projection is checked against this catalogue by database regression tests.
+const concepts = conceptCatalog.map(([word, pattern]) => [word, new RegExp(`(?:^| )(${pattern})(?= |$)`, "g")] as const);
+const safeWords = new Set(["acontecimento", "atividade", ...conceptCatalog.map(([word]) => word)]);
+const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const negative = /\b(nao|sem|exceto|menos|not|nenhuma?|ninguem|nunca|nem|ausencia)\b/;
+export function embeddingQueryAge(query: string): "child" | "adult" | null {
+  const text = normalize(query);
+  if (/\b(criancas?|bebes?)\b/.test(text)) return "child";
+  if (/\b(adult[oa]s?)\b/.test(text)) return "adult";
+  return null;
+}
+/** Local source extraction may ignore unknown words, but ONLY fixed catalogue tokens leave the server. */
+export function projectEmbeddingSource(text: string, eventType = ""): string {
+  const normalized = normalize(text);
+  if (negative.test(normalized)) return "acontecimento atividade";
+  const source = `${normalized} ${normalize(eventType)}`;
+  const words = concepts.filter(([, pattern]) => new RegExp(pattern.source).test(source)).map(([word]) => word).sort();
+  return `acontecimento ${words.length ? words.join(" ") : "atividade"}`;
+}
+/** Unknown attributes, relations, numbers, exact phrases and negations stay lexical.
+ * This is a closed intention grammar, not best-effort PII redaction.
+ */
 export function projectEmbeddingQuery(query: string): string | null {
-  // Negation / exact phrases must retain lexical semantics rather than be widened.
   const clean = query.replace(/@time=\d{2}:\d{2}-\d{2}:\d{2}/g, " ").replace(/@important/gi, " ");
-  if (/\b(n[aã]o|sem|exceto|menos|not|nenhum[a]?|ningu[eé]m|nunca|nem|aus[eê]ncia)\b|["-]/i.test(clean)) return null;
-  const words = concepts.filter(([, pattern]) => pattern.test(clean)).map(([word]) => word).sort();
-  return words.length ? `acontecimento ${words.join(" ")}` : null;
+  if (/["'“”‘’\-]/.test(clean) || negative.test(normalize(clean))) return null;
+  const original = normalize(clean);
+  if (/\b(criancas?|bebes?)\b/.test(original) && /\badult[oa]s?\b/.test(original)) return null;
+  let remainder = original;
+  const words: string[] = [];
+  for (const [word, pattern] of concepts) {
+    if (new RegExp(pattern.source).test(original)) words.push(word);
+    remainder = remainder.replace(new RegExp(pattern.source, "g"), " ");
+  }
+  // Only harmless request/connective words; do not drop unknown colors, names or objects.
+  remainder = remainder.replace(/\b(mostre|mostrar|liste|listar|busque|buscar|encontre|encontrar|quero|houve|acontecimento|acontecimentos|o|a|os|as|um|uma|uns|umas|de|da|do|das|dos|na|no|nas|nos|em|com|pela|pelo|pelas|pelos)\b/g, " ").trim();
+  if (remainder || !words.length) return null;
+  if (words.some(word => word === "cachorro" || word === "gato") && !words.includes("animal")) words.push("animal");
+  return `acontecimento ${words.sort().join(" ")}`;
 }
 
 export function isSafeEmbeddingText(text: string): boolean {
