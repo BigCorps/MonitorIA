@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { vipDisplayText } from "./vip-display-text";
 import styles from "./vip-onboarding.module.css";
 
 type Message = {
@@ -108,9 +109,10 @@ export function VipAssistantPanel({
               : "Use linguagem natural enquanto o piloto acontece. As respostas usam os dados reais que o MonitorIA está estruturando."}
           </p>
         </div>
-        <strong>{remaining} pergunta(s) disponível(is)</strong>
+        <strong>{remaining} {remaining === 1 ? "pergunta disponível" : "perguntas disponíveis"}</strong>
       </header>
 
+      <div className={styles.assistantBody}>
       {!messages.length ? (
         <div className={styles.vipAssistantSuggestions}>
           {starterQuestions.map((question) => (
@@ -124,12 +126,14 @@ export function VipAssistantPanel({
           {messages.map((item) => (
             <article key={item.id} data-role={item.role}>
               <span>{item.role === "assistant" ? "MonitorIA" : "Você"}</span>
-              <p>{item.content}</p>
+              <p>{vipDisplayText(item.content)}</p>
             </article>
           ))}
           {pending ? <div className={styles.vipAssistantThinking}>Consultando os dados do piloto…</div> : null}
         </div>
       )}
+
+      </div>
 
       {remaining <= 0 ? (
         <div className={styles.vipAssistantLimit}>
@@ -140,6 +144,7 @@ export function VipAssistantPanel({
           {error ? <p>{error}</p> : null}
           <div>
             <textarea
+              aria-label="Sua pergunta à Pesquisa IA"
               value={message}
               onChange={(event) => setMessage(event.target.value)}
               maxLength={2000}
