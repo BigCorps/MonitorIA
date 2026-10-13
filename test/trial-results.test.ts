@@ -8,6 +8,6 @@ test("traduz tipos conhecidos para linguagem comercial", () => {
 });
 
 test("mantém um fallback legível para tipos novos", () => {
-  assert.equal(salesTrialEventTypeLabel("gate_opened"), "Gate Opened");
+  assert.equal(salesTrialEventTypeLabel("gate_opened"), "Acontecimento não classificado");
   assert.equal(salesTrialEventTypeLabel(""), "Acontecimento");
 });
