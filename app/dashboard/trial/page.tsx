@@ -399,7 +399,7 @@ export default async function TrialPage({ searchParams }: Props) {
                 <StandardTrialAssistantPanel
                   initialRemaining={data.allowance?.remainingInteractions ??
                     Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
-                  trialFinished={trial.status !== "running"}
+                  trialFinished={false}
                 />
               </div>
             ) : null}
@@ -452,7 +452,7 @@ export default async function TrialPage({ searchParams }: Props) {
                 <StandardTrialAssistantPanel
                   initialRemaining={data.allowance?.remainingInteractions ??
                     Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
-                  trialFinished={trial.status !== "running"}
+                  trialFinished={true}
                 />
               </div>
             ) : null}
