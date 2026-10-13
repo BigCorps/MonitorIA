@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const sql = readFileSync("supabase/migrations/20261013195000_standard_self_service_multicamera.sql", "utf8");
+const sql = readFileSync("supabase/migrations/20261013190451_standard_self_service_multicamera.sql", "utf8");
 const action = readFileSync("app/dashboard/commercial-choice/actions.ts", "utf8");
 
 test("Standard uses the validated multicamera engine without creating a VIP project", () => {
