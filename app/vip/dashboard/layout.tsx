@@ -4,6 +4,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getVipProjectForOrganization } from "@/src/vip/server";
+import { getVipQaPreviewForOrganization } from "@/src/vip/qa-preview";
 import styles from "./vip-dashboard.module.css";
 
 export const metadata = {
@@ -17,10 +18,14 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
   if (!organization) redirect("/onboarding");
 
   const admin = createAdminClient();
-  const { count, error } = await admin.from("vip_projects").select("id", { count: "exact", head: true }).eq("organization_id", organization.id).eq("status", "active");
+  const [{ count, error }, preview] = await Promise.all([
+    admin.from("vip_projects").select("id", { count: "exact", head: true }).eq("organization_id", organization.id).eq("status", "active"),
+    getVipQaPreviewForOrganization(organization.id),
+  ]);
+  const eligiblePreview = ["owner", "admin"].includes(organization.role) ? preview : null;
   if (error) throw new Error(`vip_active_projects_unavailable:${error.message}`);
 
-  if (!count) {
+  if (!count && !eligiblePreview) {
     const current = await getVipProjectForOrganization(organization.id);
     if (!current) redirect("/vip/access");
     if (["trial_completed", "proposal", "payment_pending"].includes(current.status)) redirect("/vip/closing");
@@ -56,7 +61,23 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
           </form>
         </div>
       </aside>
-      <section className={styles.main}>{children}</section>
+      <section className={styles.main}>
+        {eligiblePreview ? (
+          <div className={styles.qaBanner} role="status">
+            <strong>PRÉVIA VIP · SEM PAGAMENTO</strong>
+            <span>
+              Acesso temporário para conferir o dashboard e o fim do onboarding,
+              válido até {new Intl.DateTimeFormat("pt-BR", {
+                dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
+              }).format(new Date(eligiblePreview.expiresAt))}.
+              A fatura {eligiblePreview.invoiceNumber} permanece aberta. Nenhuma ativação
+              de câmeras ou renovação automática foi realizada.
+            </span>
+            <Link href="/vip/closing">Voltar ao pagamento</Link>
+          </div>
+        ) : null}
+        {children}
+      </section>
     </main>
   );
 }
