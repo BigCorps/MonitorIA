@@ -59,6 +59,7 @@ export default async function VipDashboardPage({ searchParams }: Props) {
       ? requestedSite
       : "all";
   const selectedCameraId = first(query.camera);
+  const hasPreview = data.projects.some(project => project.isPreview);
 
   return (
     <div className={styles.page}>
@@ -81,14 +82,14 @@ export default async function VipDashboardPage({ searchParams }: Props) {
         <article>
           <span>PROJETOS</span>
           <strong>{data.projectsCount}</strong>
-          <small>ativos</small>
+          <small>{hasPreview ? "em demonstração" : "ativos"}</small>
         </article>
         <article>
           <span>CÂMERAS NO PROJETO</span>
           <strong>
             {data.activeCameras}/{data.contractedCameras}
           </strong>
-          <small>{data.remainingCapacity} vaga(s) contratual(is)</small>
+          <small>{hasPreview ? "câmeras selecionadas no piloto (não ativadas)" : `${data.remainingCapacity} vaga(s) contratual(is)`}</small>
         </article>
         <article>
           <span>MONITORANDO AGORA</span>
@@ -140,7 +141,7 @@ export default async function VipDashboardPage({ searchParams }: Props) {
         <div className={styles.sectionHeading}>
           <div>
             <span>PROJETOS VIP</span>
-            <h2>Operações contratadas</h2>
+            <h2>{hasPreview ? "Visão do projeto em demonstração" : "Operações contratadas"}</h2>
           </div>
           <Link href="/vip/dashboard/beta">Laboratório VIP →</Link>
         </div>
@@ -160,7 +161,7 @@ export default async function VipDashboardPage({ searchParams }: Props) {
                   <div>
                     <span>{kindLabel(project.projectKind)}</span>
                     <h3>{project.name}</h3>
-                    <small>{project.companyName}</small>
+                    <small>{project.companyName}{project.isPreview ? " · PRÉVIA NÃO PAGA" : ""}</small>
                   </div>
                   <b>{project.planCode.replace("vip", "VIP ")}</b>
                 </div>
@@ -179,15 +180,15 @@ export default async function VipDashboardPage({ searchParams }: Props) {
                   </small>
                 </div>
                 <div className={styles.projectFacts}>
-                  <span>{project.billingCycle === "annual" ? "Anual" : "Mensal"}</span>
+                  <span>{project.isPreview ? "Demonstração" : project.billingCycle === "annual" ? "Anual" : "Mensal"}</span>
                   <span>{project.enabledFeatures} recurso(s) VIP</span>
-                  <span>até {date(project.periodEnd)}</span>
+                  <span>{project.isPreview ? "Prévia até " : "até "}{date(project.periodEnd)}</span>
                 </div>
                 <Link
                   className={styles.projectLink}
                   href={`/vip/dashboard/projects/${project.id}`}
                 >
-                  Abrir Projeto →
+                  {project.isPreview ? "Visualizar projeto →" : "Abrir Projeto →"}
                 </Link>
               </article>
             );
