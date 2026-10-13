@@ -135,7 +135,7 @@ test("VIP: escolha de planos vem após resultados e Pesquisa IA, sem perder o pr
     read("src/vip/onboarding.ts"),
   ]);
   assert.ok(page.indexOf("VIP_ONBOARDING_STEPS") >= 0);
-  assert.ok(page.indexOf("VipAssistantPanel") < page.lastIndexOf('["trial_completed", "proposal"].includes(project.status)'));
+  assert.ok(page.lastIndexOf("initialRemaining={assistantRemaining}") < page.lastIndexOf('["trial_completed", "proposal"].includes(project.status)'));
   assert.ok(page.indexOf("PROVA DE VALOR") < page.lastIndexOf("ETAPA 7 · ESCOLHA SEU PLANO"));
   assert.match(steps, /\{ id: "plans", label: "Planos" \}/);
   assert.match(steps, /\{ id: "payment", label: "Pagamento" \}/);
