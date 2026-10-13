@@ -51,39 +51,8 @@ export type SalesTrialResults = {
   recentEvents: SalesTrialResultEvent[];
 };
 
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  no_relevant_change: "Sem mudança relevante",
-  person_present: "Pessoa detectada",
-  person_entered: "Pessoa entrou",
-  person_exited: "Pessoa saiu",
-  vehicle_present: "Veículo detectado",
-  vehicle_entered: "Veículo entrou",
-  vehicle_exited: "Veículo saiu",
-  vehicle_stopped: "Veículo parado",
-  delivery_arrived: "Entrega chegou",
-  delivery_completed: "Entrega concluída",
-  service_started: "Atendimento iniciado",
-  service_continued: "Atendimento em andamento",
-  service_completed: "Atendimento concluído",
-  opening_activity: "Atividade de abertura",
-  closing_activity: "Atividade de fechamento",
-  object_left: "Objeto deixado",
-  object_removed: "Objeto retirado",
-  unusual_activity: "Atividade incomum",
-};
-
-export function salesTrialEventTypeLabel(type: string) {
-  const normalized = type.trim().toLowerCase();
-  if (EVENT_TYPE_LABELS[normalized]) {
-    return EVENT_TYPE_LABELS[normalized];
-  }
-
-  return normalized
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ") || "Acontecimento";
-}
+import { vipEventTypeLabel as salesTrialEventTypeLabel } from "@/src/lib/event-labels";
+export { salesTrialEventTypeLabel };
 
 function stringValue(value: unknown) {
   return value == null ? null : String(value);

@@ -272,6 +272,7 @@ export async function POST(request: Request) {
       .in("status", ["trial_running", "trial_completed", "proposal", "payment_pending"])
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (projectError || !vipProject) {
+      console.warn("assistant_vip_scope_unavailable", { category: projectError ? "project_query" : "project_missing" });
       return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
         message: "Não encontrei um piloto VIP disponível para esta organização." }, { status: 403 });
     }
@@ -282,6 +283,7 @@ export async function POST(request: Request) {
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (trialError || !trial || !trial.capture_started_at || !trial.capture_ends_at ||
       !trial.exploration_ends_at || Date.parse(trial.exploration_ends_at) <= requestNow.getTime()) {
+      console.warn("assistant_vip_scope_unavailable", { category: trialError ? "trial_query" : !trial ? "trial_missing" : "window_unavailable" });
       return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
         message: "O período de exploração do piloto não está mais disponível." }, { status: 403 });
     }
@@ -294,6 +296,7 @@ export async function POST(request: Request) {
   };
   const directoryRpc = await supabase.rpc("assistant_context_directory_v2", { p_organization_id: organization.id });
   if (directoryRpc.error || objectValue(directoryRpc.data).error || !Array.isArray(objectValue(directoryRpc.data).zones)) {
+    console.warn("assistant_context_directory_unavailable", { category: directoryRpc.error ? "rpc_error" : "invalid_result" });
     return NextResponse.json({ ok: false, error: "search_temporarily_unavailable" }, { status: 503 });
   }
   const directory = directoryFromRpc(directoryRpc.data, fallbackDirectory);
@@ -398,6 +401,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const clarification = error instanceof AssistantClarificationError;
     const code = clarification ? "assistant_clarification_required" : error instanceof Error && ["assistant_scope_invalid", "assistant_allowance_exhausted", "assistant_access_not_entitled"].includes(error.message) ? error.message : "assistant_context_unavailable";
+    if (body.scope === "vip_pilot") console.warn("assistant_vip_plan_unavailable", { category: code });
     return NextResponse.json({ ok: false, error: code, message: clarification ? error.userMessage : assistantErrorMessage(code) }, { status: clarification ? 422 : code === "assistant_context_unavailable" ? 503 : 400, headers: { "Cache-Control": "no-store" } });
   }
   if (!threadId) {
@@ -523,8 +527,12 @@ export async function POST(request: Request) {
         .gte("started_at", fromIso).lt("started_at", toIso)
         .is("deleted_at", null).gt("expires_at", requestNow.toISOString())
         .order("started_at", { ascending: false }).limit(48);
-      if (sampleError) throw new Error("vip_pilot_sample_unavailable");
-      const valid = (sample ?? []).filter(event => allowedCameraIds.has(String(event.camera_id)));
+      if (sampleError) {
+        // Optional narrative context must never break an otherwise authorized
+        // query. Skip it rather than weakening the user's RLS.
+        console.warn("assistant_vip_examples_unavailable", { category: "restricted_or_unavailable" });
+      }
+      const valid = sampleError ? [] : (sample ?? []).filter(event => allowedCameraIds.has(String(event.camera_id)));
       const stride = Math.max(1, Math.floor(valid.length / 10));
       const selected = valid.filter((_, index) => index % stride === 0).slice(0, 10);
       pilotExamples = selected.map(event => ({
@@ -632,7 +640,16 @@ export async function POST(request: Request) {
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const scopedUnavailable = error instanceof AssistantScopedSearchUnavailableError;
-    console.error("assistant_query_failed", { category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : scopedUnavailable ? "capability" : "unavailable" });
+    const diagnosticCode = error instanceof Error && [
+      "vip_pilot_count_unavailable", "vip_pilot_evidence_unavailable",
+      "assistant_access_not_entitled", "assistant_execution_unavailable",
+      "assistant_evidence_unavailable", "assistant_message_failed",
+    ].includes(error.message) ? error.message : "unclassified";
+    console.error("assistant_query_failed", {
+      category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : scopedUnavailable ? "capability" : "unavailable",
+      component: body.scope === "vip_pilot" ? "vip_pilot" : "standard",
+      diagnosticCode,
+    });
     const release = () => admin.from("assistant_messages").delete().eq("id", userMessage.id).eq("organization_id", organization.id).eq("thread_id", activeThreadId).eq("created_by", user.id);
     let cleanup = await release();
     if (cleanup.error) cleanup = await release(); // Idempotent, bounded retry; trigger releases only this reservation.
