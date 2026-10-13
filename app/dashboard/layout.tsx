@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/src/lib/supabase/server";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getOrganizationSourceContext } from "@/src/lib/source-context";
@@ -7,6 +8,8 @@ import { EMPTY_SOURCE_CONTEXT } from "@/src/lib/source-mode";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { DashboardSourceProvider } from "./dashboard-source-context";
+import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
+import { StandardOnboardingFrame } from "./standard-onboarding-frame";
 import {
   passkeyLoginReady,
 } from "@/src/lib/passkey-login-hint";
@@ -54,6 +57,7 @@ export default async function PrivateAreaLayout({
 
   let sourceContext = EMPTY_SOURCE_CONTEXT;
   let currentOrganizationId: string | null = null;
+  let currentOrganizationName = "";
   let activeVipProject = false;
   const userId =
     typeof claims.sub === "string" ? claims.sub : null;
@@ -65,6 +69,7 @@ export default async function PrivateAreaLayout({
 
       if (organization) {
         currentOrganizationId = organization.id;
+        currentOrganizationName = organization.name;
       }
     } catch (error) {
       console.error(
@@ -141,11 +146,34 @@ export default async function PrivateAreaLayout({
     }
   }
 
+  const standardState = currentOrganizationId && !activeVipProject
+    ? await getStandardOnboardingState(currentOrganizationId)
+    : null;
+  const pathname = (await headers()).get("x-monitoria-path") ?? "/dashboard";
+
+  // Apenas rotas de preparação, resultados, suporte, conta e contratação
+  // permanecem disponíveis para o novo cliente sem assinatura.
+  if (standardState?.required &&
+    ![
+      "/dashboard", "/dashboard/recordings", "/dashboard/cameras",
+      "/dashboard/installer", "/dashboard/commercial-choice",
+      "/dashboard/trial", "/dashboard/events", "/dashboard/search",
+      "/dashboard/plans", "/dashboard/billing", "/dashboard/support",
+      "/dashboard/administration", "/dashboard/settings",
+      "/dashboard/account", "/dashboard/security", "/dashboard/admin",
+    ].some(prefix => pathname === prefix || pathname.startsWith(prefix + "/"))) {
+    redirect("/dashboard");
+  }
+
   return (
     <DashboardSourceProvider value={sourceContext}>
       <PasskeyLoginHint enabled={passkeyReady} />
       {activeVipProject ? (
         <div className="vip-dashboard-shell" data-dashboard-variant="vip">{children}</div>
+      ) : standardState?.required ? (
+        <StandardOnboardingFrame
+          pathname={pathname} organizationName={currentOrganizationName} state={standardState}
+        >{children}</StandardOnboardingFrame>
       ) : children}
     </DashboardSourceProvider>
   );

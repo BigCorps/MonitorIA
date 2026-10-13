@@ -308,6 +308,10 @@ export function PixPaymentPanel({
             Os planos das câmeras e as 90 interações mensais
             foram ativados automaticamente.
           </p>
+          <button type="button" className={styles.secondaryButton}
+            onClick={() => router.push("/dashboard?message=Pagamento+confirmado")}>
+            Entrar no dashboard Standard
+          </button>
           {payment?.confirmedAt ? (
             <small>
               Confirmado em {formatDateTime(payment.confirmedAt)}

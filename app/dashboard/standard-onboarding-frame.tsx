@@ -1,0 +1,55 @@
+import Link from "next/link";
+import { appConfig } from "@/src/lib/app-config";
+import type { StandardOnboardingState } from "@/src/lib/standard-onboarding-state";
+import "./standard-onboarding-frame.css";
+
+export function StandardOnboardingFrame({
+  children,
+  organizationName,
+  pathname,
+  state,
+}: {
+  children: React.ReactNode;
+  organizationName: string;
+  pathname: string;
+  state: StandardOnboardingState;
+}) {
+  const trialLink = state.trialMode === "sales_assisted"
+    ? "/dashboard/trial/sales" : "/dashboard/trial";
+  const sections = [
+    { key: "prepare", label: "Preparar", href: "/dashboard" },
+    { key: "trial", label: "Teste", href: state.trialStatus ? trialLink : "/dashboard/commercial-choice" },
+    { key: "results", label: "Resultados", href: state.trialMode === "sales_assisted" ? "/dashboard/trial/results" : trialLink },
+    { key: "plans", label: "Planos", href: "/dashboard/plans" },
+    { key: "payment", label: "Pagamento", href: "/dashboard/billing" },
+  ] as const;
+  const active = pathname.includes("/billing") ? 4
+    : pathname.includes("/plans") ? 3
+    : pathname.includes("/results") || pathname.includes("/events") || pathname.includes("/search") ? 2
+    : pathname.includes("/trial") ? 1 : 0;
+
+  return (
+    <div className="standard-onboarding-shell">
+      <header className="standard-onboarding-header">
+        <Link href="/dashboard" className="standard-onboarding-brand" aria-label="MonitorIA Standard">
+          Monitor<span>IA</span> <small>STANDARD</small>
+        </Link>
+        <div className="standard-onboarding-account">
+          <span>{organizationName}</span>
+          <a href={appConfig.whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <button type="button" data-monitoria-support-open="monitoria">Suporte</button>
+          <form action="/auth/signout" method="post"><button type="submit">Sair</button></form>
+        </div>
+      </header>
+      <nav className="standard-onboarding-progress" aria-label="Progresso do onboarding Standard">
+        {sections.map((step, index) => (
+          <Link href={step.href} key={step.key} aria-current={index === active ? "step" : undefined}
+            data-current={index === active} data-complete={index < active}>
+            <b>{index < active ? "✓" : index + 1}</b><span>{step.label}</span>
+          </Link>
+        ))}
+      </nav>
+      <div className="standard-onboarding-workspace">{children}</div>
+    </div>
+  );
+}

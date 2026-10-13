@@ -68,6 +68,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(vipLanding, 308);
   }
 
+  // Cabeçalho interno substituído pelo proxy: nunca aceitar caminho declarado pelo cliente.
+  request.headers.set("x-monitoria-path", pathname);
   return updateSession(request);
 }
 

@@ -31,7 +31,7 @@ const DateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
 const RequestSchema = z.object({
   message: z.string().trim().min(2).max(2000),
   threadId: z.string().uuid().nullable(),
-  scope: z.enum(["vip_pilot"]).optional(),
+  scope: z.enum(["vip_pilot", "standard_trial"]).optional(),
   fromDate: DateOnlySchema,
   toDate: DateOnlySchema,
   cameraId: z.string().uuid().nullable(),
@@ -288,6 +288,20 @@ export async function POST(request: Request) {
       console.warn("assistant_vip_scope_unavailable", { category: trialError ? "trial_query" : !trial ? "trial_missing" : "window_unavailable" });
       return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
         message: "O período de exploração do piloto não está mais disponível." }, { status: 403 });
+    }
+    vipPilot = { id: String(trial.id), from: String(trial.capture_started_at), to: String(trial.capture_ends_at) };
+  }
+  if (body.scope === "standard_trial") {
+    const { data: trial, error: trialError } = await admin.from("trial_runs")
+      .select("id,capture_started_at,capture_ends_at,exploration_ends_at,status")
+      .eq("organization_id", organization.id)
+      .is("vip_project_id", null)
+      .in("status", ["running", "capture_completed", "exploration"])
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (trialError || !trial || !trial.capture_started_at || !trial.capture_ends_at ||
+      !trial.exploration_ends_at || Date.parse(trial.exploration_ends_at) <= requestNow.getTime()) {
+      return NextResponse.json({ ok: false, error: "standard_trial_unavailable",
+        message: "O período de exploração do seu teste não está mais disponível." }, { status: 403 });
     }
     vipPilot = { id: String(trial.id), from: String(trial.capture_started_at), to: String(trial.capture_ends_at) };
   }

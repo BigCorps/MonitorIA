@@ -6,6 +6,7 @@ import { ensureSalesTrialForOrganization } from "@/src/lib/sales-trial-context";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import styles from "./commercial-choice.module.css";
+import { chooseStandardMulticameraTrialAction } from "./actions";
 
 export const metadata = { title: "Como deseja começar" };
 export const dynamic = "force-dynamic";
@@ -102,6 +103,7 @@ export default async function CommercialChoicePage({ searchParams }: Props) {
         </header>
 
         {query.message ? <div className={styles.message}>{query.message}</div> : null}
+        {typeof (query as { error?: string }).error === "string" ? <div className={styles.message} role="alert">{(query as { error?: string }).error}</div> : null}
 
         {trial && ["draft", "ready"].includes(String(trial.status)) ? (
           <div className={styles.pendingBox}>
@@ -130,6 +132,25 @@ export default async function CommercialChoicePage({ searchParams }: Props) {
             <Link className={styles.primary} href="/dashboard/trial">
               Testar grátis por 24 horas
             </Link>
+          </article>
+
+          <article className={styles.card}>
+            <span className={styles.kicker}>TESTE INTENSIVO · SEM VENDEDOR</span>
+            <h2>Experimentar até 6 câmeras por 60 minutos</h2>
+            <p>
+              Veja várias câmeras em ação ao mesmo tempo, todas no modo Detalhada.
+              O relógio só começa após a preparação e sua confirmação.
+            </p>
+            <ul>
+              <li>Até 6 câmeras conectadas no mesmo período</li>
+              <li>7 dias para explorar os acontecimentos</li>
+              <li>21 interações com a Pesquisa IA</li>
+            </ul>
+            <form action={chooseStandardMulticameraTrialAction}>
+              <button className={styles.primary} type="submit">
+                Escolher o teste de 60 minutos
+              </button>
+            </form>
           </article>
 
           <article className={styles.card}>

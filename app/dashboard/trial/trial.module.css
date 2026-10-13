@@ -722,3 +722,18 @@
     right: 12px;
   }
 }
+
+/* Standard: acontecimentos e pesquisa lado a lado no primeiro acesso. */
+.standardTrialWorkspace { display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start;margin:26px 0;min-width:0; }
+.standardTrialWorkspace > * {min-width:0}
+.standardEventPanel {background:#fff;border:1px solid #cdebe4;border-radius:16px;padding:20px;color:#173d34;min-width:0}
+.standardEventPanel header span {font-size:10px;color:#14977b;font-weight:800;letter-spacing:.08em}
+.standardEventPanel h3 {margin:7px 0 20px;font-size:20px}
+.standardEventList {display:grid;gap:9px}
+.standardEventList a {display:grid;gap:6px;padding:14px;background:#f8fcfa;border:1px solid #e1f0eb;border-radius:12px}
+.standardEventList small {color:#59877a;font-size:11px}
+.standardEventList strong {font-size:13px;color:#183e35}
+.standardEventList p,.standardEventEmpty p {font-size:12px;line-height:1.5;color:#55746c;margin:0}
+.standardEventEmpty {padding:24px 8px;display:grid;gap:7px}
+.standardEventMore {display:inline-block;color:#08775f;font-weight:800;font-size:12px;margin-top:17px}
+@media(max-width:900px){.standardTrialWorkspace{grid-template-columns:minmax(0,1fr)}}

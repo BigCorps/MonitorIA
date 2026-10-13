@@ -17,7 +17,8 @@ const SCRIPT_ID = "monitoria-bigcorps-support-script";
 export function supportOptions(pathname: string, hostname: string): SupportOptions | null {
   const marketing = pathname === "/" || pathname === "/vip/landing";
   const help = pathname === "/dashboard/support" || pathname === "/vip/dashboard/support";
-  if (!marketing && !help) return null;
+  const onboarding = pathname === "/onboarding" || pathname.startsWith("/dashboard");
+  if (!marketing && !help && !onboarding) return null;
   const vip = hostname.toLowerCase() === "vip.monitoria.cam" || pathname.startsWith("/vip/");
   return { product: "monitoria", variant: vip ? "vip" : "standard", mode: help ? "manual" : "floating", color: vip ? "#D4AF37" : "#58E2C7" };
 }

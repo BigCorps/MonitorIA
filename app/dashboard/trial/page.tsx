@@ -25,6 +25,8 @@ import {
 } from "./actions";
 import { TrialAutoRefresh } from "./trial-auto-refresh";
 import { TrialCountdown } from "./trial-countdown";
+import { StandardTrialEvents } from "./standard-trial-events";
+import { StandardTrialAssistantPanel } from "./sales/standard-trial-assistant-panel";
 import styles from "./trial.module.css";
 
 export const metadata = { title: "Teste grátis" };
@@ -391,6 +393,16 @@ export default async function TrialPage({ searchParams }: Props) {
               </div>
             </div>
 
+            {trial.explorationEndsAt && new Date(trial.explorationEndsAt).getTime() > Date.now() ? (
+              <div className={styles.standardTrialWorkspace}>
+                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} />
+                <StandardTrialAssistantPanel
+                  initialRemaining={data.allowance?.remainingInteractions ??
+                    Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
+                  trialFinished={false}
+                />
+              </div>
+            ) : null}
             <div className={styles.actionRow}>
               <Link href="/dashboard/events">Ver acontecimentos</Link>
               <Link href="/dashboard/search">Perguntar para a IA</Link>
@@ -434,6 +446,16 @@ export default async function TrialPage({ searchParams }: Props) {
               </div>
             </div>
 
+            {trial.explorationEndsAt && new Date(trial.explorationEndsAt).getTime() > Date.now() ? (
+              <div className={styles.standardTrialWorkspace}>
+                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} />
+                <StandardTrialAssistantPanel
+                  initialRemaining={data.allowance?.remainingInteractions ??
+                    Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
+                  trialFinished={true}
+                />
+              </div>
+            ) : null}
             <div className={styles.actionRow}>
               <Link href="/dashboard/events">Explorar eventos</Link>
               <Link href="/dashboard/search">Conversar com a IA</Link>
