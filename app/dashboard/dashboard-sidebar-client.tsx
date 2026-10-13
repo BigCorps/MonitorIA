@@ -243,10 +243,10 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
   return map[fallback];
 }
 
-function Brand({ variant = "standard" }: { variant?: "standard" | "vip" }) {
+function Brand({ variant = "standard", preview = false }: { variant?: "standard" | "vip"; preview?: boolean }) {
   return (
     <Link
-      href={variant === "vip" ? "/vip/dashboard" : "/dashboard"}
+      href={variant === "vip" && preview ? "/vip/dashboard" : "/dashboard"}
       className={`dashboard-brand ${styles.brand}`}
       aria-label="Abrir visão geral do MonitorIA"
     >
@@ -410,7 +410,7 @@ export function DashboardSidebarClient({
 
   const navigationItems = items.map((item) => ({
     ...item,
-    href: variant === "vip" && item.id === "overview" ? "/vip/dashboard" : item.href,
+    href: variant === "vip" && preview && item.id === "overview" ? "/vip/dashboard" : item.href,
     disabled: preview && item.id !== "overview",
   }));
 
@@ -438,7 +438,7 @@ export function DashboardSidebarClient({
     <>
       <aside className={`dashboard-sidebar ${styles.sidebar}`}>
         <div className={styles.desktopBrand}>
-          <Brand variant={variant} />
+          <Brand variant={variant} preview={preview} />
         </div>
         <div className={styles.desktopNavigation}>
           <Navigation items={navigationItems} current={current} />
@@ -453,7 +453,7 @@ export function DashboardSidebarClient({
         </div>
 
         <div className={styles.mobileBar}>
-          <Brand variant={variant} />
+          <Brand variant={variant} preview={preview} />
           <button
             type="button"
             className={styles.menuButton}
