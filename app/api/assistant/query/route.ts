@@ -401,6 +401,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const clarification = error instanceof AssistantClarificationError;
     const code = clarification ? "assistant_clarification_required" : error instanceof Error && ["assistant_scope_invalid", "assistant_allowance_exhausted", "assistant_access_not_entitled"].includes(error.message) ? error.message : "assistant_context_unavailable";
+    if (body.scope === "vip_pilot") console.warn("assistant_vip_plan_unavailable", { category: code });
     return NextResponse.json({ ok: false, error: code, message: clarification ? error.userMessage : assistantErrorMessage(code) }, { status: clarification ? 422 : code === "assistant_context_unavailable" ? 503 : 400, headers: { "Cache-Control": "no-store" } });
   }
   if (!threadId) {
@@ -639,7 +640,16 @@ export async function POST(request: Request) {
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const scopedUnavailable = error instanceof AssistantScopedSearchUnavailableError;
-    console.error("assistant_query_failed", { category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : scopedUnavailable ? "capability" : "unavailable" });
+    const diagnosticCode = error instanceof Error && [
+      "vip_pilot_count_unavailable", "vip_pilot_evidence_unavailable",
+      "assistant_access_not_entitled", "assistant_execution_unavailable",
+      "assistant_evidence_unavailable", "assistant_message_failed",
+    ].includes(error.message) ? error.message : "unclassified";
+    console.error("assistant_query_failed", {
+      category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : scopedUnavailable ? "capability" : "unavailable",
+      component: body.scope === "vip_pilot" ? "vip_pilot" : "standard",
+      diagnosticCode,
+    });
     const release = () => admin.from("assistant_messages").delete().eq("id", userMessage.id).eq("organization_id", organization.id).eq("thread_id", activeThreadId).eq("created_by", user.id);
     let cleanup = await release();
     if (cleanup.error) cleanup = await release(); // Idempotent, bounded retry; trigger releases only this reservation.
