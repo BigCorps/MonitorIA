@@ -1,4 +1,5 @@
 import { AssistantClarificationError, ConversationWindowSchema, resolveConversationWindow, type ConversationWindow } from "@/src/assistant/followup-v3";
+import { boundedVipPilotWindow, vipPilotAnchorNow } from "@/src/assistant/vip-pilot-window";
 import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
@@ -30,6 +31,7 @@ const DateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
 const RequestSchema = z.object({
   message: z.string().trim().min(2).max(2000),
   threadId: z.string().uuid().nullable(),
+  scope: z.enum(["vip_pilot"]).optional(),
   fromDate: DateOnlySchema,
   toDate: DateOnlySchema,
   cameraId: z.string().uuid().nullable(),
@@ -262,6 +264,29 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
   const supabase = await createClient();
+  // Resolve VIP capture on the server; never trust user-provided trial IDs/dates.
+  let vipPilot: { id: string; from: string; to: string } | null = null;
+  if (body.scope === "vip_pilot") {
+    const { data: vipProject, error: projectError } = await admin.from("vip_projects")
+      .select("id,status").eq("organization_id", organization.id)
+      .in("status", ["trial_running", "trial_completed", "proposal", "payment_pending"])
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (projectError || !vipProject) {
+      return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
+        message: "Não encontrei um piloto VIP disponível para esta organização." }, { status: 403 });
+    }
+    const { data: trial, error: trialError } = await admin.from("trial_runs")
+      .select("id,capture_started_at,capture_ends_at,exploration_ends_at,status")
+      .eq("organization_id", organization.id).eq("vip_project_id", vipProject.id)
+      .eq("trial_mode", "sales_assisted").in("status", ["capture", "exploration"])
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (trialError || !trial || !trial.capture_started_at || !trial.capture_ends_at ||
+      !trial.exploration_ends_at || Date.parse(trial.exploration_ends_at) <= requestNow.getTime()) {
+      return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
+        message: "O período de exploração do piloto não está mais disponível." }, { status: 403 });
+    }
+    vipPilot = { id: String(trial.id), from: String(trial.capture_started_at), to: String(trial.capture_ends_at) };
+  }
   const fallbackDirectory: AssistantDirectoryV2 = {
     sites: sites.map((x) => ({ id: x.id, name: x.name, timezone: x.timezone })),
     cameras: cameras.map((x) => ({ id: x.id, name: x.name, siteId: x.siteId, sourceKind: x.sourceKind })),
@@ -316,6 +341,8 @@ export async function POST(request: Request) {
   let plan: AssistantPlanV2;
   let preciseWindow: ConversationWindow | null;
   try {
+    const planningMessage = vipPilot && /^(?:pesquise|procure|busque)(?: tudo)? nos? [úu]ltimos? \\d{1,3} minutos?[?.!]?$/i.test(body.message.trim())
+      ? body.message.replace(/^(?:pesquise|procure|busque)(?: tudo)?/i, "Resuma o que aconteceu") : body.message;
     planned = await planAssistantQuery({
       signal: executionSignal,
       authorizeProvider: async () => {
@@ -324,7 +351,7 @@ export async function POST(request: Request) {
         if (balance.error) throw new Error("assistant_context_unavailable");
         if (objectValue(balance.data).accessAllowed !== true) throw new Error(String(objectValue(balance.data).blockReason ?? "assistant_access_not_entitled"));
       },
-      organizationId: organization.id, message: body.message, currentDate, timezone: timeZone,
+      organizationId: organization.id, message: planningMessage, currentDate, timezone: timeZone,
       selectedFrom: body.fromDate, selectedTo: body.toDate, selectedCameraId, selectedSiteId, directory, history,
     });
     const sanitizedPlan = sanitizeAssistantScope(
@@ -337,7 +364,26 @@ export async function POST(request: Request) {
       sanitizedPlan,
       body.ageGroup,
     );
-    preciseWindow = resolveConversationWindow({ message: body.message, plan, history, now: requestNow, selectedPeriod: Boolean(body.fromDate || body.toDate) });
+    preciseWindow = resolveConversationWindow({
+      message: body.message, plan, history,
+      now: vipPilot ? vipPilotAnchorNow(vipPilot.to, requestNow) : requestNow,
+      selectedPeriod: Boolean(body.fromDate || body.toDate),
+    });
+    if (vipPilot) {
+      try {
+        // By default, query the full 60-minute capture, not "now".
+        const requested = preciseWindow ?? (body.fromDate || body.toDate ? {
+          fromIso: dateOnlyToIso(body.fromDate ?? plan.legacyPlan.fromDate ?? currentDate, timeZone)!,
+          toIso: dateOnlyToIso(addDaysToDateOnly(body.toDate ?? plan.legacyPlan.toDate ?? currentDate, 1), timeZone)!,
+        } : null);
+        const bounded = boundedVipPilotWindow({
+          captureStartedAt: vipPilot.from, captureEndsAt: vipPilot.to, now: requestNow, requested,
+        });
+        preciseWindow = { fromIso: bounded.fromIso, toIso: bounded.toIso };
+      } catch {
+        throw new AssistantClarificationError("Esse período está fora da captura do piloto. Pergunte sobre os acontecimentos gravados durante a demonstração.");
+      }
+    }
     if (preciseWindow) {
       const zone = siteTimezone(sites, plan.legacyPlan.siteId);
       if ((body.fromDate && !isValidDateOnly(body.fromDate)) || (body.toDate && !isValidDateOnly(body.toDate))) throw new Error("assistant_scope_invalid");
@@ -430,6 +476,15 @@ export async function POST(request: Request) {
         }
       }
     }
+    // Evidence for a trial is confined to trial_run_id, not just a date range.
+    if (vipPilot && executed.candidateEvidenceIds.length) {
+      const { data: trialEvents, error: scopeError } = await admin.from("events")
+        .select("id").eq("organization_id", organization.id).eq("trial_run_id", vipPilot.id)
+        .in("id", executed.candidateEvidenceIds);
+      if (scopeError) throw new Error("vip_pilot_evidence_unavailable");
+      const inPilot = new Set((trialEvents ?? []).map(row => String(row.id)));
+      executed = { ...executed, candidateEvidenceIds: executed.candidateEvidenceIds.filter(id => inPilot.has(id)) };
+    }
     const authorizedEvidence = await hydrateEvidence(organization.id, executed.candidateEvidenceIds, supabase);
     if (authorizedEvidence) {
       const allowed = new Set(authorizedEvidence.map((event) => event.id));
@@ -451,6 +506,13 @@ export async function POST(request: Request) {
     const answered = await answerAssistantQuery({
       organizationId: organization.id, message: body.message, plan,
       retrievedData: localizedData, allowedEvidenceIds: executed.candidateEvidenceIds, history, evidence: authorizedEvidence,
+      conversational: Boolean(vipPilot),
+      pilotWindow: vipPilot ? { fromIso, toIso } : null,
+      authorizeProvider: async () => {
+        const balance = await supabase.rpc("get_assistant_balance", { p_organization_id: organization.id });
+        if (balance.error || objectValue(balance.data).accessAllowed !== true) throw new Error("assistant_access_not_entitled");
+      },
+      signal: executionSignal,
     });
 
     let evidenceIds = answered.answer.evidenceEventIds.filter((id) => executed.candidateEvidenceIds.includes(id));
