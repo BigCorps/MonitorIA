@@ -51,8 +51,8 @@ export const REVIEW_LABELS: Record<string, string> = {
  */
 export function eventTypeLabel(value: string) {
   const key = String(value ?? "").trim()
-    .replace(/([a-z\\d])([A-Z])/g, "$1_$2")
-    .replace(/[\\s-]+/g, "_")
+    .replace(/([a-z\d])([A-Z])/g, "$1_$2")
+    .replace(/[\s-]+/g, "_")
     .toLowerCase();
   return EVENT_TYPE_LABELS[key] ?? "Acontecimento não classificado";
 }
