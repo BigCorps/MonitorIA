@@ -156,11 +156,11 @@ export async function FirstRunSetup({
         salesTrial = {
           durationMinutes: Number(data.duration_minutes ?? 60),
           maxCameras: Number(data.max_cameras ?? 6),
-          autonomous: !data.vip_project_id &&
+          autonomous: Boolean(!data.vip_project_id &&
             data.metadata &&
             typeof data.metadata === "object" &&
             !Array.isArray(data.metadata) &&
-            (data.metadata as Record<string, unknown>).standardTrial === "multicamera_60m",
+            (data.metadata as Record<string, unknown>).standardTrial === "multicamera_60m"),
         };
       }
     }
