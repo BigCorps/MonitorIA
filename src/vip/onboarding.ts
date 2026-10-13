@@ -10,9 +10,9 @@ export const VIP_ONBOARDING_STEPS = [
   { id: "context", label: "Calibração" },
   { id: "ready", label: "Pronto" },
   { id: "trial", label: "Teste" },
-  { id: "results", label: "Resultado" },
-  { id: "proposal", label: "Proposta" },
-  { id: "payment", label: "Ativação" },
+  { id: "plans", label: "Planos" },
+  { id: "payment", label: "Pagamento" },
+  { id: "activation", label: "Ativação" },
 ] as const;
 
 export type VipOnboardingStepId = (typeof VIP_ONBOARDING_STEPS)[number]["id"];
@@ -39,13 +39,13 @@ export function vipStepForStatus(
     case "trial_running":
       return "trial";
     case "trial_completed":
-      return "results";
     case "proposal":
-      return "proposal";
+      return "plans";
     case "payment_pending":
+      return "payment";
     case "active":
     case "cancelled":
-      return "payment";
+      return "activation";
   }
 }
 

@@ -26,7 +26,16 @@ test("cliente recebe prova de valor, Pesquisa IA e escolha mensal ou anual", asy
   assert.match(page, /VipAssistantPanel/);
   assert.match(page, /name="billing_cycle" value="monthly"/);
   assert.match(page, /name="billing_cycle" value="annual"/);
-  assert.match(page, /Os excedentes continuam mensais/);
+  assert.match(page, /excedentes seguintes cobrados mensalmente/i);
+  assert.match(page, /VIP_ONBOARDING_STEPS/);
+  assert.match(page, /quoteVipPlan/);
+  assert.match(page, /chooseVipPlanAction/);
+  assert.doesNotMatch(page, /FECHAMENTO ASSISTIDO|PROPOSTA EM PREPARAÇÃO|styles\.aside/);
+  assert.match(actions, /export async function chooseVipPlanAction/);
+  assert.match(actions, /presentVipProposal/);
+  assert.match(actions, /getVipPlanCatalog/);
+  assert.match(actions, /actorSalesOperatorId: null/);
+  assert.match(actions, /\["trial_completed", "proposal"\]/);
   assert.match(actions, /getVipProposalForProject/);
   assert.match(actions, /acceptVipProposal/);
   assert.match(payment, /monitoria-create-pix/);

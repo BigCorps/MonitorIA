@@ -13,6 +13,10 @@ test("Gate 2 mantém o usuário em uma sequência de implantação explícita", 
   assert.equal(vipStepForStatus("calibrating"), "context");
   assert.equal(vipStepForStatus("ready_for_trial"), "ready");
   assert.equal(vipStepForStatus("trial_running"), "trial");
+  assert.equal(vipStepForStatus("trial_completed"), "plans");
+  assert.equal(vipStepForStatus("proposal"), "plans");
+  assert.equal(vipStepForStatus("payment_pending"), "payment");
+  assert.equal(vipStepForStatus("active"), "activation");
   assert.equal(vipProgressPercent("active"), 100);
 });
 
