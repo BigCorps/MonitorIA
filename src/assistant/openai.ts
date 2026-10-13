@@ -1,3 +1,4 @@
+import { safeMetaFollowup, AssistantClarificationError, conversationalPlan, previousAssistantContext } from "./followup-v3";
 import OpenAI from "openai";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import {
@@ -56,6 +57,7 @@ export function addAssistantUsage(left: AssistantUsage, right: AssistantUsage): 
 
 export async function planAssistantQuery(input: {
   signal?: AbortSignal;
+  authorizeProvider?: () => Promise<void>;
   organizationId: string;
   message: string;
   currentDate: string;
@@ -80,6 +82,48 @@ export async function planAssistantQuery(input: {
     };
   }
 
+  if (local.reason === "conversation_ambiguous") {
+    if (!safeMetaFollowup(input.message)) throw new AssistantClarificationError("Esse complemento contém condições que preciso confirmar. Reformule a pesquisa incluindo câmera, período e filtros desejados.");
+    if (!process.env.OPENAI_API_KEY?.trim()) throw new AssistantClarificationError("Não consegui interpretar o complemento. Diga o que deseja detalhar ou informe o nome da câmera.");
+    if (!input.authorizeProvider) throw new Error("assistant_access_not_entitled");
+    await input.authorizeProvider();
+    const prior = previousAssistantContext(input.history)!;
+    const schema = z.object({ intent: z.enum(["detail", "explain", "camera", "clarify"]),
+      cameraIndex: z.number().int().min(0).nullable(),
+      sections: z.array(z.enum(["summary", "evidence", "limitations"])).min(1).max(3) }).strict();
+    const scrub = (text: string) => text.replace(/(?:https?:|rtsp:)\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:sk-|sb_secret_)[\w-]+/gi, "[omitido]").slice(0, 1000);
+    const contextIds = new Set([input.selectedCameraId, prior.plan.legacyPlan.cameraId,
+      ...prior.plan.operations.map(op => op.cameraId), ...prior.cameraIds]);
+    const normalName = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const contextCameras = input.directory.cameras.map((camera, index) => ({ camera, index }))
+      .filter(({ camera }) => contextIds.has(camera.id) || normalName(input.message).includes(normalName(camera.name)))
+      .slice(0, 12).map(({ camera, index }) => ({ index, name: scrub(camera.name).slice(0, 120) }));
+    const response = await getClient().responses.parse({ model, store: false, max_output_tokens: 500,
+      reasoning: { effort: model === "gpt-5-nano" ? "minimal" : "low" },
+      instructions: "Interprete somente o complemento da conversa. Não responda, não gere fatos, períodos, filtros ou SQL. Escolha detail, explain, camera ou clarify. Use cameraIndex somente se o nome for explícito na pergunta. Se a referência for ambígua, escolha clarify. sections define só a ordem dos blocos fundamentados que o servidor escreverá, sem prosa livre.",
+      input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify({
+        message: scrub(input.message), operations: prior.plan.operations.map(op => op.kind),
+        cameras: contextCameras,
+      }) }] }], text: { format: zodTextFormat(schema, "monitoria_followup_intent") },
+    }, { signal: input.signal, timeout: 5000, maxRetries: 0 }).catch(() => null);
+    input.signal?.throwIfAborted();
+    if (response) console.info("assistant_followup_interpretation", { ...usageFromResponse(response.usage), outcome: response.output_parsed ? "parsed" : "unavailable" });
+    const parsed = schema.safeParse(response?.output_parsed);
+    if (!response || !parsed.success || parsed.data.intent === "clarify") throw new AssistantClarificationError("Não identifiquei com segurança o complemento. Informe o que deseja detalhar e, se necessário, o nome da câmera.");
+    let message = parsed.data.intent === "camera" ? "e naquela câmera?" : "detalhe mais a sua resposta";
+    if (parsed.data.intent === "camera" && parsed.data.cameraIndex !== null) {
+      const camera = input.directory.cameras[parsed.data.cameraIndex];
+      const normal = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[?!.,]/g, " ").replace(/\s+/g, " ").trim();
+      if (!camera || !(" " + normal(input.message) + " ").includes(" " + normal(camera.name) + " ")) throw new AssistantClarificationError("Informe o nome da câmera desejada para continuar.");
+      message = `e na câmera ${camera.name}?`;
+    }
+    const plan = conversationalPlan({ ...input, message });
+    if (!plan) throw new AssistantClarificationError();
+    if (plan.plannerNotes.length < 8) plan.plannerNotes.push(`conversation:sections:${parsed.data.sections.join(",")}`);
+    return { plan, responseId: response.id, usage: usageFromResponse(response.usage), model,
+      source: "openai_followup_v3" as const, localConfidence: local.confidence };
+  }
+
   // A Pesquisa IA continua útil mesmo se a OpenAI estiver indisponível.
   // Somente a interpretação rara/ambígua perde o fallback.
   if (!process.env.OPENAI_API_KEY?.trim()) {
@@ -93,6 +137,8 @@ export async function planAssistantQuery(input: {
     };
   }
 
+  if (!input.authorizeProvider) throw new Error("assistant_access_not_entitled");
+  await input.authorizeProvider();
   const response = await getClient().responses.parse({
     model,
     store: false,
@@ -168,10 +214,27 @@ export async function answerAssistantQuery(input: {
   retrievedData: unknown;
   allowedEvidenceIds: string[];
   history: AssistantHistoryItemV2[];
+  evidence?: Array<{ id: string; cameraName: string; headline: string; summary: string; startedAt: string }>;
 }) {
   const model = await modelForOrganization(input.organizationId);
+  const answer = answerDeterministicallyV2(input);
+  if (input.plan.plannerNotes.includes("conversation:detail")) {
+    const allowed = new Set(input.allowedEvidenceIds);
+    const evidence = (input.evidence ?? []).filter(event => allowed.has(event.id)).slice(0, 6);
+    const blocks: Record<string, string> = {
+      summary: answer.answer.slice(0, 2100),
+      evidence: evidence.length ? "Registros que sustentam o detalhamento:\n" + evidence.map(event =>
+        `${event.cameraName} · ${event.startedAt}: ${event.headline}. ${event.summary.slice(0, 180)}`).join("\n")
+        : "Não há evidências individuais autorizadas disponíveis para acrescentar detalhes neste recorte.",
+      limitations: "As evidências listadas são uma amostra; não representam o total exato. A descrição não comprova causa, intenção ou identidade. " + (answer.caution ?? ""),
+    };
+    const selection = input.plan.plannerNotes.find(note => note.startsWith("conversation:sections:"))?.split(":")[2]?.split(",") ?? ["summary", "evidence", "limitations"];
+    const order = [...new Set([...selection, "summary", "evidence", "limitations"])].filter(section => blocks[section]);
+    answer.answer = ("Detalhamento do mesmo período e filtros consultados.\n\n" + order.map(section => blocks[section]).join("\n\n")).slice(0, 5000);
+    answer.evidenceEventIds = [...new Set([...answer.evidenceEventIds, ...evidence.map(event => event.id)])].filter(id => allowed.has(id)).slice(0, 12);
+  }
   return {
-    answer: answerDeterministicallyV2(input),
+    answer,
     responseId: null,
     usage: ZERO_ASSISTANT_USAGE,
     model,

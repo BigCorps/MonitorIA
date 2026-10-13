@@ -1,5 +1,6 @@
 "use client";
 
+import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { vipDisplayText } from "./vip-display-text";
@@ -66,14 +67,12 @@ export function VipAssistantPanel({
 
       const data = (await response.json()) as
         | QueryResponse
-        | { ok: false; error: string };
+        | { ok: false; error: string; message?: string };
 
       if (!response.ok || !data.ok) {
         const code = "error" in data ? data.error : "unknown";
-        if (code === "too_many_requests") {
-          throw new Error("Muitas perguntas em sequência. Aguarde um minuto e tente novamente.");
-        }
-        throw new Error("A Pesquisa IA não conseguiu concluir esta pergunta agora.");
+        throw new Error(!data.ok && code === "assistant_clarification_required" && data.message
+          ? data.message : assistantErrorMessage(code));
       }
 
       setThreadId(data.threadId);

@@ -1,3 +1,4 @@
+import { conversationalPlan, ambiguousFollowup, previousAssistantContext, AssistantClarificationError } from "./followup-v3";
 import {
   answerDeterministically,
   planDeterministically,
@@ -250,6 +251,17 @@ export function planDeterministicallyV2(input: {
   directory: AssistantDirectoryV2;
   history: AssistantHistoryItemV2[];
 }) {
+  const conversation = conversationalPlan(input);
+  if (conversation) return { plan: conversation, confidence: 0.99, understood: true, reason: "conversation_context" };
+  if (ambiguousFollowup(input.message)) {
+    const prior = previousAssistantContext(input.history);
+    if (!prior) throw new AssistantClarificationError("Faça uma pesquisa primeiro para que eu possa explicar a resposta anterior.");
+    const notes = [...prior.plan.plannerNotes.filter(note => !note.startsWith("conversation:")), "conversation:ambiguous"];
+    if (notes.length > 8) throw new AssistantClarificationError();
+    return { plan: AssistantPlanV2Schema.parse({ ...prior.plan,
+      plannerNotes: notes }),
+      understood: false, confidence: 0.3, reason: "conversation_ambiguous" };
+  }
   const structuralMessage = input.message.replace(/"[^"]*"/g, "");
   const base = planDeterministically({
     ...input, message: structuralMessage,

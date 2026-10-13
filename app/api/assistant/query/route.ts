@@ -1,3 +1,5 @@
+import { AssistantClarificationError, ConversationWindowSchema, resolveConversationWindow, type ConversationWindow } from "@/src/assistant/followup-v3";
+import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
 import { evidenceMatches } from "@/src/assistant/evidence-presentation-v3";
@@ -45,6 +47,7 @@ type EvidenceResponse = {
   headline: string;
   summary: string;
   cameraName: string;
+  cameraId: string;
   siteName: string;
   confidence: number;
   thumbnailAssetId: string | null;
@@ -110,7 +113,7 @@ async function hydrateEvidence(organizationId: string, eventIds: string[], userC
   if (!ids.length) return [];
   const admin = userClient;
   const now = new Date().toISOString();
-  const currentEvents = admin.from("events").select(`id,started_at,headline,summary,confidence,camera:cameras(name),site:sites(name)`).eq("organization_id", organizationId).in("id", ids).is("deleted_at", null);
+  const currentEvents = admin.from("events").select(`id,camera_id,started_at,headline,summary,confidence,camera:cameras(name),site:sites(name)`).eq("organization_id", organizationId).in("id", ids).is("deleted_at", null);
   const currentAssets = admin.from("storage_assets").select("id,event_id,captured_at").eq("organization_id", organizationId).in("event_id", ids).eq("status", "ready").is("deleted_at", null).order("captured_at", { ascending: false });
   const [{ data: events, error: eventError }, { data: assets, error: assetError }] = await Promise.all([
     currentEvents.gt("expires_at", now),
@@ -133,6 +136,7 @@ async function hydrateEvidence(organizationId: string, eventIds: string[], userC
       headline: String((event as any).headline),
       summary: String((event as any).summary),
       cameraName: String((camera as any)?.name ?? "Câmera"),
+      cameraId: String((event as any).camera_id),
       siteName: String((site as any)?.name ?? "Local"),
       confidence: Number((event as any).confidence ?? 0),
       thumbnailAssetId: assetByEvent.get(id) ?? null,
@@ -227,6 +231,7 @@ function applySelectedAgeGroup(
 
 export async function POST(request: Request) {
   const started = performance.now();
+  const requestNow = new Date();
   const executionSignal = AbortSignal.any([request.signal, AbortSignal.timeout(55000)]);
   const user = await getAuthenticatedUser();
   if (!user) return NextResponse.json({ ok: false, error: "authentication_required" }, { status: 401 });
@@ -274,10 +279,14 @@ export async function POST(request: Request) {
   if (threadId) {
     const { data: thread } = await admin.from("assistant_threads").select("id").eq("id", threadId).eq("organization_id", organization.id).eq("created_by", user.id).is("archived_at", null).maybeSingle();
     if (!thread) return NextResponse.json({ ok: false, error: "thread_not_found" }, { status: 404 });
-    const { data: rows } = await admin.from("assistant_messages").select("role,content,query_plan").eq("organization_id", organization.id).eq("thread_id", threadId).order("created_at", { ascending: false }).limit(12);
+    const { data: rows, error: historyError } = await admin.from("assistant_messages").select("role,content,query_plan").eq("organization_id", organization.id).eq("thread_id", threadId).order("created_at", { ascending: false }).limit(12);
+    if (historyError) return NextResponse.json({ ok: false, error: "assistant_context_unavailable", message: assistantErrorMessage("assistant_context_unavailable") }, { status: 503 });
     history = (rows ?? []).reverse().map((row: any) => ({
       role: row.role === "assistant" ? "assistant" : "user",
       content: String(row.content).slice(0, 1800),
+      window: (() => { const parsed = ConversationWindowSchema.safeParse(objectValue(row.query_plan).executionWindow); return parsed.success ? parsed.data : null; })(),
+      windowExact: objectValue(row.query_plan).executionWindowIsExact === true,
+      cameraIds: stringArray(objectValue(row.query_plan).conversationCameraIds).filter(id => allowedCameraIds.has(id)).slice(0, 12),
       plan: (() => {
         const raw = objectValue(row.query_plan);
         const operations = Array.isArray(raw.operations)
@@ -302,7 +311,50 @@ export async function POST(request: Request) {
         return parsed.success ? parsed.data : null;
       })(),
     }));
-  } else {
+  }
+  let planned: Awaited<ReturnType<typeof planAssistantQuery>>;
+  let plan: AssistantPlanV2;
+  let preciseWindow: ConversationWindow | null;
+  try {
+    planned = await planAssistantQuery({
+      signal: executionSignal,
+      authorizeProvider: async () => {
+        const query = supabase.rpc("get_assistant_balance", { p_organization_id: organization.id });
+        const balance = await (typeof query.abortSignal === "function" ? query.abortSignal(executionSignal) : query);
+        if (balance.error) throw new Error("assistant_context_unavailable");
+        if (objectValue(balance.data).accessAllowed !== true) throw new Error(String(objectValue(balance.data).blockReason ?? "assistant_access_not_entitled"));
+      },
+      organizationId: organization.id, message: body.message, currentDate, timezone: timeZone,
+      selectedFrom: body.fromDate, selectedTo: body.toDate, selectedCameraId, selectedSiteId, directory, history,
+    });
+    const sanitizedPlan = sanitizeAssistantScope(
+      planned.plan,
+      directory,
+      selectedCameraId,
+      selectedSiteId,
+    );
+    plan = applySelectedAgeGroup(
+      sanitizedPlan,
+      body.ageGroup,
+    );
+    preciseWindow = resolveConversationWindow({ message: body.message, plan, history, now: requestNow, selectedPeriod: Boolean(body.fromDate || body.toDate) });
+    if (preciseWindow) {
+      const zone = siteTimezone(sites, plan.legacyPlan.siteId);
+      if ((body.fromDate && !isValidDateOnly(body.fromDate)) || (body.toDate && !isValidDateOnly(body.toDate))) throw new Error("assistant_scope_invalid");
+      const lower = body.fromDate ? Date.parse(dateOnlyToIso(body.fromDate, zone)!) : -Infinity;
+      const upper = body.toDate ? Date.parse(dateOnlyToIso(addDaysToDateOnly(body.toDate, 1), zone)!) : Infinity;
+      const from = Math.max(Date.parse(preciseWindow.fromIso), lower);
+      const to = Math.min(Date.parse(preciseWindow.toIso), upper);
+      if (from >= to) throw new AssistantClarificationError("O período selecionado não inclui o intervalo da conversa. Confira os filtros antes de continuar.");
+      preciseWindow = { fromIso: new Date(from).toISOString(), toIso: new Date(to).toISOString() };
+    }
+    executionSignal.throwIfAborted();
+  } catch (error) {
+    const clarification = error instanceof AssistantClarificationError;
+    const code = clarification ? "assistant_clarification_required" : error instanceof Error && ["assistant_scope_invalid", "assistant_allowance_exhausted", "assistant_access_not_entitled"].includes(error.message) ? error.message : "assistant_context_unavailable";
+    return NextResponse.json({ ok: false, error: code, message: clarification ? error.userMessage : assistantErrorMessage(code) }, { status: clarification ? 422 : code === "assistant_context_unavailable" ? 503 : 400, headers: { "Cache-Control": "no-store" } });
+  }
+  if (!threadId) {
     const { data: created, error } = await admin.from("assistant_threads").insert({ organization_id: organization.id, created_by: user.id, title: body.message.replace(/\s+/g, " ").slice(0, 80) }).select("id").single();
     if (error || !created) return NextResponse.json({ ok: false, error: "thread_creation_failed" }, { status: 500 });
     threadId = String(created.id);
@@ -313,27 +365,16 @@ export async function POST(request: Request) {
   const { data: userMessage, error: userMessageError } = await admin.from("assistant_messages").insert({
     organization_id: organization.id, thread_id: activeThreadId, role: "user", content: body.message, created_by: user.id,
   }).select("id,created_at").single();
-  if (userMessageError || !userMessage) return NextResponse.json({ ok: false, error: "message_creation_failed" }, { status: 500 });
+  if (userMessageError || !userMessage) {
+    if (isNewThread) await admin.from("assistant_threads").delete().eq("id", activeThreadId).eq("organization_id", organization.id).eq("created_by", user.id);
+    const code = String(userMessageError?.message ?? "").includes("assistant_allowance_exhausted") ? "assistant_allowance_exhausted" : "message_creation_failed";
+    return NextResponse.json({ ok: false, error: code, message: assistantErrorMessage(code) }, { status: code === "assistant_allowance_exhausted" ? 402 : 503 });
+  }
 
   try {
-    const planned = await planAssistantQuery({
-      signal: executionSignal,
-      organizationId: organization.id, message: body.message, currentDate, timezone: timeZone,
-      selectedFrom: body.fromDate, selectedTo: body.toDate, selectedCameraId, selectedSiteId, directory, history,
-    });
-    const sanitizedPlan = sanitizeAssistantScope(
-      planned.plan,
-      directory,
-      selectedCameraId,
-      selectedSiteId,
-    );
-    const plan = applySelectedAgeGroup(
-      sanitizedPlan,
-      body.ageGroup,
-    );
     const effectiveTimeZone = siteTimezone(sites, plan.legacyPlan.siteId);
     let fromDate = safeDate(body.fromDate ?? plan.legacyPlan.fromDate, currentDate);
-    const toDate = safeDate(body.toDate ?? plan.legacyPlan.toDate, currentDate);
+    let toDate = safeDate(body.toDate ?? plan.legacyPlan.toDate, currentDate);
 
     if (
       !body.fromDate &&
@@ -349,8 +390,9 @@ export async function POST(request: Request) {
       if (earliest) fromDate = earliest;
     }
 
-    const fromIso = dateOnlyToIso(fromDate, effectiveTimeZone)!;
-    const toIso = dateOnlyToIso(addDaysToDateOnly(toDate, 1), effectiveTimeZone)!;
+    const fromIso = preciseWindow?.fromIso ?? dateOnlyToIso(fromDate, effectiveTimeZone)!;
+    const toIso = preciseWindow?.toIso ?? dateOnlyToIso(addDaysToDateOnly(toDate, 1), effectiveTimeZone)!;
+    if (preciseWindow) { fromDate = dateInZone(fromIso, effectiveTimeZone); toDate = dateInZone(toIso, effectiveTimeZone); }
 
     const fallbackComparison = previousPeriod(fromDate, toDate);
     const compareFromDate = safeDate(plan.legacyPlan.compareFromDate, fallbackComparison.compareFrom);
@@ -359,10 +401,10 @@ export async function POST(request: Request) {
     const compareFromIso = needsComparison ? dateOnlyToIso(compareFromDate, effectiveTimeZone)! : null;
     const compareToIso = needsComparison ? dateOnlyToIso(addDaysToDateOnly(compareToDate, 1), effectiveTimeZone)! : null;
 
-    let executed = await executeAssistantPlanV2({ supabase, organizationId: organization.id, plan, fromIso, toIso, compareFromIso, compareToIso, signal: executionSignal, timeZone: effectiveTimeZone, selectedPeriod: Boolean(body.fromDate || body.toDate) });
+    let executed = await executeAssistantPlanV2({ supabase, organizationId: organization.id, plan, fromIso, toIso, compareFromIso, compareToIso, signal: executionSignal, timeZone: effectiveTimeZone, selectedPeriod: Boolean(preciseWindow || body.fromDate || body.toDate) });
     let recoveryUsage = ZERO_ASSISTANT_USAGE;
     let recoveryKind: "not_needed" | "none" | "textual" | "lexical" | "unavailable" = "not_needed";
-    if (shouldRecoverEmptySearch(plan, executed)) {
+    if (!plan.plannerNotes.some(note => note.startsWith("conversation:")) && shouldRecoverEmptySearch(plan, executed)) {
       if (!process.env.OPENAI_API_KEY?.trim()) {
         recoveryKind = "unavailable";
       } else {
@@ -408,12 +450,13 @@ export async function POST(request: Request) {
     const localizedData = localizeAssistantPayload(executed.retrievedData, effectiveTimeZone);
     const answered = await answerAssistantQuery({
       organizationId: organization.id, message: body.message, plan,
-      retrievedData: localizedData, allowedEvidenceIds: executed.candidateEvidenceIds, history,
+      retrievedData: localizedData, allowedEvidenceIds: executed.candidateEvidenceIds, history, evidence: authorizedEvidence,
     });
 
     let evidenceIds = answered.answer.evidenceEventIds.filter((id) => executed.candidateEvidenceIds.includes(id));
     if (!evidenceIds.length) evidenceIds = executed.candidateEvidenceIds.slice(0, 4);
-    const displayPeriodLabel = assistantPeriodLabel(fromDate, toDate, effectiveTimeZone);
+    const clock = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: effectiveTimeZone });
+    const displayPeriodLabel = preciseWindow ? `${clock.format(new Date(fromIso))} a ${clock.format(new Date(toIso))}` : assistantPeriodLabel(fromDate, toDate, effectiveTimeZone);
     const localizedObject = objectValue(localizedData);
     const operationResults = objectValue(localizedObject.operationResults);
     const summaryOperation = plan.operations.find((op) => op.kind === "period_summary");
@@ -441,6 +484,11 @@ export async function POST(request: Request) {
     console.info("assistant_search_v3", aggregateMetrics);
     const storedPlan = {
       ...plan,
+      legacyPlan: { ...plan.legacyPlan, fromDate, toDate },
+      operations: plan.operations.map(op => ({ ...op, fromDate: op.fromDate ?? fromDate, toDate: op.toDate ?? toDate })),
+      executionWindow: { fromIso, toIso },
+      executionWindowIsExact: Boolean(preciseWindow),
+      conversationCameraIds: [...new Set(authorizedEvidence.map(event => event.cameraId))].filter(id => allowedCameraIds.has(id)).slice(0, 12),
       periodLabel: displayPeriodLabel,
       caution: answered.answer.caution,
       suggestions: answered.answer.suggestions,
@@ -454,6 +502,7 @@ export async function POST(request: Request) {
       evidenceMatches: Object.fromEntries(evidenceIds.filter(id => matches[id]).map(id => [id, matches[id]])),
     };
 
+    executionSignal.throwIfAborted();
     const { data: assistantMessage, error: assistantError } = await admin.from("assistant_messages").insert({
       organization_id: organization.id, thread_id: activeThreadId, role: "assistant", content: answered.answer.answer,
       evidence_event_ids: evidenceIds, query_plan: storedPlan, model: answered.model, usage: combinedUsage,
@@ -461,7 +510,7 @@ export async function POST(request: Request) {
     }).select("id,created_at").single();
     if (assistantError || !assistantMessage) throw new Error(assistantError?.message ?? "assistant_message_failed");
 
-    await Promise.all([
+    await Promise.allSettled([
       admin.from("assistant_threads").update({ last_message_at: assistantMessage.created_at, updated_at: assistantMessage.created_at }).eq("id", activeThreadId).eq("organization_id", organization.id).eq("created_by", user.id),
       admin.from("usage_events").insert({
         organization_id: organization.id, camera_id: plan.legacyPlan.cameraId, analysis_job_id: null,
@@ -490,12 +539,15 @@ export async function POST(request: Request) {
   } catch (error) {
     const scopedUnavailable = error instanceof AssistantScopedSearchUnavailableError;
     console.error("assistant_query_failed", { category: error instanceof Error && error.message === "assistant_scope_invalid" ? "scope" : scopedUnavailable ? "capability" : "unavailable" });
-    await admin.from("assistant_messages").delete().eq("id", userMessage.id).eq("organization_id", organization.id).eq("thread_id", activeThreadId).eq("created_by", user.id);
+    const release = () => admin.from("assistant_messages").delete().eq("id", userMessage.id).eq("organization_id", organization.id).eq("thread_id", activeThreadId).eq("created_by", user.id);
+    let cleanup = await release();
+    if (cleanup.error) cleanup = await release(); // Idempotent, bounded retry; trigger releases only this reservation.
+    if (cleanup.error) console.error("assistant_query_cleanup_failed", { category: "reservation_release" });
     if (isNewThread) await admin.from("assistant_threads").delete().eq("id", activeThreadId).eq("organization_id", organization.id).eq("created_by", user.id);
     if (scopedUnavailable) return NextResponse.json({
       ok: false, error: SCOPED_SEARCH_UNAVAILABLE, message: SCOPED_SEARCH_UNAVAILABLE_MESSAGE,
     }, { status: 503, headers: { "Cache-Control": "no-store" } });
     const scopeInvalid = error instanceof Error && error.message === "assistant_scope_invalid";
-    return NextResponse.json({ ok: false, error: scopeInvalid ? "assistant_scope_invalid" : "assistant_query_failed" }, { status: scopeInvalid ? 400 : 503 });
+    return NextResponse.json({ ok: false, error: scopeInvalid ? "assistant_scope_invalid" : "assistant_query_failed", message: assistantErrorMessage(scopeInvalid ? "assistant_scope_invalid" : "assistant_query_failed") }, { status: scopeInvalid ? 400 : 503 });
   }
 }
