@@ -45,6 +45,8 @@ type Props = {
   active: DashboardSection;
   organizationRole: string;
   isInternalOperator: boolean;
+  variant?: "standard" | "vip";
+  preview?: boolean;
 };
 
 type NavigationItem = {
@@ -53,6 +55,7 @@ type NavigationItem = {
   label: string;
   icon: ReactNode;
   adminStar?: boolean;
+  disabled?: boolean;
 };
 
 function Icon({ children }: { children?: ReactNode }) {
@@ -157,7 +160,7 @@ const adminItem: NavigationItem = {
 };
 
 function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
-  if (pathname === "/dashboard") return "overview";
+  if (pathname === "/dashboard" || pathname.startsWith("/vip/dashboard")) return "overview";
 
   if (
     pathname.startsWith("/dashboard/admin") ||
@@ -240,10 +243,10 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
   return map[fallback];
 }
 
-function Brand() {
+function Brand({ variant = "standard" }: { variant?: "standard" | "vip" }) {
   return (
     <Link
-      href="/dashboard"
+      href={variant === "vip" ? "/vip/dashboard" : "/dashboard"}
       className={`dashboard-brand ${styles.brand}`}
       aria-label="Abrir visão geral do MonitorIA"
     >
@@ -251,10 +254,10 @@ function Brand() {
         className={`dashboard-logo-mark ${styles.logoMark}`}
         aria-hidden="true"
       >
-        <img src="/favicon.svg" alt="" width={24} height={24} />
+        <img src={variant === "vip" ? "/vip-favicon.svg" : "/favicon.svg"} alt="" width={24} height={24} />
       </span>
       <span className={styles.brandText}>
-        Monitor<span>IA</span>.cam
+        Monitor<span>IA</span>{variant === "vip" ? <b className={styles.vipBadge}>VIP</b> : ".cam"}
       </span>
     </Link>
   );
@@ -290,7 +293,12 @@ function Navigation({
 }) {
   return (
     <nav className={styles.navigation} aria-label="Menu do dashboard">
-      {items.map((item) => (
+      {items.map((item) => item.disabled ? (
+        <span key={item.id} className={styles.disabledLink} aria-disabled="true" title="Disponível após a ativação do VIP">
+          <span className={styles.navIcon}>{item.icon}</span>
+          <span className={styles.navLabel}>{item.label}</span>
+        </span>
+      ) : (
         <Link
           className={
             current === item.id ? `active ${styles.activeLink}` : undefined
@@ -322,16 +330,21 @@ function Account({
   organizationName,
   userEmail,
   settingsActive,
+  preview = false,
 }: {
   organizationName: string;
   userEmail: string | null;
   settingsActive: boolean;
+  preview?: boolean;
 }) {
   const initial = organizationName.trim().charAt(0).toUpperCase() || "M";
 
   return (
     <div className={`sidebar-account ${styles.account}`}>
-      <Link
+      {preview ? <div className={styles.accountIdentity}>
+        <span className={styles.accountAvatar} aria-hidden="true">{initial}</span>
+        <div><span>{organizationName}</span><small>{userEmail ?? "Usuário autenticado"}</small></div>
+      </div> : <Link
         className={styles.accountIdentity}
         href="/dashboard/profile"
         aria-label="Abrir perfil e dados da empresa"
@@ -343,8 +356,8 @@ function Account({
           <span>{organizationName}</span>
           <small>{userEmail ?? "Usuário autenticado"}</small>
         </div>
-      </Link>
-      <Link
+      </Link>}
+      {!preview ? <Link
         className={`${styles.accountSettings} ${
           settingsActive ? styles.accountSettingsActive : ""
         }`}
@@ -355,7 +368,7 @@ function Account({
           <SettingsIcon />
         </span>
         <span>Configurações</span>
-      </Link>
+      </Link> : null}
       <form action="/auth/signout" method="post">
         <button type="submit">Sair da conta</button>
       </form>
@@ -368,6 +381,8 @@ export function DashboardSidebarClient({
   userEmail,
   active,
   isInternalOperator,
+  variant = "standard",
+  preview = false,
 }: Props) {
   const pathname = usePathname();
   const { mode } = useDashboardSourceContext();
@@ -388,10 +403,16 @@ export function DashboardSidebarClient({
             }
           : item,
       ),
-      ...(isInternalOperator ? [adminItem] : []),
+      ...(isInternalOperator && !preview ? [adminItem] : []),
     ],
-    [isInternalOperator, mode],
+    [isInternalOperator, mode, preview],
   );
+
+  const navigationItems = items.map((item) => ({
+    ...item,
+    href: variant === "vip" && item.id === "overview" ? "/vip/dashboard" : item.href,
+    disabled: preview && item.id !== "overview",
+  }));
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -417,21 +438,22 @@ export function DashboardSidebarClient({
     <>
       <aside className={`dashboard-sidebar ${styles.sidebar}`}>
         <div className={styles.desktopBrand}>
-          <Brand />
+          <Brand variant={variant} />
         </div>
         <div className={styles.desktopNavigation}>
-          <Navigation items={items} current={current} />
+          <Navigation items={navigationItems} current={current} />
         </div>
         <div className={styles.desktopAccount}>
           <Account
             organizationName={organizationName}
             userEmail={userEmail}
             settingsActive={current === "settings"}
+            preview={preview}
           />
         </div>
 
         <div className={styles.mobileBar}>
-          <Brand />
+          <Brand variant={variant} />
           <button
             type="button"
             className={styles.menuButton}
@@ -476,7 +498,7 @@ export function DashboardSidebarClient({
         </div>
 
         <Navigation
-          items={items}
+          items={navigationItems}
           current={current}
           onNavigate={() => setOpen(false)}
         />
@@ -485,6 +507,7 @@ export function DashboardSidebarClient({
           organizationName={organizationName}
           userEmail={userEmail}
           settingsActive={current === "settings"}
+            preview={preview}
         />
       </aside>
     </>
