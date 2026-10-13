@@ -1,218 +1,175 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
-import { getCurrentOrganization } from "@/src/lib/dashboard-data";
-import { getOrganizationCameraRecoveryHealth } from "@/src/lib/camera-recovery-data";
-// Gate 3 complementa getOrganizationCameraProductHealth com telemetria de recuperação.
-import { VipCameraHealth } from "@/src/components/vip-camera-health";
+import { getCurrentOrganization, getOrganizationSites } from "@/src/lib/dashboard-data";
 import { getVipDashboardForOrganization } from "@/src/vip/dashboard";
-import styles from "./vip-dashboard.module.css";
+import { getVipQaPreviewForOrganization } from "@/src/vip/qa-preview";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { salesTrialEventTypeLabel } from "@/src/lib/trial-results";
+import overview from "@/app/dashboard/overview.module.css";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Visão geral VIP" };
 
-type Props = {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
-
-function first(value: string | string[] | undefined) {
-  return typeof value === "string" ? value : null;
+function greeting(zone: string) {
+  const hour = Number(new Intl.DateTimeFormat("pt-BR", {
+    timeZone: zone, hour: "2-digit", hourCycle: "h23",
+  }).format(new Date()));
+  return hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
 }
-
-function kindLabel(value: string) {
-  return (
-    {
-      enterprise: "Grande empresa",
-      large_monitoring: "Operação de monitoramento",
-      scientific: "Projeto científico",
-      other: "Projeto especial",
-    } as Record<string, string>
-  )[value] ?? "Projeto VIP";
-}
-
-function date(value: string | null) {
-  if (!value) return "—";
+function eventTime(value: string, zone: string) {
   return new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    dateStyle: "medium",
+    timeZone: zone, hour: "2-digit", minute: "2-digit",
   }).format(new Date(value));
 }
 
-export default async function VipDashboardPage({ searchParams }: Props) {
+export default async function VipDashboardPage() {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
-
-  const [data, health, query] = await Promise.all([
-    getVipDashboardForOrganization(organization.id),
-    getOrganizationCameraRecoveryHealth(organization.id, {
-      vipOnly: true,
-      experience: "vip",
-    }),
-    searchParams,
-  ]);
-
+  const data = await getVipDashboardForOrganization(organization.id);
   if (!data.projects.length) redirect("/vip/onboarding");
 
-  const requestedSite = first(query.site) ?? "all";
-  const selectedSiteId =
-    requestedSite === "all" || health.sites.some((site) => site.id === requestedSite)
-      ? requestedSite
-      : "all";
-  const selectedCameraId = first(query.camera);
-  const hasPreview = data.projects.some(project => project.isPreview);
+  // Real VIP users render the ACTUAL Standard dashboard, with gold theme.
+  // No duplicated visual or functionality is maintained here.
+  if (!data.projects.some(project => project.isPreview)) {
+    redirect("/dashboard");
+  }
+
+  // Only the explicitly authorized 24h unpaid preview stays on this page.
+  // Recheck the grant and organization at every request.
+  const preview = await getVipQaPreviewForOrganization(organization.id);
+  if (!preview || !["owner", "admin"].includes(organization.role)) redirect("/vip/closing");
+
+  const admin = createAdminClient();
+  const [sites, { data: trial, error: trialError }] = await Promise.all([
+    getOrganizationSites(organization.id),
+    admin.from("trial_runs").select("id").eq("organization_id", organization.id)
+      .eq("vip_project_id", preview.projectId)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (trialError) throw new Error("vip_preview_trial_unavailable");
+
+  const zone = sites[0]?.timezone ?? "America/Sao_Paulo";
+  const eventsResult = trial?.id ? await admin.from("events")
+    .select("id,started_at,headline,primary_event_type")
+    .eq("organization_id", organization.id).eq("trial_run_id", trial.id)
+    .is("deleted_at", null).gt("expires_at", new Date().toISOString())
+    .order("started_at", { ascending: false }).limit(6) : null;
+  if (eventsResult?.error) throw new Error("vip_preview_events_unavailable");
+  const recent = eventsResult?.data ?? [];
+  const sample = data.projects[0];
+  const cameraReady = data.activeCameras > 0;
 
   return (
-    <div className={styles.page}>
-      <header className={styles.hero}>
+    <section className={`dashboard-content ${overview.content}`} id="visao-geral">
+      <header className="dashboard-header">
         <div>
-          <span>MONITORIA VIP · OPERAÇÃO</span>
-          <h1>Visão executiva dos seus Projetos</h1>
+          <span className="dashboard-eyebrow">VISÃO GERAL · {String(sites[0]?.name ?? "SEU LOCAL").toUpperCase()}</span>
+          <h1>{greeting(zone)}. Veja o que importa agora.</h1>
           <p>
-            Capacidade contratada, Locais, câmeras, inteligência e saúde operacional
-            em uma camada única. Agora “pronta” significa realmente pronta para
-            analisar — não apenas conectada.
+            Monitoramento visual da organização {organization.name}, sem misturar
+            configurações técnicas com a rotina diária.
           </p>
         </div>
-        <Link className={styles.goldButton} href="/dashboard/search">
-          Perguntar à operação
-        </Link>
+        <Link href="/vip/closing" className="back-link">Voltar ao pagamento →</Link>
       </header>
 
-      <section className={styles.metrics}>
-        <article>
-          <span>PROJETOS</span>
-          <strong>{data.projectsCount}</strong>
-          <small>{hasPreview ? "em demonstração" : "ativos"}</small>
-        </article>
-        <article>
-          <span>CÂMERAS NO PROJETO</span>
-          <strong>
-            {data.activeCameras}/{data.contractedCameras}
-          </strong>
-          <small>{hasPreview ? "câmeras selecionadas no piloto (não ativadas)" : `${data.remainingCapacity} vaga(s) contratual(is)`}</small>
-        </article>
-        <article>
-          <span>MONITORANDO AGORA</span>
-          <strong>{health.summary.monitoring}</strong>
-          <small>estado técnico completo</small>
-        </article>
-        <article>
-          <span>LOCAIS</span>
-          <strong>{data.activeSites}</strong>
-          <small>vinculados</small>
-        </article>
-        <article>
-          <span>ÚLTIMAS 24H</span>
-          <strong>{data.events24h}</strong>
-          <small>acontecimentos</small>
-        </article>
-        <article>
-          <span>PESQUISA IA</span>
-          <strong>{data.assistantRemaining ?? "∞"}</strong>
-          <small>interações no ciclo</small>
-        </article>
-      </section>
-
-      <VipCameraHealth
-        data={health}
-        selectedSiteId={selectedSiteId}
-        selectedCameraId={selectedCameraId}
-      />
-
-      <section className={styles.aiHero}>
-        <div>
-          <span>PESQUISA IA · MOTOR MÁXIMO 2.0</span>
-          <h2>Pergunte à operação inteira em linguagem natural.</h2>
+      <section className={overview.aiCard}>
+        <div className={overview.aiCopy}>
+          <span>PESQUISE DO SEU JEITO</span>
+          <h2>Use a Pesquisa IA do MonitorIA ou conecte a IA que sua equipe já utiliza.</h2>
           <p>
-            Compare câmeras, investigue períodos, consulte saúde, rotinas,
-            processos e continuidades entre ambientes. A saúde acima mostra antes
-            quais fontes já possuem monitoramento efetivamente ativo.
+            Pergunte o que aconteceu, compare períodos, encontre evidências e
+            consulte a operação pelo MonitorIA, ChatGPT, Claude ou Cursor.
           </p>
-        </div>
-        <div className={styles.aiActions}>
-          <Link href="/dashboard/search">Abrir Pesquisa IA</Link>
-          <Link href="/dashboard/profile/mcp-connections">
-            Conectar outra IA via MCP
-          </Link>
-        </div>
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.sectionHeading}>
-          <div>
-            <span>PROJETOS VIP</span>
-            <h2>{hasPreview ? "Visão do projeto em demonstração" : "Operações contratadas"}</h2>
+          <div className={overview.integrationChips}>
+            <span>MonitorIA</span><span>ChatGPT</span><span>Claude</span>
+            <span>Cursor</span><span>MCP</span>
           </div>
-          <Link href="/vip/dashboard/beta">Laboratório VIP →</Link>
         </div>
-        <div className={styles.projectGrid}>
-          {data.projects.map((project) => {
-            const utilization = project.contractedCameras
-              ? Math.min(
-                  100,
-                  Math.round(
-                    (project.activeCameras / project.contractedCameras) * 100,
-                  ),
-                )
-              : 0;
-            return (
-              <article className={styles.projectCard} key={project.id}>
-                <div className={styles.projectTop}>
-                  <div>
-                    <span>{kindLabel(project.projectKind)}</span>
-                    <h3>{project.name}</h3>
-                    <small>{project.companyName}{project.isPreview ? " · PRÉVIA NÃO PAGA" : ""}</small>
-                  </div>
-                  <b>{project.planCode.replace("vip", "VIP ")}</b>
-                </div>
-                <div className={styles.capacity}>
-                  <div>
-                    <span>CAPACIDADE</span>
-                    <strong>
-                      {project.activeCameras}/{project.contractedCameras}
-                    </strong>
-                  </div>
-                  <div className={styles.track}>
-                    <i style={{ width: `${utilization}%` }} />
-                  </div>
-                  <small>
-                    {project.remainingCapacity} vaga(s) · {project.activeSites} Local(is)
-                  </small>
-                </div>
-                <div className={styles.projectFacts}>
-                  <span>{project.isPreview ? "Demonstração" : project.billingCycle === "annual" ? "Anual" : "Mensal"}</span>
-                  <span>{project.enabledFeatures} recurso(s) VIP</span>
-                  <span>{project.isPreview ? "Prévia até " : "até "}{date(project.periodEnd)}</span>
-                </div>
-                <Link
-                  className={styles.projectLink}
-                  href={`/vip/dashboard/projects/${project.id}`}
-                >
-                  {project.isPreview ? "Visualizar projeto →" : "Abrir Projeto →"}
-                </Link>
-              </article>
-            );
-          })}
+        <div className={overview.aiActions}>
+          <span className={overview.primaryAction} title="Disponível após ativação do contrato">
+            Abrir Pesquisa IA após ativação
+          </span>
+          <span className={overview.secondaryAction} title="Disponível após ativação do contrato">
+            Conectar minha própria IA
+          </span>
         </div>
       </section>
 
-      <section className={styles.quickGrid}>
-        <Link href="/dashboard/events">
-          <span>ACONTECIMENTOS</span>
-          <strong>Linha do tempo operacional</strong>
-          <small>Abra eventos, evidências e revisões.</small>
-        </Link>
-        <Link href="#saude">
-          <span>SAÚDE</span>
-          <strong>O que realmente está monitorando</strong>
-          <small>Veja prontidão, pendências e o botão que resolve.</small>
-        </Link>
-        <Link href="/dashboard/recordings">
-          <span>CIÊNCIA / ARQUIVOS</span>
-          <strong>Analisar gravações locais</strong>
-          <small>Gravações VIP recebem entitlement Intensive.</small>
-        </Link>
+      <div className={overview.metrics}>
+        <article><span>Câmeras conectadas</span><strong>{data.activeCameras}</strong>
+          <small>câmeras do piloto (não ativadas)</small></article>
+        <article><span>Computadores online</span><strong>{data.agentsOnline}</strong>
+          <small>sem ativação contratual</small></article>
+        <article><span>Hoje</span><strong>{data.events24h}</strong>
+          <small>acontecimentos registrados</small></article>
+        <article><span>Plano atual</span><strong>VIP 10</strong>
+          <small>prévia visual de contratação</small></article>
+      </div>
+
+      <div className={overview.mainGrid}>
+        <section className={overview.timelineCard}>
+          <div className={overview.sectionHeading}>
+            <div><span>ACONTECIMENTOS RECENTES</span><h2>O que aconteceu</h2></div>
+            <Link href="/vip/closing">Ver o resultado do piloto →</Link>
+          </div>
+          {recent.length ? (
+            <div className={overview.eventList}>
+              {recent.map(event => (
+                <article key={event.id}>
+                  <time>{eventTime(String(event.started_at), zone)}</time>
+                  <div>
+                    <strong>{String(event.headline ?? "Acontecimento registrado")}</strong>
+                    <span>{salesTrialEventTypeLabel(String(event.primary_event_type ?? "other"))}</span>
+                  </div>
+                  <small>piloto</small>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className={overview.emptyState}>
+              <strong>Nenhum acontecimento disponível nesta prévia</strong>
+              <p>O histórico definitivo será acessível após a ativação.</p>
+            </div>
+          )}
+        </section>
+        <section className={overview.statusCard}>
+          <div className={overview.sectionHeading}>
+            <div><span>CÂMERAS E INSTALAÇÃO</span><h2>Conclua a configuração</h2></div>
+            <span className={overview.pendingBadge}>Demonstração</span>
+          </div>
+          <div className={overview.steps}>
+            <article data-complete="true">
+              <span>✓</span><div><strong>Local cadastrado</strong>
+                <p>{sites[0]?.name ?? "Local do piloto"} · {zone}</p></div>
+            </article>
+            <article data-complete={cameraReady}>
+              <span>{cameraReady ? "✓" : "2"}</span>
+              <div><strong>Câmeras do piloto</strong>
+                <p>{data.activeCameras} câmera(s) configurada(s) na demonstração.</p></div>
+            </article>
+            <article data-complete="false">
+              <span>3</span><div><strong>Ativação contratual</strong>
+                <p>A visualização é temporária; o contrato e as câmeras ainda não foram ativados.</p></div>
+            </article>
+          </div>
+          <div className={overview.cardActions}>
+            <Link href={`/vip/dashboard/projects/${sample.id}`}>Visualizar projeto</Link>
+            <Link href="/vip/closing">Concluir contratação</Link>
+          </div>
+        </section>
+      </div>
+
+      <section className={overview.healthStrip}>
+        <div>
+          <span className={overview.healthDotWarning} />
+          <div><strong>Prévia visual do dashboard VIP</strong>
+            <p>O contrato ainda não está ativo. As telas e métricas vêm do piloto, sem confirmar um Pix inexistente.</p></div>
+        </div>
+        <Link href="/vip/closing">Retornar ao fechamento →</Link>
       </section>
-    </div>
+    </section>
   );
 }
