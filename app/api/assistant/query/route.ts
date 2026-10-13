@@ -272,6 +272,7 @@ export async function POST(request: Request) {
       .in("status", ["trial_running", "trial_completed", "proposal", "payment_pending"])
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (projectError || !vipProject) {
+      console.warn("assistant_vip_scope_unavailable", { category: projectError ? "project_query" : "project_missing" });
       return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
         message: "Não encontrei um piloto VIP disponível para esta organização." }, { status: 403 });
     }
@@ -282,6 +283,7 @@ export async function POST(request: Request) {
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (trialError || !trial || !trial.capture_started_at || !trial.capture_ends_at ||
       !trial.exploration_ends_at || Date.parse(trial.exploration_ends_at) <= requestNow.getTime()) {
+      console.warn("assistant_vip_scope_unavailable", { category: trialError ? "trial_query" : !trial ? "trial_missing" : "window_unavailable" });
       return NextResponse.json({ ok: false, error: "vip_pilot_unavailable",
         message: "O período de exploração do piloto não está mais disponível." }, { status: 403 });
     }
@@ -294,6 +296,7 @@ export async function POST(request: Request) {
   };
   const directoryRpc = await supabase.rpc("assistant_context_directory_v2", { p_organization_id: organization.id });
   if (directoryRpc.error || objectValue(directoryRpc.data).error || !Array.isArray(objectValue(directoryRpc.data).zones)) {
+    console.warn("assistant_context_directory_unavailable", { category: directoryRpc.error ? "rpc_error" : "invalid_result" });
     return NextResponse.json({ ok: false, error: "search_temporarily_unavailable" }, { status: 503 });
   }
   const directory = directoryFromRpc(directoryRpc.data, fallbackDirectory);
@@ -523,8 +526,12 @@ export async function POST(request: Request) {
         .gte("started_at", fromIso).lt("started_at", toIso)
         .is("deleted_at", null).gt("expires_at", requestNow.toISOString())
         .order("started_at", { ascending: false }).limit(48);
-      if (sampleError) throw new Error("vip_pilot_sample_unavailable");
-      const valid = (sample ?? []).filter(event => allowedCameraIds.has(String(event.camera_id)));
+      if (sampleError) {
+        // Optional narrative context must never break an otherwise authorized
+        // query. Skip it rather than weakening the user's RLS.
+        console.warn("assistant_vip_examples_unavailable", { category: "restricted_or_unavailable" });
+      }
+      const valid = sampleError ? [] : (sample ?? []).filter(event => allowedCameraIds.has(String(event.camera_id)));
       const stride = Math.max(1, Math.floor(valid.length / 10));
       const selected = valid.filter((_, index) => index % stride === 0).slice(0, 10);
       pilotExamples = selected.map(event => ({
