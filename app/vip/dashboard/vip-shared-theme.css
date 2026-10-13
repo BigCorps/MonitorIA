@@ -70,3 +70,24 @@
     background: #080b0f !important;
   }
 }
+
+/* Shared Standard overview on paid VIP routes; layout and markup are unchanged. */
+.vip-dashboard-shell {
+  --dashboard-surface:#101318;
+  --dashboard-surface-muted:#131820;
+  --dashboard-text:#f7f6f1;
+  --dashboard-text-strong:#e6ebef;
+  --dashboard-muted:#9eacba;
+  --dashboard-border:#30353d;
+  --dashboard-accent:#d4af37;
+  --dashboard-accent-bright:#d4af37;
+  --dashboard-surface-accent:#25200e;
+  --dashboard-onaccent:#151208;
+}
+.vip-dashboard-shell .dashboard-shell { background:#07090c; color:#f8f8f6; }
+.vip-dashboard-shell .dashboard-content { background:transparent; }
+.vip-dashboard-shell .dashboard-sidebar .sidebar-account { border-color:rgba(212,175,55,.2); }
+.vip-dashboard-shell .dashboard-header .dashboard-eyebrow,
+.vip-dashboard-shell .dashboard-content .dashboard-eyebrow { color:#d4af37; }
+.vip-dashboard-shell .dashboard-content .back-link { color:#d4af37; }
+.vip-dashboard-shell .dashboard-logo-mark img { object-fit:contain; }
