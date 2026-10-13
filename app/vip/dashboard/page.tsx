@@ -105,7 +105,7 @@ export default async function VipDashboardPage() {
           <small>sem ativação contratual</small></article>
         <article><span>Hoje</span><strong>{data.events24h}</strong>
           <small>acontecimentos registrados</small></article>
-        <article><span>Plano atual</span><strong>VIP 10</strong>
+        <article><span>Plano atual</span><strong>{sample.planCode.replace(/^vip/i, "VIP ")}</strong>
           <small>prévia visual de contratação</small></article>
       </div>
 
