@@ -77,6 +77,7 @@ export async function FirstRunSetup({
   let salesTrial: {
     durationMinutes: number;
     maxCameras: number;
+    autonomous: boolean;
   } | null = null;
 
   if (phase === "context" && firstRun.firstCameraId) {
@@ -138,7 +139,7 @@ export async function FirstRunSetup({
       const admin = createAdminClient();
       const { data, error } = await admin
         .from("trial_runs")
-        .select("duration_minutes,max_cameras")
+        .select("duration_minutes,max_cameras,metadata,vip_project_id")
         .eq("organization_id", organization.id)
         .eq("trial_mode", "sales_assisted")
         .in("status", ["draft", "ready"])
@@ -155,6 +156,11 @@ export async function FirstRunSetup({
         salesTrial = {
           durationMinutes: Number(data.duration_minutes ?? 60),
           maxCameras: Number(data.max_cameras ?? 6),
+          autonomous: !data.vip_project_id &&
+            data.metadata &&
+            typeof data.metadata === "object" &&
+            !Array.isArray(data.metadata) &&
+            (data.metadata as Record<string, unknown>).standardTrial === "multicamera_60m",
         };
       }
     }
@@ -387,16 +393,18 @@ export async function FirstRunSetup({
                   <>
                     <h2>Ative sua demonstração de {trialDurationLabel(salesTrial.durationMinutes)}</h2>
                     <p>
-                      Seu convite comercial já está aplicado. Escolha até{" "}
-                      {salesTrial.maxCameras} câmera(s) para o teste. O relógio só
-                      começa depois que todas estiverem prontas e você confirmar.
+                      {salesTrial.autonomous
+                        ? "Você escolheu o teste gratuito Standard com várias câmeras."
+                        : "Seu convite comercial já está aplicado."} Escolha até{" "}
+                      {salesTrial.maxCameras} câmera(s). O relógio só começa depois
+                      que todas estiverem prontas e você confirmar.
                     </p>
                   </>
                 ) : (
                   <>
                     <h2>Escolha como deseja começar</h2>
                     <p>
-                      Escolha 24 horas grátis ou contrate um plano. O teste só começa
+                      Escolha entre 24 horas com 1 câmera, 60 minutos com até 6 câmeras ou um plano. O teste só começa
                       quando você confirmar.
                     </p>
                   </>

@@ -20,3 +20,34 @@
 
 /* Etapas antigas não duplicam a barra de progresso da jornada unificada. */
 .standard-onboarding-shell [aria-label="Etapas do primeiro acesso"]{display:none}
+
+/* Reutilizamos os componentes de evidências e Pesquisa IA do VIP,
+   sem trazer a identidade preta/dourada para o Standard. */
+.standard-onboarding-shell section[class*="vipAssistant"],
+.standard-onboarding-shell section[class*="trialEvents"] {
+  background:#fff!important;border-color:#d5ebe5!important;color:#173f37!important;
+  box-shadow:0 10px 28px rgba(10,75,63,.045);
+}
+.standard-onboarding-shell section[class*="vipAssistant"] h3,
+.standard-onboarding-shell section[class*="trialEvents"] h3,
+.standard-onboarding-shell section[class*="trialEvents"] h4 {
+  color:#173f37!important;
+}
+.standard-onboarding-shell section[class*="vipAssistant"] [class*="vipAssistantHeader"] span,
+.standard-onboarding-shell section[class*="trialEvents"] header span {
+  color:#119c7f!important;
+}
+.standard-onboarding-shell section[class*="vipAssistant"] [class*="vipAssistantHeader"] strong {
+  color:#08715c!important;border-color:#cdebe1!important;background:#eefcf7!important;
+}
+.standard-onboarding-shell section[class*="trialEvents"] [class*="trialEvent"] {
+  background:#f8fcfa!important;border-color:#dbeee8!important;color:#214b40!important;
+}
+.standard-onboarding-shell section[class*="trialEvents"] [class*="trialEventDetails"] > span,
+.standard-onboarding-shell section[class*="trialEvents"] [class*="trialEventDetails"] > time {
+  color:#20846e!important;
+}
+.standard-onboarding-shell section[class*="trialEvents"] p,
+.standard-onboarding-shell section[class*="vipAssistant"] p {
+  color:#628278!important;
+}
