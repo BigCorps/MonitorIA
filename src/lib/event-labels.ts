@@ -49,12 +49,23 @@ export const REVIEW_LABELS: Record<string, string> = {
  * ("Other", "Object Moved"). Nunca expor esses códigos técnicos ao cliente.
  * Traduções são só de apresentação; não alteram eventos nem classificações.
  */
-export function eventTypeLabel(value: string) {
-  const key = String(value ?? "").trim()
+function normalizedEventTypeKey(value: string) {
+  return String(value ?? "").trim()
     .replace(/([a-z\d])([A-Z])/g, "$1_$2")
     .replace(/[\s-]+/g, "_")
     .toLowerCase();
-  return EVENT_TYPE_LABELS[key] ?? "Acontecimento não classificado";
+}
+
+export function eventTypeLabel(value: string) {
+  const key = normalizedEventTypeKey(value);
+  // Compatibility for existing Standard screens: their legacy labels remain.
+  return EVENT_TYPE_LABELS[key] ?? String(value).replaceAll("_", " ");
+}
+
+/** VIP is a customer-facing sales demo: never show untranslated type codes. */
+export function vipEventTypeLabel(value: string) {
+  const key = normalizedEventTypeKey(value);
+  return EVENT_TYPE_LABELS[key] ?? (key ? "Acontecimento não classificado" : "Acontecimento");
 }
 
 export function reviewLabel(value: string | null) {
