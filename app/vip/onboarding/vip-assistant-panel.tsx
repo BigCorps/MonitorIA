@@ -25,7 +25,7 @@ const starterQuestions = [
   "Alguma câmera apresentou problema?",
   "Houve atividade depois do fechamento?",
   "Compare as câmeras do piloto.",
-  "Resuma o que aconteceu nos últimos 30 minutos.",
+  "Resuma o que aconteceu durante todo o piloto.",
 ];
 
 export function VipAssistantPanel({
@@ -58,6 +58,7 @@ export function VipAssistantPanel({
         body: JSON.stringify({
           message: value,
           threadId,
+          scope: "vip_pilot",
           fromDate: null,
           toDate: null,
           cameraId: null,
@@ -149,7 +150,7 @@ export function VipAssistantPanel({
               maxLength={2000}
               rows={2}
               disabled={pending}
-              placeholder="Ex.: O que merece atenção neste momento?"
+              placeholder={trialFinished ? "Ex.: O que chamou mais atenção durante o piloto?" : "Ex.: O que merece atenção durante este piloto?"}
             />
             <button type="submit" disabled={pending || message.trim().length < 2}>
               {pending ? "Consultando…" : "Perguntar"}
