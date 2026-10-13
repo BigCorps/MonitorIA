@@ -20,7 +20,7 @@ export default async function VipBetaPage({ searchParams }: Props) {
   const selected = dashboard.projects.find((project) => project.id === requested) ?? dashboard.projects[0];
   const workspace = await getVipProjectWorkspace(organization.id, selected.id);
   if (!workspace) redirect("/vip/dashboard");
-  const canManage = ["owner", "admin"].includes(organization.role);
+  const canManage = ["owner", "admin"].includes(organization.role) && !workspace.preview;
 
   return (
     <div className={styles.page}>
@@ -29,7 +29,7 @@ export default async function VipBetaPage({ searchParams }: Props) {
         <Link className={styles.goldButton} href={`/vip/dashboard/projects/${selected.id}`}>Voltar ao Projeto</Link>
       </header>
       <div className={styles.projectTabs}>{dashboard.projects.map((project) => <Link key={project.id} href={`/vip/dashboard/beta?project=${project.id}`} data-active={project.id === selected.id}>{project.name}</Link>)}</div>
-      <section className={styles.betaNotice}><strong>{selected.name}</strong><p>Alterações afetam somente este Projeto. Desativar um recurso beta não altera contrato, câmeras ou dados já registrados.</p></section>
+      <section className={styles.betaNotice}><strong>{selected.name}</strong><p>{workspace.preview ? "Prévia de teste: recursos apresentados para avaliação; a ativação e a edição ficam disponíveis somente após a contratação real." : "Alterações afetam somente este Projeto. Desativar um recurso beta não altera contrato, câmeras ou dados já registrados."}</p></section>
       <section className={styles.betaGrid}>
         {workspace.features.map((feature) => (
           <article key={feature.code} className={styles.betaCard}>
