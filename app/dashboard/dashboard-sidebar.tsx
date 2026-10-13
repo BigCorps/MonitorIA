@@ -3,7 +3,6 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { createAdminClient } from "@/src/lib/supabase/admin";
 import {
   DashboardSidebarClient,
   type DashboardSection,
