@@ -31,11 +31,9 @@ const starterQuestions = [
 export function VipAssistantPanel({
   initialRemaining,
   trialFinished = false,
-  mode = "vip_pilot",
 }: {
   initialRemaining: number;
   trialFinished?: boolean;
-  mode?: "vip_pilot" | "standard_trial";
 }) {
   const router = useRouter();
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -60,7 +58,7 @@ export function VipAssistantPanel({
         body: JSON.stringify({
           message: value,
           threadId,
-          scope: mode,
+          scope: "vip_pilot",
           fromDate: null,
           toDate: null,
           cameraId: null,
@@ -103,7 +101,7 @@ export function VipAssistantPanel({
     <section className={styles.vipAssistant}>
       <header className={styles.vipAssistantHeader}>
         <div>
-          <span>{mode === "vip_pilot" ? "PESQUISA IA · MOTOR MÁXIMO" : "PESQUISA IA · STANDARD"}</span>
+          <span>PESQUISA IA · MOTOR MÁXIMO</span>
           <h3>{trialFinished ? "Continue explorando o que foi capturado" : "Pergunte à sua própria operação"}</h3>
           <p>
             {trialFinished

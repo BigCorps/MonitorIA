@@ -27,7 +27,7 @@ import {
 } from "./sales-camera-selection";
 import styles from "./sales-trial.module.css";
 import { VipTrialEvents } from "@/app/vip/onboarding/vip-trial-events";
-import { VipAssistantPanel } from "@/app/vip/onboarding/vip-assistant-panel";
+import { StandardTrialAssistantPanel } from "./standard-trial-assistant-panel";
 
 export const metadata = { title: "Demonstração assistida" };
 export const dynamic = "force-dynamic";
@@ -387,7 +387,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
             {standardDemo ? (
               <div className={styles.trialWorkspace} aria-label="Resultados e Pesquisa IA do teste Standard">
                 <VipTrialEvents organizationId={organization.id} trialId={String(trial.id)} />
-                <VipAssistantPanel mode="standard_trial" initialRemaining={Math.max(0, includedInteractions - usedInteractions)} />
+                <StandardTrialAssistantPanel initialRemaining={Math.max(0, includedInteractions - usedInteractions)} />
               </div>
             ) : null}
             <div className={styles.actionRow}>
@@ -412,7 +412,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
             {standardDemo ? (
               <div className={styles.trialWorkspace} aria-label="Resultados e Pesquisa IA do teste Standard">
                 <VipTrialEvents organizationId={organization.id} trialId={String(trial.id)} />
-                <VipAssistantPanel mode="standard_trial" initialRemaining={Math.max(0, includedInteractions - usedInteractions)} trialFinished />
+                <StandardTrialAssistantPanel initialRemaining={Math.max(0, includedInteractions - usedInteractions)} trialFinished />
               </div>
             ) : null}
             <div className={styles.actionRow}>
