@@ -171,7 +171,10 @@ export default async function SalesTrialPage({ searchParams }: Props) {
     readinessResults.map((row) => [row.cameraId, row]),
   );
 
-  const cameraOptions: SalesCameraOption[] = cameras.map((camera) => {
+  const standardDemo = objectValue(trial.metadata).standardTrial === "multicamera_60m" && !trial.vip_project_id;
+  const cameraOptions: SalesCameraOption[] = cameras
+    .filter((camera) => !standardDemo || camera.sourceKind !== "local_recording")
+    .map((camera) => {
     const readiness = readinessByCamera.get(camera.id);
     return {
       id: camera.id,
@@ -197,7 +200,6 @@ export default async function SalesTrialPage({ searchParams }: Props) {
       ? String(trial.exploration_ends_at)
       : null,
   });
-  const standardDemo = objectValue(trial.metadata).standardTrial === "multicamera_60m" && !trial.vip_project_id;
   const durationMinutes = Number(trial.duration_minutes ?? 60);
   const maxCameras = Number(trial.max_cameras ?? 6);
   const canManage = organization.role === "owner" || organization.role === "admin";

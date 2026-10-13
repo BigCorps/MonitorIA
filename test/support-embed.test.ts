@@ -16,7 +16,11 @@ test("Standard/VIP use canonical presentation, including VIP host on shared help
   assert.equal(supportOptions("/dashboard/support", "vip.monitoria.cam")?.mode, "manual");
   assert.equal(supportOptions("/dashboard/support", "monitoria.cam")?.variant, "standard");
   assert.equal(supportOptions("/", "vip.monitoria.cam.evil.invalid")?.variant, "standard");
-  for (const pathname of ["/dashboard", "/dashboard/cameras", "/vip/dashboard", "/dashboard/search", "/login", "/onboarding"]) assert.equal(supportOptions(pathname, "vip.monitoria.cam"), null);
+  for (const pathname of ["/dashboard", "/dashboard/cameras", "/dashboard/search", "/onboarding"])
+    assert.equal(supportOptions(pathname, "monitoria.cam")?.variant, "standard");
+  for (const pathname of ["/vip/dashboard", "/login"])
+    assert.equal(supportOptions(pathname, "vip.monitoria.cam"), null);
+  assert.equal(supportOptions("/dashboard/plans", "monitoria.cam")?.mode, "floating");
 });
 
 test("close/reopen keeps one mount and the same iframe session", async () => {
