@@ -41,6 +41,12 @@ test("conversa VIP é autorizada e limitada no servidor, não pelo cliente", asy
   assert.match(ui, /durante todo o piloto/);
   assert.doesNotMatch(ui, /Resuma o que aconteceu nos últimos 30 minutos/);
   assert.match(route, /\.eq\("vip_project_id", vipProject\.id\)/);
+  // Regression: `capture` is not a valid trial_run_status enum member on Supabase.
+  // It previously produced PostgREST SQLSTATE 22P02 even for exploration trials.
+  assert.match(route, /\.in\("status", \["running", "capture_completed", "exploration"\]\)/);
+  assert.doesNotMatch(route, /\.in\("status", \["capture", "exploration"\]\)/);
+  assert.match(route, /\.eq\("organization_id", organization\.id\)\.eq\("vip_project_id", vipProject\.id\)/);
+  assert.match(route, /\.eq\("trial_mode", "sales_assisted"\)/);
   assert.match(route, /\.eq\("trial_run_id", vipPilot\.id\)/);
   assert.match(route, /boundedVipPilotWindow/);
   assert.match(route, /verifiedPilotEventCount/);
