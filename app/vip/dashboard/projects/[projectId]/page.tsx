@@ -37,7 +37,7 @@ export default async function VipProjectPage({ params, searchParams }: Props) {
     searchParams,
   ]);
   if (!workspace) notFound();
-  const canManage = ["owner", "admin"].includes(organization.role);
+  const canManage = ["owner", "admin"].includes(organization.role) && !workspace.preview;
   const remaining = Math.max(workspace.contract.contractedCameras - workspace.cameras.length, 0);
 
   return (
@@ -51,10 +51,12 @@ export default async function VipProjectPage({ params, searchParams }: Props) {
         </div>
         <div className={styles.contractBadge}>
           <span>CONTRATO</span>
-          <strong>{workspace.contract.status === "grace_period" ? "Período de tolerância" : "Ativo"}</strong>
+          <strong>{workspace.preview ? "Prévia gratuita (sem assinatura)" : workspace.contract.status === "grace_period" ? "Período de tolerância" : "Ativo"}</strong>
           <small>{workspace.project.billingCycle === "annual" ? "Anual" : "Mensal"} · até {date(workspace.contract.periodEnd)}</small>
         </div>
       </header>
+
+      {workspace.preview ? <p className={styles.qaBanner}>Esta é uma prévia visual de 24 horas, usando as câmeras do piloto. Não há pagamento confirmado nem câmeras ativadas por contrato. Alterações comerciais estão desabilitadas.</p> : null}
 
       {first(query.message) ? <div className={styles.success}>{first(query.message)}</div> : null}
       {first(query.error) ? <div className={styles.error}>{first(query.error)}</div> : null}
@@ -105,7 +107,9 @@ export default async function VipProjectPage({ params, searchParams }: Props) {
           <div><span>CAPACIDADE</span><h2>Adicionar câmera ao Projeto</h2></div>
           <strong>{remaining} vaga(s) disponível(is)</strong>
         </div>
-        {remaining <= 0 ? (
+        {workspace.preview ? (
+          <div className={styles.empty}><strong>Contratação ainda não concluída.</strong><p>Você está visualizando o projeto em modo de teste. A vinculação definitiva de câmeras ficará disponível após a ativação real.</p><Link href="/vip/closing">Voltar ao pagamento</Link></div>
+        ) : remaining <= 0 ? (
           <div className={styles.capacityWarning}><strong>Capacidade contratada atingida.</strong><p>O limite também é aplicado no banco; duas requisições simultâneas não ultrapassam o contrato.</p></div>
         ) : workspace.eligibleCameras.length ? (
           <form action={assignVipCameraAction} className={styles.assignForm}>

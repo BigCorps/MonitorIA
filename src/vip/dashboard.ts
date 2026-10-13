@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { getVipQaDashboardForOrganization, getVipQaWorkspace } from "./qa-dashboard";
 
 export type VipDashboardProject = {
   id: string;
@@ -15,6 +16,7 @@ export type VipDashboardProject = {
   activeSites: number;
   enabledFeatures: number;
   periodEnd: string | null;
+  isPreview?: boolean;
 };
 
 export type VipDashboardSummary = {
@@ -30,6 +32,7 @@ export type VipDashboardSummary = {
 };
 
 export type VipProjectWorkspace = {
+  preview?: boolean;
   project: {
     id: string;
     name: string;
@@ -108,6 +111,8 @@ export async function getVipDashboardForOrganization(
   if (error) throw new Error(`vip_dashboard_projects_unavailable:${error.message}`);
   const projectIds = (projects ?? []).map((row) => String(row.id));
   if (!projectIds.length) {
+    const qaDashboard = await getVipQaDashboardForOrganization(organizationId);
+    if (qaDashboard) return qaDashboard;
     return {
       projects: [], projectsCount: 0, contractedCameras: 0,
       activeCameras: 0, remainingCapacity: 0, activeSites: 0,
@@ -206,7 +211,7 @@ export async function getVipProjectWorkspace(
     .eq("status", "active")
     .maybeSingle();
   if (projectError) throw new Error(`vip_project_unavailable:${projectError.message}`);
-  if (!project) return null;
+  if (!project) return getVipQaWorkspace(organizationId, projectId);
 
   const [contract, links, allCameras, allSites, members, catalog, states, allActiveLinks] = await Promise.all([
     admin.from("vip_contracts").select("id,status,contracted_camera_count,included_cameras,excess_camera_count,base_period_start,base_period_end").eq("project_id", projectId).in("status", ["active", "grace_period"]).order("activated_at", { ascending: false }).limit(1).maybeSingle(),
