@@ -17,3 +17,6 @@
 .standard-onboarding-shell .dashboard-shell>.dashboard-sidebar{display:none!important}
 .standard-onboarding-shell .dashboard-content{width:100%;max-width:1350px;margin:0 auto;padding:28px clamp(16px,4vw,45px) 60px}
 @media(max-width:650px){.standard-onboarding-header{align-items:flex-start;flex-direction:column}.standard-onboarding-progress{gap:4px}.standard-onboarding-progress a{padding:8px 3px;flex-direction:column;font-size:9px;text-align:center}.standard-onboarding-account{gap:10px}.standard-onboarding-progress b{width:20px;height:20px}}
+
+/* Etapas antigas não duplicam a barra de progresso da jornada unificada. */
+.standard-onboarding-shell [aria-label="Etapas do primeiro acesso"]{display:none}

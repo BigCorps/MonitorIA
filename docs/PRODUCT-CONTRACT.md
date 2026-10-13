@@ -41,9 +41,14 @@ A gravação contínua permanece local. O vídeo preservado é evidência do aco
 
 ## 3.3 Trial Standard
 
-- modo `self_service`;
-- 1 câmera;
-- 24 horas de análise real;
+- O cliente Standard escolhe uma modalidade gratuita, sem vendedor:
+  - **24 horas com 1 câmera** (`self_service`), podendo experimentar os três modos técnicos;
+  - **60 minutos com até 6 câmeras conectadas** (seleção simultânea, modo técnico `intensive`).
+- A modalidade de 60 minutos reutiliza internamente o motor `sales_assisted` validado no VIP,
+  mas é identificada em `trial_runs.metadata.standardTrial=multicamera_60m`
+  e **não** cria convite ou Projeto VIP, nem habilita o modelo Luna.
+- A escolha pode ser modificada apenas antes do início; um único teste gratuito é permitido
+  por organização. A duração e as câmeras são controladas no servidor.
 - qualquer plano técnico pode ser avaliado;
 - 7 dias para explorar resultados;
 - 21 perguntas ao Assistente no trial;
