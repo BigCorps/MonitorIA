@@ -143,7 +143,7 @@ test("VIP: escolha de planos vem após resultados e Pesquisa IA, sem perder o pr
 });
 
 test("VIP: migration de billing adiciona base e excedentes sem remover tipos anteriores", async () => {
-  const sql = await read("supabase/migrations/20261013154500_vip_invoice_item_types.sql");
+  const sql = await read("supabase/migrations/20261013154619_vip_invoice_item_types.sql");
   for (const type of ["camera_subscription", "camera_upgrade", "assistant_package", "addon", "adjustment", "vip_contract_base", "vip_contract_excess"]) {
     assert.match(sql, new RegExp(type));
   }
