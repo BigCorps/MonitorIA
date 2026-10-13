@@ -3,8 +3,8 @@
 import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { vipDisplayText } from "./vip-display-text";
-import styles from "./vip-onboarding.module.css";
+import { vipDisplayText } from "@/app/vip/onboarding/vip-display-text";
+import styles from "@/app/vip/onboarding/vip-onboarding.module.css";
 
 type Message = {
   id: string;
