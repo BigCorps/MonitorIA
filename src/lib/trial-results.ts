@@ -51,7 +51,7 @@ export type SalesTrialResults = {
   recentEvents: SalesTrialResultEvent[];
 };
 
-import { eventTypeLabel as salesTrialEventTypeLabel } from "@/src/lib/event-labels";
+import { vipEventTypeLabel as salesTrialEventTypeLabel } from "@/src/lib/event-labels";
 export { salesTrialEventTypeLabel };
 
 function stringValue(value: unknown) {
