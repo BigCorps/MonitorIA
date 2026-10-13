@@ -503,11 +503,22 @@ export async function POST(request: Request) {
     executionSignal.throwIfAborted();
     const matches = evidenceMatches(executed.retrievedData, plan.operations);
     const localizedData = localizeAssistantPayload(executed.retrievedData, effectiveTimeZone);
+    let verifiedPilotEventCount: number | null = null;
+    if (vipPilot) {
+      const { count, error: countError } = await admin.from("events")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", organization.id).eq("trial_run_id", vipPilot.id)
+        .gte("started_at", fromIso).lt("started_at", toIso)
+        .is("deleted_at", null).gt("expires_at", requestNow.toISOString());
+      if (countError || count === null) throw new Error("vip_pilot_count_unavailable");
+      verifiedPilotEventCount = count;
+    }
     const answered = await answerAssistantQuery({
       organizationId: organization.id, message: body.message, plan,
       retrievedData: localizedData, allowedEvidenceIds: executed.candidateEvidenceIds, history, evidence: authorizedEvidence,
       conversational: Boolean(vipPilot),
       pilotWindow: vipPilot ? { fromIso, toIso } : null,
+      verifiedPilotEventCount,
       authorizeProvider: async () => {
         const balance = await supabase.rpc("get_assistant_balance", { p_organization_id: organization.id });
         if (balance.error || objectValue(balance.data).accessAllowed !== true) throw new Error("assistant_access_not_entitled");
