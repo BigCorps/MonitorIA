@@ -26,6 +26,7 @@ import { TrialCountdown } from "@/app/dashboard/trial/trial-countdown";
 import { VipLiveRefresh } from "@/src/components/vip-live-refresh";
 import { getVipTrialLiveSnapshotByProject } from "@/src/vip/live";
 import { VipAssistantPanel } from "./vip-assistant-panel";
+import { VipTrialEvents } from "./vip-trial-events";
 import { getVipPlanCatalog, getVipProjectForOrganization } from "@/src/vip/server";
 import { refreshVipOnboarding } from "@/src/vip/onboarding-server";
 import {
@@ -57,24 +58,6 @@ function objectValue(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-function money(cents: number) {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    maximumFractionDigits: 2,
-  }).format(cents / 100);
-}
-
-function projectKindLabel(value: string) {
-  const labels: Record<string, string> = {
-    enterprise: "Grande empresa",
-    large_monitoring: "Operação de monitoramento",
-    scientific: "Projeto científico",
-    other: "Projeto especial",
-  };
-  return labels[value] ?? "Projeto VIP";
 }
 
 export default async function VipOnboardingPage({ searchParams }: Props) {
@@ -114,12 +97,6 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
   const progress = vipProgressPercent(onboarding.status, onboarding.attentionCode);
 
   const admin = createAdminClient();
-  const { data: seller } = await admin
-    .from("sales_operators")
-    .select("name,email")
-    .eq("id", refreshedProject.salesOperatorId)
-    .maybeSingle();
-
   let context: {
     camera: {
       id: string;
@@ -262,50 +239,8 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
       </header>
 
       <section className={styles.shell}>
-        <aside className={styles.summary}>
-          <span className={styles.eyebrow}>IMPLANTAÇÃO ACOMPANHADA</span>
-          <h1>{refreshedProject.name}</h1>
-          <p>
-            {projectKindLabel(refreshedProject.projectKind)} ·{" "}
-            {refreshedProject.expectedCameraCount} câmeras previstas
-          </p>
-
-          <div className={styles.contractCard}>
-            <span>PROJETO SELECIONADO</span>
-            <strong>{plan?.displayName ?? refreshedProject.selectedPlanCode}</strong>
-            {plan ? (
-              <>
-                <small>
-                  {plan.includedCameras} câmeras Intensive incluídas
-                </small>
-                <small>
-                  {money(plan.monthlyAmountCents)}/mês ·{" "}
-                  {money(plan.annualAmountCents)}/ano
-                </small>
-              </>
-            ) : null}
-          </div>
-
-          <div className={styles.sellerCard}>
-            <span>ESPECIALISTA RESPONSÁVEL</span>
-            <strong>{seller?.name ? String(seller.name) : "Equipe MonitorIA VIP"}</strong>
-            {seller?.email ? <small>{String(seller.email)}</small> : null}
-            <p>
-              Seu especialista acompanha esta implantação e a demonstração.
-              Nenhuma senha de câmera é exibida para o vendedor.
-            </p>
-          </div>
-
-          <div className={styles.resumeCard}>
-            <strong>Seu progresso fica salvo</strong>
-            <p>
-              Pode sair e voltar quando precisar. O MonitorIA retorna exatamente
-              à próxima ação necessária, sem reiniciar o teste.
-            </p>
-          </div>
-        </aside>
-
         <section className={styles.content}>
+          <span className={styles.eyebrow}>IMPLANTAÇÃO ACOMPANHADA</span>
           <div className={styles.progressCard}>
             <div className={styles.progressHeading}>
               <div>
@@ -595,7 +530,10 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                   ))}
                 </div>
 
-                <VipAssistantPanel initialRemaining={live.assistantRemaining} />
+                <div className={styles.trialWorkspace}>
+                  <VipTrialEvents organizationId={organization.id} trialId={live.trialId} />
+                  <VipAssistantPanel initialRemaining={live.assistantRemaining} />
+                </div>
               </div>
             ) : null}
 
@@ -617,10 +555,13 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                   <div><span>PESQUISA IA</span><strong>{live.assistantRemaining}</strong><small>perguntas restantes</small></div>
                   <div><span>STATUS</span><strong>Concluído</strong><small>captura encerrada</small></div>
                 </div>
-                <VipAssistantPanel
-                  initialRemaining={live.assistantRemaining}
-                  trialFinished
-                />
+                <div className={styles.trialWorkspace}>
+                  <VipTrialEvents organizationId={organization.id} trialId={live.trialId} />
+                  <VipAssistantPanel
+                    initialRemaining={live.assistantRemaining}
+                    trialFinished
+                  />
+                </div>
                 <strong className={styles.inlineNotice}>
                   O Gate 4 transformará esses dados no relatório de prova de valor e na proposta comercial, sem sair deste fluxo.
                 </strong>
