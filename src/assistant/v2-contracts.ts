@@ -115,6 +115,9 @@ export type AssistantDirectoryV2 = AssistantDirectory & {
 
 export type AssistantHistoryItemV2 = AssistantHistoryItem & {
   plan?: AssistantPlanV2 | AssistantPlan | null;
+  window?: { fromIso: string; toIso: string } | null;
+  cameraIds?: string[];
+  windowExact?: boolean;
 };
 
 export type AssistantExecutionResult = {

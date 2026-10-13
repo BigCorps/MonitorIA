@@ -3,6 +3,7 @@
 import { SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 
 import Link from "next/link";
+import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -446,7 +447,7 @@ export function AssistantChat({
       });
 
       const data = (await response.json()) as
-        QueryResponse | { ok: false; error: string };
+        QueryResponse | { ok: false; error: string; message?: string };
 
       if (!response.ok || !data.ok) {
         const code = "error" in data ? data.error : "unknown";
@@ -459,11 +460,10 @@ export function AssistantChat({
           throw new Error(SCOPED_SEARCH_UNAVAILABLE_MESSAGE);
         }
         if (code === "assistant_scope_invalid") {
-          throw new Error("Os filtros não são compatíveis. Confira a câmera, o local e o período e tente novamente.");
+          throw new Error(assistantErrorMessage(code));
         }
-        throw new Error(
-          "O Assistente não conseguiu concluir a pesquisa agora.",
-        );
+        throw new Error(!data.ok && code === "assistant_clarification_required" && data.message
+          ? data.message : assistantErrorMessage(code));
       }
 
       setThreadId(data.threadId);

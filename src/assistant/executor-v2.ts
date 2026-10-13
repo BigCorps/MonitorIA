@@ -31,6 +31,7 @@ async function rpc(supabase: any, name: string, args: Record<string, unknown>) {
     }
     throw new Error(`${name}: ${result.error.message}`);
   }
+  if (objectValue(result.data).error) throw new Error("assistant_execution_unavailable");
   return result.data;
 }
 

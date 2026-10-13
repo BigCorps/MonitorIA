@@ -68,7 +68,7 @@ try:
   time.sleep(.2)
  else:raise RuntimeError('real_platform_migrations_not_ready')
  run('restore',sys.executable,str(FIX/'restore.py'))
- ts('auth-fixtures');run('seed',sys.executable,str(FIX/'seed.py'));ts('storage-fixtures')
+ ts('auth-fixtures');run('seed',sys.executable,str(FIX/'seed.py'));ts('storage-fixtures');run('followup-seed',sys.executable,str(FIX/'followup-seed.py'))
  run('web-build-runner',sys.executable,str(FIX/'start-web.py'),'build')
  # Build exceeds actual Auth JWT TTL, ensuring original JWT is expired naturally.
  # Wait natural expiry plus PostgREST JWT validation grace (30 s), with 5 s margin.
@@ -82,7 +82,7 @@ try:
  ts('direct-storage')
  if args.https_checkpoint:
   run('https-checkpoint',sys.executable,str(FIX/'https-checkpoint.py'));pace_queries()
- ts('run-integrated');pace_queries();ts('lexical-checks');run('retention-checks',sys.executable,str(FIX/'retention-checks.py'))
+ ts('run-integrated');pace_queries();ts('followup-checks');pace_queries();ts('lexical-checks');run('retention-checks',sys.executable,str(FIX/'retention-checks.py'))
  with psycopg.connect(host=str(OUT/'socket'),dbname='postgres',user='postgres') as c:
   assert c.execute('select enabled,backfill_enabled,automatic_enrollment from private.assistant_embedding_control_v3').fetchone()[0:3]==(False,False,False)
   assert c.execute('select count(*) from public.event_embeddings').fetchone()[0]==0
