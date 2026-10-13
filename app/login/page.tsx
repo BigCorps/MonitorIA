@@ -119,16 +119,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           {error ? <div className="form-alert error">{error}</div> : null}
 
           {wantsSignup ? (
-            <>
-              <div className={loginStyles.accountWarning}>
-                <strong>Já usou este e-mail no MonitorIA?</strong>
-                <span>
-                  Não crie uma segunda conta. Volte para o login e use o mesmo
-                  método de acesso, recuperação de senha ou link por e-mail.
-                </span>
-              </div>
-              <SignupWizard />
-            </>
+            <SignupWizard />
           ) : (
             <>
               <div className={loginStyles.methodGuide}>
