@@ -8,16 +8,14 @@ import {
   salesTrialEventTypeLabel,
 } from "@/src/lib/trial-results";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { VipLiveRefresh } from "@/src/components/vip-live-refresh";
 import { getVipTrialLiveSnapshotByProject } from "@/src/vip/live";
-import {
-  getVipBillingSummary,
-  getVipContractForProject,
-  getVipProposalForProject,
-} from "@/src/vip/proposal";
+import { getVipBillingSummary, getVipContractForProject } from "@/src/vip/proposal";
 import { getVipPlanCatalog, getVipProjectForOrganization } from "@/src/vip/server";
 import { VipAssistantPanel } from "@/app/vip/onboarding/vip-assistant-panel";
-import { acceptVipProposalAction } from "./actions";
+import { chooseVipPlanAction } from "./actions";
+import { quoteVipPlan } from "@/src/vip/catalog";
+import { VIP_ONBOARDING_STEPS, vipProgressPercent, vipStepIndex } from "@/src/vip/onboarding";
+import onboardingStyles from "@/app/vip/onboarding/vip-onboarding.module.css";
 import { VipPaymentPanel } from "./vip-payment-panel";
 import styles from "./vip-closing.module.css";
 
@@ -41,16 +39,6 @@ function formatDate(value: string | null) {
   }).format(new Date(value));
 }
 
-function projectKindLabel(value: string) {
-  const labels: Record<string, string> = {
-    enterprise: "Grande empresa",
-    large_monitoring: "Operação de monitoramento",
-    scientific: "Projeto científico",
-    other: "Projeto especial",
-  };
-  return labels[value] ?? "Projeto VIP";
-}
-
 export default async function VipClosingPage({ searchParams }: Props) {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
@@ -69,8 +57,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
   if (project.status === "active") redirect("/vip/dashboard");
   if (project.status === "cancelled") redirect("/vip/access");
 
-  const [proposal, contract, results, live, plans, query] = await Promise.all([
-    getVipProposalForProject(project.id),
+  const [contract, results, live, plans, query] = await Promise.all([
     getVipContractForProject(project.id),
     getSalesTrialResultsForOrganization(organization.id),
     getVipTrialLiveSnapshotByProject(project.id),
@@ -102,26 +89,10 @@ export default async function VipClosingPage({ searchParams }: Props) {
       redirect("/vip/dashboard?message=Ambiente+VIP+ativado");
     }
   }
-  const { data: seller } = await admin
-    .from("sales_operators")
-    .select("name,email")
-    .eq("id", project.salesOperatorId)
-    .maybeSingle();
-
   const canManage = ["owner", "admin"].includes(organization.role);
-  const selectedPlan = proposal
-    ? plans.find((item) => item.code === proposal.planCode) ?? null
-    : plans.find((item) => item.code === project.selectedPlanCode) ?? null;
-  const monthlyRecommended = proposal
-    ? plans.find(
-        (item) => item.code === proposal.recommendedMonthlyPlanCode,
-      ) ?? null
-    : null;
-  const annualRecommended = proposal
-    ? plans.find(
-        (item) => item.code === proposal.recommendedAnnualPlanCode,
-      ) ?? null
-    : null;
+  const selectedPlan = plans.find((item) => item.code === (contract?.planCode ?? project.selectedPlanCode)) ?? null;
+  const progress = vipProgressPercent(project.status);
+  const stepIndex = vipStepIndex(project.status);
 
   const message = firstValue(query.message);
   const error = firstValue(query.error);
@@ -144,57 +115,81 @@ export default async function VipClosingPage({ searchParams }: Props) {
         </div>
       </header>
 
+
       <section className={styles.shell}>
-        <aside className={styles.aside}>
-          <span className={styles.eyebrow}>FECHAMENTO ASSISTIDO</span>
-          <h1>{project.name}</h1>
-          <p>
-            {projectKindLabel(project.projectKind)} ·{" "}
-            {proposal?.cameraCount ?? project.expectedCameraCount} câmeras
-          </p>
-
-          <div className={styles.sellerCard}>
-            <span>SEU ESPECIALISTA</span>
-            <strong>
-              {seller?.name ? String(seller.name) : "Equipe MonitorIA VIP"}
-            </strong>
-            {seller?.email ? (
-              <a href={`mailto:${String(seller.email)}`}>
-                {String(seller.email)}
-              </a>
-            ) : null}
-            <p>
-              O especialista pode ajustar o pacote antes do aceite. O cliente
-              escolhe apenas a periodicidade da proposta apresentada.
-            </p>
-          </div>
-
-          <div className={styles.summaryCard}>
-            <span>PROGRESSO</span>
-            <div><i>✓</i><b>Piloto concluído</b></div>
-            <div data-current={project.status === "trial_completed"}>
-              <i>8</i><b>Proposta</b>
-            </div>
-            <div data-current={project.status === "proposal"}>
-              <i>8</i><b>Escolha comercial</b>
-            </div>
-            <div data-current={project.status === "payment_pending"}>
-              <i>9</i><b>Pagamento</b>
-            </div>
-          </div>
-
-          <div className={styles.safetyCard}>
-            <strong>Configuração preservada</strong>
-            <p>
-              O pagamento não recria câmeras nem apaga o piloto. A ativação
-              definitiva reaproveita o projeto e o contexto já configurados.
-            </p>
-          </div>
-        </aside>
-
         <section className={styles.content}>
+          <span className={styles.eyebrow}>IMPLANTAÇÃO ACOMPANHADA · MONITORIA VIP</span>
+          <section className={onboardingStyles.progressCard} aria-label="Progresso da implantação VIP">
+            <div className={onboardingStyles.progressHeading}>
+              <div><span>PROGRESSO DA IMPLANTAÇÃO</span><strong>{progress}%</strong></div>
+              <div className={onboardingStyles.progressTrack}><i style={{ width: `${progress}%` }} /></div>
+            </div>
+            <div className={onboardingStyles.steps}>
+              {VIP_ONBOARDING_STEPS.map((step, index) => (
+                <div key={step.id}
+                  data-current={index === stepIndex}
+                  data-complete={index < stepIndex || project.status === "active"}>
+                  <span>{index < stepIndex ? "✓" : index + 1}</span>
+                  <small>{step.label}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+
           {message ? <div className={styles.success}>{message}</div> : null}
           {error ? <div className={styles.error}>{error}</div> : null}
+
+          {!contract && ["trial_completed", "proposal"].includes(project.status) ? (
+            <section className={styles.plansPanel} aria-label="Planos e contratação do MonitorIA VIP">
+              <div className={styles.plansHeading}>
+                <span>ETAPA 7 · ESCOLHA SEU PLANO</span>
+                <h1>Seu teste terminou. Escolha o MonitorIA VIP ideal para sua operação.</h1>
+                <p>O piloto está salvo. Escolha um dos planos oficiais e a periodicidade; a cobrança Pix aparece aqui mesmo, sem esperar uma proposta do vendedor.</p>
+                <small>Quantidade prevista: <strong>{project.expectedCameraCount} câmeras</strong>. Os valores são calculados pelo servidor com o catálogo oficial.</small>
+              </div>
+              <div className={styles.plansGrid}>
+                {plans.map((item) => {
+                  const monthly = quoteVipPlan(item, project.expectedCameraCount, "monthly");
+                  const annual = quoteVipPlan(item, project.expectedCameraCount, "annual");
+                  const monthlyTotal = monthly.baseContractCents + monthly.excessMonthlyTotalCents;
+                  const annualInitial = annual.baseContractCents + annual.excessMonthlyTotalCents;
+                  return (
+                    <article key={item.code} className={styles.planCard} data-selected={item.code === project.selectedPlanCode}>
+                      <span>{item.displayName}</span>
+                      <p>{item.shortDescription}</p>
+                      <div className={styles.planCameraCount}>{item.includedCameras} câmeras incluídas
+                        {monthly.excessCameras > 0 ? <small> + {monthly.excessCameras} excedente(s) para sua quantidade</small> : null}
+                      </div>
+                      <div className={styles.planChoice}>
+                        <span>MENSAL</span>
+                        <strong>{formatBrl(monthlyTotal)}<small>/mês</small></strong>
+                        {monthly.excessCameras > 0 ? <small>Inclui {formatBrl(monthly.excessMonthlyTotalCents)}/mês pelos excedentes.</small> : <small>Sem excedentes na quantidade prevista.</small>}
+                        <form action={chooseVipPlanAction}>
+                          <input type="hidden" name="plan_code" value={item.code} />
+                          <input type="hidden" name="billing_cycle" value="monthly" />
+                          <button type="submit" disabled={!canManage}>Contratar mensal</button>
+                        </form>
+                      </div>
+                      <div className={styles.planChoice}>
+                        <span>ANUAL</span>
+                        <strong>{formatBrl(annualInitial)}<small> no Pix inicial</small></strong>
+                        <small>{annual.excessCameras > 0
+                          ? `Base anual + 1º mês de ${annual.excessCameras} excedente(s); excedentes seguintes cobrados mensalmente.`
+                          : "Base anual pré-paga. Sem excedentes na quantidade prevista."}</small>
+                        <form action={chooseVipPlanAction}>
+                          <input type="hidden" name="plan_code" value={item.code} />
+                          <input type="hidden" name="billing_cycle" value="annual" />
+                          <button type="submit" disabled={!canManage}>Contratar anual</button>
+                        </form>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!canManage ? <p className={styles.permissionNote}>Peça ao proprietário ou administrador da organização para concluir a contratação.</p> : null}
+              <p className={styles.plansFootnote}>Todos os planos VIP usam análise Intensive. A contratação preserva as câmeras e os perfis configurados no piloto. Nenhuma cobrança é gerada antes da sua escolha.</p>
+            </section>
+          ) : null}
 
           <section className={styles.hero}>
             <div>
@@ -283,147 +278,11 @@ export default async function VipClosingPage({ searchParams }: Props) {
             </section>
           ) : null}
 
-          {project.status === "trial_completed" && !proposal ? (
-            <section className={styles.waitingProposal}>
-              <VipLiveRefresh intervalMs={15_000} />
-              <span>PROPOSTA EM PREPARAÇÃO</span>
-              <h2>Seu especialista está transformando o piloto em uma proposta.</h2>
-              <p>
-                Os preços não são inventados pelo vendedor: ele escolhe um dos
-                pacotes oficiais e a quantidade prevista de câmeras. O servidor
-                calcula os excedentes e congela o snapshot que aparecerá aqui.
-              </p>
-              {seller?.email ? (
-                <a href={`mailto:${String(seller.email)}`}>
-                  Falar com o especialista
-                </a>
-              ) : null}
-            </section>
-          ) : null}
-
-          {project.status === "proposal" && proposal ? (
-            <section className={styles.proposalPanel}>
-              <div className={styles.proposalHeader}>
-                <div>
-                  <span>PROPOSTA VIP · VERSÃO {proposal.version}</span>
-                  <h2>{selectedPlan?.displayName ?? proposal.planCode}</h2>
-                  <p>
-                    {proposal.cameraCount} câmeras previstas ·{" "}
-                    {proposal.pricing.includedCameras} incluídas no pacote
-                    {proposal.pricing.excessCameraCount > 0
-                      ? ` · ${proposal.pricing.excessCameraCount} excedente(s)`
-                      : ""}
-                  </p>
-                </div>
-                <div>
-                  <small>VALOR POR EXCEDENTE</small>
-                  <strong>
-                    {formatBrl(proposal.pricing.excessCameraMonthlyCents)}/mês
-                  </strong>
-                </div>
-              </div>
-
-              {(proposal.recommendedMonthlyPlanCode !== proposal.planCode ||
-                proposal.recommendedAnnualPlanCode !== proposal.planCode) ? (
-                <div className={styles.economyNotice}>
-                  <strong>O sistema encontrou uma possível economia.</strong>
-                  <p>
-                    {proposal.recommendedMonthlyPlanCode !== proposal.planCode
-                      ? `No mensal, ${monthlyRecommended?.displayName ?? proposal.recommendedMonthlyPlanCode} é o pacote de menor custo para ${proposal.cameraCount} câmeras. `
-                      : ""}
-                    {proposal.recommendedAnnualPlanCode !== proposal.planCode
-                      ? `No anual, ${annualRecommended?.displayName ?? proposal.recommendedAnnualPlanCode} é o pacote de menor custo estimado para ${proposal.cameraCount} câmeras.`
-                      : ""}
-                  </p>
-                  <small>
-                    Nada é trocado automaticamente. Peça ao especialista para
-                    atualizar a proposta antes de aceitar, se desejar.
-                  </small>
-                </div>
-              ) : null}
-
-              <div className={styles.offerGrid}>
-                <article className={styles.offer}>
-                  <span>MENSAL</span>
-                  <strong>{formatBrl(proposal.pricing.monthlyPayNowCents)}</strong>
-                  <small>por mês com a quantidade atual</small>
-                  <dl>
-                    <div>
-                      <dt>Pacote</dt>
-                      <dd>{formatBrl(proposal.pricing.monthlyBaseCents)}</dd>
-                    </div>
-                    <div>
-                      <dt>Excedentes</dt>
-                      <dd>{formatBrl(proposal.pricing.monthlyExcessCents)}</dd>
-                    </div>
-                    <div>
-                      <dt>Estimativa em 12 meses</dt>
-                      <dd>
-                        {formatBrl(
-                          proposal.pricing.monthlyEstimatedFirstYearCents,
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                  <form action={acceptVipProposalAction}>
-                    <input type="hidden" name="proposal_id" value={proposal.id} />
-                    <input type="hidden" name="billing_cycle" value="monthly" />
-                    <button type="submit" disabled={!canManage}>
-                      Escolher mensal
-                    </button>
-                  </form>
-                </article>
-
-                <article className={`${styles.offer} ${styles.annualOffer}`}>
-                  <span>ANUAL · BASE PRÉ-PAGA</span>
-                  <strong>{formatBrl(proposal.pricing.annualPayNowCents)}</strong>
-                  <small>agora: base anual + 1º mês dos excedentes</small>
-                  <dl>
-                    <div>
-                      <dt>Base anual</dt>
-                      <dd>{formatBrl(proposal.pricing.annualBaseCents)}</dd>
-                    </div>
-                    <div>
-                      <dt>Excedentes no pagamento inicial</dt>
-                      <dd>{formatBrl(proposal.pricing.monthlyExcessCents)}</dd>
-                    </div>
-                    <div>
-                      <dt>1º ano estimado*</dt>
-                      <dd>
-                        {formatBrl(
-                          proposal.pricing.annualEstimatedFirstYearCents,
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                  <p>
-                    *Os excedentes continuam mensais e acompanham a quantidade
-                    ativa. A estimativa considera a quantidade atual por 12 meses.
-                  </p>
-                  <form action={acceptVipProposalAction}>
-                    <input type="hidden" name="proposal_id" value={proposal.id} />
-                    <input type="hidden" name="billing_cycle" value="annual" />
-                    <button type="submit" disabled={!canManage}>
-                      Escolher anual
-                    </button>
-                  </form>
-                </article>
-              </div>
-
-              {!canManage ? (
-                <p className={styles.permissionNote}>
-                  Entre como proprietário ou administrador da empresa para aceitar
-                  a proposta.
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-
           {project.status === "payment_pending" && contract ? (
             <section className={styles.contractPanel}>
               <div className={styles.contractHeader}>
                 <div>
-                  <span>CONTRATO ACEITO</span>
+                  <span>PLANO CONTRATADO</span>
                   <h2>
                     {selectedPlan?.displayName ?? contract.planCode} ·{" "}
                     {contract.billingCycle === "annual" ? "Anual" : "Mensal"}
@@ -475,7 +334,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
                 />
               ) : (
                 <div className={styles.error}>
-                  A proposta foi aceita, mas a fatura ainda não pôde ser carregada.
+                  Seu plano foi selecionado, mas a fatura ainda não pôde ser carregada.
                 </div>
               )}
             </section>
