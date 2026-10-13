@@ -21,7 +21,7 @@ test("the new trial remains protected by owner auth, verified email, and one-tri
 });
 
 test("the database pins multicamera Standard to the exact 60-minute capture window", () => {
-  const guard = readFileSync("supabase/migrations/20261013190915_standard_trial_multicamera_integrity.sql", "utf8");
+  const guard = readFileSync("supabase/migrations/20261013191016_standard_trial_multicamera_integrity.sql", "utf8");
   assert.match(guard, /trial_runs_standard_multicamera_contract_v1/);
   assert.match(guard, /metadata->>'standardTrial' is distinct from 'multicamera_60m'/);
   assert.match(guard, /capture_ends_at = capture_started_at \+ interval '60 minutes'/);
