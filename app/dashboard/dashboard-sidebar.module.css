@@ -436,3 +436,6 @@
   font-size: 0.82em;
   vertical-align: 0.08em;
 }
+
+.vipBadge{display:inline-flex;align-items:center;margin-left:9px;padding:3px 7px;border:1px solid #947524;border-radius:999px;color:#f0d478;font-size:9px;letter-spacing:.02em;font-weight:950;vertical-align:middle}
+.disabledLink{border:1px solid transparent}
