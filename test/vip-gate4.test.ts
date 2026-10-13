@@ -127,3 +127,27 @@ test("reabertura repetida procura somente o contrato awaiting_payment mais recen
   assert.match(sql, /limit 1/);
   assert.match(sql, /vip_payment_already_confirmed/);
 });
+
+
+test("VIP: escolha de planos vem após resultados e Pesquisa IA, sem perder o progresso", async () => {
+  const [page, steps] = await Promise.all([
+    read("app/vip/closing/page.tsx"),
+    read("src/vip/onboarding.ts"),
+  ]);
+  assert.ok(page.indexOf("VIP_ONBOARDING_STEPS") >= 0);
+  assert.ok(page.lastIndexOf("initialRemaining={assistantRemaining}") < page.lastIndexOf('["trial_completed", "proposal"].includes(project.status)'));
+  assert.ok(page.indexOf("PROVA DE VALOR") < page.lastIndexOf("ETAPA 7 · ESCOLHA SEU PLANO"));
+  assert.match(steps, /\{ id: "plans", label: "Planos" \}/);
+  assert.match(steps, /\{ id: "payment", label: "Pagamento" \}/);
+  assert.match(steps, /\{ id: "activation", label: "Ativação" \}/);
+});
+
+test("VIP: migration de billing adiciona base e excedentes sem remover tipos anteriores", async () => {
+  const sql = await read("supabase/migrations/20261013154619_vip_invoice_item_types.sql");
+  for (const type of ["camera_subscription", "camera_upgrade", "assistant_package", "addon", "adjustment", "vip_contract_base", "vip_contract_excess"]) {
+    assert.match(sql, new RegExp(type));
+  }
+  assert.match(sql, /vip_invoice_item_type_constraint_drift/);
+  assert.match(sql, /validate constraint billing_invoice_items_item_type_check/);
+  assert.doesNotMatch(sql, /update\s+public\.|delete\s+from\s+public\./i);
+});

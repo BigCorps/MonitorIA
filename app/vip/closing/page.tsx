@@ -139,58 +139,6 @@ export default async function VipClosingPage({ searchParams }: Props) {
           {message ? <div className={styles.success}>{message}</div> : null}
           {error ? <div className={styles.error}>{error}</div> : null}
 
-          {!contract && ["trial_completed", "proposal"].includes(project.status) ? (
-            <section className={styles.plansPanel} aria-label="Planos e contratação do MonitorIA VIP">
-              <div className={styles.plansHeading}>
-                <span>ETAPA 7 · ESCOLHA SEU PLANO</span>
-                <h1>Seu teste terminou. Escolha o MonitorIA VIP ideal para sua operação.</h1>
-                <p>O piloto está salvo. Escolha um dos planos oficiais e a periodicidade; a cobrança Pix aparece aqui mesmo, sem esperar uma proposta do vendedor.</p>
-                <small>Quantidade prevista: <strong>{project.expectedCameraCount} câmeras</strong>. Os valores são calculados pelo servidor com o catálogo oficial.</small>
-              </div>
-              <div className={styles.plansGrid}>
-                {plans.map((item) => {
-                  const monthly = quoteVipPlan(item, project.expectedCameraCount, "monthly");
-                  const annual = quoteVipPlan(item, project.expectedCameraCount, "annual");
-                  const monthlyTotal = monthly.baseContractCents + monthly.excessMonthlyTotalCents;
-                  const annualInitial = annual.baseContractCents + annual.excessMonthlyTotalCents;
-                  return (
-                    <article key={item.code} className={styles.planCard} data-selected={item.code === project.selectedPlanCode}>
-                      <span>{item.displayName}</span>
-                      <p>{item.shortDescription}</p>
-                      <div className={styles.planCameraCount}>{item.includedCameras} câmeras incluídas
-                        {monthly.excessCameras > 0 ? <small> + {monthly.excessCameras} excedente(s) para sua quantidade</small> : null}
-                      </div>
-                      <div className={styles.planChoice}>
-                        <span>MENSAL</span>
-                        <strong>{formatBrl(monthlyTotal)}<small>/mês</small></strong>
-                        {monthly.excessCameras > 0 ? <small>Inclui {formatBrl(monthly.excessMonthlyTotalCents)}/mês pelos excedentes.</small> : <small>Sem excedentes na quantidade prevista.</small>}
-                        <form action={chooseVipPlanAction}>
-                          <input type="hidden" name="plan_code" value={item.code} />
-                          <input type="hidden" name="billing_cycle" value="monthly" />
-                          <button type="submit" disabled={!canManage}>Contratar mensal</button>
-                        </form>
-                      </div>
-                      <div className={styles.planChoice}>
-                        <span>ANUAL</span>
-                        <strong>{formatBrl(annualInitial)}<small> no Pix inicial</small></strong>
-                        <small>{annual.excessCameras > 0
-                          ? `Base anual + 1º mês de ${annual.excessCameras} excedente(s); excedentes seguintes cobrados mensalmente.`
-                          : "Base anual pré-paga. Sem excedentes na quantidade prevista."}</small>
-                        <form action={chooseVipPlanAction}>
-                          <input type="hidden" name="plan_code" value={item.code} />
-                          <input type="hidden" name="billing_cycle" value="annual" />
-                          <button type="submit" disabled={!canManage}>Contratar anual</button>
-                        </form>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-              {!canManage ? <p className={styles.permissionNote}>Peça ao proprietário ou administrador da organização para concluir a contratação.</p> : null}
-              <p className={styles.plansFootnote}>Todos os planos VIP usam análise Intensive. A contratação preserva as câmeras e os perfis configurados no piloto. Nenhuma cobrança é gerada antes da sua escolha.</p>
-            </section>
-          ) : null}
-
           {project.status === "payment_pending" && contract ? (
             <section className={styles.contractPanel}>
               <div className={styles.contractHeader}>
@@ -337,6 +285,58 @@ export default async function VipClosingPage({ searchParams }: Props) {
                 initialRemaining={assistantRemaining}
                 trialFinished
               />
+            </section>
+          ) : null}
+
+          {!contract && ["trial_completed", "proposal"].includes(project.status) ? (
+            <section className={styles.plansPanel} aria-label="Planos e contratação do MonitorIA VIP">
+              <div className={styles.plansHeading}>
+                <span>ETAPA 7 · ESCOLHA SEU PLANO</span>
+                <h1>Seu teste terminou. Escolha o MonitorIA VIP ideal para sua operação.</h1>
+                <p>O piloto está salvo. Escolha um dos planos oficiais e a periodicidade; a cobrança Pix aparece aqui mesmo, sem esperar uma proposta do vendedor.</p>
+                <small>Quantidade prevista: <strong>{project.expectedCameraCount} câmeras</strong>. Os valores são calculados pelo servidor com o catálogo oficial.</small>
+              </div>
+              <div className={styles.plansGrid}>
+                {plans.map((item) => {
+                  const monthly = quoteVipPlan(item, project.expectedCameraCount, "monthly");
+                  const annual = quoteVipPlan(item, project.expectedCameraCount, "annual");
+                  const monthlyTotal = monthly.baseContractCents + monthly.excessMonthlyTotalCents;
+                  const annualInitial = annual.baseContractCents + annual.excessMonthlyTotalCents;
+                  return (
+                    <article key={item.code} className={styles.planCard} data-selected={item.code === project.selectedPlanCode}>
+                      <span>{item.displayName}</span>
+                      <p>{item.shortDescription}</p>
+                      <div className={styles.planCameraCount}>{item.includedCameras} câmeras incluídas
+                        {monthly.excessCameras > 0 ? <small> + {monthly.excessCameras} excedente(s) para sua quantidade</small> : null}
+                      </div>
+                      <div className={styles.planChoice}>
+                        <span>MENSAL</span>
+                        <strong>{formatBrl(monthlyTotal)}<small>/mês</small></strong>
+                        {monthly.excessCameras > 0 ? <small>Inclui {formatBrl(monthly.excessMonthlyTotalCents)}/mês pelos excedentes.</small> : <small>Sem excedentes na quantidade prevista.</small>}
+                        <form action={chooseVipPlanAction}>
+                          <input type="hidden" name="plan_code" value={item.code} />
+                          <input type="hidden" name="billing_cycle" value="monthly" />
+                          <button type="submit" disabled={!canManage}>Contratar mensal</button>
+                        </form>
+                      </div>
+                      <div className={styles.planChoice}>
+                        <span>ANUAL</span>
+                        <strong>{formatBrl(annualInitial)}<small> no Pix inicial</small></strong>
+                        <small>{annual.excessCameras > 0
+                          ? `Base anual + 1º mês de ${annual.excessCameras} excedente(s); excedentes seguintes cobrados mensalmente.`
+                          : "Base anual pré-paga. Sem excedentes na quantidade prevista."}</small>
+                        <form action={chooseVipPlanAction}>
+                          <input type="hidden" name="plan_code" value={item.code} />
+                          <input type="hidden" name="billing_cycle" value="annual" />
+                          <button type="submit" disabled={!canManage}>Contratar anual</button>
+                        </form>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!canManage ? <p className={styles.permissionNote}>Peça ao proprietário ou administrador da organização para concluir a contratação.</p> : null}
+              <p className={styles.plansFootnote}>Todos os planos VIP usam análise Intensive. A contratação preserva as câmeras e os perfis configurados no piloto. Nenhuma cobrança é gerada antes da sua escolha.</p>
             </section>
           ) : null}
 
