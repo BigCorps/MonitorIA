@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { eventTypeLabel } from "../src/lib/event-labels";
+import { eventTypeLabel, vipEventTypeLabel } from "../src/lib/event-labels";
 import { salesTrialEventTypeLabel } from "../src/lib/trial-results";
 
 test("VIP: principais acontecimentos são sempre apresentados em português", () => {
@@ -18,7 +18,8 @@ test("VIP: principais acontecimentos são sempre apresentados em português", ()
     "unknown_new_code": "Acontecimento não classificado",
   };
   for (const [code, portuguese] of Object.entries(cases)) {
-    assert.equal(eventTypeLabel(code), portuguese);
+    assert.equal(vipEventTypeLabel(code), portuguese);
+    if (code !== "unknown_new_code") assert.equal(eventTypeLabel(code), portuguese);
     assert.equal(salesTrialEventTypeLabel(code), portuguese);
   }
 });
@@ -30,7 +31,7 @@ test("VIP: layout usa rótulos traduzidos, sem alterar códigos gravados", async
     readFile(new URL("../src/lib/trial-results.ts", import.meta.url), "utf8"),
   ]);
   assert.match(closing, /salesTrialEventTypeLabel\(item\.type\)/);
-  assert.match(events, /eventTypeLabel\(event\.type\)/);
+  assert.match(events, /vipEventTypeLabel\(event\.type\)/);
   assert.match(results, /salesTrialEventTypeLabel\(type\)/);
   assert.doesNotMatch(results, /EVENT_TYPE_LABELS: Record<string, string>/);
 });
