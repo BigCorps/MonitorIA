@@ -513,12 +513,33 @@ export async function POST(request: Request) {
       if (countError || count === null) throw new Error("vip_pilot_count_unavailable");
       verifiedPilotEventCount = count;
     }
+    // Enrich conversational answers with representative, RLS-authorized
+    // trial events. A lexical zero must not hide the actual pilot activity.
+    let pilotExamples: Array<{ time: string; camera: string; headline: string; summary: string }> = [];
+    if (vipPilot && verifiedPilotEventCount && verifiedPilotEventCount > 0) {
+      const { data: sample, error: sampleError } = await supabase.from("events")
+        .select("camera_id,started_at,headline,summary")
+        .eq("organization_id", organization.id).eq("trial_run_id", vipPilot.id)
+        .gte("started_at", fromIso).lt("started_at", toIso)
+        .is("deleted_at", null).gt("expires_at", requestNow.toISOString())
+        .order("started_at", { ascending: false }).limit(48);
+      if (sampleError) throw new Error("vip_pilot_sample_unavailable");
+      const valid = (sample ?? []).filter(event => allowedCameraIds.has(String(event.camera_id)));
+      const stride = Math.max(1, Math.floor(valid.length / 10));
+      const selected = valid.filter((_, index) => index % stride === 0).slice(0, 10);
+      pilotExamples = selected.map(event => ({
+        time: String(event.started_at), camera: cameras.find(camera => camera.id === event.camera_id)?.name ?? "Câmera",
+        headline: String(event.headline ?? "").slice(0, 180),
+        summary: String(event.summary ?? "").slice(0, 280),
+      }));
+    }
     const answered = await answerAssistantQuery({
       organizationId: organization.id, message: body.message, plan,
       retrievedData: localizedData, allowedEvidenceIds: executed.candidateEvidenceIds, history, evidence: authorizedEvidence,
       conversational: Boolean(vipPilot),
       pilotWindow: vipPilot ? { fromIso, toIso } : null,
       verifiedPilotEventCount,
+      pilotExamples,
       authorizeProvider: async () => {
         const balance = await supabase.rpc("get_assistant_balance", { p_organization_id: organization.id });
         if (balance.error || objectValue(balance.data).accessAllowed !== true) throw new Error("assistant_access_not_entitled");
