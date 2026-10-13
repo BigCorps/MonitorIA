@@ -20,6 +20,7 @@ import { DashboardSidebar } from "./dashboard-sidebar";
 import styles from "./overview.module.css";
 import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { FirstRunSetup } from "./first-run-setup";
+import { getVipProjectForOrganization } from "@/src/vip/server";
 import {
   getFirstRunStatusAction,
 } from "./first-run-status";
@@ -89,7 +90,10 @@ export default async function DashboardPage({ searchParams }: Props) {
     message && /(teste|demonstração).*(iniciad|andamento)/i.test(message),
   );
 
-  const firstRun = await getFirstRunStatusAction();
+  const [firstRun, vipProject] = await Promise.all([
+    getFirstRunStatusAction(),
+    getVipProjectForOrganization(organization.id),
+  ]);
 
   if (firstRun.stage < 5) {
     const intake = readOnboardingIntake(user.user_metadata);
@@ -185,9 +189,9 @@ export default async function DashboardPage({ searchParams }: Props) {
     },
     {
       label: "Plano atual",
-      value:
-        planLabels[organization.planCode] ??
-        organization.planCode,
+      value: vipProject?.status === "active"
+        ? `VIP ${vipProject.selectedPlanCode.replace(/^vip/i, "")}`
+        : planLabels[organization.planCode] ?? organization.planCode,
       helper: "configuração da organização",
     },
   ];
