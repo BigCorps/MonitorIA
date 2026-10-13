@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { isQaPreviewValid } from "./qa-preview-validation";
 
 /**
  * A 24-hour, unpaid QA preview is *not* an entitlement or a payment.
@@ -18,19 +19,6 @@ export type VipQaPreview = {
   excessCameras: number;
 };
 
-export function isQaPreviewValid(value: unknown, now = Date.now()): value is {
-  mode: "read_only";
-  invoiceNumber: string;
-  expiresAt: string;
-} {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const data = value as Record<string, unknown>;
-  const until = typeof data.expiresAt === "string" ? Date.parse(data.expiresAt) : NaN;
-  return data.mode === "read_only" &&
-    typeof data.invoiceNumber === "string" &&
-    /^MON-\d{4}-\d{6}$/.test(data.invoiceNumber) &&
-    Number.isFinite(until) && until > now;
-}
 
 export async function getVipQaPreviewForOrganization(
   organizationId: string,
