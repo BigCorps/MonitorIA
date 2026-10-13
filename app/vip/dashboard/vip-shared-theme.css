@@ -1,0 +1,72 @@
+
+/*
+ * VIP inherits exactly the Standard dashboard grid/sidebar/responsive shell.
+ * Scoped palette overrides only; Standard's CSS and navigation remain canonical.
+ */
+.vip-dashboard-shell {
+  --green: #d4af37;
+  --dashboard-surface: #101318;
+  --dashboard-surface-muted: #11161c;
+  --dashboard-text: #f5f5f4;
+  --dashboard-muted: #a0a9b5;
+  --dashboard-border: #2f343b;
+  min-height: 100vh;
+  background: #07090c;
+  color: #f5f5f4;
+}
+.vip-dashboard-shell .dashboard-sidebar {
+  background: #080b0f;
+  border-right: 1px solid rgba(212,175,55,.2);
+  color: #f5f5f4;
+}
+.vip-dashboard-shell .dashboard-sidebar nav a:hover,
+.vip-dashboard-shell .dashboard-sidebar nav a.active {
+  background: rgba(212,175,55,.095);
+  color: #f2d77b;
+}
+.vip-dashboard-shell .dashboard-sidebar nav a.active span,
+.vip-dashboard-shell .dashboard-brand > span:last-child > span {
+  color: #d4af37;
+}
+.vip-dashboard-shell .dashboard-sidebar nav a {
+  color: #aeb4bf;
+}
+.vip-dashboard-shell .dashboard-sidebar [aria-disabled="true"] {
+  display: flex;
+  min-height: 43px;
+  gap: 11px;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: #656e7b;
+  opacity: .65;
+  cursor: not-allowed;
+  font-size: 13px;
+  font-weight: 700;
+}
+.vip-dashboard-shell .dashboard-brand {
+  color: #fafafa;
+}
+.vip-dashboard-shell .dashboard-logo-mark {
+  border-color: rgba(212,175,55,.2);
+  background: rgba(212,175,55,.065);
+}
+.vip-dashboard-shell .sidebar-account {
+  color: #f1f3f5;
+}
+.vip-dashboard-shell .dashboard-content {
+  color: #f5f5f4;
+}
+.vip-dashboard-shell .dashboard-header h1 {
+  color: #f8f8f7;
+}
+.vip-dashboard-shell .dashboard-header p {
+  color: #aeb5bf;
+}
+@media(max-width:980px) {
+  .vip-dashboard-shell .dashboard-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid rgba(212,175,55,.19);
+    background: #080b0f !important;
+  }
+}
