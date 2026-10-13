@@ -279,7 +279,9 @@ export async function POST(request: Request) {
     const { data: trial, error: trialError } = await admin.from("trial_runs")
       .select("id,capture_started_at,capture_ends_at,exploration_ends_at,status")
       .eq("organization_id", organization.id).eq("vip_project_id", vipProject.id)
-      .eq("trial_mode", "sales_assisted").in("status", ["capture", "exploration"])
+      // trial_runs.status is the PostgreSQL enum trial_run_status. "capture" is NOT a valid member;
+      // using it rejects the entire PostgREST request (SQLSTATE 22P02), including valid exploration trials.
+      .eq("trial_mode", "sales_assisted").in("status", ["running", "capture_completed", "exploration"])
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (trialError || !trial || !trial.capture_started_at || !trial.capture_ends_at ||
       !trial.exploration_ends_at || Date.parse(trial.exploration_ends_at) <= requestNow.getTime()) {
