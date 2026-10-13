@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { getSalesTrialResultsForOrganization } from "@/src/lib/trial-results";
 import { createClient } from "@/src/lib/supabase/server";
 import { EVENT_TYPE_LABELS } from "@/src/lib/event-labels";
 import { VipEventMedia } from "./vip-event-media";
-import { vipDisplayText } from "./vip-display-text";
+import { vipDisplayText, vipGeneratedEventText } from "./vip-display-text";
 import { formatTrialDate } from "@/src/trial/status";
 import styles from "./vip-onboarding.module.css";
 
@@ -13,6 +12,7 @@ export async function VipTrialEvents({ organizationId, trialId }: {
 }) {
   let result;
   const mediaByEvent = new Map<string, { imageId: string | null; clipId: string | null }>();
+  const originalByEvent = new Map<string, { headline: unknown; summary: unknown; humanReviewed: boolean }>();
   const visibleIds = new Set<string>();
   try {
     result = await getSalesTrialResultsForOrganization(organizationId);
@@ -20,14 +20,18 @@ export async function VipTrialEvents({ organizationId, trialId }: {
       // The shared summary loader is administrative. Recheck visibility with
       // the user's session, RLS and retention before displaying any record.
       const supabase = await createClient();
-      const { data, error } = await supabase.from("events").select("id")
+      const { data, error } = await supabase.from("events").select("id,source_headline:analyzed_payload->>headline,source_summary:analyzed_payload->>summary,human_reviewed_at")
         .eq("organization_id", organizationId)
         .eq("trial_run_id", trialId)
         .in("id", result.recentEvents.map(event => event.id))
         .is("deleted_at", null)
         .gt("expires_at", new Date().toISOString());
       if (error) throw new Error("vip_trial_events_unavailable");
-      for (const row of data ?? []) visibleIds.add(String(row.id));
+      for (const row of data ?? []) {
+        const id = String(row.id);
+        visibleIds.add(id);
+        originalByEvent.set(id, { headline: row.source_headline, summary: row.source_summary, humanReviewed: row.human_reviewed_at !== null });
+      }
       if (visibleIds.size) {
         const { data: assets, error: mediaError } = await supabase.from("storage_assets")
           .select("id,event_id,kind,mime_type,frame_label")
@@ -62,25 +66,25 @@ export async function VipTrialEvents({ organizationId, trialId }: {
     <section className={styles.trialEvents} aria-label="Acontecimentos">
       <header>
         <div><span>ACONTECIMENTOS</span><h3>O que aconteceu no piloto</h3></div>
-        <Link href="/dashboard/trial/results">Ver resultados</Link>
       </header>
       <p>Até 12 registros recentes, atualizados automaticamente.</p>
       {events.length ? (
         <div className={styles.trialEventList}>
           {events.map(event => {
-            const title = vipDisplayText(event.headline);
+            const original = originalByEvent.get(event.id);
+            const title = vipGeneratedEventText(event.headline, original?.headline, original?.humanReviewed ?? true);
+            const summary = vipGeneratedEventText(event.summary, original?.summary, original?.humanReviewed ?? true);
             const media = mediaByEvent.get(event.id);
             return (
               <article key={event.id} className={styles.trialEvent}>
                 <VipEventMedia title={title} imageId={media?.imageId ?? null} clipId={media?.clipId ?? null} />
-                <Link href={`/dashboard/events/${event.id}`} prefetch={false} className={styles.trialEventDetails}>
+                <div className={styles.trialEventDetails}>
                   <span>{vipDisplayText(event.cameraName)} · {EVENT_TYPE_LABELS[event.type] ?? vipDisplayText(event.typeLabel)}</span>
                   <h4>{title}</h4>
-                  <p>{vipDisplayText(event.summary)}</p>
+                  <p>{summary}</p>
                   <time dateTime={event.startedAt}>{formatTrialDate(event.startedAt)}</time>
                   {event.requiresReview ? <small>Revisão recomendada</small> : null}
-                  <small>Ver detalhes →</small>
-                </Link>
+                </div>
               </article>
             );
           })}
