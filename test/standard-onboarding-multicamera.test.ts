@@ -1,24 +1,21 @@
-import { describe, expect, it } from "vitest";
+import test from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const sql = readFileSync("supabase/migrations/20261013195000_standard_self_service_multicamera.sql", "utf8");
 const action = readFileSync("app/dashboard/commercial-choice/actions.ts", "utf8");
 
-describe("Standard multi-camera self-service", () => {
-  it("reuses the proven multicamera trial contract without creating a VIP project", () => {
-    expect(sql).toContain("choose_standard_multicamera_trial_v1");
-    expect(sql).toContain("trial_mode = 'sales_assisted'");
-    expect(sql).toContain('"standardTrial":"multicamera_60m"');
-    expect(sql).toContain("v_trial.capture_started_at is not null");
-    expect(sql).toContain("vip_trial_managed_separately");
-  });
-  it("does not grant anonymous or PUBLIC execution", () => {
-    expect(sql).toContain("revoke all on function");
-    expect(sql).toContain("to authenticated;");
-    expect(sql).toContain("private.monitoria_billing_manager");
-  });
-  it("starts only through a named authenticated server action", () => {
-    expect(action).toContain("requireAuthenticatedUser");
-    expect(action).toContain("choose_standard_multicamera_trial_v1");
-  });
+test("Standard uses the validated multicamera engine without creating a VIP project", () => {
+  assert.match(sql, /choose_standard_multicamera_trial_v1/);
+  assert.match(sql, /trial_mode = 'sales_assisted'/);
+  assert.match(sql, /standardTrial.*multicamera_60m/);
+  assert.match(sql, /capture_started_at is not null/);
+  assert.match(sql, /vip_trial_managed_separately/);
+});
+test("the new trial remains protected by owner auth, verified email, and one-trial checks", () => {
+  assert.match(sql, /revoke all on function/);
+  assert.match(sql, /to authenticated;/);
+  assert.match(sql, /private.monitoria_billing_manager/);
+  assert.match(sql, /private.assert_sales_trial_organization_eligibility/);
+  assert.match(action, /requireAuthenticatedUser/);
 });

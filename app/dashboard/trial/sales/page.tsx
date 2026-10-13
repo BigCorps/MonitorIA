@@ -26,6 +26,8 @@ import {
   type SalesCameraOption,
 } from "./sales-camera-selection";
 import styles from "./sales-trial.module.css";
+import { VipTrialEvents } from "@/app/vip/onboarding/vip-trial-events";
+import { VipAssistantPanel } from "@/app/vip/onboarding/vip-assistant-panel";
 
 export const metadata = { title: "Demonstração assistida" };
 export const dynamic = "force-dynamic";
@@ -93,7 +95,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
     supabase
       .from("trial_runs")
       .select(
-        "id,status,trial_mode,duration_minutes,max_cameras,selected_plan_code,capture_started_at,capture_ends_at,capture_completed_at,exploration_ends_at,purge_after,interaction_limit,interactions_used,status_reason",
+        "id,status,trial_mode,duration_minutes,max_cameras,selected_plan_code,capture_started_at,capture_ends_at,capture_completed_at,exploration_ends_at,purge_after,interaction_limit,interactions_used,status_reason,metadata,vip_project_id",
       )
       .eq("organization_id", organization.id)
       .maybeSingle(),
@@ -195,6 +197,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
       ? String(trial.exploration_ends_at)
       : null,
   });
+  const standardDemo = objectValue(trial.metadata).standardTrial === "multicamera_60m" && !trial.vip_project_id;
   const durationMinutes = Number(trial.duration_minutes ?? 60);
   const maxCameras = Number(trial.max_cameras ?? 6);
   const canManage = organization.role === "owner" || organization.role === "admin";
@@ -218,7 +221,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
         <header className={`dashboard-header ${styles.header}`}>
           <div>
             <span className="dashboard-eyebrow">
-              DEMONSTRAÇÃO ASSISTIDA · {organization.name.toUpperCase()}
+              {standardDemo ? "TESTE STANDARD · " : "DEMONSTRAÇÃO ASSISTIDA · "}{organization.name.toUpperCase()}
             </span>
             <h1>{minutesLabel(durationMinutes)} para ver o MonitorIA em ação</h1>
             <p>
@@ -379,6 +382,12 @@ export default async function SalesTrialPage({ searchParams }: Props) {
               <div><span>PERGUNTAS RESTANTES</span><strong>{Math.max(0, includedInteractions - usedInteractions)}/{includedInteractions}</strong></div>
               <div><span>FINAL DA ANÁLISE</span><strong>{formatTrialDate(trial.capture_ends_at ? String(trial.capture_ends_at) : null)}</strong></div>
             </div>
+            {standardDemo ? (
+              <div className={styles.trialWorkspace} aria-label="Resultados e Pesquisa IA do teste Standard">
+                <VipTrialEvents organizationId={organization.id} trialId={String(trial.id)} />
+                <VipAssistantPanel mode="standard_trial" initialRemaining={Math.max(0, includedInteractions - usedInteractions)} />
+              </div>
+            ) : null}
             <div className={styles.actionRow}>
               <Link href="/dashboard/trial/results">Ver resultado parcial</Link>
               <Link href="/dashboard/events">Ver acontecimentos</Link>
@@ -398,6 +407,12 @@ export default async function SalesTrialPage({ searchParams }: Props) {
               <div><span>ACONTECIMENTOS</span><strong>{eventResult.count ?? 0}</strong></div>
               <div><span>DADOS PROTEGIDOS ATÉ</span><strong>{formatTrialDate(trial.purge_after ? String(trial.purge_after) : null)}</strong></div>
             </div>
+            {standardDemo ? (
+              <div className={styles.trialWorkspace} aria-label="Resultados e Pesquisa IA do teste Standard">
+                <VipTrialEvents organizationId={organization.id} trialId={String(trial.id)} />
+                <VipAssistantPanel mode="standard_trial" initialRemaining={Math.max(0, includedInteractions - usedInteractions)} trialFinished />
+              </div>
+            ) : null}
             <div className={styles.actionRow}>
               <Link className={styles.primaryLink} href="/dashboard/trial/results">Ver resultado da demonstração</Link>
               <Link href="/dashboard/events">Explorar acontecimentos</Link>
