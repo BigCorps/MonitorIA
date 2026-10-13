@@ -5,6 +5,7 @@ import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { EMPTY_SOURCE_CONTEXT } from "@/src/lib/source-mode";
 import { getVipProjectForOrganization } from "@/src/vip/server";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 import { DashboardSourceProvider } from "./dashboard-source-context";
 import {
   passkeyLoginReady,
@@ -81,9 +82,15 @@ export default async function PrivateAreaLayout({
     let vipProject = null;
 
     try {
-      vipProject = await getVipProjectForOrganization(
-        currentOrganizationId,
-      );
+      const [currentVipProject, activeResult] = await Promise.all([
+        getVipProjectForOrganization(currentOrganizationId),
+        createAdminClient().from("vip_projects")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", currentOrganizationId).eq("status", "active"),
+      ]);
+      if (activeResult.error) throw new Error("vip_active_project_check_failed");
+      vipProject = currentVipProject;
+      activeVipProject = (activeResult.count ?? 0) > 0;
     } catch (error) {
       console.error(
         "Falha ao verificar onboarding VIP:",
@@ -91,9 +98,8 @@ export default async function PrivateAreaLayout({
       );
     }
 
-    activeVipProject = vipProject?.status === "active";
-
     if (
+      !activeVipProject &&
       vipProject &&
       vipProject.status !== "active" &&
       vipProject.status !== "cancelled"

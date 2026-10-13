@@ -28,7 +28,7 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
     admin.from("vip_projects").select("id", { count: "exact", head: true }).eq("organization_id", organization.id).eq("status", "active"),
     getVipQaPreviewForOrganization(organization.id),
   ]);
-  const eligiblePreview = ["owner", "admin"].includes(organization.role) ? preview : null;
+  const eligiblePreview = !count && ["owner", "admin"].includes(organization.role) ? preview : null;
   if (error) throw new Error(`vip_active_projects_unavailable:${error.message}`);
 
   if (!count && !eligiblePreview) {

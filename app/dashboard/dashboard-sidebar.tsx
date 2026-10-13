@@ -3,7 +3,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { getVipProjectForOrganization } from "@/src/vip/server";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 import {
   DashboardSidebarClient,
   type DashboardSection,
@@ -95,8 +95,11 @@ export async function DashboardSidebar(props: Props) {
 
   let vipActive = false;
   if (organization) {
-    const vipProject = await getVipProjectForOrganization(organization.id);
-    vipActive = vipProject?.status === "active";
+    const { count, error } = await createAdminClient().from("vip_projects")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organization.id).eq("status", "active");
+    if (error) throw new Error("vip_sidebar_project_unavailable");
+    vipActive = (count ?? 0) > 0;
     await redirectOverviewAfterTrial({
       organizationId: organization.id,
       active: props.active,
