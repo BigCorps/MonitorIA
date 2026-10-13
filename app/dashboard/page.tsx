@@ -21,6 +21,7 @@ import styles from "./overview.module.css";
 import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { FirstRunSetup } from "./first-run-setup";
 import { getVipProjectForOrganization } from "@/src/vip/server";
+import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import {
   getFirstRunStatusAction,
 } from "./first-run-status";
@@ -110,6 +111,19 @@ export default async function DashboardPage({ searchParams }: Props) {
         message={message}
       />
     );
+  }
+
+  // Durante o trial, o cliente deve continuar na jornada de prova de valor,
+  // sem cair na home operacional antes de contratar.
+  if (!vipProject || vipProject.status === "cancelled") {
+    const onboarding = await getStandardOnboardingState(organization.id);
+    if (onboarding.required) {
+      redirect(onboarding.trialMode === "sales_assisted"
+        ? "/dashboard/trial/sales"
+        : onboarding.trialStatus
+          ? "/dashboard/trial"
+          : "/dashboard/commercial-choice");
+    }
   }
 
   const recordingOnly =
