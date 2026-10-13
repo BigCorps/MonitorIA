@@ -19,7 +19,7 @@ import onboardingStyles from "@/app/vip/onboarding/vip-onboarding.module.css";
 import { VipPaymentPanel } from "./vip-payment-panel";
 import styles from "./vip-closing.module.css";
 
-export const metadata = { title: "Resultado e contratação VIP" };
+export const metadata = { title: "Escolha seu plano VIP" };
 export const dynamic = "force-dynamic";
 
 type Props = {
@@ -191,6 +191,68 @@ export default async function VipClosingPage({ searchParams }: Props) {
             </section>
           ) : null}
 
+          {project.status === "payment_pending" && contract ? (
+            <section className={styles.contractPanel}>
+              <div className={styles.contractHeader}>
+                <div>
+                  <span>PLANO CONTRATADO</span>
+                  <h2>
+                    {selectedPlan?.displayName ?? contract.planCode} ·{" "}
+                    {contract.billingCycle === "annual" ? "Anual" : "Mensal"}
+                  </h2>
+                  <p>
+                    {contract.contractedCameraCount} câmeras previstas ·{" "}
+                    {contract.includedCameras} incluídas ·{" "}
+                    {contract.excessCameraCount} excedente(s)
+                  </p>
+                </div>
+                <strong>{formatBrl(contract.initialInvoiceTotalCents)}</strong>
+              </div>
+
+              {contract.billingCycle === "annual" &&
+              contract.excessCameraCount > 0 ? (
+                <div className={styles.excessNote}>
+                  A base anual é pré-paga. Os {contract.excessCameraCount} excedentes
+                  atuais custam{" "}
+                  <strong>
+                    {formatBrl(
+                      contract.excessCameraCount *
+                        contract.excessCameraMonthlyCents,
+                    )}/mês
+                  </strong>{" "}
+                  e serão recalculados mensalmente conforme a quantidade ativa.
+                </div>
+              ) : null}
+
+              {contract.status === "paid_pending_activation" ||
+              billing.invoice?.status === "paid" ? (
+                <div className={styles.activationPending}>
+                  <div>✓</div>
+                  <span>PAGAMENTO CONFIRMADO</span>
+                  <h3>Seu ambiente VIP está pronto para a etapa de ativação.</h3>
+                  <p>
+                    A contratação está paga. O próximo passo libera os
+                    entitlements VIP e o dashboard definitivo sem refazer a
+                    configuração do piloto.
+                  </p>
+                </div>
+              ) : billing.invoice ? (
+                <VipPaymentPanel
+                  invoiceId={billing.invoice.id}
+                  invoiceNumber={billing.invoice.invoiceNumber}
+                  invoiceStatus={billing.invoice.status}
+                  totalCents={billing.invoice.totalCents}
+                  initialPayment={billing.payment}
+                  canManage={canManage}
+                />
+              ) : (
+                <div className={styles.error}>
+                  Seu plano foi selecionado, mas a fatura ainda não pôde ser carregada.
+                </div>
+              )}
+            </section>
+          ) : null}
+
           <section className={styles.hero}>
             <div>
               <span>PROVA DE VALOR · DADOS REAIS DO PILOTO</span>
@@ -278,67 +340,6 @@ export default async function VipClosingPage({ searchParams }: Props) {
             </section>
           ) : null}
 
-          {project.status === "payment_pending" && contract ? (
-            <section className={styles.contractPanel}>
-              <div className={styles.contractHeader}>
-                <div>
-                  <span>PLANO CONTRATADO</span>
-                  <h2>
-                    {selectedPlan?.displayName ?? contract.planCode} ·{" "}
-                    {contract.billingCycle === "annual" ? "Anual" : "Mensal"}
-                  </h2>
-                  <p>
-                    {contract.contractedCameraCount} câmeras previstas ·{" "}
-                    {contract.includedCameras} incluídas ·{" "}
-                    {contract.excessCameraCount} excedente(s)
-                  </p>
-                </div>
-                <strong>{formatBrl(contract.initialInvoiceTotalCents)}</strong>
-              </div>
-
-              {contract.billingCycle === "annual" &&
-              contract.excessCameraCount > 0 ? (
-                <div className={styles.excessNote}>
-                  A base anual é pré-paga. Os {contract.excessCameraCount} excedentes
-                  atuais custam{" "}
-                  <strong>
-                    {formatBrl(
-                      contract.excessCameraCount *
-                        contract.excessCameraMonthlyCents,
-                    )}/mês
-                  </strong>{" "}
-                  e serão recalculados mensalmente conforme a quantidade ativa.
-                </div>
-              ) : null}
-
-              {contract.status === "paid_pending_activation" ||
-              billing.invoice?.status === "paid" ? (
-                <div className={styles.activationPending}>
-                  <div>✓</div>
-                  <span>PAGAMENTO CONFIRMADO</span>
-                  <h3>Seu ambiente VIP está pronto para a etapa de ativação.</h3>
-                  <p>
-                    A contratação está paga. O próximo passo libera os
-                    entitlements VIP e o dashboard definitivo sem refazer a
-                    configuração do piloto.
-                  </p>
-                </div>
-              ) : billing.invoice ? (
-                <VipPaymentPanel
-                  invoiceId={billing.invoice.id}
-                  invoiceNumber={billing.invoice.invoiceNumber}
-                  invoiceStatus={billing.invoice.status}
-                  totalCents={billing.invoice.totalCents}
-                  initialPayment={billing.payment}
-                  canManage={canManage}
-                />
-              ) : (
-                <div className={styles.error}>
-                  Seu plano foi selecionado, mas a fatura ainda não pôde ser carregada.
-                </div>
-              )}
-            </section>
-          ) : null}
         </section>
       </section>
     </main>
