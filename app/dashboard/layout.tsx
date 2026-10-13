@@ -10,6 +10,7 @@ import {
   passkeyLoginReady,
 } from "@/src/lib/passkey-login-hint";
 import { PasskeyLoginHint } from "./passkey-login-hint";
+import "@/app/vip/dashboard/vip-shared-theme.css";
 
 export const metadata: Metadata = {
   robots: {
@@ -52,6 +53,7 @@ export default async function PrivateAreaLayout({
 
   let sourceContext = EMPTY_SOURCE_CONTEXT;
   let currentOrganizationId: string | null = null;
+  let activeVipProject = false;
   const userId =
     typeof claims.sub === "string" ? claims.sub : null;
 
@@ -88,6 +90,8 @@ export default async function PrivateAreaLayout({
         error instanceof Error ? error.message : String(error),
       );
     }
+
+    activeVipProject = vipProject?.status === "active";
 
     if (
       vipProject &&
@@ -134,7 +138,9 @@ export default async function PrivateAreaLayout({
   return (
     <DashboardSourceProvider value={sourceContext}>
       <PasskeyLoginHint enabled={passkeyReady} />
-      {children}
+      {activeVipProject ? (
+        <div className="vip-dashboard-shell" data-dashboard-variant="vip">{children}</div>
+      ) : children}
     </DashboardSourceProvider>
   );
 }
