@@ -3,6 +3,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { getVipProjectForOrganization } from "@/src/vip/server";
 import {
   DashboardSidebarClient,
   type DashboardSection,
@@ -92,7 +93,10 @@ export async function DashboardSidebar(props: Props) {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
 
+  let vipActive = false;
   if (organization) {
+    const vipProject = await getVipProjectForOrganization(organization.id);
+    vipActive = vipProject?.status === "active";
     await redirectOverviewAfterTrial({
       organizationId: organization.id,
       active: props.active,
@@ -104,6 +108,7 @@ export async function DashboardSidebar(props: Props) {
       {...props}
       organizationRole={organization?.role ?? "viewer"}
       isInternalOperator={isInternalOperatorEmail(user.email)}
+      variant={vipActive ? "vip" : "standard"}
     />
   );
 }
