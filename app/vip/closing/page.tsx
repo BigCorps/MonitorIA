@@ -14,6 +14,7 @@ import { getVipPlanCatalog, getVipProjectForOrganization } from "@/src/vip/serve
 import { VipAssistantPanel } from "@/app/vip/onboarding/vip-assistant-panel";
 import { chooseVipPlanAction } from "./actions";
 import { quoteVipPlan } from "@/src/vip/catalog";
+import { getVipQaPreviewForOrganization } from "@/src/vip/qa-preview";
 import { VIP_ONBOARDING_STEPS, vipProgressPercent, vipStepIndex } from "@/src/vip/onboarding";
 import onboardingStyles from "@/app/vip/onboarding/vip-onboarding.module.css";
 import { VipPaymentPanel } from "./vip-payment-panel";
@@ -65,7 +66,10 @@ export default async function VipClosingPage({ searchParams }: Props) {
     searchParams,
   ]);
 
-  const billing = await getVipBillingSummary(contract);
+  const [billing, qaPreview] = await Promise.all([
+    getVipBillingSummary(contract),
+    getVipQaPreviewForOrganization(organization.id),
+  ]);
   const admin = createAdminClient();
 
   if (
@@ -90,6 +94,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
     }
   }
   const canManage = ["owner", "admin"].includes(organization.role);
+  const canPreview = canManage && qaPreview?.projectId === project.id;
   const selectedPlan = plans.find((item) => item.code === (contract?.planCode ?? project.selectedPlanCode)) ?? null;
   const progress = vipProgressPercent(project.status);
   const stepIndex = vipStepIndex(project.status);
@@ -138,6 +143,22 @@ export default async function VipClosingPage({ searchParams }: Props) {
 
           {message ? <div className={styles.success}>{message}</div> : null}
           {error ? <div className={styles.error}>{error}</div> : null}
+
+          {canPreview && qaPreview ? (
+            <section className={styles.qaPreview} aria-label="Etapa 9 de demonstração">
+              <span>ETAPA 9 · ATIVAÇÃO EM MODO DE TESTE</span>
+              <h2>Confira a experiência VIP depois do pagamento</h2>
+              <p>
+                Acesso de demonstração disponível até {formatDate(qaPreview.expiresAt)}.
+                Você pode conferir a etapa final e o dashboard sem pagar agora.
+                A fatura {qaPreview.invoiceNumber} continua em aberto, não há
+                assinatura ativa nem renovação automática.
+              </p>
+              <Link href="/vip/dashboard" className={styles.qaPreviewAction}>
+                Visualizar etapa 9 e dashboard VIP →
+              </Link>
+            </section>
+          ) : null}
 
           {project.status === "payment_pending" && contract ? (
             <section className={styles.contractPanel}>
