@@ -337,3 +337,19 @@
     font-size: 9px;
   }
 }
+
+/* Mobile: let visitors reach the next step despite a long category grid. */
+.fieldError { margin: 0; color: #a32143; font-size: 11px; line-height: 1.5; }
+@media (max-width: 760px) {
+  .step > .actions {
+    position: sticky;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 5;
+    padding: 9px;
+    border: 1px solid #ccebe2;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 8px 26px rgba(12, 60, 51, 0.13);
+  }
+  .progress { scroll-margin-top: 16px; }
+}

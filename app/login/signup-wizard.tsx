@@ -9,6 +9,7 @@ import {
   BUSINESS_OPTIONS,
   DEFAULT_CAMERA_COUNT,
 } from "@/src/lib/onboarding-intake";
+import { signupFirstStepReady } from "@/src/lib/signup-first-step";
 import {
   createGoogleAccount,
   createMagicLinkAccount,
@@ -159,14 +160,8 @@ export function SignupWizard() {
     initialState,
   );
 
-  const cameraCount = Number(
-    draft.cameraCount,
-  );
-  const firstReady =
-    Boolean(draft.industry) &&
-    Number.isFinite(cameraCount) &&
-    cameraCount >= 1 &&
-    cameraCount <= 64;
+  // O segmento é opcional; na ausência dele o servidor usa "Outro".
+  const firstReady = signupFirstStepReady(draft.cameraCount);
   const secondReady =
     draft.organizationName
       .trim().length >= 2 &&
@@ -174,6 +169,14 @@ export function SignupWizard() {
       1;
   const busy =
     passwordPending || linkPending;
+
+  function goToStep(nextStep: number) {
+    setStep(nextStep);
+    document.getElementById("signup-wizard-progress")?.scrollIntoView({
+      block: "start",
+      behavior: "smooth",
+    });
+  }
 
   function update<
     K extends keyof Draft,
@@ -190,6 +193,7 @@ export function SignupWizard() {
   return (
     <div className={styles.wizard}>
       <div
+        id="signup-wizard-progress"
         className={styles.progress}
         aria-label={`Etapa ${step} de 3`}
       >
@@ -236,7 +240,7 @@ export function SignupWizard() {
               className={styles.label}
             >
               Qual é o seu tipo de
-              negócio?
+              negócio? (opcional)
             </span>
             <div
               className={
@@ -254,6 +258,9 @@ export function SignupWizard() {
                     data-selected={
                       draft.industry ===
                       option.value
+                    }
+                    aria-pressed={
+                      draft.industry === option.value
                     }
                     onClick={() =>
                       update(
@@ -307,15 +314,15 @@ export function SignupWizard() {
             />
           </div>
 
-          <p
-            className={
-              styles.cameraHelper
-            }
-          >
-            Depois, o computador da loja
-            procura as câmeras
-            automaticamente.
+          <p className={styles.cameraHelper}>
+            Depois, o computador da loja procura as câmeras
+            automaticamente. Você pode deixar o tipo de negócio para depois.
           </p>
+          {!firstReady ? (
+            <p className={styles.fieldError} role="alert">
+              Informe uma quantidade entre 1 e 64 câmeras para continuar.
+            </p>
+          ) : null}
 
           <div
             className={styles.actions}
@@ -325,7 +332,7 @@ export function SignupWizard() {
               type="button"
               className={styles.next}
               disabled={!firstReady}
-              onClick={() => setStep(2)}
+              onClick={() => goToStep(2)}
             >
               Continuar
             </button>
@@ -412,7 +419,7 @@ export function SignupWizard() {
             <button
               type="button"
               className={styles.back}
-              onClick={() => setStep(1)}
+              onClick={() => goToStep(1)}
             >
               Voltar
             </button>
@@ -420,7 +427,7 @@ export function SignupWizard() {
               type="button"
               className={styles.next}
               disabled={!secondReady}
-              onClick={() => setStep(3)}
+              onClick={() => goToStep(3)}
             >
               Continuar
             </button>
