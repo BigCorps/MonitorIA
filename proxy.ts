@@ -53,12 +53,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(authUrl, 307);
   }
 
-  // Endereços antigos/compartilhados do dashboard entram no espaço VIP.
-  if (isVip && pathname === "/dashboard") {
-    const vipDashboard = request.nextUrl.clone();
-    vipDashboard.pathname = "/vip/dashboard";
-    return NextResponse.redirect(vipDashboard, 307);
-  }
+  // O dashboard Standard é compartilhado por clientes VIP já ativos.
+  // Não redirecionar /dashboard para /vip/dashboard: isso causaria um loop
+  // com o encaminhamento da home VIP ativa para a UI canônica Standard.
+  // O layout server-side ainda bloqueia VIPs em onboarding e prévias não pagas.
 
   // A rota interna da landing nunca deve virar URL pública no domínio principal.
   if (isMain && pathname === "/vip/landing") {

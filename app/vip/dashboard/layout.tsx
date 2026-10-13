@@ -5,6 +5,12 @@ import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { getVipQaPreviewForOrganization } from "@/src/vip/qa-preview";
+import { getOrganizationSourceContext } from "@/src/lib/source-context";
+import { EMPTY_SOURCE_CONTEXT } from "@/src/lib/source-mode";
+import { DashboardSourceProvider } from "@/app/dashboard/dashboard-source-context";
+import { DashboardSidebarClient } from "@/app/dashboard/dashboard-sidebar-client";
+import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
+import "./vip-shared-theme.css";
 import styles from "./vip-dashboard.module.css";
 
 export const metadata = {
@@ -22,7 +28,7 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
     admin.from("vip_projects").select("id", { count: "exact", head: true }).eq("organization_id", organization.id).eq("status", "active"),
     getVipQaPreviewForOrganization(organization.id),
   ]);
-  const eligiblePreview = ["owner", "admin"].includes(organization.role) ? preview : null;
+  const eligiblePreview = !count && ["owner", "admin"].includes(organization.role) ? preview : null;
   if (error) throw new Error(`vip_active_projects_unavailable:${error.message}`);
 
   if (!count && !eligiblePreview) {
@@ -33,35 +39,20 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
     redirect("/vip/access");
   }
 
+  const sourceContext = await getOrganizationSourceContext(organization.id).catch(() => EMPTY_SOURCE_CONTEXT);
   return (
-    <main className={styles.app}>
-      <aside className={styles.sidebar}>
-        <Link className={styles.brand} href="/vip/dashboard">Monitor<span>IA</span><b>VIP</b></Link>
-        <div className={styles.org}>
-          <span>ORGANIZAÇÃO</span>
-          <strong>{organization.name}</strong>
-          <small>{user.email ?? "Conta MonitorIA"}</small>
-        </div>
-        <nav>
-          <Link href="/vip/dashboard">Visão executiva</Link>
-          <Link href="/dashboard/search">Pesquisa IA</Link>
-          <Link href="/dashboard/events">Acontecimentos</Link>
-          <Link href="/dashboard/camera-health">Saúde das câmeras</Link>
-          <Link href="/dashboard/recordings">Gravações</Link>
-          <Link href="/vip/dashboard/beta">Laboratório VIP</Link>
-        </nav>
-        <div className={styles.sidebarBottom}>
-          <Link href="/dashboard/cameras">Configurar câmeras</Link>
-          <Link href="/dashboard/administration">Equipe</Link>
-          <Link href="/dashboard/profile">Conta e segurança</Link>
-          <form action="/auth/signout" method="post">
-            <button className={styles.accountSwitch} type="submit">
-              Sair / trocar conta
-            </button>
-          </form>
-        </div>
-      </aside>
-      <section className={styles.main}>
+    <DashboardSourceProvider value={sourceContext}>
+      <main className="dashboard-shell vip-dashboard-shell" data-dashboard-variant="vip">
+        <DashboardSidebarClient
+          organizationName={organization.name}
+          userEmail={user.email ?? null}
+          organizationRole={organization.role}
+          isInternalOperator={isInternalOperatorEmail(user.email) && !eligiblePreview}
+          active="overview"
+          variant="vip"
+          preview={Boolean(eligiblePreview)}
+        />
+        <section className={styles.main}>
         {eligiblePreview ? (
           <div className={styles.qaBanner} role="status">
             <strong>PRÉVIA VIP · SEM PAGAMENTO</strong>
@@ -77,7 +68,8 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
           </div>
         ) : null}
         {children}
-      </section>
-    </main>
+        </section>
+      </main>
+    </DashboardSourceProvider>
   );
 }

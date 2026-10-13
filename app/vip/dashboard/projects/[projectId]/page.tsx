@@ -127,10 +127,6 @@ export default async function VipProjectPage({ params, searchParams }: Props) {
           <div className={styles.sectionHeading}><div><span>EQUIPE</span><h2>Membros do Projeto</h2></div><Link href="/dashboard/administration">Gerenciar equipe →</Link></div>
           <div className={styles.memberList}>{workspace.members.map((member) => <div key={member.userId}><div><strong>{member.email ?? "Usuário MonitorIA"}</strong><small>{role(member.role)}</small></div><span>ativo</span></div>)}</div>
         </section>
-        <section className={styles.section}>
-          <div className={styles.sectionHeading}><div><span>LABORATÓRIO VIP</span><h2>Recursos avançados</h2></div><Link href={`/vip/dashboard/beta?project=${projectId}`}>Abrir laboratório →</Link></div>
-          <div className={styles.featureMiniList}>{workspace.features.map((feature) => <div key={feature.code}><span data-enabled={feature.enabled}>{feature.enabled ? "ATIVO" : "OFF"}</span><div><strong>{feature.displayName}</strong><small>{feature.stage}</small></div></div>)}</div>
-        </section>
       </section>
     </div>
   );

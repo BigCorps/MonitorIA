@@ -92,7 +92,13 @@ export async function DashboardSidebar(props: Props) {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
 
+  let vipActive = false;
   if (organization) {
+    const { count, error } = await createAdminClient().from("vip_projects")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organization.id).eq("status", "active");
+    if (error) throw new Error("vip_sidebar_project_unavailable");
+    vipActive = (count ?? 0) > 0;
     await redirectOverviewAfterTrial({
       organizationId: organization.id,
       active: props.active,
@@ -104,6 +110,7 @@ export async function DashboardSidebar(props: Props) {
       {...props}
       organizationRole={organization?.role ?? "viewer"}
       isInternalOperator={isInternalOperatorEmail(user.email)}
+      variant={vipActive ? "vip" : "standard"}
     />
   );
 }

@@ -20,16 +20,19 @@ test("Gate 5 cria host VIP com sessão compartilhada sem trocar o login canônic
   assert.match(cookies, /\.monitoria\.cam/);
 });
 
-test("dashboard VIP é separado, preto e dourado, com Projetos e Pesquisa IA", async () => {
-  const [page, css] = await Promise.all([
+test("dashboard VIP reutiliza a home Standard e aplica apenas o tema dourado", async () => {
+  const [page, layout, theme] = await Promise.all([
     read("app/vip/dashboard/page.tsx"),
-    read("app/vip/dashboard/vip-dashboard.module.css"),
+    read("app/vip/dashboard/layout.tsx"),
+    read("app/vip/dashboard/vip-shared-theme.css"),
   ]);
-  assert.match(page, /Visão executiva dos seus Projetos/);
-  assert.match(page, /MOTOR MÁXIMO 2\.0/);
-  assert.match(page, /\/vip\/dashboard\/projects\//);
-  assert.match(css, /#050607/);
-  assert.match(css, /#d4af37/);
+  assert.match(page, /redirect\("\/dashboard"\)/);
+  assert.match(page, /overview\.aiCard/);
+  assert.match(page, /overview\.mainGrid/);
+  assert.match(page, /overview\.metrics/);
+  assert.match(layout, /DashboardSidebarClient/);
+  assert.match(layout, /variant="vip"/);
+  assert.match(theme, /#d4af37/);
 });
 
 test("entitlement VIP é por Projeto e não cria camera_subscriptions", async () => {

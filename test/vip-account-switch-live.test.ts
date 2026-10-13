@@ -7,17 +7,21 @@ async function read(path: string) {
 }
 
 test("VIP permite sair e trocar de conta em todas as fases autenticadas", async () => {
-  const [onboarding, dashboard, closing, signout] = await Promise.all([
+  const [onboarding, dashboard, sidebar, closing, signout] = await Promise.all([
     read("app/vip/onboarding/page.tsx"),
     read("app/vip/dashboard/layout.tsx"),
+    read("app/dashboard/dashboard-sidebar-client.tsx"),
     read("app/vip/closing/page.tsx"),
     read("app/auth/signout/route.ts"),
   ]);
 
-  for (const source of [onboarding, dashboard, closing]) {
+  for (const source of [onboarding, closing]) {
     assert.match(source, /action="\/auth\/signout"/);
     assert.match(source, /Sair \/ trocar conta/);
   }
+  assert.match(dashboard, /DashboardSidebarClient/);
+  assert.match(sidebar, /action="\/auth\/signout"/);
+  assert.match(sidebar, /Sair da conta/);
 
   assert.match(signout, /appConfig\.url/);
   assert.match(signout, /Domain=\.monitoria\.cam/);

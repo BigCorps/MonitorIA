@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
+import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getVipDashboardForOrganization, getVipProjectWorkspace } from "@/src/vip/dashboard";
 import { setVipFeatureAction } from "@/app/vip/dashboard/projects/[projectId]/actions";
@@ -12,6 +13,8 @@ function first(value: string | string[] | undefined) { return typeof value === "
 
 export default async function VipBetaPage({ searchParams }: Props) {
   const user = await requireAuthenticatedUser();
+  // O Laboratório é ferramenta interna, nunca uma entrada do produto VIP.
+  if (!isInternalOperatorEmail(user.email)) redirect("/vip/dashboard");
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
   const [dashboard, query] = await Promise.all([getVipDashboardForOrganization(organization.id), searchParams]);

@@ -6,18 +6,17 @@ async function read(path: string) {
   return readFile(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-test("VIP continua usando estado de produto em vez de Online isolado", async () => {
-  const [page, component, data] = await Promise.all([
+test("VIP usa o dashboard Standard e mantém saúde do monitoramento no core", async () => {
+  const [vipPage, standardPage, healthPage, data] = await Promise.all([
     read("app/vip/dashboard/page.tsx"),
-    read("src/components/vip-camera-health.tsx"),
+    read("app/dashboard/page.tsx"),
+    read("app/dashboard/camera-health/page.tsx"),
     read("src/lib/camera-product-state-data.ts"),
   ]);
 
-  assert.match(page, /getOrganizationCameraProductHealth/);
-  assert.match(page, /MONITORANDO AGORA/);
-  assert.match(component, /Conectada não basta/);
-  assert.match(component, /etapa\(s\) restante\(s\)/);
-  assert.match(component, /Ver diagnóstico avançado/);
+  assert.match(vipPage, /redirect\("\/dashboard"\)/);
+  assert.match(standardPage, /getDashboardData/);
+  assert.match(healthPage, /getCameraHealthOverview/);
   assert.match(data, /camera_entitlements/);
   assert.match(data, /camera_profiles/);
   assert.match(data, /capture_sessions/);
