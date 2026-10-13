@@ -244,7 +244,7 @@ export async function answerAssistantQuery(input: {
   // bytes, credentials, or permission to query another tenant.
   if (input.conversational && input.pilotWindow) {
     const count = input.verifiedPilotEventCount;
-    const countIsValid = Number.isInteger(count) && count !== null && count >= 0;
+    const countIsValid = typeof count === "number" && Number.isInteger(count) && count >= 0;
     if (process.env.OPENAI_API_KEY?.trim() && input.authorizeProvider) {
       await input.authorizeProvider();
       const allowed = new Set(input.allowedEvidenceIds);
