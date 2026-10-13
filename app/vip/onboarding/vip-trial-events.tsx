@@ -1,6 +1,6 @@
 import { getSalesTrialResultsForOrganization } from "@/src/lib/trial-results";
 import { createClient } from "@/src/lib/supabase/server";
-import { eventTypeLabel } from "@/src/lib/event-labels";
+import { vipEventTypeLabel } from "@/src/lib/event-labels";
 import { VipEventMedia } from "./vip-event-media";
 import { vipDisplayText, vipGeneratedEventText } from "./vip-display-text";
 import { formatTrialDate } from "@/src/trial/status";
@@ -79,7 +79,7 @@ export async function VipTrialEvents({ organizationId, trialId }: {
               <article key={event.id} className={styles.trialEvent}>
                 <VipEventMedia title={title} imageId={media?.imageId ?? null} clipId={media?.clipId ?? null} />
                 <div className={styles.trialEventDetails}>
-                  <span>{vipDisplayText(event.cameraName)} · {eventTypeLabel(event.type)}</span>
+                  <span>{vipDisplayText(event.cameraName)} · {vipEventTypeLabel(event.type)}</span>
                   <h4>{title}</h4>
                   <p>{summary}</p>
                   <time dateTime={event.startedAt}>{formatTrialDate(event.startedAt)}</time>
