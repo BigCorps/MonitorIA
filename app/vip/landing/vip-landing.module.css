@@ -657,3 +657,11 @@
   transform: none !important;
   animation: none !important;
 }
+
+/* Texto curto apenas no header VIP mobile; destino e tracking preservados. */
+.vipClientMobile { display: none; }
+@media (max-width: 719px) {
+  .vipClientDesktop { display: none; }
+  .vipClientMobile { display: inline; }
+  .vipClientLink { min-height: 44px; padding-inline: 14px; white-space: nowrap; }
+}

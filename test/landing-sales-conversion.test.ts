@@ -71,3 +71,31 @@ test("Gate Comercial não altera os contratos de trial ou backend", async () => 
   assert.match(vip, /<VipTrial \/>/);
   assert.match(vip, /<VipClosing query=\{query\} \/>/);
 });
+
+test("somente landings: atalho VIP dourado ao lado de Entrar no Standard", async () => {
+  const [hero, css, vipConfig] = await Promise.all([
+    read("src/components/landing/hero.tsx"),
+    read("src/components/landing/play-store.module.css"),
+    read("src/vip/config.ts"),
+  ]);
+  assert.match(hero, /href="\/dashboard"[\s\S]*?Entrar[\s\S]*?href=\{vipConfig\.url\}/);
+  assert.match(hero, /className=\{playStoreStyles\.vipShortcut\}/);
+  assert.match(hero, /Conhecer o MonitorIA VIP/);
+  assert.match(vipConfig, /url: "https:\/\/vip\.monitoria\.cam"/);
+  assert.match(css, /\.vipShortcut\s*\{[\s\S]*?width: 52px;[\s\S]*?height: 52px;/);
+  assert.match(css, /\.vipShortcut\s*\{[\s\S]*?linear-gradient/);
+  assert.match(css, /\.vipShortcut \{ flex-basis: 44px; width: 44px; height: 44px; \}/);
+});
+
+test("landing VIP mostra Sou VIP só no celular e mantém acesso existente", async () => {
+  const [hero, css] = await Promise.all([
+    read("src/components/vip-landing/hero.tsx"),
+    read("app/vip/landing/vip-landing.module.css"),
+  ]);
+  assert.match(hero, /href="\/vip\/access"/);
+  assert.match(hero, /data-vip-event="client_login"/);
+  assert.match(hero, /vip\.vipClientDesktop\}>Já sou cliente VIP/);
+  assert.match(hero, /vip\.vipClientMobile\}>Sou VIP/);
+  assert.match(css, /\.vipClientMobile \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 719px\)[\s\S]*?\.vipClientDesktop \{ display: none; \}/);
+});
