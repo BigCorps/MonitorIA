@@ -1151,3 +1151,51 @@
   .svgScene .sRing { opacity: 0.6; transform: none; }
   .svgScene .sSweep { opacity: 0; }
 }
+
+/* Ambas as landings: conteúdo e cena em cima, dois CTAs que atravessam
+   todo o hero, e quatro benefícios distribuídos na mesma linha.
+   Na tela estreita preserva a sequência texto -> ações -> cena -> benefícios. */
+@media (min-width: 1060px) {
+  .heroAlignedGrid {
+    align-items: start;
+    row-gap: 22px;
+  }
+  .heroAlignedGrid > .heroCopy {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .heroAlignedGrid > .heroMedia {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-top: clamp(42px, 5.4vw, 74px);
+  }
+  .heroAlignedGrid > .heroActions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+  }
+  .heroAlignedGrid > .heroActions > a {
+    min-width: 0;
+    width: 100%;
+    min-height: 54px;
+    text-align: center;
+    white-space: normal;
+  }
+  .heroAlignedGrid > .heroProof {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 8px;
+  }
+  .heroAlignedGrid > .heroProof > .proofItem {
+    min-width: 0;
+    padding: 20px 22px 20px 0;
+  }
+}
