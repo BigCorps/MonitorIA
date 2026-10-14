@@ -1168,7 +1168,8 @@
     grid-column: 2;
     grid-row: 1;
     align-self: start;
-    margin-top: clamp(42px, 5.4vw, 74px);
+    /* Começa na altura da primeira linha do título, não abaixo dela. */
+    margin-top: 32px;
   }
   .heroAlignedGrid > .heroActions {
     grid-column: 1 / -1;
@@ -1197,5 +1198,37 @@
   .heroAlignedGrid > .heroProof > .proofItem {
     min-width: 0;
     padding: 20px 22px 20px 0;
+  }
+}
+
+/* Hero Standard + VIP: as imagens são <figure>; as margens padrão do navegador
+   encolhiam o painel e impediam o alinhamento com a borda do segundo CTA. */
+.heroAlignedGrid > .heroMedia {
+  margin-left: 0;
+  margin-right: 0;
+  margin-bottom: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Mobile/tablet: dois botões empilhados, cada um de ponta a ponta.
+   Mantém os CTAs existentes e não altera os botões do cabeçalho. */
+@media (max-width: 1059px) {
+  .heroAlignedGrid > .heroActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+  .heroAlignedGrid > .heroActions > a {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    text-align: center;
+    white-space: normal;
   }
 }

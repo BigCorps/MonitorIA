@@ -148,3 +148,25 @@ test("hero Standard e VIP exibem dois CTAs largos e quatro benefícios distribu�
   assert.match(vip, /href="#contato"/);
   assert.match(vip, /href="#como-funciona"/);
 });
+
+test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda direita", async () => {
+  const [css, std, vip] = await Promise.all([
+    read("src/components/landing/landing.module.css"),
+    read("src/components/landing/hero.tsx"),
+    read("src/components/vip-landing/hero.tsx"),
+  ]);
+  for (const hero of [std, vip]) {
+    assert.match(hero, /styles\.heroAlignedGrid/);
+    assert.match(hero, /styles\.heroActions/);
+    assert.match(hero, /styles\.heroMedia/);
+  }
+  assert.match(css, /\.heroAlignedGrid > \.heroMedia\s*\{[\s\S]*?margin-top: 32px;/);
+  assert.match(css, /\.heroAlignedGrid > \.heroMedia\s*\{\s*margin-left: 0;\s*margin-right: 0;\s*margin-bottom: 0;\s*width: 100%;/);
+  assert.match(css, /@media \(max-width: 1059px\)\s*\{\s*\.heroAlignedGrid > \.heroActions\s*\{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(css, /\.heroAlignedGrid > \.heroActions > a\s*\{\s*display: flex;\s*width: 100%;/);
+  assert.match(css, /\.heroAlignedGrid > \.heroActions\s*\{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(std, /cta=\{heroPrimaryCta\}/);
+  assert.match(std, /cta=\{accountCta\}/);
+  assert.match(vip, /data-vip-event="hero_contact"/);
+  assert.match(vip, /data-vip-event="hero_how_it_works"/);
+});
