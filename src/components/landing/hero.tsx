@@ -156,7 +156,8 @@ export function Hero() {
               fontWeight: 700,
             }}
           >
-            Configure sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista.
+            Teste em tempo real e configure tudo sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista.
+            Se precisar de ajuda, basta chamar o suporte em tempo real.
           </p>
 
           <p className={styles.trialNote} style={{ marginTop: "14px" }}>
@@ -175,12 +176,12 @@ export function Hero() {
 
         <dl className={`${styles.proof} ${styles.stagger} ${styles.heroProof}`}>
             <div className={styles.proofItem}>
-              <strong className={styles.mono}>R$ 39,90</strong>
-              <span>por câmera, por mês. Sem mensalidade fixa. *a partir</span>
+              <strong className={styles.mono}>R$ 39,90*</strong>
+              <span>Valor acessivel por câmera. Sem mensalidade fixa. *a partir</span>
             </div>
             <div className={styles.proofItem}>
               <strong className={styles.mono}>365 dias</strong>
-              <span>de histórico pesquisável e análises em todos os planos.</span>
+              <span>Histórico pesquisável e análises em todos os planos.</span>
             </div>
             <div className={styles.proofItem}>
               <strong>Sem cartão</strong>
