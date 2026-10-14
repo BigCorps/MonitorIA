@@ -5,9 +5,9 @@ export const vipHero = {
   titleFirst: "Muitas câmeras, com",
   titleSecond: "operação pesquisável.",
   lede:
-    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir, sem depender de alguém assistindo tudo o tempo todo.",
+    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir, sem depender de alguém assistindo tudo o tempo todo. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude, etc.",
   note:
-    "Para grandes empresas, empresas de segurança e projetos científicos a partir de 10 câmeras.",
+    "Para grandes empresas, empresas de segurança e projetos científicos com muitas câmeras",
 } as const;
 
 export const vipProof = [
