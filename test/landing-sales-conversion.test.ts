@@ -114,7 +114,7 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
   assert.match(hero, /Em vez de rebobinar horas de DVR/);
   assert.match(hero, /às evidências e ao trecho que importa\./);
   assert.match(hero, /Teste em tempo real e configure tudo sozinho em cerca de 10 minutos/);
-  assert.equal((hero.match(/Configure sozinho em cerca de 10 minutos/g) ?? []).length, 1);
+  assert.equal((hero.match(/configure tudo sozinho em cerca de 10 minutos/g) ?? []).length, 1);
   assert.match(hero, /styles\.standardHero/);
   assert.match(css, /\.standardHero \.heroGrid\s*\{\s*grid-template-columns: minmax\(0, 0\.728fr\) minmax\(0, 1\.272fr\);/);
   assert.equal((1.272 / 2) / (1.06 / 2), 1.2);
