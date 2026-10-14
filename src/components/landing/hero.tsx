@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { appConfig } from "@/src/lib/app-config";
+import { vipConfig } from "@/src/vip/config";
 import { compatibility, primaryCta, type Cta } from "@/src/lib/landing-content";
 import { CtaLink } from "./cta-link";
 import { MediaSlot } from "./media-slot";
@@ -26,9 +27,9 @@ const playStoreUrl =
 const microsoftStoreUrl =
   "https://apps.microsoft.com/store/detail/XPDC2BLXQ99DTG";
 
-export function Brand() {
+export function Brand({ compact = false }: { compact?: boolean } = {}) {
   return (
-    <Link href="/" className={styles.brand} aria-label={`${appConfig.name} — página inicial`}>
+    <Link href="/" className={`${styles.brand} ${compact ? playStoreStyles.headerBrand : ""}`} aria-label={`${appConfig.name} — página inicial`}>
       <img src="/favicon.svg" alt="" width={27} height={27} />
       <span>
         Monitor<em>IA</em>.cam
@@ -39,8 +40,8 @@ export function Brand() {
 
 export function LandingHeader() {
   return (
-    <header className={`${styles.header} ${styles.container}`}>
-      <Brand />
+    <header className={`${styles.header} ${styles.container} ${playStoreStyles.standardLandingHeader}`}>
+      <Brand compact />
       <nav className={styles.nav} aria-label="Navegação principal">
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
@@ -81,9 +82,13 @@ export function LandingHeader() {
           />
         </a>
 
-        <Link className={`${styles.btn} ${styles.btnPrimary}`} href="/dashboard">
+        <Link className={`${styles.btn} ${styles.btnPrimary} ${playStoreStyles.headerLogin}`} href="/dashboard">
           Entrar
         </Link>
+        <a className={playStoreStyles.vipShortcut} href={vipConfig.url}
+          aria-label="Conhecer o MonitorIA VIP" title="MonitorIA VIP">
+          VIP
+        </a>
       </div>
     </header>
   );

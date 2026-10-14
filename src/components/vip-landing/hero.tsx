@@ -37,11 +37,13 @@ export function VipLandingHeader() {
 
       <div className={styles.headerCta}>
         <a
-          className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
+          className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost} ${vip.vipClientLink}`}
           href="/vip/access"
           data-vip-event="client_login"
+          aria-label="Acessar área de clientes MonitorIA VIP"
         >
-          Já sou cliente VIP
+          <span className={vip.vipClientDesktop}>Já sou cliente VIP</span>
+          <span className={vip.vipClientMobile}>Sou VIP</span>
         </a>
       </div>
     </header>
