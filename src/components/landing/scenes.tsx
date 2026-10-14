@@ -177,8 +177,8 @@ function EventCard({
       <text x={x + 120} y={y + 32} fill={C.mint} fontSize="18" fontWeight="700" fontFamily={MONO}>
         {time}
       </text>
-      <text x={x + 120} y={y + 52} fill={C.ink} fontSize="12.5" fontWeight="700" fontFamily={FONT}>
-        {title}
+      <text x={x + 120} y={y + 52} fill={C.ink} fontSize={title === "Cliente aguardando" ? 11 : 12.5} fontWeight="700" fontFamily={FONT}>
+       {title}
       </text>
       <text x={x + 120} y={y + 68} fill={C.ink3} fontSize="10.5" fontFamily={FONT}>
         {zone}
