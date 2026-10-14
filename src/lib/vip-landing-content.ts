@@ -1,11 +1,11 @@
 import type { VipPlanCode } from "@/src/vip/types";
 
 export const vipHero = {
-  kicker: "MonitorIA VIP · grandes operações",
-  titleFirst: "Muitas câmeras, com",
-  titleSecond: "operação pesquisável.",
+  kicker: "MonitorIA VIP · Intensive",
+  titleFirst: "Grandes operações com",
+  titleSecond: "memória pesquisável.",
   lede:
-    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir, sem depender de alguém assistindo tudo o tempo todo. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude, etc.",
+    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir o que fazer. Sem depender de alguém assistindo tudo o tempo todo. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude e outras IAs.",
   note:
     "Para grandes empresas, empresas de segurança e projetos científicos com muitas câmeras",
 } as const;
