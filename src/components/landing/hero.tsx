@@ -145,7 +145,7 @@ export function Hero() {
 
           <p className={styles.lede}>
             Em vez de rebobinar horas de DVR, pesquise o que aconteceu e chegue ao horário certo,
-            às evidências e ao trecho que importa. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude, etc.
+            às evidências e ao trecho que importa. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude e outras IAs.
           </p>
 
           <p
