@@ -121,3 +121,30 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
   assert.match(css, /grid-template-columns: minmax\(0, 0\.94fr\) minmax\(0, 1\.06fr\);/);
   assert.doesNotMatch(vipHero, /styles\.standardHero/);
 });
+
+test("hero Standard e VIP exibem dois CTAs largos e quatro benefícios distribuídos no desktop", async () => {
+  const [standard, vip, layout] = await Promise.all([
+    read("src/components/landing/hero.tsx"),
+    read("src/components/vip-landing/hero.tsx"),
+    read("src/components/landing/landing.module.css"),
+  ]);
+  for (const hero of [standard, vip]) {
+    assert.match(hero, /styles\.heroAlignedGrid/);
+    assert.match(hero, /styles\.heroActions/);
+    assert.match(hero, /styles\.heroMedia/);
+    assert.match(hero, /styles\.heroProof/);
+    assert.ok(hero.indexOf("styles.heroCopy") < hero.indexOf("styles.heroActions"));
+    assert.ok(hero.indexOf("styles.heroActions") < hero.indexOf("styles.heroMedia"));
+    assert.ok(hero.indexOf("styles.heroMedia") < hero.indexOf("styles.heroProof"));
+  }
+  assert.equal((standard.match(/className=\{styles\.proofItem\}/g) || []).length, 4);
+  assert.match(vip, /vipProof\.map/);
+  assert.match(layout, /@media \(min-width: 1060px\)\s*\{\s*\.heroAlignedGrid/);
+  assert.match(layout, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(layout, /\.heroAlignedGrid > \.heroProof[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+  assert.match(layout, /\.heroAlignedGrid > \.heroMedia[\s\S]*?align-self: start;/);
+  assert.match(standard, /cta=\{heroPrimaryCta\}/);
+  assert.match(standard, /cta=\{accountCta\}/);
+  assert.match(vip, /href="#contato"/);
+  assert.match(vip, /href="#como-funciona"/);
+});

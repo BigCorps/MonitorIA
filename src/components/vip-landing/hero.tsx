@@ -78,7 +78,7 @@ function VipMedia({
 export function VipHero() {
   return (
     <section className={`${styles.hero} ${styles.container} ${vip.vipHero}`}>
-      <div className={`${styles.heroGrid} ${styles.recede} ${vip.vipHeroGrid}`}>
+      <div className={`${styles.heroGrid} ${styles.recede} ${styles.heroAlignedGrid} ${vip.vipHeroGrid}`}>
         <div className={styles.heroCopy}>
           <p className={`${styles.eyebrow} ${vip.eyebrow}`}>
             {vipHero.kicker}
@@ -95,24 +95,32 @@ export function VipHero() {
             {vipHero.note}
           </p>
 
-          <div className={styles.actions}>
-            <a
-              className={`${styles.btn} ${vip.goldButton}`}
-              href="#contato"
-              data-vip-event="hero_contact"
-            >
-              Solicitar avaliação VIP
-            </a>
-            <a
-              className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
-              href="#como-funciona"
-              data-vip-event="hero_how_it_works"
-            >
-              Ver como funciona
-            </a>
-          </div>
+        </div>
 
-          <dl className={`${styles.proof} ${styles.stagger}`}>
+        <div className={`${styles.actions} ${styles.heroActions}`}>
+          <a
+            className={`${styles.btn} ${vip.goldButton}`}
+            href="#contato"
+            data-vip-event="hero_contact"
+          >
+            Solicitar avaliação VIP
+          </a>
+          <a
+            className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
+            href="#como-funciona"
+            data-vip-event="hero_how_it_works"
+          >
+            Ver como funciona
+          </a>
+        </div>
+
+        <VipMedia className={styles.heroMedia} label="Painel executivo · Projeto VIP">
+          <div className={vip.goldScene}>
+            <SceneHero />
+          </div>
+        </VipMedia>
+
+        <dl className={`${styles.proof} ${styles.stagger} ${styles.heroProof}`}>
             {vipProof.map((item) => (
               <div className={styles.proofItem} key={item.value}>
                 <strong
@@ -127,14 +135,7 @@ export function VipHero() {
                 <span>{item.label}</span>
               </div>
             ))}
-          </dl>
-        </div>
-
-        <VipMedia label="Painel executivo · Projeto VIP">
-          <div className={vip.goldScene}>
-            <SceneHero />
-          </div>
-        </VipMedia>
+        </dl>
       </div>
     </section>
   );

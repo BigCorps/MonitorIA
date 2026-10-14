@@ -131,7 +131,7 @@ export function LandingFooter() {
 export function Hero() {
   return (
     <section className={`${styles.hero} ${styles.container} ${styles.standardHero}`}>
-      <div className={`${styles.heroGrid} ${styles.recede}`}>
+      <div className={`${styles.heroGrid} ${styles.recede} ${styles.heroAlignedGrid}`}>
         <div className={styles.heroCopy}>
           <p className={styles.eyebrow}>
             <span className={styles.eyebrowTime}>08:12</span>
@@ -159,16 +159,21 @@ export function Hero() {
             Configure sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista.
           </p>
 
-          <div className={styles.actions}>
-            <CtaLink cta={heroPrimaryCta} variant="primary" />
-            <CtaLink cta={accountCta} variant="ghost" />
-          </div>
-
           <p className={styles.trialNote} style={{ marginTop: "14px" }}>
             {compatibility.short}
           </p>
+        </div>
 
-          <dl className={`${styles.proof} ${styles.stagger}`}>
+        <div className={`${styles.actions} ${styles.heroActions}`}>
+          <CtaLink cta={heroPrimaryCta} variant="primary" />
+          <CtaLink cta={accountCta} variant="ghost" />
+        </div>
+
+        <MediaSlot className={styles.heroMedia} label="Painel · Entrada principal">
+          <SceneHero />
+        </MediaSlot>
+
+        <dl className={`${styles.proof} ${styles.stagger} ${styles.heroProof}`}>
             <div className={styles.proofItem}>
               <strong className={styles.mono}>R$ 39,90</strong>
               <span>por câmera, por mês. Sem mensalidade fixa. *a partir</span>
@@ -185,12 +190,7 @@ export function Hero() {
               <strong>Suas câmeras</strong>
               <span>DVR ou câmera de Aplicativo. Nenhum equipamento novo para comprar.</span>
             </div>
-          </dl>
-        </div>
-
-        <MediaSlot label="Painel · Entrada principal">
-          <SceneHero />
-        </MediaSlot>
+        </dl>
       </div>
     </section>
   );
