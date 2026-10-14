@@ -78,7 +78,7 @@ export const trialNote = trialIsLive
 export const compatibility = {
   /** Uma linha, para o herói. */
   short:
-    "Funciona com a câmera que você já tem — pelo DVR, pelo NVR ou pelo aplicativo que dá acesso ao vídeo.",
+    "Funciona com a câmera que você já tem, pelo DVR, pelo NVR ou até pelo aplicativo de câmeras Wifi padrão com Onvif.",
   /** Frase da exceção, reaproveitada no FAQ e nos limites. */
   exception:
     "Fica de fora só a câmera que vive presa na nuvem do fabricante, como Ring, Nest, Blink e Arlo.",
