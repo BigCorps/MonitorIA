@@ -418,6 +418,12 @@
     align-items: center;
     gap: 54px;
   }
+  /* Só na landing Standard: largura do painel visual aumenta 20%
+     (1.272fr contra 1.06fr, com o mesmo total de 2fr).
+     Não aplica zoom ao SVG nem corta seu conteúdo; VIP e mobile intactos. */
+  .standardHero .heroGrid {
+    grid-template-columns: minmax(0, 0.728fr) minmax(0, 1.272fr);
+  }
 }
 
 .heroCopy { max-width: 820px; }
