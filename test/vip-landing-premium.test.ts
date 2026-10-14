@@ -113,7 +113,7 @@ test("SEO VIP possui favicon, canonical, social image e structured data próprio
   assert.match(page, /vip\/landing\/opengraph-image/);
   assert.match(structured, /SoftwareApplication/);
   assert.match(structured, /FAQPage/);
-  assert.match(og, /Uma memória pesquisável/);
+  assert.match(og, /Uma operação pesquisável/);
 });
 
 test("hero VIP traz o texto aprovado sem duplicar selo dourado e amplia a animação 20% no desktop", async () => {
