@@ -321,19 +321,19 @@ export const understands = [
    ========================================================================== */
 
 export const assistantExamples = [
-  "Quem entrou depois das 22h ontem?",
-  "Teve entrega na quinta de manhã?",
-  "O portão ficou aberto muito tempo esta semana?",
-  "Comparar o movimento deste sábado com o do anterior",
+  "Teve alguma entrega ontem de manhã?",
+  "O portão ficou aberto por muito tempo?",
+  "Houve movimento depois do fechamento?",
+  "O que aconteceu no salão durante a tarde?",
 ] as const;
 
 /** Integração por MCP — src/mcp/ e app/mcp/route.ts. */
 export const integration = {
-  title: "Também dentro do ChatGPT e do Claude",
+  title: "Use também no ChatGPT e no Claude",
   items: [
-    "Pergunte sobre as suas câmeras sem sair do assistente que você já usa",
-    "As respostas trazem os mesmos horários e evidências do painel",
-    "Você autoriza o acesso e pode retirar quando quiser",
+    "Consulte os acontecimentos sem sair do assistente que você já utiliza",
+    "Encontre horários e evidências disponíveis no MonitorIA",
+    "Você controla e autoriza o acesso às integrações",
   ],
 } as const;
 
@@ -374,6 +374,6 @@ export const faq = [
   },
   {
     q: "O que acontece se eu passar das 90 perguntas do Assistente?",
-    a: "Primeiro entram as 90 perguntas do mês, depois o saldo extra que você tenha comprado, e só então o Assistente é bloqueado com uma oferta de pacote. Pesquisa, filtros e exportação continuam liberados — eles não gastam pergunta.",
+    a: "Primeiro são usadas as 90 perguntas incluídas no mês; depois, qualquer saldo extra que você tenha contratado. Sem saldo, a Pesquisa IA oferece um pacote adicional, sem cobrança automática. Abrir acontecimentos, pesquisar por texto, aplicar filtros, ver gráficos, exportar, respostas que falharam e perguntas canceladas antes de concluir não consomem a franquia.",
   },
 ] as const;

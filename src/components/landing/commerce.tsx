@@ -1,6 +1,5 @@
 import {
   assistantExamples,
-  assistantFree,
   boundaries,
   compatibility,
   primaryCta,
@@ -138,47 +137,37 @@ export function Assistant() {
         <div>
           <p className={styles.eyebrow}>
             <span className={styles.eyebrowTime}>—</span>
-            <span>Assistente</span>
+            <span>Pesquisa IA</span>
           </p>
-          <h2 className={styles.h2}>Pergunte com as suas palavras.</h2>
+          <h2 className={styles.h2}>Aconteceu? Pergunte ao MonitorIA.</h2>
           <p className={styles.lede}>
-            Você escreve como falaria com um funcionário. Ele responde com o horário, um
-            resumo e as imagens que serviram de prova — e daí você abre aquele minuto no
-            seu equipamento.
+            Quer saber se houve movimento depois do expediente, quando chegou
+            uma entrega ou quanto tempo alguém ficou esperando?
+          </p>
+          <p className={`${styles.lede} ${styles.assistantFollowup}`}>
+            Em vez de assistir horas de gravação, faça a pergunta com suas próprias
+            palavras. O MonitorIA pesquisa os acontecimentos disponíveis e mostra
+            horários, resumos e evidências para você conferir.
           </p>
 
           <div className={styles.includes}>
-            <p className={styles.tableCaption}>Perguntas que ele responde</p>
+            <p className={styles.tableCaption}>Perguntas que você pode fazer</p>
             <ul className={styles.includesList}>
               {assistantExamples.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
           </div>
-
-          <p className={styles.tableCaption} style={{ marginTop: "26px" }}>
-            Não gasta pergunta
-          </p>
-          <ul className={styles.freeList}>
-            {assistantFree.map((item) => (
-              <li key={item}>
-                <span className={styles.freeTag}>livre</span>
-                {item}
-              </li>
-            ))}
-          </ul>
         </div>
 
         <div>
           <div className={styles.quotaCard}>
-            <p className={`${styles.quotaNumber} ${styles.mono}`}>90</p>
+            <p className={styles.tableCaption}>Suas câmeras agora têm respostas</p>
+            <h3 className={styles.assistantValueHeadline}>Encontre o momento certo.</h3>
             <p className={styles.quotaCaption}>
-              perguntas por mês, por empresa — não por usuário e não por câmera.
-            </p>
-            <p className={styles.scaleNote}>
-              A conta renova quando a fatura é confirmada e não acumula. Pergunta que
-              falhou não conta. Se acabar, o Assistente é bloqueado com uma oferta de
-              pacote extra — nunca vira cobrança surpresa.
+              Suas câmeras registram o que acontece. O MonitorIA ajuda você a
+              encontrar a informação que precisa, sem perder tempo procurando
+              manualmente nas gravações.
             </p>
           </div>
 
@@ -190,6 +179,11 @@ export function Assistant() {
               ))}
             </ul>
           </div>
+          <p className={styles.assistantQuotaNote}>
+            <strong>90 perguntas incluídas por mês, por empresa.</strong>{" "}
+            Pesquisas por texto, filtros, gráficos e exportações não consomem
+            essa franquia. Sem cobrança automática por perguntas extras.
+          </p>
         </div>
       </div>
     </section>
