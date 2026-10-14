@@ -190,7 +190,7 @@ test("no mobile ambas as landings apresentam título, animação, CTAs e só dep
   assert.match(standard, /Se precisar de ajuda, basta chamar o suporte em tempo real/);
   assert.match(standard, /R\$ 39,90\*/);
   assert.match(css, /@media \(max-width: 1059px\)[\s\S]*?\.heroAlignedGrid > \.heroCopy\s*\{\s*display: contents;/);
-  const rows = [
+  const rows: Array<[string, number]> = [
     [".heroIntro", 1], [".heroMedia", 2], [".heroActions", 3],
     [".heroDetails", 4], [".heroProof", 5],
   ];
