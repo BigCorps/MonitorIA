@@ -130,7 +130,7 @@ export function LandingFooter() {
 
 export function Hero() {
   return (
-    <section className={`${styles.hero} ${styles.container}`}>
+    <section className={`${styles.hero} ${styles.container} ${styles.standardHero}`}>
       <div className={`${styles.heroGrid} ${styles.recede}`}>
         <div className={styles.heroCopy}>
           <p className={styles.eyebrow}>
@@ -139,8 +139,8 @@ export function Hero() {
           </p>
 
           <h1 className={styles.h1}>
-            <span className={styles.heroSlogan}>Você já tem câmeras.</span>
-            Encontre o que elas viram.
+            <span className={styles.heroSlogan}>{appConfig.sloganParts.first}</span>
+            {appConfig.sloganParts.second}
           </h1>
 
           <p className={styles.lede}>
@@ -153,10 +153,10 @@ export function Hero() {
             style={{
               marginTop: "18px",
               color: "var(--mint)",
-              fontWeight: 650,
+              fontWeight: 700,
             }}
           >
-            {appConfig.slogan} Configure sozinho em cerca de 10 minutos — sem técnico ou especialista.
+            Configure sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista.
           </p>
 
           <div className={styles.actions}>

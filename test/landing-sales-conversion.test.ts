@@ -30,9 +30,9 @@ test("landing padrão vende a dor antes de apresentar setores", async () => {
   assert.match(page, /<Sectors \/>/);
   assert.ok(page.indexOf("<Problem />") < page.indexOf("<Sectors />"));
   assert.ok(page.indexOf("<SalesProof experience=\"standard\" />") < page.indexOf("<Sectors />"));
-  assert.match(hero, /Você já tem câmeras\./);
-  assert.match(hero, /Encontre o que elas viram\./);
-  assert.match(hero, /appConfig\.slogan/);
+  assert.match(hero, /appConfig\.sloganParts\.first/);
+  assert.match(hero, /appConfig\.sloganParts\.second/);
+  assert.doesNotMatch(hero, /Você já tem câmeras\.|Encontre o que elas viram\./);
   assert.match(hero, /Testar nas minhas câmeras/);
 });
 
@@ -98,4 +98,26 @@ test("landing VIP mostra Sou VIP só no celular e mantém acesso existente", asy
   assert.match(hero, /vip\.vipClientMobile\}>Sou VIP/);
   assert.match(css, /\.vipClientMobile \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 719px\)[\s\S]*?\.vipClientDesktop \{ display: none; \}/);
+});
+
+test("hero Standard usa o slogan canônico e dá 20% mais largura à animação sem mudar o VIP", async () => {
+  const [hero, css, vipHero, config] = await Promise.all([
+    read("src/components/landing/hero.tsx"),
+    read("src/components/landing/landing.module.css"),
+    read("src/components/vip-landing/hero.tsx"),
+    read("src/lib/app-config.ts"),
+  ]);
+  assert.match(config, /first: "Sua câmera vê,"/);
+  assert.match(config, /second: "o MonitorIA lembra!"/);
+  assert.match(hero, /<span className=\{styles\.heroSlogan\}>\{appConfig\.sloganParts\.first\}<\/span>/);
+  assert.match(hero, /\{appConfig\.sloganParts\.second\}/);
+  assert.match(hero, /Em vez de rebobinar horas de DVR/);
+  assert.match(hero, /às evidências e ao trecho que importa\./);
+  assert.match(hero, /Configure sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista\./);
+  assert.equal((hero.match(/Configure sozinho em cerca de 10 minutos/g) ?? []).length, 1);
+  assert.match(hero, /styles\.standardHero/);
+  assert.match(css, /\.standardHero \.heroGrid\s*\{\s*grid-template-columns: minmax\(0, 0\.728fr\) minmax\(0, 1\.272fr\);/);
+  assert.equal((1.272 / 2) / (1.06 / 2), 1.2);
+  assert.match(css, /grid-template-columns: minmax\(0, 0\.94fr\) minmax\(0, 1\.06fr\);/);
+  assert.doesNotMatch(vipHero, /styles\.standardHero/);
 });
