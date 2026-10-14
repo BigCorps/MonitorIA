@@ -1273,3 +1273,23 @@
     margin-top: 0;
   }
 }
+
+/* Pesquisa IA Standard: valor comercial em primeiro plano; detalhes de franquia
+   discretos. Não interfere no cartão de capacidade da landing VIP. */
+.assistantFollowup { margin-top: 14px; }
+.assistantValueHeadline {
+  margin: 4px 0 0;
+  color: var(--mint);
+  font-size: clamp(30px, 3.5vw, 52px);
+  font-weight: 750;
+  line-height: 1.07;
+  letter-spacing: -0.04em;
+  overflow-wrap: break-word;
+}
+.assistantQuotaNote {
+  margin: 18px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-3);
+}
+.assistantQuotaNote strong { color: var(--ink-2); font-weight: 700; }

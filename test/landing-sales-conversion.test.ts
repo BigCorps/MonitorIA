@@ -203,3 +203,30 @@ test("no mobile ambas as landings apresentam título, animação, CTAs e só dep
   assert.match(css, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(css, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: minmax\(0, 1fr\);/);
 });
+
+test("Standard vende benefícios concretos da Pesquisa IA e mantém a franquia com transparência", async () => {
+  const [commerce, content, css, vipCommerce] = await Promise.all([
+    read("src/components/landing/commerce.tsx"),
+    read("src/lib/landing-content.ts"),
+    read("src/components/landing/landing.module.css"),
+    read("src/components/vip-landing/commerce.tsx"),
+  ]);
+  const assistantSection = commerce.split("export function Assistant() {")[1]?.split("export function Trial()")[0] ?? "";
+  assert.match(assistantSection, /Aconteceu\? Pergunte ao MonitorIA\./);
+  assert.match(assistantSection, /Em vez de assistir horas de gravação/);
+  assert.match(assistantSection, /O MonitorIA pesquisa os acontecimentos disponíveis/);
+  assert.match(assistantSection, /Encontre o momento certo\./);
+  assert.match(assistantSection, /90 perguntas incluídas por mês, por empresa/);
+  assert.match(assistantSection, /Sem cobrança automática por perguntas extras/);
+  assert.match(assistantSection, /integration\.items\.map/);
+  assert.match(assistantSection, /assistantExamples\.map/);
+  assert.doesNotMatch(assistantSection, /className=\{\x60?\$?\{?styles\.quotaNumber/);
+  assert.doesNotMatch(assistantSection, /assistantFree\.map/);
+  assert.match(content, /O que aconteceu no salão durante a tarde\?/);
+  assert.match(content, /Use também no ChatGPT e no Claude/);
+  assert.match(content, /Abrir acontecimentos, pesquisar por texto, aplicar filtros, ver gráficos, exportar/);
+  assert.match(css, /\.assistantValueHeadline\s*\{/);
+  assert.match(css, /\.assistantQuotaNote\s*\{/);
+  assert.match(vipCommerce, /MOTOR MÁXIMO 2\.0/);
+  assert.match(vipCommerce, /O Projeto inteiro/);
+});
