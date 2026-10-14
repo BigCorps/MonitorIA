@@ -113,7 +113,7 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
   assert.match(hero, /\{appConfig\.sloganParts\.second\}/);
   assert.match(hero, /Em vez de rebobinar horas de DVR/);
   assert.match(hero, /às evidências e ao trecho que importa\./);
-  assert.match(hero, /Configure sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista\./);
+  assert.match(hero, /Teste em tempo real e configure tudo sozinho em cerca de 10 minutos/);
   assert.equal((hero.match(/Configure sozinho em cerca de 10 minutos/g) ?? []).length, 1);
   assert.match(hero, /styles\.standardHero/);
   assert.match(css, /\.standardHero \.heroGrid\s*\{\s*grid-template-columns: minmax\(0, 0\.728fr\) minmax\(0, 1\.272fr\);/);
@@ -169,4 +169,37 @@ test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda dire
   assert.match(std, /cta=\{accountCta\}/);
   assert.match(vip, /data-vip-event="hero_contact"/);
   assert.match(vip, /data-vip-event="hero_how_it_works"/);
+});
+
+test("no mobile ambas as landings apresentam título, animação, CTAs e só depois os textos", async () => {
+  const [standard, vip, css] = await Promise.all([
+    read("src/components/landing/hero.tsx"),
+    read("src/components/vip-landing/hero.tsx"),
+    read("src/components/landing/landing.module.css"),
+  ]);
+  for (const hero of [standard, vip]) {
+    assert.match(hero, /styles\.heroIntro/);
+    assert.match(hero, /styles\.heroDetails/);
+    assert.match(hero, /styles\.heroMedia/);
+    assert.match(hero, /styles\.heroActions/);
+    assert.match(hero, /styles\.heroProof/);
+    assert.equal((hero.match(/styles\.heroIntro/g) || []).length, 1);
+    assert.equal((hero.match(/styles\.heroDetails/g) || []).length, 1);
+  }
+  assert.match(standard, /Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT/);
+  assert.match(standard, /Se precisar de ajuda, basta chamar o suporte em tempo real/);
+  assert.match(standard, /R\$ 39,90\*/);
+  assert.match(css, /@media \(max-width: 1059px\)[\s\S]*?\.heroAlignedGrid > \.heroCopy\s*\{\s*display: contents;/);
+  const rows = [
+    [".heroIntro", 1], [".heroMedia", 2], [".heroActions", 3],
+    [".heroDetails", 4], [".heroProof", 5],
+  ];
+  for (const [selector, row] of rows) {
+    const segment = css.slice(css.lastIndexOf("/* Ordem visual do hero apenas em mobile/tablet:"));
+    assert.ok(segment.includes(selector), selector);
+    assert.match(segment.slice(segment.indexOf(selector)), new RegExp("grid-row: " + row + ";"));
+  }
+  // A grade de duas colunas no desktop e os dois CTAs largos no mobile continuam.
+  assert.match(css, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(css, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: minmax\(0, 1fr\);/);
 });

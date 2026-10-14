@@ -80,6 +80,7 @@ export function VipHero() {
     <section className={`${styles.hero} ${styles.container} ${vip.vipHero}`}>
       <div className={`${styles.heroGrid} ${styles.recede} ${styles.heroAlignedGrid} ${vip.vipHeroGrid}`}>
         <div className={styles.heroCopy}>
+          <div className={styles.heroIntro}>
           <p className={`${styles.eyebrow} ${vip.eyebrow}`}>
             {vipHero.kicker}
           </p>
@@ -88,13 +89,15 @@ export function VipHero() {
             <span className={styles.heroSlogan}>{vipHero.titleFirst}</span>
             <strong className={vip.goldText}>{vipHero.titleSecond}</strong>
           </h1>
+          </div>
 
-          <p className={styles.lede}>{vipHero.lede}</p>
+          <div className={styles.heroDetails}>
+            <p className={styles.lede}>{vipHero.lede}</p>
 
           <p className={`${styles.trialNote} ${vip.heroNote}`}>
             {vipHero.note}
           </p>
-
+          </div>
         </div>
 
         <div className={`${styles.actions} ${styles.heroActions}`}>
