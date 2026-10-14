@@ -77,15 +77,14 @@ function VipMedia({
 
 export function VipHero() {
   return (
-    <section className={`${styles.hero} ${styles.container}`}>
-      <div className={`${styles.heroGrid} ${styles.recede}`}>
+    <section className={`${styles.hero} ${styles.container} ${vip.vipHero}`}>
+      <div className={`${styles.heroGrid} ${styles.recede} ${vip.vipHeroGrid}`}>
         <div className={styles.heroCopy}>
           <p className={`${styles.eyebrow} ${vip.eyebrow}`}>
-            <span className={styles.eyebrowTime}>VIP</span>
-            <span>{vipHero.kicker}</span>
+            {vipHero.kicker}
           </p>
 
-          <h1 className={styles.h1}>
+          <h1 className={`${styles.h1} ${vip.vipHeroTitle}`}>
             <span className={styles.heroSlogan}>{vipHero.titleFirst}</span>
             <strong className={vip.goldText}>{vipHero.titleSecond}</strong>
           </h1>

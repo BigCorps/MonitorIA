@@ -2,10 +2,10 @@ import type { VipPlanCode } from "@/src/vip/types";
 
 export const vipHero = {
   kicker: "MonitorIA VIP · grandes operações",
-  titleFirst: "Muitas câmeras.",
-  titleSecond: "Uma operação pesquisável.",
+  titleFirst: "Muitas câmeras, com",
+  titleSecond: "operação pesquisável.",
   lede:
-    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir — sem depender de alguém assistindo tudo.",
+    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir, sem depender de alguém assistindo tudo o tempo todo.",
   note:
     "Para grandes empresas, empresas de segurança e projetos científicos a partir de 10 câmeras.",
 } as const;
