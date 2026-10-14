@@ -32,8 +32,8 @@ test("copy VIP vende valor para os três públicos prioritários", async () => {
   assert.match(content, /Grandes empresas/);
   assert.match(content, /Empresas de segurança/);
   assert.match(content, /Projetos científicos/);
-  assert.match(content, /Muitas câmeras, com/);
-  assert.match(content, /titleSecond: "operação pesquisável\."/);
+  assert.match(content, /Grandes operações com/);
+  assert.match(content, /titleSecond: "memória pesquisável\."/);
   assert.match(content, /continuidade/i);
   assert.match(content, /saúde/i);
   assert.match(content, /gravações locais/i);
@@ -123,10 +123,12 @@ test("hero VIP traz o texto aprovado sem duplicar selo dourado e amplia a anima�
     read("app/vip/landing/vip-landing.module.css"),
     read("src/components/landing/hero.tsx"),
   ]);
-  assert.match(content, /kicker: "MonitorIA VIP · grandes operações"/);
-  assert.match(content, /titleFirst: "Muitas câmeras, com"/);
-  assert.match(content, /titleSecond: "operação pesquisável\."/);
-  assert.match(content, /Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir, sem depender de alguém assistindo tudo o tempo todo\./);
+  assert.match(content, /kicker: "MonitorIA VIP · Intensive"/);
+  assert.match(content, /titleFirst: "Grandes operações com"/);
+  assert.match(content, /titleSecond: "memória pesquisável\."/);
+  assert.match(content, /Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir o que fazer\./);
+  assert.match(content, /Sem depender de alguém assistindo tudo o tempo todo/);
+  assert.match(content, /conecte via MCP ao ChatGPT/);
   assert.match(hero, /<p className=\{\x60\$\{styles\.eyebrow\} \$\{vip\.eyebrow\}\x60\}>\s*\{vipHero\.kicker\}/);
   assert.doesNotMatch(hero, /<span className=\{styles\.eyebrowTime\}>VIP<\/span>/);
   assert.match(hero, /styles\.heroGrid.*vip\.vipHeroGrid/);

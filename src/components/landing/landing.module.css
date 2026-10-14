@@ -1232,3 +1232,44 @@
     white-space: normal;
   }
 }
+
+/* Ordem visual do hero apenas em mobile/tablet:
+   slogan -> animação -> os dois CTAs -> textos -> quatro indicadores.
+   No desktop, heroCopy continua sendo uma coluna única e a grade existente
+   permanece intacta. Preserva uma única cena SVG, sem renderização duplicada. */
+@media (max-width: 1059px) {
+  .heroAlignedGrid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 18px;
+  }
+  .heroAlignedGrid > .heroCopy {
+    display: contents;
+  }
+  .heroAlignedGrid > .heroCopy > .heroIntro {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+  }
+  .heroAlignedGrid > .heroMedia {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  .heroAlignedGrid > .heroActions {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .heroAlignedGrid > .heroCopy > .heroDetails {
+    grid-column: 1;
+    grid-row: 4;
+    min-width: 0;
+  }
+  .heroAlignedGrid > .heroCopy > .heroDetails > .lede {
+    margin-top: 0;
+  }
+  .heroAlignedGrid > .heroProof {
+    grid-column: 1;
+    grid-row: 5;
+    margin-top: 0;
+  }
+}

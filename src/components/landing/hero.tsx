@@ -133,6 +133,7 @@ export function Hero() {
     <section className={`${styles.hero} ${styles.container} ${styles.standardHero}`}>
       <div className={`${styles.heroGrid} ${styles.recede} ${styles.heroAlignedGrid}`}>
         <div className={styles.heroCopy}>
+          <div className={styles.heroIntro}>
           <p className={styles.eyebrow}>
             <span className={styles.eyebrowTime}>08:12</span>
             <span>Algo aconteceu. Você precisa da resposta.</span>
@@ -142,8 +143,10 @@ export function Hero() {
             <span className={styles.heroSlogan}>{appConfig.sloganParts.first}</span>
             {appConfig.sloganParts.second}
           </h1>
+          </div>
 
-          <p className={styles.lede}>
+          <div className={styles.heroDetails}>
+            <p className={styles.lede}>
             Em vez de rebobinar horas de DVR, pesquise o que aconteceu e chegue ao horário certo,
             às evidências e ao trecho que importa. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude e outras IAs.
           </p>
@@ -163,6 +166,7 @@ export function Hero() {
           <p className={styles.trialNote} style={{ marginTop: "14px" }}>
             {compatibility.short}
           </p>
+          </div>
         </div>
 
         <div className={`${styles.actions} ${styles.heroActions}`}>
