@@ -32,8 +32,8 @@ test("copy VIP vende valor para os três públicos prioritários", async () => {
   assert.match(content, /Grandes empresas/);
   assert.match(content, /Empresas de segurança/);
   assert.match(content, /Projetos científicos/);
-  assert.match(content, /Muitas câmeras\./);
-  assert.match(content, /Uma operação pesquisável\./);
+  assert.match(content, /Muitas câmeras, com/);
+  assert.match(content, /titleSecond: "operação pesquisável\."/);
   assert.match(content, /continuidade/i);
   assert.match(content, /saúde/i);
   assert.match(content, /gravações locais/i);
@@ -114,4 +114,24 @@ test("SEO VIP possui favicon, canonical, social image e structured data próprio
   assert.match(structured, /SoftwareApplication/);
   assert.match(structured, /FAQPage/);
   assert.match(og, /Uma operação pesquisável/);
+});
+
+test("hero VIP traz o texto aprovado sem duplicar selo dourado e amplia a animação 20% no desktop", async () => {
+  const [hero, content, css, standardHero] = await Promise.all([
+    read("src/components/vip-landing/hero.tsx"),
+    read("src/lib/vip-landing-content.ts"),
+    read("app/vip/landing/vip-landing.module.css"),
+    read("src/components/landing/hero.tsx"),
+  ]);
+  assert.match(content, /kicker: "MonitorIA VIP · grandes operações"/);
+  assert.match(content, /titleFirst: "Muitas câmeras, com"/);
+  assert.match(content, /titleSecond: "operação pesquisável\."/);
+  assert.match(content, /Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir, sem depender de alguém assistindo tudo o tempo todo\./);
+  assert.match(hero, /<p className=\{\x60\$\{styles\.eyebrow\} \$\{vip\.eyebrow\}\x60\}>\s*\{vipHero\.kicker\}/);
+  assert.doesNotMatch(hero, /<span className=\{styles\.eyebrowTime\}>VIP<\/span>/);
+  assert.match(hero, /styles\.heroGrid.*vip\.vipHeroGrid/);
+  assert.match(css, /\.vipHero \.vipHeroGrid\s*\{\s*grid-template-columns: minmax\(0, 0\.728fr\) minmax\(0, 1\.272fr\);/);
+  assert.equal(1.272 / 1.06, 1.2);
+  assert.match(css, /@media \(min-width: 1060px\)/);
+  assert.doesNotMatch(standardHero, /vip\.vipHeroGrid/);
 });

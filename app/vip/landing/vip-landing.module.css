@@ -665,3 +665,16 @@
   .vipClientMobile { display: inline; }
   .vipClientLink { min-height: 44px; padding-inline: 14px; white-space: nowrap; }
 }
+
+/* Hero VIP: mesma ampliação de 20% aplicada ao Standard, sem escalar ou
+   recortar o SVG. Isolado nesta landing; não altera o hero Standard nem mobile. */
+@media (min-width: 1060px) {
+  .vipHero .vipHeroGrid {
+    grid-template-columns: minmax(0, 0.728fr) minmax(0, 1.272fr);
+  }
+  /* Mantém o novo título legível em duas linhas com a coluna de texto menor. */
+  .vipPage .vipHero .vipHeroTitle {
+    font-size: clamp(30px, 3vw, 46px);
+  }
+}
+.vipHeroTitle > strong { display: block; }
