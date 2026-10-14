@@ -47,8 +47,8 @@ test("VIP preserva hero premium e antecipa dor + prova antes dos setores", async
   assert.match(page, /<VipSectors \/>/);
   assert.ok(page.indexOf("<VipProblem />") < page.indexOf("<VipSectors />"));
   assert.ok(page.indexOf("<SalesProof experience=\"vip\" />") < page.indexOf("<VipSectors />"));
-  assert.match(content, /Muitas câmeras, com/);
-  assert.match(content, /titleSecond: "operação pesquisável\."/);
+  assert.match(content, /Grandes operações com/);
+  assert.match(content, /titleSecond: "memória pesquisável\."/);
 });
 
 test("prova comercial não inventa ROI nem economia", async () => {
