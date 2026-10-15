@@ -41,14 +41,18 @@ export async function saveAvisoRuleAction(formData:FormData) {
   }
   const values={
     name:data.name,alert_code:data.alertCode,source_kind:kind.source,
-    camera_id:data.cameraId==="all"?null:data.cameraId,channel:data.channel,
-    cooldown_minutes:data.cooldownMinutes,daily_limit:data.dailyLimit,
-    monthly_credit_limit:data.monthlyCreditLimit,status:"draft" as const,
+    camera_id:data.cameraId==="all"?null:data.cameraId,
+    camera_scope:data.cameraId==="all"?"all" as const:"camera" as const,
+    channel:data.channel,cooldown_minutes:data.cooldownMinutes,daily_limit:data.dailyLimit,
+    monthly_credit_limit:data.monthlyCreditLimit,updated_at:new Date().toISOString(),
   };
+  // Preserve 'paused' on edit. A missing selected camera must be reselected
+  // explicitly; editing must NEVER silently broaden the camera scope.
   const result = data.id
     ? await supabase.from("aviso_rules").update(values).eq("id",data.id)
         .eq("organization_id",actor.organizationId).select("id").single()
-    : await supabase.from("aviso_rules").insert({...values,organization_id:actor.organizationId,created_by:actor.userId}).select("id").single();
+    : await supabase.from("aviso_rules").insert({...values,status:"draft" as const,
+        organization_id:actor.organizationId,created_by:actor.userId}).select("id").single();
   if(result.error)throw Error("Não foi possível salvar o aviso. Confira seus dados e tente novamente.");
   revalidatePath("/dashboard/avisos");
 }
@@ -58,7 +62,7 @@ export async function pauseAvisoRuleAction(formData:FormData) {
   const supabase=await createClient();
   const result=action==="delete"
     ? await supabase.from("aviso_rules").delete().eq("id",id).eq("organization_id",actor.organizationId)
-    : await supabase.from("aviso_rules").update({status:action==="pause"?"paused":"draft"})
+    : await supabase.from("aviso_rules").update({status:action==="pause"?"paused":"draft",updated_at:new Date().toISOString()})
       .eq("id",id).eq("organization_id",actor.organizationId);
   if(result.error)throw Error("Não foi possível atualizar este aviso.");
   revalidatePath("/dashboard/avisos");

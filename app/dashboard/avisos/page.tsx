@@ -33,7 +33,8 @@ function ruleEditor(input: {
           </select>
         </label>
         <label className={styles.field}><span>Câmera</span>
-          <select name="cameraId" defaultValue={rule?.camera_id??"all"}>
+          <select name="cameraId" required defaultValue={rule ? (rule.camera_scope==="camera" ? rule.camera_id??"removed" : "all") : "all"}>
+            {rule?.camera_scope==="camera"&&!rule.camera_id?<option value="removed" disabled>Câmera removida — escolha outra</option>:null}
             <option value="all">Todas as câmeras</option>
             {cameras.map(camera=><option key={camera.id} value={camera.id}>{camera.name}</option>)}
           </select>
@@ -78,7 +79,7 @@ export default async function AvisosPage() {
   if (membership.data?.length !== 1 || membership.data[0]?.organization_id !== organization.id) {
     return <main className="dashboard-shell">
       <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos" />
-      <section className="dashboard-content"><header className="dashboard-header">
+      <section className={`dashboard-content ${styles.avisosScope}`}><header className="dashboard-header">
         <div><span className="dashboard-eyebrow">AVISOS</span><h1>Selecione sua organização</h1>
         <p>Esta conta participa de mais de uma empresa. Os avisos aguardam a seleção de uma organização ativa validada, para não misturar câmeras, créditos e destinatários.</p></div>
       </header><section className={styles.notice} role="status">
@@ -120,7 +121,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
-          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Todas as câmeras"}</small></div><span className={styles.pill}>{rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
+          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
           <p>{channelLabel(rule.channel)} · máximo {rule.daily_limit}/dia · intervalo {rule.cooldown_minutes} min {rule.channel!=="push"?`· teto ${rule.monthly_credit_limit} créditos/mês`:""}</p>
           <div className={styles.ruleActions}>
             <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
@@ -149,7 +150,7 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACOMPANHAMENTO</span><h2>Histórico de avisos</h2></div><span>Últimos 100</span></div>
         {workspace.history.length?<div className={styles.historyTable}>
           <table><thead><tr><th>Data</th><th>Aviso</th><th>Canal</th><th>Situação</th><th>Crédito</th></tr></thead><tbody>
-            {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{d.status}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
+            {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{({"matched":"Identificado","blocked":"Bloqueado","pending":"Aguardando","sending":"Enviando","accepted":"Aceito","delivered":"Entregue","failed":"Falhou","manual_review":"Em conferência","refunded":"Estornado"} as Record<string,string>)[d.status]??"Em processamento"}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
           </tbody></table>
         </div>:<p className={styles.empty}>Ainda não há envios registrados. Eventos internos continuarão disponíveis nas áreas de Monitoramento e Alertas.</p>}
       </section>

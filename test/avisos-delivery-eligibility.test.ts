@@ -15,7 +15,8 @@ const ctx:AvisoEligibilityContext={
  now,deliveryEnabled:true,recipientUserId:"user-a",membershipValidated:true,
  verifiedChannelConsent:true,verifiedDeviceBinding:true,authorizedEvidenceReady:true,
  approvedSenderReady:true,balanceEnforced:true,availableCredits:20,
- monthlyCreditsReservedOrUsed:2,organizationMonthlyCreditCapRemaining:15,prior:[],
+ monthlyCreditsReservedOrUsed:2,organizationMonthlyCreditCapRemaining:15,
+  organizationDailyPaidMessageCap:5,organizationDailyPaidMessagesReservedOrUsed:1,prior:[],
 };
 test("fails closed in current phase even with hypothetical sender readiness",()=>{
  assert.deepEqual(evaluateAviso({...rule,status:"draft"},event,ctx),{eligible:false,reason:"rule_not_active"});
@@ -38,6 +39,7 @@ test("one paid message requires enforced balance and aggregate organization budg
    [{availableCredits:0},"credit_balance_insufficient"],
    [{monthlyCreditsReservedOrUsed:10},"monthly_limit_reached"],
    [{organizationMonthlyCreditCapRemaining:0},"organization_limit_reached"],
+   [{organizationDailyPaidMessagesReservedOrUsed:5},"organization_daily_limit_reached"],
  ] as const) assert.equal(evaluateAviso(rule,event,{...ctx,...change}).reason,reason);
 });
 test("push is free but requires a verified device and never crosses orgs",()=>{
@@ -61,4 +63,17 @@ test("daily limit and cooldown include pending reservations, not only delivered"
  assert.equal(evaluateAviso(rule,event,{...ctx,prior:[pending]}).reason,"cooldown_active");
  const daily=Array.from({length:3},(_,i)=>({...pending,sourceId:`other-${i}`,createdAt:"2026-10-15T09:00:00-03:00"}));
  assert.equal(evaluateAviso(rule,event,{...ctx,prior:daily}).reason,"daily_limit_reached");
+});
+
+test("daily limit and cooldown cover recipients across the SAME rule",()=>{
+ const matchingDifferentRecipient={
+   ruleId:rule.id,recipientUserId:"other-user",sourceId:"prior-event",
+   sourceKind:"intelligent" as const,channel:"whatsapp" as const,
+   status:"pending" as const,createdAt:"2026-10-15T14:05:00-03:00",
+ };
+ assert.equal(evaluateAviso(rule,event,{...ctx,prior:[matchingDifferentRecipient]}).reason,"cooldown_active");
+ assert.equal(evaluateAviso(rule,event,{...ctx,
+   prior:Array.from({length:3},(_,i)=>({...matchingDifferentRecipient,
+     sourceId:"previous-"+i,createdAt:"2026-10-15T09:05:00-03:00"}))
+ }).reason,"daily_limit_reached");
 });

@@ -36,8 +36,9 @@ export function channelLabel(channel: string) { return channel === "push" ? "Pus
 
 /** Future deterministic matching. Never sends or debits; requires one organization and explicit camera scope. */
 export function avisoMatches(rule: {
-  organizationId:string; sourceKind:"intelligent"|"operational"; alertCode:string; cameraId:string|null;
+  organizationId:string; sourceKind:"intelligent"|"operational"; alertCode:string; cameraId:string|null; cameraScope?:"all"|"camera";
 }, item: { organizationId:string; sourceKind:"intelligent"|"operational"; alertCode:string; cameraId:string|null }) {
+  if(rule.cameraScope==="camera" && !rule.cameraId)return false;
   return rule.organizationId === item.organizationId &&
     rule.sourceKind === item.sourceKind && rule.alertCode === item.alertCode &&
     (!rule.cameraId || rule.cameraId === item.cameraId);

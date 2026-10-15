@@ -78,3 +78,7 @@
 .recentItem strong{font-size:13px}
 .recentItem small{font-size:11px;color:var(--avisos-muted)}
 @media(max-width:560px){.recentItem{align-items:flex-start;flex-direction:column}}
+
+/* Dashboard Standard/VIP needs shared vars on the page, not only PushPanel. */
+.avisosScope { --avisos-accent:var(--dashboard-accent,#58e2c7); --avisos-text:var(--dashboard-text,#173148); --avisos-muted:var(--dashboard-muted,#526a7d); }
+.ruleActions button:focus-visible,.creditLink:focus-visible { outline:3px solid var(--avisos-accent); outline-offset:3px; }

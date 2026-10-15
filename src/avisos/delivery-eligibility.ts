@@ -10,7 +10,7 @@ export type AvisoCandidate = {
 };
 export type AvisoRuleForEvaluation = {
   id: string; organizationId: string; sourceKind: "intelligent" | "operational";
-  alertCode: string; cameraId: string | null; status: "draft" | "paused" | "active";
+  alertCode: string; cameraId: string | null; cameraScope?: "all"|"camera"; status: "draft" | "paused" | "active";
   channel: "push" | "sms" | "whatsapp"; createdAt: string;
   cooldownMinutes: number; dailyLimit: number; monthlyCreditLimit: number;
 };
@@ -27,6 +27,8 @@ export type AvisoEligibilityContext = {
   approvedSenderReady: boolean; balanceEnforced: boolean;
   availableCredits: number; monthlyCreditsReservedOrUsed: number;
   organizationMonthlyCreditCapRemaining: number;
+  organizationDailyPaidMessageCap: number;
+  organizationDailyPaidMessagesReservedOrUsed: number;
   prior: readonly AvisoPriorReceipt[];
 };
 export type AvisoDecision =
@@ -35,7 +37,7 @@ export type AvisoDecision =
     "invalid_time" | "recipient_not_authorized" | "consent_missing" |
     "device_not_verified" | "evidence_unavailable" | "provider_not_ready" |
     "commercial_gate_off" | "credit_balance_insufficient" |
-    "monthly_limit_reached" | "organization_limit_reached" |
+    "monthly_limit_reached" | "organization_limit_reached" | "organization_daily_limit_reached" |
     "already_recorded" | "daily_limit_reached" | "cooldown_active" }
   | { eligible: true; reason: "eligible_for_future_reservation"; cost: 0 | 1 };
 
@@ -72,10 +74,12 @@ export function evaluateAviso(
   if(rule.channel!=="push"&&!ctx.approvedSenderReady)return {eligible:false,reason:"provider_not_ready"};
   const currentDay=localKey(ctx.now,"day"),currentMonth=localKey(ctx.now,"month");
   if(!currentDay || !currentMonth)return {eligible:false,reason:"invalid_time"};
-  const matching=ctx.prior.filter(p=>p.ruleId===rule.id && p.recipientUserId===ctx.recipientUserId && p.channel===rule.channel);
-  if(matching.some(p=>p.sourceKind===event.sourceKind&&p.sourceId===event.sourceId))
+  const sameRule=ctx.prior.filter(p=>p.ruleId===rule.id && p.channel===rule.channel);
+  if(sameRule.some(p=>p.recipientUserId===ctx.recipientUserId &&
+    p.sourceKind===event.sourceKind&&p.sourceId===event.sourceId))
     return {eligible:false,reason:"already_recorded"};
-  const active=matching.filter(p=>BUDGET_STATUSES.has(p.status));
+  // Limits apply to the WHOLE rule, not once for each recipient.
+  const active=sameRule.filter(p=>BUDGET_STATUSES.has(p.status));
   if(active.filter(p=>localKey(p.createdAt,"day")===currentDay).length>=rule.dailyLimit)
     return {eligible:false,reason:"daily_limit_reached"};
   if(active.some(p=>{
@@ -93,5 +97,11 @@ export function evaluateAviso(
   if(!Number.isSafeInteger(ctx.organizationMonthlyCreditCapRemaining)||
     ctx.organizationMonthlyCreditCapRemaining<1)
     return {eligible:false,reason:"organization_limit_reached"};
+  if(!Number.isSafeInteger(ctx.organizationDailyPaidMessageCap) ||
+     !Number.isSafeInteger(ctx.organizationDailyPaidMessagesReservedOrUsed) ||
+     ctx.organizationDailyPaidMessageCap<1 ||
+     ctx.organizationDailyPaidMessagesReservedOrUsed<0 ||
+     ctx.organizationDailyPaidMessagesReservedOrUsed>=ctx.organizationDailyPaidMessageCap)
+     return {eligible:false,reason:"organization_daily_limit_reached"};
   return {eligible:true,reason:"eligible_for_future_reservation",cost:1};
 }

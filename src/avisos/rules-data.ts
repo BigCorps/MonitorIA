@@ -4,7 +4,7 @@ import { getAvisoKind } from "./rule-catalog";
 
 export type AvisoRuleRow = {
   id:string; name:string; alert_code:string; source_kind:string; camera_id:string|null;
-  channel:"push"|"sms"|"whatsapp"; status:"draft"|"paused";
+  channel:"push"|"sms"|"whatsapp"; status:"draft"|"paused"; camera_scope:"all"|"camera";
   cooldown_minutes:number; daily_limit:number; monthly_credit_limit:number; created_at:string;
 };
 export type AvisoDispatchRow = {
@@ -28,7 +28,7 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
   const [balance, cameras, rules, history, intelligent, operational, limits] = await Promise.all([
     getAssistantBalance(organizationId),
     client.from("cameras").select("id,name").eq("organization_id",organizationId).order("name"),
-    client.from("aviso_rules").select("id,name,alert_code,source_kind,camera_id,channel,status,cooldown_minutes,daily_limit,monthly_credit_limit,created_at")
+    client.from("aviso_rules").select("id,name,alert_code,source_kind,camera_id,camera_scope,channel,status,cooldown_minutes,daily_limit,monthly_credit_limit,created_at")
       .eq("organization_id",organizationId).order("created_at",{ascending:false}).limit(80),
     client.from("aviso_dispatches").select("id,rule_id,channel,status,source_kind,created_at,reason_code,credit_usage_event_id")
       .eq("organization_id",organizationId).order("created_at",{ascending:false}).limit(100),
