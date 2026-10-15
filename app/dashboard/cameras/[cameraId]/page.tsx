@@ -12,6 +12,7 @@ import { PairingCodeGenerator } from "../pairing-code-generator";
 import { CameraProfilePanel } from "./camera-profile-panel";
 import { GuidedCameraProfile } from "../guided-camera-profile";
 import { MonitoringSettings } from "./monitoring-settings";
+import { PdvConferenceSettings } from "./pdv-conference-settings";
 import { OnboardingContextGate } from "./onboarding-context-gate";
 import { CameraConnectionControl } from "./camera-connection-control";
 import { DashboardSectionTabs } from "../../dashboard-section-tabs";
@@ -225,6 +226,9 @@ export default async function CameraDetailPage({ params, searchParams }: Props) 
         </div>
 
         <MonitoringSettings camera={camera} canManage={canManage} />
+
+        <PdvConferenceSettings organizationId={organization.id} cameraId={camera.id}
+          canManage={canManage} zones={profileWorkspace.latestProfile?.isActive ? profileWorkspace.latestProfile.zones : []} />
 
         <div id="perfil-inteligente">
           {guidedSetup ? (
