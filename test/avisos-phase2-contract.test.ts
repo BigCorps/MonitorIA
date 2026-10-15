@@ -72,3 +72,16 @@ test("dispatch identity is durable and tenant checks are enforced before provide
  assert.match(m,/revoke all on public\.aviso_recipient_consents from public,anon,authenticated/);
  assert.match(m,/check\(channel in \('sms','whatsapp'\)\)/);
 });
+
+test("recent occurrences are read-only, tenant scoped, do not pretend to be sent alerts",()=>{
+ const data=read("src/avisos/rules-data.ts");
+ const page=read("app/dashboard/avisos/page.tsx");
+ assert.match(data,/\.from\("intelligent_alerts"\)/);
+ assert.match(data,/\.from\("operational_alerts"\)/);
+ assert.match(data,/\.eq\("organization_id",organizationId\)/);
+ assert.match(data,/\.gte\("created_at",since\)/);
+ assert.match(data,/recentCandidates/);
+ assert.match(page,/Esta lista não representa mensagens enviadas e não consome créditos/);
+ assert.match(page,/Nenhuma ocorrência compatível/);
+ assert.doesNotMatch(data,/\.insert\(|\.update\(|\.rpc\("reserve_assistant_interaction"/);
+});

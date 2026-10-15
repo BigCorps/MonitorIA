@@ -133,6 +133,19 @@ export default async function AvisosPage() {
         </article>)}</div>:<p className={styles.empty}>Nenhum aviso configurado ainda. Você poderá criar o primeiro após a homologação da estrutura de dados.</p>}
       </section>
       <section className={styles.card}>
+        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACONTECIMENTOS IDENTIFICADOS</span>
+          <h2>O que pode virar um aviso</h2>
+          <p>Ocorrências reais identificadas nos últimos sete dias. Esta lista não representa mensagens enviadas e não consome créditos.</p>
+        </div><Link href="/dashboard/operations" className={styles.creditLink}>Ver alertas</Link></div>
+        {workspace.recentCandidates.length?<div className={styles.recentList}>
+          {workspace.recentCandidates.map(candidate=><article key={candidate.source+candidate.id} className={styles.recentItem}>
+            <div><strong>{getAvisoKind(candidate.code)?.label??"Acontecimento"}</strong>
+              <small>{candidate.cameraId?cameraName.get(candidate.cameraId)??"Câmera vinculada":"Operação geral"} · {localDate(candidate.happenedAt)}</small></div>
+            <span className={styles.pill}>{candidate.source==="intelligent"?"Inteligência":"Operação"}</span>
+          </article>)}
+        </div>:<p className={styles.empty}>Nenhuma ocorrência compatível com os tipos de aviso nos últimos sete dias. Isso não indica falha das câmeras.</p>}
+      </section>
+      <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACOMPANHAMENTO</span><h2>Histórico de avisos</h2></div><span>Últimos 100</span></div>
         {workspace.history.length?<div className={styles.historyTable}>
           <table><thead><tr><th>Data</th><th>Aviso</th><th>Canal</th><th>Situação</th><th>Crédito</th></tr></thead><tbody>

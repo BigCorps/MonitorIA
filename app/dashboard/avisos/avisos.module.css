@@ -68,3 +68,13 @@
 .historyTable th{color:var(--avisos-muted);font-size:11px}
 .creditLink{display:inline-block;color:var(--avisos-text);font-weight:750;border-bottom:2px solid var(--avisos-accent);padding:6px 0}
 @media(max-width:860px){.overview{grid-template-columns:1fr}.formGrid{grid-template-columns:1fr}.sectionHeading{flex-direction:column}.historyTable table{font-size:12px}}
+
+/* Read-only occurrence examples, isolated to current authenticated organization. */
+.recentList{display:grid;gap:9px}
+.recentItem{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:13px 16px;border:1px solid var(--dashboard-border,#dbe6ec);
+  border-radius:12px;background:var(--dashboard-surface-muted,#f5f9fa)}
+.recentItem>div{min-width:0;display:grid;gap:5px}
+.recentItem strong{font-size:13px}
+.recentItem small{font-size:11px;color:var(--avisos-muted)}
+@media(max-width:560px){.recentItem{align-items:flex-start;flex-direction:column}}
