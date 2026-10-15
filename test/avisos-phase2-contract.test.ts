@@ -127,7 +127,7 @@ test("read failures degrade gracefully without falsely showing zero credits",()=
  const data=read("src/avisos/rules-data.ts");
  const page=read("app/dashboard/avisos/page.tsx");
  assert.match(data,/getAssistantBalance\(organizationId\)\.catch\(\(\)=>null\)/);
- assert.match(data,/balance\.available/);
+ assert.match(data,/available:balance!==null/);
  assert.match(data,/recentActivityAvailable/);
  assert.match(data,/cameraListAvailable/);
  assert.match(page,/Indisponível/);
