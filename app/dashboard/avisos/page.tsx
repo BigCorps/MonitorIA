@@ -7,7 +7,7 @@ import { createClient } from "@/src/lib/supabase/server";
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
-import { pauseAvisoRuleAction, saveAvisoRuleAction } from "./actions";
+import { pauseAvisoRuleAction, saveAvisoRuleAction, saveAvisoLimitsAction } from "./actions";
 import styles from "./avisos.module.css";
 
 export const metadata = { title: "Avisos", robots: { index: false, follow: false, noarchive: true } };
@@ -152,6 +152,26 @@ export default async function AvisosPage() {
             {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{d.status}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
           </tbody></table>
         </div>:<p className={styles.empty}>Ainda não há envios registrados. Eventos internos continuarão disponíveis nas áreas de Monitoramento e Alertas.</p>}
+      </section>
+      <section className={styles.card}>
+        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>CONTROLE DE GASTOS</span><h2>Orçamento mensal dos avisos</h2>
+        <p>Defina o máximo de créditos que todos os avisos pagos desta empresa poderão utilizar juntos. Zero significa que nenhum aviso pago está autorizado.</p></div></div>
+        <form action={saveAvisoLimitsAction} className={styles.ruleForm}>
+          <fieldset disabled={!canConfigure} className={styles.formFieldset}>
+            <div className={styles.formGrid}>
+              <label className={styles.field}><span>Teto mensal · SMS e WhatsApp (créditos)</span>
+                <input name="monthlyCreditCap" type="number" min="0" max="10000" step="1" required
+                  defaultValue={workspace.spendingLimits.monthlyCreditCap}/>
+              </label>
+              <label className={styles.field}><span>Máximo diário de mensagens pagas</span>
+                <input name="dailyPaidMessageCap" type="number" min="0" max="100" step="1" required
+                  defaultValue={workspace.spendingLimits.dailyPaidMessageCap}/>
+              </label>
+            </div>
+            <p className={styles.hint}>O limite da empresa prevalece sobre o limite de cada regra. Não autoriza envios nesta fase.</p>
+            <div className={styles.ruleActions}><button type="submit">Salvar limites</button></div>
+          </fieldset>
+        </form>
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SALDO COMPARTILHADO</span><h2>Créditos e recargas</h2></div></div>

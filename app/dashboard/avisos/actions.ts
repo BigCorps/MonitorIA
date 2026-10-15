@@ -63,3 +63,27 @@ export async function pauseAvisoRuleAction(formData:FormData) {
   if(result.error)throw Error("Não foi possível atualizar este aviso.");
   revalidatePath("/dashboard/avisos");
 }
+
+/** Organization-wide paid-notification caps. Zero is the safe, default OFF budget. */
+const LimitsSchema=z.object({
+  monthlyCreditCap:z.coerce.number().int().min(0).max(10000),
+  dailyPaidMessageCap:z.coerce.number().int().min(0).max(100),
+});
+export async function saveAvisoLimitsAction(formData:FormData) {
+  const actor=await authorizedEditor();
+  const parsed=LimitsSchema.safeParse({
+    monthlyCreditCap:formData.get("monthlyCreditCap"),
+    dailyPaidMessageCap:formData.get("dailyPaidMessageCap"),
+  });
+  if(!parsed.success)throw Error("Confira os limites de créditos e de mensagens.");
+  const supabase=await createClient();
+  const {error}=await supabase.from("aviso_organization_limits").upsert({
+    organization_id:actor.organizationId,
+    monthly_credit_cap:parsed.data.monthlyCreditCap,
+    daily_paid_message_cap:parsed.data.dailyPaidMessageCap,
+    updated_by:actor.userId,
+    updated_at:new Date().toISOString(),
+  },{onConflict:"organization_id"});
+  if(error)throw Error("Não foi possível salvar os limites de avisos.");
+  revalidatePath("/dashboard/avisos");
+}

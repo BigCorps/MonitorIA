@@ -85,3 +85,19 @@ test("recent occurrences are read-only, tenant scoped, do not pretend to be sent
  assert.match(page,/Nenhuma ocorrência compatível/);
  assert.doesNotMatch(data,/\.insert\(|\.update\(|\.rpc\("reserve_assistant_interaction"/);
 });
+
+test("organization budget is zero by default, editable only with MFA and owner/admin role",()=>{
+ const schema=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
+ const actions=read("app/dashboard/avisos/actions.ts");
+ const page=read("app/dashboard/avisos/page.tsx");
+ assert.match(schema,/create table if not exists public\.aviso_organization_limits/);
+ assert.match(schema,/monthly_credit_cap integer not null default 0/);
+ assert.match(schema,/daily_paid_message_cap integer not null default 0/);
+ assert.match(schema,/aviso_limits_admin_insert/);
+ assert.match(schema,/aviso_limits_admin_update/);
+ assert.match(schema,/current_session_meets_mfa_policy/);
+ assert.match(actions,/saveAvisoLimitsAction/);
+ assert.match(actions,/await authorizedEditor\(\)/);
+ assert.match(actions,/organization_id:actor\.organizationId/);
+ assert.match(page,/Orçamento mensal dos avisos/);
+});

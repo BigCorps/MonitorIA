@@ -19,12 +19,13 @@ export type AvisosWorkspace = {
   schemaReady:boolean; configurationEnabled:boolean; balance:{remaining:number|null; unlimited:boolean};
   cameras:{id:string;name:string}[]; rules:AvisoRuleRow[]; history:AvisoDispatchRow[];
   recentCandidates:RecentAvisoCandidate[];
+  spendingLimits:{monthlyCreditCap:number;dailyPaidMessageCap:number};
 };
 function schemaMissing(code?: string) { return code === "42P01" || code === "PGRST205"; }
 export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWorkspace> {
   const client = await createClient();
   const since = new Date(Date.now()-7*24*60*60*1000).toISOString();
-  const [balance, cameras, rules, history, intelligent, operational] = await Promise.all([
+  const [balance, cameras, rules, history, intelligent, operational, limits] = await Promise.all([
     getAssistantBalance(organizationId),
     client.from("cameras").select("id,name").eq("organization_id",organizationId).order("name"),
     client.from("aviso_rules").select("id,name,alert_code,source_kind,camera_id,channel,status,cooldown_minutes,daily_limit,monthly_credit_limit,created_at")
@@ -35,6 +36,8 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
       .eq("organization_id",organizationId).gte("created_at",since).order("created_at",{ascending:false}).limit(15),
     client.from("operational_alerts").select("id,alert_code,title,camera_id,created_at")
       .eq("organization_id",organizationId).gte("created_at",since).order("created_at",{ascending:false}).limit(15),
+    client.from("aviso_organization_limits").select("monthly_credit_cap,daily_paid_message_cap")
+      .eq("organization_id",organizationId).maybeSingle(),
   ]);
   if(cameras.error)throw Error("avisos_cameras_unavailable");
   if(intelligent.error||operational.error)throw Error("avisos_recent_activity_unavailable");
@@ -53,7 +56,8 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     .sort((a,b)=>Date.parse(b.happenedAt)-Date.parse(a.happenedAt)).slice(0,8);
   if(rules.error && !schemaMissing(rules.error.code))throw Error("avisos_rules_unavailable");
   if(history.error && !schemaMissing(history.error.code))throw Error("avisos_history_unavailable");
-  const ready = !rules.error && !history.error;
+  if(limits.error && !schemaMissing(limits.error.code))throw Error("avisos_limits_unavailable");
+  const ready = !rules.error && !history.error && !limits.error;
   return {
     schemaReady:ready, configurationEnabled:ready && process.env.MONITORIA_AVISOS_RULE_CONFIG_ENABLED === "true",
     balance:{remaining:balance.totalRemaining,unlimited:balance.unlimited},
@@ -61,5 +65,6 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     rules:ready?(rules.data??[]) as AvisoRuleRow[]:[],
     history:ready?(history.data??[]) as AvisoDispatchRow[]:[],
     recentCandidates,
+    spendingLimits:{monthlyCreditCap:Number(limits.data?.monthly_credit_cap??0),dailyPaidMessageCap:Number(limits.data?.daily_paid_message_cap??0)},
   };
 }

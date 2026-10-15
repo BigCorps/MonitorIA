@@ -155,6 +155,32 @@ create policy aviso_push_bindings_read_own on public.aviso_push_bindings for sel
  using (user_id=(select auth.uid()) and private.is_org_member(organization_id) and (select public.current_session_meets_mfa_policy()));
 revoke all on public.aviso_push_bindings from anon,authenticated;
 grant select on public.aviso_push_bindings to authenticated;
+-- The organization-wide paid-notification budget is independent of any
+-- per-rule limit. No row = zero paid notifications; no silent unlimited default.
+create table if not exists public.aviso_organization_limits (
+ organization_id uuid primary key references public.organizations(id) on delete cascade,
+ monthly_credit_cap integer not null default 0 check(monthly_credit_cap between 0 and 10000),
+ daily_paid_message_cap integer not null default 0 check(daily_paid_message_cap between 0 and 100),
+ updated_by uuid not null references auth.users(id),
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+);
+alter table public.aviso_organization_limits enable row level security;
+create policy aviso_limits_member_select on public.aviso_organization_limits for select to authenticated
+ using(private.is_org_member(organization_id) and (select public.current_session_meets_mfa_policy()));
+create policy aviso_limits_admin_insert on public.aviso_organization_limits for insert to authenticated
+ with check(updated_by=(select auth.uid()) and
+ private.has_org_role(organization_id,array['owner'::public.organization_role,'admin'::public.organization_role]) and
+ (select public.current_session_meets_mfa_policy()));
+create policy aviso_limits_admin_update on public.aviso_organization_limits for update to authenticated
+ using(private.has_org_role(organization_id,array['owner'::public.organization_role,'admin'::public.organization_role]) and
+ (select public.current_session_meets_mfa_policy()))
+ with check(updated_by=(select auth.uid()) and
+ private.has_org_role(organization_id,array['owner'::public.organization_role,'admin'::public.organization_role]) and
+ (select public.current_session_meets_mfa_policy()));
+revoke all on public.aviso_organization_limits from anon;
+grant select,insert,update on public.aviso_organization_limits to authenticated;
+
 -- Verified recipients and channel-specific consent are never visible to the browser.
 -- Only a privileged, audited backend may write or read this registry.
 create table if not exists public.aviso_recipient_consents (
