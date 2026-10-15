@@ -13,7 +13,9 @@ export async function savePdvConferenceBinding(
   if (process.env.PDV_LEGAL_PILOT_CONFIG_ENABLED !== "true")
     return fail("Configuração de conferência não liberada.");
   const scope = await getPdvPilotAdminScope();
-  if (!scope) return fail("Acesso indisponível para esta organização.");
+  if (!scope || !process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID ||
+      process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID !== scope.organizationId)
+    return fail("Acesso indisponível para esta organização.");
   const cameraId = String(form.get("cameraId") ?? "");
   const branchCode = String(form.get("branchCode") ?? "").trim();
   const terminalId = String(form.get("terminalId") ?? "").trim();

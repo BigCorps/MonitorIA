@@ -16,7 +16,9 @@ export async function savePdvLegalCredentials(
   const encryptionKey = process.env.PDV_LEGAL_CREDENTIALS_KEY_B64;
   if (!encryptionKey) return fail("Cofre de credenciais indisponível.");
   const scope = await getPdvPilotAdminScope();
-  if (!scope) return fail("Apenas administradores de uma organização selecionada podem configurar.");
+  if (!scope || !process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID ||
+      process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID !== scope.organizationId)
+    return fail("Apenas a organização piloto autorizada pode configurar.");
   const code = String(form.get("code") ?? "").trim();
   const apiToken = String(form.get("apiToken") ?? "").trim();
   const clientId = String(form.get("clientId") ?? "").trim();

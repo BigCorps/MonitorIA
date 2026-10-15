@@ -18,7 +18,8 @@ export async function getPdvPilotAdminScope() {
 }
 export async function getPdvPilotStatus(organizationId: string, userId: string) {
   if (process.env.PDV_LEGAL_PILOT_CONFIG_ENABLED !== "true" ||
-      !process.env.PDV_LEGAL_CREDENTIALS_KEY_B64) return "disabled" as const;
+      !process.env.PDV_LEGAL_CREDENTIALS_KEY_B64 ||
+      !(process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID === organizationId)) return "disabled" as const;
   const scope = await getPdvPilotAdminScope();
   if (!scope || scope.organizationId !== organizationId || scope.userId !== userId)
     return "restricted" as const;

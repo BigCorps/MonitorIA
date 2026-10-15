@@ -6,6 +6,7 @@ O cliente piloto é **Dreams Food**, filial **MANHATTHAN (37651)**. Terminal ID 
 Não usar o nome Rios Potengi como razão social; era uma referência à ocorrência/condomínio.
 Pilotagem de **30 dias** é autorização comercial excepcional, NÃO o trial padrão de 24h/60min.
 Não habilitar produção, credenciais, sync, IA adicional ou notificações automaticamente.
+Configuração de credenciais exige **ambas** as flags `PDV_LEGAL_PILOT_CONFIG_ENABLED=true` e `PDV_LEGAL_PILOT_ORGANIZATION_ID=<UUID explícito da Dreams Food>`, mais `PDV_LEGAL_CREDENTIALS_KEY_B64` (chave aleatória de 32 bytes). Nenhuma flag ou segredo foi adicionado à Vercel.
 
 ## Fonte técnica do fornecedor (relato do integrador, requer Swagger e homologação)
 - `POST /token`: client_credentials, Código + Token API; JWT + expires_in (~8h), header Bearer e `clientid`.
