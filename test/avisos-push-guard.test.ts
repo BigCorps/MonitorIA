@@ -32,15 +32,15 @@ test("StrictMode dispose cancels old effect; late result cannot revoke current s
   assert.equal(revoked, 0);
 });
 test("hung GET is bounded and aborts; later auth events are not permanently ignored", async () => {
-  let expected: string | null = "A", revoked = 0, reads = 0, aborted = false;
+  let expected: string | null = "A", revoked = 0, reads = 0, aborted = false, pending = 0;
   const guard = new PushContextGuard({
-    expected: () => expected, timeoutMs: 10,
+    expected: () => expected, timeoutMs: 10, pending: () => { pending++; },
     read: async signal => { reads++; signal.addEventListener("abort", () => { aborted = true; }); return reads === 1 ? new Promise<PushContext>(() => {}) : context("B"); },
     revoke: async () => { revoked++; expected = null; },
   });
   await guard.verify();
-  assert.equal(aborted, true); assert.equal(revoked, 1);
-  expected = "B"; await guard.verify(); assert.equal(reads, 2); assert.equal(revoked, 1);
+  assert.equal(aborted, true); assert.equal(revoked, 0); assert.equal(pending, 1);
+  expected = "B"; await guard.verify(); assert.equal(reads, 2); assert.equal(revoked, 0);
   guard.dispose();
 });
 test("valid context performs no revocation and missing consent performs no read", async () => {
@@ -77,4 +77,32 @@ test("logout proceeds after successful cleanup, cleanup error or hung SDK", asyn
     }, () => { calls.push("submit"); }, 10);
     assert.deepEqual(calls, ["cleanup", "submit"]);
   }
+});
+
+test("offline/disabled configuration is pending; definitive auth and mismatched tabs revoke, valid reload restores", async () => {
+  const { PushClientError } = await import("../src/avisos/push-types");
+  let revoked = 0, pending = 0, restored = 0;
+  let value: PushContext | Error = context("A");
+  const guard = new PushContextGuard({ expected: () => "A",
+    read: async () => { if (value instanceof Error) throw value; return value; },
+    revoke: async () => { revoked++; }, pending: () => { pending++; }, valid: async () => { restored++; } });
+  await guard.verify(); assert.equal(restored, 1);
+  value = new TypeError("offline"); await guard.verify(); assert.equal(pending, 1); assert.equal(revoked, 0);
+  value = { ...context("A"), registrationEnabled: false }; await guard.verify(); assert.equal(pending, 2); assert.equal(revoked, 0);
+  value = new PushClientError(401, "authentication_required"); await guard.verify(); assert.equal(revoked, 1);
+  value = context("other-tab-B"); await guard.verify(); assert.equal(revoked, 2);
+  value = context("A"); await guard.verify(); assert.equal(restored, 2);
+  guard.dispose();
+});
+
+test("deadline includes a hung restoration stage and later auth events remain actionable", async () => {
+  let restored = 0, pending = 0, revoked = 0, aborted = false;
+  let fresh = context("A");
+  const guard = new PushContextGuard({ expected: () => "A", timeoutMs: 10, read: async () => fresh,
+    valid: async (_context, signal) => { restored++; signal.addEventListener("abort", () => { aborted = true; }); await new Promise<void>(() => {}); },
+    pending: () => { pending++; }, revoke: async () => { revoked++; } });
+  await guard.verify();
+  assert.equal(restored, 1); assert.equal(pending, 1); assert.equal(aborted, true);
+  fresh = context("B"); await guard.verify(); assert.equal(revoked, 1);
+  guard.dispose();
 });

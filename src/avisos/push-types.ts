@@ -8,9 +8,13 @@ export type PushContext = {
   externalId?: string;
   sessionKey?: string;
 };
+export type PushPermission = "default" | "granted" | "denied" | "unsupported";
+export class PushClientError extends Error {
+  constructor(public readonly status: number, public readonly code: string) { super(code); }
+}
 export type PushState = {
-  phase: "idle" | "preparing" | "permission_required" | "confirmation_required" | "verified" | "revoked" | "unavailable";
-  permission: boolean;
+  phase: "idle" | "revalidation_pending" | "preparing" | "permission_required" | "confirmation_required" | "verified" | "revoked" | "unavailable";
+  permission: PushPermission;
   optedIn: boolean;
   subscriptionId: string | null;
   identityConfirmed: boolean;
@@ -36,6 +40,8 @@ export interface OneSignalV16 {
   };
   Notifications: {
     permission: boolean;
+    addEventListener(event: "permissionChange", listener: () => void): void;
+    removeEventListener(event: "permissionChange", listener: () => void): void;
     requestPermission(): Promise<void>;
   };
 }

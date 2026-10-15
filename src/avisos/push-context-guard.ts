@@ -1,9 +1,12 @@
 import type { PushContext } from "./push-types";
+import { definitivePushFailure } from "./push-controller";
 
 type Dependencies = {
   expected: () => string | null;
   read: (signal: AbortSignal) => Promise<PushContext>;
   revoke: () => Promise<void>;
+  valid?: (context: PushContext, signal: AbortSignal) => Promise<void>;
+  pending?: () => void;
   timeoutMs?: number;
 };
 /** Shared by the React guard; stale reads/StrictMode effects cannot revoke a newer context. */
@@ -27,10 +30,21 @@ export class PushContextGuard {
         this.cancel = () => { controller.abort(); reject(new Error("push_context_cancelled")); };
         timer = setTimeout(this.cancel, this.deps.timeoutMs ?? 5000);
       });
-      const fresh = await Promise.race([this.deps.read(controller.signal), cancelled]);
-      if (current() && (!fresh.registrationEnabled || fresh.sessionKey !== expected)) await this.deps.revoke();
-    } catch {
-      if (current()) await this.deps.revoke().catch(() => {});
+      const verification = async () => {
+        const fresh = await this.deps.read(controller.signal);
+        if (current() && !controller.signal.aborted) {
+          if (!fresh.registrationEnabled) this.deps.pending?.();
+          else if (fresh.sessionKey !== expected) await this.deps.revoke();
+          else await this.deps.valid?.(fresh, controller.signal);
+        }
+      };
+      // Bound read AND restoration/confirmation, not merely the first GET.
+      await Promise.race([verification(), cancelled]);
+    } catch (error) {
+      if (current()) {
+        if (definitivePushFailure(error)) await this.deps.revoke().catch(() => {});
+        else this.deps.pending?.();
+      }
     } finally {
       if (timer) clearTimeout(timer);
       this.cancel = null;

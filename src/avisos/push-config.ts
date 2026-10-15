@@ -22,6 +22,7 @@ export function pushInitOptions(app: PushApp) {
     appId: app.appId,
     serviceWorkerPath: PUSH_WORKER_PATH.slice(1),
     serviceWorkerParam: { scope: PUSH_WORKER_SCOPE },
+    serviceWorkerOverrideForTypical: true,
     requiresUserPrivacyConsent: true,
     notifyButton: { enable: false },
     welcomeNotification: { disable: true },

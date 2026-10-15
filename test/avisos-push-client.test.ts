@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PushController } from "../src/avisos/push-controller";
-import { loadPushSdk, unsubscribeOwnWorker } from "../src/avisos/push-browser";
+import { loadPushSdk, unsubscribeOwnWorker, parseRememberedPushConsent, withPushContextLock, createPushCoordinator, canCleanupPushContext } from "../src/avisos/push-browser";
 import { pushAppForOrigin } from "../src/avisos/push-config";
-import type { OneSignalV16, PushContext } from "../src/avisos/push-types";
+import { PushClientError, type OneSignalV16, type PushContext, type PushPermission } from "../src/avisos/push-types";
 
 function fixture(origin = "https://monitoria.cam") {
   const calls: string[] = [];
   let allowConfirm = true, permissionGate: Promise<void> | null = null;
+  let permission: PushPermission | null = null, contextError: Error | null = null, confirmError: Error | null = null;
+  let remembered = false;
+  const events = { user: new Set<() => void>(), subscription: new Set<() => void>(), permission: new Set<() => void>() };
   const app = pushAppForOrigin(origin);
   let context: PushContext = { ok: true, status: "ready", origin, appId: app?.appId ?? null, registrationEnabled: true,
     deliveryEnabled: false, externalId: "opaque-synthetic-identity", sessionKey: "synthetic-session" };
@@ -17,21 +20,29 @@ function fixture(origin = "https://monitoria.cam") {
     setConsentGiven: value => { calls.push("consent:" + value); },
     login: async id => { calls.push("login"); sdk.User.externalId = id; },
     logout: async () => { calls.push("logout"); sdk.User.externalId = null; },
-    User: { externalId: null, addEventListener: () => {}, removeEventListener: () => {},
-      PushSubscription: { id: null, optedIn: false, addEventListener: () => {}, removeEventListener: () => {},
+    User: { externalId: null, addEventListener: (_, fn) => { events.user.add(fn); }, removeEventListener: (_, fn) => { events.user.delete(fn); },
+      PushSubscription: { id: null, optedIn: false, addEventListener: (_, fn) => { events.subscription.add(fn); }, removeEventListener: (_, fn) => { events.subscription.delete(fn); },
         optIn: async () => { calls.push("optIn"); sdk.User.PushSubscription.optedIn = true; sdk.User.PushSubscription.id = "synthetic-subscription"; },
         optOut: async () => { calls.push("optOut"); sdk.User.PushSubscription.optedIn = false; },
       },
     },
-    Notifications: { permission: false, requestPermission: async () => {
+    Notifications: { permission: false, addEventListener: (_, fn) => { events.permission.add(fn); }, removeEventListener: (_, fn) => { events.permission.delete(fn); }, requestPermission: async () => {
       calls.push("permission"); if (permissionGate) await permissionGate; sdk.Notifications.permission = true;
     } },
   };
   const controller = new PushController({ origin, load: async () => { calls.push("load"); return sdk; },
-    context: async () => { calls.push("context"); return context; },
-    confirm: async () => { calls.push("confirm"); return allowConfirm; },
+    context: async () => { calls.push("context"); if (contextError) throw contextError; return context; },
+    remembered: () => remembered,
+    rememberedContext: fresh => fresh.externalId === context.externalId,
+    permission: () => permission ?? (sdk.Notifications.permission ? "granted" : "default"),
+    confirm: async () => { calls.push("confirm"); if (confirmError) throw confirmError; return allowConfirm; },
     unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
-  return { sdk, controller, calls, setContext: (value: PushContext) => { context = value; }, context,
+  return { sdk, controller, calls, events,
+    remember: (value = true) => { remembered = value; },
+    setPermission: (value: PushPermission) => { permission = value; sdk.Notifications.permission = value === "granted"; },
+    contextError: (value: Error | null) => { contextError = value; },
+    confirmError: (value: Error | null) => { confirmError = value; },
+    setContext: (value: PushContext) => { context = value; }, context,
     failConfirm: () => { allowConfirm = false; }, gatePermission: (gate: Promise<void>) => { permissionGate = gate; } };
 }
 for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
@@ -47,7 +58,7 @@ for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
     assert.equal(f.calls.at(-1), "permission"); // Native request begins in the gesture, before network context refresh.
     await pending;
     assert.equal(f.controller.snapshot.phase, "verified");
-    assert.equal(f.controller.snapshot.permission, true); assert.equal(f.controller.snapshot.optedIn, true);
+    assert.equal(f.controller.snapshot.permission, "granted"); assert.equal(f.controller.snapshot.optedIn, true);
     assert.ok(f.controller.snapshot.subscriptionId); assert.equal(f.controller.snapshot.identityConfirmed, true);
     await f.controller.revoke();
     const tail = f.calls.slice(-5);
@@ -90,7 +101,7 @@ test("logout cancels a pending permission/login and cleans once without reactiva
 test("failed provider consistency and missing subscription cannot claim verified", async () => {
   const f = fixture(); await f.controller.prepare(true); f.failConfirm();
   await assert.rejects(() => f.controller.requestPermission(), /not_confirmed/);
-  assert.equal(f.controller.snapshot.identityConfirmed, false); assert.ok(f.calls.includes("native"));
+  assert.equal(f.controller.snapshot.identityConfirmed, false); assert.ok(!f.calls.includes("native"));
   const g = fixture(); await g.controller.prepare(true);
   g.sdk.Notifications.permission = true; g.sdk.User.PushSubscription.optedIn = true;
   await g.controller.confirm();
@@ -130,4 +141,236 @@ test("browser SDK is single-flight across remounts and StrictMode, with scoped w
   assert.equal(options.serviceWorkerParam.scope, "/onesignal/");
   assert.equal(options.notifyButton.enable, false); assert.equal(options.welcomeNotification.disable, true);
   assert.ok(!f.calls.includes("permission")); assert.equal(scripts[0].defer, true);
+});
+
+const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+test("v16 initializer never calls setConsentGiven before init, and never grants consent in the loader", async () => {
+  const f = fixture(); let initialized = false;
+  f.sdk.setConsentGiven = value => { assert.ok(initialized, "v16 consent before init can deadlock"); f.calls.push("consent:" + value); };
+  f.sdk.init = async options => { assert.equal(options.requiresUserPrivacyConsent, true); initialized = true; f.calls.push("init"); };
+  const win: any = { location: { origin: "https://monitoria.cam" }, isSecureContext: true, setTimeout, clearTimeout,
+    document: { getElementById: () => null, querySelector: () => null, createElement: () => ({}),
+      head: { appendChild: () => { queueMicrotask(() => { void win.OneSignalDeferred[0](f.sdk); }); } } } };
+  await loadPushSdk(win);
+  assert.deepEqual(f.calls, ["required", "init"]);
+  await f.sdk.setConsentGiven(true);
+  assert.deepEqual(f.calls, ["required", "init", "consent:true"]);
+});
+test("repeated prepare preserves a healthy same-actor subscription and installs each listener once", async () => {
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+  f.calls.length = 0;
+  await Promise.all([f.controller.prepare(true), f.controller.prepare(true)]);
+  await f.controller.prepare(true);
+  assert.equal(f.controller.snapshot.phase, "verified");
+  for (const call of ["load", "optOut", "optIn", "login", "logout", "permission", "native"]) assert.ok(!f.calls.includes(call), call);
+  for (const listeners of Object.values(f.events)) assert.equal(listeners.size, 1);
+  await f.controller.revoke();
+  for (const listeners of Object.values(f.events)) assert.equal(listeners.size, 0);
+});
+test("permission states remain distinct; denied and unsupported never prompt", async () => {
+  for (const permission of ["default", "granted", "denied", "unsupported"] as const) {
+    const f = fixture(); f.setPermission(permission);
+    await f.controller.prepare(true);
+    assert.equal(f.controller.snapshot.permission, permission);
+    assert.equal(f.controller.snapshot.identityConfirmed, false);
+    if (permission === "denied" || permission === "unsupported") {
+      await f.controller.requestPermission();
+      assert.ok(!f.calls.includes("permission")); assert.ok(!f.calls.includes("optIn"));
+    }
+  }
+});
+test("permissionChange invalidates confirmation and rechecks without prompting; focus refresh sees native denial", async () => {
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+  f.setPermission("denied");
+  for (const fn of f.events.permission) fn();
+  await tick();
+  assert.equal(f.controller.snapshot.permission, "denied");
+  assert.equal(f.controller.snapshot.identityConfirmed, false);
+  f.setPermission("granted"); f.controller.refreshPermission(); await tick();
+  assert.equal(f.controller.snapshot.phase, "verified");
+  assert.equal(f.calls.filter(c => c === "permission").length, 1);
+});
+test("reload restoration verifies existing consent without optOut, login, optIn or prompts", async () => {
+  const f = fixture(); f.remember(); f.sdk.User.externalId = f.context.externalId!;
+  f.sdk.User.PushSubscription.id = "synthetic-existing"; f.sdk.User.PushSubscription.optedIn = true;
+  f.setPermission("granted");
+  await f.controller.restore(f.context);
+  assert.equal(f.controller.snapshot.phase, "verified");
+  for (const call of ["optOut", "optIn", "login", "permission", "native"]) assert.ok(!f.calls.includes(call));
+  const g = fixture(); await g.controller.restore(g.context);
+  assert.ok(!g.calls.includes("load")); assert.equal(g.controller.snapshot.identityConfirmed, false);
+});
+test("reload without cookie/with previous identity is fail-closed and does not create a new identity", async () => {
+  const f = fixture(); f.remember();
+  await assert.rejects(() => f.controller.restore({ ...f.context, externalId: undefined }), /context_replaced/);
+  assert.ok(!f.calls.includes("load")); assert.ok(!f.calls.includes("native"));
+  const g = fixture(); g.remember(); g.sdk.User.externalId = "previous-account";
+  await assert.rejects(() => g.controller.restore(g.context), /context_replaced/);
+  assert.ok(!g.calls.includes("logout")); assert.ok(!g.calls.includes("login"));
+});
+test("offline/provider timeout preserves healthy subscription pending revalidation and recovers", async () => {
+  for (const error of [new TypeError("offline"), new PushClientError(503, "push_confirmation_unavailable"), new PushClientError(429, "too_many_requests")]) {
+    const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission(); f.calls.length = 0;
+    f.confirmError(error);
+    await assert.rejects(() => f.controller.confirm());
+    assert.equal(f.controller.snapshot.phase, "revalidation_pending");
+    assert.equal(f.controller.snapshot.identityConfirmed, false);
+    assert.equal(f.sdk.User.PushSubscription.optedIn, true); assert.ok(!f.calls.includes("optOut"));
+    f.confirmError(null); await f.controller.confirm();
+    assert.equal(f.controller.snapshot.phase, "verified");
+  }
+});
+test("expired session and changed organization invalidate old evidence of ownership", async () => {
+  for (const error of [new PushClientError(401, "authentication_required"), new PushClientError(403, "mfa_required"), new PushClientError(403, "active_organization_required")]) {
+    const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission(); f.contextError(error);
+    await assert.rejects(() => f.controller.confirm());
+    assert.equal(f.controller.snapshot.identityConfirmed, false);
+    assert.ok(f.calls.includes("logout")); assert.ok(f.calls.includes("native"));
+  }
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+  f.setContext({ ...f.context, sessionKey: "other-org", externalId: "other-org-alias" });
+  await assert.rejects(() => f.controller.confirm(), /identity_changed/);
+  assert.ok(f.calls.includes("logout"));
+});
+test("A logout then B prepare never retains A subscription; provider cleanup failure does not claim backend revocation", async () => {
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+  await f.controller.revoke(); f.setContext({ ...f.context, externalId: "account-b", sessionKey: "session-b" });
+  await f.controller.prepare(true);
+  assert.equal(f.sdk.User.externalId, "account-b");
+  assert.equal(f.controller.snapshot.identityConfirmed, false); assert.equal(f.sdk.User.PushSubscription.optedIn, false);
+});
+test("subscription change is reverified; failed SDK load remains pending without falsely succeeding", async () => {
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+  f.sdk.User.PushSubscription.id = "replacement";
+  for (const fn of f.events.subscription) fn();
+  await tick(); assert.equal(f.controller.snapshot.subscriptionId, "replacement");
+  assert.equal(f.controller.snapshot.phase, "verified");
+  const g = new PushController({ origin: f.context.origin, context: async () => f.context,
+    load: async () => { throw Error("sdk_offline"); }, confirm: async () => true, unsubscribeNative: async () => {}, clearBinding: async () => {} });
+  await assert.rejects(() => g.prepare(true), /sdk_offline/);
+  assert.equal(g.snapshot.phase, "revalidation_pending"); assert.equal(g.snapshot.identityConfirmed, false);
+});
+
+test("remembered consent requires current origin/app/device alias, finite timestamps and bounded validity; legacy keys do not count", () => {
+  const now = 1000000, record = { version: 2, sessionKey: "opaque-session", externalId: "opaque-device-alias",
+    appId: pushAppForOrigin("https://monitoria.cam")!.appId, origin: "https://monitoria.cam", consentedAt: now - 100, expiresAt: now + 1000 };
+  const read = (patch: Record<string, unknown>) => parseRememberedPushConsent(JSON.stringify({ ...record, ...patch }), record.origin, now);
+  assert.deepEqual(read({}), record);
+  for (const patch of [{ origin: "https://vip.monitoria.cam" }, { appId: pushAppForOrigin("https://vip.monitoria.cam")!.appId },
+    { externalId: "" }, { version: 1 }, { expiresAt: now }, { consentedAt: now + 10 }, { expiresAt: now + 31 * 86400000 }])
+    assert.equal(read(patch), null);
+  assert.equal(parseRememberedPushConsent("old-opaque-session-key", record.origin, now), null);
+  assert.equal(parseRememberedPushConsent(null, record.origin, now), null);
+});
+test("remembered consent starts pending, not verified, and does not load SDK in the constructor", () => {
+  let loaded = 0;
+  const controller = new PushController({ origin: "https://monitoria.cam", remembered: () => true, permission: () => "granted",
+    load: async () => { loaded++; throw Error("not_allowed"); }, context: async () => { throw Error("not_allowed"); },
+    confirm: async () => true, unsubscribeNative: async () => {}, clearBinding: async () => {} });
+  assert.equal(controller.snapshot.phase, "revalidation_pending"); assert.equal(controller.snapshot.permission, "granted");
+  assert.equal(controller.snapshot.identityConfirmed, false); assert.equal(loaded, 0);
+});
+
+test("same-origin Web Lock serializes tabs and unavailable coordination cannot run mutations", async () => {
+  const calls: string[] = [];
+  await assert.rejects(() => withPushContextLock({} as any, async () => { calls.push("unsafe"); }), /coordination_unavailable/);
+  let tail = Promise.resolve();
+  const browser: any = { locks: { request: (name: string, options: any, callback: () => Promise<void>) => {
+    assert.equal(name, "monitoria.push.context.v2"); assert.equal(options.mode, "exclusive"); assert.ok(options.signal);
+    const next = tail.then(callback); tail = next.catch(() => {}); return next;
+  } } };
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const a = withPushContextLock(browser, async () => { calls.push("A"); await gate; calls.push("A done"); });
+  const b = withPushContextLock(browser, async () => { calls.push("B"); });
+  await tick(); assert.deepEqual(calls, ["A"]);
+  release(); await Promise.all([a, b]); assert.deepEqual(calls, ["A", "A done", "B"]);
+});
+test("stale tab cannot cancel new binding with same actor key and another device generation", async () => {
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission(); f.remember();
+  f.calls.length = 0;
+  f.setContext({ ...f.context, externalId: "new-device-alias" }); // Cookie/marker renewed in another tab.
+  await assert.rejects(() => f.controller.restore({ ...f.context, externalId: "new-device-alias" }), /context_replaced/);
+  for (const call of ["optOut", "logout", "native", "clear"]) assert.ok(!f.calls.includes(call), call);
+  assert.equal(f.controller.snapshot.identityConfirmed, false);
+  await assert.rejects(() => f.controller.prepare(true), /reload_required/);
+});
+test("two controllers sharing native binding never allow stale cleanup to erase current tab identity", async () => {
+  const a = fixture(), b = fixture(); let owner = "A", nativeRemovals = 0, cookieRemovals = 0;
+  const make = (f: ReturnType<typeof fixture>, name: string) => new PushController({
+    origin: f.context.origin, load: async () => f.sdk, context: async () => ({ ...f.context, externalId: name }),
+    confirm: async () => true, canCleanup: async () => owner === name,
+    unsubscribeNative: async () => { nativeRemovals++; }, clearBinding: async () => { cookieRemovals++; },
+  });
+  const first = make(a, "A"), second = make(b, "B");
+  await first.prepare(true); owner = "B"; await second.prepare(true);
+  await assert.rejects(() => first.revoke(), /context_replaced/);
+  assert.equal(nativeRemovals, 0); assert.equal(cookieRemovals, 0);
+  assert.equal(b.sdk.User.externalId, "B");
+  await second.revoke(); assert.equal(nativeRemovals, 1); assert.equal(cookieRemovals, 1);
+});
+test("aborted restore cannot grant consent when a late SDK load resolves", async () => {
+  const f = fixture(); let release!: (sdk: OneSignalV16) => void;
+  const loaded = new Promise<OneSignalV16>(resolve => { release = resolve; });
+  const controller = new PushController({ origin: f.context.origin, remembered: () => true,
+    context: async () => f.context, load: () => loaded, confirm: async () => true,
+    unsubscribeNative: async () => {}, clearBinding: async () => {} });
+  const abort = new AbortController(), pending = controller.restore(f.context, abort.signal);
+  await tick(); abort.abort(); release(f.sdk);
+  await assert.rejects(() => pending, /cancelled/);
+  assert.ok(!f.calls.includes("consent:true")); assert.equal(controller.snapshot.identityConfirmed, false);
+});
+
+test("explicit prepare from a stale tab cannot opt out a renewed shared binding", async () => {
+  const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+  f.calls.length = 0; f.setContext({ ...f.context, externalId: "renewed-device-alias" });
+  await assert.rejects(() => f.controller.prepare(true), /context_replaced/);
+  for (const call of ["optOut", "logout", "native", "clear"]) assert.ok(!f.calls.includes(call));
+  assert.equal(f.controller.snapshot.identityConfirmed, false);
+});
+
+test("exact local consent can be withdrawn after reload with 401/offline, never a replaced marker", async () => {
+  const f = fixture();
+  const saved = { version: 2 as const, sessionKey: f.context.sessionKey!, externalId: f.context.externalId!,
+    appId: f.context.appId!, origin: f.context.origin, consentedAt: Date.now(), expiresAt: Date.now() + 1000 };
+  for (const failure of [new PushClientError(401, "authentication_required"), new TypeError("offline")]) {
+    assert.equal(await canCleanupPushContext(null, saved, async () => { throw failure; }), true);
+    assert.equal(await canCleanupPushContext(f.context, { ...saved, externalId: "new-binding" }, async () => { throw failure; }), false);
+    const calls: string[] = [];
+    const controller = new PushController({ origin: f.context.origin, remembered: () => true,
+      load: async () => { throw Error("SDK must not load on logout"); }, context: async () => f.context, confirm: async () => false,
+      canCleanup: context => canCleanupPushContext(context, saved, async () => { throw failure; }),
+      unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
+    await controller.revoke();
+    assert.deepEqual(calls, ["native", "clear"]);
+    assert.equal(controller.snapshot.phase, "revoked"); assert.equal(controller.snapshot.identityConfirmed, false);
+  }
+});
+test("UI timeout does not release a cross-tab lease while a tracked SDK mutation can still affect B", async () => {
+  let tail = Promise.resolve();
+  const browser: any = { locks: { request: (_: string, _options: any, run: () => Promise<void>) => {
+    const next = tail.then(run); tail = next.catch(() => {}); return next;
+  } } };
+  const a = createPushCoordinator(browser), b = createPushCoordinator(browser), calls: string[] = [];
+  let settle!: () => void;
+  const original = new Promise<void>(resolve => { settle = () => { calls.push("A late mutation"); resolve(); }; });
+  await assert.rejects(() => a.exclusive(async () => { a.track(original); throw Error("synthetic_ui_deadline"); }), /ui_deadline/);
+  const second = b.exclusive(async () => { calls.push("B prepare"); });
+  await tick(); assert.deepEqual(calls, []);
+  settle(); await second;
+  assert.deepEqual(calls, ["A late mutation", "B prepare"]);
+});
+test("permission request starts in the gesture even when another tab holds the mutation lock", async () => {
+  const f = fixture(); let occupied = false, release!: () => void;
+  let gate: Promise<void> = Promise.resolve(), gestures = 0;
+  const controller = new PushController({ origin: f.context.origin, load: async () => f.sdk, context: async () => f.context,
+    confirm: async () => true, unsubscribeNative: async () => {}, clearBinding: async () => {},
+    exclusive: async run => { if (occupied) await gate; await run(); },
+    requestNativePermission: () => { gestures++; f.sdk.Notifications.permission = true; return Promise.resolve(); } });
+  await controller.prepare(true);
+  occupied = true; gate = new Promise<void>(resolve => { release = resolve; });
+  const pending = controller.requestPermission();
+  assert.equal(gestures, 1); // Synchronous click path, not after lock acquisition.
+  assert.equal(f.sdk.User.PushSubscription.optedIn, false);
+  release(); await pending; assert.equal(controller.snapshot.phase, "verified");
 });

@@ -59,7 +59,13 @@ export function createPushHandlers(deps: Dependencies) {
   return {
     GET: safe(async request => {
       const actor = await deps.actor();
-      return json(state(new URL(request.url).origin, actor));
+      const origin = new URL(request.url).origin;
+      const app = pushAppForOrigin(origin), nonce = deviceNonce(request);
+      return json({ ...state(origin, actor),
+        ...(app && configured(app) && nonce ? {
+          externalId: pushExternalId(actor, app, nonce, deps.env.MONITORIA_PUSH_IDENTITY_SECRET!),
+        } : {}),
+      });
     }),
     POST: safe(async request => {
       const origin = assertSameOrigin(request);

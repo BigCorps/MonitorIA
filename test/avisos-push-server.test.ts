@@ -22,6 +22,7 @@ test("exact HTTPS origin chooses public app independently of any plan", () => {
   assert.equal(options.serviceWorkerPath, "onesignal/OneSignalSDKWorker.js");
   assert.equal(options.notifyButton.enable, false); assert.equal(options.welcomeNotification.disable, true);
   assert.equal(options.promptOptions.slidedown.prompts[0].autoPrompt, false);
+  assert.equal(options.serviceWorkerOverrideForTypical, true);
   assert.equal(options.autoResubscribe, false); assert.equal(options.requiresUserPrivacyConsent, true); assert.equal(AVISOS_DELIVERY_ENABLED, false);
 });
 test("alias changes across user, organization, device and app; never embeds tenant identifiers", () => {
@@ -115,4 +116,17 @@ test("future channel is exclusive and paid channels require a credit reservation
   assert.equal(FutureAvisoChannelSchema.safeParse({ channel: ["sms", "whatsapp"], creditReservationId: subscriptionId }).success, false);
   assert.equal(FutureAvisoChannelSchema.safeParse({ channel: "sms", creditReservationId: null }).success, false);
   assert.equal(FutureAvisoChannelSchema.safeParse({ channel: "whatsapp", creditReservationId: subscriptionId }).success, true);
+});
+
+test("read-only reload context requires the existing host device cookie; no cookie is minted and OFF reveals no alias", async () => {
+  const handlers = createPushHandlers({ actor: async () => actor, env, limit: async () => true });
+  const url = main + "/api/avisos/push";
+  const without = await handlers.GET(new Request(url));
+  assert.equal((await without.json()).externalId, undefined); assert.equal(without.headers.get("set-cookie"), null);
+  const withCookie = await handlers.GET(new Request(url, { headers: { cookie: PUSH_DEVICE_COOKIE + "=" + nonce } }));
+  const data = await withCookie.json();
+  assert.equal(data.externalId, pushExternalId(actor, pushAppForOrigin(main)!, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET));
+  assert.equal(withCookie.headers.get("set-cookie"), null);
+  const off = createPushHandlers({ actor: async () => actor, env: {}, limit: async () => true });
+  assert.equal((await (await off.GET(new Request(url, { headers: { cookie: PUSH_DEVICE_COOKIE + "=" + nonce } }))).json()).externalId, undefined);
 });

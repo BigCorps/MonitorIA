@@ -20,15 +20,22 @@ test("real auth adapter validates user/MFA and RLS-scoped organization; user met
     user: { data: { user: { id: "verified-user", user_metadata: { organization_id: "forged-tenant", role: "owner", mfa_required: false } } }, error: null },
     settings: { data: { effective_mfa_required: true }, error: null },
     assurance: { data: { currentLevel: "aal1" }, error: null },
-    organization: { id: "rls-authorized-org" }, lookups: [],
+    memberships: { data: [{ organization_id: "rls-authorized-org" }], error: null }, lookups: [], columns: [], filters: [], limits: [],
   };
   try {
     await assert.rejects(() => api.requirePushActor(), /mfa_required/);
     assert.deepEqual(state.lookups, []);
     state.assurance.data.currentLevel = "aal2";
     assert.deepEqual(await api.requirePushActor(), { userId: "verified-user", organizationId: "rls-authorized-org" });
-    assert.deepEqual(state.lookups, ["verified-user"]);
-    state.organization = null;
+    assert.deepEqual(state.lookups, ["organization_members"]);
+    assert.deepEqual(state.columns, ["organization_id"]);
+    assert.deepEqual(state.filters, [["user_id", "verified-user"]]);
+    assert.deepEqual(state.limits, [2]);
+    state.memberships.data.push({ organization_id: "second-authorized-org" });
+    await assert.rejects(() => api.requirePushActor(), /active_organization_required/);
+    state.memberships = { data: null, error: { code: "rls-unavailable" } };
+    await assert.rejects(() => api.requirePushActor(), /organization_unavailable/);
+    state.memberships = { data: [], error: null };
     await assert.rejects(() => api.requirePushActor(), /organization_required/);
     state.settings.error = { code: "synthetic-unavailable" };
     await assert.rejects(() => api.requirePushActor(), /auth_unavailable/);

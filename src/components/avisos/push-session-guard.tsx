@@ -7,7 +7,7 @@ import { PushContextGuard } from "@/src/avisos/push-context-guard";
 import { createClient } from "@/src/lib/supabase/client";
 import { browserPushController, readPushContext, savedPushSessionKey, PUSH_CONTEXT_STORAGE_KEY, PUSH_CONTEXT_EVENT } from "@/src/avisos/push-browser";
 
-/** No SDK load/consent/prompt here. Only revoke an existing local session on auth changes. */
+/** Restore only remembered, server-validated consent; never request permission or opt in. */
 export function PushSessionGuard() {
   useEffect(() => {
     const controller = browserPushController();
@@ -26,14 +26,17 @@ export function PushSessionGuard() {
         return readPushContext(signal);
       },
       revoke: () => controller.revoke(),
+      pending: controller.markPending,
+      valid: (fresh, signal) => controller.restore(fresh, signal),
     });
     const storage = (event: StorageEvent) => {
       if (event.key !== PUSH_CONTEXT_STORAGE_KEY) return;
       if (event.newValue === null && savedPushSessionKey() === null) void controller.revoke().catch(() => {});
       else void guard.verify();
     };
-    const visible = () => { if (document.visibilityState === "visible") void guard.verify(); };
+    const visible = () => { if (document.visibilityState === "visible") { controller.refreshPermission(); void guard.verify(); } };
     window.addEventListener("focus", visible);
+    window.addEventListener("online", visible);
     window.addEventListener("storage", storage);
     window.addEventListener(PUSH_CONTEXT_EVENT, visible);
     window.addEventListener("pageshow", visible);
@@ -59,6 +62,7 @@ export function PushSessionGuard() {
       subscription?.unsubscribe();
       window.clearInterval(interval);
       window.removeEventListener("focus", visible);
+      window.removeEventListener("online", visible);
       window.removeEventListener("storage", storage);
       window.removeEventListener(PUSH_CONTEXT_EVENT, visible);
       window.removeEventListener("pageshow", visible);
