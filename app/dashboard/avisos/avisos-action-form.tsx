@@ -18,8 +18,8 @@ export function AvisosActionForm({kind,children,className,confirmDelete}:Props){
     }}
     onChange={event=>{
       if(kind!=="rule")return;
-      const target=event.target as HTMLInputElement;
-      if(target.name!=="channel")return;
+      if(!(event.target instanceof HTMLSelectElement) || event.target.name!=="channel")return;
+      const target=event.target;
       const creditInput=event.currentTarget.elements.namedItem("monthlyCreditLimit") as HTMLInputElement|null;
       if(!creditInput)return;
       if(target.value==="push")creditInput.value="0";
