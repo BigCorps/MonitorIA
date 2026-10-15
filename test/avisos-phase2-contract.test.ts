@@ -101,3 +101,9 @@ test("organization budget is zero by default, editable only with MFA and owner/a
  assert.match(actions,/organization_id:actor\.organizationId/);
  assert.match(page,/Orçamento mensal dos avisos/);
 });
+
+test("paid budget cannot be moved between organizations",()=>{
+ const schema=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
+ assert.match(schema,/create trigger aviso_limits_immutable_org before update/);
+ assert.match(schema,/aviso_budget_owner_immutable/);
+});

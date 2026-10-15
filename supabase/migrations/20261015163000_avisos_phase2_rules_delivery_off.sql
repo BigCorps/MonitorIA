@@ -165,6 +165,18 @@ create table if not exists public.aviso_organization_limits (
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now()
 );
+-- Organization budget cannot be reassigned by a cross-organization admin.
+create or replace function private.aviso_limits_immutable_org()
+returns trigger language plpgsql set search_path='' as $
+begin
+ if new.organization_id is distinct from old.organization_id
+ then raise exception 'aviso_budget_owner_immutable' using errcode='23514'; end if;
+ return new;
+end; $;
+drop trigger if exists aviso_limits_immutable_org on public.aviso_organization_limits;
+create trigger aviso_limits_immutable_org before update on public.aviso_organization_limits
+ for each row execute function private.aviso_limits_immutable_org();
+revoke all on function private.aviso_limits_immutable_org() from public,anon,authenticated;
 alter table public.aviso_organization_limits enable row level security;
 create policy aviso_limits_member_select on public.aviso_organization_limits for select to authenticated
  using(private.is_org_member(organization_id) and (select public.current_session_meets_mfa_policy()));
