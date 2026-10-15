@@ -1,0 +1,55 @@
+# MonitorIA — Conferência Inteligente / PDV Legal (Dreams Food)
+
+## Status em 15/10/2026
+Branch: `feature/pdvlegal-conferencia-inteligente`; derivada da main, **não** da branch Avisos #33.
+O cliente piloto é **Dreams Food**, filial **MANHATTHAN (37651)**. Terminal ID ainda pendente.
+Não usar o nome Rios Potengi como razão social; era uma referência à ocorrência/condomínio.
+Pilotagem de **30 dias** é autorização comercial excepcional, NÃO o trial padrão de 24h/60min.
+Não habilitar produção, credenciais, sync, IA adicional ou notificações automaticamente.
+
+## Fonte técnica do fornecedor (relato do integrador, requer Swagger e homologação)
+- `POST /token`: client_credentials, Código + Token API; JWT + expires_in (~8h), header Bearer e `clientid`.
+- `GET /v1/venda`: vendas por filial/período, paginação; detalhes exigem consulta separada.
+- Nenhum webhook / carrinho ao vivo. Atraso observado até ~90s em amostra inicial.
+- Limites observados ~2 req/s e janela de até 10 dias: **não** considerar oficiais.
+- `vendaId + terminalId + filial` identificam uma venda; lojaId/codFilial precisam conciliação no Swagger.
+- `dtAbertura`: minuto; `dtMovimento`, `dtCancelamento`, `dtRecebimento`: segundo.
+- `isCancelado` na VENDA indica que ocorreu algum cancelamento e **não** a anulação da venda inteira.
+- Item cancelado deve permanecer no histórico, inclusive motivo vazio e usuário "totem".
+- `valorTotal=0` é candidato a desistência; nenhum status de pagamento definitivo está provado.
+- `dtEstorno=0001-01-01` equivale a ausente.
+- `codRef` é código usado no caixa: EAN bipado OU código interno digitado.
+- Sincronização de relógio totem/câmera, offline, limites oficiais e autenticação exata pendentes.
+
+## Segurança: credenciais do PDV têm poder amplo
+A API NÃO limita credencial a leitura; jamais apresentar "somente leitura" como permissão do fornecedor.
+A MonitorIA adotará allowlist local de **GET** somente para vendas, itens, produtos
+e POST /token EXCLUSIVAMENTE para autenticar quando o contrato integral for homologado.
+Não consultar /v1/filial; não consultar dados fiscais ou pessoais; não armazenar cliente
+ou `numCartao`; jamais colocar credenciais no Agent 1.0.3, navegador, URL, logs,
+código-fonte, Preview ou testes. Exigir autorização formal por escrito da Dreams Food
+e, preferencialmente, credencial exclusiva. Registro de autorização não é controle de escopo.
+Esta etapa cria apenas read-adapter e contrato: **não** faz chamada autenticada.
+
+## Gates sequenciais, isolados dos Avisos
+1. Contrato normalizado + whitelist + testes de exclusão de PII e sem escrita.
+2. UI de Integrações: card em primeiro lugar, marcado "Em desenvolvimento" / "Piloto";
+   credenciais apenas após gate com criptografia, RBAC, seleção inequívoca da organização,
+   autorização escrita e ambiente testado. Não criar novos menus.
+3. Câmera: associar filial, terminal e zona (editor de zonas já existente).
+4. Visual: POC com vídeos anotados individualmente, não usar 1–4 frames do Agent como
+   contagem definitiva. Sem Agent 1.0.4 isolado; não mudar `agent/**`.
+5. Sync: POST /token validado; GET paginado, fila durável, janela sobreposta de vendas,
+   revisita cancelamentos/estornos, taxa global distribuída <= limite homologado,
+   401 single-flight e backoff, sem escrita no PDV.
+6. Conciliação: associar sessão a transação unívoca (filial+terminal+horário + relógio),
+   revisar humanos; nunca gerar acusação por resultado de IA.
+7. Avisos: aproveitar central existente APÓS a fase #33 e gates de entrega aprovados.
+   Sem envio ou consumo de créditos nesta branch.
+8. QA e homologação: RLS, org A/B, multi-filiais, custos, telemetria sem segredos,
+   falha offline/401/429, gravações, retenção e aprovação específica de merge + produção.
+
+## Política de branches
+Não alterar branch `feature/avisos-phase2-rules-credits-safe` / PR #33, nem `agent/**`,
+OneSignal, financeiro, migrations existentes, env da Vercel ou Supabase em produção.
+Criar Draft PR para análise. O primeiro gate **não cria nem renova credenciais**.
