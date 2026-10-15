@@ -21,3 +21,10 @@ Migração idempotente em ambiente seguro, RLS membro/admin, org A/B, MFA, câme
 
 ## Ativação
 Etapa 2A: schema aprovado + configuração de regras em ambiente controlado. Etapa 2B: vínculo durável, destinatários verificados, fila e worker (separado). Etapa 2C: teste externo controlado. Etapa 2D: habilitação gradual. Não remover gates por conveniência.
+
+## Auditoria de schema (15/10)
+- `aviso_dispatches.rule_ref_id` conserva a identidade da regra e a unicidade quando `rule_id` vira NULL após exclusão. Não se usa o `rule_id` nulo como única chave de idempotência.
+- O trigger server-only `validate_aviso_dispatch_tenant` compara a organização do evento e da regra, a associação do destinatário e a organização da reserva financeira. Identificadores imutáveis impedem reassociar um recibo após gravado. A associação e o consentimento **precisam ser revalidados no momento do envio**, pois podem mudar depois do enqueue.
+- `aviso_recipient_consents` guarda consentimento verificável de SMS/WhatsApp e telefone validado, sem política pública de leitura/gravação. Não preencher automaticamente a partir de perfis ou números da Meta.
+- A tabela de filas continua sem INSERT público, sem worker, sem cron e com status de regra apenas `draft`/`paused`. A falta de migração ou flags não é sucesso de envio.
+- Um gate futuro deverá adicionar `active` somente após consentimento, vínculo durável do Push, rate limiting e reserva/estorno transacional; **não** alterar agora o status.

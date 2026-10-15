@@ -24,6 +24,7 @@ create table if not exists public.aviso_rules (
     (source_kind='operational' and alert_code in ('camera_offline','agent_offline','storage_pressure','clip_failing','analysis_failing'))
   )
 );
+create unique index if not exists aviso_rules_org_id_uq on public.aviso_rules(organization_id,id);
 create index if not exists aviso_rules_org_idx on public.aviso_rules(organization_id, created_at desc);
 create index if not exists aviso_rules_match_idx on public.aviso_rules(organization_id,source_kind,alert_code,camera_id) where status='draft';
 -- Validate camera ownership both on create and changes, including when camera_id becomes NULL.
@@ -63,6 +64,8 @@ create table if not exists public.aviso_dispatches (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
   rule_id uuid references public.aviso_rules(id) on delete set null,
+  -- Permanent rule identity: survives rule deletion to preserve deduplication.
+  rule_ref_id uuid not null,
   source_kind text not null check(source_kind in ('intelligent','operational')),
   source_id uuid not null,
   channel text not null check(channel in ('push','sms','whatsapp')),
@@ -71,10 +74,52 @@ create table if not exists public.aviso_dispatches (
   credit_usage_event_id uuid references public.assistant_usage_events(id),
   provider_message_id text,
   reason_code text,
+  -- Outbox receipt stays unique even after a rule is deleted. No recipient secrets here.
+  evidence_receipt_id uuid not null default gen_random_uuid() unique,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint aviso_dispatch_once unique(organization_id,rule_id,source_kind,source_id,channel,recipient_user_id)
+  constraint aviso_dispatch_once unique(organization_id,rule_ref_id,source_kind,source_id,channel,recipient_user_id),
+  constraint aviso_push_never_debits check(channel<>'push' or credit_usage_event_id is null),
+  constraint aviso_paid_accepted_reserved check(channel='push' or status not in ('accepted','delivered') or credit_usage_event_id is not null)
 );
+-- Validate *both* tenant and source on enqueue; the queue is service-only,
+-- and a later delivery worker must revalidate membership and consent at send time.
+create or replace function private.validate_aviso_dispatch_tenant()
+returns trigger language plpgsql set search_path='' as $
+declare rule_row public.aviso_rules%rowtype;
+begin
+  if tg_op='UPDATE' and (
+    new.organization_id is distinct from old.organization_id or
+    new.rule_ref_id is distinct from old.rule_ref_id or
+    new.source_kind is distinct from old.source_kind or
+    new.source_id is distinct from old.source_id or
+    new.channel is distinct from old.channel or
+    new.recipient_user_id is distinct from old.recipient_user_id or
+    new.evidence_receipt_id is distinct from old.evidence_receipt_id
+  ) then raise exception 'aviso_dispatch_identity_immutable' using errcode='23514'; end if;
+  if new.rule_id is not null then
+    select * into rule_row from public.aviso_rules where id=new.rule_id and organization_id=new.organization_id;
+    if not found or new.rule_ref_id<>new.rule_id or rule_row.source_kind<>new.source_kind or rule_row.channel<>new.channel
+    then raise exception 'aviso_rule_outside_organization' using errcode='23514'; end if;
+  elsif tg_op='INSERT' then
+    raise exception 'aviso_rule_required_on_enqueue' using errcode='23514';
+  end if;
+  if tg_op='INSERT' and not exists(
+    select 1 from public.organization_members m where m.organization_id=new.organization_id and m.user_id=new.recipient_user_id
+  ) then raise exception 'aviso_recipient_outside_organization' using errcode='23514'; end if;
+  if new.credit_usage_event_id is not null and not exists(
+    select 1 from public.assistant_usage_events u where u.id=new.credit_usage_event_id and u.organization_id=new.organization_id
+  ) then raise exception 'aviso_credit_outside_organization' using errcode='23514'; end if;
+  if tg_op='INSERT' and (
+    (new.source_kind='intelligent' and not exists(select 1 from public.intelligent_alerts a where a.id=new.source_id and a.organization_id=new.organization_id)) or
+    (new.source_kind='operational' and not exists(select 1 from public.operational_alerts a where a.id=new.source_id and a.organization_id=new.organization_id))
+  ) then raise exception 'aviso_source_outside_organization' using errcode='23514'; end if;
+  return new;
+end; $;
+drop trigger if exists validate_aviso_dispatch_tenant on public.aviso_dispatches;
+create trigger validate_aviso_dispatch_tenant before insert or update on public.aviso_dispatches
+ for each row execute function private.validate_aviso_dispatch_tenant();
+revoke all on function private.validate_aviso_dispatch_tenant() from public,anon,authenticated;
 create index if not exists aviso_dispatches_org_idx on public.aviso_dispatches(organization_id,created_at desc);
 alter table public.aviso_dispatches enable row level security;
 create policy aviso_dispatches_read on public.aviso_dispatches for select to authenticated
@@ -110,4 +155,26 @@ create policy aviso_push_bindings_read_own on public.aviso_push_bindings for sel
  using (user_id=(select auth.uid()) and private.is_org_member(organization_id) and (select public.current_session_meets_mfa_policy()));
 revoke all on public.aviso_push_bindings from anon,authenticated;
 grant select on public.aviso_push_bindings to authenticated;
+-- Verified recipients and channel-specific consent are never visible to the browser.
+-- Only a privileged, audited backend may write or read this registry.
+create table if not exists public.aviso_recipient_consents (
+ id uuid primary key default gen_random_uuid(),
+ organization_id uuid not null references public.organizations(id) on delete cascade,
+ user_id uuid not null references auth.users(id) on delete cascade,
+ channel text not null check(channel in ('sms','whatsapp')),
+ phone_e164 text not null check(phone_e164 ~ '^55[1-9][0-9]{9,10}
+),
+ consent_version integer not null check(consent_version > 0),
+ consent_source text not null check(length(consent_source) between 4 and 100),
+ consented_at timestamptz not null,
+ phone_verified_at timestamptz not null,
+ revoked_at timestamptz,
+ created_at timestamptz not null default now(),
+ unique(organization_id,user_id,channel,phone_e164)
+);
+create index if not exists aviso_recipient_consents_lookup_idx on public.aviso_recipient_consents(organization_id,user_id,channel) where revoked_at is null;
+alter table public.aviso_recipient_consents enable row level security;
+revoke all on public.aviso_recipient_consents from public,anon,authenticated;
+-- No browser policies; verification/revocation require future server workflow.
+
 -- Identity writes/revocations must use a future dedicated server workflow, not a public client.

@@ -57,3 +57,18 @@ test("Avisos cannot implicitly attach first organization when account has multip
  assert.match(page,/membership\.data\?\.length !== 1/);
  assert.match(page,/Selecione sua organização/);
 });
+
+test("dispatch identity is durable and tenant checks are enforced before provider use",()=>{
+ const m=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
+ assert.match(m,/rule_ref_id uuid not null/);
+ assert.match(m,/unique\(organization_id,rule_ref_id,source_kind,source_id,channel,recipient_user_id\)/);
+ assert.match(m,/aviso_source_outside_organization/);
+ assert.match(m,/aviso_rule_outside_organization/);
+ assert.match(m,/aviso_recipient_outside_organization/);
+ assert.match(m,/aviso_credit_outside_organization/);
+ assert.match(m,/aviso_dispatch_identity_immutable/);
+ assert.match(m,/aviso_paid_accepted_reserved/);
+ assert.match(m,/aviso_recipient_consents/);
+ assert.match(m,/revoke all on public\.aviso_recipient_consents from public,anon,authenticated/);
+ assert.match(m,/check\(channel in \('sms','whatsapp'\)\)/);
+});
