@@ -107,3 +107,18 @@ test("paid budget cannot be moved between organizations",()=>{
  assert.match(schema,/create trigger aviso_limits_immutable_org before update/);
  assert.match(schema,/aviso_budget_owner_immutable/);
 });
+
+test("inline action feedback, explicit deletion confirmation and paid-credit defaults",()=>{
+ const client=read("app/dashboard/avisos/avisos-action-form.tsx");
+ const actions=read("app/dashboard/avisos/actions.ts");
+ const page=read("app/dashboard/avisos/page.tsx");
+ assert.match(client,/useActionState/);
+ assert.match(client,/window\.confirm/);
+ assert.match(client,/target\.name!=="channel"/);
+ assert.match(client,/creditInput\.value="1"/);
+ assert.match(actions,/saveAvisoRuleFeedbackAction/);
+ assert.match(actions,/saveAvisoLimitsFeedbackAction/);
+ assert.match(page,/AvisosActionForm kind="rule"/);
+ assert.match(page,/AvisosActionForm kind="limits"/);
+ assert.match(page,/styles\.avisosScope/);
+});

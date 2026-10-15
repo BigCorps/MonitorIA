@@ -30,7 +30,13 @@ export async function saveAvisoRuleAction(formData:FormData) {
     dailyLimit:formData.get("dailyLimit"),
     monthlyCreditLimit:formData.get("monthlyCreditLimit"),
   });
-  if (!parsed.success) throw Error("Confira o nome, o tipo de aviso e os limites definidos.");
+  if (!parsed.success) {
+    const monthly = Number(formData.get("monthlyCreditLimit"));
+    const channel = formData.get("channel");
+    if ((channel === "sms" || channel === "whatsapp") && monthly < 1)
+      throw Error("Para SMS ou WhatsApp, defina pelo menos 1 crédito no limite mensal.");
+    throw Error("Confira o nome, o tipo de aviso e os limites definidos.");
+  }
   const data = parsed.data, kind = getAvisoKind(data.alertCode);
   if (!kind) throw Error("Tipo de aviso indisponível.");
   const supabase=await createClient();
@@ -90,4 +96,35 @@ export async function saveAvisoLimitsAction(formData:FormData) {
   },{onConflict:"organization_id"});
   if(error)throw Error("Não foi possível salvar os limites de avisos.");
   revalidatePath("/dashboard/avisos");
+}
+
+/** Safe inline action results; no raw SQL or provider errors reach the client. */
+export type AvisoFormFeedback = { ok:boolean; message:string };
+async function resultOf(
+  action:(formData:FormData)=>Promise<void>, formData:FormData, success:string
+):Promise<AvisoFormFeedback>{
+  try{await action(formData);return {ok:true,message:success};}
+  catch(error){
+    const safe=error instanceof Error && [
+      "Para SMS ou WhatsApp, defina pelo menos 1 crédito no limite mensal.",
+      "Confira o nome, o tipo de aviso e os limites definidos.",
+      "Selecione uma câmera da sua organização.",
+      "Somente um administrador pode configurar avisos desta organização.",
+      "A configuração de avisos ainda aguarda homologação.",
+      "Não foi possível salvar o aviso. Confira seus dados e tente novamente.",
+      "Não foi possível atualizar este aviso.",
+      "Não foi possível salvar os limites de avisos.",
+      "Confira os limites de créditos e de mensagens.",
+    ].includes(error.message);
+    return {ok:false,message:safe?(error as Error).message:"Não foi possível concluir. Atualize a página e tente novamente."};
+  }
+}
+export async function saveAvisoRuleFeedbackAction(_prev:AvisoFormFeedback, formData:FormData){
+  return resultOf(saveAvisoRuleAction,formData,"Aviso salvo como rascunho.");
+}
+export async function manageAvisoRuleFeedbackAction(_prev:AvisoFormFeedback, formData:FormData){
+  return resultOf(pauseAvisoRuleAction,formData,"Aviso atualizado.");
+}
+export async function saveAvisoLimitsFeedbackAction(_prev:AvisoFormFeedback, formData:FormData){
+  return resultOf(saveAvisoLimitsAction,formData,"Limites de gastos salvos.");
 }

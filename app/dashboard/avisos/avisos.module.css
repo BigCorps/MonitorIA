@@ -82,3 +82,7 @@
 /* Dashboard Standard/VIP needs shared vars on the page, not only PushPanel. */
 .avisosScope { --avisos-accent:var(--dashboard-accent,#58e2c7); --avisos-text:var(--dashboard-text,#173148); --avisos-muted:var(--dashboard-muted,#526a7d); }
 .ruleActions button:focus-visible,.creditLink:focus-visible { outline:3px solid var(--avisos-accent); outline-offset:3px; }
+
+.avisosScope .formFieldset:disabled .ruleActions button { color:var(--avisos-text); background:var(--dashboard-surface-muted,#d9e6e9); border:1px solid var(--dashboard-border,#cad5da); }
+.avisosScope .ruleActions button { color:var(--dashboard-action-contrast,#102c27); }
+.avisosScope :global(.avisos-form-error) { color:#b94950; font-weight:700; }

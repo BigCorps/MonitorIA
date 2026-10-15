@@ -7,7 +7,7 @@ import { createClient } from "@/src/lib/supabase/server";
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
-import { pauseAvisoRuleAction, saveAvisoRuleAction, saveAvisoLimitsAction } from "./actions";
+import { AvisosActionForm } from "./avisos-action-form";
 import styles from "./avisos.module.css";
 
 export const metadata = { title: "Avisos", robots: { index: false, follow: false, noarchive: true } };
@@ -20,7 +20,7 @@ function ruleEditor(input: {
   id?:string; rule?:AvisoRuleRow; cameras:{id:string;name:string}[]; disabled:boolean;
 }) {
   const {id,rule,cameras,disabled}=input;
-  return <form action={saveAvisoRuleAction} className={styles.ruleForm}>
+  return <AvisosActionForm kind="rule" className={styles.ruleForm}>
     {id?<input type="hidden" name="id" value={id}/>:null}
     <fieldset disabled={disabled} className={styles.formFieldset}>
       <div className={styles.formGrid}>
@@ -62,7 +62,7 @@ function ruleEditor(input: {
         <button type="submit">{id?"Salvar alterações":"Salvar novo aviso"}</button>
       </div>
     </fieldset>
-  </form>;
+  </AvisosActionForm>;
 }
 
 export default async function AvisosPage() {
@@ -95,7 +95,7 @@ export default async function AvisosPage() {
   const ruleName = new Map(workspace.rules.map(r=>[r.id,r.name]));
   return <main className="dashboard-shell">
     <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos" />
-    <section className="dashboard-content">
+    <section className={`dashboard-content ${styles.avisosScope}`}>
       <header className="dashboard-header">
         <div>
           <span className="dashboard-eyebrow">AVISOS · SUA OPERAÇÃO</span>
@@ -125,11 +125,11 @@ export default async function AvisosPage() {
           <p>{channelLabel(rule.channel)} · máximo {rule.daily_limit}/dia · intervalo {rule.cooldown_minutes} min {rule.channel!=="push"?`· teto ${rule.monthly_credit_limit} créditos/mês`:""}</p>
           <div className={styles.ruleActions}>
             <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
-            {canConfigure?<form action={pauseAvisoRuleAction}>
+            {canConfigure?<AvisosActionForm kind="manage" confirmDelete>
               <input type="hidden" name="id" value={rule.id}/>
               <button type="submit" name="operation" value={rule.status==="paused"?"draft":"pause"} className={styles.secondary}>{rule.status==="paused"?"Voltar a rascunho":"Pausar"}</button>
               <button type="submit" name="operation" value="delete" className={styles.danger}>Excluir</button>
-            </form>:null}
+            </AvisosActionForm>:null}
           </div>
         </article>)}</div>:<p className={styles.empty}>Nenhum aviso configurado ainda. Você poderá criar o primeiro após a homologação da estrutura de dados.</p>}
       </section>
@@ -157,7 +157,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>CONTROLE DE GASTOS</span><h2>Orçamento mensal dos avisos</h2>
         <p>Defina o máximo de créditos que todos os avisos pagos desta empresa poderão utilizar juntos. Zero significa que nenhum aviso pago está autorizado.</p></div></div>
-        <form action={saveAvisoLimitsAction} className={styles.ruleForm}>
+        <AvisosActionForm kind="limits" className={styles.ruleForm}>
           <fieldset disabled={!canConfigure} className={styles.formFieldset}>
             <div className={styles.formGrid}>
               <label className={styles.field}><span>Teto mensal · SMS e WhatsApp (créditos)</span>
@@ -172,7 +172,7 @@ export default async function AvisosPage() {
             <p className={styles.hint}>O limite da empresa prevalece sobre o limite de cada regra. Não autoriza envios nesta fase.</p>
             <div className={styles.ruleActions}><button type="submit">Salvar limites</button></div>
           </fieldset>
-        </form>
+        </AvisosActionForm>
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SALDO COMPARTILHADO</span><h2>Créditos e recargas</h2></div></div>
