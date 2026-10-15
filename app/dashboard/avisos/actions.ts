@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/src/lib/supabase/server";
-import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { requirePushActor } from "@/src/avisos/push-auth";
 import { AvisoRuleInput, getAvisoKind } from "@/src/avisos/rule-catalog";
 
@@ -12,8 +11,10 @@ async function authorizedEditor() {
   if(process.env.MONITORIA_AVISOS_RULE_CONFIG_ENABLED !== "true")
     throw Error("A configuração de avisos ainda aguarda homologação.");
   const actor = await requirePushActor(); // MFA + one unambiguous membership, fail closed.
-  const org = await getCurrentOrganization(actor.userId);
-  if (!org || org.id !== actor.organizationId || !["owner","admin"].includes(org.role))
+  const supabase = await createClient();
+  const {data: org,error} = await supabase.from("organization_members").select("role")
+    .eq("organization_id",actor.organizationId).eq("user_id",actor.userId).maybeSingle();
+  if (error || !org || !["owner","admin"].includes(org.role))
     throw Error("Somente um administrador pode configurar avisos desta organização.");
   return actor;
 }
@@ -127,4 +128,13 @@ export async function manageAvisoRuleFeedbackAction(_prev:AvisoFormFeedback, for
 }
 export async function saveAvisoLimitsFeedbackAction(_prev:AvisoFormFeedback, formData:FormData){
   return resultOf(saveAvisoLimitsAction,formData,"Limites de gastos salvos.");
+}
+
+/** Explicit session selection; authorization is rechecked inside the MFA-protected RPC. */
+export async function selectAvisoOrganizationAction(formData:FormData) {
+  const organizationId=uuid.parse(formData.get("organizationId"));
+  const supabase=await createClient();
+  const result=await supabase.rpc("aviso_select_organization",{p_organization:organizationId});
+  if(result.error || result.data!==organizationId) throw Error("Não foi possível selecionar esta organização. Entre novamente e tente outra vez.");
+  revalidatePath("/dashboard/avisos");
 }

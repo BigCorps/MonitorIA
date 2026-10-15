@@ -6,6 +6,8 @@ export type PushContext = {
   registrationEnabled: boolean;
   deliveryEnabled: false;
   externalId?: string;
+  generation?: number;
+  expiresAt?: string;
   sessionKey?: string;
 };
 export type PushPermission = "default" | "granted" | "denied" | "unsupported";

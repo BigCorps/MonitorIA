@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
-import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getAvisosWorkspace, type AvisoRuleRow } from "@/src/avisos/rules-data";
 import { createClient } from "@/src/lib/supabase/server";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
+import { selectAvisoOrganizationAction } from "./actions";
 import { AvisosActionForm } from "./avisos-action-form";
 import styles from "./avisos.module.css";
 
@@ -68,24 +68,34 @@ function ruleEditor(input: {
 
 export default async function AvisosPage() {
   const user = await requireAuthenticatedUser();
-  const organization = await getCurrentOrganization(user.id);
-  if (!organization) redirect("/onboarding");
-  // No implicit "first organization" for Avisos: until active-org selection is
-  // session-bound, block multi-membership accounts rather than showing the
-  // wrong organization's credits or allowing a future delivery target.
+  let organization: {id:string;name:string;role:string}|null=null;
+  // Single membership is unambiguous; otherwise require a server-validated
+  // session selection. No first-organization lookup authorizes this workspace.
   const supabase = await createClient();
   const membership = await supabase.from("organization_members")
-    .select("organization_id").eq("user_id",user.id).limit(2);
+    .select("organization_id,role").eq("user_id",user.id).limit(101);
   if (membership.error) throw Error("avisos_organization_check_unavailable");
-  if (membership.data?.length !== 1 || membership.data[0]?.organization_id !== organization.id) {
+  if (!membership.data?.length) redirect("/onboarding");
+  const context = membership.data && membership.data.length>1 ? await supabase.rpc("aviso_select_organization") : null;
+  const selected = membership.data?.length===1 ? membership.data[0] : membership.data?.find(m=>m.organization_id===context?.data);
+  if (selected) {
+    const org = await supabase.from("organizations").select("id,name").eq("id",selected.organization_id).maybeSingle();
+    if (org.error || !org.data) throw Error("avisos_organization_check_unavailable");
+    organization = {...org.data,role:selected.role};
+  }
+  if (!selected || !organization) {
     return <main className="dashboard-shell">
-      <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos" />
+      <DashboardSidebar organizationName="Selecione sua empresa" userEmail={user.email} active="avisos" />
       <section className={`dashboard-content ${styles.avisosScope}`}><header className="dashboard-header">
         <div><span className="dashboard-eyebrow">AVISOS</span><h1>Selecione sua organização</h1>
         <p>Esta conta participa de mais de uma empresa. Os avisos aguardam a seleção de uma organização ativa validada, para não misturar câmeras, créditos e destinatários.</p></div>
       </header><section className={styles.notice} role="status">
         <strong>Configuração indisponível nesta conta por enquanto</strong>
-        <p>Nenhuma regra foi alterada e nenhuma notificação será enviada. A seleção segura entre organizações faz parte do próximo gate de ativação.</p>
+        <p>Nenhuma regra foi alterada e nenhuma notificação será enviada. Escolha explicitamente a empresa para esta sessão.</p>
+        {membership.data?.map(m=><form action={selectAvisoOrganizationAction} key={m.organization_id}>
+          <input type="hidden" name="organizationId" value={m.organization_id}/>
+          <button type="submit">Selecionar empresa {m.organization_id.slice(0,8)}</button>
+        </form>)}
       </section></section>
     </main>;
   }

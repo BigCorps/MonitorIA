@@ -1,3 +1,6 @@
+import { pushStore } from "@/src/avisos/push-store";
+import { deviceNonce } from "@/src/avisos/push-server";
+import { pushAppForOrigin } from "@/src/avisos/push-config";
 import { revalidatePath } from "next/cache";
 import {
   NextResponse,
@@ -25,6 +28,19 @@ export async function POST(request: NextRequest) {
     ? null
     : passkeyLoginReady(settingsData);
 
+  // Best effort and bounded: a provider/database outage must never block logout.
+  // This revokes this host/device only; it does not contact OneSignal.
+  const nonce = deviceNonce(request), origin = new URL(request.url).origin;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const claims = nonce ? await supabase.auth.getClaims() : null;
+    const sessionId = claims?.data?.claims?.session_id;
+    if (nonce && pushAppForOrigin(origin) && typeof sessionId === "string") await Promise.race([
+      pushStore.call("revoke", { origin, deviceId: nonce, sessionId }),
+      new Promise(resolve => { timer = setTimeout(resolve, 2000); }),
+    ]);
+  } catch { /* No durable revocation receipt is asserted on failure. */ }
+  finally { if (timer) clearTimeout(timer); }
   await supabase.auth.signOut();
   revalidatePath("/", "layout");
 
@@ -54,7 +70,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Clear only this host's push binding. Durable delivery revocation belongs to the future queue.
+  // Clear host-only local capability after the bounded server revocation attempt.
   response.cookies.set("__Host-monitoria-push-device", "", {
     path: "/", httpOnly: true, secure: true, sameSite: "strict", maxAge: 0,
   });

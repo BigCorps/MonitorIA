@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPushHandlers, pushExternalId, PushAccessError, PUSH_DEVICE_COOKIE } from "../src/avisos/push-server";
+import { createPushHandlers as buildPushHandlers, pushExternalId, PushAccessError, PUSH_DEVICE_COOKIE } from "../src/avisos/push-server";
 import { pushAppForOrigin, pushInitOptions, AVISOS_DELIVERY_ENABLED } from "../src/avisos/push-config";
 import { FutureAvisoChannelSchema } from "../src/avisos/channel-contract";
+
+const syntheticStore = { call: async (action: string) => action === "status" ? {enrollmentEnabled:true} : action === "confirm" ? {persisted:true} : action === "revoke" ? {revoked:true} : {generation:1,expiresAt:"2026-11-15T00:00:00Z"} };
+const createPushHandlers = (deps: Parameters<typeof buildPushHandlers>[0]) => buildPushHandlers({store:syntheticStore,...deps});
 
 const main = "https://monitoria.cam", vip = "https://vip.monitoria.cam";
 const nonce = "11111111-1111-4111-8111-111111111111", subscriptionId = "22222222-2222-4222-8222-222222222222";
@@ -11,7 +14,7 @@ const env = { MONITORIA_WEB_PUSH_ENROLLMENT_ENABLED: "true", MONITORIA_PUSH_IDEN
   ONESIGNAL_STANDARD_REST_API_KEY: "synthetic-standard-no-network", ONESIGNAL_VIP_REST_API_KEY: "synthetic-vip-no-network" };
 function post(origin: string, body: unknown, cookie = true, headerOrigin = origin) {
   return new Request(origin + "/api/avisos/push", { method: "POST", headers: { origin: headerOrigin, "content-type": "application/json",
-    ...(cookie ? { cookie: PUSH_DEVICE_COOKIE + "=" + nonce } : {}) }, body: JSON.stringify(body) });
+    ...(cookie ? { cookie: PUSH_DEVICE_COOKIE + "=" + nonce } : {}) }, body: JSON.stringify(typeof body === "object" && body && "action" in body && body.action === "confirm" ? {generation:1,...body} : body) });
 }
 test("exact HTTPS origin chooses public app independently of any plan", () => {
   assert.equal(pushAppForOrigin(main)?.appId, "1cb0d906-83af-45b4-9763-38e4cc01cf4e");
@@ -86,7 +89,7 @@ test("provider confirmation is scoped/read-only, rejects foreign and inactive su
     } });
     const request = () => post(origin, { action: "confirm", subscriptionId });
     const success = await handlers.POST(request()); assert.equal(success.status, 200);
-    assert.deepEqual(await success.json(), { ok: true, confirmed: true, persisted: false, deliveryEnabled: false });
+    assert.deepEqual(await success.json(), { ok: true, confirmed: true, persisted: true, deliveryEnabled: false });
     remote.identity.external_id = pushExternalId({ ...actor, organizationId: "foreign" }, app, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET);
     assert.equal((await handlers.POST(request())).status, 409);
     remote.identity.external_id = externalId; remote.subscriptions[0].enabled = false;
@@ -129,4 +132,19 @@ test("read-only reload context requires the existing host device cookie; no cook
   assert.equal(withCookie.headers.get("set-cookie"), null);
   const off = createPushHandlers({ actor: async () => actor, env: {}, limit: async () => true });
   assert.equal((await (await off.GET(new Request(url, { headers: { cookie: PUSH_DEVICE_COOKIE + "=" + nonce } }))).json()).externalId, undefined);
+});
+
+test("database OFF cannot advertise ready even if external enrollment variables were enabled",async()=>{
+ const handlers=createPushHandlers({actor:async()=>actor,env,limit:async()=>true,store:{call:async()=>({enrollmentEnabled:false})}});
+ const result=await (await handlers.GET(new Request(main+"/api/avisos/push"))).json();
+ assert.equal(result.registrationEnabled,false);assert.equal(result.status,"configuration_pending");assert.equal(result.externalId,undefined);
+});
+test("stale/failed durable revocation never clears the host capability or asserts success",async()=>{
+ const handlers=createPushHandlers({actor:async()=>actor,env,limit:async()=>true,store:{call:async()=>{throw Error("stale-generation-or-network");}}});
+ const r=await handlers.DELETE(new Request(main+"/api/avisos/push",{method:"DELETE",headers:{origin:main,cookie:PUSH_DEVICE_COOKIE+"="+nonce,"x-monitoria-push-generation":"1"}}));
+ assert.equal(r.status,503);assert.equal(r.headers.get("set-cookie"),null);
+});
+test("authenticated push body is bounded by UTF-8 bytes even without Content-Length",async()=>{
+ const handlers=createPushHandlers({actor:async()=>actor,env,limit:async()=>true});
+ const r=await handlers.POST(new Request(main+"/api/avisos/push",{method:"POST",headers:{origin:main},body:JSON.stringify({action:"prepare",consent:true,padding:"ã".repeat(600)})}));assert.equal(r.status,400);
 });

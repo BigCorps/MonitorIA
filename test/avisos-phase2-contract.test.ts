@@ -53,8 +53,9 @@ test("history survives rule deletion and sender idempotency cannot bypass nullab
 test("Avisos cannot implicitly attach first organization when account has multiple memberships",()=>{
  const page=read("app/dashboard/avisos/page.tsx");
  assert.match(page,/\.from\("organization_members"\)/);
- assert.match(page,/\.limit\(2\)/);
- assert.match(page,/membership\.data\?\.length !== 1/);
+ assert.match(page,/\.limit\(101\)/);
+ assert.match(page,/aviso_select_organization/);
+ assert.match(page,/if \(!selected \|\| !organization\)/);
  assert.match(page,/Selecione sua organização/);
 });
 

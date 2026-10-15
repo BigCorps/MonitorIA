@@ -2,6 +2,7 @@
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
 here="$root/tests/avisos-postgres"
+sha256sum "$root/supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql" "$root/supabase/migrations/20261015232500_avisos_durable_backend_off.sql" "$root/supabase/migrations/20261015232501_avisos_active_rules_operational_gate.sql"
 container=monitoria-pr33-reaudit-pg17
 if docker container inspect "$container" >/dev/null 2>&1; then echo 'Refusing to overwrite existing container' >&2; exit 1; fi
 trap 'docker rm -f "$container" >/dev/null' EXIT
@@ -29,3 +30,20 @@ docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-t
 after="$(docker exec "$container" psql -X -qAt -U postgres -c "select md5(coalesce(string_agg(row_to_json(d)::text, chr(10) order by id), '')) from public.aviso_dispatches d")"
 [ "$before" = "$after" ]
 echo 'Complete migration rollback, repeat and populated history integrity: PASS'
+# New backend dependencies are explicit synthetic extensions, not a silent full-clone claim.
+docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$here/backend-dependencies.sql"
+backend="$root/supabase/migrations/20261015232500_avisos_durable_backend_off.sql"
+activation="$root/supabase/migrations/20261015232501_avisos_active_rules_operational_gate.sql"
+{ printf "BEGIN;SET LOCAL lock_timeout='2s';SET LOCAL statement_timeout='5s';\n";cat "$backend";printf '\nROLLBACK;\n'; } | docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1
+[ "$(docker exec "$container" psql -X -qAt -U postgres -c "select to_regclass('private.aviso_outbox') is null")" = t ]
+for repeat in 1 2; do
+ docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$backend"
+done
+# Active-rule migration MUST refuse a default installation, atomically.
+if docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$activation" > /tmp/monitoria-aviso-activation-refusal.log 2>&1; then
+ echo 'ERROR: activation accepted without approval' >&2;exit 1
+fi
+grep -q 'aviso_activation_requires_operational_approval' /tmp/monitoria-aviso-activation-refusal.log
+{ printf "SET monitoria.aviso_activation_approved='true';\n";cat "$activation"; } | docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction
+python3 "$here/backend_regressions.py"
+echo 'Backend full migration rollback/repeat; operational activation refusal: PASS'
