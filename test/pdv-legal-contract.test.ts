@@ -70,3 +70,12 @@ test("sem visibilidade, relógio errado ou vendas ambíguas não gera divergênc
   assert.deepEqual(compareCheckout(v, [sale]), { status: "review", saleKey: sale.externalKey, registeredUnits: 2, observedUnits: 3, difference: 1 });
   assert.equal(compareCheckout({ ...v, observedUnits: 2 }, [sale]).status, "matched");
 });
+
+test("venda sem pagamento ou com horário sem fuso não vira alerta", () => {
+  const base = { branchId: "37651", terminalId: "2", observedUnits: 3, countConfidence: 0.98,
+    startedAt: "2026-10-15T09:02:10-03:00", endedAt: "2026-10-15T09:03:00-03:00", clockOffsetSeconds: 0 };
+  const notPaid = normalizePdvLegalSale({ ...paidWithCancellation, formaPgtos: [] });
+  assert.deepEqual(compareCheckout(base, [notPaid]), { status: "inconclusive", reason: "sale_unfinished" });
+  const noTimezone = normalizePdvLegalSale({ ...paidWithCancellation, dtAbertura: "2026-10-15T09:02:00" });
+  assert.deepEqual(compareCheckout(base, [noTimezone]), { status: "inconclusive", reason: "clock" });
+});

@@ -1,5 +1,11 @@
 import type { PdvLegalSale } from "./contract";
 
+/** Data sem timezone NÃO prova sincronização entre PDV, servidor e câmera. */
+function safeEpoch(value: string | null): number {
+  if (!value || !/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value)) return NaN;
+  return Date.parse(value);
+}
+
 export type VisualCheckout = {
   branchId: string;
   terminalId: string;
@@ -23,15 +29,20 @@ export function compareCheckout(
       visual.observedUnits < 0 || visual.countConfidence < 0.9)
     return { status: "inconclusive", reason: "visibility" };
   const offset = visual.clockOffsetSeconds;
-  const start = Date.parse(visual.startedAt);
-  const end = Date.parse(visual.endedAt);
+  const start = safeEpoch(visual.startedAt);
+  const end = safeEpoch(visual.endedAt);
   if (![start, end, offset].every(Number.isFinite) || end < start ||
       Math.abs(offset) > 24 * 3600) return { status: "inconclusive", reason: "clock" };
-  const matches = sales.filter(sale => {
+  const scoped = sales.filter(sale =>
+    sale.branchId === visual.branchId && sale.terminalId === visual.terminalId);
+  if (scoped.some(sale => !Number.isFinite(safeEpoch(sale.openedAt)) ||
+                              !Number.isFinite(safeEpoch(sale.receivedAt))))
+    return { status: "inconclusive", reason: "clock" };
+  const matches = scoped.filter(sale => {
     if (sale.branchId !== visual.branchId || sale.terminalId !== visual.terminalId) return false;
     // dtAbertura só tem precisão de minuto; tolerância explícita de 60 segundos.
-    const opened = sale.openedAt ? Date.parse(sale.openedAt) : NaN;
-    const closed = sale.receivedAt ? Date.parse(sale.receivedAt) : NaN;
+    const opened = safeEpoch(sale.openedAt);
+    const closed = safeEpoch(sale.receivedAt);
     return Number.isFinite(opened) && Number.isFinite(closed) &&
       opened <= end + offset * 1000 + 60_000 &&
       closed >= start + offset * 1000 - 60_000;
@@ -39,7 +50,7 @@ export function compareCheckout(
   if (!matches.length) return { status: "inconclusive", reason: "sale_missing" };
   if (matches.length !== 1) return { status: "inconclusive", reason: "ambiguous" };
   const sale = matches[0]!;
-  if (sale.zeroTotalCandidate || sale.reversed || !sale.receivedAt)
+  if (sale.zeroTotalCandidate || sale.reversed || !sale.receivedAt || !sale.paymentRecorded)
     return { status: "inconclusive", reason: "sale_unfinished" };
   const diff = visual.observedUnits - sale.registeredUnits;
   return {

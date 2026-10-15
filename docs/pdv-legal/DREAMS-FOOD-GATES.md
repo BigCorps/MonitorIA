@@ -20,7 +20,7 @@ Configuração de credenciais exige **ambas** as flags `PDV_LEGAL_PILOT_CONFIG_E
 - `valorTotal=0` é candidato a desistência; nenhum status de pagamento definitivo está provado.
 - `dtEstorno=0001-01-01` equivale a ausente.
 - `codRef` é código usado no caixa: EAN bipado OU código interno digitado.
-- Sincronização de relógio totem/câmera, offline, limites oficiais e autenticação exata pendentes.
+- Sincronização de relógio totem/câmera, offline, limites oficiais e autenticação exata pendentes. Enquanto o fuso explícito não estiver resolvido, a conciliação permanece inconclusiva; nunca assumir que um timestamp sem offset seja UTC.
 
 ## Segurança: credenciais do PDV têm poder amplo
 A API NÃO limita credencial a leitura; jamais apresentar "somente leitura" como permissão do fornecedor.
