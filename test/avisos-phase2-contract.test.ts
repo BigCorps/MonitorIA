@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { AVISO_KINDS, AvisoRuleInput, avisoMatches } from "../src/avisos/rule-catalog";
+const root=process.cwd();
+const read=(p:string)=>readFileSync(root+"/"+p,"utf8");
+
+test("catalog uses real alert codes and source kinds, without invented event interpretation",()=>{
+  assert.equal(AVISO_KINDS.length,12);
+  assert.equal(AVISO_KINDS.find(a=>a.code==="restricted_access")?.source,"intelligent");
+  assert.equal(AVISO_KINDS.find(a=>a.code==="camera_offline")?.source,"operational");
+});
+test("one channel only, push free, paid channels with spending limit",()=>{
+  const valid={name:"Acesso à entrada",alertCode:"restricted_access",cameraId:"all",channel:"push",cooldownMinutes:30,dailyLimit:3,monthlyCreditLimit:0};
+  assert.ok(AvisoRuleInput.safeParse(valid).success);
+  assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",monthlyCreditLimit:10}).success);
+  assert.ok(AvisoRuleInput.safeParse({...valid,channel:"whatsapp",monthlyCreditLimit:10}).success);
+  for (const bad of [{...valid,channel:["sms","whatsapp"]},{...valid,channel:"sms"},{...valid,monthlyCreditLimit:12},{...valid,dailyLimit:0},{...valid,alertCode:"face_identification"}])
+    assert.ok(!AvisoRuleInput.safeParse(bad).success);
+});
+test("matching is tenant, camera, source and exact code isolated",()=>{
+ const rule={organizationId:"org-a",sourceKind:"intelligent" as const,alertCode:"restricted_access",cameraId:"cam-1"};
+ const item={...rule};
+ assert.ok(avisoMatches(rule,item));
+ for(const patch of [{organizationId:"org-b"},{sourceKind:"operational" as const},{alertCode:"camera_low_quality"},{cameraId:"cam-2"}])
+  assert.ok(!avisoMatches(rule,{...item,...patch}));
+ assert.ok(avisoMatches({...rule,cameraId:null},{...item,cameraId:"any"}));
+});
+test("schema is fail-closed: writes only drafts, dispatch never granted to browser",()=>{
+ const m=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
+ assert.match(m,/status in \('draft','paused'\)/);
+ assert.match(m,/alter table public\.aviso_rules enable row level security/);
+ assert.match(m,/private\.has_org_role/);
+ assert.match(m,/create table if not exists public\.aviso_push_bindings/);
+ assert.match(m,/grant select on public\.aviso_dispatches to authenticated/);
+ assert.doesNotMatch(m,/grant\s+(?:insert|update|delete|all)\s+on public\.aviso_dispatches to authenticated/i);
+ const a=read("app/dashboard/avisos/actions.ts");
+ assert.match(a,/MONITORIA_AVISOS_RULE_CONFIG_ENABLED !== "true"/);
+ assert.match(a,/requirePushActor\(\)/);
+ assert.match(a,/status:"draft" as const/);
+ const d=read("src/avisos/push-config.ts");
+ assert.match(d,/AVISOS_DELIVERY_ENABLED = false/);
+});
