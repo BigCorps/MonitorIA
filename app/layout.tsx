@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PushSessionGuard } from "@/src/components/avisos/push-session-guard";
 import { JetBrains_Mono, Rubik } from "next/font/google";
 import { appConfig } from "@/src/lib/app-config";
 import { MonitoriaAnalytics } from "@/src/components/analytics/monitoria-analytics";
@@ -105,6 +106,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <OpenAiAdsBootstrap />
       </head>
       <body>
+        <PushSessionGuard />
         {children}
         <ExternalSupportLauncher />
         <MonitoriaAnalytics />

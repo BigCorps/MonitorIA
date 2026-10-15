@@ -1,0 +1,118 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPushHandlers, pushExternalId, PushAccessError, PUSH_DEVICE_COOKIE } from "../src/avisos/push-server";
+import { pushAppForOrigin, pushInitOptions, AVISOS_DELIVERY_ENABLED } from "../src/avisos/push-config";
+import { FutureAvisoChannelSchema } from "../src/avisos/channel-contract";
+
+const main = "https://monitoria.cam", vip = "https://vip.monitoria.cam";
+const nonce = "11111111-1111-4111-8111-111111111111", subscriptionId = "22222222-2222-4222-8222-222222222222";
+const actor = { userId: "synthetic-user-a", organizationId: "synthetic-org-a" };
+const env = { MONITORIA_WEB_PUSH_ENROLLMENT_ENABLED: "true", MONITORIA_PUSH_IDENTITY_SECRET: "synthetic-only-identity-seed-32-characters",
+  ONESIGNAL_STANDARD_REST_API_KEY: "synthetic-standard-no-network", ONESIGNAL_VIP_REST_API_KEY: "synthetic-vip-no-network" };
+function post(origin: string, body: unknown, cookie = true, headerOrigin = origin) {
+  return new Request(origin + "/api/avisos/push", { method: "POST", headers: { origin: headerOrigin, "content-type": "application/json",
+    ...(cookie ? { cookie: PUSH_DEVICE_COOKIE + "=" + nonce } : {}) }, body: JSON.stringify(body) });
+}
+test("exact HTTPS origin chooses public app independently of any plan", () => {
+  assert.equal(pushAppForOrigin(main)?.appId, "1cb0d906-83af-45b4-9763-38e4cc01cf4e");
+  assert.equal(pushAppForOrigin(vip)?.appId, "6857c8d2-8ed4-407c-962c-5ed295cebddd");
+  for (const origin of ["http://monitoria.cam", "https://monitoria.cam:444", "https://monitoria.cam.evil.invalid", "https://www.monitoria.cam", "https://preview.vercel.app", "https://monitoria.cam/path"]) assert.equal(pushAppForOrigin(origin), null);
+  const options = pushInitOptions(pushAppForOrigin(vip)!);
+  assert.equal(options.serviceWorkerParam.scope, "/onesignal/");
+  assert.equal(options.serviceWorkerPath, "onesignal/OneSignalSDKWorker.js");
+  assert.equal(options.notifyButton.enable, false); assert.equal(options.welcomeNotification.disable, true);
+  assert.equal(options.promptOptions.slidedown.prompts[0].autoPrompt, false);
+  assert.equal(options.autoResubscribe, false); assert.equal(options.requiresUserPrivacyConsent, true); assert.equal(AVISOS_DELIVERY_ENABLED, false);
+});
+test("alias changes across user, organization, device and app; never embeds tenant identifiers", () => {
+  const a = pushAppForOrigin(main)!, b = pushAppForOrigin(vip)!;
+  const id = pushExternalId(actor, a, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET);
+  assert.doesNotMatch(id, /synthetic-user|synthetic-org/);
+  for (const value of [
+    pushExternalId({ ...actor, userId: "b" }, a, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET),
+    pushExternalId({ ...actor, organizationId: "b" }, a, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET),
+    pushExternalId(actor, a, "other", env.MONITORIA_PUSH_IDENTITY_SECRET),
+    pushExternalId(actor, b, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET),
+  ]) assert.notEqual(value, id);
+});
+test("default OFF and Preview GET are honest; no provider access or binding cookie", async () => {
+  let calls = 0;
+  const handlers = createPushHandlers({ actor: async () => actor, env: {}, limit: async () => true, fetchProvider: async () => { calls++; throw Error("network_not_permitted"); } });
+  const response = await handlers.GET(new Request(main + "/api/avisos/push"));
+  const data = await response.json();
+  assert.equal(data.status, "configuration_pending"); assert.equal(data.deliveryEnabled, false);
+  assert.equal(data.registrationEnabled, false); assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal((await (await handlers.GET(new Request("https://preview.vercel.app/api/avisos/push"))).json()).status, "origin_unavailable");
+  assert.equal(calls, 0);
+});
+test("auth and MFA failures never mint an identity, including forged org and provider IDs", async () => {
+  for (const status of [401, 403, 503]) {
+    const handlers = createPushHandlers({ actor: async () => { throw new PushAccessError(status, "denied"); }, env, limit: async () => true });
+    const response = await handlers.POST(post(main, { action: "prepare", consent: true }));
+    assert.equal(response.status, status); assert.equal(response.headers.get("set-cookie"), null);
+  }
+  const handlers = createPushHandlers({ actor: async () => actor, env, limit: async () => true });
+  for (const body of [{ action: "prepare", consent: true, organizationId: "foreign" }, { action: "prepare", consent: true, appId: pushAppForOrigin(vip)!.appId }, { action: "prepare", consent: false }]) {
+    assert.equal((await handlers.POST(post(main, body))).status, 400);
+  }
+  assert.equal((await handlers.POST(post(main, { action: "prepare", consent: true }, true, vip))).status, 403);
+  assert.equal((await handlers.POST(post("https://preview.vercel.app", { action: "prepare", consent: true }))).status, 403);
+});
+test("prepare requires explicit consent; cookie is host-only HttpOnly/Secure; all sends remain false", async () => {
+  const handlers = createPushHandlers({ actor: async () => actor, env, limit: async () => true });
+  for (const origin of [main, vip]) {
+    const response = await handlers.POST(post(origin, { action: "prepare", consent: true }));
+    assert.equal(response.status, 200);
+    const data = await response.json(), cookie = response.headers.get("set-cookie")!;
+    assert.equal(data.appId, pushAppForOrigin(origin)!.appId); assert.equal(data.deliveryEnabled, false);
+    assert.match(cookie, /HttpOnly; Secure; SameSite=Strict/); assert.doesNotMatch(cookie, /Domain=/);
+    assert.ok(data.externalId); assert.ok(data.sessionKey);
+    assert.doesNotMatch(JSON.stringify(data), /synthetic-standard-no-network|synthetic-vip-no-network|identity-seed/);
+  }
+});
+test("provider confirmation is scoped/read-only, rejects foreign and inactive subscriptions", async () => {
+  for (const origin of [main, vip]) {
+    const app = pushAppForOrigin(origin)!;
+    const externalId = pushExternalId(actor, app, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET);
+    let remote: any = { identity: { external_id: externalId }, subscriptions: [{ id: subscriptionId, enabled: true, type: "ChromePush" }] };
+    let calls = 0;
+    const handlers = createPushHandlers({ actor: async () => actor, env, limit: async () => true, fetchProvider: async (url, options) => {
+      calls++; assert.equal(options?.method, "GET"); assert.equal(options?.redirect, "error");
+      assert.ok(String(url).startsWith("https://api.onesignal.com/apps/" + app.appId + "/users/by/external_id/" + externalId));
+      assert.ok(new Headers(options?.headers).get("authorization")?.startsWith("Key synthetic-"));
+      return Response.json(remote);
+    } });
+    const request = () => post(origin, { action: "confirm", subscriptionId });
+    const success = await handlers.POST(request()); assert.equal(success.status, 200);
+    assert.deepEqual(await success.json(), { ok: true, confirmed: true, persisted: false, deliveryEnabled: false });
+    remote.identity.external_id = pushExternalId({ ...actor, organizationId: "foreign" }, app, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET);
+    assert.equal((await handlers.POST(request())).status, 409);
+    remote.identity.external_id = externalId; remote.subscriptions[0].enabled = false;
+    assert.equal((await handlers.POST(request())).status, 409);
+    remote.subscriptions[0].enabled = true; remote.subscriptions[0].type = "SMS";
+    assert.equal((await handlers.POST(request())).status, 409);
+    assert.equal((await handlers.POST(post(origin, { action: "confirm", subscriptionId }, false))).status, 409);
+    assert.equal(calls, 4);
+  }
+});
+test("provider errors and rate limits cannot become successful confirmations", async () => {
+  const limited = createPushHandlers({ actor: async () => actor, env, limit: async () => false });
+  assert.equal((await limited.POST(post(main, { action: "prepare", consent: true }))).status, 429);
+  const handlers = createPushHandlers({ actor: async () => actor, env, limit: async () => true, fetchProvider: async () => { throw Error("synthetic_network_failure"); } });
+  const response = await handlers.POST(post(main, { action: "confirm", subscriptionId }));
+  assert.equal(response.status, 503); assert.doesNotMatch(await response.text(), /synthetic_network_failure|synthetic-standard/);
+});
+test("revocation clears only own host binding and does not require a live session or call provider", async () => {
+  const handlers = createPushHandlers({ actor: async () => { throw Error("expired"); }, env, limit: async () => { throw Error("must_not_call"); } });
+  const response = await handlers.DELETE(new Request(vip + "/api/avisos/push", { method: "DELETE", headers: { origin: vip } }));
+  assert.equal(response.status, 204); assert.match(response.headers.get("set-cookie")!, /Max-Age=0/);
+  assert.doesNotMatch(response.headers.get("set-cookie")!, /Domain=/);
+  assert.equal((await handlers.DELETE(new Request(vip + "/api/avisos/push", { method: "DELETE", headers: { origin: main } }))).status, 403);
+});
+test("future channel is exclusive and paid channels require a credit reservation contract", () => {
+  assert.equal(FutureAvisoChannelSchema.safeParse({ channel: "push", creditReservationId: null }).success, true);
+  assert.equal(FutureAvisoChannelSchema.safeParse({ channel: ["sms", "whatsapp"], creditReservationId: subscriptionId }).success, false);
+  assert.equal(FutureAvisoChannelSchema.safeParse({ channel: "sms", creditReservationId: null }).success, false);
+  assert.equal(FutureAvisoChannelSchema.safeParse({ channel: "whatsapp", creditReservationId: subscriptionId }).success, true);
+});

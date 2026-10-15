@@ -6,6 +6,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/onesignal/OneSignalSDKWorker.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/onesignal/" },
+        ],
+      },
+      {
         source: "/.well-known/assetlinks.json",
         headers: [
           { key: "Content-Type", value: "application/json; charset=utf-8" },
