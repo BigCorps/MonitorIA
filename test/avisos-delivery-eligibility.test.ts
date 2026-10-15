@@ -77,3 +77,12 @@ test("daily limit and cooldown cover recipients across the SAME rule",()=>{
      sourceId:"previous-"+i,createdAt:"2026-10-15T09:05:00-03:00"}))
  }).reason,"daily_limit_reached");
 });
+
+test("rule daily limit and replay survive channel edits across recipients",()=>{
+ const prior={ruleId:rule.id,recipientUserId:"other-user",sourceId:"previous-event",
+   sourceKind:"intelligent" as const,channel:"sms" as const,status:"accepted" as const,
+   createdAt:"2026-10-15T13:00:00-03:00"};
+ assert.equal(evaluateAviso({...rule,dailyLimit:1},event,{...ctx,prior:[prior]}).reason,"daily_limit_reached");
+ assert.equal(evaluateAviso(rule,event,{...ctx,prior:[{...prior,recipientUserId:ctx.recipientUserId,sourceId:event.sourceId}]}).reason,"already_recorded");
+ assert.equal(evaluateAviso(rule,event,{...ctx,prior:[{...prior,createdAt:now}]}).reason,"cooldown_active");
+});

@@ -1,5 +1,5 @@
 -- MonitorIA Avisos phase 2. VERSIONED ONLY: DO NOT APPLY WITHOUT SEPARATE APPROVAL.
--- Dispatch and OneSignal enrollment remain OFF. No triggers, cron or outbound communication.
+-- Dispatch and OneSignal enrollment remain OFF. Integrity triggers only; no cron or outbound communication.
 create table if not exists public.aviso_rules (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -38,7 +38,8 @@ returns trigger language plpgsql set search_path='' as $$
 begin
   if tg_op='UPDATE' then
     if new.organization_id is distinct from old.organization_id or
-       (new.created_by is distinct from old.created_by and new.created_by is not null)
+       (new.created_by is distinct from old.created_by and
+         (new.created_by is not null or exists(select 1 from auth.users where id=old.created_by)))
     then raise exception 'aviso_rule_owner_immutable' using errcode='23514'; end if;
     if old.camera_scope='camera' and old.camera_id is not null and new.camera_id is null
        and new.camera_scope='camera' then new.status:='paused'; end if;
@@ -75,7 +76,7 @@ grant select,insert,update,delete on public.aviso_rules to authenticated;
 -- No consumer can mark a rule active or cause a dispatch in phase 2.
 create table if not exists public.aviso_dispatches (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete restrict,
   rule_id uuid references public.aviso_rules(id) on delete set null,
   -- Permanent rule identity: survives rule deletion to preserve deduplication.
   rule_ref_id uuid not null,
@@ -83,7 +84,9 @@ create table if not exists public.aviso_dispatches (
   source_id uuid not null,
   channel text not null check(channel in ('push','sms','whatsapp')),
   status text not null default 'matched' check(status in ('matched','blocked','pending','sending','accepted','delivered','failed','manual_review','refunded')),
-  recipient_user_id uuid not null references auth.users(id) on delete cascade,
+  recipient_user_id uuid references auth.users(id) on delete set null,
+  -- Opaque historical identity survives account erasure; never contains contact data.
+  recipient_ref_id uuid not null,
   credit_usage_event_id uuid references public.assistant_usage_events(id),
   provider_message_id text,
   reason_code text,
@@ -91,7 +94,7 @@ create table if not exists public.aviso_dispatches (
   evidence_receipt_id uuid not null default gen_random_uuid() unique,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint aviso_dispatch_once unique(organization_id,rule_ref_id,source_kind,source_id,channel,recipient_user_id),
+  constraint aviso_dispatch_once unique(organization_id,rule_ref_id,source_kind,source_id,recipient_ref_id),
   constraint aviso_push_never_debits check(channel<>'push' or credit_usage_event_id is null),
   constraint aviso_paid_accepted_reserved check(channel='push' or status not in ('accepted','delivered') or credit_usage_event_id is not null)
 );
@@ -100,14 +103,23 @@ create table if not exists public.aviso_dispatches (
 create or replace function private.validate_aviso_dispatch_tenant()
 returns trigger language plpgsql set search_path='' as $$
 declare rule_row public.aviso_rules%rowtype;
+ credit_row public.assistant_usage_events%rowtype;
+ source_camera uuid; source_code text;
 begin
   if tg_op='UPDATE' and (
+    new.id is distinct from old.id or
+    new.created_at is distinct from old.created_at or
     new.organization_id is distinct from old.organization_id or
     new.rule_ref_id is distinct from old.rule_ref_id or
     new.source_kind is distinct from old.source_kind or
     new.source_id is distinct from old.source_id or
     new.channel is distinct from old.channel or
-    new.recipient_user_id is distinct from old.recipient_user_id or
+    new.recipient_ref_id is distinct from old.recipient_ref_id or
+    (new.recipient_user_id is distinct from old.recipient_user_id and
+      (new.recipient_user_id is not null or exists(select 1 from auth.users where id=old.recipient_user_id))) or
+    (new.rule_id is distinct from old.rule_id and
+      (new.rule_id is not null or exists(select 1 from public.aviso_rules where id=old.rule_ref_id))) or
+    (old.credit_usage_event_id is not null and new.credit_usage_event_id is distinct from old.credit_usage_event_id) or
     new.evidence_receipt_id is distinct from old.evidence_receipt_id
   ) then raise exception 'aviso_dispatch_identity_immutable' using errcode='23514'; end if;
   -- Historic receipts must survive edits to the CURRENT rule.
@@ -120,15 +132,36 @@ begin
   if tg_op='INSERT' and not exists(
     select 1 from public.organization_members m where m.organization_id=new.organization_id and m.user_id=new.recipient_user_id
   ) then raise exception 'aviso_recipient_outside_organization' using errcode='23514'; end if;
-  if new.credit_usage_event_id is not null and not exists(
-    select 1 from public.assistant_usage_events u where u.id=new.credit_usage_event_id and u.organization_id=new.organization_id
-      and u.status in ('reserved','completed')
-      and u.request_key = 'aviso:' || new.id::text
-  ) then raise exception 'aviso_credit_outside_organization_or_released' using errcode='23514'; end if;
-  if tg_op='INSERT' and (
-    (new.source_kind='intelligent' and not exists(select 1 from public.intelligent_alerts a where a.id=new.source_id and a.organization_id=new.organization_id)) or
-    (new.source_kind='operational' and not exists(select 1 from public.operational_alerts a where a.id=new.source_id and a.organization_id=new.organization_id))
-  ) then raise exception 'aviso_source_outside_organization' using errcode='23514'; end if;
+  if tg_op='INSERT' then
+    -- A durable pseudonymous reference is derived from the verified account, not client input.
+    if new.recipient_ref_id is null then new.recipient_ref_id:=new.recipient_user_id; end if;
+    if new.recipient_ref_id is distinct from new.recipient_user_id then
+      raise exception 'aviso_recipient_identity_invalid' using errcode='23514'; end if;
+    if new.source_kind='intelligent' then
+      select a.camera_id,a.alert_code into source_camera,source_code from public.intelligent_alerts a
+        where a.id=new.source_id and a.organization_id=new.organization_id;
+    else
+      select a.camera_id,a.alert_code into source_camera,source_code from public.operational_alerts a
+        where a.id=new.source_id and a.organization_id=new.organization_id;
+    end if;
+    if not found or source_code<>rule_row.alert_code or
+      (rule_row.camera_scope='camera' and (rule_row.camera_id is null or source_camera is distinct from rule_row.camera_id)) or
+      (source_camera is not null and not exists(select 1 from public.cameras where id=source_camera and organization_id=new.organization_id))
+    then raise exception 'aviso_source_outside_rule' using errcode='23514'; end if;
+  end if;
+  if new.credit_usage_event_id is not null then
+    select * into credit_row from public.assistant_usage_events where id=new.credit_usage_event_id for update;
+    if not found or credit_row.organization_id<>new.organization_id or credit_row.request_key<>'aviso:'||new.id::text
+    then raise exception 'aviso_credit_identity_invalid' using errcode='23514'; end if;
+    if (tg_op='INSERT' or old.credit_usage_event_id is null) and credit_row.status not in ('reserved','completed')
+    then raise exception 'aviso_credit_released' using errcode='23514'; end if;
+    if new.status in ('sending','manual_review') and credit_row.status not in ('reserved','completed')
+    then raise exception 'aviso_send_requires_live_credit' using errcode='23514'; end if;
+    if new.status in ('accepted','delivered') and credit_row.status<>'completed'
+    then raise exception 'aviso_accept_requires_completed_credit' using errcode='23514'; end if;
+    if new.status='refunded' and credit_row.status<>'released'
+    then raise exception 'aviso_refund_requires_released_credit' using errcode='23514'; end if;
+  end if;
   return new;
 end; $$;
 drop trigger if exists validate_aviso_dispatch_tenant on public.aviso_dispatches;
@@ -237,3 +270,59 @@ revoke all on public.aviso_recipient_consents from public,anon,authenticated;
 -- No browser policies; verification/revocation require future server workflow.
 
 -- Identity writes/revocations must use a future dedicated server workflow, not a public client.
+
+-- Selective ledger guard: existing assistant reservations are unaffected.
+-- Never lock a dispatch from this trigger: dispatch validation locks the ledger
+-- after its own row, so taking the inverse lock order would deadlock.
+create or replace function private.guard_aviso_credit_transition()
+returns trigger language plpgsql set search_path='' as $$
+declare receipt public.aviso_dispatches%rowtype;
+begin
+ select * into receipt from public.aviso_dispatches where credit_usage_event_id=old.id;
+ if not found then return new; end if;
+ if new.id is distinct from old.id or new.organization_id is distinct from old.organization_id or
+    new.request_key is distinct from old.request_key or
+    (old.status in ('completed','released') and new.status is distinct from old.status)
+ then raise exception 'aviso_credit_history_immutable' using errcode='23514'; end if;
+ -- Unknown provider acknowledgement is never refunded by reservation expiry.
+ if new.status='released' and receipt.status in ('sending','accepted','delivered','manual_review') then
+   return null;
+ end if;
+ return new;
+end; $$;
+drop trigger if exists guard_aviso_credit_transition on public.assistant_usage_events;
+create trigger guard_aviso_credit_transition before update on public.assistant_usage_events
+ for each row execute function private.guard_aviso_credit_transition();
+revoke all on function private.guard_aviso_credit_transition() from public,anon,authenticated;
+
+create or replace function private.preserve_aviso_receipt()
+returns trigger language plpgsql set search_path='' as $$
+begin raise exception 'aviso_history_delete_forbidden' using errcode='23514'; end; $$;
+drop trigger if exists preserve_aviso_receipt on public.aviso_dispatches;
+create trigger preserve_aviso_receipt before delete on public.aviso_dispatches
+ for each row execute function private.preserve_aviso_receipt();
+revoke all on function private.preserve_aviso_receipt() from public,anon,authenticated;
+
+-- Consent registries are backend-only and still require real organization membership.
+create or replace function private.validate_aviso_consent_membership()
+returns trigger language plpgsql set search_path='' as $$
+begin
+ -- Losing membership must never prevent revoking an existing consent.
+ if tg_op='UPDATE' and old.revoked_at is null and new.revoked_at is not null and
+    (to_jsonb(new)-'revoked_at')=(to_jsonb(old)-'revoked_at') then return new; end if;
+ if not exists(select 1 from public.organization_members where organization_id=new.organization_id and user_id=new.user_id)
+ then raise exception 'aviso_consent_outside_organization' using errcode='23514'; end if;
+ if tg_op='UPDATE' and (new.organization_id is distinct from old.organization_id or new.user_id is distinct from old.user_id)
+ then raise exception 'aviso_consent_identity_immutable' using errcode='23514'; end if;
+ if tg_table_name='aviso_push_bindings' then
+   if new.expires_at<=new.consented_at then raise exception 'aviso_consent_expiry_invalid' using errcode='23514'; end if;
+ end if;
+ return new;
+end; $$;
+drop trigger if exists validate_aviso_consent_membership on public.aviso_push_bindings;
+create trigger validate_aviso_consent_membership before insert or update on public.aviso_push_bindings
+ for each row execute function private.validate_aviso_consent_membership();
+drop trigger if exists validate_aviso_consent_membership on public.aviso_recipient_consents;
+create trigger validate_aviso_consent_membership before insert or update on public.aviso_recipient_consents
+ for each row execute function private.validate_aviso_consent_membership();
+revoke all on function private.validate_aviso_consent_membership() from public,anon,authenticated;

@@ -36,5 +36,7 @@ jobs:
         run: npm run check
       - name: Tests
         run: npm test
+      - name: Native PostgreSQL 17 Avisos security regressions
+        run: bash tests/avisos-postgres/run.sh
       - name: Production build
         run: npm run build

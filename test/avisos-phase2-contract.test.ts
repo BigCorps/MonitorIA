@@ -45,7 +45,7 @@ test("schema is fail-closed: writes only drafts, dispatch never granted to brows
 test("history survives rule deletion and sender idempotency cannot bypass nullable recipient",()=>{
  const m=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
  assert.match(m,/rule_id uuid references public\.aviso_rules\(id\) on delete set null/);
- assert.match(m,/recipient_user_id uuid not null references auth\.users\(id\)/);
+ assert.match(m,/recipient_user_id uuid references auth\.users\(id\)/);
  assert.match(m,/aviso_rule_owner_immutable/);
  assert.match(m,/constraint aviso_dispatch_once unique/);
 });
@@ -61,11 +61,11 @@ test("Avisos cannot implicitly attach first organization when account has multip
 test("dispatch identity is durable and tenant checks are enforced before provider use",()=>{
  const m=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
  assert.match(m,/rule_ref_id uuid not null/);
- assert.match(m,/unique\(organization_id,rule_ref_id,source_kind,source_id,channel,recipient_user_id\)/);
- assert.match(m,/aviso_source_outside_organization/);
+ assert.match(m,/unique\(organization_id,rule_ref_id,source_kind,source_id,recipient_ref_id\)/);
+ assert.match(m,/aviso_source_outside_rule/);
  assert.match(m,/aviso_rule_outside_organization/);
  assert.match(m,/aviso_recipient_outside_organization/);
- assert.match(m,/aviso_credit_outside_organization/);
+ assert.match(m,/aviso_credit_identity_invalid/);
  assert.match(m,/aviso_dispatch_identity_immutable/);
  assert.match(m,/aviso_paid_accepted_reserved/);
  assert.match(m,/aviso_recipient_consents/);
@@ -79,7 +79,7 @@ test("recent occurrences are read-only, tenant scoped, do not pretend to be sent
  assert.match(data,/\.from\("intelligent_alerts"\)/);
  assert.match(data,/\.from\("operational_alerts"\)/);
  assert.match(data,/\.eq\("organization_id",organizationId\)/);
- assert.match(data,/\.gte\("created_at",since\)/);
+ assert.match(data,/\.gte\("last_observed_at",since\)/);
  assert.match(data,/recentCandidates/);
  assert.match(page,/Esta lista não representa mensagens enviadas e não consome créditos/);
  assert.match(page,/Nenhuma ocorrência compatível/);

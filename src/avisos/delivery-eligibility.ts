@@ -74,7 +74,7 @@ export function evaluateAviso(
   if(rule.channel!=="push"&&!ctx.approvedSenderReady)return {eligible:false,reason:"provider_not_ready"};
   const currentDay=localKey(ctx.now,"day"),currentMonth=localKey(ctx.now,"month");
   if(!currentDay || !currentMonth)return {eligible:false,reason:"invalid_time"};
-  const sameRule=ctx.prior.filter(p=>p.ruleId===rule.id && p.channel===rule.channel);
+  const sameRule=ctx.prior.filter(p=>p.ruleId===rule.id);
   if(sameRule.some(p=>p.recipientUserId===ctx.recipientUserId &&
     p.sourceKind===event.sourceKind&&p.sourceId===event.sourceId))
     return {eligible:false,reason:"already_recorded"};
