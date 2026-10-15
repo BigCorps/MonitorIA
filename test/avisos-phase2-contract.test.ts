@@ -122,3 +122,15 @@ test("inline action feedback, explicit deletion confirmation and paid-credit def
  assert.match(page,/AvisosActionForm kind="limits"/);
  assert.match(page,/styles\.avisosScope/);
 });
+
+test("read failures degrade gracefully without falsely showing zero credits",()=>{
+ const data=read("src/avisos/rules-data.ts");
+ const page=read("app/dashboard/avisos/page.tsx");
+ assert.match(data,/getAssistantBalance\(organizationId\)\.catch\(\(\)=>null\)/);
+ assert.match(data,/balance\.available/);
+ assert.match(data,/recentActivityAvailable/);
+ assert.match(data,/cameraListAvailable/);
+ assert.match(page,/Indisponível/);
+ assert.match(page,/canVisitCreditsAndAlerts/);
+ assert.match(page,/getStandardOnboardingState/);
+});

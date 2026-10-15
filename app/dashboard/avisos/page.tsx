@@ -4,6 +4,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getAvisosWorkspace, type AvisoRuleRow } from "@/src/avisos/rules-data";
 import { createClient } from "@/src/lib/supabase/server";
+import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
@@ -88,9 +89,12 @@ export default async function AvisosPage() {
       </section></section>
     </main>;
   }
-  const workspace = await getAvisosWorkspace(organization.id);
+  const [workspace,onboarding]=await Promise.all([
+    getAvisosWorkspace(organization.id),getStandardOnboardingState(organization.id),
+  ]);
+  const canVisitCreditsAndAlerts=!onboarding.required;
   const canManage = ["owner","admin"].includes(organization.role);
-  const canConfigure = workspace.configurationEnabled && canManage;
+  const canConfigure = workspace.configurationEnabled && canManage && workspace.balance.available;
   const cameraName = new Map(workspace.cameras.map(c=>[c.id,c.name]));
   const ruleName = new Map(workspace.rules.map(r=>[r.id,r.name]));
   return <main className="dashboard-shell">
@@ -102,11 +106,11 @@ export default async function AvisosPage() {
           <h1>Receba apenas o que importa</h1>
           <p>Escolha acontecimentos, câmeras e limites. Push é gratuito; SMS ou WhatsApp usam um crédito por mensagem.</p>
         </div>
-        <Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>
+        {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
       <section className={styles.overview} aria-label="Resumo dos avisos">
-        <article><span>Créditos da Pesquisa IA</span><strong>{workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
+        <article><span>Créditos da Pesquisa IA</span><strong>{!workspace.balance.available?"Indisponível":workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
         <article><span>Regras configuradas</span><strong>{workspace.rules.length}</strong><small>Rascunhos e regras pausadas</small></article>
         <article><span>Registros no histórico</span><strong>{workspace.history.length}</strong><small>Envios seguem bloqueados nesta fase</small></article>
       </section>
@@ -137,8 +141,8 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACONTECIMENTOS IDENTIFICADOS</span>
           <h2>O que pode virar um aviso</h2>
           <p>Ocorrências reais identificadas nos últimos sete dias. Esta lista não representa mensagens enviadas e não consome créditos.</p>
-        </div><Link href="/dashboard/operations" className={styles.creditLink}>Ver alertas</Link></div>
-        {workspace.recentCandidates.length?<div className={styles.recentList}>
+        </div>{canVisitCreditsAndAlerts?<Link href="/dashboard/operations" className={styles.creditLink}>Ver alertas</Link>:null}</div>
+        {!workspace.recentActivityAvailable?<p className={styles.empty}>A consulta de acontecimentos está indisponível no momento. Seus registros não foram alterados.</p>:workspace.recentCandidates.length?<div className={styles.recentList}>
           {workspace.recentCandidates.map(candidate=><article key={candidate.source+candidate.id} className={styles.recentItem}>
             <div><strong>{getAvisoKind(candidate.code)?.label??"Acontecimento"}</strong>
               <small>{candidate.cameraId?cameraName.get(candidate.cameraId)??"Câmera vinculada":"Operação geral"} · {localDate(candidate.happenedAt)}</small></div>
@@ -177,7 +181,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SALDO COMPARTILHADO</span><h2>Créditos e recargas</h2></div></div>
         <p>As futuras mensagens por SMS ou WhatsApp usarão um crédito cada. Push continuará gratuito. Limites diários e mensais impedem gastos inesperados.</p>
-        <Link href="/dashboard/assistant-credits" className={styles.creditLink}>Consultar saldo e comprar mais créditos por Pix →</Link>
+        {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className={styles.creditLink}>Consultar saldo e comprar mais créditos por Pix →</Link>:<p>As recargas ficam disponíveis após concluir a contratação do MonitorIA.</p>}
       </section>
       <AvisosPushPanel/>
     </section>

@@ -16,7 +16,9 @@ export type RecentAvisoCandidate = {
   source: "intelligent" | "operational"; happenedAt: string;
 };
 export type AvisosWorkspace = {
-  schemaReady:boolean; configurationEnabled:boolean; balance:{remaining:number|null; unlimited:boolean};
+  schemaReady:boolean; configurationEnabled:boolean;
+  balance:{remaining:number|null; unlimited:boolean; available:boolean};
+  cameraListAvailable:boolean; recentActivityAvailable:boolean;
   cameras:{id:string;name:string}[]; rules:AvisoRuleRow[]; history:AvisoDispatchRow[];
   recentCandidates:RecentAvisoCandidate[];
   spendingLimits:{monthlyCreditCap:number;dailyPaidMessageCap:number};
@@ -26,7 +28,7 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
   const client = await createClient();
   const since = new Date(Date.now()-7*24*60*60*1000).toISOString();
   const [balance, cameras, rules, history, intelligent, operational, limits] = await Promise.all([
-    getAssistantBalance(organizationId),
+    getAssistantBalance(organizationId).catch(()=>null),
     client.from("cameras").select("id,name").eq("organization_id",organizationId).order("name"),
     client.from("aviso_rules").select("id,name,alert_code,source_kind,camera_id,camera_scope,channel,status,cooldown_minutes,daily_limit,monthly_credit_limit,created_at")
       .eq("organization_id",organizationId).order("created_at",{ascending:false}).limit(80),
@@ -39,8 +41,10 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     client.from("aviso_organization_limits").select("monthly_credit_cap,daily_paid_message_cap")
       .eq("organization_id",organizationId).maybeSingle(),
   ]);
-  if(cameras.error)throw Error("avisos_cameras_unavailable");
-  if(intelligent.error||operational.error)throw Error("avisos_recent_activity_unavailable");
+  // Operational read failures must not crash the existing OneSignal panel.
+  // Fail closed for rule edits and never present a missing balance as zero.
+  const cameraListAvailable=!cameras.error;
+  const recentActivityAvailable=!intelligent.error && !operational.error;
   const recentCandidates:RecentAvisoCandidate[]=[
     ...(intelligent.data??[]).map(a=>({
       id:String(a.id),code:String(a.alert_code),title:String(a.title),
@@ -54,13 +58,14 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     })),
   ].filter(a=>getAvisoKind(a.code)!==null)
     .sort((a,b)=>Date.parse(b.happenedAt)-Date.parse(a.happenedAt)).slice(0,8);
-  if(rules.error && !schemaMissing(rules.error.code))throw Error("avisos_rules_unavailable");
-  if(history.error && !schemaMissing(history.error.code))throw Error("avisos_history_unavailable");
-  if(limits.error && !schemaMissing(limits.error.code))throw Error("avisos_limits_unavailable");
-  const ready = !rules.error && !history.error && !limits.error;
+  const ready = !rules.error && !history.error && !limits.error && cameraListAvailable;
+  // Missing schema/DB failures are surfaced as unavailable, not empty success.
+  const schemaPartiallyMissing=[rules.error,history.error,limits.error]
+    .some(error=>error && schemaMissing(error.code));
   return {
-    schemaReady:ready, configurationEnabled:ready && process.env.MONITORIA_AVISOS_RULE_CONFIG_ENABLED === "true",
-    balance:{remaining:balance.totalRemaining,unlimited:balance.unlimited},
+    schemaReady:ready, configurationEnabled:ready && !schemaPartiallyMissing && process.env.MONITORIA_AVISOS_RULE_CONFIG_ENABLED === "true",
+    cameraListAvailable,recentActivityAvailable,
+    balance:{remaining:balance?.totalRemaining??null,unlimited:balance?.unlimited??false,available:balance!==null},
     cameras:(cameras.data??[]).map(x=>({id:String(x.id),name:String(x.name)})),
     rules:ready?(rules.data??[]) as AvisoRuleRow[]:[],
     history:ready?(history.data??[]) as AvisoDispatchRow[]:[],
