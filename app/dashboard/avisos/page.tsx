@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getAvisosWorkspace, type AvisoRuleRow } from "@/src/avisos/rules-data";
+import { createClient } from "@/src/lib/supabase/server";
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
@@ -67,6 +68,25 @@ export default async function AvisosPage() {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
+  // No implicit "first organization" for Avisos: until active-org selection is
+  // session-bound, block multi-membership accounts rather than showing the
+  // wrong organization's credits or allowing a future delivery target.
+  const supabase = await createClient();
+  const membership = await supabase.from("organization_members")
+    .select("organization_id").eq("user_id",user.id).limit(2);
+  if (membership.error) throw Error("avisos_organization_check_unavailable");
+  if (membership.data?.length !== 1 || membership.data[0]?.organization_id !== organization.id) {
+    return <main className="dashboard-shell">
+      <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos" />
+      <section className="dashboard-content"><header className="dashboard-header">
+        <div><span className="dashboard-eyebrow">AVISOS</span><h1>Selecione sua organização</h1>
+        <p>Esta conta participa de mais de uma empresa. Os avisos aguardam a seleção de uma organização ativa validada, para não misturar câmeras, créditos e destinatários.</p></div>
+      </header><section className={styles.notice} role="status">
+        <strong>Configuração indisponível nesta conta por enquanto</strong>
+        <p>Nenhuma regra foi alterada e nenhuma notificação será enviada. A seleção segura entre organizações faz parte do próximo gate de ativação.</p>
+      </section></section>
+    </main>;
+  }
   const workspace = await getAvisosWorkspace(organization.id);
   const canManage = ["owner","admin"].includes(organization.role);
   const canConfigure = workspace.configurationEnabled && canManage;

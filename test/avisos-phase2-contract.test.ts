@@ -49,3 +49,11 @@ test("history survives rule deletion and sender idempotency cannot bypass nullab
  assert.match(m,/aviso_rule_owner_immutable/);
  assert.match(m,/constraint aviso_dispatch_once unique/);
 });
+
+test("Avisos cannot implicitly attach first organization when account has multiple memberships",()=>{
+ const page=read("app/dashboard/avisos/page.tsx");
+ assert.match(page,/\.from\("organization_members"\)/);
+ assert.match(page,/\.limit\(2\)/);
+ assert.match(page,/membership\.data\?\.length !== 1/);
+ assert.match(page,/Selecione sua organização/);
+});
