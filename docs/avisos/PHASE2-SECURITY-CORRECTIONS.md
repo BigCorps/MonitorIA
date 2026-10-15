@@ -1,5 +1,7 @@
 # Avisos Fase 2 — correções estruturais, entregas OFF
 
+> Relatório histórico da rodada no SHA 376c0b6. Os contratos financeiros e o hash abaixo foram sucedidos por [FINANCIAL-PG176-CORRECTIONS.md](FINANCIAL-PG176-CORRECTIONS.md); não usar este hash antigo para instalação.
+
 ## Escopo e invariantes
 
 Esta rodada corrige a migration **ainda não aplicada** `20261015163000_avisos_phase2_rules_delivery_off.sql`. Não altera migrations históricas nem o Agent, pagamentos existentes, Pesquisa IA, onboarding, suporte ou PWA. Não cria worker, reserva de saldo, carteira ou integração de envio. Regras continuam somente `draft`/`paused`; a configuração e inscrição dependem dos gates existentes, e entrega permanece desabilitada no código.

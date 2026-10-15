@@ -12,7 +12,18 @@ RA,RB,RDEL,RCAM=[uid(i,4) for i in range(1,5)]
 SA,SB,SW=[uid(i,5) for i in range(1,4)]
 CR,RELEASED,CRB=[uid(i,6) for i in range(1,4)]
 D1=uid(1,7)
+def adapt_fixture_inserts(q):
+    # Explicit synthetic seed adaptation to the real schema's required columns.
+    import re
+    q=re.sub(r'insert into organization_members values', 'insert into organization_members(organization_id,user_id,role) values',q,flags=re.I)
+    def credits(m):
+      return "insert into assistant_usage_events(id,organization_id,status,request_key,allowance_id,consumption_source,reserved_at,reservation_expires_at) select v.id::uuid,v.org::uuid,v.status,v.key,case when v.org='"+OA+"' then 'e0000000-0000-4000-8000-000000000001'::uuid else 'e0000000-0000-4000-8000-000000000002'::uuid end,'manual',now(),now()+interval '10 minutes' from (values "+m[1]+") v(id,org,status,key)"
+    q=re.sub(r'insert into assistant_usage_events values\s*(\([^;]+\))',credits,q,flags=re.I)
+    def alerts(m):
+      return "insert into intelligent_alerts(id,organization_id,alert_code,camera_id,severity,title,summary,confidence,reason,recommendation,source_entity_type,source_entity_id,observed_at,dedupe_key) select v.id::uuid,v.org::uuid,v.code,v.camera::uuid,'info','LOCAL alert','LOCAL summary',0.5,'LOCAL reason','LOCAL recommendation','camera',v.id::uuid,now(),v.id from (values "+m[1]+") v(id,org,code,camera)"
+    return re.sub(r'insert into intelligent_alerts values\s*(\([^;]+\))',alerts,q,flags=re.I)
 def sql(q,user=None,aal='aal2',role='authenticated'):
+    q=adapt_fixture_inserts(q)
     prefix='\\set VERBOSITY verbose\nset statement_timeout=\'10s\'; set lock_timeout=\'5s\';\n'
     if user: prefix+=f"set role {role}; set request.jwt.claims='{json.dumps({'sub':user,'aal':aal})}';\n"
     return subprocess.run(['docker','exec','-i',C,'psql','-X','-qAt','-U','postgres','-v','ON_ERROR_STOP=1'],input=prefix+q,text=True,capture_output=True)
@@ -33,9 +44,14 @@ def dispatch(did,rid=RA,org=OA,user=UA,source=SA,credit=None,status='matched'):
     return f"insert into aviso_dispatches(id,organization_id,rule_id,rule_ref_id,source_kind,source_id,channel,recipient_user_id,credit_usage_event_id,status) values('{did}','{org}','{rid}','{rid}','intelligent','{source}','sms','{user}',{cred},'{status}')"
 
 def seed():
-    ok(f"insert into organizations values('{OA}'),('{OB}'); insert into auth.users(id) values('{UA}'),('{UB}'),('{VIEW}'),('{OUT}'),('{DUAL}');")
-    ok(f"insert into organization_members values('{OA}','{UA}','owner'),('{OB}','{UB}','owner'),('{OA}','{VIEW}','viewer'),('{OA}','{DUAL}','admin'),('{OB}','{DUAL}','admin');")
-    ok(f"insert into cameras values('{CA}','{OA}'),('{CB}','{OB}'),('{CA2}','{OA}');")
+    ok(f"insert into auth.users(id) values('{UA}'),('{UB}'),('{VIEW}'),('{OUT}'),('{DUAL}');")
+    ok(f"insert into organizations(id,name,slug,created_by) values('{OA}','LOCAL A','local-a','{UA}'),('{OB}','LOCAL B','local-b','{UB}');")
+    ok(f"insert into organization_members values('{OA}','{VIEW}','viewer'),('{OA}','{DUAL}','admin'),('{OB}','{DUAL}','admin');")
+    ok(f"insert into private.organization_auth_policies(organization_id,mfa_policy) values('{OA}','all'),('{OB}','all');")
+    for i,org in [(1,OA),(2,OB)]:
+      ok(f"insert into sites(id,organization_id,name) values('{uid(i,8)}','{org}','LOCAL SITE');")
+      ok(f"insert into assistant_allowances(id,organization_id,source,period_start,period_end,included_interactions,expires_at) values('e0000000-0000-4000-8000-{i:012d}','{org}','manual',now()-interval '1 day',now()+interval '1 day',10000,now()+interval '2 days');")
+    for camera,org,site in [(CA,OA,uid(1,8)),(CB,OB,uid(2,8)),(CA2,OA,uid(1,8))]:ok(f"insert into cameras(id,organization_id,site_id,name) values('{camera}','{org}','{site}','LOCAL CAMERA');")
     ok(f"insert into intelligent_alerts values('{SA}','{OA}','restricted_access','{CA}'),('{SB}','{OB}','restricted_access','{CB}'),('{SW}','{OA}','camera_low_quality','{CA2}');")
     ok(f"insert into assistant_usage_events values('{CR}','{OA}','completed','aviso:{D1}'),('{RELEASED}','{OA}','released','aviso:{uid(41,7)}'),('{CRB}','{OB}','completed','aviso:{uid(23,7)}');")
     for r,o,u,c in [(RA,OA,UA,CA),(RB,OB,UB,CB),(RDEL,OA,UA,CA),(RCAM,OA,UA,CA2)]:ok(rule(r,o,u,c))
@@ -174,7 +190,7 @@ class Additional(unittest.TestCase):
     r,c,d=uid(101,4),uid(101,6),uid(101,7)
     ok(rule(r,OA,UA,CA));ok(f"insert into assistant_usage_events values('{c}','{OA}','reserved','aviso:{d}')")
     ok(dispatch(d,rid=r,credit=c,status='sending'))
-    ok(f"update assistant_usage_events set status='released' where id='{c}'")
+    deny(f"update assistant_usage_events set status='released' where id='{c}'",code='23514')
     self.assertEqual(ok(f"select status from assistant_usage_events where id='{c}'"),'reserved')
     ok(f"update aviso_dispatches set status='failed' where id='{d}';update assistant_usage_events set status='released' where id='{c}';update aviso_dispatches set status='refunded' where id='{d}'")
     deny(f"update aviso_dispatches set status='sending' where id='{d}'",code='23514')
@@ -226,7 +242,7 @@ class Additional(unittest.TestCase):
       else:self.fail('worker never reached lock barrier')
       b=pool.submit(sql,f"update assistant_usage_events set status='released' where id='{c}' and status='reserved'")
       self.assertEqual(a.result().returncode,0)
-      self.assertEqual(b.result().returncode,0)
+      self.assertNotEqual(b.result().returncode,0)
     self.assertEqual(ok(f"select d.status||':'||u.status from aviso_dispatches d join assistant_usage_events u on u.id=d.credit_usage_event_id where d.id='{d}'"),'sending:reserved')
  def test_42_revocation_after_membership_removal(self):
     u,b,c=uid(107),uid(107,8),uid(107,9)
