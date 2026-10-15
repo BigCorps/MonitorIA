@@ -50,3 +50,31 @@ test("valid context performs no revocation and missing consent performs no read"
   expected = "A"; await guard.verify(); assert.equal(reads, 1); assert.equal(revoked, 0);
   guard.dispose();
 });
+
+test("reconsent with the same key ignores the old error when a newer event is queued", async () => {
+  let reads = 0, revoked = 0, reject!: (error: Error) => void;
+  const first = new Promise<PushContext>((_yes, no) => { reject = no; });
+  const guard = new PushContextGuard({
+    expected: () => "same-actor-key", read: async () => ++reads === 1 ? first : context("same-actor-key"),
+    revoke: async () => { revoked++; },
+  });
+  const pending = guard.verify();
+  await guard.verify();
+  reject(Error("old-request-before-reconsent"));
+  await pending; await tick();
+  assert.equal(reads, 2); assert.equal(revoked, 0);
+  guard.dispose();
+});
+
+test("logout proceeds after successful cleanup, cleanup error or hung SDK", async () => {
+  const { finishPushSignout } = await import("../src/avisos/push-signout");
+  for (const mode of ["success", "error", "hung"]) {
+    const calls: string[] = [];
+    await finishPushSignout(async () => {
+      calls.push("cleanup");
+      if (mode === "error") throw Error("synthetic");
+      if (mode === "hung") await new Promise<void>(() => {});
+    }, () => { calls.push("submit"); }, 10);
+    assert.deepEqual(calls, ["cleanup", "submit"]);
+  }
+});

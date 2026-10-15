@@ -63,11 +63,11 @@ test("rotas públicas de privacidade cobrem o produto 1.0.3 atual", () => {
   assert.match(deletion, /15 dias/);
   assert.match(terms, /Termos de uso/);
 
+  // The owner removed these landing links; the public policy pages remain tested above.
+  assert.doesNotMatch(footer, /href="\/(?:retencao|subprocessadores)"/);
   for (const route of [
     "/seguranca-e-privacidade",
     "/privacidade",
-    "/retencao",
-    "/subprocessadores",
     "/termos",
   ]) {
     assert.match(footer, new RegExp(route.replaceAll("/", "\\/")));

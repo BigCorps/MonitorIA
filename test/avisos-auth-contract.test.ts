@@ -43,7 +43,9 @@ test("future evidence receipt route is authenticated and fail-closed without exp
   assert.match(page, /mfa_required/); assert.match(page, /organization_required/);
   const sidebar = await readFile("app/dashboard/dashboard-sidebar-client.tsx", "utf8");
   assert.ok(sidebar.indexOf('id: "avisos"') < sidebar.indexOf('id: "integrations"'));
-  assert.match(sidebar, /PushSignoutForm/);
+  const guard = await readFile("src/components/avisos/push-session-guard.tsx", "utf8");
+  assert.match(guard, /document\.addEventListener\("submit", signout, true\)/);
+  assert.match(sidebar, /action="\/auth\/signout"/);
   const proxy = await readFile("proxy.ts", "utf8");
   assert.ok(proxy.indexOf('pathname === "/onesignal/OneSignalSDKWorker.js"') < proxy.lastIndexOf("return updateSession(request)"));
   const worker = await readFile("public/onesignal/OneSignalSDKWorker.js", "utf8");

@@ -75,3 +75,9 @@ QA posterior, somente após autorização/configuração nos domínios corretos 
 - [ ] Worker PWA raiz continua registrado e intocado; não compilar APK/Agent para esta entrega.
 
 Limites: testes de SDK/provedor são sintéticos sem rede externa; não substituem inscrição real em navegador nos domínios canônicos. Não realizar disparo para provar recebimento nesta fase.
+
+## Compatibilidade da suite existente
+
+A suite inicial identificou uma asserção antiga exigindo links de retenção/subprocessadores na landing, que o proprietário removeu intencionalmente antes desta tarefa. O teste foi alinhado ao contrato atual: mantém a validação do conteúdo e existência das páginas públicas e impede recolocar os links removidos. Nenhuma página comercial, texto ou fonte do Agent foi alterada. Os formulários de logout permanecem com markup/action originais; a guarda compartilhada intercepta somente POSTs para a rota canônica de signout, inclusive no onboarding, antes da submissão nativa.
+
+A verificação de contexto também ignora respostas antigas quando há um evento mais recente, mesmo se o alias de sessão se repetir após novo consentimento.

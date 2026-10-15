@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { PushSignoutForm } from "@/src/components/avisos/push-session-guard";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import styles from "./dashboard-sidebar.module.css";
@@ -381,9 +380,9 @@ function Account({
         </span>
         <span>Configurações</span>
       </Link> : null}
-      <PushSignoutForm>
+      <form action="/auth/signout" method="post">
         <button type="submit">Sair da conta</button>
-      </PushSignoutForm>
+      </form>
     </div>
   );
 }

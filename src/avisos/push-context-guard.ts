@@ -21,7 +21,7 @@ export class PushContextGuard {
     this.checking = true;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const current = () => !this.disposed && this.deps.expected() === expected;
+    const current = () => !this.disposed && !this.dirty && this.deps.expected() === expected;
     try {
       const cancelled = new Promise<never>((_resolve, reject) => {
         this.cancel = () => { controller.abort(); reject(new Error("push_context_cancelled")); };

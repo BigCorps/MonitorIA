@@ -35,7 +35,7 @@ export class PushController {
     if (!this.sdk) return;
     const sameIdentity = this.sdk.User.externalId === this.context?.externalId;
     const sameSubscription = this.value.subscriptionId === this.sdk.User.PushSubscription.id;
-    this.emit({ phase: "confirmation_required", permission: this.sdk.Notifications.permission,
+    this.emit({ phase: this.sdk.Notifications.permission && this.sdk.User.PushSubscription.optedIn ? "confirmation_required" : "permission_required", permission: this.sdk.Notifications.permission,
       optedIn: this.sdk.User.PushSubscription.optedIn, subscriptionId: this.sdk.User.PushSubscription.id,
       identityConfirmed: false,
       ...(sameIdentity && sameSubscription && this.value.identityConfirmed && this.sdk.Notifications.permission && this.sdk.User.PushSubscription.optedIn ? { phase: "verified", identityConfirmed: true } : {}),

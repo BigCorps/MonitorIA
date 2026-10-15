@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { useEffect } from "react";
+import { AUTH_CANONICAL_ORIGIN } from "@/src/lib/auth-origin";
+import { finishPushSignout } from "@/src/avisos/push-signout";
 import { PushContextGuard } from "@/src/avisos/push-context-guard";
 import { createClient } from "@/src/lib/supabase/client";
-import { browserPushController, readPushContext, revokeBrowserPush, savedPushSessionKey, PUSH_CONTEXT_STORAGE_KEY, PUSH_CONTEXT_EVENT } from "@/src/avisos/push-browser";
+import { browserPushController, readPushContext, savedPushSessionKey, PUSH_CONTEXT_STORAGE_KEY, PUSH_CONTEXT_EVENT } from "@/src/avisos/push-browser";
 
 /** No SDK load/consent/prompt here. Only revoke an existing local session on auth changes. */
 export function PushSessionGuard() {
@@ -36,9 +38,23 @@ export function PushSessionGuard() {
     window.addEventListener(PUSH_CONTEXT_EVENT, visible);
     window.addEventListener("pageshow", visible);
     document.addEventListener("visibilitychange", visible);
+    const leaving = new WeakSet<HTMLFormElement>();
+    const signout = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post") return;
+      const action = new URL(form.action, window.location.origin);
+      if (action.pathname !== "/auth/signout" ||
+        ![window.location.origin, AUTH_CANONICAL_ORIGIN].includes(action.origin)) return;
+      event.preventDefault();
+      if (leaving.has(form)) return;
+      leaving.add(form);
+      void finishPushSignout(() => controller.revoke(), () => HTMLFormElement.prototype.submit.call(form));
+    };
+    document.addEventListener("submit", signout, true);
     const interval = window.setInterval(visible, 60000);
     void guard.verify();
     return () => {
+      document.removeEventListener("submit", signout, true);
       guard.dispose();
       subscription?.unsubscribe();
       window.clearInterval(interval);
@@ -50,19 +66,4 @@ export function PushSessionGuard() {
     };
   }, []);
   return null;
-}
-export function PushSignoutForm({ children }: { children: ReactNode }) {
-  const leaving = useRef(false);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (leaving.current) return;
-    leaving.current = true;
-    const form = event.currentTarget;
-    // Never prevent account logout if provider cleanup is unavailable.
-    void Promise.race([
-      revokeBrowserPush(),
-      new Promise<void>(resolve => window.setTimeout(resolve, 3000)),
-    ]).catch(() => {}).finally(() => form.submit());
-  };
-  return <form action="/auth/signout" method="post" onSubmit={submit}>{children}</form>;
 }
