@@ -30,6 +30,9 @@ create index if not exists aviso_rules_match_idx on public.aviso_rules(organizat
 create or replace function private.check_aviso_camera_ownership()
 returns trigger language plpgsql set search_path='' as $$
 begin
+  if tg_op='UPDATE' and
+    (new.organization_id is distinct from old.organization_id or new.created_by is distinct from old.created_by)
+    then raise exception 'aviso_rule_owner_immutable' using errcode='23514'; end if;
   if new.camera_id is not null and not exists (
     select 1 from public.cameras c where c.id=new.camera_id and c.organization_id=new.organization_id
   ) then raise exception 'camera_outside_organization' using errcode='23514'; end if;
@@ -59,12 +62,12 @@ grant select,insert,update,delete on public.aviso_rules to authenticated;
 create table if not exists public.aviso_dispatches (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
-  rule_id uuid not null references public.aviso_rules(id) on delete cascade,
+  rule_id uuid references public.aviso_rules(id) on delete set null,
   source_kind text not null check(source_kind in ('intelligent','operational')),
   source_id uuid not null,
   channel text not null check(channel in ('push','sms','whatsapp')),
   status text not null default 'matched' check(status in ('matched','blocked','pending','sending','accepted','delivered','failed','manual_review','refunded')),
-  recipient_user_id uuid references auth.users(id),
+  recipient_user_id uuid not null references auth.users(id),
   credit_usage_event_id uuid references public.assistant_usage_events(id),
   provider_message_id text,
   reason_code text,

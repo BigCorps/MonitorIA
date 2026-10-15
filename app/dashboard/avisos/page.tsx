@@ -87,7 +87,7 @@ export default async function AvisosPage() {
       <section className={styles.overview} aria-label="Resumo dos avisos">
         <article><span>Créditos da Pesquisa IA</span><strong>{workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
         <article><span>Regras configuradas</span><strong>{workspace.rules.length}</strong><small>Rascunhos e regras pausadas</small></article>
-        <article><span>Mensagens enviadas</span><strong>0</strong><small>Envio externo e Push estão bloqueados nesta fase</small></article>
+        <article><span>Registros no histórico</span><strong>{workspace.history.length}</strong><small>Envios seguem bloqueados nesta fase</small></article>
       </section>
       {!workspace.schemaReady?<section className={styles.notice} role="status"><strong>Configuração aguardando ativação</strong><p>A estrutura da nova central já está preparada. As regras poderão ser salvas depois da validação e aplicação controlada do banco, sem ativar notificações.</p></section>:
         !workspace.configurationEnabled?<section className={styles.notice} role="status"><strong>Ambiente em homologação</strong><p>A estrutura de regras está pronta, mas a criação permanece bloqueada até a autorização de configuração. Nenhuma mensagem será enviada.</p></section>:null}
@@ -116,7 +116,7 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACOMPANHAMENTO</span><h2>Histórico de avisos</h2></div><span>Últimos 100</span></div>
         {workspace.history.length?<div className={styles.historyTable}>
           <table><thead><tr><th>Data</th><th>Aviso</th><th>Canal</th><th>Situação</th><th>Crédito</th></tr></thead><tbody>
-            {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id)??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{d.status}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
+            {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{d.status}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
           </tbody></table>
         </div>:<p className={styles.empty}>Ainda não há envios registrados. Eventos internos continuarão disponíveis nas áreas de Monitoramento e Alertas.</p>}
       </section>

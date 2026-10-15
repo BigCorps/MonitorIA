@@ -7,7 +7,7 @@ export type AvisoRuleRow = {
   cooldown_minutes:number; daily_limit:number; monthly_credit_limit:number; created_at:string;
 };
 export type AvisoDispatchRow = {
-  id:string; rule_id:string; channel:string; status:string; source_kind:string;
+  id:string; rule_id:string|null; channel:string; status:string; source_kind:string;
   created_at:string; reason_code:string|null; credit_usage_event_id:string|null;
 };
 export type AvisosWorkspace = {

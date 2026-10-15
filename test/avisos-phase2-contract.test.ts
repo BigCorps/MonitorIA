@@ -41,3 +41,11 @@ test("schema is fail-closed: writes only drafts, dispatch never granted to brows
  const d=read("src/avisos/push-config.ts");
  assert.match(d,/AVISOS_DELIVERY_ENABLED = false/);
 });
+
+test("history survives rule deletion and sender idempotency cannot bypass nullable recipient",()=>{
+ const m=read("supabase/migrations/20261015163000_avisos_phase2_rules_delivery_off.sql");
+ assert.match(m,/rule_id uuid references public\.aviso_rules\(id\) on delete set null/);
+ assert.match(m,/recipient_user_id uuid not null references auth\.users\(id\)/);
+ assert.match(m,/aviso_rule_owner_immutable/);
+ assert.match(m,/constraint aviso_dispatch_once unique/);
+});
