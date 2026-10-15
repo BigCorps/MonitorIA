@@ -16,6 +16,7 @@ export type DashboardSection =
   | "processes"
   | "operational-profiles"
   | "camera-health"
+  | "avisos"
   | "integrations"
   | "search"
   | "trial"
@@ -34,6 +35,7 @@ type NavId =
   | "monitoring"
   | "cameras"
   | "recordings"
+  | "avisos"
   | "integrations"
   | "search"
   | "settings"
@@ -123,6 +125,12 @@ const baseItems: NavigationItem[] = [
     ),
   },
   {
+    id: "avisos",
+    href: "/dashboard/avisos",
+    label: "Avisos",
+    icon: <Icon><path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4l2-2Z" /><path d="M10 21h4" /></Icon>,
+  },
+  {
     id: "integrations",
     href: "/dashboard/integrations",
     label: "Integrações",
@@ -195,6 +203,8 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     return "monitoring";
   }
 
+  if (pathname.startsWith("/dashboard/avisos")) return "avisos";
+
   if (pathname.startsWith("/dashboard/integrations")) {
     return "integrations";
   }
@@ -229,6 +239,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     "camera-health": "monitoring",
     activity: "monitoring",
     intelligence: "monitoring",
+    avisos: "avisos",
     integrations: "integrations",
     search: "search",
     trial: "settings",

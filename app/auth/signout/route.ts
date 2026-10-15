@@ -54,6 +54,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Clear only this host's push binding. Durable delivery revocation belongs to the future queue.
+  response.cookies.set("__Host-monitoria-push-device", "", {
+    path: "/", httpOnly: true, secure: true, sameSite: "strict", maxAge: 0,
+  });
+
   const secure = new URL(request.url).protocol === "https:";
 
   for (const cookie of request.cookies.getAll()) {

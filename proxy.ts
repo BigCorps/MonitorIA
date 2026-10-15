@@ -68,6 +68,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(vipLanding, 308);
   }
 
+  // The scoped push worker must be public JavaScript even with an expired/MFA-pending session.
+  if (pathname === "/onesignal/OneSignalSDKWorker.js") return NextResponse.next();
+
   // Cabeçalho interno substituído pelo proxy: nunca aceitar caminho declarado pelo cliente.
   request.headers.set("x-monitoria-path", pathname);
   return updateSession(request);

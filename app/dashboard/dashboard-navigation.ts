@@ -158,6 +158,7 @@ export const dashboardNavigationGroups: Record<
         exactPaths: ["/dashboard/storage"],
         activePrefixes: ["/dashboard/storage/"],
       },
+      { id: "avisos", label: "Avisos", href: "/dashboard/avisos", exactPaths: ["/dashboard/avisos"] },
       {
         id: "integrations",
         label: "Integrações",
