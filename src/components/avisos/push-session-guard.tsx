@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { PushContextGuard } from "@/src/avisos/push-context-guard";
 import { createClient } from "@/src/lib/supabase/client";
 import { browserPushController, readPushContext, revokeBrowserPush, savedPushSessionKey, PUSH_CONTEXT_STORAGE_KEY, PUSH_CONTEXT_EVENT } from "@/src/avisos/push-browser";
 
@@ -8,40 +9,37 @@ import { browserPushController, readPushContext, revokeBrowserPush, savedPushSes
 export function PushSessionGuard() {
   useEffect(() => {
     const controller = browserPushController();
-    let checking = false;
     let subscription: { unsubscribe(): void } | null = null;
-    const verify = async () => {
-      const expected = controller.sessionKey ?? savedPushSessionKey();
-      if (!expected || checking) return;
-      checking = true;
-      try {
+    const guard = new PushContextGuard({
+      expected: () => controller.sessionKey ?? savedPushSessionKey(),
+      read: async signal => {
         if (!subscription) {
           const { data } = createClient().auth.onAuthStateChange(event => {
             if (event === "SIGNED_OUT" || event === "USER_UPDATED" || event === "SIGNED_IN") {
-              queueMicrotask(() => { void verify(); });
+              queueMicrotask(() => { void guard.verify(); });
             }
           });
           subscription = data.subscription;
         }
-        const fresh = await readPushContext();
-        if (!fresh.registrationEnabled || fresh.sessionKey !== expected) await controller.revoke();
-      } catch { await controller.revoke().catch(() => {}); }
-      finally { checking = false; }
-    };
+        return readPushContext(signal);
+      },
+      revoke: () => controller.revoke(),
+    });
     const storage = (event: StorageEvent) => {
       if (event.key !== PUSH_CONTEXT_STORAGE_KEY) return;
-      if (event.newValue === null) void controller.revoke().catch(() => {});
-      else void verify();
+      if (event.newValue === null && savedPushSessionKey() === null) void controller.revoke().catch(() => {});
+      else void guard.verify();
     };
-    const visible = () => { if (document.visibilityState === "visible") void verify(); };
+    const visible = () => { if (document.visibilityState === "visible") void guard.verify(); };
     window.addEventListener("focus", visible);
     window.addEventListener("storage", storage);
     window.addEventListener(PUSH_CONTEXT_EVENT, visible);
     window.addEventListener("pageshow", visible);
     document.addEventListener("visibilitychange", visible);
     const interval = window.setInterval(visible, 60000);
-    void verify();
+    void guard.verify();
     return () => {
+      guard.dispose();
       subscription?.unsubscribe();
       window.clearInterval(interval);
       window.removeEventListener("focus", visible);

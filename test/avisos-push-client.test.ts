@@ -38,7 +38,7 @@ for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
   test(origin + ": prepare does not prompt; verified requires permission, active subscription, identity and server consistency", async () => {
     const f = fixture(origin);
     await assert.rejects(() => f.controller.prepare(false), /consent_or_origin/);
-    assert.deepEqual(f.calls, []);
+    assert.equal(f.calls.length, 0);
     await Promise.all([f.controller.prepare(true), f.controller.prepare(true)]);
     assert.equal(f.calls.filter(c => c === "load").length, 1);
     assert.ok(!f.calls.includes("permission")); assert.ok(!f.calls.includes("optIn"));
@@ -58,7 +58,7 @@ for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
 test("Preview and unknown HTTPS origins never load the provider", async () => {
   const f = fixture("https://preview.vercel.app");
   await assert.rejects(() => f.controller.prepare(true), /consent_or_origin/);
-  assert.deepEqual(f.calls, []);
+  assert.equal(f.calls.length, 0);
 });
 test("configuration OFF, wrong app and wrong browser origin fail before SDK load", async () => {
   for (const patch of [{ registrationEnabled: false }, { appId: pushAppForOrigin("https://vip.monitoria.cam")!.appId }, { origin: "https://vip.monitoria.cam" }]) {

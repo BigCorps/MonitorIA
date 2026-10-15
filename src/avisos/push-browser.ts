@@ -55,14 +55,14 @@ export async function unsubscribeOwnWorker(serviceWorker: ServiceWorkerContainer
   if (subscription && !await subscription.unsubscribe()) throw new Error("push_native_unsubscribe_failed");
   // Keep the worker; removing a registration is unnecessary and would risk PWA/TWA compatibility.
 }
-async function jsonRequest(body?: unknown) {
-  const response = await fetch("/api/avisos/push", { method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store",
+async function jsonRequest(body?: unknown, signal?: AbortSignal) {
+  const response = await fetch("/api/avisos/push", { method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal: signal ?? AbortSignal.timeout(7000),
     headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json();
   if (!response.ok || data.ok !== true) throw new Error("push_configuration_unavailable");
   return data;
 }
-export async function readPushContext(): Promise<PushContext> { return jsonRequest(); }
+export async function readPushContext(signal?: AbortSignal): Promise<PushContext> { return jsonRequest(undefined, signal); }
 export function browserPushController() {
   const win = window as PushWindow;
   if (!win.__monitoriaPushController) win.__monitoriaPushController = new PushController({
@@ -79,7 +79,7 @@ export function browserPushController() {
     confirm: async subscriptionId => (await jsonRequest({ action: "confirm", subscriptionId })).confirmed === true,
     unsubscribeNative: () => "serviceWorker" in navigator ? unsubscribeOwnWorker(navigator.serviceWorker, win.location.origin) : Promise.resolve(),
     clearBinding: async () => {
-      const response = await fetch("/api/avisos/push", { method: "DELETE", credentials: "same-origin", cache: "no-store" });
+      const response = await fetch("/api/avisos/push", { method: "DELETE", credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw new Error("push_local_binding_not_cleared");
       try { win.localStorage.removeItem(PUSH_CONTEXT_STORAGE_KEY); } catch {}
     },
