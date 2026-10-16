@@ -8,7 +8,6 @@ BEGIN
   IF NEW.revoked_at IS NOT NULL OR NEW.channel NOT IN ('sms', 'whatsapp') THEN
     RETURN NEW;
   END IF;
-  PERFORM private.require_monitoria_service_role();
   -- Serialize concurrent enrollments for the same login. The enrollment RPC
   -- already takes this lock; the trigger is the authoritative final guard.
   PERFORM pg_advisory_xact_lock(hashtextextended('aviso-phone-user:' || NEW.user_id::text, 0));
