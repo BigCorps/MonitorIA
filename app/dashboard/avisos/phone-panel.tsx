@@ -34,6 +34,8 @@ export function AvisosPhonePanel(){
   if(response.ok&&data.ok)return data;
   if(data.error==="rate_limited")throw Error("Muitas solicitações. Aguarde antes de solicitar outro código.");
   if(data.error==="phone_invalid")throw Error("Confira seu número com DDD.");
+  if(data.error==="phone_already_registered")throw Error("Seu login já tem outro número confirmado. Desative os canais atuais para trocar de celular.");
+  if(data.error==="phone_already_authorized")throw Error("Esse canal já está autorizado para seu login.");
   if(data.error==="otp_invalid")throw Error("Código incorreto ou expirado. Confira o SMS recebido.");
   throw Error("Não foi possível concluir agora. Tente novamente mais tarde.");
  };
