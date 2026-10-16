@@ -56,6 +56,26 @@ CREATE TRIGGER aviso_rule_recipient_audit_change
 CREATE INDEX IF NOT EXISTS aviso_rule_recipients_self_active
  ON public.aviso_rule_recipients(organization_id,user_id,rule_id) WHERE revoked_at IS NULL;
 
+-- A customer's consent does not silently follow an administrator's change of
+-- event, camera or channel. A materially different rule needs a new opt-in.
+CREATE OR REPLACE FUNCTION private.aviso_revoke_rule_recipients_on_change()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+BEGIN
+ IF (OLD.alert_code,OLD.source_kind,OLD.camera_id,OLD.camera_scope,OLD.channel)
+ IS DISTINCT FROM
+ (NEW.alert_code,NEW.source_kind,NEW.camera_id,NEW.camera_scope,NEW.channel) THEN
+  UPDATE public.aviso_rule_recipients SET revoked_at=clock_timestamp()
+   WHERE rule_id=NEW.id AND organization_id=NEW.organization_id AND revoked_at IS NULL;
+ END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION private.aviso_revoke_rule_recipients_on_change() FROM PUBLIC,anon,authenticated;
+DROP TRIGGER IF EXISTS aviso_revoke_rule_recipients_on_change ON public.aviso_rules;
+CREATE TRIGGER aviso_revoke_rule_recipients_on_change
+ AFTER UPDATE OF alert_code,source_kind,camera_id,camera_scope,channel
+ ON public.aviso_rules FOR EACH ROW
+ EXECUTE FUNCTION private.aviso_revoke_rule_recipients_on_change();
+
 CREATE OR REPLACE FUNCTION private.aviso_self_rule_actor(p_org uuid)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $$
 DECLARE v_user uuid:=auth.uid();v_session text:=auth.jwt()->>'session_id';
