@@ -134,7 +134,7 @@ test("Clarity: convite existente não força login por senha e VIP retorna ao on
   assert.match(actions, /\/vip\/onboarding/);
 });
 
-test("Clarity: login padrão explica métodos e desencoraja conta duplicada", async () => {
+test("Login compacto mantém os métodos sem guias e alertas removidos pelo produto", async () => {
   const page = await readFile(
     new URL("../app/login/page.tsx", import.meta.url),
     "utf8",
@@ -142,12 +142,13 @@ test("Clarity: login padrão explica métodos e desencoraja conta duplicada", as
 
   assert.match(page, /mesma forma de acesso/i);
   assert.match(page, /Google/);
-  assert.match(
-    page,
-    /Somente se você criou ou definiu uma senha/,
-  );
-  assert.match(page, /não crie outra conta/i);
-  assert.match(page, /link por e-mail/i);
+  assert.match(page, /loginWithPassword/);
+  assert.match(page, /sendMagicLink/);
+  assert.match(page, /SignupWizard/);
+  assert.match(page, /wantsSignup/);
+  assert.doesNotMatch(page, /Somente se você criou ou definiu uma senha/);
+  assert.doesNotMatch(page, /Se este e-mail já foi usado no MonitorIA/);
+  assert.doesNotMatch(page, /loginStyles\.methodGuide|loginStyles\.createAccountHint/);
 });
 
 test("VIP em implantação é impedido de escapar para o dashboard padrão", async () => {
