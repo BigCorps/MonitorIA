@@ -85,3 +85,20 @@ Nunca configurar env/segredos nem executar migrations na produção automaticame
 - `src/pdv-legal/reconciliation.ts` deixa quantidades fracionárias (possível venda por peso) inconclusivas; nunca comparar diretamente quilos com embalagens.
 - Teste PostgreSQL WASM roda ambas as migrations em **banco totalmente isolado**, confere RLS, privilégios de service_role, tenant no vínculo câmera/zona, FK de itens, status OFF e ausência de colunas pessoais. **Não equivale a restauração/paridade integral do banco Supabase.**
 - Somente apos homologação com Swagger, autorização e credenciais da Dreams Food, relógios calibrados, fila durável com claim e limite global de requisições, retenção, QA e aprovação separada poderemos cogitar sync real.
+
+## Gate de orçamento, trajetória por quadros e transação — OFF
+
+- `20261016040000_pdv_legal_global_read_budget_off.sql`: cria orçamento distribuído por organização, default enabled=false e 1 req/segundo inicial. RPC `pdv_legal_try_reserve_read_slot` com `FOR UPDATE`, SECURITY INVOKER e EXECUTE exclusivo `service_role`. A reserva deve ocorrer para cada GET, inclusive retries, e nunca deve substituir a revisão do limite oficial.
+- `src/pdv-legal/retry-policy.ts`: classificação de HTTP 429, 5xx, 401 e erros definitivos; decisões de backoff limitadas. Sem worker/scheduler, não agenda pedidos reais.
+- `src/pdv-legal/frame-crossings.ts`: transforma detecções com `trackId`, coordenadas e confiança fornecidas por um **rastreador externo ainda não implementado/homologado** em passagens pela zona atual da câmera; sentido configurável. Exige quadros consecutivos; oclusão/baixa confiança tornam resultado inconclusivo. Não identifica automaticamente produtos em pixels.
+- `20261016050000_pdv_legal_atomic_batch_off.sql`: função SQL `pdv_legal_commit_prepared_batch` para persistir cabeçalho, itens e checkpoint na mesma transação, substituindo itens antigos em reconsulta e fazendo rollback integral se um item falhar. Somente service_role, sem executor.
+- Testes PostgreSQL isolados: default OFF, reserva única no intervalo, privilégios, rollback de cupom, reconsulta e checkpoint. Testes geométricos sintéticos não medem acurácia no vídeo real.
+
+### Bloqueios que permanecem (nenhum alterado neste lote)
+1. Credencial e autorização escrita Dreams Food; Swagger com parâmetros/corpo exatos de POST /token, GET vendas/detalhes/paginação e offline; limite oficial confirmado.
+2. TerminalId da filial MANHATTHAN 37651, relógios/fuso da câmera e totem, teste de campo com vídeos e notas de contagem.
+3. Worker protegido por autorização explícita, fila durável com claim/lease, polling com janelas de rechecagem, checagem de completion e uso obrigatório do orçamento compartilhado.
+4. Detector/rastreador real de produtos por vídeo com avaliação de precisão, custo, queda de quadros e oclusões. As interfaces por quadros são preparação, não substituem o detector.
+5. Revisão cruzada de segurança, Supabase RLS, schema, recuperação offline, e homologação do Avisos da PR #33. Não habilitar notificação, cobrança, credencial, env ou produção.
+
+**Política:** não criar novas seções/menus. Reusar Integrações, Câmeras e Avisos; Agent 1.0.3 intocado; PR #34 permanece Draft.
