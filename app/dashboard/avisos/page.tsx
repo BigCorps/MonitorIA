@@ -42,7 +42,7 @@ function ruleEditor(input: {
         </label>
         <label className={styles.field}><span>Canal de entrega</span>
           <select name="channel" defaultValue={rule?.channel??"push"}>
-            <option value="push">Push · gratuito</option>
+            <option value="push">Neste aparelho · grátis</option>
             <option value="sms">SMS · 1 crédito por envio</option>
             <option value="whatsapp">WhatsApp · 1 crédito por envio</option>
           </select>
@@ -55,10 +55,10 @@ function ruleEditor(input: {
         </label>
         <label className={styles.field}><span>Limite de créditos por mês</span>
           <input name="monthlyCreditLimit" type="number" min="0" max="10000" step="1" defaultValue={rule?.monthly_credit_limit??0} required/>
-          <small>Use 0 para Push; para SMS/WhatsApp, pelo menos 1.</small>
+          <small>Notificações neste aparelho não usam créditos. Para SMS ou WhatsApp, defina um limite.</small>
         </label>
       </div>
-      <p className={styles.hint}>Um canal por aviso. SMS e WhatsApp exigirão destinatário e consentimento verificados antes da ativação. Esta fase salva somente rascunhos.</p>
+      <p className={styles.hint}>Escolha como deseja ser avisado. As preferências ficam salvas, mas os avisos ainda não são enviados.</p>
       <div className={styles.ruleActions}>
         <button type="submit">{id?"Salvar alterações":"Salvar novo aviso"}</button>
       </div>
@@ -88,10 +88,10 @@ export default async function AvisosPage() {
       <DashboardSidebar organizationName="Selecione sua empresa" userEmail={user.email} active="avisos" />
       <section className={`dashboard-content ${styles.avisosScope}`}><header className="dashboard-header">
         <div><span className="dashboard-eyebrow">AVISOS</span><h1>Selecione sua organização</h1>
-        <p>Esta conta participa de mais de uma empresa. Os avisos aguardam a seleção de uma organização ativa validada, para não misturar câmeras, créditos e destinatários.</p></div>
+        <p>Escolha a empresa que deseja configurar.</p></div>
       </header><section className={styles.notice} role="status">
-        <strong>Configuração indisponível nesta conta por enquanto</strong>
-        <p>Nenhuma regra foi alterada e nenhuma notificação será enviada. Escolha explicitamente a empresa para esta sessão.</p>
+        <strong>Selecione uma empresa para continuar</strong>
+        <p>Suas configurações de avisos são separadas para cada empresa.</p>
         {membership.data?.map(m=><form action={selectAvisoOrganizationAction} key={m.organization_id}>
           <input type="hidden" name="organizationId" value={m.organization_id}/>
           <button type="submit">Selecionar empresa {m.organization_id.slice(0,8)}</button>
@@ -115,18 +115,18 @@ export default async function AvisosPage() {
         <div>
           <span className="dashboard-eyebrow">AVISOS · SUA OPERAÇÃO</span>
           <h1>Receba apenas o que importa</h1>
-          <p>Escolha acontecimentos, câmeras e limites. Push é gratuito; SMS ou WhatsApp usam um crédito por mensagem.</p>
+          <p>Escolha acontecimentos, câmeras e limites. As notificações no aparelho são gratuitas. SMS e WhatsApp usam um crédito por mensagem recebida pelo serviço.</p>
         </div>
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
       <section className={styles.overview} aria-label="Resumo dos avisos">
         <article><span>Créditos da Pesquisa IA</span><strong>{!workspace.balance.available?"Indisponível":workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
-        <article><span>Regras configuradas</span><strong>{workspace.rules.length}</strong><small>Rascunhos e regras pausadas</small></article>
-        <article><span>Registros no histórico</span><strong>{workspace.history.length}</strong><small>Envios seguem bloqueados nesta fase</small></article>
+        <article><span>Regras configuradas</span><strong>{workspace.rules.length}</strong><small>Suas preferências salvas</small></article>
+        <article><span>Avisos recebidos</span><strong>{workspace.history.length}</strong><small>Nenhuma notificação enviada ainda</small></article>
       </section>
-      {!workspace.schemaReady?<section className={styles.notice} role="status"><strong>Configuração aguardando ativação</strong><p>A estrutura da nova central já está preparada. As regras poderão ser salvas depois da validação e aplicação controlada do banco, sem ativar notificações.</p></section>:
-        !workspace.configurationEnabled?<section className={styles.notice} role="status"><strong>Ambiente em homologação</strong><p>A estrutura de regras está pronta, mas a criação permanece bloqueada até a autorização de configuração. Nenhuma mensagem será enviada.</p></section>:null}
+      {!workspace.schemaReady?<section className={styles.notice} role="status"><strong>Avisos temporariamente indisponíveis</strong><p>Não foi possível carregar suas configurações. Tente novamente mais tarde.</p></section>:
+        !workspace.configurationEnabled?<section className={styles.notice} role="status"><strong>Configuração temporariamente indisponível</strong><p>Você poderá configurar seus avisos em breve.</p></section>:null}
 
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PERSONALIZE</span><h2>Crie seus avisos</h2><p>Escolha entre os acontecimentos que o MonitorIA já reconhece. Sem consultas adicionais de IA para cada ocorrência.</p></div></div>
@@ -146,7 +146,7 @@ export default async function AvisosPage() {
               <button type="submit" name="operation" value="delete" className={styles.danger}>Excluir</button>
             </AvisosActionForm>:null}
           </div>
-        </article>)}</div>:<p className={styles.empty}>Nenhum aviso configurado ainda. Você poderá criar o primeiro após a homologação da estrutura de dados.</p>}
+        </article>)}</div>:<p className={styles.empty}>Você ainda não criou avisos. Use o formulário acima para começar.</p>}
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACONTECIMENTOS IDENTIFICADOS</span>
@@ -167,7 +167,7 @@ export default async function AvisosPage() {
           <table><thead><tr><th>Data</th><th>Aviso</th><th>Canal</th><th>Situação</th><th>Crédito</th></tr></thead><tbody>
             {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{({"matched":"Identificado","blocked":"Bloqueado","pending":"Aguardando","sending":"Enviando","accepted":"Aceito","delivered":"Entregue","failed":"Falhou","manual_review":"Em conferência","refunded":"Estornado"} as Record<string,string>)[d.status]??"Em processamento"}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
           </tbody></table>
-        </div>:<p className={styles.empty}>Ainda não há envios registrados. Eventos internos continuarão disponíveis nas áreas de Monitoramento e Alertas.</p>}
+        </div>:<p className={styles.empty}>Seus avisos recebidos aparecerão aqui.</p>}
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>CONTROLE DE GASTOS</span><h2>Orçamento mensal dos avisos</h2>
@@ -184,14 +184,14 @@ export default async function AvisosPage() {
                   defaultValue={workspace.spendingLimits.dailyPaidMessageCap}/>
               </label>
             </div>
-            <p className={styles.hint}>O limite da empresa prevalece sobre o limite de cada regra. Não autoriza envios nesta fase.</p>
+            <p className={styles.hint}>Esse limite vale para todos os avisos pagos desta empresa. Salvá-lo não gera cobranças.</p>
             <div className={styles.ruleActions}><button type="submit">Salvar limites</button></div>
           </fieldset>
         </AvisosActionForm>
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SALDO COMPARTILHADO</span><h2>Créditos e recargas</h2></div></div>
-        <p>As futuras mensagens por SMS ou WhatsApp usarão um crédito cada. Push continuará gratuito. Limites diários e mensais impedem gastos inesperados.</p>
+        <p>As futuras mensagens por SMS ou WhatsApp usarão um crédito cada. Notificações no aparelho são gratuitas. Limites diários e mensais impedem gastos inesperados.</p>
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className={styles.creditLink}>Consultar saldo e comprar mais créditos por Pix →</Link>:<p>As recargas ficam disponíveis após concluir a contratação do MonitorIA.</p>}
       </section>
       <AvisosPushPanel/>
