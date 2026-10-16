@@ -5,7 +5,8 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 export type AvisoPhoneChannel="sms"|"whatsapp";
 const e164=/^55[1-9][0-9]{9,10}$/;
 export function normalizedPhone(value:string):string {
- const number=value.replace(/\D/g,"");
+ const input=value.replace(/\D/g,"");
+ const number=/^[1-9][0-9]{9,10}$/.test(input) ? "55"+input : input;
  if(!e164.test(number))throw Error("phone_invalid");
  return number;
 }
