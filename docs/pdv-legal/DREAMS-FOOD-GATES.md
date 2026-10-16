@@ -54,3 +54,25 @@ Esta etapa cria apenas read-adapter e contrato: **não** faz chamada autenticada
 Não alterar branch `feature/avisos-phase2-rules-credits-safe` / PR #33, nem `agent/**`,
 OneSignal, financeiro, migrations existentes, env da Vercel ou Supabase em produção.
 Criar Draft PR para análise. O primeiro gate **não cria nem renova credenciais**.
+
+## Próximo lote implementado — OFF / PR #34
+
+Entregue em código com testes sintéticos, sem integração externa:
+- `src/pdv-legal/sync-plan.ts`: janelas por filial sobrepostas (24h), atraso inicial conservador de 180s, blocos inferiores a dez dias e checkpoint somente após sucesso completo.
+- `src/pdv-legal/token-lease.ts`: cache por instância, renovação antecipada, single-flight local e retry único após 401. **Ainda não faz POST /token** sem contrato de body homologado.
+- `src/pdv-legal/sync-batch.ts`: preparação paginada com callbacks injetados; checa filial/terminal/cupom, dedup, limites e minimiza PII. **Nenhuma requisição real, persistência ou avanço de checkpoint**.
+- `src/pdv-legal/visual-crossings.ts`: contagem determinística de trajetórias ANOTADAS, incluindo devolução, passagem repetida, oclusões, confiança e dados inválidos. **Ainda não detecta produtos automaticamente no vídeo**.
+- Os testes sintéticos não medem precisão real da contagem nas câmeras da Dreams Food.
+
+### Gates impeditivos de ativação
+1. Receber contrato Swagger/OpenAPI completo de POST /token, paginação e busca detalhada de GET /v1/venda.
+2. Receber credencial exclusiva e autorização escrita da Dreams Food, filial MANHATTHAN 37651 e terminalId oficial.
+3. Sincronizar relógios NTP/fuso de câmera e totem; medir desvio antes da conciliação visual.
+4. Confirmar limite oficial da API, operação offline e tempo de disponibilização das vendas no cloud.
+5. Implementar orçamento distribuído de requisições e fila durável de sincronização, com retentativas, leasing, backfill e persistência minimizada. Não adicionar cron sem autorização.
+6. Desenvolver detector real de trajetórias de produtos a partir de vídeo, com experimentos anotados; validar sobreposições, itens idênticos, devoluções e desvios fora da área.
+7. Integrar aos Avisos SOMENTE após homologação da PR #33, seus gates e autorização separada de entrega.
+8. QA Standard/VIP e organizações A/B, privacidade, retenção, billing, PWA e Agent 1.0.3.
+
+### Operação segura
+Nunca configurar env/segredos nem executar migrations na produção automaticamente. O card não autoriza ativação; a migration permanece versionada e não aplicada. Não criar menus adicionais.
