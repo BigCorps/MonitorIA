@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { browserPushController, pushSupported, readPushContext } from "@/src/avisos/push-browser";
-import type { PushContext, PushState } from "@/src/avisos/push-types";
+import { PushClientError, type PushContext, type PushState } from "@/src/avisos/push-types";
 import styles from "./avisos.module.css";
 
 /** Only customer-facing choices belong here. Device/provider diagnostics stay server-side. */
@@ -35,10 +35,16 @@ export function AvisosPushPanel() {
         setError("Para ativar as notificações, use um navegador atualizado.");
       } else if (reason instanceof Error && ["push_reload_required","push_context_replaced","push_sdk_timeout"].includes(reason.message)) {
         setError("Não foi possível concluir. Atualize a página e tente novamente.");
+      } else if (reason instanceof PushClientError && ["push_confirmation_pending","push_confirmation_unavailable","push_not_confirmed"].includes(reason.code)) {
+        setError("A permissão foi concedida, mas ainda não conseguimos confirmar este aparelho. Aguarde alguns segundos e toque novamente em Concluir ativação.");
+      } else if (reason instanceof PushClientError && reason.code === "push_provider_configuration_unavailable") {
+        setError("A autorização foi aceita, mas a conexão para concluir a ativação está temporariamente indisponível. Tente novamente mais tarde.");
+      } else if (reason instanceof PushClientError && ["push_identity_mismatch","push_context_changed","push_context_missing"].includes(reason.code)) {
+        setError("Sua sessão mudou. Atualize a página e tente concluir a ativação novamente.");
       } else {
         setError(revocation
           ? "Não foi possível concluir o cancelamento. Bloqueie também as notificações nas configurações do aparelho."
-          : "Não foi possível ativar as notificações agora. Confira a permissão deste navegador e tente novamente.");
+          : "Não foi possível concluir a ativação agora. Aguarde alguns segundos e tente novamente.");
       }
     } finally { setBusy(false); }
   };

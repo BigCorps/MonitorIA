@@ -148,3 +148,61 @@ test("authenticated push body is bounded by UTF-8 bytes even without Content-Len
  const handlers=createPushHandlers({actor:async()=>actor,env,limit:async()=>true});
  const r=await handlers.POST(new Request(main+"/api/avisos/push",{method:"POST",headers:{origin:main},body:JSON.stringify({action:"prepare",consent:true,padding:"ã".repeat(600)})}));assert.equal(r.status,400);
 });
+
+test("new OneSignal user can appear after temporary propagation delay without duplicate writes", async () => {
+  for (const origin of [main, vip]) {
+    const app = pushAppForOrigin(origin)!;
+    const externalId = pushExternalId(actor, app, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET);
+    let calls = 0, confirms = 0;
+    const handlers = buildPushHandlers({
+      actor: async () => actor, env, limit: async () => true,
+      store: { call: async action => {
+        if (action === "confirm") { confirms++; return { persisted: true }; }
+        return syntheticStore.call(action);
+      } },
+      fetchProvider: async () => {
+        calls++;
+        return calls === 1 ? Response.json({ errors: ["not_found"] }, { status: 404 })
+          : Response.json({ identity: { external_id: externalId },
+              subscriptions: [{ id: subscriptionId, enabled: true, type: "ChromePush" }] });
+      },
+    });
+    const response = await handlers.POST(post(origin, { action: "confirm", subscriptionId }));
+    assert.equal(response.status, 200);
+    assert.equal(calls, 2);
+    assert.equal(confirms, 1);
+    assert.equal((await response.json()).deliveryEnabled, false);
+  }
+});
+test("pending provider subscription never confirms or creates a binding", async () => {
+  let confirms = 0, calls = 0;
+  const handlers = buildPushHandlers({
+    actor: async () => actor, env, limit: async () => true,
+    store: { call: async action => {
+      if (action === "confirm") { confirms++; return { persisted: true }; }
+      return syntheticStore.call(action);
+    } },
+    fetchProvider: async () => { calls++; return Response.json({ errors: ["not_found"] }, { status: 404 }); },
+  });
+  const response = await handlers.POST(post(main, { action: "confirm", subscriptionId }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "push_confirmation_pending");
+  assert.equal(calls, 2);
+  assert.equal(confirms, 0);
+});
+test("rejected REST key never triggers a provider retry or binds a subscription", async () => {
+  let confirms = 0, calls = 0;
+  const handlers = buildPushHandlers({
+    actor: async () => actor, env, limit: async () => true,
+    store: { call: async action => {
+      if (action === "confirm") { confirms++; return { persisted: true }; }
+      return syntheticStore.call(action);
+    } },
+    fetchProvider: async () => { calls++; return Response.json({ errors: ["unauthorized"] }, { status: 401 }); },
+  });
+  const response = await handlers.POST(post(vip, { action: "confirm", subscriptionId }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "push_provider_configuration_unavailable");
+  assert.equal(calls, 1);
+  assert.equal(confirms, 0);
+});
