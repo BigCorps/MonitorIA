@@ -1,8 +1,23 @@
 import "server-only";
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { z } from "zod";
 
 export type AvisoPhoneChannel="sms"|"whatsapp";
+type SmsDelivery="accepted"|"rejected"|"unconfirmed";
+const Receipt=z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/);
+const SmsCurrent=z.object({error:z.literal(false),response:z.object({data:z.object({id:Receipt,status:z.literal("processed")})})});
+const SmsLegacy=z.object({error:z.literal(false),data:z.object({id:Receipt})});
+/** Same provider acknowledgement contract as the homologated minhAi gateway.
+ * HTTP 200 alone is never evidence that a verification SMS was accepted. */
+export async function classifyOtpSmsResponse(response:Response|null):Promise<SmsDelivery>{
+ if(!response)return "unconfirmed";
+ if(!response.ok)return [400,401,403,404,422].includes(response.status)?"rejected":"unconfirmed";
+ const data=await response.json().catch(()=>null);
+ if(SmsCurrent.safeParse(data).success||SmsLegacy.safeParse(data).success)return "accepted";
+ if(data && typeof data==="object" && data.error===true)return "rejected";
+ return "unconfirmed";
+}
 const e164=/^55[1-9][0-9]{9,10}$/;
 export function normalizedPhone(value:string):string {
  const input=value.replace(/\D/g,"");
@@ -53,9 +68,15 @@ export async function startPhoneEnrollment(orgId:string,userId:string,phone:stri
   body:JSON.stringify({number,message:"MonitorIA: seu codigo para confirmar avisos e "+code+". Valido por 10 minutos. Nao compartilhe.",homolog:false}),
   cache:"no-store",signal:AbortSignal.timeout(12000),
  }).catch(()=>null);
- if(response && [400,401,403,404,422].includes(response.status))throw Error("sms_unavailable");
+ const delivery=await classifyOtpSmsResponse(response);
+ // Log only coarse HTTP / provider-ack category. No code, phone, body, provider
+ // receipt, organization, or user data may be logged or returned.
+ console.info("avisos_phone_otp_provider_ack",{
+  delivery,
+  httpStatus:response?.status??0,
+ });
  // A network timeout can mean the SMS was delivered. Never auto retry it.
- return {challengeId:id,sentOrUnknown:true};
+ return {challengeId:id,delivery};
 }
 export async function verifyPhoneEnrollment(orgId:string,userId:string,challengeId:string,code:string) {
  if(!isAllowed())throw Error("otp_unavailable");
