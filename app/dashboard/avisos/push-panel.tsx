@@ -87,6 +87,8 @@ export function AvisosPushPanel() {
   async function sendSingleTest() {
     if(testBusy || !testAvailable || !verified) return;
     setTestBusy(true);setTestMessage("");
+    // OneSignal may deliver even when its acknowledgement is lost. Do not offer a second click.
+    setTestAvailable(false);
     try {
       const response=await fetch("/api/avisos/push-test",{
         method:"POST",credentials:"same-origin",cache:"no-store",
