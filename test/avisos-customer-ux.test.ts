@@ -13,7 +13,7 @@ test("Avisos does not expose provider setup or internal diagnostics in the custo
   assert.match(panel, /Ativar neste aparelho/);
   assert.match(panel, /Desativar neste aparelho/);
   assert.match(panel, /identificadores necessários pelo serviço de entrega/);
-  assert.match(page, /Nenhuma notificação enviada ainda/);
+  assert.match(page, /Nenhum aviso processado ainda/);
 });
 
 test("Push opt-in UI never bypasses server configuration or dispatch gates", () => {
@@ -35,7 +35,7 @@ test("device notification card is first in Standard and VIP dashboards", () => {
   assert.ok(position > page.indexOf("</header>"));
   assert.ok(position < page.indexOf("styles.overview"));
   assert.ok(position < page.indexOf("<h2>Créditos e recargas</h2>"));
-  assert.match(panel, /A permissão foi concedida, mas ainda não conseguimos confirmar este aparelho/);
+  assert.match(panel, /a assinatura Push deste aparelho ainda não foi confirmada/);
   assert.doesNotMatch(panel, /Confira a permissão deste navegador e tente novamente/);
 });
 
