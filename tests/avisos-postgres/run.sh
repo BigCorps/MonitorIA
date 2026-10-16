@@ -47,3 +47,8 @@ grep -q 'aviso_activation_requires_operational_approval' /tmp/monitoria-aviso-ac
 { printf "SET monitoria.aviso_activation_approved='true';\n";cat "$activation"; } | docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction
 python3 "$here/backend_regressions.py"
 echo 'Backend full migration rollback/repeat; operational activation refusal: PASS'
+python3 "$here/gateway_regressions.py"
+# Repeat the integrated backend with populated request/proof/history rows.
+docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$backend"
+python3 "$here/commercial_compatibility.py"
+echo 'Integrated gateway: request identity, POST once, proof+ledger CAS, late ACK and commercial regressions PASS'

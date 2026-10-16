@@ -5,8 +5,8 @@ import { createGatewayTransport,createOneSignalTransport,gatewayEnvelope } from 
 import type {SendPermit} from "../src/avisos/processor";
 import {runAvisoBatch} from "../src/avisos/worker";
 const id="11111111-1111-4111-8111-111111111111", app="1cb0d906-83af-45b4-9763-38e4cc01cf4e";
-const permit:SendPermit={dispatchId:id,idempotencyKey:id,channel:"push",destination:id,receiptId:id,origin:"https://monitoria.cam",appId:app,
- organizationId:id,ruleId:id,alertCode:"restricted_access",observedAt:"2026-10-15T12:00:00Z",consentReference:id};
+const permit:SendPermit={dispatchId:id,claimToken:id,idempotencyKey:id,channel:"push",destination:id,receiptId:id,origin:"https://monitoria.cam",appId:app,
+ cameraId:null,organizationId:id,ruleId:id,alertCode:"restricted_access",observedAt:"2026-10-15T12:00:00Z",consentReference:id};
 test("transport/worker defaults are OFF and never touch network/database",async()=>{
  let calls=0;const fetcher:typeof fetch=async()=>{calls++;throw Error("no-network");};
  assert.equal((await createOneSignalTransport({fetch:fetcher,keyForApp:()=>"synthetic"}).send(permit,new AbortController().signal)).outcome,"rejected");
@@ -33,13 +33,11 @@ test("OneSignal wrong origin never sends; uncertain responses never release",asy
 test("gateway matches PR64 HMAC/raw byte contract and does not forward free text",()=>{
  const secret="synthetic-only-secret-over-thirty-two-characters",p={...permit,channel:"whatsapp" as const,destination:"5511999999999"};
  const e=gatewayEnvelope(p,secret,1792065600000);const body=JSON.parse(e.body);
- assert.equal(body.messageId,id);assert.equal(body.title,"Acesso a área restrita");assert.equal(body.cameraName,"Operação monitorada");assert.ok(Buffer.byteLength(e.body)<2500);
- assert.equal(e.headers["x-monitoria-signature"],createHmac("sha256",secret).update(e.headers["x-monitoria-timestamp"]+"\n"+id+"\n").update(e.body).digest("hex"));
- assert.throws(()=>gatewayEnvelope({...p,alertCode:"invented"},secret),/permit_invalid/);
+ assert.equal(body.messageId,id);assert.equal(body.alertCode,"restricted_access");assert.equal(body.cameraId,null);assert.ok(Buffer.byteLength(e.body)<2500);
+ assert.equal(e.headers["x-monitoria-signature"],createHmac("sha256",secret).update("monitoria-request-v1\nPOST\n/api/internal/monitoria-avisos\n"+e.headers["x-monitoria-timestamp"]+"\n"+id+"\n").update(e.body).digest("hex"));
+ assert.throws(()=>gatewayEnvelope({...p,alertCode:"invented"},secret),/Invalid enum|gateway_permit_invalid/);
 });
-test("gateway preserves current 503/409; unapproved/future success cannot debit",async()=>{
- for(const [status,error,expected] of [[503,"channel_disabled","rejected"],[409,"provider_dispatch_not_approved","rejected"],[200,"accepted","unknown"],[500,"failed","unknown"]] as const){
-  let calls=0;const t=createGatewayTransport({approved:true,secret:"synthetic-only-secret-over-thirty-two-characters",fetch:async(url)=>{calls++;assert.equal(url,"https://www.minhai.app/api/internal/monitoria-avisos");return Response.json({error},{status});}});
-  assert.equal((await t.send({...permit,channel:"sms",destination:"5511999999999"},new AbortController().signal)).outcome,expected);assert.equal(calls,1);
- }
+test("gateway cannot POST without durable storage even if transport approval is supplied",async()=>{
+ let calls=0;const t=createGatewayTransport({approved:true,secret:"synthetic-only-secret-over-thirty-two-characters",fetch:async()=>{calls++;throw Error("forbidden");}});
+ assert.equal((await t.send({...permit,channel:"sms",destination:"5511999999999"},new AbortController().signal)).outcome,"unknown");assert.equal(calls,0);
 });

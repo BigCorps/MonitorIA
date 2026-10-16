@@ -1,0 +1,33 @@
+{
+  "message": {
+    "version": "monitoria.aviso.v1",
+    "messageId": "00000001-1111-4111-8111-111111111111",
+    "organizationId": "00000002-1111-4111-8111-111111111111",
+    "ruleId": "00000003-1111-4111-8111-111111111111",
+    "evidenceReceiptId": "00000004-1111-4111-8111-111111111111",
+    "channel": "whatsapp",
+    "phoneE164": "5511999999999",
+    "alertCode": "agent_offline",
+    "cameraId": null,
+    "lastObservedAt": "2026-10-15T12:00:00.000Z",
+    "consentReference": "00000005-1111-4111-8111-111111111111"
+  },
+  "query": {
+    "version": "monitoria.aviso.query.v1",
+    "messageId": "00000001-1111-4111-8111-111111111111",
+    "organizationId": "00000002-1111-4111-8111-111111111111",
+    "requestDigest": "31c11c9398013495ffcdf2ec71c351536c1c39e764267d5ce21d69e5846630b9"
+  },
+  "resultAccepted": {
+    "version": "monitoria.aviso.result.v1",
+    "messageId": "00000001-1111-4111-8111-111111111111",
+    "organizationId": "00000002-1111-4111-8111-111111111111",
+    "requestDigest": "31c11c9398013495ffcdf2ec71c351536c1c39e764267d5ce21d69e5846630b9",
+    "channel": "whatsapp",
+    "state": "accepted",
+    "revision": 3,
+    "providerMessageId": "wamid.synthetic.001",
+    "reasonCode": null,
+    "duplicate": true
+  }
+}

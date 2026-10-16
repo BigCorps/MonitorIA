@@ -338,8 +338,9 @@ begin
  else select phone_e164 into destination from public.aviso_recipient_consents where id=q.consent_id; end if;
  if destination is null then return null; end if;
  update private.aviso_outbox set send_started_at=clock_timestamp() where dispatch_id=p_dispatch;
- return jsonb_build_object('dispatchId',d.id,'channel',d.channel,'destination',destination,'appId',app,'origin',origin,
+ return jsonb_build_object('claimToken',p_token,'dispatchId',d.id,'channel',d.channel,'destination',destination,'appId',app,'origin',origin,
  'receiptId',d.evidence_receipt_id,'idempotencyKey',d.id,'organizationId',d.organization_id,'ruleId',d.rule_ref_id,
+ 'cameraId',(select camera_id from private.aviso_source(d.source_kind,d.source_id,d.organization_id)),
  'alertCode',(select alert_code from public.aviso_rules where id=d.rule_id),'observedAt',(select observed_at from private.aviso_source(d.source_kind,d.source_id,d.organization_id)),
  'consentReference',q.consent_id);
 end $$;
@@ -562,3 +563,170 @@ begin
 end $$;
 revoke all on function public.aviso_set_recipient(uuid,boolean) from public,anon;
 grant execute on function public.aviso_set_recipient(uuid,boolean) to authenticated;
+
+-- Integrated gateway v1: immutable digest/identity before the ONLY possible POST.
+-- Raw recipient contact is private and purged when its one-shot permit is issued.
+create table if not exists private.aviso_gateway_requests (
+ dispatch_id uuid primary key references public.aviso_dispatches(id),
+ recipient_user_id uuid references auth.users(id) on delete set null,
+ request_body text check(request_body is null or octet_length(request_body)<=2500),
+ request_digest text not null check(request_digest ~ '^[a-f0-9]{64}$'),
+ posted_at timestamptz,
+ gateway_revision bigint not null default 0 check(gateway_revision>=0),
+ gateway_state text check(gateway_state in ('accepted','rejected','in_progress','ack_unknown')),
+ provider_receipt text,
+ reason_code text,
+ result_body text check(octet_length(result_body)<=4096),
+ result_signature text,
+ result_timestamp text,
+ checked_at timestamptz,
+ created_at timestamptz not null default now()
+);
+alter table private.aviso_gateway_requests enable row level security;
+revoke all on private.aviso_gateway_requests from public,anon,authenticated,service_role;
+create or replace function private.aviso_gateway_request_guard() returns trigger language plpgsql set search_path='' as $$
+begin
+ if new.dispatch_id is distinct from old.dispatch_id or new.request_digest is distinct from old.request_digest
+ or new.created_at is distinct from old.created_at or (old.posted_at is not null and new.posted_at is distinct from old.posted_at)
+ or (new.request_body is distinct from old.request_body and new.request_body is not null)
+ or (new.recipient_user_id is distinct from old.recipient_user_id and (new.recipient_user_id is not null or exists(select 1 from auth.users where id=old.recipient_user_id)))
+ then raise exception 'gateway_request_identity_immutable'; end if;
+ if new.recipient_user_id is null then new.request_body:=null; end if;
+ return new;
+end $$;
+drop trigger if exists aviso_gateway_request_guard on private.aviso_gateway_requests;
+create trigger aviso_gateway_request_guard before update on private.aviso_gateway_requests for each row execute function private.aviso_gateway_request_guard();
+revoke all on function private.aviso_gateway_request_guard() from public,anon,authenticated;
+
+create or replace function public.aviso_gateway_prepare(p_dispatch uuid,p_token uuid,p_body text) returns jsonb
+language plpgsql security definer set search_path='' set lock_timeout='2s' as $$
+declare q private.aviso_outbox%rowtype; d public.aviso_dispatches%rowtype; g private.aviso_gateway_requests%rowtype;
+ s record; c public.aviso_recipient_consents%rowtype; b jsonb; expected jsonb; digest text;
+begin
+ perform private.require_monitoria_service_role();perform private.aviso_lock_budget();
+ select * into q from private.aviso_outbox where dispatch_id=p_dispatch for update;
+ select * into d from public.aviso_dispatches where id=p_dispatch for update;
+ if p_token is null or q.claim_token is distinct from p_token or d.channel='push' then raise exception 'gateway_claim_invalid'; end if;
+ if p_body is null or octet_length(p_body)>2500 then raise exception 'gateway_body_invalid'; end if;
+ digest:=encode(sha256(convert_to(p_body,'UTF8')),'hex');
+ select * into g from private.aviso_gateway_requests where dispatch_id=p_dispatch for update;
+ if found then
+  if g.request_digest<>digest then raise exception 'gateway_message_conflict'; end if;
+  return jsonb_build_object('requestDigest',g.request_digest,'duplicate',true);
+ end if;
+ if d.status<>'sending' or q.send_started_at is null or q.claimed_at<clock_timestamp()-interval '60 seconds'
+ or not coalesce((select delivery_enabled from private.aviso_runtime where singleton),false) or not private.aviso_revalidate(d.id)
+ then raise exception 'gateway_context_invalid'; end if;
+ select * into s from private.aviso_source(d.source_kind,d.source_id,d.organization_id);
+ select * into c from public.aviso_recipient_consents where id=q.consent_id;
+ b:=p_body::jsonb;
+ expected:=jsonb_build_object('version','monitoria.aviso.v1','messageId',d.id,'organizationId',d.organization_id,
+  'ruleId',d.rule_ref_id,'evidenceReceiptId',d.evidence_receipt_id,'channel',d.channel,'phoneE164',c.phone_e164,
+  'alertCode',s.alert_code,'cameraId',s.camera_id,'lastObservedAt',b->>'lastObservedAt','consentReference',c.id);
+ if b is distinct from expected or jsonb_typeof(b->'lastObservedAt')<>'string' or (b->>'lastObservedAt')::timestamptz is distinct from s.observed_at
+ then raise exception 'gateway_body_outside_permit'; end if;
+ insert into private.aviso_gateway_requests(dispatch_id,recipient_user_id,request_body,request_digest) values(d.id,d.recipient_user_id,p_body,digest);
+ return jsonb_build_object('requestDigest',digest,'duplicate',false);
+end $$;
+revoke all on function public.aviso_gateway_prepare(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.aviso_gateway_prepare(uuid,uuid,text) to service_role;
+
+create or replace function public.aviso_gateway_post_once(p_dispatch uuid,p_token uuid) returns jsonb
+language plpgsql security definer set search_path='' set lock_timeout='2s' as $$
+declare q private.aviso_outbox%rowtype; d public.aviso_dispatches%rowtype; g private.aviso_gateway_requests%rowtype; body text;
+begin
+ perform private.require_monitoria_service_role();perform private.aviso_lock_budget();
+ select * into q from private.aviso_outbox where dispatch_id=p_dispatch for update;
+ select * into d from public.aviso_dispatches where id=p_dispatch for update;
+ select * into g from private.aviso_gateway_requests where dispatch_id=p_dispatch for update;
+ if not found or p_token is null or q.claim_token is distinct from p_token then raise exception 'gateway_claim_invalid'; end if;
+ if g.posted_at is not null then return null; end if;
+ if g.request_body is null or d.status<>'sending' or q.claimed_at<clock_timestamp()-interval '60 seconds'
+ or not coalesce((select delivery_enabled from private.aviso_runtime where singleton),false) or not private.aviso_revalidate(d.id)
+ then raise exception 'gateway_context_invalid'; end if;
+ body:=g.request_body;
+ -- Commit this uncertainty marker BEFORE side effects. Never clear/reclaim it.
+ update private.aviso_gateway_requests set posted_at=clock_timestamp(),request_body=null where dispatch_id=p_dispatch;
+ return jsonb_build_object('body',body,'requestDigest',g.request_digest);
+end $$;
+revoke all on function public.aviso_gateway_post_once(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.aviso_gateway_post_once(uuid,uuid) to service_role;
+
+-- Called ONLY after server-side verification of the signed response's raw bytes.
+-- Service-only, never browser authority. Proof persistence + original ledger +
+-- receipt reconciliation form ONE transaction. No current-source check on late ACK:
+-- revoked/deleted context prevents new sends, not settlement of an existing obligation.
+create or replace function public.aviso_gateway_apply_result(p_dispatch uuid,p_token uuid,p_result text,p_signature text,p_timestamp text) returns jsonb
+language plpgsql security definer set search_path='' set lock_timeout='2s' as $$
+declare q private.aviso_outbox%rowtype; d public.aviso_dispatches%rowtype; g private.aviso_gateway_requests%rowtype;
+ b jsonb; revision bigint; state text; provider text; reason text; settled jsonb;
+begin
+ perform private.require_monitoria_service_role();perform private.aviso_lock_budget();
+ select * into q from private.aviso_outbox where dispatch_id=p_dispatch for update;
+ select * into d from public.aviso_dispatches where id=p_dispatch for update;
+ select * into g from private.aviso_gateway_requests where dispatch_id=p_dispatch for update;
+ if not found or p_token is null or q.claim_token is distinct from p_token or g.posted_at is null then raise exception 'gateway_claim_invalid'; end if;
+ if p_result is null or octet_length(p_result)>4096 or p_signature is null or p_signature !~ '^[a-f0-9]{64}$'
+ or p_timestamp is null or p_timestamp !~ '^[0-9]{10}$' then raise exception 'gateway_proof_invalid'; end if;
+ b:=p_result::jsonb;
+ if b->>'version' is distinct from 'monitoria.aviso.result.v1' or b->>'messageId' is distinct from d.id::text
+ or b->>'organizationId' is distinct from d.organization_id::text or b->>'requestDigest' is distinct from g.request_digest
+ or b->>'channel' is distinct from d.channel then raise exception 'gateway_result_context_invalid'; end if;
+ revision:=(b->>'revision')::bigint;state:=b->>'state';provider:=b->>'providerMessageId';reason:=b->>'reasonCode';
+ if revision is null or revision<1 or state is null or state not in ('accepted','rejected','in_progress','ack_unknown')
+ or ((state='accepted') is distinct from (provider is not null)) or (provider is not null and provider !~ '^[A-Za-z0-9._:-]{1,200}$')
+ or ((state='rejected') is distinct from (reason is not null)) or (reason is not null and reason not in ('provider_rejected','authorization_denied'))
+ then raise exception 'gateway_result_invalid'; end if;
+ if revision<g.gateway_revision then return jsonb_build_object('status',d.status,'stale',true); end if;
+ if (revision=g.gateway_revision or g.gateway_state in ('accepted','rejected')) and
+ (state is distinct from g.gateway_state or provider is distinct from g.provider_receipt or reason is distinct from g.reason_code)
+ then raise exception 'gateway_result_conflict'; end if;
+ if g.gateway_state='ack_unknown' and state='in_progress' then raise exception 'gateway_result_regression'; end if;
+ if revision=g.gateway_revision then return jsonb_build_object('status',d.status,'duplicate',true); end if;
+ settled:=public.aviso_reconcile(d.id,p_token,case state when 'accepted' then 'accepted' when 'rejected' then 'rejected' else 'unknown' end,
+  case state when 'accepted' then provider when 'rejected' then 'gateway:'||reason else null end);
+ update private.aviso_gateway_requests set gateway_revision=revision,gateway_state=state,provider_receipt=provider,reason_code=reason,
+ result_body=p_result,result_signature=p_signature,result_timestamp=p_timestamp,checked_at=clock_timestamp() where dispatch_id=p_dispatch;
+ return settled;
+end $$;
+revoke all on function public.aviso_gateway_apply_result(uuid,uuid,text,text,text) from public,anon,authenticated;
+grant execute on function public.aviso_gateway_apply_result(uuid,uuid,text,text,text) to service_role;
+
+create or replace function public.aviso_gateway_pending(p_limit integer default 10) returns jsonb
+language plpgsql security definer set search_path='' set lock_timeout='2s' as $$
+declare row record; result jsonb:='[]'::jsonb;
+begin
+ perform private.require_monitoria_service_role();perform private.aviso_lock_budget();
+ if p_limit is null or p_limit not between 1 and 50 then raise exception 'gateway_limit_invalid'; end if;
+ -- Contact payloads are not needed for lookup/reconciliation, including abandoned prepares.
+ update private.aviso_gateway_requests set request_body=null where request_body is not null and created_at<clock_timestamp()-interval '15 minutes';
+ for row in select g.dispatch_id,g.request_digest,d.organization_id,d.channel,q.claim_token from private.aviso_gateway_requests g
+ join public.aviso_dispatches d on d.id=g.dispatch_id join private.aviso_outbox q on q.dispatch_id=d.id
+ where d.status in ('sending','manual_review') order by g.checked_at nulls first,g.created_at,g.dispatch_id limit p_limit for update of g skip locked loop
+  update private.aviso_gateway_requests set checked_at=clock_timestamp() where dispatch_id=row.dispatch_id;
+  result:=result||jsonb_build_array(jsonb_build_object('dispatchId',row.dispatch_id,'claimToken',row.claim_token,'organizationId',row.organization_id,'channel',row.channel,'requestDigest',row.request_digest));
+ end loop;
+ return result;
+end $$;
+revoke all on function public.aviso_gateway_pending(integer) from public,anon,authenticated;
+grant execute on function public.aviso_gateway_pending(integer) to service_role;
+
+-- Read-only cross-project authorizer. The gateway must call this immediately before
+-- the provider, in addition to its own tenant/consent checks. Result lookup/late ACK
+-- NEVER use this gate: present-day revocation cannot erase a prior obligation.
+create or replace function public.aviso_gateway_authorize(p_message_id uuid,p_organization_id uuid,p_digest text) returns boolean
+language plpgsql security definer set search_path='' set lock_timeout='2s' as $$
+declare d public.aviso_dispatches%rowtype; g private.aviso_gateway_requests%rowtype;
+begin
+ perform private.require_monitoria_service_role();
+ select * into d from public.aviso_dispatches where id=p_message_id and organization_id=p_organization_id;
+ if not found or d.status<>'sending' or d.channel='push' then return false; end if;
+ select * into g from private.aviso_gateway_requests where dispatch_id=d.id;
+ if not found or g.posted_at is null or g.request_digest is distinct from p_digest then return false; end if;
+ return coalesce((select delivery_enabled and paid_enabled from private.aviso_runtime where singleton),false)
+ and private.aviso_revalidate(d.id) and exists(select 1 from public.assistant_usage_events u where u.id=d.credit_usage_event_id
+ and u.organization_id=d.organization_id and u.request_key='aviso:'||d.id::text and u.status in ('reserved','completed')
+ and d.financial_hold_at>=u.reserved_at and d.financial_hold_at<u.reservation_expires_at and d.financial_hold_at<=g.posted_at);
+end $$;
+revoke all on function public.aviso_gateway_authorize(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.aviso_gateway_authorize(uuid,uuid,text) to service_role;

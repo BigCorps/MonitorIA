@@ -5,7 +5,7 @@ import { selectAvisoOrganization } from "../src/avisos/active-organization";
 import { createPushHandlers, PUSH_DEVICE_COOKIE, pushExternalId } from "../src/avisos/push-server";
 import { pushAppForOrigin } from "../src/avisos/push-config";
 const id="11111111-1111-4111-8111-111111111111",token="22222222-2222-4222-8222-222222222222";
-const context={organizationId:id,ruleId:id,alertCode:"restricted_access",observedAt:"2026-10-15T12:00:00Z",consentReference:id};
+const context={cameraId:null,organizationId:id,ruleId:id,alertCode:"restricted_access",observedAt:"2026-10-15T12:00:00Z",consentReference:id};
 const claim={dispatchId:id,claimToken:token,channel:"sms",receiptId:id};
 function dbFixture(options:{begin?:unknown;failReconcile?:boolean}={}){
  const calls:{name:string;args?:Record<string,unknown>}[]=[];

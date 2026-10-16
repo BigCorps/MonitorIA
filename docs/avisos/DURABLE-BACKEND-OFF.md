@@ -1,5 +1,6 @@
 # Avisos — backend durável, entregas OFF
 
+> Registro da entrega `8f1cbc4`. O contrato integrado e os hashes atuais estão em [INTEGRATED-GATEWAY-CONTRACT-OFF.md](INTEGRATED-GATEWAY-CONTRACT-OFF.md).
 Entrada: PR #33, `ae90d183bc86542db2f57ce8286f4795ff056a5f`. Complementa a auditoria financeira anterior. PR #64 do minhAi preservada em `40d42262deb5df170e1056ac3a6513367f639978`.
 
 ## Implementado

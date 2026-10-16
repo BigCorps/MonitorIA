@@ -1,7 +1,8 @@
-import { createHmac } from "node:crypto";
 import { pushAppForOrigin } from "./push-config";
 import { getAvisoKind } from "./rule-catalog";
-import type { AvisoTransport, ProviderOutcome, SendPermit } from "./processor";
+import { gatewayEnvelope, gatewayDigest, gatewayRpc, queryAndReconcileGateway, GATEWAY_URL } from "./gateway-client";
+export { gatewayEnvelope } from "./gateway-client";
+import type { AvisoDatabase, AvisoTransport, ProviderOutcome } from "./processor";
 
 /** These adapters have NO production caller/schedule and are OFF unless explicitly
  * approved. They are not enrollment APIs. No customer free text/images enter payloads. */
@@ -36,29 +37,32 @@ export function createOneSignalTransport(input:{approved?:boolean;keyForApp:(app
   }catch{return unknown();}
  }};
 }
-export function gatewayEnvelope(permit:SendPermit,secret:string,now=Date.now()){
- const kind=getAvisoKind(permit.alertCode);
- if(permit.channel==="push" || !kind || !permit.consentReference || !/^55[1-9][0-9]{9,10}$/.test(permit.destination) || secret.length<32)throw Error("gateway_permit_invalid");
- const body=JSON.stringify({messageId:permit.idempotencyKey,organizationId:permit.organizationId,ruleId:permit.ruleId,evidenceReceiptId:permit.receiptId,
-  channel:permit.channel,phoneE164:permit.destination,title:kind.label,cameraName:"Operação monitorada",occurredAt:permit.observedAt,consentReference:permit.consentReference});
- if(Buffer.byteLength(body,"utf8")>2500)throw Error("gateway_body_large");
- const timestamp=String(Math.floor(now/1000));
- return {body,headers:{"Content-Type":"application/json","x-monitoria-request-id":permit.idempotencyKey,"x-monitoria-timestamp":timestamp,
-  "x-monitoria-signature":createHmac("sha256",secret).update(timestamp+"\n"+permit.idempotencyKey+"\n").update(body).digest("hex")}};
-}
-/** Central PR64 currently returns only 503/409. There is deliberately NO guessed
- * acceptance response: until its atomic antireplay/ACK contract is approved, even
- * a 2xx is UNKNOWN and cannot consume a credit. */
-export function createGatewayTransport(input:{approved?:boolean;secret:string;fetch?:typeof fetch}):AvisoTransport{
+/** POST at most once after durable prepare/permit. Settlement always uses a fresh
+ * authenticated query of the committed receipt; neither HTTP status nor a POST
+ * acceptance response alone can release or consume a credit. */
+export function createGatewayTransport(input:{approved?:boolean;secret:string;db?:AvisoDatabase;fetch?:typeof fetch;now?:()=>number}):AvisoTransport{
  return {async send(permit,signal){
   if(!input.approved)return {outcome:"rejected",receipt:"local:transport-off"};
+  if(!input.db)return unknown();
+  const ref={dispatchId:permit.dispatchId,claimToken:permit.claimToken,organizationId:permit.organizationId,
+   channel:permit.channel as "sms"|"whatsapp",requestDigest:""};
   try{
-   const envelope=gatewayEnvelope(permit,input.secret);
-   const r=await (input.fetch??fetch)("https://www.minhai.app/api/internal/monitoria-avisos",{method:"POST",redirect:"error",cache:"no-store",
-    signal:AbortSignal.any([signal,AbortSignal.timeout(5000)]),...envelope});
-   const data=await smallJson(r);
-   if((r.status===503 && data.error==="channel_disabled") || (r.status===409 && data.error==="provider_dispatch_not_approved"))return {outcome:"rejected",receipt:"gateway:"+String(data.error)};
-   return unknown();
+   const envelope=gatewayEnvelope(permit,input.secret,input.now?.());
+   ref.requestDigest=gatewayDigest(envelope.body);
+   const prepared=await gatewayRpc(input.db,"aviso_gateway_prepare",{p_dispatch:permit.dispatchId,p_token:permit.claimToken,p_body:envelope.body});
+   if(!prepared || typeof prepared!=="object" || !("requestDigest" in prepared) || prepared.requestDigest!==ref.requestDigest)return unknown();
+   const post=await gatewayRpc(input.db,"aviso_gateway_post_once",{p_dispatch:permit.dispatchId,p_token:permit.claimToken});
+   if(post!==null){
+    if(typeof post!=="object" || !("body" in post) || post.body!==envelope.body || !("requestDigest" in post) || post.requestDigest!==ref.requestDigest)return unknown();
+    try{
+     const response=await (input.fetch??fetch)(GATEWAY_URL,{method:"POST",redirect:"error",cache:"no-store",
+      signal:AbortSignal.any([signal,AbortSignal.timeout(5000)]),...envelope});
+     // A possibly lost response is not proof of the persisted state. Query below.
+     void response.body?.cancel().catch(()=>{});
+    }catch{/* Request may already have reached the provider. Never repeat POST. */}
+   }
+   const verified=await queryAndReconcileGateway({...input,db:input.db,reference:ref,signal});
+   return verified.applied ? {outcome:"reconciled",status:verified.status} : unknown();
   }catch{return unknown();}
  }};
 }

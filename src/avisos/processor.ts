@@ -2,11 +2,11 @@ import { z } from "zod";
 import { getAvisoKind } from "./rule-catalog";
 
 const Claim = z.object({ dispatchId:z.string().uuid(),claimToken:z.string().uuid(),channel:z.enum(["push","sms","whatsapp"]),receiptId:z.string().uuid() });
-const Permit = z.object({ dispatchId:z.string().uuid(),channel:z.enum(["push","sms","whatsapp"]),destination:z.string().min(1).max(128),
+const Permit = z.object({ claimToken:z.string().uuid(),dispatchId:z.string().uuid(),channel:z.enum(["push","sms","whatsapp"]),destination:z.string().min(1).max(128),
  receiptId:z.string().uuid(),idempotencyKey:z.string().uuid(),appId:z.string().uuid().nullable(),origin:z.string().nullable(),organizationId:z.string().uuid(),ruleId:z.string().uuid(),alertCode:z.string(),
- observedAt:z.string().datetime({offset:true}),consentReference:z.string().uuid().nullable() });
+ observedAt:z.string().datetime({offset:true}),consentReference:z.string().uuid().nullable(),cameraId:z.string().uuid().nullable() });
 export type SendPermit = z.infer<typeof Permit>;
-export type ProviderOutcome = { outcome:"accepted"; receipt:string } | { outcome:"rejected"; receipt:string } | { outcome:"unknown" };
+export type ProviderOutcome = { outcome:"accepted"; receipt:string } | { outcome:"rejected"; receipt:string } | { outcome:"unknown" } | { outcome:"reconciled"; status:"accepted"|"rejected"|"unknown" };
 export interface AvisoDatabase { rpc(name:string,args?:Record<string,unknown>):Promise<{data:unknown;error:unknown}> }
 export type AvisoTransport = { send(permit:Readonly<SendPermit>,signal:AbortSignal):Promise<ProviderOutcome> };
 /** No route/cron constructs this executor. Two independent operational gates plus a
@@ -40,6 +40,10 @@ export async function processAvisoOnce(deps:{ db:AvisoDatabase; gates:{worker:bo
   outcome=await Promise.race([transport.send(Object.freeze(permit),abort.signal),new Promise<ProviderOutcome>(resolve=>{
    timer=setTimeout(()=>{abort.abort();resolve({outcome:"unknown"});},ms);
   })]);
+  if(outcome?.outcome==="reconciled"){
+   if(claim.channel==="push" || !["accepted","rejected","unknown"].includes(outcome.status))throw Error("invalid_durable_result");
+   return {status:outcome.status};
+  }
   if(!["accepted","rejected","unknown"].includes(outcome?.outcome))outcome={outcome:"unknown"};
   if((outcome.outcome==="accepted" || outcome.outcome==="rejected") && (!outcome.receipt || outcome.receipt.length>200 || /[\x00-\x1f\x7f]/.test(outcome.receipt)))outcome={outcome:"unknown"};
  }catch{outcome={outcome:"unknown"};}
