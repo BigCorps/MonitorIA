@@ -122,24 +122,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <SignupWizard />
           ) : (
             <>
-              <div className={loginStyles.methodGuide}>
-                <strong>Qual opção devo usar?</strong>
-                <div>
-                  <span>
-                    <b>Google</b>
-                    Se foi assim que você entrou pela primeira vez.
-                  </span>
-                  <span>
-                    <b>Senha</b>
-                    Somente se você criou ou definiu uma senha para esta conta.
-                  </span>
-                  <span>
-                    <b>Link por e-mail</b>
-                    Uma boa opção quando você não lembra como entrou, desde que
-                    esse método esteja liberado na sua conta.
-                  </span>
-                </div>
-              </div>
 
               <AuthButtons next={next} showPasskey={showPasskey} />
 
@@ -203,13 +185,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div className="auth-divider">
             <span>{wantsSignup ? "já possui conta?" : "ainda não possui conta?"}</span>
           </div>
-
-          {!wantsSignup ? (
-            <p className={loginStyles.createAccountHint}>
-              Se este e-mail já foi usado no MonitorIA, não crie outra conta:
-              recupere a senha ou peça um link de acesso acima.
-            </p>
-          ) : null}
 
           <Link
             className={loginStyles.switchLink}
