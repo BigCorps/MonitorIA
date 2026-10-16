@@ -21,6 +21,13 @@ test("rule recipient opt-in remains user-owned, MFA and membership guarded",()=>
  assert.doesNotMatch(sql,/GRANT\\s+(?:SELECT|INSERT|UPDATE)\\s+ON public\\.aviso_rule_recipients/i);
  assert.doesNotMatch(sql,/cron\.schedule|net\.http_post|update private\.aviso_runtime set|create table.*wallet/i);
 });
+test("PostgreSQL function bodies are correctly dollar-quoted",()=>{
+ const delim="$"+"$";
+ assert.equal(sql.split("AS "+delim).length,7);
+ assert.equal(sql.split("END "+delim+";").length,7);
+ assert.doesNotMatch(sql,/AS \$\nBEGIN/);
+ assert.doesNotMatch(sql,/END \$;/);
+});
 test("rule revocation/re-consent gets a durable audit without calling providers",()=>{
  assert.ok(sql.includes("private.aviso_rule_recipient_audit"));
  assert.ok(sql.includes("aviso_rule_recipient_audit_change"));
