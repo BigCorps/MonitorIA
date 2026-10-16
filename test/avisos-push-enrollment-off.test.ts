@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const sql = readFileSync("supabase/migrations/20261016130001_avisos_push_enrollment_off.sql", "utf8");
+const sql = readFileSync("supabase/migrations/20261016123453_avisos_push_enrollment_off.sql", "utf8");
 
 test("Push enrollment schema is isolated from paid message dispatch and Finance", () => {
   assert.match(sql,/create table if not exists private\.aviso_runtime/);
