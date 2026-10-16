@@ -64,3 +64,21 @@ DROP TRIGGER IF EXISTS aviso_pilot_rule_gate ON public.aviso_rules;
 CREATE TRIGGER aviso_pilot_rule_gate
 BEFORE INSERT OR UPDATE OF status ON public.aviso_rules
 FOR EACH ROW EXECUTE FUNCTION private.aviso_pilot_rule_gate();
+
+-- Service-only status: allows production worker to check private gates via
+-- Supabase REST without exposing the private schema to PostgREST.
+CREATE OR REPLACE FUNCTION public.aviso_pilot_worker_state()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $state$
+DECLARE d record; enabled_count integer;
+BEGIN
+ PERFORM private.require_monitoria_service_role();
+ SELECT delivery_enabled,paid_enabled,global_daily_limit INTO d
+ FROM private.aviso_runtime WHERE singleton=true;
+ SELECT count(*) INTO enabled_count FROM private.aviso_pilot_allowlist WHERE enabled=true;
+ RETURN jsonb_build_object('deliveryEnabled',coalesce(d.delivery_enabled,false),
+  'paidEnabled',coalesce(d.paid_enabled,false),
+  'globalDailyLimit',coalesce(d.global_daily_limit,0),
+  'enabledPilotCount',enabled_count);
+END $state$;
+REVOKE ALL ON FUNCTION public.aviso_pilot_worker_state() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.aviso_pilot_worker_state() TO service_role;
