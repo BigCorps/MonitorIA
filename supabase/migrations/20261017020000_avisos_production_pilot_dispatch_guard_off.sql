@@ -1,0 +1,50 @@
+-- MonitorIA Avisos: tenant-isolated production pilot. Installs while ALL dispatch/billing are OFF.
+-- Does not set a runtime gate, activate rules, or schedule/send any message.
+CREATE TABLE IF NOT EXISTS private.aviso_pilot_allowlist (
+ organization_id uuid PRIMARY KEY REFERENCES public.organizations(id) ON DELETE CASCADE,
+ enabled boolean NOT NULL DEFAULT false,
+ max_daily_messages integer NOT NULL DEFAULT 3 CHECK(max_daily_messages BETWEEN 1 AND 10),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE private.aviso_pilot_allowlist ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.aviso_pilot_allowlist FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.aviso_pilot_dispatch_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $pilot$
+DECLARE quota integer; used integer;
+BEGIN
+ SELECT p.max_daily_messages INTO quota FROM private.aviso_pilot_allowlist p
+ WHERE p.organization_id=NEW.organization_id AND p.enabled=true FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'aviso_pilot_organization_not_authorized' USING ERRCODE='23514'; END IF;
+ SELECT count(*) INTO used FROM public.aviso_dispatches d
+ WHERE d.organization_id=NEW.organization_id
+ AND d.created_at>=date_trunc('day',clock_timestamp() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'
+ AND d.status NOT IN ('failed','blocked','refunded');
+ IF used>=quota THEN RAISE EXCEPTION 'aviso_pilot_daily_cap' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $pilot$;
+REVOKE ALL ON FUNCTION private.aviso_pilot_dispatch_guard() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS aviso_pilot_dispatch_guard ON public.aviso_dispatches;
+CREATE TRIGGER aviso_pilot_dispatch_guard
+BEFORE INSERT ON public.aviso_dispatches FOR EACH ROW
+EXECUTE FUNCTION private.aviso_pilot_dispatch_guard();
+
+-- Only prepare the single company where an authenticated customer has independently
+-- verified both paid channels. Prepared != enabled. No cross-tenant startup.
+DO $pilot_bootstrap$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM (
+  SELECT organization_id FROM public.aviso_recipient_consents
+  WHERE revoked_at IS NULL AND phone_verified_at IS NOT NULL
+  GROUP BY organization_id HAVING count(DISTINCT channel)=2
+ ) q;
+ IF n=1 THEN
+  INSERT INTO private.aviso_pilot_allowlist(organization_id,enabled,max_daily_messages)
+  SELECT organization_id,false,3 FROM public.aviso_recipient_consents
+  WHERE revoked_at IS NULL AND phone_verified_at IS NOT NULL
+  GROUP BY organization_id HAVING count(DISTINCT channel)=2
+  ON CONFLICT(organization_id) DO NOTHING;
+ END IF;
+END $pilot_bootstrap$;
