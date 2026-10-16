@@ -54,7 +54,10 @@ export async function pdvLegalReadVenda(
   });
   if (!response.ok) {
     // Não devolver payload nem cabeçalhos: podem conter dados sensíveis.
-    throw new Error(response.status === 401 ? "pdv_token_expired" : "pdv_read_failed");
+    const code = response.status === 401 ? "pdv_token_expired" :
+      response.status === 429 ? "pdv_rate_limited" :
+      response.status >= 500 ? "pdv_provider_unavailable" : "pdv_read_failed";
+    throw new Error(code);
   }
   return response.json() as Promise<unknown>;
 }
