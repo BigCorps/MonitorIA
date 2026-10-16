@@ -116,6 +116,8 @@ async function resultOf(
       "Não foi possível atualizar este aviso.",
       "Não foi possível salvar os limites de avisos.",
       "Confira os limites de créditos e de mensagens.",
+      "Confirme seu celular para este canal antes de autorizar o aviso.",
+      "Não foi possível atualizar sua autorização para este aviso.",
     ].includes(error.message);
     return {ok:false,message:safe?(error as Error).message:"Não foi possível concluir. Atualize a página e tente novamente."};
   }
@@ -128,6 +130,25 @@ export async function manageAvisoRuleFeedbackAction(_prev:AvisoFormFeedback, for
 }
 export async function saveAvisoLimitsFeedbackAction(_prev:AvisoFormFeedback, formData:FormData){
   return resultOf(saveAvisoLimitsAction,formData,"Limites de gastos salvos.");
+}
+
+/** Consent is by the CURRENT recipient, for exactly one rule, independently of
+ * phone ownership confirmation. No administrator can opt another user in. */
+export async function setAvisoSelfRecipientAction(formData:FormData) {
+  const actor=await requirePushActor();
+  const ruleId=uuid.parse(formData.get("ruleId"));
+  const enabled=z.enum(["yes","no"]).parse(formData.get("recipientChoice"))==="yes";
+  const supabase=await createClient();
+  const {data,error}=await supabase.rpc("aviso_set_self_rule_recipient",{
+    p_rule:ruleId,p_org:actor.organizationId,p_enable:enabled,
+  });
+  if(error?.message?.includes("aviso_phone_channel_not_authorized"))
+    throw Error("Confirme seu celular para este canal antes de autorizar o aviso.");
+  if(error || data!==true)throw Error("Não foi possível atualizar sua autorização para este aviso.");
+  revalidatePath("/dashboard/avisos");
+}
+export async function setAvisoSelfRecipientFeedbackAction(_prev:AvisoFormFeedback,formData:FormData){
+  return resultOf(setAvisoSelfRecipientAction,formData,"Preferência de recebimento atualizada.");
 }
 
 /** Explicit session selection; authorization is rechecked inside the MFA-protected RPC. */
