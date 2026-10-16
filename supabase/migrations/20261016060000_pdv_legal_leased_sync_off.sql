@@ -45,6 +45,7 @@ as $pdv$
 declare
   run_status text;
   chosen_id uuid;
+  oldest record;
   now_at timestamptz;
 begin
   if p_organization_id is null or p_branch_code is null or
@@ -72,17 +73,30 @@ begin
       and b.state='leased' and b.leased_until > now_at
   ) then return; end if;
 
-  select b.id into chosen_id
+  -- Nunca pular o lote mais antigo não concluído. Isso impediria reparar
+  -- uma lacuna após offline/429 e poderia avançar o checkpoint indevidamente.
+  select b.id,b.state,b.attempt_count,b.retry_after,b.leased_until
+    into oldest
   from public.pdv_legal_sync_batches b
   where b.organization_id=p_organization_id and b.branch_code=p_branch_code
-    and b.attempt_count < 4 and (
-      (b.state in ('prepared','retry_wait') and b.retry_after <= now_at)
-      or (b.state='leased' and b.leased_until <= now_at)
-    )
+    and b.state <> 'committed'
   order by b.window_from, b.created_at, b.id
-  for update skip locked limit 1;
+  for update limit 1;
+  if not found then return; end if;
 
-  if chosen_id is null then return; end if;
+  if oldest.state='exhausted' then return; end if;
+  if oldest.attempt_count >= 4 then
+    if oldest.state='leased' and oldest.leased_until > now_at then return; end if;
+    update public.pdv_legal_sync_batches b
+      set state='exhausted',lease_token=null,leased_until=null,
+          failure_code='manual_review'
+      where b.id=oldest.id and b.organization_id=p_organization_id;
+    return;
+  end if;
+  if oldest.state='leased' and oldest.leased_until > now_at then return; end if;
+  if oldest.state='retry_wait' and oldest.retry_after > now_at then return; end if;
+  chosen_id := oldest.id;
+
   return query
     update public.pdv_legal_sync_batches b
        set state='leased', lease_token=gen_random_uuid(),

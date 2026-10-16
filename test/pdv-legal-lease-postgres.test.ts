@@ -139,10 +139,13 @@ test("falha enumerada agenda retry sem avançar checkpoint e limita tentativas",
         "select state,attempt_count from public.pdv_legal_sync_batches where id=$1",[BATCH_1]);
       assert.equal(state.rows[0]?.state,attempt===4?"exhausted":"retry_wait");
       assert.equal(state.rows[0]?.attempt_count,attempt);
-      if(attempt<4)await db.query("update public.pdv_legal_sync_batches set retry_after=clock_timestamp()-interval '1 second' where id=$1",[BATCH_1]);
+      if(attempt<4){
+        assert.equal(await claim(db),null,"janela posterior não pode ultrapassar retry_wait anterior");
+        await db.query("update public.pdv_legal_sync_batches set retry_after=clock_timestamp()-interval '1 second' where id=$1",[BATCH_1]);
+      }
     }
     const cp=await db.query<{last:string|null}>("select last_successful_at::text as last from public.pdv_legal_sync_checkpoints where organization_id=$1",[ORG]);
     assert.equal(cp.rows[0]?.last,null);
-    assert.equal((await claim(db))?.out_batch_id,BATCH_2);
+    assert.equal(await claim(db),null,"exhausted impede avanço do checkpoint sobre uma lacuna");
   }finally{await db.close();}
 });
