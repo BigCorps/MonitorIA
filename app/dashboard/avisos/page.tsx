@@ -145,6 +145,16 @@ export default async function AvisosPage() {
           <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
           <p>{channelLabel(rule.channel)} · máximo {rule.daily_limit}/dia · intervalo {rule.cooldown_minutes} min {rule.channel!=="push"?`· teto ${rule.monthly_credit_limit} créditos/mês`:""}</p>
           <div className={styles.ruleActions}>
+            {workspace.recipientSelectionAvailable?<AvisosActionForm kind="recipient">
+              <input type="hidden" name="ruleId" value={rule.id}/>
+              <button type="submit" name="recipientChoice"
+                value={workspace.selfRecipientRuleIds.includes(rule.id)?"no":"yes"}
+                className={styles.secondary}>
+                {workspace.selfRecipientRuleIds.includes(rule.id)
+                  ?"Não quero mais receber este aviso"
+                  :`Quero receber este aviso por ${channelLabel(rule.channel)}`}
+              </button>
+            </AvisosActionForm>:null}
             <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
             {canConfigure?<AvisosActionForm kind="manage" confirmDelete>
               <input type="hidden" name="id" value={rule.id}/>
