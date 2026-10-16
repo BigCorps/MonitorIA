@@ -33,6 +33,10 @@ export function AvisosPushPanel() {
     catch (reason) {
       if (reason instanceof Error && reason.message === "push_coordination_unavailable") {
         setError("Para ativar as notificações, use um navegador atualizado.");
+      } else if (reason instanceof Error && reason.message === "push_subscription_pending") {
+        setError("Seu navegador já autorizou. Ainda estamos concluindo a inscrição neste aparelho. Toque em Concluir ativação novamente.");
+      } else if (reason instanceof Error && reason.message === "push_consent_missing") {
+        setError("Para continuar, atualize a página e autorize novamente as notificações deste aparelho.");
       } else if (reason instanceof Error && ["push_reload_required","push_context_replaced","push_sdk_timeout"].includes(reason.message)) {
         setError("Não foi possível concluir. Atualize a página e tente novamente.");
       } else if (reason instanceof PushClientError && ["push_confirmation_pending","push_confirmation_unavailable","push_not_confirmed"].includes(reason.code)) {
@@ -94,9 +98,7 @@ export function AvisosPushPanel() {
     </div> : null}
     {available && needsConfirmation && supported === true ? <div className={styles.actions}>
       <button type="button" disabled={busy}
-        onClick={() => void run(() => browserPushController().sessionKey
-          ? browserPushController().confirm()
-          : browserPushController().restore(config!))}>
+        onClick={() => void run(() => browserPushController().completeActivation())}>
         Concluir ativação
       </button>
     </div> : null}
