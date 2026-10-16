@@ -87,6 +87,8 @@ export function AvisosPushPanel() {
   async function sendSingleTest() {
     if(testBusy || !testAvailable || !verified) return;
     setTestBusy(true);setTestMessage("");
+    // OneSignal may deliver even when its acknowledgement is lost. Do not offer a second click.
+    setTestAvailable(false);
     try {
       const response=await fetch("/api/avisos/push-test",{
         method:"POST",credentials:"same-origin",cache:"no-store",
@@ -100,10 +102,10 @@ export function AvisosPushPanel() {
         setTestAvailable(false);
         setTestMessage("O teste deste aparelho já foi solicitado hoje.");
       } else {
-        setTestMessage("Não foi possível solicitar o teste. Os avisos automáticos continuam desativados.");
+        setTestMessage("Não foi possível confirmar o resultado. Se você recebeu a notificação, o teste funcionou. Evite solicitar outro hoje.");
       }
     } catch {
-      setTestMessage("Não foi possível confirmar o envio do teste. Evite repetir até verificarmos o resultado.");
+      setTestMessage("Não foi possível confirmar o resultado. Se você recebeu a notificação, o teste funcionou. Evite solicitar outro hoje.");
     } finally {setTestBusy(false);}
   }
 
