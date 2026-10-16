@@ -26,7 +26,7 @@ test("exact HTTPS origin chooses public app independently of any plan", () => {
   assert.equal(options.notifyButton.enable, false); assert.equal(options.welcomeNotification.disable, true);
   assert.equal(options.promptOptions.slidedown.prompts[0].autoPrompt, false);
   assert.equal(options.serviceWorkerOverrideForTypical, true);
-  assert.equal(options.autoResubscribe, false); assert.equal(options.requiresUserPrivacyConsent, true); assert.equal(AVISOS_DELIVERY_ENABLED, false);
+  assert.equal(options.autoResubscribe, true); assert.equal(options.requiresUserPrivacyConsent, true); assert.equal(AVISOS_DELIVERY_ENABLED, false);
 });
 test("alias changes across user, organization, device and app; never embeds tenant identifiers", () => {
   const a = pushAppForOrigin(main)!, b = pushAppForOrigin(vip)!;
