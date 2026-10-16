@@ -58,9 +58,11 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     })),
   ].filter(a=>getAvisoKind(a.code)!==null)
     .sort((a,b)=>Date.parse(b.happenedAt)-Date.parse(a.happenedAt)).slice(0,8);
-  const ready = !rules.error && !history.error && !limits.error && cameraListAvailable;
+  // Configuration-only rollout: the dispatch/history table belongs to the future OFF engine.
+  // Missing history does not block safe draft/limits CRUD.
+  const ready = !rules.error && !limits.error && cameraListAvailable;
   // Missing schema/DB failures are surfaced as unavailable, not empty success.
-  const schemaPartiallyMissing=[rules.error,history.error,limits.error]
+  const schemaPartiallyMissing=[rules.error,limits.error]
     .some(error=>error && schemaMissing(error.code));
   return {
     schemaReady:ready, configurationEnabled:ready && !schemaPartiallyMissing && process.env.MONITORIA_AVISOS_RULE_CONFIG_ENABLED === "true",
@@ -68,7 +70,7 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     balance:{remaining:balance?.totalRemaining??null,unlimited:balance?.unlimited??false,available:balance!==null},
     cameras:(cameras.data??[]).map(x=>({id:String(x.id),name:String(x.name)})),
     rules:ready?(rules.data??[]) as AvisoRuleRow[]:[],
-    history:ready?(history.data??[]) as AvisoDispatchRow[]:[],
+    history:ready && !history.error?(history.data??[]) as AvisoDispatchRow[]:[],
     recentCandidates,
     spendingLimits:{monthlyCreditCap:Number(limits.data?.monthly_credit_cap??0),dailyPaidMessageCap:Number(limits.data?.daily_paid_message_cap??0)},
   };
