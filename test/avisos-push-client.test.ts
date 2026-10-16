@@ -27,7 +27,9 @@ function fixture(origin = "https://monitoria.cam") {
       },
     },
     Notifications: { permission: false, addEventListener: (_, fn) => { events.permission.add(fn); }, removeEventListener: (_, fn) => { events.permission.delete(fn); }, requestPermission: async () => {
-      calls.push("permission"); if (permissionGate) await permissionGate; sdk.Notifications.permission = true;
+      // Official OneSignal requestPermission() registers PushManager, while
+      // browser Notification.requestPermission() only grants native permission.
+      calls.push("sdkRegister");
     } },
   };
   const controller = new PushController({ origin, load: async () => { calls.push("load"); return sdk; },
@@ -35,6 +37,9 @@ function fixture(origin = "https://monitoria.cam") {
     remembered: () => remembered,
     rememberedContext: fresh => fresh.externalId === context.externalId,
     permission: () => permission ?? (sdk.Notifications.permission ? "granted" : "default"),
+    requestNativePermission: async () => {
+      calls.push("permission"); if (permissionGate) await permissionGate; sdk.Notifications.permission = true;
+    },
     confirm: async () => { calls.push("confirm"); if (confirmError) throw confirmError; return allowConfirm; },
     unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
   return { sdk, controller, calls, events,
@@ -496,5 +501,27 @@ test("explicit complete click calls optIn when local SDK is optedIn but OneSigna
     assert.equal(f.controller.snapshot.phase, "verified");
     assert.deepEqual(f.calls.filter(x => ["optOut", "optIn", "login", "logout", "confirm"].includes(x)),
       ["optIn", "confirm"]);
+  }
+});
+
+test("granted-permission recovery and first native prompt both invoke OneSignal registerForPush via SDK", async () => {
+  for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
+    const first = fixture(origin);
+    await first.controller.prepare(true);
+    const p = first.controller.requestPermission();
+    assert.equal(first.calls.at(-1), "permission", "the native prompt starts in the direct click");
+    await p;
+    assert.equal(first.calls.filter(v => v === "permission").length, 1);
+    assert.equal(first.calls.filter(v => v === "sdkRegister").length, 1);
+    assert.ok(first.calls.indexOf("sdkRegister") < first.calls.indexOf("optIn"));
+    assert.equal(first.controller.snapshot.identityConfirmed, true);
+
+    const previouslyAllowed = fixture(origin);
+    previouslyAllowed.remember(); previouslyAllowed.setPermission("granted");
+    await previouslyAllowed.controller.completeActivation();
+    assert.equal(previouslyAllowed.calls.includes("permission"), false, "no repeated native prompt");
+    assert.equal(previouslyAllowed.calls.filter(v => v === "sdkRegister").length, 1);
+    assert.ok(previouslyAllowed.calls.indexOf("sdkRegister") < previouslyAllowed.calls.indexOf("optIn"));
+    assert.equal(previouslyAllowed.controller.snapshot.identityConfirmed, true);
   }
 });
