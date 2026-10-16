@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PushController } from "../src/avisos/push-controller";
-import { loadPushSdk, unsubscribeOwnWorker, parseRememberedPushConsent, withPushContextLock, createPushCoordinator, canCleanupPushContext } from "../src/avisos/push-browser";
+import { loadPushSdk, unsubscribeOwnWorker, parseRememberedPushConsent, buildRememberedPushConsent, withPushContextLock, createPushCoordinator, canCleanupPushContext } from "../src/avisos/push-browser";
 import { pushAppForOrigin } from "../src/avisos/push-config";
 import { PushClientError, type OneSignalV16, type PushContext, type PushPermission } from "../src/avisos/push-types";
 
@@ -440,4 +440,20 @@ test("permission denial and incomplete SDK subscription cannot bypass server con
   setTimeout(() => { missing.sdk.User.PushSubscription.id = "synthetic-delayed-id"; }, 30);
   await missing.controller.completeActivation();
   assert.equal(missing.controller.snapshot.identityConfirmed, true);
+});
+
+test("remembered Push consent honors database expiry even if device clock lags", () => {
+  const now = Date.now();
+  const context: PushContext = {
+    ok: true, status: "ready", registrationEnabled: true, deliveryEnabled: false,
+    origin: "https://monitoria.cam", appId: pushAppForOrigin("https://monitoria.cam")!.appId,
+    sessionKey: "session", externalId: "synthetic-alias", generation: 3,
+    expiresAt: new Date(now + 30 * 86400000 + 90000).toISOString(),
+  };
+  const marked = buildRememberedPushConsent(context, now);
+  assert.equal(marked.expiresAt, now + 30 * 86400000);
+  assert.deepEqual(parseRememberedPushConsent(JSON.stringify(marked), context.origin, now), marked);
+  assert.equal(marked.sessionKey, context.sessionKey);
+  assert.throws(() => buildRememberedPushConsent({ ...context, expiresAt: "bad-date" }, now), /push_consent_not_saved/);
+  assert.throws(() => buildRememberedPushConsent({ ...context, expiresAt: new Date(now - 1).toISOString() }, now), /push_consent_not_saved/);
 });

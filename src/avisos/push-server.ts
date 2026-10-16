@@ -166,8 +166,16 @@ export function createPushHandlers(deps: Dependencies) {
           console.warn("avisos_push_provider_pending", { variant: app.variant, state: "subscription_not_found" });
           throw new PushAccessError(503, "push_confirmation_pending");
         }
-        if (subscription.enabled !== true ||
-          !["ChromePush", "FirefoxPush", "SafariPush", "SafariLegacyPush"].includes(subscription.type ?? "")) {
+        // The API has already matched the exact external identity and subscription ID.
+        // Categorize remaining failures without logging the provider payload, account,
+        // subscription identifier or auth token. Do not bind an inactive subscription.
+        const validWebType = ["ChromePush", "FirefoxPush", "SafariPush", "SafariLegacyPush"].includes(subscription.type ?? "");
+        if (subscription.enabled !== true || !validWebType) {
+          console.warn("avisos_push_provider_subscription_not_ready", {
+            variant: app.variant,
+            enabled: subscription.enabled === true ? "yes" : subscription.enabled === false ? "no" : "missing",
+            webType: validWebType ? "recognized" : "unsupported",
+          });
           throw new PushAccessError(409, "push_not_confirmed");
         }
         providerVerified = true;
