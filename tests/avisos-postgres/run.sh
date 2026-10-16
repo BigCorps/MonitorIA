@@ -7,7 +7,24 @@ container=monitoria-pr33-reaudit-pg17
 if docker container inspect "$container" >/dev/null 2>&1; then echo 'Refusing to overwrite existing container' >&2; exit 1; fi
 trap 'docker rm -f "$container" >/dev/null' EXIT
 docker run -d --name "$container" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94 >/dev/null
-for attempt in $(seq 1 60); do docker exec "$container" pg_isready -U postgres >/dev/null 2>&1 && break; sleep .5; done
+# Docker's postgres entrypoint starts a TEMPORARY server during initdb, then shuts
+# it down before the final daemon starts. pg_isready can report that temporary
+# server as healthy. Require two successful SQL roundtrips separated by 2s.
+ready=0
+for attempt in $(seq 1 60); do
+ if docker exec "$container" psql -X -qAt -U postgres -c 'select 1' 2>/dev/null | grep -qx 1; then
+  sleep 2
+  if docker exec "$container" psql -X -qAt -U postgres -c 'select 1' 2>/dev/null | grep -qx 1; then
+   ready=1; break
+  fi
+ fi
+ sleep .5
+done
+if [ "$ready" != 1 ]; then
+ echo 'PostgreSQL 17 did not reach stable startup' >&2
+ docker logs "$container" 2>&1 | tail -40 >&2
+ exit 1
+fi
 docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$here/production-subset-schema.sql"
 # A second local database proves both regressions fail against the approved old version.
 docker exec "$container" pg_dump -U postgres -Fc -f /tmp/baseline.dump postgres
