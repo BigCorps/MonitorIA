@@ -102,3 +102,12 @@ Nunca configurar env/segredos nem executar migrations na produção automaticame
 5. Revisão cruzada de segurança, Supabase RLS, schema, recuperação offline, e homologação do Avisos da PR #33. Não habilitar notificação, cobrança, credencial, env ou produção.
 
 **Política:** não criar novas seções/menus. Reusar Integrações, Câmeras e Avisos; Agent 1.0.3 intocado; PR #34 permanece Draft.
+
+## Gate de fila durável e execução simulada — OFF
+
+- Migration `20261016060000_pdv_legal_leased_sync_off.sql` adiciona leases por organização e filial, claim, renovação, liberação, retentativas enumeradas, máximo de quatro tentativas e commit condicionado ao lease atual.
+- Ordem de processamento estrita: se lote anterior aguarda retry ou esgotou tentativas, nenhum lote posterior avança checkpoint. Falhas de payload/autorização e revisão humana exigem intervenção imediata.
+- Worker anterior com token vencido não pode renovar, liberar nem persistir; o commit anterior sem fencing token é removido pela nova migration ainda NÃO aplicada.
+- `src/pdv-legal/sync-iteration.ts` é executor mockável com gates explícitos, sem endpoint/cron/factory de credencial. Renova lease, reserva orçamento por GET e projeta cupom mínimo antes do commit.
+- Testes PostgreSQL isolados cobrem fila OFF, isolamento de organizações, lease obsoleto, retry, bloqueio de lacunas e checkpoint; testes TS são sintéticos e não conectam o PDV.
+- Pendente: Swagger de autenticação, credencial exclusiva e autorização escrita Dreams Food, terminalId, relógios calibrados, worker/contagem visual real e aprovação de migrations/ativação separada.

@@ -136,7 +136,7 @@ begin
      or p_failure_code not in ('provider_unavailable','rate_limited','token_expired','invalid_payload','manual_review')
      or p_delay_seconds not between 30 and 3600 then return false; end if;
   update public.pdv_legal_sync_batches b
-    set state=case when attempt_count >= 4 then 'exhausted' else 'retry_wait' end,
+    set state=case when p_failure_code in ('invalid_payload','manual_review','token_expired') or attempt_count >= 4 then 'exhausted' else 'retry_wait' end,
         lease_token=null, leased_until=null,
         failure_code=p_failure_code,
         retry_after=clock_timestamp() + p_delay_seconds * interval '1 second'

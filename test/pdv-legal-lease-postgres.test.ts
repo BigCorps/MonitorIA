@@ -133,8 +133,8 @@ test("falha enumerada agenda retry sem avançar checkpoint e limita tentativas",
       const lease=await claim(db);
       assert.ok(lease);
       assert.equal(lease.out_attempt_count,attempt);
-      assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'invalid_payload',60)",[ORG,BATCH_1,OTHER]),false);
-      assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'invalid_payload',60)",[ORG,BATCH_1,lease.out_lease_token]),true);
+      assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'provider_unavailable',60)",[ORG,BATCH_1,OTHER]),false);
+      assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'provider_unavailable',60)",[ORG,BATCH_1,lease.out_lease_token]),true);
       const state=await db.query<{state:string,attempt_count:number}>(
         "select state,attempt_count from public.pdv_legal_sync_batches where id=$1",[BATCH_1]);
       assert.equal(state.rows[0]?.state,attempt===4?"exhausted":"retry_wait");
@@ -147,5 +147,21 @@ test("falha enumerada agenda retry sem avançar checkpoint e limita tentativas",
     const cp=await db.query<{last:string|null}>("select last_successful_at::text as last from public.pdv_legal_sync_checkpoints where organization_id=$1",[ORG]);
     assert.equal(cp.rows[0]?.last,null);
     assert.equal(await claim(db),null,"exhausted impede avanço do checkpoint sobre uma lacuna");
+  }finally{await db.close();}
+});
+
+test("invalid_payload interrompe imediatamente para revisão, sem novas tentativas",async()=>{
+  const db=await database();
+  try{
+    await db.query("insert into public.organizations(id) values($1),($2)",[ORG,OTHER]);
+    await enabled(db);
+    const lease=await claim(db);
+    assert.ok(lease);
+    assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'invalid_payload',60)",[ORG,BATCH_1,lease.out_lease_token]),true);
+    const state=await db.query<{state:string,attempt_count:number}>(
+      "select state,attempt_count from public.pdv_legal_sync_batches where id=$1",[BATCH_1]);
+    assert.equal(state.rows[0]?.state,"exhausted");
+    assert.equal(state.rows[0]?.attempt_count,1);
+    assert.equal(await claim(db),null,"não saltar para segunda janela sem revisão humana");
   }finally{await db.close();}
 });
