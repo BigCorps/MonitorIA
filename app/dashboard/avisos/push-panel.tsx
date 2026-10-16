@@ -102,10 +102,10 @@ export function AvisosPushPanel() {
         setTestAvailable(false);
         setTestMessage("O teste deste aparelho já foi solicitado hoje.");
       } else {
-        setTestMessage("Não foi possível solicitar o teste. Os avisos automáticos continuam desativados.");
+        setTestMessage("Não foi possível confirmar o resultado. Se você recebeu a notificação, o teste funcionou. Evite solicitar outro hoje.");
       }
     } catch {
-      setTestMessage("Não foi possível confirmar o envio do teste. Evite repetir até verificarmos o resultado.");
+      setTestMessage("Não foi possível confirmar o resultado. Se você recebeu a notificação, o teste funcionou. Evite solicitar outro hoje.");
     } finally {setTestBusy(false);}
   }
 
