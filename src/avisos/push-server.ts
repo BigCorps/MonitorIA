@@ -121,18 +121,51 @@ export function createPushHandlers(deps: Dependencies) {
       });
       }
       const key = deps.env[app.variant === "vip" ? "ONESIGNAL_VIP_REST_API_KEY" : "ONESIGNAL_STANDARD_REST_API_KEY"]!;
-      const response = await provider("https://api.onesignal.com/apps/" + app.appId + "/users/by/external_id/" + encodeURIComponent(externalId), {
-        method: "GET", cache: "no-store", redirect: "error",
-        headers: { Authorization: "Key " + key, Accept: "application/json" },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw new PushAccessError(503, "push_confirmation_unavailable");
-      const remote = await response.json() as { identity?: { external_id?: string }; subscriptions?: Array<{ id?: string; enabled?: boolean; type?: string }> };
-      const subscription = Array.isArray(remote.subscriptions) ? remote.subscriptions.find(item => item.id === body.subscriptionId) : null;
-      if (remote.identity?.external_id !== externalId || subscription?.enabled !== true ||
-        !["ChromePush", "FirefoxPush", "SafariPush"].includes(subscription.type ?? "")) {
-        throw new PushAccessError(409, "push_not_confirmed");
+      // The provider can briefly lag behind a freshly granted browser permission.
+      // Retry READ-ONLY lookup once. Never create an alias or subscription server-side,
+      // accept a mismatched identity, or turn a provider error into confirmation.
+      let providerVerified = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await provider("https://api.onesignal.com/apps/" + app.appId + "/users/by/external_id/" + encodeURIComponent(externalId), {
+          method: "GET", cache: "no-store", redirect: "error",
+          headers: { Authorization: "Key " + key, Accept: "application/json" },
+          signal: AbortSignal.timeout(4000),
+        });
+        if (response.status === 401 || response.status === 403) {
+          console.warn("avisos_push_provider_auth_rejected", { variant: app.variant, status: response.status });
+          throw new PushAccessError(503, "push_provider_configuration_unavailable");
+        }
+        if (response.status === 404) {
+          if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 850)); continue; }
+          console.warn("avisos_push_provider_pending", { variant: app.variant, state: "user_not_found" });
+          throw new PushAccessError(503, "push_confirmation_pending");
+        }
+        if (!response.ok) {
+          console.warn("avisos_push_provider_unavailable", { variant: app.variant, status: response.status });
+          throw new PushAccessError(503, "push_confirmation_unavailable");
+        }
+        let remote: { identity?: { external_id?: string }; subscriptions?: Array<{ id?: string; enabled?: boolean; type?: string }> };
+        try { remote = await response.json(); }
+        catch { throw new PushAccessError(503, "push_confirmation_unavailable"); }
+        if (remote?.identity?.external_id !== externalId) {
+          console.warn("avisos_push_identity_mismatch", { variant: app.variant });
+          throw new PushAccessError(409, "push_identity_mismatch");
+        }
+        const subscription = Array.isArray(remote.subscriptions)
+          ? remote.subscriptions.find(item => item.id === body.subscriptionId) : null;
+        if (!subscription) {
+          if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 850)); continue; }
+          console.warn("avisos_push_provider_pending", { variant: app.variant, state: "subscription_not_found" });
+          throw new PushAccessError(503, "push_confirmation_pending");
+        }
+        if (subscription.enabled !== true ||
+          !["ChromePush", "FirefoxPush", "SafariPush", "SafariLegacyPush"].includes(subscription.type ?? "")) {
+          throw new PushAccessError(409, "push_not_confirmed");
+        }
+        providerVerified = true;
+        break;
       }
+      if (!providerVerified) throw new PushAccessError(503, "push_confirmation_pending");
       // Revalidate Auth/MFA and membership again after the external request. SQL CAS
       // rejects logout, organization changes and confirmations from stale tabs.
       const fresh = await deps.actor(request);
