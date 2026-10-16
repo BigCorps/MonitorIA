@@ -13,9 +13,9 @@ test("Avisos engine is only installed when disabled and after its private outbox
  assert.match(m,/delivery_enabled OR paid_enabled OR global_daily_limit<>0/);
  assert.match(m,/delivery_enabled from private.aviso_runtime/);
  assert.match(m,/grant execute on function public\.aviso_gateway_authorize\(uuid,uuid,text\) to service_role/i);
- for(const publicRoutine of [
-  'aviso_scan\(integer\)','aviso_claim\(\)','aviso_gateway_authorize\(uuid,uuid,text\)'
- ]) assert.match(m,new RegExp('revoke all on function public\\.'+publicRoutine+' from public,anon,authenticated','i'));
+ for(const signature of [
+  "aviso_scan(integer)","aviso_claim()","aviso_gateway_authorize(uuid,uuid,text)"
+ ]) assert.ok(m.includes("revoke all on function public."+signature+" from public,anon,authenticated"),signature);
 });
 test("Installing the engine does not rewrite Pesquisa IA, existing push, or enable delivery",()=>{
  for(const name of [
