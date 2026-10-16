@@ -65,11 +65,15 @@ export async function saveAvisoRuleAction(formData:FormData) {
 }
 export async function pauseAvisoRuleAction(formData:FormData) {
   const actor=await authorizedEditor(), id=uuid.parse(formData.get("id"));
-  const action=z.enum(["pause","draft","delete"]).parse(formData.get("operation"));
+  const action=z.enum(["pause","draft","activate","delete"]).parse(formData.get("operation"));
   const supabase=await createClient();
+  if(action==="activate"){
+    const {data:pilot,error:pilotError}=await supabase.rpc("aviso_pilot_customer_ready",{p_org:actor.organizationId});
+    if(pilotError || pilot!==true)throw Error("Ativação disponível somente para a empresa piloto autorizada.");
+  }
   const result=action==="delete"
     ? await supabase.from("aviso_rules").delete().eq("id",id).eq("organization_id",actor.organizationId)
-    : await supabase.from("aviso_rules").update({status:action==="pause"?"paused":"draft",updated_at:new Date().toISOString()})
+    : await supabase.from("aviso_rules").update({status:action==="pause"?"paused":action==="activate"?"active":"draft",updated_at:new Date().toISOString()})
       .eq("id",id).eq("organization_id",actor.organizationId);
   if(result.error)throw Error("Não foi possível atualizar este aviso.");
   revalidatePath("/dashboard/avisos");
@@ -114,6 +118,7 @@ async function resultOf(
       "A configuração de avisos ainda aguarda homologação.",
       "Não foi possível salvar o aviso. Confira seus dados e tente novamente.",
       "Não foi possível atualizar este aviso.",
+      "Ativação disponível somente para a empresa piloto autorizada.",
       "Não foi possível salvar os limites de avisos.",
       "Confira os limites de créditos e de mensagens.",
       "Confirme seu celular para este canal antes de autorizar o aviso.",
