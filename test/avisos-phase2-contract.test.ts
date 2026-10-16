@@ -131,7 +131,9 @@ test("read failures degrade gracefully without falsely showing zero credits",()=
  assert.match(data,/available:balance!==null/);
  assert.match(data,/recentActivityAvailable/);
  assert.match(data,/cameraListAvailable/);
- assert.match(page,/Indisponível/);
+ const display=read("src/avisos/balance-display.ts");
+ assert.match(display,/Indisponível/);
+ assert.match(page,/avisosBalanceDisplay\(workspace\.balance\)/);
  assert.match(page,/canVisitCreditsAndAlerts/);
  assert.match(page,/getStandardOnboardingState/);
 });

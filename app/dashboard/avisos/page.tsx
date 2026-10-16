@@ -8,6 +8,7 @@ import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catal
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
 import { AvisosPhonePanel } from "./phone-panel";
+import { avisosBalanceDisplay } from "@/src/avisos/balance-display";
 import { selectAvisoOrganizationAction } from "./actions";
 import { AvisosActionForm } from "./avisos-action-form";
 import styles from "./avisos.module.css";
@@ -109,6 +110,7 @@ export default async function AvisosPage() {
   const canConfigure = workspace.configurationEnabled && canManage;
   const cameraName = new Map(workspace.cameras.map(c=>[c.id,c.name]));
   const ruleName = new Map(workspace.rules.map(r=>[r.id,r.name]));
+  const balanceView = avisosBalanceDisplay(workspace.balance);
   return <main className="dashboard-shell">
     <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos" />
     <section className={`dashboard-content ${styles.avisosScope}`}>
@@ -125,9 +127,9 @@ export default async function AvisosPage() {
       <AvisosPhonePanel/>
 
       <section className={styles.overview} aria-label="Resumo dos avisos">
-        <article><span>Créditos da Pesquisa IA</span><strong>{!workspace.balance.available?"Indisponível":workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
+        <article><span>{balanceView.label}</span><strong>{balanceView.value}</strong><small>{balanceView.detail}</small></article>
         <article><span>Regras configuradas</span><strong>{workspace.rules.length}</strong><small>Suas preferências salvas</small></article>
-        <article><span>Avisos recebidos</span><strong>{workspace.history.length}</strong><small>Nenhuma notificação enviada ainda</small></article>
+        <article><span>Registros de avisos</span><strong>{workspace.history.length}</strong><small>{workspace.history.length?"Acontecimentos e resultados registrados; nem todos representam entregas.":"Nenhum aviso processado ainda"}</small></article>
       </section>
       {!workspace.schemaReady?<section className={styles.notice} role="status"><strong>Avisos temporariamente indisponíveis</strong><p>Não foi possível carregar suas configurações. Tente novamente mais tarde.</p></section>:
         !workspace.configurationEnabled?<section className={styles.notice} role="status"><strong>Configuração temporariamente indisponível</strong><p>Você poderá configurar seus avisos em breve.</p></section>:null}

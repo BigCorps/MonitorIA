@@ -38,6 +38,6 @@ test("draft UI degrades gracefully until dispatch tables and paid ledger go live
  assert.match(workspace,/history:ready && !history\.error/);
  assert.doesNotMatch(workspace,/const ready = .*history\.error/);
  assert.match(page,/const canConfigure = workspace\.configurationEnabled && canManage;/);
- assert.match(page,/Nenhuma notificação enviada ainda/);
+ assert.match(page,/Nenhum aviso processado ainda/);
  assert.match(editor,/status:"draft" as const/);
 });
