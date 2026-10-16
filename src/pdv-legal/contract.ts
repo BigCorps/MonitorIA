@@ -89,7 +89,8 @@ export function normalizePdvLegalSale(payload: unknown, branchHint?: string): Pd
       cancelled: yes(first(item, "isCancelado")),
       movedAt: pdvDate(first(item, "dtMovimento")),
       cancelledAt: pdvDate(first(item, "dtCancelamento")),
-      cancellationReason: scalar(first(item, "motivoCancelamento", "motivo")),
+      // Motivo textual pode conter dados pessoais; não persistir sem catálogo fechado homologado.
+      cancellationReason: null,
     };
   });
   const totalAmount = number(first(row, "valorTotal"));

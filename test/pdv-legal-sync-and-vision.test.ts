@@ -105,3 +105,8 @@ test("conciliação end-to-end funciona apenas com anotação confiável e venda
   assert.equal(result.status,"review");
   assert.equal(result.status==="review" ? result.difference : null,1);
 });
+
+test("metadados crus de trajetórias nunca entram no resumo visual inconclusivo",()=>{
+  const r=countCrossings(input([sample("SENSITIVE_TRACK_ID","SENSITIVE_TRACK_ID","occluded",4)]));
+  assert.doesNotMatch(JSON.stringify(r.visual),/SENSITIVE_TRACK_ID|samples|movement/);
+});

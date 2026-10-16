@@ -79,3 +79,15 @@ test("venda sem pagamento ou com horário sem fuso não vira alerta", () => {
   const noTimezone = normalizePdvLegalSale({ ...paidWithCancellation, dtAbertura: "2026-10-15T09:02:00" });
   assert.deepEqual(compareCheckout(base, [noTimezone]), { status: "inconclusive", reason: "clock" });
 });
+
+test("texto livre de cancelamento com PII não é retido",()=>{
+  const sensitive = normalizePdvLegalSale({
+    ...paidWithCancellation,
+    itens:[{codProduto:"X",codRef:"Y",quantidade:1,isCancelado:true,
+      dtMovimento:"2026-10-15T09:02:39-03:00",
+      dtCancelamento:"2026-10-15T09:02:40-03:00",
+      motivo:"Cliente SENSITIVE_PERSON CPF 000"}],
+  });
+  assert.equal(sensitive.items[0]?.cancellationReason,null);
+  assert.doesNotMatch(JSON.stringify(sensitive),/SENSITIVE_PERSON|CPF/);
+});

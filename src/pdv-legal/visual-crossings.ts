@@ -30,7 +30,12 @@ function instant(input: string): number {
 function inconclusive(input: CrossingInput, reason: CrossingResult["reason"]): CrossingResult {
   return {
     status: "inconclusive", reason, countedTracks: 0, returnedTracks: 0,
-    visual: { ...input, observedUnits: null, countConfidence: 0 },
+    visual: {
+      branchId: input.branchId, terminalId: input.terminalId,
+      startedAt: input.startedAt, endedAt: input.endedAt,
+      clockOffsetSeconds: input.clockOffsetSeconds,
+      observedUnits: null, countConfidence: 0,
+    },
   };
 }
 export function countCrossings(input: CrossingInput): CrossingResult {
