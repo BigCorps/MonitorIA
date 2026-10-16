@@ -17,7 +17,7 @@ export type VisualCheckout = {
 };
 
 export type CheckoutComparison =
-  | { status: "inconclusive"; reason: "visibility" | "clock" | "sale_missing" | "ambiguous" | "sale_unfinished" }
+  | { status: "inconclusive"; reason: "visibility" | "clock" | "sale_missing" | "ambiguous" | "sale_unfinished" | "quantity_semantics" }
   | { status: "matched" | "review"; saleKey: string; registeredUnits: number; observedUnits: number; difference: number };
 
 /** Correlaciona de modo conservador: mais de uma venda candidata nunca vira acusação/aviso. */
@@ -52,6 +52,9 @@ export function compareCheckout(
   const sale = matches[0]!;
   if (sale.zeroTotalCandidate || sale.reversed || !sale.receivedAt || !sale.paymentRecorded)
     return { status: "inconclusive", reason: "sale_unfinished" };
+  // Peso/fracionamento não equivale a número de embalagens; revisão apenas manual.
+  if (!sale.items.every(item => Number.isInteger(item.quantity)))
+    return { status: "inconclusive", reason: "quantity_semantics" };
   const diff = visual.observedUnits - sale.registeredUnits;
   return {
     status: diff === 0 ? "matched" : "review",
