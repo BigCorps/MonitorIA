@@ -27,3 +27,14 @@ test("Push opt-in UI never bypasses server configuration or dispatch gates", () 
   assert.match(server, /MONITORIA_PUSH_IDENTITY_SECRET/);
   assert.match(conf, /AVISOS_DELIVERY_ENABLED = false/);
 });
+
+test("device notification card is first in Standard and VIP dashboards", () => {
+  const page = read("app/dashboard/avisos/page.tsx");
+  const panel = read("app/dashboard/avisos/push-panel.tsx");
+  const position = page.indexOf("<AvisosPushPanel/>");
+  assert.ok(position > page.indexOf("</header>"));
+  assert.ok(position < page.indexOf("styles.overview"));
+  assert.ok(position < page.indexOf("<h2>Créditos e recargas</h2>"));
+  assert.match(panel, /A permissão foi concedida, mas ainda não conseguimos confirmar este aparelho/);
+  assert.doesNotMatch(panel, /Confira a permissão deste navegador e tente novamente/);
+});
