@@ -42,8 +42,12 @@ test("Mobile diagnostics and SMS receipt logging never expose phone, OTP or OneS
  assert.ok(panel.includes('data.delivery==="accepted"'));
  assert.ok(panel.includes('Não foi possível confirmar o envio do SMS'));
  assert.ok(route.includes('await requirePushActor(request)'));
- assert.ok(route.includes('z.enum(["worker_missing","subscription_missing","subscribed","worker_query_failed"])'));
- assert.ok(route.includes('variant:app.variant,state:parsed.data.state'));
+ assert.ok(route.includes('z.enum(["worker_missing","subscription_missing","subscribed","worker_query_failed"])')); 
+ assert.ok(route.includes("sdkTokenPresent:z.boolean().optional()"));
+ assert.ok(route.includes("sdkOptedIn:z.boolean().optional()"));
+ assert.ok(route.includes('variant:app.variant,...parsed.data')); 
+ assert.ok(browser.includes("sdkTokenPresent:Boolean(sdk?.User.PushSubscription.token)"));
+ assert.ok(!browser.includes("sdkToken: sdk?.User.PushSubscription.token"));
  assert.ok(!route.includes("console.log(request"));
  assert.ok(browser.includes('if (!nativeReady)'));
  assert.ok(browser.includes('reportPushNativeFailure'));
