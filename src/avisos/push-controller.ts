@@ -141,9 +141,12 @@ export class PushController {
         // Official v16/DesafIA sequence: required -> init (loader), then given.
         await this.sdkStep(async () => { await sdk.setConsentGiven(true); }); this.check(epoch);
         if (sdk.User.externalId !== context.externalId) {
-          // An earlier account must be disabled before rebinding; same account is untouched.
-          await this.sdkStep(() => sdk.User.PushSubscription.optOut()); this.check(epoch);
-          if (sdk.User.externalId) { await this.sdkStep(() => sdk.logout()); this.check(epoch); }
+          // Do NOT optOut on a fresh anonymous SDK instance: it can create
+          // a disabled subscription in OneSignal before the user opts in.
+          // A different logged-in owner is never changed by this workflow.
+          if (sdk.User.externalId) {
+            this.quarantine(); throw Error("push_context_replaced");
+          }
           await this.sdkStep(() => sdk.login(context.externalId!)); this.check(epoch);
         }
         this.listen(sdk, true);
@@ -258,9 +261,11 @@ export class PushController {
           await this.confirmCurrent(epoch);
           return; // native permission requires its separate user-gesture button
         }
-        if (!sdk.User.PushSubscription.optedIn || !sdk.User.PushSubscription.id) {
-          await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
-        }
+        // This is a direct user click, not passive restore. Browser permission
+        // and an SDK subscription id alone do not mean that OneSignal has
+        // enabled the subscription (field QA: REST returned enabled=false).
+        // Explicitly opt in even if the SDK's local optedIn flag is stale.
+        await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
         await this.waitForSubscription(sdk, epoch);
         await this.confirmCurrent(epoch);
         if (this.value.phase !== "verified") throw Error("push_subscription_pending");
