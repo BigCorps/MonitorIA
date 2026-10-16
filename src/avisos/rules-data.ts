@@ -22,12 +22,13 @@ export type AvisosWorkspace = {
   cameras:{id:string;name:string}[]; rules:AvisoRuleRow[]; history:AvisoDispatchRow[];
   recentCandidates:RecentAvisoCandidate[];
   spendingLimits:{monthlyCreditCap:number;dailyPaidMessageCap:number};
+  selfRecipientRuleIds:string[]; recipientSelectionAvailable:boolean;
 };
 function schemaMissing(code?: string) { return code === "42P01" || code === "PGRST205"; }
 export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWorkspace> {
   const client = await createClient();
   const since = new Date(Date.now()-7*24*60*60*1000).toISOString();
-  const [balance, cameras, rules, history, intelligent, operational, limits] = await Promise.all([
+  const [balance, cameras, rules, history, intelligent, operational, limits, recipients] = await Promise.all([
     getAssistantBalance(organizationId).catch(()=>null),
     client.from("cameras").select("id,name").eq("organization_id",organizationId).order("name"),
     client.from("aviso_rules").select("id,name,alert_code,source_kind,camera_id,camera_scope,channel,status,cooldown_minutes,daily_limit,monthly_credit_limit,created_at")
@@ -40,6 +41,7 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
       .eq("organization_id",organizationId).gte("last_observed_at",since).order("last_observed_at",{ascending:false}).limit(15),
     client.from("aviso_organization_limits").select("monthly_credit_cap,daily_paid_message_cap")
       .eq("organization_id",organizationId).maybeSingle(),
+    client.rpc("aviso_self_rule_recipients",{p_org:organizationId}),
   ]);
   // Operational read failures must not crash the existing OneSignal panel.
   // Fail closed for rule edits and never present a missing balance as zero.
@@ -73,5 +75,8 @@ export async function getAvisosWorkspace(organizationId:string):Promise<AvisosWo
     history:ready && !history.error?(history.data??[]) as AvisoDispatchRow[]:[],
     recentCandidates,
     spendingLimits:{monthlyCreditCap:Number(limits.data?.monthly_credit_cap??0),dailyPaidMessageCap:Number(limits.data?.daily_paid_message_cap??0)},
+    recipientSelectionAvailable:!recipients.error && Array.isArray(recipients.data),
+    selfRecipientRuleIds:!recipients.error && Array.isArray(recipients.data)
+      ? recipients.data.filter((id):id is string=>typeof id==="string" && /^[0-9a-f-]{36}$/i.test(id)) : [],
   };
 }
