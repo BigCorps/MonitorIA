@@ -53,6 +53,8 @@ export function AvisosPushPanel() {
         setError("Confirme novamente sua autorização abaixo para concluir a ativação.");
       } else if (reason instanceof Error && ["push_reload_required","push_context_replaced","push_sdk_timeout"].includes(reason.message)) {
         setError("Não foi possível concluir. Atualize a página e tente novamente.");
+      } else if (reason instanceof PushClientError && reason.code === "push_native_subscription_pending") {
+        setError("O navegador autorizou as notificações, mas ainda não criou a assinatura. Aguarde alguns segundos e tente concluir novamente.");
       } else if (reason instanceof PushClientError && ["push_confirmation_pending","push_confirmation_unavailable","push_not_confirmed"].includes(reason.code)) {
         setError("A permissão foi concedida, mas ainda não conseguimos confirmar este aparelho. Aguarde alguns segundos e toque novamente em Concluir ativação.");
       } else if (reason instanceof PushClientError && reason.code === "push_provider_configuration_unavailable") {

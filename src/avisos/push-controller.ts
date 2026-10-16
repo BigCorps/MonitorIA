@@ -222,6 +222,11 @@ export class PushController {
         if (this.permission() !== "granted") { await this.confirmCurrent(epoch); return; }
         const fresh = await (this.deps.readContext ?? this.deps.context)(); this.check(epoch);
         if (!this.valid(fresh) || fresh.externalId !== context.externalId || fresh.sessionKey !== context.sessionKey) throw new Error("push_identity_changed");
+        // OneSignal v16 Notifications.requestPermission() calls registerForPush(),
+        // which creates the actual PushManager subscription. Native
+        // Notification.requestPermission() + optIn() only changes permissions and
+        // local opted-out state, leaving no Web Push token (field QA).
+        await this.sdkStep(() => sdk.Notifications.requestPermission()); this.check(epoch);
         await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
         await this.waitForSubscription(sdk, epoch);
         await this.confirmCurrent(epoch);
@@ -264,6 +269,9 @@ export class PushController {
         // This is a direct user click, not passive restore. Browser permission
         // and an SDK subscription id alone do not mean that OneSignal has
         // enabled the subscription (field QA: REST returned enabled=false).
+        // Register the native PushManager subscription through OneSignal's
+        // supported API, even if Chrome already granted permission.
+        await this.sdkStep(() => sdk.Notifications.requestPermission()); this.check(epoch);
         // Explicitly opt in even if the SDK's local optedIn flag is stale.
         await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
         await this.waitForSubscription(sdk, epoch);

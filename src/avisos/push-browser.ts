@@ -78,6 +78,15 @@ export function pushSupported() {
   return typeof window !== "undefined" && window.isSecureContext && "Notification" in window &&
     "serviceWorker" in navigator && "PushManager" in window;
 }
+/** Native PushManager is authoritative: OneSignal optedIn / ID may reflect only
+ * an unverified server-side record. Never inspect or touch root PWA workers. */
+export async function hasNativePushSubscription(serviceWorker: Pick<ServiceWorkerContainer, "getRegistration">, origin: string) {
+  const scope = new URL(PUSH_WORKER_SCOPE, origin).href;
+  const registration = await serviceWorker.getRegistration(scope);
+  if (!registration || registration.scope !== scope) return false;
+  return Boolean(await registration.pushManager.getSubscription());
+}
+
 /** getRegistration can return a root PWA worker. Never unsubscribe/unregister it. */
 export async function unsubscribeOwnWorker(serviceWorker: ServiceWorkerContainer, origin: string) {
   const scope = new URL(PUSH_WORKER_SCOPE, origin).href;
@@ -179,6 +188,18 @@ export function browserPushController() {
       return context;
     },
     confirm: async subscriptionId => {
+      // The SDK's local optedIn and subscription ID can both be truthy with no
+      // browser push token (observed on VIP and Standard). Never claim success
+      // or query OneSignal for a token-less record.
+      let nativeReady = false;
+      if ("serviceWorker" in navigator) {
+        for (let attempt = 0; attempt < 16; attempt++) {
+          nativeReady = await hasNativePushSubscription(navigator.serviceWorker, win.location.origin);
+          if (nativeReady) break;
+          await new Promise<void>(resolve => win.setTimeout(resolve, 250));
+        }
+      }
+      if (!nativeReady) throw new PushClientError(409, "push_native_subscription_pending");
       const context = await readPushContext();
       const receipt = await jsonRequest({ action: "confirm", subscriptionId, generation: context.generation });
       return receipt.confirmed === true && receipt.persisted === true;
