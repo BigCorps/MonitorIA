@@ -1,4 +1,4 @@
-import { PUSH_SDK_URL, PUSH_WORKER_SCOPE, pushAppForOrigin, pushInitOptions } from "./push-config";
+import { PUSH_SDK_URL, PUSH_WORKER_PATH, PUSH_WORKER_SCOPE, pushAppForOrigin, pushInitOptions } from "./push-config";
 import { PushController } from "./push-controller";
 import { PushClientError, type OneSignalV16, type PushContext, type PushPermission } from "./push-types";
 
