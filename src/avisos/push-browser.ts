@@ -155,9 +155,20 @@ export function browserPushController() {
       const context = await jsonRequest({ action: "prepare", consent: true });
       if (context.registrationEnabled && typeof context.sessionKey === "string" && typeof context.externalId === "string") {
         const now = Date.now();
+        const serverExpiry = Date.parse(context.expiresAt ?? "");
+        if (!Number.isFinite(serverExpiry) || serverExpiry <= now) throw Error("push_consent_not_saved");
+        // The server is authoritative for the lease. Use the EARLIER expiration
+        // to avoid rejecting a valid server lease when device clock trails UTC
+        // slightly; every restore/confirmation still revalidates on the server.
+        const expiry = Math.min(serverExpiry, now + 30 * 86400000);
         const consent: RememberedPushConsent = { version: 2, sessionKey: context.sessionKey, externalId: context.externalId,
-          origin: context.origin, appId: context.appId!, generation: context.generation, consentedAt: now, expiresAt: context.expiresAt ? Date.parse(context.expiresAt) : now };
-        try { win.localStorage.setItem(PUSH_CONTEXT_STORAGE_KEY, JSON.stringify(consent)); } catch {}
+          origin: context.origin, appId: context.appId!, generation: context.generation, consentedAt: now, expiresAt: expiry };
+        try {
+          win.localStorage.setItem(PUSH_CONTEXT_STORAGE_KEY, JSON.stringify(consent));
+          const stored = parseRememberedPushConsent(win.localStorage.getItem(PUSH_CONTEXT_STORAGE_KEY), win.location.origin);
+          if (!stored || stored.sessionKey !== context.sessionKey || stored.externalId !== context.externalId)
+            throw Error("push_consent_not_saved");
+        } catch { throw Error("push_consent_not_saved"); }
         win.dispatchEvent(new Event(PUSH_CONTEXT_EVENT));
       }
       return context;
