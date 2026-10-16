@@ -48,7 +48,7 @@ export function AvisosPushPanel() {
       if (reason instanceof Error && reason.message === "push_coordination_unavailable") {
         setError("Para ativar as notificações, use um navegador atualizado.");
       } else if (reason instanceof Error && reason.message === "push_subscription_pending") {
-        setError("Seu navegador já autorizou. Ainda estamos concluindo a inscrição neste aparelho. Toque em Concluir ativação novamente.");
+        setError("As notificações estão permitidas no navegador, mas a assinatura deste aparelho ainda não foi concluída. Não é necessário limpar os dados do site.");
       } else if (reason instanceof Error && reason.message === "push_consent_not_saved") {
         setError("Não foi possível salvar sua autorização neste navegador. Permita que o site armazene dados e tente novamente.");
       } else if (reason instanceof Error && reason.message === "push_consent_missing") {
@@ -57,9 +57,9 @@ export function AvisosPushPanel() {
       } else if (reason instanceof Error && ["push_reload_required","push_context_replaced","push_sdk_timeout"].includes(reason.message)) {
         setError("Não foi possível concluir. Atualize a página e tente novamente.");
       } else if (reason instanceof PushClientError && reason.code === "push_native_subscription_pending") {
-        setError("O navegador autorizou as notificações, mas ainda não criou a assinatura. Aguarde alguns segundos e tente concluir novamente.");
+        setError("O navegador permitiu notificações, mas ainda não criou uma assinatura Push válida neste aparelho. A ativação permanece pendente; não é necessário apagar cookies ou alterar permissões.");
       } else if (reason instanceof PushClientError && ["push_confirmation_pending","push_confirmation_unavailable","push_not_confirmed"].includes(reason.code)) {
-        setError("A permissão foi concedida, mas ainda não conseguimos confirmar este aparelho. Aguarde alguns segundos e toque novamente em Concluir ativação.");
+        setError("A permissão foi concedida, mas a assinatura Push deste aparelho ainda não foi confirmada. Os avisos automáticos continuam desativados.");
       } else if (reason instanceof PushClientError && reason.code === "push_provider_configuration_unavailable") {
         setError("A autorização foi aceita, mas a conexão para concluir a ativação está temporariamente indisponível. Tente novamente mais tarde.");
       } else if (reason instanceof PushClientError && ["push_identity_mismatch","push_context_changed","push_context_missing"].includes(reason.code)) {
