@@ -32,7 +32,7 @@ export const AvisoRuleInput = z.object({
 });
 export type AvisoRuleValues = z.infer<typeof AvisoRuleInput>;
 export function getAvisoKind(code: string) { return AVISO_KINDS.find(x => x.code === code) ?? null; }
-export function channelLabel(channel: string) { return channel === "push" ? "Push gratuito" : channel === "sms" ? "SMS · 1 crédito" : "WhatsApp · 1 crédito"; }
+export function channelLabel(channel: string) { return channel === "push" ? "Neste aparelho · grátis" : channel === "sms" ? "SMS · 1 crédito" : "WhatsApp · 1 crédito"; }
 
 /** Future deterministic matching. Never sends or debits; requires one organization and explicit camera scope. */
 export function avisoMatches(rule: {
