@@ -2,7 +2,7 @@ import type { PdvLegalSale } from "./contract";
 
 /** Data sem timezone NÃO prova sincronização entre PDV, servidor e câmera. */
 function safeEpoch(value: string | null): number {
-  if (!value || !/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value)) return NaN;
+  if (!value || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return NaN;
   return Date.parse(value);
 }
 
