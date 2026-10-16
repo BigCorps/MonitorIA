@@ -38,3 +38,15 @@ test("device notification card is first in Standard and VIP dashboards", () => {
   assert.match(panel, /A permissão foi concedida, mas ainda não conseguimos confirmar este aparelho/);
   assert.doesNotMatch(panel, /Confira a permissão deste navegador e tente novamente/);
 });
+
+test("expired or missing local Push consent shows an opt-in path, not impossible confirmation", () => {
+  const panel = read("app/dashboard/avisos/push-panel.tsx");
+  assert.match(panel, /const \[hasConsent, setHasConsent\] = useState\(false\)/);
+  assert.match(panel, /const preparing = \[[^\]]+\]\.includes\(state\.phase\) \|\| !hasConsent/);
+  assert.match(panel, /const needsConfirmation = hasConsent &&/);
+  assert.match(panel, /const needsPermission = hasConsent &&/);
+  assert.match(panel, /if \(!rememberedPushConsent\(\)\) \{ setHasConsent\(false\); return; \}/);
+  assert.match(panel, /await browserPushController\(\)\.prepare\(consent\)/);
+  assert.match(panel, /push_consent_not_saved/);
+  assert.match(panel, /PUSH_CONTEXT_EVENT/);
+});
