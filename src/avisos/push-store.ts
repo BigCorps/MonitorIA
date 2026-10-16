@@ -10,7 +10,11 @@ export const pushStore: PushStore = {
       p_alias: input.externalId ?? null, p_generation: input.generation ?? null,
       p_subscription: input.subscriptionId ?? null,
     });
-    if (result.error) throw Error("push_persistence_unavailable");
+    if (result.error) {
+      // A low-cardinality diagnostic only: no user, org, device, token or SQL text.
+      console.warn("avisos_push_rpc_unavailable", { action, code: result.error.code });
+      throw Error("push_persistence_unavailable");
+    }
     return result.data as { generation?: number; expiresAt?: string; persisted?: boolean; revoked?: boolean; enrollmentEnabled?: boolean } | null;
   },
 };
