@@ -25,6 +25,14 @@ export default async function AvisoEvidencePage({ params }: { params: Promise<{ 
     throw new Error("Não foi possível verificar o acesso. Tente novamente.");
   }
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  // The controlled Meta QA has no real event or receipt; explain this clearly
+  // after authentication instead of presenting it as customer evidence.
+  if (id==="00000000-0000-4000-8000-000000000000")
+    return <main className="dashboard-content">
+      <h1>Mensagem de teste</h1>
+      <p>Esta notificação foi enviada apenas para validar o canal. Nenhuma ocorrência real ou gravação está associada ao teste.</p>
+      <Link href="/dashboard/avisos">Voltar aos avisos</Link>
+    </main>;
   const supabase=await createClient();
   const receipt=await supabase.rpc("aviso_evidence_receipt",{p_receipt:id,p_org:actor.organizationId});
   if(receipt.error || !receipt.data || typeof receipt.data!=="object" || Array.isArray(receipt.data)) notFound();
