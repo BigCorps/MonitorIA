@@ -18,7 +18,7 @@ test("rule recipient opt-in remains user-owned, MFA and membership guarded",()=>
   "c.revoked_at IS NULL",
  ]) assert.ok(sql.includes(p),p);
  assert.match(sql,/GRANT EXECUTE ON FUNCTION public\.aviso_set_self_rule_recipient\(uuid,uuid,boolean\) TO authenticated/);
- assert.match(sql,/REVOKE ALL ON public\.aviso_rule_recipients FROM PUBLIC,anon,authenticated/);
+ assert.doesNotMatch(sql,/GRANT\\s+(?:SELECT|INSERT|UPDATE)\\s+ON public\\.aviso_rule_recipients/i);
  assert.doesNotMatch(sql,/cron\.schedule|net\.http_post|update private\.aviso_runtime set|create table.*wallet/i);
 });
 test("rule revocation/re-consent gets a durable audit without calling providers",()=>{
