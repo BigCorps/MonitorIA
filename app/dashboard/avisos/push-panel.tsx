@@ -12,6 +12,9 @@ export function AvisosPushPanel() {
   const [consent, setConsent] = useState(false);
   const [hasConsent, setHasConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [testAvailable, setTestAvailable] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testMessage, setTestMessage] = useState("");
   const [error, setError] = useState("");
   const [state, setState] = useState<PushState>({
     phase: "idle", permission: "default", optedIn: false, subscriptionId: null, identityConfirmed: false,
@@ -72,6 +75,38 @@ export function AvisosPushPanel() {
   const available = config?.registrationEnabled === true;
   const verified = state.phase === "verified" && state.optedIn && state.identityConfirmed;
   const hasDevice = verified || state.phase === "revoked" || state.phase === "revalidation_pending";
+  useEffect(() => {
+    if(!verified) { setTestAvailable(false); return; }
+    let live=true;
+    void fetch("/api/avisos/push-test", { cache:"no-store",credentials:"same-origin" })
+      .then(async response => response.ok ? response.json() as Promise<{available?:boolean}> : {available:false})
+      .then(data => { if(live) setTestAvailable(data.available===true); })
+      .catch(() => { if(live) setTestAvailable(false); });
+    return () => { live=false; };
+  }, [verified]);
+  async function sendSingleTest() {
+    if(testBusy || !testAvailable || !verified) return;
+    setTestBusy(true);setTestMessage("");
+    try {
+      const response=await fetch("/api/avisos/push-test",{
+        method:"POST",credentials:"same-origin",cache:"no-store",
+        headers:{"Content-Type":"application/json"},body:"{}",
+      });
+      const result=await response.json() as {ok?:boolean;accepted?:boolean;error?:string};
+      if(response.ok && result.accepted===true) {
+        setTestAvailable(false);
+        setTestMessage("Teste enviado para este aparelho. Confira as notificações; o recebimento pode levar alguns segundos.");
+      } else if(response.status===429) {
+        setTestAvailable(false);
+        setTestMessage("O teste deste aparelho já foi solicitado hoje.");
+      } else {
+        setTestMessage("Não foi possível solicitar o teste. Os avisos automáticos continuam desativados.");
+      }
+    } catch {
+      setTestMessage("Não foi possível confirmar o envio do teste. Evite repetir até verificarmos o resultado.");
+    } finally {setTestBusy(false);}
+  }
+
   // When the feature is not available, hide its entire setup panel rather than
   // showing consumers disabled checklists, service names or technical diagnostics.
   if (!available && !hasDevice) return null;
@@ -126,6 +161,12 @@ export function AvisosPushPanel() {
         Concluir ativação
       </button>
     </div> : null}
+    {verified && testAvailable ? <div className={styles.actions}>
+      <button type="button" disabled={busy || testBusy} onClick={() => void sendSingleTest()}>
+        {testBusy ? "Enviando teste…" : "Enviar notificação de teste"}
+      </button>
+    </div> : null}
+    {testMessage ? <p className={styles.status} role="status">{testMessage}</p> : null}
     {(hasDevice || state.optedIn) && supported === true ? <div className={styles.actions}>
       <button type="button" className={styles.secondary} disabled={busy}
         onClick={() => void run(() => browserPushController().revoke(), true)}>
