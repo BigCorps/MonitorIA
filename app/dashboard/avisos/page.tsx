@@ -182,7 +182,7 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ACOMPANHAMENTO</span><h2>Histórico de avisos</h2></div><span>Últimos 100</span></div>
         {workspace.history.length?<div className={styles.historyTable}>
           <table><thead><tr><th>Data</th><th>Aviso</th><th>Canal</th><th>Situação</th><th>Crédito</th></tr></thead><tbody>
-            {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}</td><td>{channelLabel(d.channel)}</td><td>{({"matched":"Identificado","blocked":"Bloqueado","pending":"Aguardando","sending":"Enviando","accepted":"Aceito","delivered":"Entregue","failed":"Falhou","manual_review":"Em conferência","refunded":"Estornado"} as Record<string,string>)[d.status]??"Em processamento"}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
+            {workspace.history.map(d=><tr key={d.id}><td>{localDate(d.created_at)}</td><td>{ruleName.get(d.rule_id??"")??"Aviso anterior"}{d.recipient_user_id===user.id && (d.status==="accepted" || d.status==="delivered")?<div><Link href={"/avisos/e/"+d.evidence_receipt_id}>Ver evidência</Link></div>:null}</td><td>{channelLabel(d.channel)}</td><td>{({"matched":"Identificado","blocked":"Bloqueado","pending":"Aguardando","sending":"Enviando","accepted":"Aceito","delivered":"Entregue","failed":"Falhou","manual_review":"Em conferência","refunded":"Estornado"} as Record<string,string>)[d.status]??"Em processamento"}</td><td>{d.credit_usage_event_id?"Vinculado":"Não debitado"}</td></tr>)}
           </tbody></table>
         </div>:<p className={styles.empty}>Seus avisos recebidos aparecerão aqui.</p>}
       </section>
