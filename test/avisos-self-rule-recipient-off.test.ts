@@ -26,6 +26,8 @@ test("rule revocation/re-consent gets a durable audit without calling providers"
  assert.ok(sql.includes("aviso_rule_recipient_audit_change"));
  assert.ok(sql.includes("pg_advisory_xact_lock"));
  assert.ok(sql.includes("OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL"));
+ assert.ok(sql.includes("aviso_revoke_rule_recipients_on_change"));
+ for(const field of ["OLD.channel","OLD.alert_code","OLD.camera_id","OLD.camera_scope"]) assert.ok(sql.includes(field),field);
  assert.match(sql,/ON CONFLICT\(rule_id,user_id\) DO UPDATE/);
  assert.ok(sql.includes("WHERE rule_id=p_rule AND organization_id=p_org AND user_id=v_user AND revoked_at IS NULL"));
 });
