@@ -60,7 +60,7 @@ export function AvisosPhonePanel(){
   catch(error){setMessage(error instanceof Error?error.message:"Tente novamente mais tarde.");}
   finally{setBusy(false);}
  }
- if(!ready)return null;
+ if(!ready || (!available && active.length===0))return null;
  return <section className={styles.card} aria-labelledby="avisos-phone-title">
   <span className={styles.eyebrow}>NO SEU CELULAR</span>
   <h2 id="avisos-phone-title">SMS e WhatsApp</h2>
