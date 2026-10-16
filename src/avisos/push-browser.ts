@@ -25,6 +25,19 @@ export function parseRememberedPushConsent(raw: string | null, origin: string, n
     return value;
   } catch { return null; }
 }
+/** Convert the server's authoritative expiry into a locally bounded consent marker.
+ * Browser clock may be a little behind the DB clock, but a marker never extends
+ * the server's lease and every subsequent read is revalidated server-side. */
+export function buildRememberedPushConsent(context: PushContext, now = Date.now()): RememberedPushConsent {
+  const serverExpiry = Date.parse(context.expiresAt ?? "");
+  if (!Number.isFinite(serverExpiry) || serverExpiry <= now || !context.sessionKey || !context.externalId || !context.appId)
+    throw Error("push_consent_not_saved");
+  return {
+    version: 2, sessionKey: context.sessionKey, externalId: context.externalId,
+    origin: context.origin, appId: context.appId, generation: context.generation,
+    consentedAt: now, expiresAt: Math.min(serverExpiry, now + 30 * 86400000),
+  };
+}
 export function rememberedPushConsent(): RememberedPushConsent | null {
   try { return parseRememberedPushConsent(window.localStorage.getItem(PUSH_CONTEXT_STORAGE_KEY), window.location.origin); } catch { return null; }
 }
@@ -154,15 +167,7 @@ export function browserPushController() {
     context: async () => {
       const context = await jsonRequest({ action: "prepare", consent: true });
       if (context.registrationEnabled && typeof context.sessionKey === "string" && typeof context.externalId === "string") {
-        const now = Date.now();
-        const serverExpiry = Date.parse(context.expiresAt ?? "");
-        if (!Number.isFinite(serverExpiry) || serverExpiry <= now) throw Error("push_consent_not_saved");
-        // The server is authoritative for the lease. Use the EARLIER expiration
-        // to avoid rejecting a valid server lease when device clock trails UTC
-        // slightly; every restore/confirmation still revalidates on the server.
-        const expiry = Math.min(serverExpiry, now + 30 * 86400000);
-        const consent: RememberedPushConsent = { version: 2, sessionKey: context.sessionKey, externalId: context.externalId,
-          origin: context.origin, appId: context.appId!, generation: context.generation, consentedAt: now, expiresAt: expiry };
+        const consent = buildRememberedPushConsent(context);
         try {
           win.localStorage.setItem(PUSH_CONTEXT_STORAGE_KEY, JSON.stringify(consent));
           const stored = parseRememberedPushConsent(win.localStorage.getItem(PUSH_CONTEXT_STORAGE_KEY), win.location.origin);
