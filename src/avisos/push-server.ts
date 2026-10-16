@@ -72,6 +72,14 @@ export function createPushHandlers(deps: Dependencies) {
   const safe = (handler: (request: Request) => Promise<Response>) => async (request: Request) => {
     try { return await handler(request); }
     catch (error) {
+      // Field QA: log only route class, variant and stable failure category.
+      // Never include user identifiers, device IDs, cookies, credentials or payloads.
+      if (request.method === "POST") {
+        const variant = pushAppForOrigin(new URL(request.url).origin)?.variant ?? "unknown";
+        console.warn("avisos_push_activation_failure", {
+          variant, category: error instanceof PushAccessError ? error.code : "unexpected_server_error",
+        });
+      }
       if (error instanceof PushAccessError) return json({ ok: false, error: error.code }, error.status, error.status === 429 ? { "Retry-After": "60" } : {});
       return json({ ok: false, error: "push_unavailable" }, 503);
     }

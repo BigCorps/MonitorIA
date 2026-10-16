@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { browserPushController, pushSupported, readPushContext } from "@/src/avisos/push-browser";
+import { browserPushController, pushSupported, readPushContext, rememberedPushConsent, PUSH_CONTEXT_EVENT } from "@/src/avisos/push-browser";
 import { PushClientError, type PushContext, type PushState } from "@/src/avisos/push-types";
 import styles from "./avisos.module.css";
 
@@ -10,6 +10,7 @@ export function AvisosPushPanel() {
   const [config, setConfig] = useState<PushContext | null>(null);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [consent, setConsent] = useState(false);
+  const [hasConsent, setHasConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [state, setState] = useState<PushState>({
@@ -20,10 +21,20 @@ export function AvisosPushPanel() {
     const controller = browserPushController();
     setSupported(pushSupported());
     setState(controller.snapshot);
+    const refreshConsent = () => { if (mounted) setHasConsent(rememberedPushConsent() !== null); };
+    refreshConsent();
+    window.addEventListener(PUSH_CONTEXT_EVENT, refreshConsent);
+    window.addEventListener("storage", refreshConsent);
+    window.addEventListener("pageshow", refreshConsent);
     const unsubscribe = controller.subscribe(() => { if (mounted) setState(controller.snapshot); });
     void readPushContext().then(value => { if (mounted) setConfig(value); })
       .catch(() => { if (mounted) setConfig(null); });
-    return () => { mounted = false; unsubscribe(); };
+    return () => {
+      mounted = false; unsubscribe();
+      window.removeEventListener(PUSH_CONTEXT_EVENT, refreshConsent);
+      window.removeEventListener("storage", refreshConsent);
+      window.removeEventListener("pageshow", refreshConsent);
+    };
   }, []);
 
   const run = async (operation: () => Promise<void>, revocation = false) => {
@@ -35,8 +46,11 @@ export function AvisosPushPanel() {
         setError("Para ativar as notificações, use um navegador atualizado.");
       } else if (reason instanceof Error && reason.message === "push_subscription_pending") {
         setError("Seu navegador já autorizou. Ainda estamos concluindo a inscrição neste aparelho. Toque em Concluir ativação novamente.");
+      } else if (reason instanceof Error && reason.message === "push_consent_not_saved") {
+        setError("Não foi possível salvar sua autorização neste navegador. Permita que o site armazene dados e tente novamente.");
       } else if (reason instanceof Error && reason.message === "push_consent_missing") {
-        setError("Para continuar, atualize a página e autorize novamente as notificações deste aparelho.");
+        setHasConsent(false);
+        setError("Confirme novamente sua autorização abaixo para concluir a ativação.");
       } else if (reason instanceof Error && ["push_reload_required","push_context_replaced","push_sdk_timeout"].includes(reason.message)) {
         setError("Não foi possível concluir. Atualize a página e tente novamente.");
       } else if (reason instanceof PushClientError && ["push_confirmation_pending","push_confirmation_unavailable","push_not_confirmed"].includes(reason.code)) {
@@ -50,7 +64,7 @@ export function AvisosPushPanel() {
           ? "Não foi possível concluir o cancelamento. Bloqueie também as notificações nas configurações do aparelho."
           : "Não foi possível concluir a ativação agora. Aguarde alguns segundos e tente novamente.");
       }
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setHasConsent(rememberedPushConsent() !== null); }
   };
 
   const available = config?.registrationEnabled === true;
@@ -61,9 +75,11 @@ export function AvisosPushPanel() {
   if (!available && !hasDevice) return null;
 
   const blocked = state.permission === "denied" || state.permission === "unsupported";
-  const preparing = ["idle","revoked","unavailable"].includes(state.phase);
-  const needsPermission = state.phase === "permission_required";
-  const needsConfirmation = ["confirmation_required","revalidation_pending"].includes(state.phase);
+  // Never offer an impossible "complete" action after consent disappears.
+  // Explicit opt-in is required before creating a fresh, user-scoped lease.
+  const preparing = ["idle","revoked","unavailable"].includes(state.phase) || !hasConsent;
+  const needsPermission = hasConsent && state.phase === "permission_required";
+  const needsConfirmation = hasConsent && ["confirmation_required","revalidation_pending"].includes(state.phase);
   return <section className={styles.card} aria-labelledby="avisos-device-title">
     <span className={styles.eyebrow}>NO SEU APARELHO</span>
     <h2 id="avisos-device-title">Notificações neste aparelho</h2>
@@ -85,7 +101,10 @@ export function AvisosPushPanel() {
       </label>
       <div className={styles.actions}>
         <button type="button" disabled={!consent || busy}
-          onClick={() => void run(() => browserPushController().prepare(consent))}>
+          onClick={() => void run(async () => {
+            await browserPushController().prepare(consent);
+            if (!rememberedPushConsent()) throw Error("push_consent_not_saved");
+          })}>
           Ativar neste aparelho
         </button>
       </div>
@@ -98,7 +117,10 @@ export function AvisosPushPanel() {
     </div> : null}
     {available && needsConfirmation && supported === true ? <div className={styles.actions}>
       <button type="button" disabled={busy}
-        onClick={() => void run(() => browserPushController().completeActivation())}>
+        onClick={() => {
+          if (!rememberedPushConsent()) { setHasConsent(false); return; }
+          void run(() => browserPushController().completeActivation());
+        }}>
         Concluir ativação
       </button>
     </div> : null}
