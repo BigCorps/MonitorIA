@@ -457,3 +457,44 @@ test("remembered Push consent honors database expiry even if device clock lags",
   assert.throws(() => buildRememberedPushConsent({ ...context, expiresAt: "bad-date" }, now), /push_consent_not_saved/);
   assert.throws(() => buildRememberedPushConsent({ ...context, expiresAt: new Date(now - 1).toISOString() }, now), /push_consent_not_saved/);
 });
+
+test("new Standard and VIP devices never optOut just to assign an external identity", async () => {
+  for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
+    const f = fixture(origin);
+    // Previously prepare() called optOut() on a brand-new SDK identity,
+    // leaving the provider REST subscription disabled in field testing.
+    f.sdk.User.PushSubscription.optOut = async () => { throw Error("optOut_must_not_run_for_anonymous"); };
+    await f.controller.prepare(true);
+    assert.equal(f.sdk.User.externalId, f.context.externalId);
+    assert.equal(f.calls.filter(x => x === "login").length, 1);
+    assert.ok(!f.calls.includes("logout"));
+    assert.ok(!f.calls.includes("optOut"));
+    assert.ok(!f.calls.includes("optIn")); // Only an explicit permission/activation click opts in.
+    assert.equal(f.controller.snapshot.identityConfirmed, false);
+  }
+});
+
+test("unknown foreign SDK account is never opted out or reassigned during prepare", async () => {
+  const f = fixture("https://vip.monitoria.cam");
+  f.sdk.User.externalId = "synthetic-other-account";
+  await assert.rejects(() => f.controller.prepare(true), /context_replaced/);
+  for (const action of ["optOut", "logout", "login", "optIn", "native", "clear", "confirm"])
+    assert.ok(!f.calls.includes(action), action);
+  assert.equal(f.sdk.User.externalId, "synthetic-other-account");
+  assert.equal(f.controller.snapshot.identityConfirmed, false);
+});
+
+test("explicit complete click calls optIn when local SDK is optedIn but OneSignal REST still reports disabled", async () => {
+  for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
+    const f = fixture(origin);
+    f.remember();
+    f.setPermission("granted");
+    f.sdk.User.externalId = f.context.externalId!;
+    f.sdk.User.PushSubscription.optedIn = true;
+    f.sdk.User.PushSubscription.id = "synthetic-existing-sub";
+    await f.controller.completeActivation();
+    assert.equal(f.controller.snapshot.phase, "verified");
+    assert.deepEqual(f.calls.filter(x => ["optOut", "optIn", "login", "logout", "confirm"].includes(x)),
+      ["optIn", "confirm"]);
+  }
+});
