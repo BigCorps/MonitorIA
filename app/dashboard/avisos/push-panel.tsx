@@ -44,7 +44,7 @@ export function AvisosPushPanel() {
       } else {
         setError(revocation
           ? "Não foi possível concluir o cancelamento. Bloqueie também as notificações nas configurações do aparelho."
-          : "Não foi possível ativar as notificações agora. Confira a permissão deste navegador e tente novamente.");
+          : "Não foi possível concluir a ativação agora. Aguarde alguns segundos e tente novamente.");
       }
     } finally { setBusy(false); }
   };
