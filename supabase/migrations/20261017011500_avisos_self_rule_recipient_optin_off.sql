@@ -35,10 +35,15 @@ REVOKE ALL ON FUNCTION private.aviso_recipient_integrity() FROM PUBLIC,anon,auth
 CREATE OR REPLACE FUNCTION private.aviso_rule_recipient_audit_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
- IF TG_OP='INSERT' OR NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
+ IF TG_OP='INSERT' THEN
   INSERT INTO private.aviso_rule_recipient_audit(rule_id,organization_id,user_id,action)
+   VALUES(NEW.rule_id,NEW.organization_id,NEW.user_id,'authorized');
+ ELSIF TG_OP='UPDATE' THEN
+  IF NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
+   INSERT INTO private.aviso_rule_recipient_audit(rule_id,organization_id,user_id,action)
    VALUES(NEW.rule_id,NEW.organization_id,NEW.user_id,
-          CASE WHEN NEW.revoked_at IS NULL THEN 'authorized' ELSE 'revoked' END);
+    CASE WHEN NEW.revoked_at IS NULL THEN 'authorized' ELSE 'revoked' END);
+  END IF;
  END IF;
  RETURN NEW;
 END $$;
