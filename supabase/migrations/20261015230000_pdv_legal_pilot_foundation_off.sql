@@ -35,7 +35,7 @@ create table if not exists public.pdv_legal_camera_bindings (
 -- Não permitir associar câmeras ou zonas de outro cliente; protege mesmo
 -- contra um futuro erro de servidor que use service_role.
 create or replace function private.validate_pdv_legal_camera_binding()
-returns trigger language plpgsql set search_path = '' as $
+returns trigger language plpgsql set search_path = '' as $$
 begin
   if not exists (
     select 1 from public.cameras c
@@ -52,7 +52,7 @@ begin
     where conn.organization_id = new.organization_id and conn.status = 'paused'
   ) then raise exception 'pdv_connection_not_configured'; end if;
   return new;
-end $;
+end $$;
 revoke all on function private.validate_pdv_legal_camera_binding() from public, anon, authenticated;
 drop trigger if exists trg_validate_pdv_legal_camera_binding on public.pdv_legal_camera_bindings;
 create trigger trg_validate_pdv_legal_camera_binding
