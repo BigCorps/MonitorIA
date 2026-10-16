@@ -206,3 +206,39 @@ test("rejected REST key never triggers a provider retry or binds a subscription"
   assert.equal(calls, 1);
   assert.equal(confirms, 0);
 });
+
+test("inactive provider subscription gives a bounded diagnosis but cannot persist a binding", async () => {
+  const app = pushAppForOrigin(main)!;
+  const externalId = pushExternalId(actor, app, nonce, env.MONITORIA_PUSH_IDENTITY_SECRET);
+  let confirms = 0;
+  const entries: unknown[][] = [];
+  const oldWarn = console.warn;
+  console.warn = (...args: unknown[]) => { entries.push(args); };
+  try {
+    for (const remote of [
+      { id: subscriptionId, enabled: false, type: "ChromePush" },
+      { id: subscriptionId, enabled: true, type: "SMS" },
+    ]) {
+      const handlers = buildPushHandlers({
+        actor: async () => actor, env, limit: async () => true,
+        store: { call: async action => {
+          if (action === "confirm") { confirms++; return { persisted: true }; }
+          return syntheticStore.call(action);
+        } },
+        fetchProvider: async () => Response.json({
+          identity: { external_id: externalId }, subscriptions: [remote],
+        }),
+      });
+      const receipt = await handlers.POST(post(main, { action: "confirm", subscriptionId }));
+      assert.equal(receipt.status, 409);
+      assert.equal((await receipt.json()).error, "push_not_confirmed");
+    }
+    assert.equal(confirms, 0);
+    const notes = entries.filter(e => e[0] === "avisos_push_provider_subscription_not_ready").map(e => e[1]);
+    assert.deepEqual(notes, [
+      { variant: "standard", enabled: "no", webType: "recognized" },
+      { variant: "standard", enabled: "yes", webType: "unsupported" },
+    ]);
+    assert.doesNotMatch(JSON.stringify(notes), new RegExp(subscriptionId+"|"+externalId));
+  } finally { console.warn = oldWarn; }
+});
