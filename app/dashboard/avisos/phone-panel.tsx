@@ -4,7 +4,7 @@ import styles from "./avisos.module.css";
 
 type Channel="sms"|"whatsapp";
 type Active={channel:Channel;phone:string;verifiedAt:string};
-type Api={ok?:boolean;available?:boolean;active?:Active[];challengeId?:string;error?:string};
+type Api={ok?:boolean;available?:boolean;active?:Active[];challengeId?:string;delivery?:"accepted"|"rejected"|"unconfirmed";error?:string};
 export function AvisosPhonePanel(){
  const [available,setAvailable]=useState(false);
  const [active,setActive]=useState<Active[]>([]);
@@ -39,8 +39,16 @@ export function AvisosPhonePanel(){
   setBusy(true);setMessage("");
   try{
    const data=await request({action:"start",phone,channels:[...(sms?["sms"]:[]),...(whatsapp?["whatsapp"]:[])]});
-   setChallengeId(data.challengeId??null);setCode("");
-   setMessage("Código solicitado por SMS. Se chegar ao seu celular, informe-o abaixo. Não solicite outro código imediatamente.");
+   setCode("");
+   if(data.delivery==="rejected"){
+    setChallengeId(null);
+    setMessage("A operadora não aceitou o envio deste código. Aguarde antes de tentar novamente.");
+   }else{
+    setChallengeId(data.challengeId??null);
+    setMessage(data.delivery==="accepted"
+     ?"O serviço aceitou o envio do SMS. Informe o código quando recebê-lo."
+     :"Não foi possível confirmar o envio do SMS. Se o código chegar, informe-o abaixo. Não solicite outro imediatamente.");
+   }
   }catch(error){setMessage(error instanceof Error?error.message:"Tente novamente mais tarde.");}
   finally{setBusy(false);}
  }

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { classifyOtpSmsResponse } from "./otp-sms-response";
 
 export type AvisoPhoneChannel="sms"|"whatsapp";
 const e164=/^55[1-9][0-9]{9,10}$/;
@@ -53,9 +54,15 @@ export async function startPhoneEnrollment(orgId:string,userId:string,phone:stri
   body:JSON.stringify({number,message:"MonitorIA: seu codigo para confirmar avisos e "+code+". Valido por 10 minutos. Nao compartilhe.",homolog:false}),
   cache:"no-store",signal:AbortSignal.timeout(12000),
  }).catch(()=>null);
- if(response && [400,401,403,404,422].includes(response.status))throw Error("sms_unavailable");
+ const delivery=await classifyOtpSmsResponse(response);
+ // Log only coarse HTTP / provider-ack category. No code, phone, body, provider
+ // receipt, organization, or user data may be logged or returned.
+ console.info("avisos_phone_otp_provider_ack",{
+  delivery,
+  httpStatus:response?.status??0,
+ });
  // A network timeout can mean the SMS was delivered. Never auto retry it.
- return {challengeId:id,sentOrUnknown:true};
+ return {challengeId:id,delivery};
 }
 export async function verifyPhoneEnrollment(orgId:string,userId:string,challengeId:string,code:string) {
  if(!isAllowed())throw Error("otp_unavailable");
