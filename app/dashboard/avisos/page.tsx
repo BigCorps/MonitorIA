@@ -104,7 +104,8 @@ export default async function AvisosPage() {
   ]);
   const canVisitCreditsAndAlerts=!onboarding.required;
   const canManage = ["owner","admin"].includes(organization.role);
-  const canConfigure = workspace.configurationEnabled && canManage && workspace.balance.available;
+  // Draft configuration never requires or reserves Pesquisa IA credits.
+  const canConfigure = workspace.configurationEnabled && canManage;
   const cameraName = new Map(workspace.cameras.map(c=>[c.id,c.name]));
   const ruleName = new Map(workspace.rules.map(r=>[r.id,r.name]));
   return <main className="dashboard-shell">
