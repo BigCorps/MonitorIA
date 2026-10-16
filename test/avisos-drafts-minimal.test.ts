@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const sql=readFileSync("supabase/migrations/20261016130000_avisos_drafts_minimal_off.sql","utf8");
+const sql=readFileSync("supabase/migrations/20261016121102_avisos_drafts_minimal_off.sql","utf8");
 const workspace=readFileSync("src/avisos/rules-data.ts","utf8");
 const editor=readFileSync("app/dashboard/avisos/actions.ts","utf8");
 const page=readFileSync("app/dashboard/avisos/page.tsx","utf8");
