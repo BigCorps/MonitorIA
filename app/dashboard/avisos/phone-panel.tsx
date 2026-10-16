@@ -22,6 +22,9 @@ export function AvisosPhonePanel(){
   finally{setReady(true);}
  }
  useEffect(()=>{void refresh();},[]);
+ const authorizedSms=active.some(item=>item.channel==="sms");
+ const authorizedWhatsapp=active.some(item=>item.channel==="whatsapp");
+ const fullyAuthorized=authorizedSms&&authorizedWhatsapp;
  const request=async(body:Record<string,unknown>):Promise<Api>=>{
   const response=await fetch("/api/avisos/phone",{
    method:"POST",headers:{"Content-Type":"application/json"},
@@ -35,7 +38,8 @@ export function AvisosPhonePanel(){
   throw Error("Não foi possível concluir agora. Tente novamente mais tarde.");
  };
  async function begin(event:React.FormEvent){
-  event.preventDefault();if(busy||!available||(!sms&&!whatsapp))return;
+  event.preventDefault();if(busy||!available||fullyAuthorized||(!sms&&!whatsapp)||
+   (sms&&authorizedSms)||(whatsapp&&authorizedWhatsapp))return;
   setBusy(true);setMessage("");
   try{
    const data=await request({action:"start",phone,channels:[...(sms?["sms"]:[]),...(whatsapp?["whatsapp"]:[])]});
@@ -57,7 +61,7 @@ export function AvisosPhonePanel(){
   setBusy(true);setMessage("");
   try{
    await request({action:"verify",challengeId,code});
-   setChallengeId(null);setCode("");setMessage("Celular confirmado. Seus canais foram autorizados para quando os avisos forem liberados.");
+   setChallengeId(null);setCode("");setPhone("");setSms(false);setWhatsapp(false);setMessage("Celular confirmado. Seus canais foram autorizados para quando os avisos forem liberados.");
    await refresh();
   }catch(error){setMessage(error instanceof Error?error.message:"Tente novamente mais tarde.");}
   finally{setBusy(false);}
@@ -78,20 +82,21 @@ export function AvisosPhonePanel(){
    <div className={styles.actions}><button type="button" className={styles.secondary} disabled={busy}
      onClick={()=>void revoke(item.channel)}>Desativar {item.channel==="sms"?"SMS":"WhatsApp"}</button></div>
   </div>)}
-  {available&&!challengeId?<form onSubmit={e=>void begin(e)}>
+  {available&&!challengeId&&!fullyAuthorized?<form onSubmit={e=>void begin(e)}>
+   {active.length>0?<p className={styles.hint}>Seu login já tem um celular confirmado. Para autorizar o canal restante, informe o mesmo número. Para trocar de número, desative primeiro as autorizações existentes.</p>:null}
    <label className={styles.field}><span>Seu celular com DDD</span>
     <input type="tel" autoComplete="tel" inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)}
       placeholder="(11) 99999-9999 ou +55 11 99999-9999" maxLength={32} required/>
    </label>
    <div className={styles.channels} role="group" aria-label="Canais autorizados">
-    <label><input type="checkbox" checked={sms} onChange={e=>setSms(e.target.checked)}/> Autorizo avisos por SMS</label>
-    <label><input type="checkbox" checked={whatsapp} onChange={e=>setWhatsapp(e.target.checked)}/> Autorizo avisos por WhatsApp</label>
+    {!authorizedSms?<label><input type="checkbox" checked={sms} onChange={e=>setSms(e.target.checked)}/> Autorizo avisos por SMS</label>:null}
+    {!authorizedWhatsapp?<label><input type="checkbox" checked={whatsapp} onChange={e=>setWhatsapp(e.target.checked)}/> Autorizo avisos por WhatsApp</label>:null}
    </div>
    <p className={styles.hint}>Enviaremos um código de confirmação por SMS. Avisos pagos usarão um crédito por mensagem aceita pelo serviço. Confirmar o número não ativa cobranças.</p>
-   <div className={styles.actions}><button type="submit" disabled={busy||(!sms&&!whatsapp)}>
+   <div className={styles.actions}><button type="submit" disabled={busy||fullyAuthorized||(!sms&&!whatsapp)||(sms&&authorizedSms)||(whatsapp&&authorizedWhatsapp)}>
     {busy?"Aguarde…":"Enviar código de confirmação"}</button></div>
   </form>:null}
-  {available&&challengeId?<form onSubmit={e=>void verify(e)}>
+  {available&&challengeId&&!fullyAuthorized?<form onSubmit={e=>void verify(e)}>
    <label className={styles.field}><span>Código de 6 dígitos recebido por SMS</span>
     <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
       value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))} required/>
