@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { normalizePdvLegalSale } from "../src/pdv-legal/contract";
+import { preparePdvAuditStorageRows } from "../src/pdv-legal/storage-rows";
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const OTHER = "00000000-0000-4000-8000-000000000002";
+const BATCH_1 = "00000000-0000-4000-8000-000000000011";
+const BATCH_2 = "00000000-0000-4000-8000-000000000012";
+type Lease = { out_batch_id:string;out_lease_token:string;out_window_from:string;out_window_to:string;out_attempt_count:number };
+
+async function database():Promise<PGlite>{
+  const db = new PGlite();
+  await db.exec([
+    "create role anon;", "create role authenticated;", "create role service_role bypassrls;",
+    "create schema auth;", "create schema private;",
+    "create table auth.users(id uuid primary key);",
+    "create table public.organizations(id uuid primary key);",
+    "create table public.cameras(id uuid primary key, organization_id uuid references public.organizations(id));",
+    "create table public.camera_profiles(id uuid primary key,camera_id uuid references public.cameras(id),organization_id uuid references public.organizations(id),is_active boolean);",
+    "create table public.camera_zones(id uuid primary key,organization_id uuid references public.organizations(id),camera_profile_id uuid references public.camera_profiles(id));",
+  ].join("\n"));
+  for(const migration of [
+    "20261015230000_pdv_legal_pilot_foundation_off.sql",
+    "20261016020000_pdv_legal_minimal_storage_off.sql",
+    "20261016040000_pdv_legal_global_read_budget_off.sql",
+    "20261016050000_pdv_legal_atomic_batch_off.sql",
+    "20261016060000_pdv_legal_leased_sync_off.sql",
+  ]) await db.exec(readFileSync("supabase/migrations/"+migration,"utf8"));
+  return db;
+}
+async function claim(db:PGlite,org=ORG,branch="37651") {
+  const result=await db.query<Lease>(
+    "select * from public.pdv_legal_claim_batch($1::uuid,$2,90)",[org,branch]);
+  return result.rows[0]??null;
+}
+async function enabled(db:PGlite){
+  await db.query("insert into public.pdv_legal_sync_checkpoints(organization_id,branch_code) values($1,'37651')",[ORG]);
+  await db.query("insert into public.pdv_legal_read_budgets(organization_id) values($1)",[ORG]);
+  await db.query("insert into public.pdv_legal_connections(organization_id,credential_ciphertext,authorization_reference) values($1,'DUMMY-NO-SECRET-PLACEHOLDER','written-authorization-placeholder')",[ORG]);
+  await db.query("insert into public.pdv_legal_sync_batches(id,organization_id,branch_code,window_from,window_to) values($1,$2,'37651','2026-10-15T08:00:00Z','2026-10-15T09:00:00Z'),($3,$2,'37651','2026-10-15T09:00:00Z','2026-10-15T10:00:00Z')",[BATCH_1,ORG,BATCH_2]);
+  await db.query("update public.pdv_legal_sync_checkpoints set status='enabled' where organization_id=$1",[ORG]);
+  await db.query("update public.pdv_legal_read_budgets set enabled=true where organization_id=$1",[ORG]);
+}
+const permit=async(db:PGlite,fn:string,args:unknown[]) =>
+  db.query<{ok:boolean}>(fn,args).then(r=>r.rows[0]?.ok);
+const leaseBool=(db:PGlite,fn:string,args:unknown[])=>
+  permit(db,"select public."+fn+" as ok",args);
+const rows=preparePdvAuditStorageRows(ORG,normalizePdvLegalSale({
+  lojaId:37651,terminalId:1,vendaId:99,dtAbertura:"2026-10-15T05:02:00-03:00",
+  dtRecebimento:"2026-10-15T05:03:40-03:00",valorTotal:10,
+  formaPgtos:[{forma:"PIX",numCartao:"SECRET_NEVER_STORED"}],
+  itens:[{quantidade:1,codRef:"789",codProduto:"123",isCancelado:false,dtMovimento:"2026-10-15T05:02:12-03:00"}],
+}));
+async function commit(db:PGlite,lease:Lease,tenant=ORG){
+  return db.query<{total:number}>(
+    "select public.pdv_legal_commit_prepared_batch($1::uuid,'37651',$2::uuid,$3::uuid,$4::jsonb,$5::jsonb) as total",
+    [tenant,lease.out_batch_id,lease.out_lease_token,JSON.stringify([rows.sale]),JSON.stringify(rows.items)]);
+}
+
+test("fila durável OFF requer checkpoint e orçamento habilitados explicitamente",async()=>{
+  const db=await database();
+  try{
+    await db.query("insert into public.organizations(id) values($1),($2)",[ORG,OTHER]);
+    await db.query("insert into public.pdv_legal_sync_checkpoints(organization_id,branch_code) values($1,'37651')",[ORG]);
+    await db.query("insert into public.pdv_legal_read_budgets(organization_id) values($1)",[ORG]);
+    await db.query("insert into public.pdv_legal_connections(organization_id,credential_ciphertext,authorization_reference) values($1,'DUMMY-NO-SECRET-PLACEHOLDER','written-authorization-placeholder')",[ORG]);
+    await db.query("insert into public.pdv_legal_sync_batches(id,organization_id,branch_code,window_from,window_to) values($1,$2,'37651','2026-10-15T08:00:00Z','2026-10-15T09:00:00Z')",[BATCH_1,ORG]);
+    assert.equal(await claim(db),null);
+    await db.query("update public.pdv_legal_sync_checkpoints set status='enabled' where organization_id=$1",[ORG]);
+    assert.equal(await claim(db),null,"precisa também de orçamento habilitado");
+    await db.query("update public.pdv_legal_read_budgets set enabled=true where organization_id=$1",[ORG]);
+    assert.equal((await claim(db))?.out_batch_id,BATCH_1);
+    assert.equal(await claim(db,OTHER),null,"outra organização não consegue reservar");
+    const privilege=await db.query<{user_exec:boolean;worker_exec:boolean;anon_read:boolean}>(
+      "select has_function_privilege('authenticated','public.pdv_legal_claim_batch(uuid,text,integer)','EXECUTE') as user_exec,"+
+      "has_function_privilege('service_role','public.pdv_legal_claim_batch(uuid,text,integer)','EXECUTE') as worker_exec,"+
+      "has_table_privilege('anon','public.pdv_legal_sync_batches','SELECT') as anon_read"
+    );
+    assert.deepEqual(privilege.rows[0],{user_exec:false,worker_exec:true,anon_read:false});
+  }finally{await db.close();}
+});
+
+test("lease antigo nunca consegue confirmar, renovar ou liberar lote após reaquisição",async()=>{
+  const db=await database();
+  try{
+    await db.query("insert into public.organizations(id) values($1),($2)",[ORG,OTHER]);
+    await enabled(db);
+    const first=await claim(db);
+    assert.ok(first);
+    assert.equal(first.out_batch_id,BATCH_1);
+    assert.equal(await claim(db),null,"não permite segundo lote ativo na mesma filial");
+
+    const invalidLease={...first,out_lease_token:OTHER};
+    await assert.rejects(()=>commit(db,invalidLease),/pdv_batch_lease_invalid/);
+    await assert.rejects(()=>commit(db,first,OTHER),/pdv_batch_lease_invalid/);
+
+    await db.query("update public.pdv_legal_sync_batches set leased_until=clock_timestamp()-interval '1 second' where id=$1",[BATCH_1]);
+    assert.equal(await leaseBool(db,"pdv_legal_renew_batch_lease($1::uuid,$2::uuid,$3::uuid,90)",[ORG,BATCH_1,first.out_lease_token]),false);
+    const retry=await claim(db);
+    assert.ok(retry);
+    assert.equal(retry.out_batch_id,BATCH_1,"lease vencido deve ser reprocessado primeiro");
+    assert.notEqual(retry.out_lease_token,first.out_lease_token);
+    assert.equal(retry.out_attempt_count,2);
+    await assert.rejects(()=>commit(db,first),/pdv_batch_lease_invalid/);
+    assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'rate_limited',60)",[ORG,BATCH_1,first.out_lease_token]),false);
+    assert.equal(await leaseBool(db,"pdv_legal_renew_batch_lease($1::uuid,$2::uuid,$3::uuid,90)",[ORG,BATCH_1,retry.out_lease_token]),true);
+
+    const success=await commit(db,retry);
+    assert.equal(success.rows[0]?.total,1);
+    const checkpoint=await db.query<{last:string;state:string}>(
+      "select cp.last_successful_at::text as last,b.state from public.pdv_legal_sync_checkpoints cp "+
+      "join public.pdv_legal_sync_batches b on b.organization_id=cp.organization_id and b.branch_code=cp.branch_code "+
+      "where cp.organization_id=$1 and b.id=$2",[ORG,BATCH_1]);
+    assert.equal(checkpoint.rows[0]?.state,"committed");
+    assert.ok(checkpoint.rows[0]?.last.includes("09:00:00"));
+    await assert.rejects(()=>commit(db,retry),/pdv_batch_lease_invalid/);
+    assert.equal((await claim(db))?.out_batch_id,BATCH_2);
+    const inDb=await db.query<{quantity:string}>(
+      "select quantity::text from public.pdv_legal_sale_items where organization_id=$1",[ORG]);
+    assert.equal(Number(inDb.rows[0]?.quantity),1);
+  }finally{await db.close();}
+});
+
+test("falha enumerada agenda retry sem avançar checkpoint e limita tentativas",async()=>{
+  const db=await database();
+  try{
+    await db.query("insert into public.organizations(id) values($1),($2)",[ORG,OTHER]);
+    await enabled(db);
+    for(let attempt=1;attempt<=4;attempt++){
+      const lease=await claim(db);
+      assert.ok(lease);
+      assert.equal(lease.out_attempt_count,attempt);
+      assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'invalid_payload',60)",[ORG,BATCH_1,OTHER]),false);
+      assert.equal(await leaseBool(db,"pdv_legal_release_failed_batch($1::uuid,$2::uuid,$3::uuid,'invalid_payload',60)",[ORG,BATCH_1,lease.out_lease_token]),true);
+      const state=await db.query<{state:string,attempt_count:number}>(
+        "select state,attempt_count from public.pdv_legal_sync_batches where id=$1",[BATCH_1]);
+      assert.equal(state.rows[0]?.state,attempt===4?"exhausted":"retry_wait");
+      assert.equal(state.rows[0]?.attempt_count,attempt);
+      if(attempt<4)await db.query("update public.pdv_legal_sync_batches set retry_after=clock_timestamp()-interval '1 second' where id=$1",[BATCH_1]);
+    }
+    const cp=await db.query<{last:string|null}>("select last_successful_at::text as last from public.pdv_legal_sync_checkpoints where organization_id=$1",[ORG]);
+    assert.equal(cp.rows[0]?.last,null);
+    assert.equal((await claim(db))?.out_batch_id,BATCH_2);
+  }finally{await db.close();}
+});
