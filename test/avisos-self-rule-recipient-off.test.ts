@@ -23,8 +23,10 @@ test("rule recipient opt-in remains user-owned, MFA and membership guarded",()=>
 });
 test("PostgreSQL function bodies are correctly dollar-quoted",()=>{
  const delim="$"+"$";
- assert.equal(sql.split("AS "+delim).length,7);
- assert.equal(sql.split("END "+delim+";").length,7);
+ assert.equal(sql.split("AS "+delim).length,6);
+ assert.equal(sql.split("END "+delim+";").length,6);
+ assert.ok(sql.includes("AS $aviso_body$"));
+ assert.ok(sql.includes("END $aviso_body$;"));
  assert.doesNotMatch(sql,/AS \$\nBEGIN/);
  assert.doesNotMatch(sql,/END \$;/);
 });
