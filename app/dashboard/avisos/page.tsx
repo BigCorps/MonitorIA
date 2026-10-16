@@ -142,7 +142,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
-          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
+          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
           <p>{channelLabel(rule.channel)} · máximo {rule.daily_limit}/dia · intervalo {rule.cooldown_minutes} min {rule.channel!=="push"?`· teto ${rule.monthly_credit_limit} créditos/mês`:""}</p>
           <div className={styles.ruleActions}>
             {workspace.recipientSelectionAvailable?<AvisosActionForm kind="recipient">
@@ -158,6 +158,7 @@ export default async function AvisosPage() {
             <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
             {canConfigure?<AvisosActionForm kind="manage" confirmDelete>
               <input type="hidden" name="id" value={rule.id}/>
+              {workspace.pilotReady && rule.status!=="active"?<button type="submit" name="operation" value="activate" className={styles.secondary}>Ativar aviso</button>:null}
               <button type="submit" name="operation" value={rule.status==="paused"?"draft":"pause"} className={styles.secondary}>{rule.status==="paused"?"Voltar a rascunho":"Pausar"}</button>
               <button type="submit" name="operation" value="delete" className={styles.danger}>Excluir</button>
             </AvisosActionForm>:null}
