@@ -59,7 +59,7 @@ CREATE INDEX IF NOT EXISTS aviso_rule_recipients_self_active
 -- A customer's consent does not silently follow an administrator's change of
 -- event, camera or channel. A materially different rule needs a new opt-in.
 CREATE OR REPLACE FUNCTION private.aviso_revoke_rule_recipients_on_change()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $aviso_body$
 BEGIN
  IF (OLD.alert_code,OLD.source_kind,OLD.camera_id,OLD.camera_scope,OLD.channel)
  IS DISTINCT FROM
@@ -68,7 +68,7 @@ BEGIN
    WHERE rule_id=NEW.id AND organization_id=NEW.organization_id AND revoked_at IS NULL;
  END IF;
  RETURN NEW;
-END $;
+END $aviso_body$;
 REVOKE ALL ON FUNCTION private.aviso_revoke_rule_recipients_on_change() FROM PUBLIC,anon,authenticated;
 DROP TRIGGER IF EXISTS aviso_revoke_rule_recipients_on_change ON public.aviso_rules;
 CREATE TRIGGER aviso_revoke_rule_recipients_on_change
