@@ -1,4 +1,4 @@
-import { PUSH_SDK_URL, PUSH_WORKER_SCOPE, pushAppForOrigin, pushInitOptions } from "./push-config";
+import { PUSH_SDK_URL, PUSH_WORKER_PATH, PUSH_WORKER_SCOPE, pushAppForOrigin, pushInitOptions } from "./push-config";
 import { PushController } from "./push-controller";
 import { PushClientError, type OneSignalV16, type PushContext, type PushPermission } from "./push-types";
 
@@ -99,12 +99,37 @@ export async function nativePushState(
   return (await registration.pushManager.getSubscription())?"subscribed":"subscription_missing";
  }catch{return "worker_query_failed";}
 }
+/** Observe exact OneSignal scope only; never inspect or mutate root PWA PushManager. */
+export async function nativePushWorkerHealth(
+ worker: Pick<ServiceWorkerContainer,"getRegistration">,
+ origin:string,
+):Promise<{workerActive:boolean;workerScriptMatch:boolean;nativePermission:"granted"|"denied"|"prompt"|"unknown"}> {
+ try {
+  const scope=new URL(PUSH_WORKER_SCOPE,origin).href;
+  const registration=await worker.getRegistration(scope);
+  if (!registration || registration.scope!==scope)
+   return {workerActive:false,workerScriptMatch:false,nativePermission:"unknown"};
+  const active=registration.active;
+  let nativePermission:"granted"|"denied"|"prompt"|"unknown"="unknown";
+  try {
+   const value=await registration.pushManager.permissionState({userVisibleOnly:true});
+   if(value==="granted"||value==="denied"||value==="prompt")nativePermission=value;
+  }catch{}
+  return {
+   workerActive:Boolean(active && active.state==="activated"),
+   workerScriptMatch:Boolean(active?.scriptURL && new URL(active.scriptURL).pathname===PUSH_WORKER_PATH),
+   nativePermission,
+  };
+ }catch{return {workerActive:false,workerScriptMatch:false,nativePermission:"unknown"};}
+}
 async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null){
  const state=await nativePushState(worker,origin);
+ const health=await nativePushWorkerHealth(worker,origin);
  // Record only booleans about SDK/native readiness and app display mode.
  // Never transmit raw OneSignal token, subscription ID, endpoint or user data.
  const diagnostics={
   state,
+  ...health,
   sdkTokenPresent:Boolean(sdk?.User.PushSubscription.token),
   sdkSubscriptionPresent:Boolean(sdk?.User.PushSubscription.id),
   sdkOptedIn:sdk?.User.PushSubscription.optedIn===true,

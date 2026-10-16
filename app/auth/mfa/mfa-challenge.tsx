@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/src/lib/supabase/client";
 import styles from "./mfa.module.css";
 
@@ -41,6 +40,10 @@ function errorMessage(error: unknown) {
       ? error.message
       : String(error ?? "");
 
+  if (message === "mfa_session_pending") {
+    return "O código foi aceito, mas sua sessão segura ainda não foi atualizada. Aguarde alguns segundos e tente novamente."; 
+  }
+
   if (
     /invalid|expired|code|challenge/i.test(message)
   ) {
@@ -54,7 +57,6 @@ export function MfaChallenge({
   next,
   email,
 }: Props) {
-  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -74,6 +76,27 @@ export function MfaChallenge({
     void load();
   }, []);
 
+  /** A passkey can authenticate before the new AAL2 cookie becomes visible to
+   * the App Router. Do not enter protected pages until the MFA JWT says AAL2.
+   * Use a full document navigation so middleware reads the final cookie,
+   * rather than racing router.replace() against router.refresh(). */
+  async function enterWithVerifiedMfa() {
+    let assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assurance.error) throw assurance.error;
+    if (assurance.data.currentLevel !== "aal2") {
+      // A single bounded refresh is allowed after an accepted TOTP, not an
+      // authentication bypass. Server middleware still enforces AAL2.
+      const refresh = await supabase.auth.refreshSession();
+      if (refresh.error) throw refresh.error;
+      assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assurance.error) throw assurance.error;
+    }
+    if (assurance.data.currentLevel !== "aal2") {
+      throw new Error("mfa_session_pending");
+    }
+    window.location.replace(next);
+  }
+
   async function load() {
     setLoading(true);
     setError(null);
@@ -87,8 +110,7 @@ export function MfaChallenge({
       if (
         aalResult.data.currentLevel === "aal2"
       ) {
-        router.replace(next);
-        router.refresh();
+        window.location.replace(next);
         return;
       }
 
@@ -163,8 +185,7 @@ export function MfaChallenge({
 
       if (verifyError) throw verifyError;
 
-      router.replace(next);
-      router.refresh();
+      await enterWithVerifiedMfa();
     } catch (verifyError) {
       setError(errorMessage(verifyError));
     } finally {
@@ -192,8 +213,7 @@ export function MfaChallenge({
 
       if (verifyError) throw verifyError;
 
-      router.replace(next);
-      router.refresh();
+      await enterWithVerifiedMfa();
     } catch (verifyError) {
       setError(errorMessage(verifyError));
     } finally {

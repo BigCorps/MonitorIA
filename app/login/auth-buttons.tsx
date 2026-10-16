@@ -5,7 +5,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/src/lib/supabase/client";
 import {
   authCallbackUrl,
@@ -86,7 +85,6 @@ export function AuthButtons({
   next,
   showPasskey,
 }: Props) {
-  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const navegadorInterno = useNavegadorInterno();
   const [loading, setLoading] = useState<
@@ -148,8 +146,14 @@ export function AuthButtons({
 
       if (authError) throw authError;
 
-      router.replace(next);
-      router.refresh();
+      // Passkey signs in on the browser; wait until @supabase/ssr has the
+      // session before navigating to server-protected routes. Google enters
+      // through the server callback, so it does not hit this client race.
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) throw new Error("passkey_session_missing");
+      window.location.assign(next);
     } catch (authError) {
       logPasskeyDiagnostics(
         "signin",

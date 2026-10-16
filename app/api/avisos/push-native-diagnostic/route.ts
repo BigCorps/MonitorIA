@@ -7,6 +7,9 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const Body=z.object({
  state:z.enum(["worker_missing","subscription_missing","subscribed","worker_query_failed"]),
+ workerActive:z.boolean().optional(),
+ workerScriptMatch:z.boolean().optional(),
+ nativePermission:z.enum(["granted","denied","prompt","unknown"]).optional(),
  sdkTokenPresent:z.boolean().optional(),
  sdkSubscriptionPresent:z.boolean().optional(),
  sdkOptedIn:z.boolean().optional(),
@@ -17,7 +20,7 @@ const Body=z.object({
 export async function POST(request:Request){
  const origin=new URL(request.url).origin;
  if(request.headers.get("origin")!==origin || request.headers.get("sec-fetch-site")==="cross-site"
-  || Number(request.headers.get("content-length")||0)>400) return NextResponse.json({ok:false},{status:403});
+  || Number(request.headers.get("content-length")||0)>600) return NextResponse.json({ok:false},{status:403});
  const app=pushAppForOrigin(origin);
  if(!app)return NextResponse.json({ok:false},{status:403});
  try{
