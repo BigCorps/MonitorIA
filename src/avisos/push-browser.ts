@@ -87,6 +87,27 @@ export async function hasNativePushSubscription(serviceWorker: Pick<ServiceWorke
   return Boolean(await registration.pushManager.getSubscription());
 }
 
+/** Read-only native diagnostics. Never inspect or alter the root PWA/TWA worker. */
+export async function nativePushState(
+ worker: Pick<ServiceWorkerContainer,"getRegistration">,
+ origin:string,
+):Promise<"worker_missing"|"subscription_missing"|"subscribed"|"worker_query_failed"> {
+ try{
+  const scope=new URL(PUSH_WORKER_SCOPE,origin).href;
+  const registration=await worker.getRegistration(scope);
+  if(!registration || registration.scope!==scope)return "worker_missing";
+  return (await registration.pushManager.getSubscription())?"subscribed":"subscription_missing";
+ }catch{return "worker_query_failed";}
+}
+async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string){
+ const state=await nativePushState(worker,origin);
+ // Only categorical, no subscription token, endpoint, user, organization, cookie or ID.
+ await fetch("/api/avisos/push-native-diagnostic",{
+  method:"POST",credentials:"same-origin",cache:"no-store",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({state}),signal:AbortSignal.timeout(3500)
+ }).catch(()=>{});
+}
 /** getRegistration can return a root PWA worker. Never unsubscribe/unregister it. */
 export async function unsubscribeOwnWorker(serviceWorker: ServiceWorkerContainer, origin: string) {
   const scope = new URL(PUSH_WORKER_SCOPE, origin).href;
@@ -199,7 +220,10 @@ export function browserPushController() {
           await new Promise<void>(resolve => win.setTimeout(resolve, 250));
         }
       }
-      if (!nativeReady) throw new PushClientError(409, "push_native_subscription_pending");
+      if (!nativeReady) {
+        if("serviceWorker" in navigator)await reportPushNativeFailure(navigator.serviceWorker,win.location.origin);
+        throw new PushClientError(409, "push_native_subscription_pending");
+      }
       const context = await readPushContext();
       const receipt = await jsonRequest({ action: "confirm", subscriptionId, generation: context.generation });
       return receipt.confirmed === true && receipt.persisted === true;
