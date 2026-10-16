@@ -113,5 +113,7 @@ test("test route has no paid dispatch and keeps the integration gated",()=>{
  assert.match(source,/assertSameOrigin\(request\)/);
  assert.match(source,/app\?\.variant!=="vip"/);
  assert.match(frontend,/Enviar notificação de teste/);
+ assert.match(frontend,/setTestAvailable\(false\);/);
+ assert.match(frontend,/Se você recebeu a notificação, o teste funcionou/);
  assert.doesNotMatch(source,/aviso_dispatches|aviso_outbox|reserve_assistant_interaction|credit_usage|gateway/);
 });
