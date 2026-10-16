@@ -4,7 +4,8 @@ export async function finishPushSignout(revoke: () => Promise<void>, submit: () 
   try {
     await Promise.race([revoke(), new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs); })]);
   } catch {
-    // Native unsubscribe has already been attempted; durable server-side revocation is a future dispatch gate.
+    // Backend/native revocation was attempted. Failure is not a revocation receipt;
+    // dispatch still revalidates the live Auth session/device/membership.
   } finally {
     if (timer) clearTimeout(timer);
     submit();

@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { AVISOS_DELIVERY_ENABLED, pushAppForOrigin, type PushApp } from "./push-config";
 import type { PushContext } from "./push-types";
 
-export type PushActor = { userId: string; organizationId: string };
+export type PushActor = { userId: string; organizationId: string; sessionId?: string };
 export class PushAccessError extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
@@ -13,7 +13,7 @@ export function pushExternalId(actor: PushActor, app: PushApp, nonce: string, se
     "monitoria-push-v1", app.origin, app.appId, actor.organizationId, actor.userId, nonce,
   ])).digest("base64url");
 }
-function deviceNonce(request: Request) {
+export function deviceNonce(request: Request) {
   const matches = (request.headers.get("cookie") ?? "").split(";").map(item => item.trim())
     .filter(item => item.startsWith(PUSH_DEVICE_COOKIE + "="));
   if (matches.length !== 1) return null;
@@ -31,23 +31,43 @@ export function assertSameOrigin(request: Request) {
   }
   return origin;
 }
+export type PushStore = {
+  call(action: "status" | "read" | "prepare" | "confirm" | "revoke", input: { origin: string; deviceId: string; actor?: PushActor; externalId?: string; generation?: number; subscriptionId?: string; sessionId?: string }): Promise<{ generation?: number; expiresAt?: string; persisted?: boolean; revoked?: boolean; enrollmentEnabled?: boolean } | null>;
+};
+async function readPushBody(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new PushAccessError(400,"invalid_request");
+  const buffer = new Uint8Array(1024); let size=0;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new PushAccessError(400,"invalid_request")),3000);});
+  try {
+    for (;;) {
+      const chunk=await Promise.race([reader.read(),deadline]);if(chunk.done)break;
+      if(chunk.value.byteLength>buffer.length-size)throw new PushAccessError(400,"invalid_request");
+      buffer.set(chunk.value,size);size+=chunk.value.byteLength;
+    }
+    return new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,size));
+  } catch {void reader.cancel().catch(()=>{});throw new PushAccessError(400,"invalid_request");}
+  finally {if(timer)clearTimeout(timer);reader.releaseLock();}
+}
 type Dependencies = {
-  actor: () => Promise<PushActor>;
+  store?: PushStore;
+  actor: (request?: Request) => Promise<PushActor>;
   env: Record<string, string | undefined>;
   limit: (actor: PushActor) => Promise<boolean>;
   fetchProvider?: typeof fetch;
 };
-/** REST checks consistency only; Web v16 has no supported JWT Identity Verification. Never dispatch from this receipt. */
+/** REST checks consistency only; Web v16 has no supported JWT Identity Verification. Persistence is separate from delivery authorization; dispatch revalidates the durable binding. */
 export function createPushHandlers(deps: Dependencies) {
   const provider = deps.fetchProvider ?? fetch;
   const configured = (app: PushApp) => deps.env.MONITORIA_WEB_PUSH_ENROLLMENT_ENABLED === "true"
     && (deps.env.MONITORIA_PUSH_IDENTITY_SECRET?.length ?? 0) >= 32
     && Boolean(deps.env[app.variant === "vip" ? "ONESIGNAL_VIP_REST_API_KEY" : "ONESIGNAL_STANDARD_REST_API_KEY"]?.trim());
-  function state(origin: string, actor?: PushActor): PushContext {
+  function state(origin: string, actor?: PushActor, databaseReady = false): PushContext {
     const app = pushAppForOrigin(origin);
-    return { ok: true, status: !app ? "origin_unavailable" : configured(app) ? "ready" : "configuration_pending",
-      origin, appId: app?.appId ?? null, registrationEnabled: Boolean(app && configured(app)), deliveryEnabled: AVISOS_DELIVERY_ENABLED,
-      ...(actor && app && configured(app) ? { sessionKey: pushExternalId(actor, app, "session-scope", deps.env.MONITORIA_PUSH_IDENTITY_SECRET!) } : {}) };
+    return { ok: true, status: !app ? "origin_unavailable" : configured(app) && databaseReady ? "ready" : "configuration_pending",
+      origin, appId: app?.appId ?? null, registrationEnabled: Boolean(app && configured(app) && databaseReady), deliveryEnabled: AVISOS_DELIVERY_ENABLED,
+      ...(actor && app && configured(app) && databaseReady ? { sessionKey: pushExternalId(actor, app, "session-scope", deps.env.MONITORIA_PUSH_IDENTITY_SECRET!) } : {}) };
   }
   const safe = (handler: (request: Request) => Promise<Response>) => async (request: Request) => {
     try { return await handler(request); }
@@ -58,11 +78,14 @@ export function createPushHandlers(deps: Dependencies) {
   };
   return {
     GET: safe(async request => {
-      const actor = await deps.actor();
+      const actor = await deps.actor(request);
       const origin = new URL(request.url).origin;
       const app = pushAppForOrigin(origin), nonce = deviceNonce(request);
-      return json({ ...state(origin, actor),
-        ...(app && configured(app) && nonce ? {
+      const runtime = app && configured(app) && deps.store ? await deps.store.call("status", {origin,deviceId:nonce ?? "00000000-0000-4000-8000-000000000000"}) : null;
+      const lease = runtime?.enrollmentEnabled && app && configured(app) && nonce && deps.store ? await deps.store.call("read", { origin, deviceId: nonce, actor }) : null;
+      return json({ ...state(origin, actor, runtime?.enrollmentEnabled === true),
+        ...(app && configured(app) && nonce && lease ? {
+          generation: lease.generation, expiresAt: lease.expiresAt,
           externalId: pushExternalId(actor, app, nonce, deps.env.MONITORIA_PUSH_IDENTITY_SECRET!),
         } : {}),
       });
@@ -71,10 +94,10 @@ export function createPushHandlers(deps: Dependencies) {
       const origin = assertSameOrigin(request);
       const app = pushAppForOrigin(origin);
       if (!app) throw new PushAccessError(403, "origin_unavailable");
-      const actor = await deps.actor();
+      const actor = await deps.actor(request);
       if (!configured(app)) return json(state(origin), 503);
       if (Number(request.headers.get("content-length") ?? 0) > 1024) throw new PushAccessError(400, "invalid_request");
-      const raw = await request.text();
+      const raw = await readPushBody(request);
       if (raw.length > 1024) throw new PushAccessError(400, "invalid_request");
       let body: Record<string, unknown>;
       try { body = JSON.parse(raw); } catch { throw new PushAccessError(400, "invalid_request"); }
@@ -82,16 +105,21 @@ export function createPushHandlers(deps: Dependencies) {
       const keys = Object.keys(body).sort().join(",");
       const preparing = body.action === "prepare" && body.consent === true && keys === "action,consent";
       const confirming = body.action === "confirm" && typeof body.subscriptionId === "string" && uuid.test(body.subscriptionId)
-        && keys === "action,subscriptionId";
+        && Number.isSafeInteger(body.generation) && Number(body.generation)>0 && keys === "action,generation,subscriptionId";
       if (!preparing && !confirming) throw new PushAccessError(400, "invalid_request");
       if (!await deps.limit(actor)) throw new PushAccessError(429, "too_many_requests");
       const existingNonce = deviceNonce(request);
       if (confirming && !existingNonce) throw new PushAccessError(409, "push_context_missing");
       const nonce = existingNonce ?? randomUUID();
       const externalId = pushExternalId(actor, app, nonce, deps.env.MONITORIA_PUSH_IDENTITY_SECRET!);
-      if (preparing) return json({ ...state(origin, actor), externalId }, 200, {
+      if (!deps.store) throw new PushAccessError(503, "push_persistence_unavailable");
+      if (preparing) {
+        const lease = await deps.store.call("prepare", { origin, deviceId: nonce, actor, externalId });
+        if (!lease?.generation || !lease.expiresAt) throw new PushAccessError(503, "push_persistence_unavailable");
+        return json({ ...state(origin, actor, true), externalId, generation: lease.generation, expiresAt: lease.expiresAt }, 200, {
         "Set-Cookie": PUSH_DEVICE_COOKIE + "=" + nonce + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000",
       });
+      }
       const key = deps.env[app.variant === "vip" ? "ONESIGNAL_VIP_REST_API_KEY" : "ONESIGNAL_STANDARD_REST_API_KEY"]!;
       const response = await provider("https://api.onesignal.com/apps/" + app.appId + "/users/by/external_id/" + encodeURIComponent(externalId), {
         method: "GET", cache: "no-store", redirect: "error",
@@ -105,11 +133,25 @@ export function createPushHandlers(deps: Dependencies) {
         !["ChromePush", "FirefoxPush", "SafariPush"].includes(subscription.type ?? "")) {
         throw new PushAccessError(409, "push_not_confirmed");
       }
-      return json({ ok: true, confirmed: true, persisted: false, deliveryEnabled: false });
+      // Revalidate Auth/MFA and membership again after the external request. SQL CAS
+      // rejects logout, organization changes and confirmations from stale tabs.
+      const fresh = await deps.actor(request);
+      if (fresh.userId !== actor.userId || fresh.organizationId !== actor.organizationId) throw new PushAccessError(409, "push_context_changed");
+      const receipt = await deps.store.call("confirm", { origin, deviceId: nonce, actor: fresh, externalId, generation: Number(body.generation), subscriptionId: String(body.subscriptionId) });
+      if (receipt?.persisted !== true) throw new PushAccessError(503, "push_persistence_unavailable");
+      return json({ ok: true, confirmed: true, persisted: true, deliveryEnabled: false });
     }),
     DELETE: safe(async request => {
-      // Safe even after session expiry: clear ONLY this host's local binding. No user data or provider mutation.
-      assertSameOrigin(request);
+      // Possession of this host-only HttpOnly random capability permits revocation
+      // only. It cannot enroll/read another actor, even after session expiration.
+      const origin = assertSameOrigin(request);
+      const nonce = deviceNonce(request);
+      const generation = Number(request.headers.get("x-monitoria-push-generation"));
+      if (nonce) {
+        if (!deps.store) throw new PushAccessError(503, "push_revocation_unavailable");
+        const receipt = await deps.store.call("revoke", { origin, deviceId: nonce, generation: Number.isSafeInteger(generation) && generation>0 ? generation : undefined });
+        if (receipt?.revoked !== true) throw new PushAccessError(503, "push_revocation_unavailable");
+      }
       return new Response(null, { status: 204, headers: { ...headers,
         "Set-Cookie": PUSH_DEVICE_COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
       } });

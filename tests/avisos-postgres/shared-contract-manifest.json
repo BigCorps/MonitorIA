@@ -1,0 +1,38 @@
+[
+  {
+    "function": "private.reserve_assistant_interaction",
+    "original_body_md5": "b71e378c33fa90d233eccc5907eccd55",
+    "corrected_body_md5": "ab0205df4e7c65fe09320f8e54245c26",
+    "canonical_definition_sha256": "0858cb49763a07d5ad43429cbb8bb82c6db83533a3e8c058e4cbff28acbc4673"
+  },
+  {
+    "function": "private.assistant_balance_snapshot",
+    "original_body_md5": "223654649897263e00233088d826a33f",
+    "corrected_body_md5": "a994e94abdc1e007b450fbd1e6ec15af",
+    "canonical_definition_sha256": "274c95c1b41a3194744ca200e1ec5e78aa74ef15e78464f5dcb00d45a0734cbb"
+  },
+  {
+    "function": "private.complete_assistant_interaction",
+    "original_body_md5": "b2d6e64ea4698bf676a41dbd4bc74cb2",
+    "corrected_body_md5": "bd9d27139dd52ab60bc2ae91fde27042",
+    "canonical_definition_sha256": "246ed5c7b4b0bc040ffd9d09677d499db81960af5b81726088bb16fbd0622e2c"
+  },
+  {
+    "function": "private.release_assistant_interaction",
+    "original_body_md5": "d4e699e5120f06c39d41146eb55df1db",
+    "corrected_body_md5": "0579051fb7a8be8e4780c92a0429d243",
+    "canonical_definition_sha256": "19bf7328f1093cb6a3b1317f8e8562639a4948999f3741950b872a25ca07aac2"
+  },
+  {
+    "function": "public.expire_assistant_reservations",
+    "original_body_md5": "a5da8df21d55d8b1b71d08180a61aad6",
+    "corrected_body_md5": "3c75a7b966548d96f1f70c60745ac896",
+    "canonical_definition_sha256": "438399f7436493f92252894638bb9ffc2db2b6a5943c19c63b5bf114cb5f5715"
+  },
+  {
+    "function": "public.process_assistant_credit_expirations",
+    "original_body_md5": "9f6c927cf77bf6d1f0a263c2f788c8b8",
+    "corrected_body_md5": "59ed25ce487c6326e667b1f9550d1c5e",
+    "canonical_definition_sha256": "33662d790464b253cc6e4d1da1523e1aabfa5805ea715ff993500a84c3bf724d"
+  }
+]

@@ -11,7 +11,7 @@ export const PUSH_CONTEXT_STORAGE_KEY = "monitoria.push.context.v1";
 export const PUSH_CONTEXT_EVENT = "monitoria:push-context";
 export type RememberedPushConsent = {
   version: 2; sessionKey: string; externalId: string; appId: string; origin: string;
-  consentedAt: number; expiresAt: number;
+  consentedAt: number; expiresAt: number; generation?: number;
 };
 export function parseRememberedPushConsent(raw: string | null, origin: string, now = Date.now()): RememberedPushConsent | null {
   try {
@@ -156,18 +156,23 @@ export function browserPushController() {
       if (context.registrationEnabled && typeof context.sessionKey === "string" && typeof context.externalId === "string") {
         const now = Date.now();
         const consent: RememberedPushConsent = { version: 2, sessionKey: context.sessionKey, externalId: context.externalId,
-          origin: context.origin, appId: context.appId!, consentedAt: now, expiresAt: now + 30 * 86400000 };
+          origin: context.origin, appId: context.appId!, generation: context.generation, consentedAt: now, expiresAt: context.expiresAt ? Date.parse(context.expiresAt) : now };
         try { win.localStorage.setItem(PUSH_CONTEXT_STORAGE_KEY, JSON.stringify(consent)); } catch {}
         win.dispatchEvent(new Event(PUSH_CONTEXT_EVENT));
       }
       return context;
     },
-    confirm: async subscriptionId => (await jsonRequest({ action: "confirm", subscriptionId })).confirmed === true,
+    confirm: async subscriptionId => {
+      const context = await readPushContext();
+      const receipt = await jsonRequest({ action: "confirm", subscriptionId, generation: context.generation });
+      return receipt.confirmed === true && receipt.persisted === true;
+    },
     unsubscribeNative: () => "serviceWorker" in navigator ? unsubscribeOwnWorker(navigator.serviceWorker, win.location.origin) : Promise.resolve(),
     clearBinding: async () => {
+      const generation = rememberedPushConsent()?.generation;
       // Remove local consent even when the network is down; this is NOT backend revocation.
       try { win.localStorage.removeItem(PUSH_CONTEXT_STORAGE_KEY); } catch {}
-      const response = await fetch("/api/avisos/push", { method: "DELETE", credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const response = await fetch("/api/avisos/push", { method: "DELETE", headers: generation ? {"x-monitoria-push-generation":String(generation)} : {}, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw new Error("push_local_binding_not_cleared");
     },
     });
