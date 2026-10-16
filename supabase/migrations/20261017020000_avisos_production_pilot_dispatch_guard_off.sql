@@ -48,3 +48,19 @@ BEGIN
   ON CONFLICT(organization_id) DO NOTHING;
  END IF;
 END $pilot_bootstrap$;
+
+-- Do not allow a rule to become active outside an explicitly enabled pilot.
+CREATE OR REPLACE FUNCTION private.aviso_pilot_rule_gate()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $rule$
+BEGIN
+ IF NEW.status='active' AND NOT EXISTS(
+   SELECT 1 FROM private.aviso_pilot_allowlist p
+   WHERE p.organization_id=NEW.organization_id AND p.enabled=true
+ ) THEN RAISE EXCEPTION 'aviso_pilot_rule_not_authorized' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $rule$;
+REVOKE ALL ON FUNCTION private.aviso_pilot_rule_gate() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS aviso_pilot_rule_gate ON public.aviso_rules;
+CREATE TRIGGER aviso_pilot_rule_gate
+BEFORE INSERT OR UPDATE OF status ON public.aviso_rules
+FOR EACH ROW EXECUTE FUNCTION private.aviso_pilot_rule_gate();
