@@ -41,6 +41,8 @@ export async function POST(request:Request){
    }catch(error){
     if(error instanceof Error && error.message==="rate_limited")return reply({ok:false,error:"rate_limited"},429);
     if(error instanceof Error && error.message==="phone_invalid")return reply({ok:false,error:"phone_invalid"},400);
+    if(error instanceof Error && error.message==="phone_already_registered")return reply({ok:false,error:"phone_already_registered"},409);
+    if(error instanceof Error && error.message==="phone_already_authorized")return reply({ok:false,error:"phone_already_authorized"},409);
     return reply({ok:false,error:"temporarily_unavailable"},503);
    }
   }

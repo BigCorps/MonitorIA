@@ -525,3 +525,30 @@ test("granted-permission recovery and first native prompt both invoke OneSignal 
     assert.equal(previouslyAllowed.controller.snapshot.identityConfirmed, true);
   }
 });
+
+test("Android missing native subscription retries same login only on explicit completion", async()=>{
+ for(const origin of ["https://monitoria.cam","https://vip.monitoria.cam"]){
+  const f=fixture(origin); f.remember(); f.setPermission("granted");
+  f.sdk.User.externalId=f.context.externalId!;
+  f.confirmError(new PushClientError(409,"push_native_subscription_pending"));
+  const login=f.sdk.login;
+  f.sdk.login=async id=>{ await login(id); f.confirmError(null); };
+  await f.controller.completeActivation();
+  assert.equal(f.controller.snapshot.phase,"verified");
+  assert.equal(f.calls.filter(x=>x==="login").length,1);
+  assert.equal(f.calls.filter(x=>x==="optIn").length,2);
+  assert.equal(f.calls.filter(x=>x==="confirm").length,2);
+  assert.ok(!f.calls.includes("optOut")&&!f.calls.includes("native"));
+ }
+});
+test("passive reload with missing native token never silently retries provider login/optIn",async()=>{
+ const f=fixture();f.remember();f.setPermission("granted");
+ f.sdk.User.externalId=f.context.externalId!;
+ f.sdk.User.PushSubscription.optedIn=true;
+ f.sdk.User.PushSubscription.id="synthetic-existing-id";
+ f.confirmError(new PushClientError(409,"push_native_subscription_pending"));
+ await assert.rejects(()=>f.controller.restore(f.context),/push_native_subscription_pending/);
+ assert.equal(f.calls.includes("login"),false);
+ assert.equal(f.calls.includes("optIn"),false);
+ assert.equal(f.calls.includes("native"),false);
+});

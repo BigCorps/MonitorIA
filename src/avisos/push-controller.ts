@@ -275,7 +275,25 @@ export class PushController {
         // Explicitly opt in even if the SDK's local optedIn flag is stale.
         await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
         await this.waitForSubscription(sdk, epoch);
-        await this.confirmCurrent(epoch);
+        // Chrome/Android can retain a OneSignal identity/optedIn flag while its
+        // native PushManager subscription is absent. Recover only from this
+        // explicit activation click, never during passive reload/restore.
+        let nativeMissing = false;
+        try { await this.confirmCurrent(epoch); }
+        catch (error) {
+          if (!(error instanceof PushClientError && error.code === "push_native_subscription_pending")) throw error;
+          nativeMissing = true;
+        }
+        if (nativeMissing || this.value.phase !== "verified") {
+          // PixWiki's working v16 flow reattaches the same authenticated user
+          // after optIn. This is idempotent for the matching externalId and
+          // does not clear the worker, existing credentials or other devices.
+          await this.sdkStep(() => sdk.login(fresh.externalId!)); this.check(epoch);
+          if (sdk.User.externalId !== fresh.externalId) throw Error("push_identity_changed");
+          await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
+          await this.waitForSubscription(sdk, epoch);
+          await this.confirmCurrent(epoch);
+        }
         if (this.value.phase !== "verified") throw Error("push_subscription_pending");
       } catch (error) { await this.failed(error, epoch); throw error; }
     });

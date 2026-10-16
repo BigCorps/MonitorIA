@@ -39,6 +39,15 @@ export async function startPhoneEnrollment(orgId:string,userId:string,phone:stri
  if(!isAllowed())throw Error("otp_unavailable");
  const number=normalizedPhone(phone),id=randomUUID(),code=String(randomInt(100000,1000000));
  const admin=createAdminClient();
+ // One login has one confirmed phone, even across organizations/channels.
+ // The database trigger is the final concurrency-safe authority.
+ const {data:existing,error:readError}=await admin.from("aviso_recipient_consents")
+  .select("organization_id,channel,phone_e164").eq("user_id",userId)
+  .is("revoked_at",null).in("channel",["sms","whatsapp"]);
+ if(readError)throw Error("otp_unavailable");
+ if((existing??[]).some(row=>row.phone_e164!==number))throw Error("phone_already_registered");
+ if(channels.every(channel=>(existing??[]).some(row=>row.organization_id===orgId && row.channel===channel && row.phone_e164===number)))
+  throw Error("phone_already_authorized");
  const {data,error}=await admin.rpc("aviso_phone_begin",{
   p_id:id,p_org:orgId,p_user:userId,p_phone:number,p_channels:channels,p_digest:digest(id,code)
  });

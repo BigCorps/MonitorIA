@@ -33,6 +33,7 @@ export interface OneSignalV16 {
     removeEventListener(event: "change", listener: () => void): void;
     PushSubscription: {
       id: string | null;
+      token?: string | null;
       optedIn: boolean;
       optIn(): Promise<void>;
       optOut(): Promise<void>;

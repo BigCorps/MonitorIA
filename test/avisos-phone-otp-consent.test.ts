@@ -43,3 +43,16 @@ test("SQL challenges expire, rate-limit, verify once and revoke independently",(
  assert.match(migration,/GRANT EXECUTE ON FUNCTION public\.aviso_phone_revoke\(uuid,uuid,text\) TO service_role/);
  assert.doesNotMatch(migration,/update private\.aviso_runtime set|create table .*wallet|cron\.schedule|net\.http_post/i);
 });
+
+test("one number per login and repeat enrollment hidden after both authorizations",()=>{
+ const guard=readFileSync("supabase/migrations/20261017001000_avisos_phone_single_number_per_login_off.sql","utf8");
+ for(const clause of ["CREATE TRIGGER aviso_phone_one_number_per_login",
+ "NEW.user_id", "existing.phone_e164 <> NEW.phone_e164",
+ "pg_advisory_xact_lock","existing.revoked_at IS NULL"])assert.ok(guard.includes(clause),clause);
+ assert.ok(ui.includes("!fullyAuthorized?<form"),"approved phone must not show OTP form");
+ assert.ok(ui.includes("authorizedSms&&authorizedWhatsapp"));
+ assert.ok(server.includes('throw Error("phone_already_registered")'));
+ assert.ok(server.includes('throw Error("phone_already_authorized")'));
+ assert.ok(route.includes('error:"phone_already_registered"'));
+ assert.doesNotMatch(guard,/update private\.aviso_runtime set|cron\.schedule|reserve_assistant_interaction/i);
+});
