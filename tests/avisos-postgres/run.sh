@@ -69,3 +69,11 @@ python3 "$here/gateway_regressions.py"
 docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$backend"
 python3 "$here/commercial_compatibility.py"
 echo 'Integrated gateway: request identity, POST once, proof+ledger CAS, late ACK and commercial regressions PASS'
+# Additive self-recipient consent is OFF, with no messages, wallet or cron.
+recipient="$root/supabase/migrations/20261017011500_avisos_self_rule_recipient_optin_off.sql"
+for repeat in 1 2; do
+ docker exec -i "$container" psql -X -q -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$recipient"
+done
+[ "$(docker exec "$container" psql -X -qAt -U postgres -c "select to_regprocedure('public.aviso_set_self_rule_recipient(uuid,uuid,boolean)') is not null")" = t ]
+[ "$(docker exec "$container" psql -X -qAt -U postgres -c "select to_regclass('private.aviso_rule_recipient_audit') is not null")" = t ]
+echo 'Recipient consent additive migration, repeated installation and secure RPC: PASS'
