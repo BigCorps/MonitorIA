@@ -13,7 +13,7 @@ const prepare=(quantity:number)=>preparePdvAuditStorageRows(org,normalizePdvLega
   dtRecebimento:"2026-10-15T09:04:12-03:00",
   valorTotal:20,formaPgtos:[{forma:"PIX",numCartao:"SECRET_NOT_STORED"}],
   cliente:{nome:"SECRET_PERSON"},
-  itens:[{codRef:"789",codProduto:"12",quantidade,isCancelado:false,
+  itens:[{codRef:"789",codProduto:"12",quantidade:quantity,isCancelado:false,
     dtMovimento:"2026-10-15T09:02:31-03:00"}],
 }));
 test("batch atômico commita venda/itens/checkpoint ou faz rollback integral",async()=>{
@@ -37,7 +37,7 @@ test("batch atômico commita venda/itens/checkpoint ou faz rollback integral",as
     const makeBatch=async(id:string,end:string)=>{
       await db.query("insert into public.pdv_legal_sync_batches(id,organization_id,branch_code,window_from,window_to) values($1,$2,'37651','2026-10-15T09:00:00Z',$3)",[id,org,end]);
     };
-    const call=async(id:string,sales:unknown[],items:unknown[],tenant=org)=>
+    const call=async(id:string,sales:readonly unknown[],items:readonly unknown[],tenant=org)=>
       db.query<{count:number}>(
         "select public.pdv_legal_commit_prepared_batch($1::uuid,'37651',$2::uuid,$3::jsonb,$4::jsonb) as count",
         [tenant,id,JSON.stringify(sales),JSON.stringify(items)]
