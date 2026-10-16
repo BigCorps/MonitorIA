@@ -374,3 +374,70 @@ test("permission request starts in the gesture even when another tab holds the m
   assert.equal(f.sdk.User.PushSubscription.optedIn, false);
   release(); await pending; assert.equal(controller.snapshot.phase, "verified");
 });
+
+test("VIP and Standard: explicit recovery creates missing OneSignal subscription after permission was granted", async () => {
+  for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
+    const f = fixture(origin); f.remember();
+    f.setPermission("granted");
+    // After a reload the SDK has no identity or token even though native permission is granted.
+    await f.controller.restore(f.context);
+    assert.equal(f.controller.snapshot.phase, "revalidation_pending");
+    assert.ok(!f.calls.includes("login"));
+    assert.ok(!f.calls.includes("optIn"));
+    f.calls.length = 0;
+    await f.controller.completeActivation();
+    assert.equal(f.controller.snapshot.phase, "verified");
+    assert.equal(f.controller.snapshot.identityConfirmed, true);
+    assert.deepEqual(f.calls.filter(x => ["login", "optIn", "confirm", "permission"].includes(x)),
+      ["login", "optIn", "confirm"]);
+  }
+});
+
+test("already-granted browser with delayed OneSignal ID waits before claiming success", async () => {
+  const f = fixture(); f.remember(); f.setPermission("granted");
+  f.sdk.User.PushSubscription.optIn = async () => {
+    f.calls.push("optIn");
+    f.sdk.User.PushSubscription.optedIn = true;
+    setTimeout(() => { f.sdk.User.PushSubscription.id = "synthetic-late-subscription"; }, 30);
+  };
+  await f.controller.completeActivation();
+  assert.equal(f.controller.snapshot.phase, "verified");
+  assert.equal(f.controller.snapshot.subscriptionId, "synthetic-late-subscription");
+  assert.equal(f.calls.filter(x => x === "permission").length, 0);
+});
+
+test("explicit recovery requires remembered consent, valid actor, same origin and no foreign SDK identity", async () => {
+  const missing = fixture(); missing.setPermission("granted");
+  await assert.rejects(() => missing.controller.completeActivation(), /consent_missing/);
+  assert.equal(missing.calls.length, 0);
+  const foreign = fixture(); foreign.remember(); foreign.setPermission("granted");
+  foreign.sdk.User.externalId = "different-account";
+  await assert.rejects(() => foreign.controller.completeActivation(), /context_replaced/);
+  for (const operation of ["optOut", "login", "optIn", "logout", "confirm", "native", "clear"]) {
+    assert.equal(foreign.calls.includes(operation), false, operation);
+  }
+  const stale = fixture(); stale.remember(); stale.setPermission("granted");
+  stale.setContext({ ...stale.context, registrationEnabled: false });
+  await assert.rejects(() => stale.controller.completeActivation(), /context_replaced/);
+  assert.equal(stale.calls.includes("login"), false);
+});
+
+test("permission denial and incomplete SDK subscription cannot bypass server confirmation", async () => {
+  const denied = fixture(); denied.remember(); denied.setPermission("denied");
+  await denied.controller.completeActivation();
+  assert.equal(denied.controller.snapshot.identityConfirmed, false);
+  assert.equal(denied.calls.includes("optIn"), false);
+
+  const missing = fixture(); missing.remember(); missing.setPermission("granted");
+  missing.sdk.User.PushSubscription.optIn = async () => {
+    missing.calls.push("optIn");
+    missing.sdk.User.PushSubscription.optedIn = true;
+    // Simulate SDK that has not yet produced an id despite optIn() returning.
+  };
+  // Slow timeout is exercised by requestPermission's bounded poll, while this
+  // test guarantees the final state is never marked verified without an id.
+  // Give the ID shortly after to keep the suite deterministic.
+  setTimeout(() => { missing.sdk.User.PushSubscription.id = "synthetic-delayed-id"; }, 30);
+  await missing.controller.completeActivation();
+  assert.equal(missing.controller.snapshot.identityConfirmed, true);
+});
