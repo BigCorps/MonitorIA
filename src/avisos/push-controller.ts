@@ -86,6 +86,17 @@ export class PushController {
       throw error;
     }
   }
+  /** The SDK can expose permission before registering a usable push subscription.
+   * PixWiki / DesafIA both wait for the actual subscription ID. Keep bounded.
+   * This helper never registers, logs in or prompts on its own. */
+  private async waitForSubscription(sdk: OneSignalV16, epoch: number) {
+    for (let attempt = 0; attempt < 32; attempt++) {
+      this.check(epoch);
+      if (this.permission() !== "granted") return;
+      if (sdk.Notifications.permission && sdk.User.PushSubscription.optedIn && sdk.User.PushSubscription.id) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 250));
+    }
+  }
   private observe = () => {
     if (!this.sdk) return;
     this.markPending();
@@ -173,6 +184,11 @@ export class PushController {
         const sdk = this.sdk ?? await this.deps.load(); this.sdk = sdk; this.check(epoch);
         consentStarted = true;
         await this.sdkStep(async () => { await sdk.setConsentGiven(true); }); this.check(epoch);
+        if (!sdk.User.externalId) {
+          // Passive reload cannot silently login/optIn. Leave recovery to the
+          // customer's explicit click instead of permanently quarantining it.
+          this.markPending(); return;
+        }
         if (sdk.User.externalId !== current.externalId) {
           this.quarantine(); throw Error("push_context_replaced");
         }
@@ -204,7 +220,50 @@ export class PushController {
         const fresh = await (this.deps.readContext ?? this.deps.context)(); this.check(epoch);
         if (!this.valid(fresh) || fresh.externalId !== context.externalId || fresh.sessionKey !== context.sessionKey) throw new Error("push_identity_changed");
         await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
+        await this.waitForSubscription(sdk, epoch);
         await this.confirmCurrent(epoch);
+      } catch (error) { await this.failed(error, epoch); throw error; }
+    });
+  }
+  /** Explicit customer recovery after native permission was already granted.
+   * Unlike passive restore(), this click may login and optIn the device.
+   * An existing consent marker AND a fresh matching server lease are mandatory.
+   * Never attach or opt-out another account's existing SDK identity. */
+  completeActivation() {
+    if (this.needsReload) return Promise.reject(Error("push_reload_required"));
+    if (this.revoking) return Promise.reject(Error("push_cancelled"));
+    return this.busy(async () => {
+      const epoch = this.epoch;
+      try {
+        if (!this.deps.remembered?.()) throw Error("push_consent_missing");
+        const fresh = await (this.deps.readContext ?? this.deps.context)(); this.check(epoch);
+        if (!this.valid(fresh) || this.deps.rememberedContext?.(fresh) === false ||
+            this.context && (this.context.externalId !== fresh.externalId || this.context.sessionKey !== fresh.sessionKey)) {
+          this.quarantine(); throw Error("push_context_replaced");
+        }
+        this.context = fresh;
+        const sdk = this.sdk ?? await this.deps.load(); this.sdk = sdk; this.check(epoch);
+        await this.sdkStep(async () => { await sdk.setConsentGiven(true); }); this.check(epoch);
+        if (sdk.User.externalId && sdk.User.externalId !== fresh.externalId) {
+          this.quarantine(); throw Error("push_context_replaced");
+        }
+        if (!sdk.User.externalId) {
+          // There is no foreign owner: the authenticated, remembered actor may
+          // rebuild its missing SDK identity. Never log in during passive restore.
+          await this.sdkStep(() => sdk.login(fresh.externalId!)); this.check(epoch);
+        }
+        if (sdk.User.externalId !== fresh.externalId) throw Error("push_identity_changed");
+        this.listen(sdk, true);
+        if (this.permission() !== "granted") {
+          await this.confirmCurrent(epoch);
+          return; // native permission requires its separate user-gesture button
+        }
+        if (!sdk.User.PushSubscription.optedIn || !sdk.User.PushSubscription.id) {
+          await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
+        }
+        await this.waitForSubscription(sdk, epoch);
+        await this.confirmCurrent(epoch);
+        if (this.value.phase !== "verified") throw Error("push_subscription_pending");
       } catch (error) { await this.failed(error, epoch); throw error; }
     });
   }
