@@ -99,13 +99,23 @@ export async function nativePushState(
   return (await registration.pushManager.getSubscription())?"subscribed":"subscription_missing";
  }catch{return "worker_query_failed";}
 }
-async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string){
+async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null){
  const state=await nativePushState(worker,origin);
- // Only categorical, no subscription token, endpoint, user, organization, cookie or ID.
+ // Record only booleans about SDK/native readiness and app display mode.
+ // Never transmit raw OneSignal token, subscription ID, endpoint or user data.
+ const diagnostics={
+  state,
+  sdkTokenPresent:Boolean(sdk?.User.PushSubscription.token),
+  sdkSubscriptionPresent:Boolean(sdk?.User.PushSubscription.id),
+  sdkOptedIn:sdk?.User.PushSubscription.optedIn===true,
+  sdkPermission:sdk?.Notifications.permission===true,
+  browserPermission:Notification.permission,
+  standalone:window.matchMedia("(display-mode: standalone)").matches,
+ };
  await fetch("/api/avisos/push-native-diagnostic",{
   method:"POST",credentials:"same-origin",cache:"no-store",
   headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({state}),signal:AbortSignal.timeout(3500)
+  body:JSON.stringify(diagnostics),signal:AbortSignal.timeout(3500)
  }).catch(()=>{});
 }
 /** getRegistration can return a root PWA worker. Never unsubscribe/unregister it. */
@@ -221,7 +231,7 @@ export function browserPushController() {
         }
       }
       if (!nativeReady) {
-        if("serviceWorker" in navigator)await reportPushNativeFailure(navigator.serviceWorker,win.location.origin);
+        if("serviceWorker" in navigator)await reportPushNativeFailure(navigator.serviceWorker,win.location.origin,await win.__monitoriaPushSdk?.catch(()=>null)??null);
         throw new PushClientError(409, "push_native_subscription_pending");
       }
       const context = await readPushContext();
