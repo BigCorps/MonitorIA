@@ -7,6 +7,7 @@ import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state"
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AvisosPushPanel } from "./push-panel";
+import { AvisosPhonePanel } from "./phone-panel";
 import { selectAvisoOrganizationAction } from "./actions";
 import { AvisosActionForm } from "./avisos-action-form";
 import styles from "./avisos.module.css";
@@ -121,6 +122,7 @@ export default async function AvisosPage() {
       </header>
 
       <AvisosPushPanel/>
+      <AvisosPhonePanel/>
 
       <section className={styles.overview} aria-label="Resumo dos avisos">
         <article><span>Créditos da Pesquisa IA</span><strong>{!workspace.balance.available?"Indisponível":workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
