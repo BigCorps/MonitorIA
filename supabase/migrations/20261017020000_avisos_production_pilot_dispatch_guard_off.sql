@@ -82,3 +82,24 @@ BEGIN
 END $state$;
 REVOKE ALL ON FUNCTION public.aviso_pilot_worker_state() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.aviso_pilot_worker_state() TO service_role;
+
+-- Member-scoped, session/MFA-verified readiness for the rule editor only.
+-- Read only. Never authorizes delivery or modifies a runtime gate.
+CREATE OR REPLACE FUNCTION public.aviso_pilot_customer_ready(p_org uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $customer$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.current_session_meets_mfa_policy() OR
+  NOT EXISTS(SELECT 1 FROM public.organization_members m
+    WHERE m.user_id=auth.uid() AND m.organization_id=p_org) OR
+  NOT EXISTS(SELECT 1 FROM auth.sessions s WHERE s.user_id=auth.uid()
+    AND s.id=(auth.jwt()->>'session_id')::uuid
+    AND (s.not_after IS NULL OR s.not_after>clock_timestamp()))
+ THEN RETURN false; END IF;
+ RETURN EXISTS(
+  SELECT 1 FROM private.aviso_pilot_allowlist p CROSS JOIN private.aviso_runtime r
+  WHERE p.organization_id=p_org AND p.enabled=true AND r.singleton=true
+   AND r.delivery_enabled=true AND r.global_daily_limit BETWEEN 1 AND 10
+ );
+END $customer$;
+REVOKE ALL ON FUNCTION public.aviso_pilot_customer_ready(uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.aviso_pilot_customer_ready(uuid) TO authenticated;
