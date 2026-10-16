@@ -120,6 +120,8 @@ export default async function AvisosPage() {
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
+      <AvisosPushPanel/>
+
       <section className={styles.overview} aria-label="Resumo dos avisos">
         <article><span>Créditos da Pesquisa IA</span><strong>{!workspace.balance.available?"Indisponível":workspace.balance.unlimited?"Sem limite":(workspace.balance.remaining??0).toLocaleString("pt-BR")}</strong><small>Saldo compartilhado com perguntas e futuros envios pagos</small></article>
         <article><span>Regras configuradas</span><strong>{workspace.rules.length}</strong><small>Suas preferências salvas</small></article>
@@ -194,7 +196,6 @@ export default async function AvisosPage() {
         <p>As futuras mensagens por SMS ou WhatsApp usarão um crédito cada. Notificações no aparelho são gratuitas. Limites diários e mensais impedem gastos inesperados.</p>
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className={styles.creditLink}>Consultar saldo e comprar mais créditos por Pix →</Link>:<p>As recargas ficam disponíveis após concluir a contratação do MonitorIA.</p>}
       </section>
-      <AvisosPushPanel/>
     </section>
   </main>;
 }
