@@ -26,7 +26,12 @@ export function pushInitOptions(app: PushApp) {
     requiresUserPrivacyConsent: true,
     notifyButton: { enable: false },
     welcomeNotification: { disable: true },
-    autoResubscribe: false,
+    // The SDK v16 only creates a native Web Push subscription from the
+    // resubscribe/permission registration path. optIn() alone can leave
+    // optedIn=true with a OneSignal ID but no PushManager subscription.
+    // This SDK is loaded only after explicit consent or a remembered,
+    // server-validated consent; dispatch remains independently OFF.
+    autoResubscribe: true,
     promptOptions: { slidedown: { prompts: [{ type: "push", autoPrompt: false }] } },
   };
 }
