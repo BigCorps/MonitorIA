@@ -1,13 +1,14 @@
 "use client";
 import { useActionState, type ReactNode } from "react";
 import { saveAvisoRuleFeedbackAction, manageAvisoRuleFeedbackAction,
-  saveAvisoLimitsFeedbackAction, type AvisoFormFeedback } from "./actions";
+  saveAvisoLimitsFeedbackAction, setAvisoSelfRecipientFeedbackAction, type AvisoFormFeedback } from "./actions";
 
 const INITIAL:AvisoFormFeedback={ok:false,message:""};
-type Props={kind:"rule"|"manage"|"limits"; children:ReactNode; className?:string;confirmDelete?:boolean};
+type Props={kind:"rule"|"manage"|"limits"|"recipient"; children:ReactNode; className?:string;confirmDelete?:boolean};
 export function AvisosActionForm({kind,children,className,confirmDelete}:Props){
   const action=kind==="rule"?saveAvisoRuleFeedbackAction:
-    kind==="manage"?manageAvisoRuleFeedbackAction:saveAvisoLimitsFeedbackAction;
+    kind==="manage"?manageAvisoRuleFeedbackAction:
+    kind==="recipient"?setAvisoSelfRecipientFeedbackAction:saveAvisoLimitsFeedbackAction;
   const [state,formAction,pending]=useActionState(action,INITIAL);
   return <form action={formAction} className={className} aria-busy={pending}
     onSubmit={event=>{
