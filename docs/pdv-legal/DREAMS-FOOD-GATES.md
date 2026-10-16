@@ -76,3 +76,12 @@ Entregue em código com testes sintéticos, sem integração externa:
 
 ### Operação segura
 Nunca configurar env/segredos nem executar migrations na produção automaticamente. O card não autoriza ativação; a migration permanece versionada e não aplicada. Não criar menus adicionais.
+
+## Gate de persistência minimizada OFF (16/10/2026)
+
+- Foi corrigida a função trigger da migration preparatória **não aplicada**; o SQL agora usa delimitadores válidos `$$`.
+- Nova migration `20261016020000_pdv_legal_minimal_storage_off.sql` cria quatro tabelas privadas por privilégios e RLS: checkpoints pausados, lotes preparados, vendas normalizadas e itens normalizados. Nenhum worker/cron, coleta ou acesso real.
+- `src/pdv-legal/storage-rows.ts` mapeia explicitamente apenas campos permitidos, rejeita datas sem timezone e não transmite DTO bruto, textos livres de cancelamento ou dados pessoais/fiscais/cartões.
+- `src/pdv-legal/reconciliation.ts` deixa quantidades fracionárias (possível venda por peso) inconclusivas; nunca comparar diretamente quilos com embalagens.
+- Teste PostgreSQL WASM roda ambas as migrations em **banco totalmente isolado**, confere RLS, privilégios de service_role, tenant no vínculo câmera/zona, FK de itens, status OFF e ausência de colunas pessoais. **Não equivale a restauração/paridade integral do banco Supabase.**
+- Somente apos homologação com Swagger, autorização e credenciais da Dreams Food, relógios calibrados, fila durável com claim e limite global de requisições, retenção, QA e aprovação separada poderemos cogitar sync real.

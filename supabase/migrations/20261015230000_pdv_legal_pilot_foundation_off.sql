@@ -54,6 +54,7 @@ begin
   return new;
 end $$;
 revoke all on function private.validate_pdv_legal_camera_binding() from public, anon, authenticated;
+grant execute on function private.validate_pdv_legal_camera_binding() to service_role;
 drop trigger if exists trg_validate_pdv_legal_camera_binding on public.pdv_legal_camera_bindings;
 create trigger trg_validate_pdv_legal_camera_binding
 before insert or update on public.pdv_legal_camera_bindings

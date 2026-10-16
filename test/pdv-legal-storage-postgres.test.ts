@@ -37,6 +37,22 @@ test("migrations PDV Legal criam estrutura OFF e rejeitam vínculos de outra emp
       "select relname,relrowsecurity from pg_class where relname like 'pdv_legal_%' and relkind='r'");
     assert.ok(rls.rows.length >= 6);
     assert.ok(rls.rows.every(row => row.relrowsecurity));
+    const access = await db.query<{
+      anonymous_can_read: boolean;
+      signed_in_can_read: boolean;
+      worker_can_read: boolean;
+      worker_can_invoke_guard: boolean;
+    }>(
+      "select has_table_privilege('anon','public.pdv_legal_sale_records','SELECT') as anonymous_can_read, " +
+      "has_table_privilege('authenticated','public.pdv_legal_sale_records','SELECT') as signed_in_can_read, " +
+      "has_table_privilege('service_role','public.pdv_legal_sale_records','SELECT') as worker_can_read, " +
+      "has_function_privilege('service_role','private.validate_pdv_legal_camera_binding()','EXECUTE') as worker_can_invoke_guard"
+    );
+    assert.deepEqual(access.rows[0],{
+      anonymous_can_read:false, signed_in_can_read:false,
+      worker_can_read:true, worker_can_invoke_guard:true,
+    });
+
 
     await db.query("insert into public.organizations(id) values ($1),($2)",[orgA,orgB]);
     await db.query("insert into public.cameras(id,organization_id) values($1,$2)",[camera,orgA]);
