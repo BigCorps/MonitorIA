@@ -45,7 +45,9 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     setBusy(true); setError("");
     try { await operation(); if (revocation) setConsent(false); }
     catch (reason) {
-      if (reason instanceof Error && reason.message === "push_coordination_unavailable") {
+      if (reason instanceof Error && reason.message === "push_recovery_rate_limited") {
+        setError("Foram feitas várias tentativas de ativação. Aguarde cinco minutos antes de tentar novamente.");
+      } else if (reason instanceof Error && reason.message === "push_coordination_unavailable") {
         setError("Para ativar as notificações, use um navegador atualizado.");
       } else if (reason instanceof Error && reason.message === "push_subscription_pending") {
         setError("As notificações estão permitidas no navegador, mas a assinatura deste aparelho ainda não foi concluída. Não é necessário limpar os dados do site.");

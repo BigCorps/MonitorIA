@@ -227,6 +227,7 @@ export function browserPushController() {
     recoverNative: async () => {
       if (Notification.permission !== "granted" || !rememberedPushConsent()) throw Error("push_consent_missing");
       const response = await fetch("/api/avisos/push-native-recovery", { method: "POST", credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(7000) });
+      if (response.status === 429) throw Error("push_recovery_rate_limited");
       if (!response.ok) throw Error("push_provider_configuration_unavailable");
       const config = await response.json() as { appId: string; origin: string; vapidPublicKey: string };
       try { await recoverNativeSubscription(navigator.serviceWorker, win.location.origin, config); }
