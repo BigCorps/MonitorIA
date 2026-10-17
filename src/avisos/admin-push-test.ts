@@ -73,7 +73,7 @@ export async function runAdminPushTest(input: { db: Db; keyForApp(id: string): s
         body: JSON.stringify({ app_id: app, target_channel: "push", include_subscription_ids: [...group.ids],
           idempotency_key: key(request.id, app), name: request.kind === "welcome" ? "MonitorIA — boas-vindas" : "MonitorIA — teste administrativo individual",
           headings: request.kind === "welcome" ? { pt: "Bem-vindo ao MonitorIA", en: "Welcome to MonitorIA" } : { pt: "MonitorIA · teste solicitado", en: "MonitorIA notification test" },
-          contents: request.kind === "welcome" ? { pt: "Esta mensagem de boas-vindas ajuda você a conferir o recebimento das notificações neste aparelho. Não representa uma ocorrência da câmera.", en: "Welcome! Check that this device receives notifications. This is not a camera event." }
+          contents: request.kind === "welcome" ? { pt: "Tudo pronto! Este aparelho já recebe os avisos que você escolher acompanhar nas suas câmeras. Você pode ajustar ou desativar quando quiser, em Avisos.", en: "All set! This device now receives the alerts you choose to follow from your cameras. You can adjust or turn them off anytime in Alerts." }
             : { pt: "Este é o teste de notificações que você solicitou. Não representa uma ocorrência da câmera.", en: "Requested notification test. This is not a camera event." },
           web_url: group.origin + "/dashboard/avisos" }),
       });
