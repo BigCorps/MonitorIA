@@ -26,7 +26,7 @@ test("OneSignal v16 setup can create a native subscription with already-granted 
     // path + '/' + serviceWorkerPath. A remote /onesignal/ must not double it.
     for (const remotePath of ["/", "/onesignal/"]) {
       const effectivePath = config.path ?? remotePath;
-      const workerUrl = new URL(effectivePath.replace(/\/$/, "") + "/" + config.serviceWorkerPath, origin);
+      const workerUrl: URL = new URL(effectivePath.replace(/\/$/, "") + "/" + config.serviceWorkerPath, origin);
       assert.equal(workerUrl.href, origin + "/onesignal/OneSignalSDKWorker.js");
     }
     assert.equal(config.promptOptions.slidedown.prompts[0].autoPrompt, false);
