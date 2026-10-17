@@ -3,7 +3,7 @@ import { pushAppForOrigin } from "./push-config";
 
 type Db = { rpc(name: string, args?: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> };
 type Binding = { app_id: string; origin: string; subscription_id: string; external_alias: string };
-type Request = { id: string; bindings: Binding[] };
+type Request = { id: string; kind?: "admin_test" | "welcome"; bindings: Binding[] };
 type Result = { app: string; status: string; targets: number; receipt?: string };
 function key(request: string, app: string) {
   const bytes = createHash("sha256").update("monitoria-admin-push-test-v1:" + request + ":" + app).digest().subarray(0, 16);
@@ -71,9 +71,10 @@ export async function runAdminPushTest(input: { db: Db; keyForApp(id: string): s
         method: "POST", headers: { Authorization: "Key " + group.key, "Content-Type": "application/json" },
         redirect: "error", cache: "no-store", signal: AbortSignal.timeout(7000),
         body: JSON.stringify({ app_id: app, target_channel: "push", include_subscription_ids: [...group.ids],
-          idempotency_key: key(request.id, app), name: "MonitorIA — teste administrativo individual",
-          headings: { pt: "MonitorIA · teste solicitado", en: "MonitorIA notification test" },
-          contents: { pt: "Este é o teste de notificações que você solicitou. Não representa uma ocorrência da câmera.", en: "Requested notification test. This is not a camera event." },
+          idempotency_key: key(request.id, app), name: request.kind === "welcome" ? "MonitorIA — boas-vindas" : "MonitorIA — teste administrativo individual",
+          headings: request.kind === "welcome" ? { pt: "Bem-vindo ao MonitorIA", en: "Welcome to MonitorIA" } : { pt: "MonitorIA · teste solicitado", en: "MonitorIA notification test" },
+          contents: request.kind === "welcome" ? { pt: "Esta mensagem de boas-vindas ajuda você a conferir o recebimento das notificações neste aparelho. Não representa uma ocorrência da câmera.", en: "Welcome! Check that this device receives notifications. This is not a camera event." }
+            : { pt: "Este é o teste de notificações que você solicitou. Não representa uma ocorrência da câmera.", en: "Requested notification test. This is not a camera event." },
           web_url: group.origin + "/dashboard/avisos" }),
       });
       if (!response.ok) { results.push({ app, status: response.status >= 500 ? "uncertain" : "rejected", targets: group.ids.size }); break; }

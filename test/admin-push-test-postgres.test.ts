@@ -41,5 +41,19 @@ test("operator queue isolates roles, claims once, preserves revocations and shar
  await db.exec("CREATE TRIGGER pilot_guard BEFORE INSERT ON public.aviso_dispatches FOR EACH ROW EXECUTE FUNCTION private.aviso_pilot_dispatch_guard(); INSERT INTO public.aviso_dispatches(organization_id,status) SELECT id,'accepted' FROM public.organizations; INSERT INTO public.aviso_dispatches(organization_id,status) SELECT id,'accepted' FROM public.organizations;");
  await assert.rejects(()=>db.exec("INSERT INTO public.aviso_dispatches(organization_id,status) SELECT id,'accepted' FROM public.organizations"),/aviso_pilot_daily_cap/);
  assert.equal((await reserve()).rows[0].ok,false);
+ // Welcome is not backfilled from old bindings or permission alone.
+ await db.exec("ALTER TABLE public.aviso_push_bindings ADD COLUMN last_validated_at timestamptz");
+ await db.exec(readFileSync(new URL("../supabase/migrations/20261017130956_aviso_push_welcome_after_confirmation.sql",import.meta.url),"utf8"));
+ const welcomeCount=async()=>Number((await db.query<{n:number}>("select count(*) as n from private.aviso_admin_push_tests where welcome_subscription_id is not null")).rows[0].n);
+ assert.equal(await welcomeCount(),0);
+ await db.exec("UPDATE public.aviso_push_bindings SET last_validated_at=clock_timestamp()");
+ assert.equal(await welcomeCount(),1);
+ await db.exec("UPDATE public.aviso_push_bindings SET last_validated_at=clock_timestamp()");
+ assert.equal(await welcomeCount(),1); // reload/reconfirm never duplicates
+ const welcome=(await db.query<{r:{kind:string;bindings:{subscription_id:string}[]}}>("select public.aviso_admin_push_test_claim() as r")).rows[0].r;
+ assert.equal(welcome.kind,"welcome");assert.deepEqual(welcome.bindings.map(b=>b.subscription_id),["11111111-1111-4111-8111-111111111111"]);
+ assert.equal((await db.query<{ok:boolean}>("select public.aviso_admin_push_test_reserve($1,1,ARRAY['11111111-1111-4111-8111-111111111111']::uuid[]) as ok",[(welcome as unknown as {id:string}).id])).rows[0].ok,false); // same daily cap applies
+ await db.exec("UPDATE public.aviso_push_bindings SET revoked_at=clock_timestamp(),subscription_id='44444444-4444-4444-8444-444444444444',last_validated_at=clock_timestamp()");
+ assert.equal(await welcomeCount(),1);
  }finally{await db.close();}
 });
