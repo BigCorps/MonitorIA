@@ -14,6 +14,7 @@ import {
   passkeyLoginReady,
 } from "@/src/lib/passkey-login-hint";
 import { PasskeyLoginHint } from "./passkey-login-hint";
+import { parseDashboardContext } from "@/src/lib/dashboard-origin";
 import "@/app/vip/dashboard/vip-shared-theme.css";
 
 export const metadata: Metadata = {
@@ -150,6 +151,11 @@ export default async function PrivateAreaLayout({
     ? await getStandardOnboardingState(currentOrganizationId)
     : null;
   const pathname = (await headers()).get("x-monitoria-path") ?? "/dashboard";
+  if (userId && !currentOrganizationId && pathname !== "/dashboard/avisos") {
+    const routing = await supabase.rpc("current_dashboard_context");
+    const context = !routing.error ? parseDashboardContext(routing.data) : null;
+    if (context?.selectionRequired) redirect("/dashboard/avisos");
+  }
 
   // Apenas rotas de preparação, resultados, suporte, conta e contratação
   // permanecem disponíveis para o novo cliente sem assinatura.
@@ -178,3 +184,4 @@ export default async function PrivateAreaLayout({
     </DashboardSourceProvider>
   );
 }
+

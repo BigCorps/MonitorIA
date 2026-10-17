@@ -73,6 +73,7 @@ export async function proxy(request: NextRequest) {
 
   // Cabeçalho interno substituído pelo proxy: nunca aceitar caminho declarado pelo cliente.
   request.headers.set("x-monitoria-path", pathname);
+  request.headers.set("x-monitoria-origin", request.nextUrl.origin);
   return updateSession(request);
 }
 
@@ -81,3 +82,4 @@ export const config = {
     "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|\\.well-known/assetlinks\\.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
+

@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { serverAuthCookieOptions } from "./auth-cookie-options";
+import { dashboardOriginRedirect, parseDashboardContext } from "../dashboard-origin";
 
 const protectedPrefixes = [
   "/dashboard",
@@ -11,6 +12,7 @@ const protectedPrefixes = [
   "/onboarding",
   "/reset-password",
   "/auth/mfa",
+  "/avisos/e/",
 ];
 
 const publicAuthPrefixes = ["/login", "/forgot-password"];
@@ -94,14 +96,15 @@ function isVipCustomerPath(pathname: string) {
 function vipRedirectWithSharedSession(
   request: NextRequest,
   pathname?: string,
+  sessionResponse?: NextResponse,
 ) {
-  const destination = request.nextUrl.clone();
-  if (pathname) destination.pathname = pathname;
+  const destination = pathname ? new URL(pathname, request.url) : request.nextUrl.clone();
   destination.protocol = "https:";
   destination.hostname = "vip.monitoria.cam";
   destination.port = "";
 
-  const redirectResponse = NextResponse.redirect(destination, 308);
+  const redirectResponse = NextResponse.redirect(destination, 307);
+  redirectResponse.headers.set("Cache-Control", "private, no-store");
   const shared = serverAuthCookieOptions();
 
   // Migra sessões host-only já existentes sem exigir logout/login.
@@ -109,12 +112,21 @@ function vipRedirectWithSharedSession(
     if (!cookie.name.startsWith("sb-")) continue;
     redirectResponse.cookies.set(cookie.name, cookie.value, shared);
   }
+  for (const cookie of sessionResponse?.cookies.getAll() ?? []) redirectResponse.cookies.set(cookie);
 
   return redirectResponse;
 }
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
+  // Refresh cookies must survive every navigation response, including MFA.
+  const redirectWithSession = (destination: URL) => {
+    const result = NextResponse.redirect(destination, 307);
+    for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
+    result.headers.set("Cache-Control", "private, no-store");
+    result.headers.set("Vary", "Cookie");
+    return result;
+  };
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return response;
@@ -200,7 +212,11 @@ export async function updateSession(request: NextRequest) {
       request,
     );
   }
-  const mfaRequired = booleanClaim(claims?.mfa_required);
+  let mfaRequired = booleanClaim(claims?.mfa_required);
+  if (signedIn && isProtected) {
+    const settings = await supabase.rpc("get_current_user_auth_settings");
+    if (!settings.error && settings.data?.effective_mfa_required === true) mfaRequired = true;
+  }
   const aal = typeof claims?.aal === "string" ? claims.aal : "aal1";
 
   if (
@@ -209,7 +225,7 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.hostname.toLowerCase() === "monitoria.cam" &&
     isVipCustomerPath(pathname)
   ) {
-    return vipRedirectWithSharedSession(request);
+    return vipRedirectWithSharedSession(request, undefined, response);
   }
 
   if (isProtected && !signedIn) {
@@ -224,7 +240,7 @@ export async function updateSession(request: NextRequest) {
     loginUrl.pathname = "/login";
     loginUrl.search = "";
     loginUrl.searchParams.set("next", currentPath);
-    return NextResponse.redirect(loginUrl);
+    return redirectWithSession(loginUrl);
   }
 
   if (
@@ -244,7 +260,7 @@ export async function updateSession(request: NextRequest) {
     mfaUrl.pathname = "/auth/mfa";
     mfaUrl.search = "";
     mfaUrl.searchParams.set("next", currentPath);
-    return NextResponse.redirect(mfaUrl);
+    return redirectWithSession(mfaUrl);
   }
 
   if (isPublicAuth && signedIn) {
@@ -256,11 +272,11 @@ export async function updateSession(request: NextRequest) {
       destination.pathname = "/auth/mfa";
       destination.search = "";
       destination.searchParams.set("next", next);
-      return NextResponse.redirect(destination);
+      return redirectWithSession(destination);
     }
 
     const safeNext =
-      next.startsWith("/") && !next.startsWith("//")
+      next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") && !/[\u0000-\u001f]/.test(next)
         ? next
         : "/dashboard";
 
@@ -269,13 +285,36 @@ export async function updateSession(request: NextRequest) {
       request.nextUrl.hostname.toLowerCase() === "monitoria.cam" &&
       isVipCustomerPath(safeNext)
     ) {
-      return vipRedirectWithSharedSession(request, safeNext);
+      return vipRedirectWithSharedSession(request, safeNext, response);
     }
 
-    destination.pathname = safeNext;
-    destination.search = "";
-    return NextResponse.redirect(destination);
+    // URL parsing preserves deep-link query parameters rather than encoding ?
+    // into pathname. No session tokens or credentials cross in the URL.
+    return redirectWithSession(new URL(safeNext, destination.origin));
+  }
+
+  if (signedIn && (pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname.startsWith("/avisos/e/"))) {
+    const receipt = pathname.match(/^\/avisos\/e\/([0-9a-f-]{36})$/i)?.[1];
+    const { data: raw, error: contextError } = await supabase.rpc("current_dashboard_context", receipt ? { p_receipt: receipt } : {});
+    const context = !contextError ? parseDashboardContext(raw) : null;
+    // A transient lookup failure must not initialize an app on an unknown track.
+    if (!context) {
+      const unavailable = new NextResponse("Não foi possível verificar sua empresa. Atualize a página em instantes.", { status: 503, headers: { "Cache-Control": "private, no-store" } });
+      for (const cookie of response.cookies.getAll()) unavailable.cookies.set(cookie);
+      return unavailable;
+    }
+    const destination = dashboardOriginRedirect(request.url, context, process.env.VERCEL_ENV === "production");
+    if (destination) {
+      // Existing host-only sessions are moved to the shared domain only after
+      // validated auth + live membership. Preserve refreshed values as well.
+      const redirectResponse = redirectWithSession(destination);
+      for (const cookie of request.cookies.getAll()) {
+        if (/^sb-[A-Za-z0-9._-]+$/.test(cookie.name)) redirectResponse.cookies.set(cookie.name, cookie.value, shared);
+      }
+      return clearLegacyHostOnlyAuthCookies(redirectResponse, request);
+    }
   }
 
   return response;
 }
+

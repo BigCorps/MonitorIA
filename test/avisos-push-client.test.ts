@@ -21,7 +21,7 @@ function fixture(origin = "https://monitoria.cam") {
     login: async id => { calls.push("login"); sdk.User.externalId = id; },
     logout: async () => { calls.push("logout"); sdk.User.externalId = null; },
     User: { externalId: null, addEventListener: (_, fn) => { events.user.add(fn); }, removeEventListener: (_, fn) => { events.user.delete(fn); },
-      PushSubscription: { id: null, optedIn: false, addEventListener: (_, fn) => { events.subscription.add(fn); }, removeEventListener: (_, fn) => { events.subscription.delete(fn); },
+      PushSubscription: { id: null, token: "synthetic-native-token", optedIn: false, addEventListener: (_, fn) => { events.subscription.add(fn); }, removeEventListener: (_, fn) => { events.subscription.delete(fn); },
         optIn: async () => { calls.push("optIn"); sdk.User.PushSubscription.optedIn = true; sdk.User.PushSubscription.id = "synthetic-subscription"; },
         optOut: async () => { calls.push("optOut"); sdk.User.PushSubscription.optedIn = false; },
       },
@@ -40,6 +40,7 @@ function fixture(origin = "https://monitoria.cam") {
     requestNativePermission: async () => {
       calls.push("permission"); if (permissionGate) await permissionGate; sdk.Notifications.permission = true;
     },
+    recoverNative: async () => { calls.push("nativeRepair"); confirmError=null; sdk.User.PushSubscription.token="synthetic-native-token"; },
     confirm: async () => { calls.push("confirm"); if (confirmError) throw confirmError; return allowConfirm; },
     unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
   return { sdk, controller, calls, events,
@@ -526,7 +527,7 @@ test("granted-permission recovery and first native prompt both invoke OneSignal 
   }
 });
 
-test("Android missing native subscription retries same login only on explicit completion", async()=>{
+test("Android missing native subscription uses targeted repair without repeated login or optIn", async()=>{
  for(const origin of ["https://monitoria.cam","https://vip.monitoria.cam"]){
   const f=fixture(origin); f.remember(); f.setPermission("granted");
   f.sdk.User.externalId=f.context.externalId!;
@@ -535,8 +536,9 @@ test("Android missing native subscription retries same login only on explicit co
   f.sdk.login=async id=>{ await login(id); f.confirmError(null); };
   await f.controller.completeActivation();
   assert.equal(f.controller.snapshot.phase,"verified");
-  assert.equal(f.calls.filter(x=>x==="login").length,1);
-  assert.equal(f.calls.filter(x=>x==="optIn").length,2);
+  assert.equal(f.calls.filter(x=>x==="login").length,0);
+  assert.equal(f.calls.filter(x=>x==="optIn").length,1);
+  assert.equal(f.calls.filter(x=>x==="nativeRepair").length,1);
   assert.equal(f.calls.filter(x=>x==="confirm").length,2);
   assert.ok(!f.calls.includes("optOut")&&!f.calls.includes("native"));
  }
@@ -551,4 +553,22 @@ test("passive reload with missing native token never silently retries provider l
  assert.equal(f.calls.includes("login"),false);
  assert.equal(f.calls.includes("optIn"),false);
  assert.equal(f.calls.includes("native"),false);
+});
+
+
+test("missing SDK token is never confirmed even with ID, consent and optedIn",async()=>{
+ const f=fixture(); f.setPermission("granted"); f.sdk.User.externalId=f.context.externalId!;
+ f.sdk.User.PushSubscription.id="synthetic-existing";f.sdk.User.PushSubscription.optedIn=true;f.sdk.User.PushSubscription.token=null;
+ await f.controller.prepare(true);
+ assert.notEqual(f.controller.snapshot.phase,"verified");assert.equal(f.calls.includes("confirm"),false);
+});
+test("SDK event inside an in-flight confirmation is coalesced and does not strand verified device",async()=>{
+ const f=fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
+ let eventSent=false;
+ const original=f.controller.snapshot;
+ for(const listener of f.events.subscription) listener();
+ for(const listener of f.events.user) listener();
+ await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(f.controller.snapshot.phase,"verified");assert.equal(f.controller.snapshot.subscriptionId,original.subscriptionId);
+ assert.ok(!f.calls.includes("nativeRepair"));
 });

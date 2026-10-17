@@ -60,7 +60,7 @@ function ruleEditor(input: {
           <small>Notificações neste aparelho não usam créditos. Para SMS ou WhatsApp, defina um limite.</small>
         </label>
       </div>
-      <p className={styles.hint}>Escolha como deseja ser avisado. As preferências ficam salvas, mas os avisos ainda não são enviados.</p>
+      <p className={styles.hint}>Escolha como deseja ser avisado. Ative a regra e autorize o recebimento para avisar sobre novas ocorrências compatíveis.</p>
       <div className={styles.ruleActions}>
         <button type="submit">{id?"Salvar alterações":"Salvar novo aviso"}</button>
       </div>
@@ -151,8 +151,8 @@ export default async function AvisosPage() {
                 value={workspace.selfRecipientRuleIds.includes(rule.id)?"no":"yes"}
                 className={styles.secondary}>
                 {workspace.selfRecipientRuleIds.includes(rule.id)
-                  ?"Não quero mais receber este aviso"
-                  :`Quero receber este aviso por ${channelLabel(rule.channel)}`}
+                  ?"Recebimento autorizado · cancelar"
+                  :rule.channel==="push"?"Receber este aviso no aparelho":rule.channel==="sms"?"Receber este aviso por SMS":"Receber este aviso por WhatsApp"}
               </button>
             </AvisosActionForm>:null}
             <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
@@ -214,3 +214,4 @@ export default async function AvisosPage() {
     </section>
   </main>;
 }
+

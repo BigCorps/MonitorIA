@@ -189,7 +189,7 @@ export async function getCurrentOrganization(
     .order("created_at", {
       ascending: true,
     })
-    .limit(1);
+    .limit(101);
 
   if (error) {
     console.error(
@@ -212,7 +212,19 @@ export async function getCurrentOrganization(
     return null;
   }
 
-  const membership = memberships[0] as {
+  // Use the same live, session-scoped selection as Avisos. A first membership
+  // is not an organization choice and must not choose a different VIP track.
+  let selectedMembership = memberships.length === 1 ? memberships[0] : null;
+  if (memberships.length > 1 && memberships.length <= 100) {
+    const selected = await supabase.rpc("aviso_select_organization");
+    if (selected.error) throw new Error("Não foi possível verificar a empresa selecionada.");
+    selectedMembership = memberships.find(m => {
+      const organization = Array.isArray(m.organization) ? m.organization[0] : m.organization;
+      return organization?.id === selected.data;
+    }) ?? null;
+  }
+  if (!selectedMembership) return null;
+  const membership = selectedMembership as {
     role: string;
     organization:
       | {
@@ -926,3 +938,4 @@ export async function getSiteAgentStatus(
     name: typeof row.name === "string" ? row.name : null,
   };
 }
+

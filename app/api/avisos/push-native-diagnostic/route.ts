@@ -16,6 +16,7 @@ const Body=z.object({
  sdkPermission:z.boolean().optional(),
  browserPermission:z.enum(["default","granted","denied"]).optional(),
  standalone:z.boolean().optional(),
+ recoveryFailure:z.enum(["push_native_service_unavailable","push_native_permission_blocked","push_native_configuration_invalid","push_native_registration_unavailable","push_worker_not_ready"]).optional(),
 }).strict();
 export async function POST(request:Request){
  const origin=new URL(request.url).origin;
@@ -32,3 +33,4 @@ export async function POST(request:Request){
   return NextResponse.json({ok:true},{headers:{"Cache-Control":"no-store"}});
  }catch{return NextResponse.json({ok:false},{status:401});}
 }
+

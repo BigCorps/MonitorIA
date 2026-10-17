@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="additional_trusted_origins">
+        <item>https://vip.monitoria.cam</item>
+    </string-array>
+</resources>

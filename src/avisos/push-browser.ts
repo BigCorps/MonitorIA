@@ -1,5 +1,6 @@
 import { PUSH_SDK_URL, PUSH_WORKER_PATH, PUSH_WORKER_SCOPE, pushAppForOrigin, pushInitOptions } from "./push-config";
 import { PushController } from "./push-controller";
+import { recoverNativeSubscription } from "./native-recovery";
 import { PushClientError, type OneSignalV16, type PushContext, type PushPermission } from "./push-types";
 
 type PushWindow = Window & {
@@ -122,7 +123,7 @@ export async function nativePushWorkerHealth(
   };
  }catch{return {workerActive:false,workerScriptMatch:false,nativePermission:"unknown"};}
 }
-async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null){
+async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null,recoveryFailure?:string){
  const state=await nativePushState(worker,origin);
  const health=await nativePushWorkerHealth(worker,origin);
  // Record only booleans about SDK/native readiness and app display mode.
@@ -136,6 +137,7 @@ async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:stri
   sdkPermission:sdk?.Notifications.permission===true,
   browserPermission:Notification.permission,
   standalone:window.matchMedia("(display-mode: standalone)").matches,
+  ...(recoveryFailure && /^(push_native_service_unavailable|push_native_permission_blocked|push_native_configuration_invalid|push_native_registration_unavailable|push_worker_not_ready)$/.test(recoveryFailure) ? { recoveryFailure } : {}),
  };
  await fetch("/api/avisos/push-native-diagnostic",{
   method:"POST",credentials:"same-origin",cache:"no-store",
@@ -222,6 +224,17 @@ export function browserPushController() {
     exclusive: coordinator.exclusive,
     track: coordinator.track,
     requestNativePermission: () => Notification.requestPermission(),
+    recoverNative: async () => {
+      if (Notification.permission !== "granted" || !rememberedPushConsent()) throw Error("push_consent_missing");
+      const response = await fetch("/api/avisos/push-native-recovery", { method: "POST", credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(7000) });
+      if (!response.ok) throw Error("push_provider_configuration_unavailable");
+      const config = await response.json() as { appId: string; origin: string; vapidPublicKey: string };
+      try { await recoverNativeSubscription(navigator.serviceWorker, win.location.origin, config); }
+      catch (error) {
+        await reportPushNativeFailure(navigator.serviceWorker, win.location.origin, await win.__monitoriaPushSdk?.catch(() => null) ?? null, error instanceof Error ? error.message : undefined);
+        throw error;
+      }
+    },
     canCleanup: context => canCleanupPushContext(context, rememberedPushConsent(), readPushContext),
     forgetConsent: context => {
       const saved = rememberedPushConsent();
@@ -279,3 +292,4 @@ export async function revokeBrowserPush() {
   // Also works after reload, with no SDK network load, through the exact scoped native registration.
   await browserPushController().revoke();
 }
+
