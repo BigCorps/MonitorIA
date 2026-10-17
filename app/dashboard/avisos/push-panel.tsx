@@ -116,14 +116,16 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
   const blocked = state.permission === "denied" || state.permission === "unsupported";
   // Never offer an impossible "complete" action after consent disappears.
   // Explicit opt-in is required before creating a fresh, user-scoped lease.
-  const preparing = ["idle","revoked","unavailable"].includes(state.phase) || !hasConsent;
+  const preparing = ["idle","revoked"].includes(state.phase) || (!hasConsent && state.phase !== "unavailable");
   const needsPermission = hasConsent && state.phase === "permission_required";
-  const needsConfirmation = hasConsent && ["confirmation_required","revalidation_pending"].includes(state.phase);
+  const needsConfirmation = !verified && !busy && !state.failureCode && hasConsent && ["confirmation_required","revalidation_pending"].includes(state.phase);
   return <section className={styles.card} aria-labelledby="avisos-device-title">
     <span className={styles.eyebrow}>NO SEU APARELHO</span>
     <h2 id="avisos-device-title">Notificações neste aparelho</h2>
     <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>
-    {verified ? <p className={styles.status} role="status">Notificações permitidas neste aparelho.</p> : null}
+    {verified ? <p className={styles.status} role="status">Notificações ativas neste aparelho</p> : null}
+    {!verified && hasConsent && state.permission === "granted" ? <p className={styles.status} role="status">Ativação de notificações pendente</p> : null}
+    {state.phase === "unavailable" ? <p className={styles.hint} role="status">O serviço de notificações deste navegador está indisponível. A inscrição não foi concluída. Suas outras preferências foram preservadas.</p> : null}
     {!pilotReady
       ? <p className={styles.hint}>O recebimento automático ainda não está disponível. Suas preferências ficam salvas para quando o serviço for liberado.</p>
       : null}
@@ -160,7 +162,7 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
           if (!rememberedPushConsent()) { setHasConsent(false); return; }
           void run(() => browserPushController().completeActivation());
         }}>
-        Concluir ativação
+        Recuperar ativação
       </button>
     </div> : null}
     {verified && testAvailable ? <div className={styles.actions}>
@@ -178,3 +180,4 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
   </section>;
 }
+

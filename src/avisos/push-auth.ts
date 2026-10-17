@@ -1,6 +1,7 @@
 import { selectAvisoOrganization } from "./active-organization";
 import { createClient } from "../lib/supabase/server";
 import { PushAccessError, type PushActor } from "./push-server";
+import { parseDashboardContext } from "../lib/dashboard-origin";
 
 /** Fresh validated Auth user + user-scoped organization lookup; metadata is never authorization. */
 export async function requirePushActor(request?: Request): Promise<PushActor> {
@@ -26,8 +27,21 @@ export async function requirePushActor(request?: Request): Promise<PushActor> {
   let organizationId: string;
   try { organizationId = selectAvisoOrganization(memberships.data, selected); }
   catch (error) { throw new PushAccessError(403, error instanceof Error ? error.message : "organization_unavailable"); }
+  // Device enrollment must use the same backend-selected track as the panel.
+  // A VIP label or an arbitrary client-supplied app ID never selects the app.
+  if (request) {
+    const origin = new URL(request.url).origin;
+    if (["https://monitoria.cam", "https://vip.monitoria.cam"].includes(origin)) {
+      const routing = await supabase.rpc("current_dashboard_context");
+      const context = !routing.error ? parseDashboardContext(routing.data) : null;
+      if (!context || context.organizationId !== organizationId) throw new PushAccessError(409, "push_context_changed");
+      const expected = context.variant === "vip" ? "https://vip.monitoria.cam" : "https://monitoria.cam";
+      if (origin !== expected) throw new PushAccessError(409, "push_origin_mismatch");
+    }
+  }
   const claims = await supabase.auth.getClaims();
   const sessionId = claims.data?.claims?.session_id;
   if (claims.error || typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new PushAccessError(401, "authentication_required");
   return { userId: data.user.id, organizationId, sessionId };
 }
+

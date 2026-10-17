@@ -17,6 +17,7 @@ export type PushDependencies = {
   forgetConsent?: (context: PushContext | null) => void;
   track?: (operation: Promise<unknown>) => Promise<unknown>;
   requestNativePermission?: () => Promise<unknown>;
+  recoverNative?: () => Promise<void>;
 };
 const initial = (permission: PushPermission = "default"): PushState =>
   ({ phase: "idle", permission, optedIn: false, subscriptionId: null, identityConfirmed: false });
@@ -36,6 +37,7 @@ export class PushController {
   private needsReload = false;
   private pending: Promise<void> | null = null;
   private revoking: Promise<void> | null = null;
+  private recheckRequested = false;
   private listeners = new Set<() => void>();
   private value: PushState;
   constructor(private readonly deps: PushDependencies) {
@@ -62,7 +64,14 @@ export class PushController {
     if (this.pending) return this.pending;
     const pending = this.deps.exclusive ? this.deps.exclusive(operation) : operation();
     this.pending = pending;
-    void pending.finally(() => { if (this.pending === pending) this.pending = null; }).catch(() => {});
+    void pending.finally(() => {
+      if (this.pending !== pending) return;
+      this.pending = null;
+      if (this.recheckRequested && !this.revoking && !this.needsReload && this.context && this.sdk) {
+        this.recheckRequested = false;
+        queueMicrotask(() => { void this.confirm().catch(() => {}); });
+      }
+    }).catch(() => {});
     return pending;
   }
   quarantine = () => {
@@ -93,13 +102,16 @@ export class PushController {
     for (let attempt = 0; attempt < 32; attempt++) {
       this.check(epoch);
       if (this.permission() !== "granted") return;
-      if (sdk.Notifications.permission && sdk.User.PushSubscription.optedIn && sdk.User.PushSubscription.id) return;
+      if (sdk.Notifications.permission && sdk.User.PushSubscription.optedIn && sdk.User.PushSubscription.id && sdk.User.PushSubscription.token) return;
       await new Promise<void>(resolve => setTimeout(resolve, 250));
     }
   }
   private observe = () => {
     if (!this.sdk) return;
     this.markPending();
+    this.recheckRequested = true;
+    if (this.pending) return;
+    this.recheckRequested = false;
     // SDK events never prompt, opt in, login or grant consent.
     queueMicrotask(() => { void this.confirm().catch(() => {}); });
   };
@@ -122,6 +134,9 @@ export class PushController {
     if (epoch !== this.epoch) return;
     if (definitivePushFailure(error)) {
       try { await this.cleanup(); } finally { this.emit({ ...initial(this.permission()), phase: "unavailable" }); }
+    } else if (error instanceof Error && /^(push_native_service_unavailable|push_native_permission_blocked|push_native_configuration_invalid|push_native_registration_unavailable|push_worker_not_ready)$/.test(error.message)) {
+      this.recheckRequested = false;
+      this.emit({ ...this.value, phase: "unavailable", identityConfirmed: false, failureCode: error.message });
     } else this.markPending(); // Offline/timeout/provider delay cannot destroy a healthy subscription.
   }
   prepare(consent: boolean) {
@@ -275,23 +290,23 @@ export class PushController {
         // Explicitly opt in even if the SDK's local optedIn flag is stale.
         await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
         await this.waitForSubscription(sdk, epoch);
-        // Chrome/Android can retain a OneSignal identity/optedIn flag while its
-        // native PushManager subscription is absent. Recover only from this
-        // explicit activation click, never during passive reload/restore.
-        let nativeMissing = false;
+        // SDK registerForPush catches native subscribe errors internally. A
+        // token-less optedIn record is not fixed by repeated login/optIn calls.
+        // Recover the missing native subscription once, with this app's public
+        // VAPID key, then let the official SDK register that existing subscription.
+        let repairedNative = false;
+        const repairNative = async () => {
+          if (!this.deps.recoverNative || repairedNative) throw Error("push_subscription_pending");
+          repairedNative = true;
+          await this.sdkStep(this.deps.recoverNative); this.check(epoch);
+          await this.sdkStep(() => sdk.Notifications.requestPermission()); this.check(epoch);
+          await this.waitForSubscription(sdk, epoch);
+        };
+        if (!sdk.User.PushSubscription.token && this.deps.recoverNative) await repairNative();
         try { await this.confirmCurrent(epoch); }
         catch (error) {
-          if (!(error instanceof PushClientError && error.code === "push_native_subscription_pending")) throw error;
-          nativeMissing = true;
-        }
-        if (nativeMissing || this.value.phase !== "verified") {
-          // PixWiki's working v16 flow reattaches the same authenticated user
-          // after optIn. This is idempotent for the matching externalId and
-          // does not clear the worker, existing credentials or other devices.
-          await this.sdkStep(() => sdk.login(fresh.externalId!)); this.check(epoch);
-          if (sdk.User.externalId !== fresh.externalId) throw Error("push_identity_changed");
-          await this.sdkStep(() => sdk.User.PushSubscription.optIn()); this.check(epoch);
-          await this.waitForSubscription(sdk, epoch);
+          if (!(error instanceof PushClientError && error.code === "push_native_subscription_pending") || repairedNative || !this.deps.recoverNative) throw error;
+          await repairNative();
           await this.confirmCurrent(epoch);
         }
         if (this.value.phase !== "verified") throw Error("push_subscription_pending");
@@ -314,14 +329,14 @@ export class PushController {
     if (!sdk || !context) { this.markPending(); return; }
     if (sdk.User.externalId !== context.externalId) throw Error("push_identity_changed");
     const optedIn = sdk.User.PushSubscription.optedIn, id = sdk.User.PushSubscription.id;
-    if (permission !== "granted" || !sdk.Notifications.permission || !optedIn || !id) {
-      this.emit({ phase: permission === "granted" && optedIn ? "confirmation_required" : "permission_required",
+    if (permission !== "granted" || !sdk.Notifications.permission || !optedIn || !id || !sdk.User.PushSubscription.token) {
+      this.emit({ phase: permission === "granted" ? "confirmation_required" : "permission_required",
         permission, optedIn, subscriptionId: id, identityConfirmed: false }); return;
     }
     const fresh = await (this.deps.readContext ?? this.deps.context)(); this.check(epoch);
     if (!this.valid(fresh) || fresh.externalId !== context.externalId || fresh.sessionKey !== context.sessionKey) throw Error("push_identity_changed");
     const confirmed = await this.deps.confirm(id); this.check(epoch);
-    if (!confirmed || sdk.User.PushSubscription.id !== id || !sdk.User.PushSubscription.optedIn ||
+    if (!confirmed || sdk.User.PushSubscription.id !== id || !sdk.User.PushSubscription.optedIn || !sdk.User.PushSubscription.token ||
       this.permission() !== "granted" || !sdk.Notifications.permission || sdk.User.externalId !== context.externalId) throw new Error("push_not_confirmed");
     this.emit({ phase: "verified", permission: "granted", optedIn: true, subscriptionId: id, identityConfirmed: true });
   }
@@ -362,3 +377,4 @@ export class PushController {
     return current;
   }
 }
+

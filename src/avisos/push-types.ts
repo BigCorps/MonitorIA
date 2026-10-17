@@ -20,6 +20,7 @@ export type PushState = {
   optedIn: boolean;
   subscriptionId: string | null;
   identityConfirmed: boolean;
+  failureCode?: string;
 };
 export interface OneSignalV16 {
   init(options: Record<string, unknown>): Promise<void>;
@@ -48,3 +49,4 @@ export interface OneSignalV16 {
     requestPermission(): Promise<void>;
   };
 }
+

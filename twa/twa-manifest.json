@@ -37,7 +37,7 @@
   "minSdkVersion": 21,
   "orientation": "portrait",
   "fingerprints": [],
-  "additionalTrustedOrigins": [],
+  "additionalTrustedOrigins": ["https://vip.monitoria.cam"],
   "retainedBundles": [],
   "protocolHandlers": [],
   "fileHandlers": [],

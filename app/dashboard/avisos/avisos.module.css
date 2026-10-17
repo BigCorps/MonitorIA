@@ -84,5 +84,16 @@
 .ruleActions button:focus-visible,.creditLink:focus-visible { outline:3px solid var(--avisos-accent); outline-offset:3px; }
 
 .avisosScope .formFieldset:disabled .ruleActions button { color:var(--avisos-text); background:var(--dashboard-surface-muted,#d9e6e9); border:1px solid var(--dashboard-border,#cad5da); }
-.avisosScope .ruleActions button { color:var(--dashboard-action-contrast,#102c27); }
+.avisosScope .ruleActions button:not(.secondary):not(.danger) { color:var(--dashboard-onaccent,#102c27); }
 .avisosScope :global(.avisos-form-error) { color:#b94950; font-weight:700; }
+
+
+/* Preserve secondary/danger contrast; never fade readable text with opacity. */
+.avisosScope .ruleActions .secondary { color:var(--avisos-text); background:var(--dashboard-surface-muted,#edf6f5); border:1px solid var(--dashboard-border,#cad5da); }
+.avisosScope .ruleActions .danger { color:var(--avisos-text); background:transparent; border:1px solid #b95d64; }
+.actions button:disabled,.ruleActions button:disabled { opacity:1; color:var(--avisos-muted); background:var(--dashboard-surface-muted,#edf6f5); border:1px solid var(--dashboard-border,#cad5da); cursor:not-allowed; }
+.actions button,.ruleActions button { overflow-wrap:anywhere; white-space:normal; text-align:center; line-height:1.45; }
+.actions button:not(:disabled):hover,.ruleActions button:not(:disabled):hover { filter:brightness(1.12); }
+.ruleActions form[aria-busy="true"] button { pointer-events:none; cursor:wait; }
+.avisosScope :global(.avisos-form-error) { color:var(--avisos-text); border-left:3px solid #b95d64; padding:8px 12px; }
+@media(max-width:560px) { .ruleActions,.ruleActions form { width:100%; } .ruleActions button { width:100%; min-height:44px; } .ruleHeader { flex-wrap:wrap; } }
