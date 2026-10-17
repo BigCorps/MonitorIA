@@ -19,9 +19,9 @@ export default async function AvisoEvidencePage({ params }: { params: Promise<{ 
   const routing = /^[0-9a-f-]{36}$/i.test(id) ? await supabase.rpc("current_dashboard_context", { p_receipt: id }) : null;
   const context = routing && !routing.error ? parseDashboardContext(routing.data) : null;
   let actor;
-  try { actor = await requirePushActor(context?.organizationId ? new Request("https://receipt.internal", {
+  try { actor = context?.organizationId ? await requirePushActor(new Request("https://receipt.internal", {
     headers: { "x-monitoria-organization": context.organizationId },
-  }) : undefined); }
+  })) : await requirePushActor(); }
   catch (error) {
     if (error instanceof PushAccessError) {
       if (error.status === 401) redirect("/login?next=" + encodeURIComponent(next));

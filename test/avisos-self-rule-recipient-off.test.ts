@@ -46,7 +46,8 @@ test("UI opts in only current authenticated recipient within existing rule card"
  assert.ok(actions.includes("await requirePushActor()"));
  assert.ok(actions.includes('supabase.rpc("aviso_set_self_rule_recipient"'));
  assert.ok(page.includes('<AvisosActionForm kind="recipient">'));
- assert.ok(page.includes("Quero receber este aviso por"));
- assert.ok(page.includes('"Não quero mais receber este aviso"'));
+ assert.ok(page.includes("Receber este aviso no aparelho"));
+ assert.ok(page.includes('"Recebimento autorizado · cancelar"'));
  assert.ok(!actions.includes("createAdminClient"));
 });
+
