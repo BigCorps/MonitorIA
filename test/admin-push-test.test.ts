@@ -26,7 +26,7 @@ test("disabled or tokenless subscriptions are never sent nor reserved",async()=>
  for(const o of [{enabled:false},{token:""}]){const f=fixture(o);assert.equal((await runAdminPushTest(f.input)).status,"no_eligible_subscriptions");assert.equal(f.sends.length,0);assert.ok(!f.calls.some(c=>c.name.endsWith("reserve")));}
 });
 test("revocation or daily cap rejection before reserve prevents send",async()=>{
- const f=fixture({reserve:false});await assert.rejects(()=>runAdminPushTest(f.input),/not_reserved/);assert.equal(f.sends.length,0);
+ const f=fixture({reserve:false});assert.equal((await runAdminPushTest(f.input)).status,"not_authorized_or_limit");assert.equal(f.sends.length,0);
 });
 test("unknown provider acceptance is durably uncertain and never retried",async()=>{
  const f=fixture({uncertain:true});assert.equal((await runAdminPushTest(f.input)).status,"uncertain");

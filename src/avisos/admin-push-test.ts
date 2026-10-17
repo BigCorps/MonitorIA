@@ -58,7 +58,12 @@ export async function runAdminPushTest(input: { db: Db; keyForApp(id: string): s
   }
   const reserved = await input.db.rpc("aviso_admin_push_test_reserve", { p_request: request.id, p_count: targets,
     p_subscriptions: [...groups.values()].flatMap(g => [...g.ids]) });
-  if (reserved.error || reserved.data !== true) throw Error("admin_push_test_not_reserved");
+  if (reserved.error || reserved.data !== true) {
+    const finished = await input.db.rpc("aviso_admin_push_test_finish", { p_request: request.id,
+      p_results: [{ status: "not_authorized_or_limit", targets: 0 }] });
+    if (finished.error) throw Error("admin_push_test_receipt_unavailable");
+    return { status: "not_authorized_or_limit", targets: 0 };
+  }
   for (const [app, group] of groups) {
     // Do not continue with further sends after uncertain acceptance.
     try {
