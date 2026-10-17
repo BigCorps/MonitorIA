@@ -6,7 +6,7 @@ import { PushClientError, type PushContext, type PushState } from "@/src/avisos/
 import styles from "./avisos.module.css";
 
 /** Only customer-facing choices belong here. Device/provider diagnostics stay server-side. */
-export function AvisosPushPanel() {
+export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
   const [config, setConfig] = useState<PushContext | null>(null);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [consent, setConsent] = useState(false);
@@ -124,7 +124,7 @@ export function AvisosPushPanel() {
     <h2 id="avisos-device-title">Notificações neste aparelho</h2>
     <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>
     {verified ? <p className={styles.status} role="status">Notificações permitidas neste aparelho.</p> : null}
-    {!config?.deliveryEnabled
+    {!pilotReady
       ? <p className={styles.hint}>O recebimento automático ainda não está disponível. Suas preferências ficam salvas para quando o serviço for liberado.</p>
       : null}
     {available && supported === false
