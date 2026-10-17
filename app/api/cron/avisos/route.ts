@@ -3,6 +3,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { runAvisoBatch } from "@/src/avisos/worker";
 import { createOneSignalTransport, createGatewayTransport } from "@/src/avisos/transports";
 import { reconcileGatewayBatch } from "@/src/avisos/gateway-client";
+import { runAdminPushTest } from "@/src/avisos/admin-push-test";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -51,6 +52,19 @@ export async function GET(request:NextRequest){
   }:{}),
  };
  try{
+  if(push) {
+   // Only a separately queued, operator-authorized request can send a test.
+   // Failure here cannot interrupt normal Avisos processing.
+   try {
+    const test = await runAdminPushTest({db,keyForApp:id=>id==="6857c8d2-8ed4-407c-962c-5ed295cebddd"
+     ?process.env.ONESIGNAL_VIP_REST_API_KEY:id==="1cb0d906-83af-45b4-9763-38e4cc01cf4e"?process.env.ONESIGNAL_STANDARD_REST_API_KEY:undefined});
+    if(test.status!=="idle") {
+     console.info("avisos_admin_push_test",test);
+     // Leave the remaining function budget intact; normal work resumes next minute.
+     return response({ok:true,status:"admin_push_test",processed:0,testStatus:test.status});
+    }
+   }catch{console.warn("avisos_admin_push_test_unavailable",{category:"internal_failure"});}
+  }
   // Claims, provider dispatch, reserve/complete/release are serialized and
   // idempotent by the existing database procedures. No fake "delivered" status.
   const result=await runAvisoBatch({db,enabled:true,delivery:true,transports,limit:3});
@@ -64,3 +78,4 @@ export async function GET(request:NextRequest){
   return response({ok:false,error:"worker_unavailable"},503);
  }
 }
+
