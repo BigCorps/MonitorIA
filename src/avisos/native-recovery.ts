@@ -1,5 +1,24 @@
 import { PUSH_WORKER_PATH, PUSH_WORKER_SCOPE, pushAppForOrigin } from "./push-config";
 
+export class NativePushRecoveryError extends Error {
+  constructor(message: string, public readonly nativeErrorName: string, public readonly nativeReason: string) { super(message); }
+}
+/** Bounded categories only. Never log raw DOM messages, URLs or endpoints. */
+export function nativePushFailure(error: unknown) {
+  const value = error && typeof error === "object" ? error as {name?:unknown;message?:unknown} : {};
+  const name = typeof value.name === "string" && ["AbortError","NetworkError","NotAllowedError","InvalidAccessError","InvalidStateError"].includes(value.name) ? value.name : "Unknown";
+  const message = typeof value.message === "string" ? value.message.toLowerCase() : "";
+  const reason = message.includes("registration limit") || message.includes("limit has been reached") ? "registration_limit"
+    : message.includes("push service not available") ? "service_not_available"
+    : message.includes("push service error") ? "service_error"
+    : message.includes("different applicationserverkey") ? "key_mismatch"
+    : name === "NetworkError" ? "network_error" : name === "NotAllowedError" ? "permission_denied" : "unknown";
+  const category = ["AbortError","NetworkError"].includes(name) ? "push_native_service_unavailable"
+    : name === "NotAllowedError" ? "push_native_permission_blocked"
+    : ["InvalidAccessError","InvalidStateError"].includes(name) ? "push_native_configuration_invalid" : "push_native_registration_unavailable";
+  return new NativePushRecoveryError(category,name,reason);
+}
+
 /** Public OneSignal Web configuration, never a REST key or delivery credential. */
 export function nativeRecoveryConfig(value: unknown, origin: string) {
   const app = pushAppForOrigin(origin);
@@ -42,10 +61,6 @@ export async function recoverNativeSubscription(
     if (!subscription || !subscription.endpoint) throw Error("push_native_registration_unavailable");
     return "created" as const;
   } catch (error) {
-    const name = error && typeof error === "object" && "name" in error ? error.name : "";
-    if (name === "AbortError" || name === "NetworkError") throw Error("push_native_service_unavailable");
-    if (name === "NotAllowedError") throw Error("push_native_permission_blocked");
-    if (name === "InvalidAccessError" || name === "InvalidStateError") throw Error("push_native_configuration_invalid");
-    throw Error("push_native_registration_unavailable");
+    throw nativePushFailure(error);
   }
 }

@@ -1,6 +1,6 @@
 import { PUSH_SDK_URL, PUSH_WORKER_PATH, PUSH_WORKER_SCOPE, pushAppForOrigin, pushInitOptions } from "./push-config";
 import { PushController } from "./push-controller";
-import { recoverNativeSubscription } from "./native-recovery";
+import { recoverNativeSubscription, NativePushRecoveryError } from "./native-recovery";
 import { PushClientError, type OneSignalV16, type PushContext, type PushPermission } from "./push-types";
 
 type PushWindow = Window & {
@@ -123,7 +123,7 @@ export async function nativePushWorkerHealth(
   };
  }catch{return {workerActive:false,workerScriptMatch:false,nativePermission:"unknown"};}
 }
-async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null,recoveryFailure?:string){
+async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null,recoveryFailure?:string,nativeError?:NativePushRecoveryError){
  const state=await nativePushState(worker,origin);
  const health=await nativePushWorkerHealth(worker,origin);
  // Record only booleans about SDK/native readiness and app display mode.
@@ -137,6 +137,7 @@ async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:stri
   sdkPermission:sdk?.Notifications.permission===true,
   browserPermission:Notification.permission,
   standalone:window.matchMedia("(display-mode: standalone)").matches,
+  ...(nativeError ? {nativeErrorName:nativeError.nativeErrorName,nativeReason:nativeError.nativeReason} : {}),
   ...(recoveryFailure && /^(push_native_service_unavailable|push_native_permission_blocked|push_native_configuration_invalid|push_native_registration_unavailable|push_worker_not_ready)$/.test(recoveryFailure) ? { recoveryFailure } : {}),
  };
  await fetch("/api/avisos/push-native-diagnostic",{
@@ -232,7 +233,7 @@ export function browserPushController() {
       const config = await response.json() as { appId: string; origin: string; vapidPublicKey: string };
       try { await recoverNativeSubscription(navigator.serviceWorker, win.location.origin, config); }
       catch (error) {
-        await reportPushNativeFailure(navigator.serviceWorker, win.location.origin, await win.__monitoriaPushSdk?.catch(() => null) ?? null, error instanceof Error ? error.message : undefined);
+        await reportPushNativeFailure(navigator.serviceWorker, win.location.origin, await win.__monitoriaPushSdk?.catch(() => null) ?? null, error instanceof Error ? error.message : undefined, error instanceof NativePushRecoveryError ? error : undefined);
         throw error;
       }
     },
