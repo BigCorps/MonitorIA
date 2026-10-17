@@ -123,6 +123,24 @@ export async function nativePushWorkerHealth(
   };
  }catch{return {workerActive:false,workerScriptMatch:false,nativePermission:"unknown"};}
 }
+export type PushBrowserFamily = "chrome"|"edge"|"brave"|"opera"|"samsung"|"chromium"|"firefox"|"safari"|"other";
+/** Coarse family/platform only: native "push service error" depends on the browser's
+ * own push service (e.g. Brave or Android without Google services). Never send the UA. */
+export function pushBrowserEnvironment(nav: { userAgent: string; brave?: unknown; userAgentData?: { brands?: Array<{ brand: string }>; mobile?: boolean } }):
+ { browserFamily: PushBrowserFamily; platform: "android"|"ios"|"desktop" } {
+ const ua = nav.userAgent;
+ const brands = (nav.userAgentData?.brands ?? []).map(item => item.brand);
+ const browserFamily: PushBrowserFamily = nav.brave ? "brave"
+  : brands.includes("Microsoft Edge") || /\bEdg(A|iOS)?\//.test(ua) ? "edge"
+  : brands.includes("Opera") || /\bOPR\//.test(ua) ? "opera"
+  : /SamsungBrowser\//.test(ua) ? "samsung"
+  : brands.includes("Google Chrome") || /\b(Chrome|CriOS)\//.test(ua) && brands.length === 0 ? "chrome"
+  : brands.includes("Chromium") ? "chromium"
+  : /\b(Firefox|FxiOS)\//.test(ua) ? "firefox"
+  : /Safari\//.test(ua) ? "safari" : "other";
+ const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : "desktop";
+ return { browserFamily, platform };
+}
 async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:string,sdk:OneSignalV16|null,recoveryFailure?:string,nativeError?:NativePushRecoveryError){
  const state=await nativePushState(worker,origin);
  const health=await nativePushWorkerHealth(worker,origin);
@@ -137,6 +155,7 @@ async function reportPushNativeFailure(worker:ServiceWorkerContainer,origin:stri
   sdkPermission:sdk?.Notifications.permission===true,
   browserPermission:Notification.permission,
   standalone:window.matchMedia("(display-mode: standalone)").matches,
+  ...pushBrowserEnvironment(navigator as Navigator & { brave?: unknown; userAgentData?: { brands?: Array<{ brand: string }> } }),
   ...(nativeError ? {nativeErrorName:nativeError.nativeErrorName,nativeReason:nativeError.nativeReason} : {}),
   ...(recoveryFailure && /^(push_native_service_unavailable|push_native_permission_blocked|push_native_configuration_invalid|push_native_registration_unavailable|push_worker_not_ready)$/.test(recoveryFailure) ? { recoveryFailure } : {}),
  };

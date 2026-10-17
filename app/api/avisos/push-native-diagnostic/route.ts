@@ -16,6 +16,8 @@ const Body=z.object({
  sdkPermission:z.boolean().optional(),
  browserPermission:z.enum(["default","granted","denied"]).optional(),
  standalone:z.boolean().optional(),
+ browserFamily:z.enum(["chrome","edge","brave","opera","samsung","chromium","firefox","safari","other"]).optional(),
+ platform:z.enum(["android","ios","desktop"]).optional(),
  nativeErrorName:z.enum(["AbortError","NetworkError","NotAllowedError","InvalidAccessError","InvalidStateError","Unknown"]).optional(),
  nativeReason:z.enum(["registration_limit","service_not_available","service_error","key_mismatch","network_error","permission_denied","unknown"]).optional(),
  recoveryFailure:z.enum(["push_native_service_unavailable","push_native_permission_blocked","push_native_configuration_invalid","push_native_registration_unavailable","push_worker_not_ready"]).optional(),
