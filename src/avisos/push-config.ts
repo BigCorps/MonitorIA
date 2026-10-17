@@ -20,6 +20,9 @@ export function pushAppForOrigin(origin: string): PushApp | null {
 export function pushInitOptions(app: PushApp) {
   return {
     appId: app.appId,
+    // Typical otherwise prepends its remote /onesignal/ path a second time.
+    // Keep the same worker URL for Custom and dashboard-managed integrations.
+    path: "/",
     serviceWorkerPath: PUSH_WORKER_PATH.slice(1),
     serviceWorkerParam: { scope: PUSH_WORKER_SCOPE },
     serviceWorkerOverrideForTypical: true,
@@ -35,3 +38,4 @@ export function pushInitOptions(app: PushApp) {
     promptOptions: { slidedown: { prompts: [{ type: "push", autoPrompt: false }] } },
   };
 }
+

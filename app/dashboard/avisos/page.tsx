@@ -52,8 +52,9 @@ function ruleEditor(input: {
         <label className={styles.field}><span>Intervalo mínimo (minutos)</span>
           <input name="cooldownMinutes" type="number" min="5" max="1440" step="1" defaultValue={rule?.cooldown_minutes??30} required/>
         </label>
-        <label className={styles.field}><span>Máximo de avisos por dia</span>
+        <label className={styles.field}><span>Máximo de SMS/WhatsApp por dia</span>
           <input name="dailyLimit" type="number" min="1" max="30" step="1" defaultValue={rule?.daily_limit??3} required/>
+          <small>Não se aplica às notificações neste aparelho, que não têm cota diária.</small>
         </label>
         <label className={styles.field}><span>Limite de créditos por mês</span>
           <input name="monthlyCreditLimit" type="number" min="0" max="10000" step="1" defaultValue={rule?.monthly_credit_limit??0} required/>
@@ -143,7 +144,7 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
           <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
-          <p>{channelLabel(rule.channel)} · máximo {rule.daily_limit}/dia · intervalo {rule.cooldown_minutes} min {rule.channel!=="push"?`· teto ${rule.monthly_credit_limit} créditos/mês`:""}</p>
+          <p>{channelLabel(rule.channel)} · {rule.channel==="push"?"sem cota diária":`máximo ${rule.daily_limit}/dia`} · intervalo {rule.cooldown_minutes} min {rule.channel!=="push"?`· teto ${rule.monthly_credit_limit} créditos/mês`:""}</p>
           <div className={styles.ruleActions}>
             {workspace.recipientSelectionAvailable?<AvisosActionForm kind="recipient">
               <input type="hidden" name="ruleId" value={rule.id}/>
