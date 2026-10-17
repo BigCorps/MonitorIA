@@ -56,10 +56,10 @@ export class PushController {
     const permission = this.permission();
     if (permission === this.value.permission) return;
     this.emit({ ...this.value, permission, identityConfirmed: false,
-      phase: this.context ? "revalidation_pending" : this.value.phase });
+      phase: this.value.failureCode ? "unavailable" : this.context ? "revalidation_pending" : this.value.phase });
     if (this.sdk) this.observe();
   };
-  markPending = () => { this.emit({ ...this.value, permission: this.permission(), phase: "revalidation_pending", identityConfirmed: false }); };
+  markPending = () => { this.emit({ ...this.value, permission: this.permission(), phase: this.value.failureCode ? "unavailable" : "revalidation_pending", identityConfirmed: false }); };
   private busy(operation: () => Promise<void>) {
     if (this.pending) return this.pending;
     const pending = this.deps.exclusive ? this.deps.exclusive(operation) : operation();
@@ -107,7 +107,7 @@ export class PushController {
     }
   }
   private observe = () => {
-    if (!this.sdk) return;
+    if (!this.sdk || this.value.failureCode) return;
     this.markPending();
     this.recheckRequested = true;
     if (this.pending) return;
@@ -175,6 +175,9 @@ export class PushController {
     if (signal?.aborted) return Promise.reject(Error("push_cancelled"));
     if (this.needsReload) return Promise.reject(Error("push_reload_required"));
     if (this.revoking) return Promise.reject(Error("push_cancelled"));
+    // The session guard still validates ownership first, but passive focus/timer
+    // checks cannot hide a proven native failure or retry the Push service.
+    if (this.value.failureCode) { this.markPending(); return Promise.resolve(); }
     return this.busy(async () => {
       const epoch = this.epoch;
       let consentStarted = false;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativeRecoveryConfig, publicConfigBody, recoverNativeSubscription } from "../src/avisos/native-recovery";
+import { nativeRecoveryConfig, publicConfigBody, recoverNativeSubscription, nativePushFailure } from "../src/avisos/native-recovery";
 import { pushAppForOrigin } from "../src/avisos/push-config";
 const origin="https://vip.monitoria.cam";
 const key=Buffer.from([4,...Array(64).fill(1)]).toString("base64url");
@@ -31,5 +31,16 @@ test("native repair creates only a missing scoped subscription and preserves hea
 test("browser push-service, permission and key failures remain explicit pending states",async()=>{
  for(const [name,category] of [["AbortError","service_unavailable"],["NotAllowedError","permission_blocked"],["InvalidAccessError","configuration_invalid"]]){
   const w=worker({error:name});await assert.rejects(()=>recoverNativeSubscription(w.api,origin,config),new RegExp(category));assert.equal(w.subscribes(),1);
+ }
+});
+test("native failures preserve exact bounded cause without leaking DOM messages or endpoints",()=>{
+ for(const [name,message,reason] of [
+  ["AbortError","Registration failed - push service error","service_error"],
+  ["AbortError","Registration failed - push service not available","service_not_available"],
+  ["AbortError","Registration failed - registration limit has been reached","registration_limit"],
+  ["NetworkError","private URL https://synthetic.invalid/secret","network_error"],
+ ]) {
+  const failure=nativePushFailure({name,message});assert.equal(failure.nativeErrorName,name);assert.equal(failure.nativeReason,reason);
+  assert.ok(!JSON.stringify(failure).includes(message));assert.ok(!failure.message.includes("synthetic.invalid"));
  }
 });

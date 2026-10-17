@@ -51,6 +51,17 @@ function fixture(origin = "https://monitoria.cam") {
     setContext: (value: PushContext) => { context = value; }, context,
     failConfirm: () => { allowConfirm = false; }, gatePermission: (gate: Promise<void>) => { permissionGate = gate; } };
 }
+test("native service failure remains unavailable through passive guard refreshes and SDK events",async()=>{
+ const f=fixture();f.remember();f.setPermission("granted");
+ f.sdk.User.PushSubscription.id="synthetic-subscription";f.sdk.User.PushSubscription.optedIn=true;
+ f.confirmError(Error("push_native_service_unavailable"));
+ await assert.rejects(()=>f.controller.prepare(true),/service_unavailable/);
+ assert.equal(f.controller.snapshot.phase,"unavailable");const calls=f.calls.length;
+ f.controller.markPending();await f.controller.restore(f.context);f.controller.refreshPermission();
+ for(const fn of f.events.subscription)fn();await tick();
+ assert.equal(f.controller.snapshot.phase,"unavailable");assert.equal(f.controller.snapshot.identityConfirmed,false);
+ assert.equal(f.controller.snapshot.failureCode,"push_native_service_unavailable");assert.equal(f.calls.length,calls);
+});
 for (const origin of ["https://monitoria.cam", "https://vip.monitoria.cam"]) {
   test(origin + ": prepare does not prompt; verified requires permission, active subscription, identity and server consistency", async () => {
     const f = fixture(origin);
