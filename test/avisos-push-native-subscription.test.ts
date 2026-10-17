@@ -22,6 +22,13 @@ test("OneSignal v16 setup can create a native subscription with already-granted 
     assert.equal(config.requiresUserPrivacyConsent, true);
     assert.equal(config.serviceWorkerParam.scope, "/onesignal/");
     assert.equal(config.serviceWorkerPath, "onesignal/OneSignalSDKWorker.js");
+    // SDK v160610 Typical merges remote serviceWorker.path before building
+    // path + '/' + serviceWorkerPath. A remote /onesignal/ must not double it.
+    for (const remotePath of ["/", "/onesignal/"]) {
+      const effectivePath = config.path ?? remotePath;
+      const workerUrl = new URL(effectivePath.replace(/\/$/, "") + "/" + config.serviceWorkerPath, origin);
+      assert.equal(workerUrl.href, origin + "/onesignal/OneSignalSDKWorker.js");
+    }
     assert.equal(config.promptOptions.slidedown.prompts[0].autoPrompt, false);
   }
   assert.equal(AVISOS_DELIVERY_ENABLED, false);
@@ -51,3 +58,4 @@ test("a provider ID alone is never treated as proof of native subscription", asy
   const native = worker("https://vip.monitoria.cam", { native: false });
   assert.equal(await hasNativePushSubscription(native.sw, "https://vip.monitoria.cam"), false);
 });
+

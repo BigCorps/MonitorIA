@@ -55,5 +55,25 @@ test("operator queue isolates roles, claims once, preserves revocations and shar
  assert.equal((await db.query<{ok:boolean}>("select public.aviso_admin_push_test_reserve($1,1,ARRAY['11111111-1111-4111-8111-111111111111']::uuid[]) as ok",[(welcome as unknown as {id:string}).id])).rows[0].ok,false); // same daily cap applies
  await db.exec("UPDATE public.aviso_push_bindings SET revoked_at=clock_timestamp(),subscription_id='44444444-4444-4444-8444-444444444444',last_validated_at=clock_timestamp()");
  assert.equal(await welcomeCount(),1);
+ // New paid-only quota migration preserves all historical rows and consent.
+ await db.exec(`ALTER TABLE public.aviso_dispatches ADD COLUMN channel text DEFAULT 'sms',
+ ADD COLUMN id uuid DEFAULT gen_random_uuid(), ADD COLUMN rule_id uuid, ADD COLUMN rule_ref_id uuid;
+ CREATE TABLE public.aviso_rules(id uuid,channel text,daily_limit integer,monthly_credit_limit integer);
+ CREATE TABLE public.aviso_organization_limits(organization_id uuid,daily_paid_message_cap integer,monthly_credit_cap integer);
+ CREATE TABLE public.aviso_recipient_consents(id uuid);
+ CREATE FUNCTION private.aviso_budget_time(uuid,timestamptz) RETURNS timestamptz LANGUAGE sql AS $$ SELECT $2 $$;`);
+ await db.exec(readFileSync(new URL("../supabase/migrations/20261017170500_aviso_paid_only_daily_quotas.sql",import.meta.url),"utf8"));
+ await db.exec("UPDATE public.aviso_push_bindings SET revoked_at=NULL,subscription_id='11111111-1111-4111-8111-111111111111'");
+ assert.equal((await db.query<{ok:boolean}>("select public.aviso_admin_push_test_reserve($1,1,ARRAY['11111111-1111-4111-8111-111111111111']::uuid[]) as ok",[(welcome as unknown as {id:string}).id])).rows[0].ok,true);
+ await db.exec("INSERT INTO public.aviso_dispatches(organization_id,status,channel) SELECT o.id,'accepted','push' FROM public.organizations o,generate_series(1,12)");
+ // Push and its welcome reserve no paid quota. Two prior SMS + one WhatsApp = 3.
+ await db.exec("INSERT INTO public.aviso_dispatches(organization_id,status,channel) SELECT id,'accepted','whatsapp' FROM public.organizations");
+ await assert.rejects(()=>db.exec("INSERT INTO public.aviso_dispatches(organization_id,status,channel) SELECT id,'accepted','sms' FROM public.organizations"),/aviso_pilot_daily_cap/);
+ await db.exec("INSERT INTO public.aviso_dispatches(organization_id,status,channel) SELECT id,'accepted','push' FROM public.organizations");
+ await assert.rejects(()=>db.exec("INSERT INTO public.aviso_dispatches(organization_id,status,channel) VALUES('99999999-9999-4999-8999-999999999999','accepted','push')"),/organization_not_authorized/);
+ await db.exec("INSERT INTO public.aviso_rules VALUES('55555555-5555-4555-8555-555555555555','push',1,0); UPDATE public.aviso_dispatches SET rule_id='55555555-5555-4555-8555-555555555555',rule_ref_id='55555555-5555-4555-8555-555555555555' WHERE channel='push'");
+ assert.equal((await db.query<{ok:boolean}>("select bool_and(private.aviso_budget_valid(id)) as ok from public.aviso_dispatches where channel='push'")).rows[0].ok,true);
+ assert.equal((await db.query<{ok:boolean}>("select private.aviso_budget_valid('99999999-9999-4999-8999-999999999999') as ok")).rows[0].ok,false);
+ assert.equal((await db.query<{n:number}>("select count(*) as n from private.aviso_admin_push_tests where welcome_subscription_id is not null")).rows[0].n,1);
  }finally{await db.close();}
 });
