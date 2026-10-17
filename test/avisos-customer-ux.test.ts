@@ -31,7 +31,7 @@ test("Push opt-in UI never bypasses server configuration or dispatch gates", () 
 test("device notification card is first in Standard and VIP dashboards", () => {
   const page = read("app/dashboard/avisos/page.tsx");
   const panel = read("app/dashboard/avisos/push-panel.tsx");
-  const position = page.indexOf("<AvisosPushPanel/>");
+  const position = page.indexOf("<AvisosPushPanel pilotReady={workspace.pilotReady}/>");
   assert.ok(position > page.indexOf("</header>"));
   assert.ok(position < page.indexOf("styles.overview"));
   assert.ok(position < page.indexOf("<h2>Créditos e recargas</h2>"));
