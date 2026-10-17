@@ -172,6 +172,8 @@ export function createPushHandlers(deps: Dependencies) {
         // Categorize remaining failures without logging the provider payload, account,
         // subscription identifier or auth token. Do not bind an inactive subscription.
         const validWebType = ["ChromePush", "FirefoxPush", "SafariPush", "SafariLegacyPush"].includes(subscription.type ?? "");
+        // OneSignal enables a fresh subscription shortly after creating it.
+        if (subscription.enabled !== true && validWebType && attempt === 0) { await new Promise(resolve => setTimeout(resolve, 850)); continue; }
         if (subscription.enabled !== true || !validWebType) {
           console.warn("avisos_push_provider_subscription_not_ready", {
             variant: app.variant,

@@ -77,6 +77,9 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
   const available = config?.registrationEnabled === true;
   const verified = state.phase === "verified" && state.optedIn && state.identityConfirmed;
   const hasDevice = verified || state.phase === "revoked" || state.phase === "revalidation_pending";
+  // A first confirm can fail while OneSignal still marks the new subscription
+  // disabled; the subscription listener confirms seconds later. Drop the stale error.
+  useEffect(() => { if (verified) setError(""); }, [verified]);
   useEffect(() => {
     if(!verified) { setTestAvailable(false); return; }
     let live=true;

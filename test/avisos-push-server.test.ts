@@ -97,7 +97,7 @@ test("provider confirmation is scoped/read-only, rejects foreign and inactive su
     remote.subscriptions[0].enabled = true; remote.subscriptions[0].type = "SMS";
     assert.equal((await handlers.POST(request())).status, 409);
     assert.equal((await handlers.POST(post(origin, { action: "confirm", subscriptionId }, false))).status, 409);
-    assert.equal(calls, 4);
+    assert.equal(calls, 5); // a disabled subscription is re-read once before rejection
   }
 });
 test("provider errors and rate limits cannot become successful confirmations", async () => {
