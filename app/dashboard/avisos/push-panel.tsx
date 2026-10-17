@@ -125,6 +125,7 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     <span className={styles.eyebrow}>NO SEU APARELHO</span>
     <h2 id="avisos-device-title">Notificações neste aparelho</h2>
     <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>
+    {pilotReady ? <p>A confirmação deste aparelho também solicita uma mensagem de boas-vindas, respeitando o limite diário.</p> : null}
     {verified ? <p className={styles.status} role="status">Notificações ativas neste aparelho</p> : null}
     {!verified && hasConsent && state.permission === "granted" ? <p className={styles.status} role="status">Ativação de notificações pendente</p> : null}
     {state.phase === "unavailable" ? <p className={styles.hint} role="status">O serviço de notificações deste navegador está indisponível. A inscrição não foi concluída. Suas outras preferências foram preservadas.</p> : null}
