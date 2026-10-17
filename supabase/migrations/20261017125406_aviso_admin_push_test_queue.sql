@@ -33,9 +33,16 @@ BEGIN
  IF NOT FOUND THEN RETURN NULL; END IF;
  UPDATE private.aviso_admin_push_tests SET status='processing' WHERE id=r.id;
  SELECT coalesce(jsonb_agg(to_jsonb(b)),'[]'::jsonb) INTO bindings FROM (
-  SELECT app_id,origin,subscription_id,external_alias FROM public.aviso_push_bindings
-  WHERE user_id=r.user_id AND organization_id=r.organization_id
-   AND revoked_at IS NULL AND expires_at>clock_timestamp() ORDER BY created_at DESC LIMIT 4
+  SELECT b.app_id,b.origin,b.subscription_id,b.external_alias FROM public.aviso_push_bindings b
+  JOIN private.aviso_push_devices d ON d.origin=b.origin AND d.device_id=b.device_id
+  JOIN auth.sessions s ON s.id=d.session_id AND s.user_id=d.user_id
+  WHERE b.user_id=r.user_id AND b.organization_id=r.organization_id
+   AND b.revoked_at IS NULL AND b.expires_at>clock_timestamp()
+   AND d.revoked_at IS NULL AND d.expires_at>clock_timestamp() AND d.user_id=b.user_id
+   AND d.organization_id=b.organization_id AND d.generation=b.generation
+   AND (s.not_after IS NULL OR s.not_after>clock_timestamp())
+   AND (NOT private.user_effective_mfa_required(s.user_id) OR s.aal='aal2')
+  ORDER BY b.created_at DESC LIMIT 4
  ) b;
  RETURN jsonb_build_object('id',r.id,'bindings',bindings);
 END $$;
@@ -49,10 +56,19 @@ BEGIN
  IF p_count IS NULL OR p_count NOT BETWEEN 1 AND 3 THEN RAISE EXCEPTION 'invalid_test_count'; END IF;
  SELECT * INTO r FROM private.aviso_admin_push_tests WHERE id=p_request AND status='processing' AND expires_at>clock_timestamp() FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.organization_members m JOIN auth.users u ON u.id=m.user_id
+  WHERE m.organization_id=r.organization_id AND m.user_id=r.user_id AND lower(u.email)='ith.almeida@gmail.com')
+ THEN RETURN false; END IF;
  IF cardinality(p_subscriptions) IS DISTINCT FROM p_count OR
   (SELECT count(DISTINCT b.subscription_id) FROM public.aviso_push_bindings b
+   JOIN private.aviso_push_devices d ON d.origin=b.origin AND d.device_id=b.device_id
+   JOIN auth.sessions s ON s.id=d.session_id AND s.user_id=d.user_id
    WHERE b.subscription_id=ANY(p_subscriptions) AND b.user_id=r.user_id AND b.organization_id=r.organization_id
-    AND b.revoked_at IS NULL AND b.expires_at>clock_timestamp())<>p_count
+    AND b.revoked_at IS NULL AND b.expires_at>clock_timestamp()
+    AND d.revoked_at IS NULL AND d.expires_at>clock_timestamp() AND d.user_id=b.user_id
+    AND d.organization_id=b.organization_id AND d.generation=b.generation
+    AND (s.not_after IS NULL OR s.not_after>clock_timestamp())
+    AND (NOT private.user_effective_mfa_required(s.user_id) OR s.aal='aal2'))<>p_count
  THEN RETURN false; END IF;
  SELECT least(p.max_daily_messages,s.global_daily_limit,3) INTO quota
  FROM private.aviso_pilot_allowlist p CROSS JOIN private.aviso_runtime s
