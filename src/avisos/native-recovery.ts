@@ -13,7 +13,9 @@ export function nativeRecoveryConfig(value: unknown, origin: string) {
 export function publicConfigBody(raw: string) {
   if (raw.length > 65536) throw Error("push_provider_configuration_unavailable");
   const text = raw.trim();
-  const match = text.match(/^monitoriaNativeRecovery\(([\s\S]*)\);?$/);
+  // OneSignal's live JSONP response includes this fixed anti-hijacking prefix.
+  // Accept only its exact callback wrapper; never evaluate provider JavaScript.
+  const match = text.match(/^(?:\/\*\*\/)?\s*monitoriaNativeRecovery\(([\s\S]*)\);?$/);
   return JSON.parse(match ? match[1] : text) as unknown;
 }
 /** The explicit recovery click creates only a missing subscription on the exact

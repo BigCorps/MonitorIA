@@ -45,7 +45,9 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     setBusy(true); setError("");
     try { await operation(); if (revocation) setConsent(false); }
     catch (reason) {
-      if (reason instanceof Error && reason.message === "push_coordination_unavailable") {
+      if (reason instanceof Error && reason.message === "push_recovery_rate_limited") {
+        setError("Foram feitas várias tentativas de ativação. Aguarde cinco minutos antes de tentar novamente.");
+      } else if (reason instanceof Error && reason.message === "push_coordination_unavailable") {
         setError("Para ativar as notificações, use um navegador atualizado.");
       } else if (reason instanceof Error && reason.message === "push_subscription_pending") {
         setError("As notificações estão permitidas no navegador, mas a assinatura deste aparelho ainda não foi concluída. Não é necessário limpar os dados do site.");
@@ -60,7 +62,7 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
         setError("O navegador permitiu notificações, mas ainda não criou uma assinatura Push válida neste aparelho. A ativação permanece pendente; não é necessário apagar cookies ou alterar permissões.");
       } else if (reason instanceof PushClientError && ["push_confirmation_pending","push_confirmation_unavailable","push_not_confirmed"].includes(reason.code)) {
         setError("A permissão foi concedida, mas a assinatura Push deste aparelho ainda não foi confirmada. Os avisos automáticos continuam desativados.");
-      } else if (reason instanceof PushClientError && reason.code === "push_provider_configuration_unavailable") {
+      } else if ((reason instanceof PushClientError && reason.code === "push_provider_configuration_unavailable") || (reason instanceof Error && reason.message === "push_provider_configuration_unavailable")) {
         setError("A autorização foi aceita, mas a conexão para concluir a ativação está temporariamente indisponível. Tente novamente mais tarde.");
       } else if (reason instanceof PushClientError && ["push_identity_mismatch","push_context_changed","push_context_missing"].includes(reason.code)) {
         setError("Sua sessão mudou. Atualize a página e tente concluir a ativação novamente.");

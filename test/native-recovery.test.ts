@@ -8,6 +8,9 @@ const config={origin,appId:pushAppForOrigin(origin)!.appId,vapidPublicKey:key};
 test("public VAPID configuration must match exact app and origin; JSONP is parsed without execution",()=>{
  const body={success:true,app_id:config.appId,config:{origin,vapid_public_key:key}};
  assert.deepEqual(nativeRecoveryConfig(publicConfigBody("monitoriaNativeRecovery("+JSON.stringify(body)+");"),origin),config);
+ assert.deepEqual(nativeRecoveryConfig(publicConfigBody("/**/monitoriaNativeRecovery("+JSON.stringify(body)+")"),origin),config);
+ assert.throws(()=>publicConfigBody("/**/foreignCallback("+JSON.stringify(body)+")"));
+ assert.throws(()=>publicConfigBody("/**/monitoriaNativeRecovery("+JSON.stringify(body)+");globalThis.steal()"));
  assert.throws(()=>nativeRecoveryConfig(body,"https://monitoria.cam"));
  assert.throws(()=>publicConfigBody("globalThis.steal();"));
  assert.throws(()=>nativeRecoveryConfig({...body,app_id:"foreign"},origin));
