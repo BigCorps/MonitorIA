@@ -38,7 +38,7 @@ begin
  or (s.camera_id is not null and not exists(select 1 from public.cameras where id=s.camera_id and organization_id=r.organization_id))
  then raise exception 'source_invalid'; end if;
  if not private.aviso_evidence_valid(r.source_kind,p_source,r.organization_id,s.camera_id) then raise exception 'evidence_unavailable'; end if;
- if s.observed_at<greatest(r.created_at,coalesce(r.activated_at,r.created_at)) or s.observed_at<clock_timestamp()-interval '15 minutes' or s.observed_at>clock_timestamp()+interval '1 minute' then raise exception 'source_stale'; end if;
+ if (r.source_kind='intelligent' and not exists(select 1 from public.intelligent_alerts a where a.id=p_source and a.organization_id=r.organization_id and a.created_at>=coalesce(r.activated_at,r.created_at))) or (r.source_kind='operational' and not exists(select 1 from public.operational_alerts a where a.id=p_source and a.organization_id=r.organization_id and a.created_at>=coalesce(r.activated_at,r.created_at))) or s.observed_at<greatest(r.created_at,coalesce(r.activated_at,r.created_at)) or s.observed_at<clock_timestamp()-interval '15 minutes' or s.observed_at>clock_timestamp()+interval '1 minute' then raise exception 'source_stale'; end if;
  if not exists(select 1 from public.organization_members where organization_id=r.organization_id and user_id=p_recipient)
  or not exists(select 1 from public.aviso_rule_recipients where rule_id=r.id and organization_id=r.organization_id and user_id=p_recipient and revoked_at is null)
  then raise exception 'recipient_not_authorized'; end if;
@@ -97,10 +97,10 @@ begin
  for candidate in
   select r.id rule_id,a.id source_id,rr.user_id from public.aviso_rules r
   join public.aviso_rule_recipients rr on rr.rule_id=r.id and rr.organization_id=r.organization_id and rr.revoked_at is null
-  join (select id,organization_id,alert_code,last_observed_at,'intelligent'::text kind from public.intelligent_alerts
-        union all select id,organization_id,alert_code,last_observed_at,'operational'::text from public.operational_alerts) a
+  join (select id,organization_id,alert_code,last_observed_at,created_at,'intelligent'::text kind from public.intelligent_alerts
+        union all select id,organization_id,alert_code,last_observed_at,created_at,'operational'::text from public.operational_alerts) a
    on a.organization_id=r.organization_id and a.kind=r.source_kind and a.alert_code=r.alert_code
-  where r.status='active' and a.last_observed_at>=greatest(r.created_at,coalesce(r.activated_at,r.created_at),clock_timestamp()-interval '15 minutes')
+  where r.status='active' and a.created_at>=coalesce(r.activated_at,r.created_at) and a.last_observed_at>=greatest(r.created_at,coalesce(r.activated_at,r.created_at),clock_timestamp()-interval '15 minutes')
   and not exists(select 1 from public.aviso_dispatches d where d.rule_ref_id=r.id and d.source_kind=r.source_kind and d.source_id=a.id and d.recipient_ref_id=rr.user_id)
   order by a.last_observed_at desc,r.id,a.id,rr.user_id limit p_limit
  loop

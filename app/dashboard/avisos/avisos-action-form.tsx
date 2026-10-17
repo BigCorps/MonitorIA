@@ -12,6 +12,7 @@ export function AvisosActionForm({kind,children,className,confirmDelete}:Props){
   const [state,formAction,pending]=useActionState(action,INITIAL);
   return <form action={formAction} className={className} aria-busy={pending}
     onSubmit={event=>{
+      if(pending){event.preventDefault();return;}
       const submitter=(event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
       if(confirmDelete && submitter?.value==="delete" &&
         !window.confirm("Excluir este aviso? Os registros anteriores permanecerão no histórico."))
@@ -33,3 +34,4 @@ export function AvisosActionForm({kind,children,className,confirmDelete}:Props){
     </p>:null}
   </form>;
 }
+

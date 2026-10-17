@@ -92,6 +92,7 @@
 .avisosScope .ruleActions .secondary { color:var(--avisos-text); background:var(--dashboard-surface-muted,#edf6f5); border:1px solid var(--dashboard-border,#cad5da); }
 .avisosScope .ruleActions .danger { color:var(--avisos-text); background:transparent; border:1px solid #b95d64; }
 .actions button:disabled,.ruleActions button:disabled { opacity:1; color:var(--avisos-muted); background:var(--dashboard-surface-muted,#edf6f5); border:1px solid var(--dashboard-border,#cad5da); cursor:not-allowed; }
+.avisosScope .ruleActions button:disabled:not(.secondary):not(.danger) { color:var(--avisos-muted); }
 .actions button,.ruleActions button { overflow-wrap:anywhere; white-space:normal; text-align:center; line-height:1.45; }
 .actions button:not(:disabled):hover,.ruleActions button:not(:disabled):hover { filter:brightness(1.12); }
 .ruleActions form[aria-busy="true"] button { pointer-events:none; cursor:wait; }
