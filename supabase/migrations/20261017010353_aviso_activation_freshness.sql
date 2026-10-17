@@ -1,3 +1,11 @@
+-- Cross-origin device records remain intact, but only the canonical app may send.
+CREATE OR REPLACE FUNCTION private.aviso_expected_push_origin(p_org uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM public.vip_projects WHERE organization_id=p_org AND status<>'cancelled')
+ THEN 'https://vip.monitoria.cam' ELSE 'https://monitoria.cam' END;
+$$;
+REVOKE ALL ON FUNCTION private.aviso_expected_push_origin(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 -- A real occurrence must be newer than the latest activation/material change.
 ALTER TABLE public.aviso_rules ADD COLUMN activated_at timestamptz;
 CREATE OR REPLACE FUNCTION private.aviso_activation_clock()
@@ -44,7 +52,7 @@ begin
  then raise exception 'recipient_not_authorized'; end if;
  if r.channel='push' then
   select pb.* into b from public.aviso_push_bindings pb join private.aviso_push_devices pd on pd.origin=pb.origin and pd.device_id=pb.device_id
-  where pb.organization_id=r.organization_id and pb.user_id=p_recipient and pb.revoked_at is null and pb.expires_at>clock_timestamp()
+  where pb.organization_id=r.organization_id and pb.origin=private.aviso_expected_push_origin(r.organization_id) and pb.user_id=p_recipient and pb.revoked_at is null and pb.expires_at>clock_timestamp()
   and exists(select 1 from auth.sessions ss where ss.id=pd.session_id and ss.user_id=pd.user_id and (ss.not_after is null or ss.not_after>clock_timestamp()) and (not private.user_effective_mfa_required(ss.user_id) or ss.aal='aal2'))
   and pd.revoked_at is null and pd.user_id=pb.user_id and pd.organization_id=pb.organization_id and pd.generation=pb.generation
   order by pb.last_validated_at desc,pb.id limit 1;
@@ -141,7 +149,7 @@ begin
  then return false; end if;
  if d.channel='push' then
   return exists(select 1 from public.aviso_push_bindings b join private.aviso_push_devices pd on pd.origin=b.origin and pd.device_id=b.device_id
-   where b.id=q.binding_id and b.generation=q.binding_generation and b.revoked_at is null and b.expires_at>clock_timestamp()
+   where b.id=q.binding_id and b.origin=private.aviso_expected_push_origin(d.organization_id) and b.generation=q.binding_generation and b.revoked_at is null and b.expires_at>clock_timestamp()
    and b.organization_id=d.organization_id and b.user_id=d.recipient_user_id and pd.revoked_at is null
    and exists(select 1 from auth.sessions ss where ss.id=pd.session_id and ss.user_id=pd.user_id and (ss.not_after is null or ss.not_after>clock_timestamp()) and (not private.user_effective_mfa_required(ss.user_id) or ss.aal='aal2'))
    and pd.expires_at>clock_timestamp() and pd.user_id=b.user_id and pd.organization_id=b.organization_id and pd.generation=b.generation);

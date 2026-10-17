@@ -41,6 +41,7 @@ test("Postgres activation clock cannot be backdated by a client and restarts on 
  const db=new PGlite();
  try {
   await db.exec(`create schema private;create role anon;create role authenticated;create role service_role;
+  create table public.vip_projects(organization_id uuid,status text);
   create table public.aviso_rules(id integer,status text,created_at timestamptz,alert_code text,source_kind text,camera_scope text,camera_id uuid,channel text);
   insert into public.aviso_rules values(1,'draft',now()-interval '1 day','object_removed','intelligent','all',null,'push');`);
   const sql=readFileSync("supabase/migrations/20261017010353_aviso_activation_freshness.sql","utf8").split("CREATE OR REPLACE FUNCTION public.aviso_enqueue")[0];
