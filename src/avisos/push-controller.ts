@@ -9,9 +9,11 @@ export type PushDependencies = {
   permission?: () => PushPermission;
   remembered?: () => boolean;
   rememberedContext?: (context: PushContext) => boolean;
-  confirm: (subscriptionId: string) => Promise<boolean>;
+  confirm: (subscriptionId: string, context: PushContext) => Promise<boolean>;
   unsubscribeNative: () => Promise<void>;
-  clearBinding: () => Promise<void>;
+  clearBinding: (context?: PushContext | null, reason?: "manual" | "logout") => Promise<void>;
+  invalidateBinding?: (context: PushContext | null, expectedKey?: string) => Promise<void>;
+  trace?: (stage: "prepare_ok" | "permission" | "subscription" | "confirm_ok" | "confirm_error" | "revoke", fields: { permission?: PushPermission; subscriptionPresent?: boolean; code?: string; reason?: string }) => void;
   exclusive?: (operation: () => Promise<void>) => Promise<void>;
   canCleanup?: (context: PushContext | null) => Promise<boolean>;
   forgetConsent?: (context: PushContext | null) => void;
@@ -81,6 +83,15 @@ export class PushController {
     this.context = null;
     this.markPending();
   };
+  /** Authenticated identity replacement closes only the captured old backend
+   * binding. A passive probe must never opt out/logout/unsubscribe the browser. */
+  invalidateContext = async (expectedKey?: string) => {
+    if (expectedKey && this.context && this.context.sessionKey !== expectedKey) return;
+    const context = this.context;
+    this.quarantine();
+    const invalidate = () => this.deps.invalidateBinding?.(context, expectedKey) ?? Promise.resolve();
+    if (this.deps.exclusive) await this.deps.exclusive(invalidate); else await invalidate();
+  };
   private track(operation: () => Promise<unknown>) {
     const pending = operation();
     return this.deps.track ? this.deps.track(pending) : pending;
@@ -133,7 +144,13 @@ export class PushController {
   private async failed(error: unknown, epoch: number) {
     if (epoch !== this.epoch) return;
     if (definitivePushFailure(error)) {
-      try { await this.cleanup(); } finally { this.emit({ ...initial(this.permission()), phase: "unavailable" }); }
+      // 401/403 from background session refresh is not a withdrawal of consent.
+      // Actual identity replacement invalidates the old backend lease only.
+      if (error instanceof Error && error.message === "push_identity_changed") {
+        const context = this.context;
+        this.quarantine();
+        await this.deps.invalidateBinding?.(context, context?.sessionKey).catch(() => {});
+      } else this.markPending();
     } else if (error instanceof Error && /^(push_native_service_unavailable|push_native_permission_blocked|push_native_configuration_invalid|push_native_registration_unavailable|push_worker_not_ready)$/.test(error.message)) {
       this.recheckRequested = false;
       this.emit({ ...this.value, phase: "unavailable", identityConfirmed: false, failureCode: error.message });
@@ -147,6 +164,7 @@ export class PushController {
       this.emit({ ...initial(this.permission()), phase: "preparing" });
       try {
         const context = await this.deps.context(); this.check(epoch);
+        this.deps.trace?.("prepare_ok", {});
         if (!this.valid(context)) throw new Error("push_configuration_pending");
         if (this.context && this.sdk && this.context.externalId !== context.externalId) {
           this.quarantine(); throw Error("push_context_replaced");
@@ -325,25 +343,46 @@ export class PushController {
       catch (error) { await this.failed(error, epoch); throw error; }
     });
   }
-  private async confirmCurrent(epoch: number) {
+  private async confirmCurrent(epoch: number, renewed = false): Promise<void> {
     const sdk = this.sdk, context = this.context;
     this.check(epoch);
     const permission = this.permission();
     if (!sdk || !context) { this.markPending(); return; }
     if (sdk.User.externalId !== context.externalId) throw Error("push_identity_changed");
     const optedIn = sdk.User.PushSubscription.optedIn, id = sdk.User.PushSubscription.id;
+    this.deps.trace?.("permission", { permission });
+    this.deps.trace?.("subscription", { subscriptionPresent: Boolean(id && sdk.User.PushSubscription.token && optedIn) });
     if (permission !== "granted" || !sdk.Notifications.permission || !optedIn || !id || !sdk.User.PushSubscription.token) {
       this.emit({ phase: permission === "granted" ? "confirmation_required" : "permission_required",
         permission, optedIn, subscriptionId: id, identityConfirmed: false }); return;
     }
     const fresh = await (this.deps.readContext ?? this.deps.context)(); this.check(epoch);
     if (!this.valid(fresh) || fresh.externalId !== context.externalId || fresh.sessionKey !== context.sessionKey) throw Error("push_identity_changed");
-    const confirmed = await this.deps.confirm(id); this.check(epoch);
+    let confirmed: boolean;
+    try {
+      if (fresh.generation !== context.generation) throw new PushClientError(409, "device_context_changed");
+      confirmed = await this.deps.confirm(id, context); this.check(epoch);
+    } catch (error) {
+      const code = error instanceof PushClientError ? error.code : "push_confirmation_unavailable";
+      this.deps.trace?.("confirm_error", { code });
+      if (!renewed && this.deps.remembered?.() && error instanceof PushClientError &&
+          ["device_context_changed", "push_context_changed"].includes(code) && fresh.generation && fresh.generation === context.generation) {
+        // Only renew the same authenticated actor/app/cookie context once.
+        // A missing cookie, another alias/account or another session never retries.
+        const next = await this.deps.context(); this.check(epoch);
+        if (!this.valid(next) || next.externalId !== context.externalId || next.sessionKey !== context.sessionKey || next.generation !== context.generation)
+          throw Error("push_identity_changed");
+        this.context = next;
+        return this.confirmCurrent(epoch, true);
+      }
+      throw error;
+    }
     if (!confirmed || sdk.User.PushSubscription.id !== id || !sdk.User.PushSubscription.optedIn || !sdk.User.PushSubscription.token ||
       this.permission() !== "granted" || !sdk.Notifications.permission || sdk.User.externalId !== context.externalId) throw new Error("push_not_confirmed");
     this.emit({ phase: "verified", permission: "granted", optedIn: true, subscriptionId: id, identityConfirmed: true });
+    this.deps.trace?.("confirm_ok", {});
   }
-  private async cleanup() {
+  private async cleanup(reason: "manual" | "logout" = "manual") {
     const context = this.context;
     if (!this.sdk && !context && !this.deps.remembered?.()) return;
     if (this.deps.canCleanup && !await this.deps.canCleanup(context).catch(() => false)) {
@@ -360,19 +399,20 @@ export class PushController {
       try { await bounded(() => this.track(async () => { await this.sdk!.setConsentGiven(false); })); } catch { failure = true; }
     }
     try { await bounded(() => this.track(this.deps.unsubscribeNative)); } catch { failure = true; }
-    try { await bounded(() => this.track(this.deps.clearBinding)); } catch { failure = true; }
+    try { await bounded(() => this.track(() => this.deps.clearBinding(context, reason))); } catch { failure = true; }
     this.context = null;
     if (failure) { this.needsReload = true; throw new Error("push_revocation_incomplete"); }
   }
   /** Local cleanup is not a durable provider/backend revocation receipt. */
-  revoke() {
+  revoke(reason: "manual" | "logout" = "manual") {
     if (this.revoking) return this.revoking;
     ++this.epoch;
+    this.deps.trace?.("revoke", { reason });
     const pending = this.pending;
     this.emit({ ...initial(this.permission()), phase: "revoked" });
     this.revoking = (async () => {
       if (pending) { try { await bounded(() => pending); } catch (error) { if (error instanceof Error && error.message === "push_cleanup_timeout") this.needsReload = true; } }
-      try { if (this.deps.exclusive) await this.deps.exclusive(() => this.cleanup()); else await this.cleanup(); }
+      try { if (this.deps.exclusive) await this.deps.exclusive(() => this.cleanup(reason)); else await this.cleanup(reason); }
       catch (error) { this.emit({ ...initial(this.permission()), phase: "unavailable" }); throw error; }
     })();
     const current = this.revoking;
@@ -380,4 +420,3 @@ export class PushController {
     return current;
   }
 }
-

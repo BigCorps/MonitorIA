@@ -1,10 +1,9 @@
 import type { PushContext } from "./push-types";
-import { definitivePushFailure } from "./push-controller";
 
 type Dependencies = {
   expected: () => string | null;
   read: (signal: AbortSignal) => Promise<PushContext>;
-  revoke: () => Promise<void>;
+  invalidate: (expectedKey: string) => Promise<void>;
   valid?: (context: PushContext, signal: AbortSignal) => Promise<void>;
   pending?: () => void;
   timeoutMs?: number;
@@ -34,16 +33,17 @@ export class PushContextGuard {
         const fresh = await this.deps.read(controller.signal);
         if (current() && !controller.signal.aborted) {
           if (!fresh.registrationEnabled) this.deps.pending?.();
-          else if (fresh.sessionKey !== expected) await this.deps.revoke();
+          else if (fresh.sessionKey !== expected) await this.deps.invalidate(expected);
           else await this.deps.valid?.(fresh, controller.signal);
         }
       };
       // Bound read AND restoration/confirmation, not merely the first GET.
       await Promise.race([verification(), cancelled]);
-    } catch (error) {
+    } catch {
       if (current()) {
-        if (definitivePushFailure(error)) await this.deps.revoke().catch(() => {});
-        else this.deps.pending?.();
+        // A failed read (including transient 401/403) proves no identity change
+        // and cannot withdraw consent or destroy the native subscription.
+        this.deps.pending?.();
       }
     } finally {
       if (timer) clearTimeout(timer);
@@ -59,3 +59,4 @@ export class PushContextGuard {
     this.cancel?.();
   }
 }
+

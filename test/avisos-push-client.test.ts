@@ -42,6 +42,7 @@ function fixture(origin = "https://monitoria.cam") {
     },
     recoverNative: async () => { calls.push("nativeRepair"); confirmError=null; sdk.User.PushSubscription.token="synthetic-native-token"; },
     confirm: async () => { calls.push("confirm"); if (confirmError) throw confirmError; return allowConfirm; },
+    invalidateBinding: async () => { calls.push("invalidate"); },
     unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
   return { sdk, controller, calls, events,
     remember: (value = true) => { remembered = value; },
@@ -99,7 +100,7 @@ test("account/context change during permission never confirms old identity", asy
   f.setContext({ ...f.context, externalId: "other-organization" });
   await assert.rejects(() => f.controller.requestPermission(), /identity_changed/);
   assert.ok(!f.calls.includes("optIn")); assert.ok(!f.calls.includes("confirm"));
-  assert.ok(f.calls.includes("native")); assert.equal(f.controller.snapshot.identityConfirmed, false);
+  assert.ok(!f.calls.includes("native")); assert.ok(f.calls.includes("invalidate")); assert.equal(f.controller.snapshot.identityConfirmed, false);
 });
 test("logout cancels a pending permission/login and cleans once without reactivating", async () => {
   const f = fixture(); await f.controller.prepare(true);
@@ -242,12 +243,12 @@ test("expired session and changed organization invalidate old evidence of owners
     const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission(); f.contextError(error);
     await assert.rejects(() => f.controller.confirm());
     assert.equal(f.controller.snapshot.identityConfirmed, false);
-    assert.ok(f.calls.includes("logout")); assert.ok(f.calls.includes("native"));
+    assert.ok(!f.calls.includes("logout")); assert.ok(!f.calls.includes("native")); assert.ok(!f.calls.includes("clear"));
   }
   const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
   f.setContext({ ...f.context, sessionKey: "other-org", externalId: "other-org-alias" });
   await assert.rejects(() => f.controller.confirm(), /identity_changed/);
-  assert.ok(f.calls.includes("logout"));
+  assert.ok(!f.calls.includes("logout")); assert.ok(f.calls.includes("invalidate"));
 });
 test("A logout then B prepare never retains A subscription; provider cleanup failure does not claim backend revocation", async () => {
   const f = fixture(); await f.controller.prepare(true); await f.controller.requestPermission();
@@ -357,7 +358,8 @@ test("exact local consent can be withdrawn after reload with 401/offline, never 
     const controller = new PushController({ origin: f.context.origin, remembered: () => true,
       load: async () => { throw Error("SDK must not load on logout"); }, context: async () => f.context, confirm: async () => false,
       canCleanup: context => canCleanupPushContext(context, saved, async () => { throw failure; }),
-      unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
+      invalidateBinding: async () => { calls.push("invalidate"); },
+    unsubscribeNative: async () => { calls.push("native"); }, clearBinding: async () => { calls.push("clear"); } });
     await controller.revoke();
     assert.deepEqual(calls, ["native", "clear"]);
     assert.equal(controller.snapshot.phase, "revoked"); assert.equal(controller.snapshot.identityConfirmed, false);
@@ -582,4 +584,29 @@ test("SDK event inside an in-flight confirmation is coalesced and does not stran
  await new Promise(resolve=>setTimeout(resolve,20));
  assert.equal(f.controller.snapshot.phase,"verified");assert.equal(f.controller.snapshot.subscriptionId,original.subscriptionId);
  assert.ok(!f.calls.includes("nativeRepair"));
+});
+
+test("device context conflict retries prepare-confirm once with the captured generation; never follows a replaced lease", async () => {
+  for (const mode of ["recover", "repeat", "replaced"] as const) {
+    let prepares=0, confirms=0;
+    const alias="synthetic-stable-alias";
+    const lease:PushContext={ok:true,status:"ready",origin:"https://vip.monitoria.cam",appId:pushAppForOrigin("https://vip.monitoria.cam")!.appId,registrationEnabled:true,deliveryEnabled:false,externalId:alias,sessionKey:"stable-session",generation:7};
+    const f=fixture(lease.origin);
+    f.sdk.User.externalId=alias; f.sdk.Notifications.permission=true;
+    f.sdk.User.PushSubscription.id="stable-subscription";f.sdk.User.PushSubscription.optedIn=true;
+    const controller=new PushController({origin:lease.origin,remembered:()=>true,load:async()=>f.sdk,
+      context:async()=>{prepares++;return lease;},
+      readContext:async()=>({...lease,generation:mode==="replaced"?8:7}),
+      confirm:async(id,snapshot)=>{confirms++;assert.equal(id,"stable-subscription");assert.equal(snapshot.generation,7);assert.equal(snapshot.externalId,alias);if(mode==="repeat"||confirms===1)throw new PushClientError(409,"device_context_changed");return true;},
+      unsubscribeNative:async()=>assert.fail("automatic unsubscribe"),clearBinding:async()=>assert.fail("automatic revoke")});
+    if(mode==="recover") {await controller.prepare(true);assert.equal(controller.snapshot.phase,"verified");assert.equal(confirms,2);assert.equal(prepares,2);}
+    else {await assert.rejects(()=>controller.prepare(true),/device_context_changed/);assert.equal(controller.snapshot.identityConfirmed,false);assert.equal(prepares,mode==="repeat"?2:1);assert.equal(confirms,mode==="repeat"?2:0);}
+  }
+});
+
+test("old generation cannot tear down the same alias after another tab renews it",async()=>{
+ const now=Date.now(),origin="https://vip.monitoria.cam",appId=pushAppForOrigin(origin)!.appId;
+ const old={origin,appId,externalId:"stable",sessionKey:"stable",generation:1} as PushContext;
+ const saved={version:2 as const,origin,appId,externalId:"stable",sessionKey:"stable",generation:2,consentedAt:now,expiresAt:now+10000};
+ assert.equal(await canCleanupPushContext(old,saved,async()=>old),false);
 });

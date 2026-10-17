@@ -32,6 +32,7 @@ export function assertSameOrigin(request: Request) {
   return origin;
 }
 export type PushStore = {
+  matchesBinding?: (input: { origin: string; deviceId: string; externalId: string; generation: number }) => Promise<boolean>;
   call(action: "status" | "read" | "prepare" | "confirm" | "revoke", input: { origin: string; deviceId: string; actor?: PushActor; externalId?: string; generation?: number; subscriptionId?: string; sessionId?: string }): Promise<{ generation?: number; expiresAt?: string; persisted?: boolean; revoked?: boolean; enrollmentEnabled?: boolean } | null>;
 };
 async function readPushBody(request: Request) {
@@ -124,6 +125,7 @@ export function createPushHandlers(deps: Dependencies) {
       if (preparing) {
         const lease = await deps.store.call("prepare", { origin, deviceId: nonce, actor, externalId });
         if (!lease?.generation || !lease.expiresAt) throw new PushAccessError(503, "push_persistence_unavailable");
+        console.info("avisos_push_stage", { variant: app.variant, stage: "prepare_ok" });
         return json({ ...state(origin, actor, true), externalId, generation: lease.generation, expiresAt: lease.expiresAt }, 200, {
         "Set-Cookie": PUSH_DEVICE_COOKIE + "=" + nonce + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000",
       });
@@ -185,9 +187,10 @@ export function createPushHandlers(deps: Dependencies) {
       // Revalidate Auth/MFA and membership again after the external request. SQL CAS
       // rejects logout, organization changes and confirmations from stale tabs.
       const fresh = await deps.actor(request);
-      if (fresh.userId !== actor.userId || fresh.organizationId !== actor.organizationId) throw new PushAccessError(409, "push_context_changed");
+      if (fresh.userId !== actor.userId || fresh.organizationId !== actor.organizationId || fresh.sessionId !== actor.sessionId) throw new PushAccessError(409, "push_context_changed");
       const receipt = await deps.store.call("confirm", { origin, deviceId: nonce, actor: fresh, externalId, generation: Number(body.generation), subscriptionId: String(body.subscriptionId) });
       if (receipt?.persisted !== true) throw new PushAccessError(503, "push_persistence_unavailable");
+      console.info("avisos_push_stage", { variant: app.variant, stage: "confirm_ok" });
       return json({ ok: true, confirmed: true, persisted: true, deliveryEnabled: false });
     }),
     DELETE: safe(async request => {
@@ -196,11 +199,22 @@ export function createPushHandlers(deps: Dependencies) {
       const origin = assertSameOrigin(request);
       const nonce = deviceNonce(request);
       const generation = Number(request.headers.get("x-monitoria-push-generation"));
+      const reason = request.headers.get("x-monitoria-push-reason") === "account_change" ? "account_change"
+        : request.headers.get("x-monitoria-push-reason") === "logout" ? "logout" : "manual";
       if (nonce) {
         if (!deps.store) throw new PushAccessError(503, "push_revocation_unavailable");
+        if (reason === "account_change") {
+          const expectedAlias = request.headers.get("x-monitoria-push-alias") ?? "";
+          if (!Number.isSafeInteger(generation) || generation < 1 || !/^mwp_[A-Za-z0-9_-]{43}$/.test(expectedAlias))
+            throw new PushAccessError(400, "invalid_request");
+          if (!deps.store.matchesBinding || !await deps.store.matchesBinding({origin,deviceId:nonce,externalId:expectedAlias,generation}))
+            return new Response(null, {status:204,headers});
+        }
         const receipt = await deps.store.call("revoke", { origin, deviceId: nonce, generation: Number.isSafeInteger(generation) && generation>0 ? generation : undefined });
         if (receipt?.revoked !== true) throw new PushAccessError(503, "push_revocation_unavailable");
+        console.info("avisos_push_stage", { variant: pushAppForOrigin(origin)?.variant, stage: "revoke", reason });
       }
+      if (reason === "account_change") return new Response(null, {status:204,headers});
       return new Response(null, { status: 204, headers: { ...headers,
         "Set-Cookie": PUSH_DEVICE_COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
       } });

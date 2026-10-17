@@ -192,9 +192,11 @@ export async function canCleanupPushContext(context: PushContext | null, saved: 
   if (!expected?.externalId) return false;
   // A newer marker is proof of another binding. Never touch its shared worker.
   if (saved && (saved.externalId !== expected.externalId || saved.sessionKey !== expected.sessionKey ||
-    saved.appId !== expected.appId || saved.origin !== expected.origin)) return false;
+    saved.appId !== expected.appId || saved.origin !== expected.origin ||
+    saved.generation !== expected.generation)) return false;
   try {
     const fresh = await read();
+    if (fresh.externalId === expected.externalId && fresh.generation !== expected.generation) return false;
     if (fresh.externalId === expected.externalId && fresh.sessionKey === expected.sessionKey &&
       fresh.appId === expected.appId && fresh.origin === expected.origin) return true;
     // GET under another Auth identity derives another alias but does not create
@@ -224,6 +226,10 @@ export function browserPushController() {
     // Without Web Locks, fail closed instead of racing device ownership.
     exclusive: coordinator.exclusive,
     track: coordinator.track,
+    trace: (stage, fields) => {
+      // Never include aliases, IDs, cookies, session material or provider data.
+      console.info("avisos_push_stage", { variant: pushAppForOrigin(win.location.origin)?.variant, stage, ...fields });
+    },
     requestNativePermission: () => Notification.requestPermission(),
     recoverNative: async () => {
       if (Notification.permission !== "granted" || !rememberedPushConsent()) throw Error("push_consent_missing");
@@ -240,7 +246,8 @@ export function browserPushController() {
     canCleanup: context => canCleanupPushContext(context, rememberedPushConsent(), readPushContext),
     forgetConsent: context => {
       const saved = rememberedPushConsent();
-      if (saved && (!context || saved.externalId === context.externalId && saved.sessionKey === context.sessionKey)) {
+      if (saved && (!context || saved.externalId === context.externalId && saved.sessionKey === context.sessionKey &&
+          saved.generation === context.generation && saved.appId === context.appId && saved.origin === context.origin)) {
         try { win.localStorage.removeItem(PUSH_CONTEXT_STORAGE_KEY); } catch {}
       }
     },
@@ -258,7 +265,7 @@ export function browserPushController() {
       }
       return context;
     },
-    confirm: async subscriptionId => {
+    confirm: async (subscriptionId, context) => {
       // The SDK's local optedIn and subscription ID can both be truthy with no
       // browser push token (observed on VIP and Standard). Never claim success
       // or query OneSignal for a token-less record.
@@ -274,16 +281,36 @@ export function browserPushController() {
         if("serviceWorker" in navigator)await reportPushNativeFailure(navigator.serviceWorker,win.location.origin,await win.__monitoriaPushSdk?.catch(()=>null)??null);
         throw new PushClientError(409, "push_native_subscription_pending");
       }
-      const context = await readPushContext();
       const receipt = await jsonRequest({ action: "confirm", subscriptionId, generation: context.generation });
       return receipt.confirmed === true && receipt.persisted === true;
     },
     unsubscribeNative: () => "serviceWorker" in navigator ? unsubscribeOwnWorker(navigator.serviceWorker, win.location.origin) : Promise.resolve(),
-    clearBinding: async () => {
-      const generation = rememberedPushConsent()?.generation;
+    invalidateBinding: async (context, expectedKey) => {
+      const saved = rememberedPushConsent();
+      const expected = context ?? saved;
+      if (!expected?.externalId || !expected.generation ||
+          expectedKey && expected.sessionKey !== expectedKey ||
+          saved && (saved.externalId !== expected.externalId || saved.generation !== expected.generation)) return;
+      // Authenticated identity replacement closes only this captured old lease.
+      // Server checks alias + cookie + generation against an active binding.
+      const response = await fetch("/api/avisos/push", { method: "DELETE", headers: {
+        "x-monitoria-push-generation": String(expected.generation),
+        "x-monitoria-push-alias": expected.externalId,
+        "x-monitoria-push-reason": "account_change",
+      }, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw Error("push_context_invalidation_unavailable");
+    },
+    clearBinding: async (context, reason = "manual") => {
+      const saved = rememberedPushConsent(), expected = context ?? saved;
+      const generation = expected?.generation;
       // Remove local consent even when the network is down; this is NOT backend revocation.
-      try { win.localStorage.removeItem(PUSH_CONTEXT_STORAGE_KEY); } catch {}
-      const response = await fetch("/api/avisos/push", { method: "DELETE", headers: generation ? {"x-monitoria-push-generation":String(generation)} : {}, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (!saved || !expected || saved.externalId === expected.externalId && saved.generation === expected.generation) {
+        try { win.localStorage.removeItem(PUSH_CONTEXT_STORAGE_KEY); } catch {}
+      }
+      const response = await fetch("/api/avisos/push", { method: "DELETE", headers: {
+        ...(generation ? {"x-monitoria-push-generation":String(generation)} : {}),
+        "x-monitoria-push-reason": reason,
+      }, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw new Error("push_local_binding_not_cleared");
     },
     });
@@ -294,4 +321,3 @@ export async function revokeBrowserPush() {
   // Also works after reload, with no SDK network load, through the exact scoped native registration.
   await browserPushController().revoke();
 }
-

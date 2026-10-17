@@ -242,3 +242,16 @@ test("inactive provider subscription gives a bounded diagnosis but cannot persis
     assert.doesNotMatch(JSON.stringify(notes), new RegExp(subscriptionId+"|"+externalId));
   } finally { console.warn = oldWarn; }
 });
+
+
+test("account replacement revokes only the captured alias/generation and preserves the host cookie",async()=>{
+ for(const match of [true,false]){
+  let revokes=0;
+  const externalId=pushExternalId(actor,pushAppForOrigin(vip)!,nonce,env.MONITORIA_PUSH_IDENTITY_SECRET);
+  const handlers=createPushHandlers({actor:async()=>actor,env,limit:async()=>true,store:{
+   matchesBinding:async input=>{assert.deepEqual(input,{origin:vip,deviceId:nonce,externalId,generation:4});return match;},
+   call:async(action,input)=>{assert.equal(action,"revoke");assert.equal(input.generation,4);revokes++;return {revoked:true};}}});
+  const response=await handlers.DELETE(new Request(vip+"/api/avisos/push",{method:"DELETE",headers:{origin:vip,cookie:PUSH_DEVICE_COOKIE+"="+nonce,"x-monitoria-push-generation":"4","x-monitoria-push-alias":externalId,"x-monitoria-push-reason":"account_change"}}));
+  assert.equal(response.status,204);assert.equal(response.headers.get("set-cookie"),null);assert.equal(revokes,match?1:0);
+ }
+});

@@ -17,7 +17,10 @@ export function PushSessionGuard() {
       read: async signal => {
         if (!subscription) {
           const { data } = createClient().auth.onAuthStateChange(event => {
-            if (event === "SIGNED_OUT" || event === "USER_UPDATED" || event === "SIGNED_IN") {
+            if (event === "SIGNED_OUT") {
+              controller.markPending();
+              queueMicrotask(() => { void guard?.verify(); });
+            } else if (event === "USER_UPDATED" || event === "SIGNED_IN") {
               queueMicrotask(() => { void guard.verify(); });
             }
           });
@@ -25,14 +28,14 @@ export function PushSessionGuard() {
         }
         return readPushContext(signal);
       },
-      revoke: () => controller.revoke(),
+      invalidate: expectedKey => controller.invalidateContext(expectedKey),
       pending: controller.markPending,
       valid: (fresh, signal) => controller.restore(fresh, signal),
     });
     const storage = (event: StorageEvent) => {
       if (event.key !== PUSH_CONTEXT_STORAGE_KEY) return;
-      if (event.newValue === null && savedPushSessionKey() === null) void controller.revoke().catch(() => {});
-      else void guard.verify();
+      if (event.newValue === null) controller.markPending();
+      void guard.verify();
     };
     const visible = () => { if (document.visibilityState === "visible") { controller.refreshPermission(); void guard.verify(); } };
     window.addEventListener("focus", visible);
@@ -51,7 +54,7 @@ export function PushSessionGuard() {
       event.preventDefault();
       if (leaving.has(form)) return;
       leaving.add(form);
-      void finishPushSignout(() => controller.revoke(), () => HTMLFormElement.prototype.submit.call(form));
+      void finishPushSignout(() => controller.revoke("logout"), () => HTMLFormElement.prototype.submit.call(form));
     };
     document.addEventListener("submit", signout, true);
     const interval = window.setInterval(visible, 60000);
