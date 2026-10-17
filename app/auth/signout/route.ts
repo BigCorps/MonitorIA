@@ -70,10 +70,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Clear host-only local capability after the bounded server revocation attempt.
-  response.cookies.set("__Host-monitoria-push-device", "", {
-    path: "/", httpOnly: true, secure: true, sameSite: "strict", maxAge: 0,
-  });
+  // Keep the host-only device cookie after revocation: the same browser keeps
+  // its OneSignal subscription, which SQL only re-binds to the same device.
 
   const secure = new URL(request.url).protocol === "https:";
 

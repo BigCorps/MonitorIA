@@ -214,10 +214,11 @@ export function createPushHandlers(deps: Dependencies) {
         if (receipt?.revoked !== true) throw new PushAccessError(503, "push_revocation_unavailable");
         console.info("avisos_push_stage", { variant: pushAppForOrigin(origin)?.variant, stage: "revoke", reason });
       }
-      if (reason === "account_change") return new Response(null, {status:204,headers});
-      return new Response(null, { status: 204, headers: { ...headers,
-        "Set-Cookie": PUSH_DEVICE_COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
-      } });
+      // Keep the device cookie: aviso_push_device binds an OneSignal subscription to
+      // one device forever (subscription_owned_elsewhere, even when revoked). A new
+      // nonce would block re-activation in the same browser. The row stays revoked
+      // until an authenticated prepare renews it.
+      return new Response(null, {status:204,headers});
     }),
   };
 }

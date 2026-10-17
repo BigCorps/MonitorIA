@@ -110,8 +110,8 @@ test("provider errors and rate limits cannot become successful confirmations", a
 test("revocation clears only own host binding and does not require a live session or call provider", async () => {
   const handlers = createPushHandlers({ actor: async () => { throw Error("expired"); }, env, limit: async () => { throw Error("must_not_call"); } });
   const response = await handlers.DELETE(new Request(vip + "/api/avisos/push", { method: "DELETE", headers: { origin: vip } }));
-  assert.equal(response.status, 204); assert.match(response.headers.get("set-cookie")!, /Max-Age=0/);
-  assert.doesNotMatch(response.headers.get("set-cookie")!, /Domain=/);
+  // The device cookie survives so the same browser can re-activate the same device.
+  assert.equal(response.status, 204); assert.equal(response.headers.get("set-cookie"), null);
   assert.equal((await handlers.DELETE(new Request(vip + "/api/avisos/push", { method: "DELETE", headers: { origin: main } }))).status, 403);
 });
 test("future channel is exclusive and paid channels require a credit reservation contract", () => {
