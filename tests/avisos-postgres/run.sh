@@ -83,4 +83,6 @@ for repeat in 1 2; do
 done
 [ "$(docker exec "$container" psql -X -qAt -U postgres -c "select to_regclass('private.aviso_pilot_allowlist') is not null")" = t ]
 [ "$(docker exec "$container" psql -X -qAt -U postgres -c "select to_regprocedure('public.aviso_pilot_worker_state()') is not null")" = t ]
-echo 'Pilot scoped dispatch, authenticated gates and repeated migration: PASS'
+[ "$(docker exec "$container" psql -X -qAt -U postgres -c "select count(*) from private.aviso_pilot_allowlist where enabled=true")" = 0 ]
+[ "$(docker exec "$container" psql -X -qAt -U postgres -c "select count(*) from pg_trigger where tgname in ('aviso_pilot_dispatch_guard','aviso_pilot_rule_gate') and not tgisinternal")" = 2 ]
+echo 'Pilot scoped dispatch, authenticated gates, zero enabled tenants and repeated migration: PASS'
