@@ -2,11 +2,20 @@
 
 ## Status em 15/10/2026
 Branch: `feature/pdvlegal-conferencia-inteligente`; derivada da main, **não** da branch Avisos #33.
-O cliente piloto é **Dreams Food**, filial **MANHATTHAN (37651)**. Terminal ID ainda pendente.
+O cliente piloto é **Dreams Food**, filial **Ideal Life** (confirmada por Walmir e pelo técnico em 17/10/2026). **Código/id da Ideal Life ainda pendente.** Há referência à filial MANHATTHAN (37651), mas **não é a filial escolhida para o piloto**. A Ideal Life tem 2 terminais; seus `terminalId` ainda precisam ser confirmados.
 Não usar o nome Rios Potengi como razão social; era uma referência à ocorrência/condomínio.
 Pilotagem de **30 dias** é autorização comercial excepcional, NÃO o trial padrão de 24h/60min.
 Não habilitar produção, credenciais, sync, IA adicional ou notificações automaticamente.
 Configuração de credenciais exige **ambas** as flags `PDV_LEGAL_PILOT_CONFIG_ENABLED=true` e `PDV_LEGAL_PILOT_ORGANIZATION_ID=<UUID explícito da Dreams Food>`, mais `PDV_LEGAL_CREDENTIALS_KEY_B64` (chave aleatória de 32 bytes). Nenhuma flag ou segredo foi adicionado à Vercel.
+
+## Correção do escopo de autenticação e filial — 17/10/2026
+
+- Segundo o técnico que já integrou a API ao próprio aplicativo, **cada filial tem identificador próprio**, mas a **credencial/token API é da loja matriz**. Isto deve ser comprovado na demonstração/documentação: não criar uma exigência artificial de credencial independente por filial.
+- Modelo da MonitorIA: **uma conexão/credencial lógica por conta autorizada**, com filtros explícitos e vínculos separados de filial, terminal e câmera; orçamento/rate limit tratado como compartilhado pela conta/token até o fornecedor definir o escopo oficial.
+- Piloto = **Dreams Food / Ideal Life**; a filial Ideal Life tem **dois terminais**, exigindo `terminalId` próprio na configuração. O código `37651` é de **MANHATTHAN**, não deve ser enviado em requisições do piloto Ideal Life.
+- O relato de tempo de disponibilização continua em torno de **90 segundos após pagamento**, medição preliminar, não garantia contratual.
+- Próximo passo aceito pelo técnico: demonstração de integração do aplicativo dele. Confirmar origem da credencial, valor de `clientid`, cabeçalhos, corpo `POST /token`, filtro da filial, paginação, detalhe do cupom, controle de data/fuso e operação offline. **Não enviar nem registrar segredos em gravações, prints, chat ou repositório**.
+- A credencial de matriz, mesmo exclusiva para integração, **não tem escopo somente leitura no fornecedor**. Bloquear operações e endpoints não permitidos no backend, limitar por autorização escrita às filiais autorizadas e não consultar dados fiscais/pessoais.
 
 ## Fonte técnica do fornecedor (relato do integrador, requer Swagger e homologação)
 - `POST /token`: client_credentials, Código + Token API; JWT + expires_in (~8h), header Bearer e `clientid`.
@@ -66,7 +75,7 @@ Entregue em código com testes sintéticos, sem integração externa:
 
 ### Gates impeditivos de ativação
 1. Receber contrato Swagger/OpenAPI completo de POST /token, paginação e busca detalhada de GET /v1/venda.
-2. Receber credencial exclusiva e autorização escrita da Dreams Food, filial MANHATTHAN 37651 e terminalId oficial.
+2. Receber credencial exclusiva e autorização escrita da Dreams Food, identificador da filial piloto **Ideal Life** e os `terminalId` dos 2 terminais. Não usar 37651 (MANHATTHAN) como filial piloto.
 3. Sincronizar relógios NTP/fuso de câmera e totem; medir desvio antes da conciliação visual.
 4. Confirmar limite oficial da API, operação offline e tempo de disponibilização das vendas no cloud.
 5. Implementar orçamento distribuído de requisições e fila durável de sincronização, com retentativas, leasing, backfill e persistência minimizada. Não adicionar cron sem autorização.
@@ -96,7 +105,7 @@ Nunca configurar env/segredos nem executar migrations na produção automaticame
 
 ### Bloqueios que permanecem (nenhum alterado neste lote)
 1. Credencial e autorização escrita Dreams Food; Swagger com parâmetros/corpo exatos de POST /token, GET vendas/detalhes/paginação e offline; limite oficial confirmado.
-2. TerminalId da filial MANHATTHAN 37651, relógios/fuso da câmera e totem, teste de campo com vídeos e notas de contagem.
+2. Identificador da filial piloto Ideal Life e os 2 `terminalId`, relógios/fuso da câmera e do totem, teste de campo com vídeos e notas de contagem.
 3. Worker protegido por autorização explícita, fila durável com claim/lease, polling com janelas de rechecagem, checagem de completion e uso obrigatório do orçamento compartilhado.
 4. Detector/rastreador real de produtos por vídeo com avaliação de precisão, custo, queda de quadros e oclusões. As interfaces por quadros são preparação, não substituem o detector.
 5. Revisão cruzada de segurança, Supabase RLS, schema, recuperação offline, e homologação do Avisos da PR #33. Não habilitar notificação, cobrança, credencial, env ou produção.
