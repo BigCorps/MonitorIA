@@ -91,6 +91,7 @@ export function installV104Runtime() {
   const baselinePair = proto.pair;
   const baselineStatus = proto.statusPayload;
   const baselineDiagnose = proto.diagnosePayload;
+  const baselineHandlers = proto.handlers;
 
   proto.bootstrap = async function(this: V104Service, ...args: any[]) {
     // Restaurar identidade ANTES da primeira sincronização autenticada.
@@ -112,13 +113,34 @@ export function installV104Runtime() {
   };
 
   proto.pair = async function(this: V104Service, ...args: any[]) {
-    // Nunca herdar a chave de uma organização/agente que acabou de sair.
-    setInstallationSigner(null);
-    this.__v104Enrolled = false;
+    // Um código inválido não pode desativar a chave de uma instalação válida.
+    // O bootstrap interno do novo pareamento limpa a identidade antiga apenas
+    // DEPOIS que o servidor aceitar o código e substituir a configuração.
     const result = await baselinePair.apply(this, args);
+    this.__v104Enrolled = false;
     await ensureInstallationEnrolled(this);
     return result;
   };
+
+  // No unpair, o Core legado apaga a configuração. Limpar também o signer
+  // em memória evita enviar requisições assinadas com identidade revogada.
+  // A 1.0.3 permanece sem modificação.
+  if (typeof baselineHandlers === "function") {
+    proto.handlers = function(this: V104Service, ...args: any[]) {
+      const handlers = baselineHandlers.apply(this, args);
+      if (typeof handlers.unpair !== "function") return handlers;
+      const previousUnpair = handlers.unpair;
+      return {
+        ...handlers,
+        unpair: async (...payload: any[]) => {
+          const result = await previousUnpair(...payload);
+          setInstallationSigner(null);
+          this.__v104Enrolled = false;
+          return result;
+        },
+      };
+    };
+  }
 
 
   // Status local coerente com a versão distribuída; o Core funcional é v103.
