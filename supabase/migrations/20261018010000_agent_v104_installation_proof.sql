@@ -45,7 +45,7 @@ RETURNS integer
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = ''
-AS $
+AS $monitoria_v104$
 DECLARE
   v_deleted integer := 0;
 BEGIN
@@ -66,7 +66,7 @@ BEGIN
 
   RETURN v_deleted;
 END;
-$;
+$monitoria_v104$;
 REVOKE ALL ON FUNCTION public.purge_expired_agent_installation_nonces(integer)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.purge_expired_agent_installation_nonces(integer)
