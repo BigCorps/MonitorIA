@@ -127,6 +127,7 @@ export function startOperationalStructuralMonitorV103(options: {
   let stopped = false;
   let timeline: CameraTimeline | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeInterrupted: (() => void) | null = null;
   let previous: TimelineRawFrame | null = null;
   let previousGeneration: number | null = null;
   let history: TimelineRawFrame[] = [];
@@ -149,6 +150,22 @@ export function startOperationalStructuralMonitorV103(options: {
         timeline = value;
         unsubscribe =
           value.subscribe(handleRawFrame);
+        if (v104RtspContinuityEnabled()) {
+          unsubscribeInterrupted = value.onInterrupted(() => {
+            if (stopped) return;
+            const interrupted = active;
+            if (interrupted && !interrupted.closing) {
+              void finalize(
+                interrupted,
+                previous?.capturedAt ?? interrupted.startedAt,
+                "rtsp_disconnected",
+              );
+            }
+            previous = null;
+            history = [];
+            candidateFrames = 0;
+          });
+        }
         return value;
       })
       .catch((error) => {
@@ -584,6 +601,7 @@ export function startOperationalStructuralMonitorV103(options: {
       if (stopped) return;
       stopped = true;
       unsubscribe?.();
+      unsubscribeInterrupted?.();
 
       if (active) {
         await finalize(
