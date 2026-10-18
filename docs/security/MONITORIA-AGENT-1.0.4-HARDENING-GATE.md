@@ -62,6 +62,20 @@ Defesa preparada na branch (ainda não implantada):
 
 Ordem: migração de schema em staging → backend com flag OFF → testes de API e grant por instalação → ativar flag no staging → matrícula + erro/retentativa/revogação → piloto de produção aprovado → liberação específica por Agent. Nunca aplicar alterações no Supabase ou Vercel automaticamente como parte da PR.
 
+## A.4 — Recuperação de chave privada perdida (P0)
+
+A recuperação **não reutiliza o grant da primeira matrícula**: depois de registrar uma chave, `authenticateAgent` exige PoP de todas as rotas existentes e não permite fallback para bearer. O endpoint dedicado `/api/agent/installation/recover` admite uma exceção de escopo estrito, apenas para substituir uma chave que o dispositivo já não consegue abrir.
+
+**Autorização dupla exigida:** (1) owner/admin da organização autoriza no card do computador (confirmação explícita), criando `agent_installation_recovery_grants` com `agent_id`, `prior_key_id` autoritativo e validade máxima de 15 minutos; (2) o Agent apresenta o bearer já pareado **e** uma assinatura Ed25519 gerada pela nova chave no corpo de recuperação. Uma chave sem grant, grant para chave diferente, grant expirado, prova inválida ou substituição já consumida são recusados.
+
+O banco altera `agent_installation_keys` por `rotate_agent_installation_key` (RPC SECURITY INVOKER exclusiva de service_role), em uma transação que faz compare-and-swap da chave atual e consome o grant. A API pode responder idempotentemente a um retry **somente** quando a chave nova já consta do banco e a requisição ainda comprova posse dela.
+
+O Agent grava a nova identidade como `pendingInstallationRecovery` **sem apagar a antiga**. Se a API estiver OFF/sem grant/offline, repete mais tarde; somente depois de receber sucesso faz a promoção para `installationIdentity`, preservando token, agente, RTSP, filas, quadros e gravações. A recuperação usa um signer limitado àquela requisição, não muda o signer global antes da aprovação. Após sucesso, ativa PoP e refaz o bootstrap para recuperar a conexão das câmeras.
+
+O procedimento permanece **desativado por padrão**, exigindo `AGENT_V104_INSTALLATION_RECOVERY_ENABLED=true` após QA staging, enquanto `AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED` controla apenas matrícula inicial. Em nenhuma hipótese abrir a rota de recuperação para endpoint comum, tornar anônima, ou permitir troca por token sem grant. **Risco residual:** se bearer já vazou e um atacante tentar a troca durante uma janela admin de 15 minutos, ainda há possibilidade de corrida; pareamento local e sinais de integridade adicionais são desejáveis antes de rollout geral.
+
+**Gate de liberação:** testes PostgreSQL de ausência/expiração/consumo do grant e substituição atômica; teste de prova assinada com chave nova e de header ausente; caso de API indisponível, resposta perdida, reinício Windows/Linux, chave antiga não disponível, câmeras e evidências preservadas; revisão da ação de administração na UI e logs sanitizados. Testes unitários atuais **não** substituem QA da API publicada em staging nem ensaio real com câmeras.
+
 ## B. Resiliência do executável e distribuição (P1)
 
 - Produzir artefatos 1.0.4 independentes de 1.0.3, com versões e URLs imutáveis. Usar `agent/src/index-v103.ts` **somente como baseline**, criando entrada/contrato 1.0.4 explícitos sem renomear binários antigos.
