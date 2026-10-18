@@ -836,11 +836,6 @@ jobs:
           test "$(find rc-artifacts -name 'monitoria-agent-linux-arm64.tar.gz' | wc -l)" -eq 1
 
           mkdir -p final-manifest
-          (
-            cd rc-artifacts
-            find . -type f ! -name MANIFEST-RC.json -print0 | sort -z | xargs -0 sha256sum
-          ) > final-manifest/SHA256SUMS.txt
-
           cat > final-manifest/RELEASE-CANDIDATE.json <<JSON
           {
             "version": "${AGENT_VERSION}",
@@ -854,6 +849,14 @@ jobs:
           }
           JSON
           cp final-manifest/RELEASE-CANDIDATE.json final-manifest/MANIFEST-RC.json
+          cp final-manifest/RELEASE-CANDIDATE.json rc-artifacts/RELEASE-CANDIDATE.json
+          # Sign the FOUR actual packages, all FOUR channel metadata files and
+          # the top-level release identity. Previously MANIFEST-RC.json was
+          # excluded from the signed checksums and could be silently changed.
+          (
+            cd rc-artifacts
+            find . -type f -print0 | sort -z | xargs -0 sha256sum
+          ) > final-manifest/SHA256SUMS.txt
 
       - name: Assinar manifesto Linux+Windows com chave Ed25519 fora do repositório
         shell: bash
