@@ -80,7 +80,7 @@ test("disk-full before initial enrollment never mutates live identity or allows 
     publicKeyPem: identity.publicKeyPem,
     protectedPrivateKey: "v2p:only-a-test-placeholder",
   };
-  let stored: StoredAgentConfigV2 | null = null;
+  const persistedCopies: StoredAgentConfigV2[] = [];
   await assert.rejects(
     persistNewInstallationIdentity(original, proposed, async (_next) => {
       throw new Error("ENOSPC: disk full");
@@ -89,9 +89,10 @@ test("disk-full before initial enrollment never mutates live identity or allows 
   );
   assert.equal(original.installationIdentity, undefined, "failed write must leave in-memory state untouched");
   const durable = await persistNewInstallationIdentity(original, proposed, async (next) => {
-    stored = structuredClone(next);
+    persistedCopies.push(structuredClone(next));
   });
-  assert.deepEqual(durable, stored);
+  assert.equal(persistedCopies.length, 1);
+  assert.deepEqual(persistedCopies[0], durable);
   assert.equal(durable.installationIdentity?.keyId, identity.keyId);
   assert.equal(original.installationIdentity, undefined);
   assert.deepEqual(durable.cameras, original.cameras);
