@@ -26,7 +26,11 @@ export async function POST(request: NextRequest) {
     { ok: false, error: "unauthorized" },
     { status: 401, headers: { "Cache-Control": "no-store" } },
   );
-  // The proof must see the original body: request.json() consumes its stream.\n  // Clone while unread to preserve the exact signed bytes on first enrollment.\n  const signedRequest = request.clone();\n  let input: z.infer<typeof EnrollSchema>;\n  try {
+  // The proof must see the original body: request.json() consumes its stream.
+  // Clone while unread to preserve the exact signed bytes on first enrollment.
+  const signedRequest = request.clone();
+  let input: z.infer<typeof EnrollSchema>;
+  try {
     input = EnrollSchema.parse(await request.json());
     if (installationKeyId(input.publicKeyPem) !== input.keyId)
       throw new Error("key_id_mismatch");
