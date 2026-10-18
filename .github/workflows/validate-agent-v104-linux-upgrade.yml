@@ -80,6 +80,33 @@ jobs:
           sudo -u monitoria sh -c 'printf "keep-video" > /var/lib/monitoria/frames/v104-preservation-probe.mp4'
           sudo -u monitoria sh -c 'printf "keep-machine-secret" > /var/lib/monitoria/machine.key'
           sudo -u monitoria sh -c 'printf "keep-existing-config" > /var/lib/monitoria/v104-config-preservation-probe'
+      - name: Reject broken 1.0.4 Core and automatically restore 1.0.3
+        run: |
+          set -euo pipefail
+          LEGACY="previous/monitoria-agent-linux-${{ matrix.arch }}"
+          BAD="$RUNNER_TEMP/monitoria-broken-upgrade"
+          mkdir -p "$BAD"
+          cp -a "$LEGACY/." "$BAD/"
+          cp packaging/linux/install-v104.sh "$BAD/install.sh"
+          printf '#!/bin/sh\nexit 23\n' > "$BAD/monitoria-agent"
+          chmod +x "$BAD/monitoria-agent" "$BAD/install.sh"
+          if sudo "$BAD/install.sh" </dev/null; then
+            echo "ERRO: um Core com crash deveria gerar rollback." >&2
+            exit 1
+          fi
+          systemctl is-active --quiet monitoria-agent.service
+          ready=0
+          for i in $(seq 1 40); do
+            if sudo -u monitoria /opt/monitoria/monitoria-agent status > rolled-back-status.txt 2>&1 && grep -q "MonitorIA Agent v1.0.3" rolled-back-status.txt; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "$ready" -eq 1
+          test "$(sudo -u monitoria cat /var/lib/monitoria/queue/v104-preservation-probe)" = "keep-queue"
+          test "$(sudo -u monitoria cat /var/lib/monitoria/frames/v104-preservation-probe.mp4)" = "keep-video"
+          test "$(sudo -u monitoria cat /var/lib/monitoria/machine.key)" = "keep-machine-secret"
       - name: Compile 1.0.4 native Linux Core
         working-directory: agent
         run: |
