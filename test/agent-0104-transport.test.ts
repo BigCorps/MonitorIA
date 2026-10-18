@@ -142,3 +142,68 @@ test("owner-approved key recovery signs with replacement key without changing gl
     globalThis.fetch = previousFetch;
   }
 });
+
+test("1.0.4 rejects malicious same-registrable-domain redirect before leaking evidence or token", async () => {
+  const previousFetch = globalThis.fetch;
+  const requests: Request[] = [];
+  enableV104RuntimeVersion();
+  setInstallationSigner({ agentId, keyId: keys.keyId, privateKeyPem: keys.privateKeyPem });
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(input, init));
+      return Response.redirect("https://attacker.monitoria.cam/steal-frames", 307);
+    };
+    await assert.rejects(
+      requestAgentJsonV102(
+        "https://monitoria.cam", "dummy-token", "/api/agent/heartbeat",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"frame":"confidential"}' },
+      ),
+      /Redirecionamento da API não autorizado/,
+    );
+    await assert.rejects(
+      sendHeartbeat("https://monitoria.cam", "dummy-token", { version: "1.0.4" }),
+      /Redirecionamento da API não autorizado/,
+    );
+    await assert.rejects(
+      pairAgent("https://monitoria.cam", {
+        code: "PRIVATE-ONE-TIME-CODE",
+        agentName: "Agent QA",
+        platform: "windows",
+        architecture: "x64",
+        version: "1.0.4",
+      }),
+      /Redirecionamento da API não autorizado/,
+    );
+    assert.equal(requests.length, 3, "no follow-up HTTP requests may reach attacker host");
+    assert.ok(requests.every(req => new URL(req.url).hostname === "monitoria.cam"));
+  } finally {
+    setInstallationSigner(null);
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("1.0.4 permits only canonical www-to-main HTTPS redirect and re-signs new target", async () => {
+  const previousFetch = globalThis.fetch;
+  const captured: Request[] = [];
+  enableV104RuntimeVersion();
+  setInstallationSigner({ agentId, keyId: keys.keyId, privateKeyPem: keys.privateKeyPem });
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      captured.push(req);
+      if (captured.length === 1) {
+        return Response.redirect("https://www.monitoria.cam/api/agent/config", 307);
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    await requestAgentJsonV102("https://monitoria.cam", "dummy-token", "/api/agent/config");
+    assert.equal(captured.length, 2);
+    for (const req of captured) {
+      assert.equal(req.headers.get("authorization"), "Bearer dummy-token");
+      assert.equal(await verifyInstallationHttpRequest(req, registered, async () => true), true);
+    }
+  } finally {
+    setInstallationSigner(null);
+    globalThis.fetch = previousFetch;
+  }
+});
