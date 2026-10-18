@@ -7,6 +7,7 @@ export const AVISO_KINDS = [
   { code: "session_long", label: "Permanência prolongada", source: "intelligent" },
   { code: "object_removed", label: "Objeto retirado", source: "intelligent" },
   { code: "opening_late", label: "Abertura fora do horário", source: "intelligent" },
+  { code: "establishment_opened", label: "Loja abriu", source: "intelligent" },
   { code: "queue_excessive", label: "Fila acima do esperado", source: "intelligent" },
   { code: "camera_offline", label: "Câmera desconectada", source: "operational" },
   { code: "agent_offline", label: "Computador desconectado", source: "operational" },
