@@ -22,7 +22,7 @@ test("signed offline release verifies all four immutable artifacts and refuses t
   try {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const trustedFingerprint = digest(publicKey.export({ format: "der", type: "spki" }));
-    const publicKeyPath = path.join(root, "trusted-public.pem");
+    const publicKeyPath = root + "-trusted-public.pem";
     await writeFile(publicKeyPath, publicKey.export({ format: "pem", type: "spki" }));
 
     const lines: string[] = [];
@@ -85,6 +85,7 @@ test("signed offline release verifies all four immutable artifacts and refuses t
       /invalid_release_manifest_signature/,
     );
   } finally {
+    await rm(root + "-trusted-public.pem", { force: true });
     await rm(root, { recursive: true, force: true });
   }
 });
