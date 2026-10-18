@@ -4,7 +4,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { generateInstallationIdentity } from "../src/lib/agent-installation-proof";
 
-const migrationFile = new URL("../supabase/migrations/20261018010000_agent_v104_installation_proof.sql", import.meta.url);
+const migrationFile = new URL("../supabase/migrations/20261018152120_agent_v104_installation_proof.sql", import.meta.url);
 
 test("v1.0.4 schema enforces one registered key and atomic nonce uniqueness", async () => {
   const db = new PGlite();
