@@ -125,3 +125,9 @@ uma vez em:
 - câmeras individuais falhando sem derrubar as demais.
 
 Até lá, correções web/backend devem permanecer fora de `agent/**`.
+
+## Gate de proteção anti-clonagem e anti-adulteração (novo)
+
+Antes da compilação/distribuição da versão 1.0.4, executar o Gate de identidade criptográfica por instalação, assinatura/verificação de artefatos, proteção de transporte e migração compatível com 1.0.3 detalhado em [`docs/security/MONITORIA-AGENT-1.0.4-HARDENING-GATE.md`](security/MONITORIA-AGENT-1.0.4-HARDENING-GATE.md).
+
+Este Gate é **prioridade de segurança**, mas não altera o Core 1.0.3 nem autoriza deploy, publicação ou bloqueio imediato de agentes legados. Compilação/ofuscação sem prova criptográfica validada no servidor **não atende** ao requisito de impedir clonagem. O rollout da proteção e as melhorias de recovery são entregas independentes e exigem testes e aprovação específicos.
