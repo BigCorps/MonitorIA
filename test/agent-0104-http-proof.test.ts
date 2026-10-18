@@ -66,3 +66,23 @@ test("proof checks body size without trusting declared Content-Length", async ()
   assert.equal(allowed, false);
   assert.equal(claimed, 0);
 });
+
+test("initial enrollment preserves the signed body before request.json() consumes it", async () => {
+  const requestToEnroll = request(JSON.stringify({
+    keyId: registered.keyId,
+    publicKeyPem: identity.publicKeyPem,
+  }));
+  const proofCopy = requestToEnroll.clone();
+  const parsed = await requestToEnroll.json() as { keyId: string; publicKeyPem: string };
+  assert.equal(parsed.keyId, registered.keyId);
+  assert.equal(parsed.publicKeyPem, registered.publicKeyPem);
+  let inserted = 0;
+  const valid = await verifyInstallationHttpRequest(
+    proofCopy, registered,
+    async () => { inserted++; return true; },
+    { nowMs, maxBodyBytes: 4 * 1024 },
+  );
+  assert.equal(valid, true, "enrollment must verify original bytes after JSON parsing");
+  assert.equal(inserted, 1);
+});
+
