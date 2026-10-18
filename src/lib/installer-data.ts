@@ -88,8 +88,46 @@ const PLATFORM_LABELS: Record<InstallerPlatform, string> = {
   "linux-arm64": "Linux · ARM64",
 };
 
+const V104_DOWNLOAD_ENV: Record<InstallerPlatform, string> = {
+  windows: "AGENT_WINDOWS_DOWNLOAD_URL",
+  "linux-x64": "AGENT_LINUX_X64_DOWNLOAD_URL",
+  "linux-arm64": "AGENT_LINUX_ARM64_DOWNLOAD_URL",
+};
+
+/**
+ * A rota pública só pode migrar quando TODOS os três artefatos estiverem
+ * publicados e o operador habilitar explicitamente a versão 1.0.4.
+ * Uma URL inválida faz o download falhar fechado, nunca cair em um pacote
+ * 1.0.3 enquanto o painel anuncia 1.0.4.
+ */
+function v104DownloadGateEnabled() {
+  return process.env.AGENT_RECOMMENDED_VERSION?.trim() === "1.0.4" &&
+    process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION?.trim() === "1.0.4";
+}
+
+function publishedV104Url(platform: InstallerPlatform): string | null {
+  const raw = process.env[V104_DOWNLOAD_ENV[platform]]?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== "https:" ||
+        !host.endsWith(".public.blob.vercel-storage.com") ||
+        !url.pathname.includes("1.0.4") ||
+        !url.pathname.endsWith(platform === "windows" ? ".exe" : ".tar.gz") ||
+        url.username || url.password || url.search || url.hash) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function installerUrlFor(platform: InstallerPlatform) {
-  return DEFAULT_INSTALLER_URLS[platform];
+  if (!v104DownloadGateEnabled()) return DEFAULT_INSTALLER_URLS[platform];
+  const urls = (["windows", "linux-x64", "linux-arm64"] as const)
+    .map((candidate) => publishedV104Url(candidate));
+  if (urls.some((url) => !url)) return "";
+  return publishedV104Url(platform) ?? "";
 }
 
 export function publicStoreUrl() {
