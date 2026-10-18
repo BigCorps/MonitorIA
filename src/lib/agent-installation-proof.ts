@@ -36,7 +36,13 @@ export function sha256Hex(body: Uint8Array) {
 }
 
 export function installationKeyId(publicKeyPem: string) {
-  const der = createPublicKey(publicKeyPem).export({
+  const publicKey = createPublicKey(publicKeyPem);
+  // Enrollment is irreversible without authorized repair. Never register an
+  // RSA/P-256 key that the fixed-length Ed25519 PoP protocol cannot use.
+  if (publicKey.asymmetricKeyType !== "ed25519") {
+    throw new Error("installation_key_must_be_ed25519");
+  }
+  const der = publicKey.export({
     type: "spki",
     format: "der",
   });
