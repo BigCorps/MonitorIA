@@ -4,6 +4,7 @@ import { saveConfig } from "../config.js";
 import { requestAgentJsonV102 } from "../v102/api.js";
 import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/index.js";
 import { setInstallationSigner } from "./signer-state.js";
+import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
 
 const proto = AgentService.prototype as any;
 const MARK = Symbol.for("monitoria.v104.installation-hardening");
@@ -24,7 +25,7 @@ async function activateExistingIdentity(service: V104Service) {
   setInstallationSigner(null);
   const local = service.config?.installationIdentity;
   if (!local) return false;
-  const privateKeyPem: string = await service.vault.open(local.protectedPrivateKey);
+  const privateKeyPem: string = await revealInstallationPrivateKey(local.protectedPrivateKey, service.vault);
   setInstallationSigner({
     agentId: service.config.agentId,
     keyId: local.keyId,
@@ -41,7 +42,7 @@ async function ensureInstallationEnrolled(service: V104Service) {
     const config = service.config;
     if (!config.installationIdentity) {
       const identity = generateInstallationIdentity();
-      const protectedPrivateKey = await service.vault.seal(identity.privateKeyPem);
+      const protectedPrivateKey = await protectInstallationPrivateKey(identity.privateKeyPem, service.vault);
       // Persist BEFORE enrollment: if the response is lost after server
       // activation, the next boot can still prove possession of the key.
       config.installationIdentity = {
