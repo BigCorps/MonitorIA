@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { encodeInstallationProofHeader, signInstallationHttpRequest } from "./v104/request-proof.js";
-import { getInstallationSigner } from "./v104/signer-state.js";
+import { getInstallationSigner, getReportedRuntimeVersion } from "./v104/signer-state.js";
 import { readFile } from "node:fs/promises";
 import type {
   CapturedFrame,
@@ -175,7 +175,13 @@ export async function pairAgent(
     headers: {
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify(input),
+    // The old shared Core still reports 1.0.1 in service.ts. Only the
+    // explicitly activated v104 entrypoint can supersede that immutable
+    // legacy version when consuming a legitimate one-use pairing code.
+    body: JSON.stringify({
+      ...input,
+      version: getReportedRuntimeVersion() ?? input.version,
+    }),
   });
 }
 
