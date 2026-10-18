@@ -34,6 +34,18 @@ test("signed offline release verifies all four immutable artifacts and refuses t
       lines.push(digest(file) + "  ./rc-artifacts/" + i + "/" + name);
     }
 
+    const metadata = Buffer.from(JSON.stringify({
+      version: "1.0.4", candidate: "rc1", commit: "a".repeat(40),
+      publication: false, tagCreated: false, storePublicUrlConfiguredByThisWorkflow: false,
+    }));
+    await writeFile(path.join(root, "RELEASE-CANDIDATE.json"), metadata);
+    lines.push(digest(metadata) + "  ./RELEASE-CANDIDATE.json");
+    for (const [i] of names.entries()) {
+      const contents = Buffer.from(JSON.stringify({version: "1.0.4", channel: i.toString()}));
+      await writeFile(path.join(root, "rc-artifacts", String(i), "MANIFEST-RC.json"), contents);
+      lines.push(digest(contents) + "  ./rc-artifacts/" + i + "/MANIFEST-RC.json");
+    }
+
     const sumsPath = path.join(root, "SHA256SUMS.txt");
     const sigPath = path.join(root, "SHA256SUMS.sig");
     const sums = Buffer.from(lines.join("\n") + "\n");
@@ -41,7 +53,7 @@ test("signed offline release verifies all four immutable artifacts and refuses t
     await writeFile(sigPath, sign(null, sums, privateKey));
 
     const result = await verifyMonitoriaV104Release(root, publicKeyPath, trustedFingerprint);
-    assert.equal(result.verifiedArtifacts, 4);
+    assert.equal(result.verifiedArtifacts, 9);
     assert.equal(result.trustedFingerprint, trustedFingerprint);
 
     await assert.rejects(
@@ -61,6 +73,12 @@ test("signed offline release verifies all four immutable artifacts and refuses t
     );
 
     await writeFile(modifiedFile, "original-artifact:" + names[0]);
+    await writeFile(path.join(root, "RELEASE-CANDIDATE.json"), "tampered release identity");
+    await assert.rejects(
+      verifyMonitoriaV104Release(root, publicKeyPath, trustedFingerprint),
+      /release_artifact_hash_mismatch/,
+    );
+    await writeFile(path.join(root, "RELEASE-CANDIDATE.json"), metadata);
     await writeFile(sumsPath, Buffer.concat([sums, Buffer.from("additional unsigned content")]));
     await assert.rejects(
       verifyMonitoriaV104Release(root, publicKeyPath, trustedFingerprint),
