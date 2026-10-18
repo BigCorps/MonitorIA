@@ -86,3 +86,29 @@ test("initial enrollment preserves the signed body before request.json() consume
   assert.equal(inserted, 1);
 });
 
+
+test("invalid signer is rejected before cloning HTTP request body", async () => {
+  const attacker = generateInstallationIdentity();
+  const forged = signInstallationHttpRequest(
+    { agentId, keyId: registered.keyId, privateKeyPem: attacker.privateKeyPem },
+    "POST", target, "{}", nowMs,
+  );
+  let cloneCalls = 0;
+  let nonceClaims = 0;
+  const requestWithUnreadBody = {
+    url: target,
+    method: "POST",
+    headers: new Headers({ [INSTALLATION_PROOF_HEADER]: encodeInstallationProofHeader(forged) }),
+    clone() {
+      cloneCalls += 1;
+      throw new Error("untrusted request body should not be consumed");
+    },
+  } as unknown as Request;
+  assert.equal(await verifyInstallationHttpRequest(
+    requestWithUnreadBody, registered,
+    async () => { nonceClaims += 1; return true; },
+    { nowMs },
+  ), false);
+  assert.equal(cloneCalls, 0);
+  assert.equal(nonceClaims, 0);
+});
