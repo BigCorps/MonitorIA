@@ -17,7 +17,7 @@ import {
 import {
   createReadStream,
 } from "node:fs";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,6 +86,30 @@ export async function verifyMonitoriaV104Release(root, publicKeyPath, trustedFin
     for await (const chunk of stream) hash.update(chunk);
     if (hash.digest("hex") !== digest) throw new Error("release_artifact_hash_mismatch:" + filename);
   }
+
+  // Exact-file-set gate: signature of the known files is not enough if the
+  // downloaded bundle also contains unsigned executables, scripts or
+  // symlinks. Reject anything outside the signed inventory.
+  const expectedFiles = new Set([
+    "SHA256SUMS.txt",
+    "SHA256SUMS.sig",
+    ...[...seenRelativePaths].map((rel) => rel.slice(2)),
+  ]);
+  async function checkActualFiles(directory, relative = "") {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      const relativeName = relative
+        ? relative + "/" + entry.name
+        : entry.name;
+      if (entry.isSymbolicLink()) throw new Error("release_symlink_not_allowed");
+      if (entry.isDirectory()) {
+        await checkActualFiles(path.join(directory, entry.name), relativeName);
+      } else if (!entry.isFile() || !expectedFiles.has(relativeName)) {
+        throw new Error("unsigned_release_file:" + relativeName);
+      }
+    }
+  }
+  await checkActualFiles(rootPath);
   if (seenNames.size !== REQUIRED.size) throw new Error("required_release_artifact_missing");
   if (!seenRelativePaths.has("./RELEASE-CANDIDATE.json") ||
       artifactDirectories.size !== REQUIRED.size) {
