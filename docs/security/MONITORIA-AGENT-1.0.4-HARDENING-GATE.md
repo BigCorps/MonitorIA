@@ -1,6 +1,6 @@
 # MonitorIA Agent 1.0.4 — Gate de proteção do executável e da instalação
 
-> **Status:** arquitetura de segurança proposta para implementação e revisão. Este documento **não é uma implementação nem autoriza publicação**.
+> **Status:** implementação parcial na PR #68, sujeita a gates e revisão. Este documento **não comprova homologação completa nem autoriza publicação**.
 >
 > **Proteção da base existente:** Agent 1.0.3 congelado e preservado. A branch de 1.0.4 não deve modificar releases/tags/URLs do 1.0.3, nem realizar alterações de produção. Não publicar versão nova até CI, teste real e aprovação explícita.
 
@@ -45,6 +45,22 @@ A 1.0.4 agora aplica AES-256-GCM adicional à chave privada exclusivamente no Li
 6. Somente após QA liberar os três URLs imutáveis Windows, Linux x64 e ARM64. O roteamento da Vercel exige `AGENT_RECOMMENDED_VERSION=1.0.4`, `AGENT_DOWNLOAD_PUBLISHED_VERSION=1.0.4` e URLs Blob corretas simultaneamente.
 7. O workflow RC `workflow_dispatch` criado **apenas na branch feature** ainda não é executável diretamente pelo botão da UI quando não existe no branch padrão do repositório. Solicitar aprovação específica para registrar o workflow na `main` sem executar release. Nunca orientar o usuário a clicar Run workflow antes de o workflow estar visível e pronto.
 8. Android Play Store é TWA independente; atualizar pacote AAB apenas se houver mudanças nativas necessárias, com publicação pela conta Play Console — não presume que o Agent Windows/Linux compõe o APK.
+
+## A.3 — Primeira matrícula controlada (P0 obrigatório)
+
+O risco de primeira matrícula não pode ser resolvido apenas com uma assinatura gerada no próprio Agent: se um invasor já tiver roubado o bearer da 1.0.3, ele pode criar **outra** chave privada e tentar registrá-la como se fosse a instalação legítima.
+
+Defesa preparada na branch (ainda não implantada):
+
+- `AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED` é **desativado por padrão**; o servidor retorna 503 ao primeiro registro enquanto estiver OFF. Desativar novamente bloqueia apenas **matrículas novas**, sem remover exigência PoP de installations já cadastradas.
+- `agent_installation_enrollment_grants` é tabela com RLS, sem acesso de `anon`/`authenticated`, escrita e lida apenas por `service_role`. Primeira matrícula precisa de uma concessão para o `agent_id` ainda válida.
+- Pareamento com código de uso único já aceito pelo servidor, efetivamente executado pelo Agent 1.0.4, emite grant de até 30 minutos quando a flag estiver ON. O Core v1.0.4 passa a reportar corretamente a versão no pareamento sem alterar o Core congelado da 1.0.3. Versão enviada pelo cliente **não é autoridade** independente do código validado.
+- Agent existente 1.0.3 → 1.0.4 **não recebe grant automaticamente**: o rollout administrador precisa autorizar **aquele** `agent_id` via contexto autenticado do operador. Não habilitar grant para a organização inteira nem fazer `INSERT ... SELECT` massivo sem gate.
+- Se o servidor estiver offline por mais de 30 minutos durante primeiro provisionamento, o Agent mantém chave privada local, faz retry e preserva vídeo/fila, mas a matrícula permanecerá pendente até nova concessão remota válida. **Criar e testar caminho de emissão/renovação autenticada pelo administrador antes da liberação geral**. Nenhuma matrícula nova deve voltar ao bearer após falhar assinatura.
+- Chaves com algoritmo inválido (RSA, ECDSA etc.) devem ser rejeitadas **antes** de ocupar permanentemente a linha `agent_installation_keys`. Somente Ed25519/SPKI é aceito pelo contrato `pop-v1`.
+- Mesmo com grant curto existe **risco residual de corrida** se um bearer antigo já estiver vazado e o atacante souber do rollout. O pareamento presencial/rotina administrada e o resgate de instalação continuam essenciais. Evitar propaganda de proteção 100% contra cópia.
+
+Ordem: migração de schema em staging → backend com flag OFF → testes de API e grant por instalação → ativar flag no staging → matrícula + erro/retentativa/revogação → piloto de produção aprovado → liberação específica por Agent. Nunca aplicar alterações no Supabase ou Vercel automaticamente como parte da PR.
 
 ## B. Resiliência do executável e distribuição (P1)
 
