@@ -27,6 +27,25 @@ A inteligência que permanece exclusivamente no backend não está no instalador
 
 **Aceitação P0:** máquina A pareada continua operando; copiar somente exe/token/config da A para B não habilita API da instalação protegida; assinatura ausente/adulterada/repetida é rejeitada sem interferir no Agent válido; recuperação autorizada funciona e evita duplicidade de eventos.
 
+## A.1 — Limite real da proteção da chave no Linux
+
+A 1.0.4 agora aplica AES-256-GCM adicional à chave privada exclusivamente no Linux, derivando material local do `/etc/machine-id` / `/var/lib/dbus/machine-id` e usando salt/IV aleatórios. O valor **não é transmitido à API**. O vault `v2p` existente continua cifrando o resultado. Isso evita a cópia *simples* de `/var/lib/monitoria` (inclusive do `machine.key`) para uma instalação Linux com machine-id diferente.
+
+**Não é chave de hardware nem prova forte de presença física.** Um invasor com privilégio suficiente pode clonar o `machine-id`, replicar a instalação inteira e recuperar os segredos. O systemd alerta que o machine-id é confidencial, mas passível de cópia e override. Não o registrar em logs, métricas ou banco; não usá-lo para autorização remota. Para resistência contra clonagem integral exigem-se chaves não exportáveis em TPM2, provisionamento controlado e validação de atestado quando houver suporte de SO/hardware. A adoção do TPM2 deve ser opcional e ter caminho homologado para computadores sem TPM, para não interromper lojas Linux legadas.
+
+**Gate adicional:** demonstrar que o fluxo v104 rejeita transposição de diretório entre machine-ids distintos, aceita reinícios/upgrade no mesmo computador, e que ausência ou alteração de machine-id **não apaga filas, vídeos, nem pareamentos**; registra falha sanitarizada e oferece reparo autorizado.
+
+## A.2 — Ordem de ativação obrigatória
+
+1. Homologar o banco em ambiente descartável, inclusive nonces e RLS. A API `authenticateAgent` consulta `agent_installation_keys` e falha fechada se a tabela não existir.
+2. Migrar o banco antes de expor a nova API em produção; sem esta ordem, inclusive Agents 1.0.3 seriam recusados.
+3. Validar que as instalações sem linha em `agent_installation_keys` continuam usando autenticação legada *somente na janela controlada*. Instalações com linha devem provar posse da chave em **todas** as rotas.
+4. Distribuir um piloto 1.0.4, verificar matrícula chave/nonce, prova pós-reinício, captura offline, uploads assinados, reparo e migração sem exclusão de RTSP/fila.
+5. Exigir política de retenção dos nonces (janela de 24h, limpeza agendada e índices), contadores para abuso, e rotação/revogação antes do rollout geral.
+6. Somente após QA liberar os três URLs imutáveis Windows, Linux x64 e ARM64. O roteamento da Vercel exige `AGENT_RECOMMENDED_VERSION=1.0.4`, `AGENT_DOWNLOAD_PUBLISHED_VERSION=1.0.4` e URLs Blob corretas simultaneamente.
+7. O workflow RC `workflow_dispatch` criado **apenas na branch feature** ainda não é executável diretamente pelo botão da UI quando não existe no branch padrão do repositório. Solicitar aprovação específica para registrar o workflow na `main` sem executar release. Nunca orientar o usuário a clicar Run workflow antes de o workflow estar visível e pronto.
+8. Android Play Store é TWA independente; atualizar pacote AAB apenas se houver mudanças nativas necessárias, com publicação pela conta Play Console — não presume que o Agent Windows/Linux compõe o APK.
+
 ## B. Resiliência do executável e distribuição (P1)
 
 - Produzir artefatos 1.0.4 independentes de 1.0.3, com versões e URLs imutáveis. Usar `agent/src/index-v103.ts` **somente como baseline**, criando entrada/contrato 1.0.4 explícitos sem renomear binários antigos.
