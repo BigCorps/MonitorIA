@@ -10,6 +10,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { DashboardSourceProvider } from "./dashboard-source-context";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import { StandardOnboardingFrame } from "./standard-onboarding-frame";
+import { notificationSetupAllowed } from "@/src/vip/notification-setup-access";
 import {
   passkeyLoginReady,
 } from "@/src/lib/passkey-login-hint";
@@ -110,7 +111,17 @@ export default async function PrivateAreaLayout({
       vipProject.status !== "active" &&
       vipProject.status !== "cancelled"
     ) {
-      redirect("/vip/onboarding");
+      let notificationSetup = false;
+      const requestPath = (await headers()).get("x-monitoria-path") ?? "";
+      if (requestPath === "/dashboard/avisos" && vipProject.status === "payment_pending") {
+        const { data: setupProject, error: setupError } = await createAdminClient()
+          .from("vip_projects").select("metadata")
+          .eq("id", vipProject.id).eq("organization_id", currentOrganizationId)
+          .eq("status", "payment_pending").maybeSingle();
+        notificationSetup = !setupError && notificationSetupAllowed(requestPath,
+          objectValue(setupProject?.metadata).notificationSetup);
+      }
+      if (!notificationSetup) redirect("/vip/onboarding");
     }
   }
 
