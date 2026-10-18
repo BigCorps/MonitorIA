@@ -1,0 +1,16 @@
+import type { InstallationSigner } from "./request-proof.js";
+
+/**
+ * Agent 1.0.4 only. On start/re-pair the service must load a sealed private
+ * installation key and validate its binding before calling this setter.
+ * Null is the default: older Agents do not emit PoP headers.
+ */
+let active: InstallationSigner | null = null;
+
+export function setInstallationSigner(value: InstallationSigner | null) {
+  active = value ? Object.freeze({ ...value }) : null;
+}
+
+export function getInstallationSigner(): InstallationSigner | null {
+  return active;
+}
