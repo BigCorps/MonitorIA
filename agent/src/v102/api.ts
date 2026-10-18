@@ -1,6 +1,7 @@
 import { prepareEventFramesForUpload } from "../evidence-budget.js";
 import { encodeInstallationProofHeader, signInstallationHttpRequest, type InstallationSigner } from "../v104/request-proof.js";
-import { getInstallationSigner } from "../v104/signer-state.js";
+import { getInstallationSigner, getReportedRuntimeVersion } from "../v104/signer-state.js";
+import { isTrustedV104AgentRedirect } from "../v104/redirect-policy.js";
 import { ApiError } from "../api.js";
 import type { EventSubmissionResponse, LocalMotionEvent } from "../types.js";
 
@@ -105,6 +106,13 @@ export async function requestAgentJsonV102<T>(
 
       const next = new URL(location, target);
       const previous = new URL(target);
+
+      // The 1.0.4 Core must never send auth, pairing codes or evidence to an
+      // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
+      if ((getReportedRuntimeVersion() === "1.0.4" || Boolean(signerOverride)) &&
+          !isTrustedV104AgentRedirect(previous, next)) {
+        throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
+      }
       const sameOwner =
         next.protocol === "https:" &&
         registrableDomain(next.hostname) === registrableDomain(previous.hostname);
