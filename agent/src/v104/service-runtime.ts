@@ -1,0 +1,121 @@
+import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
+import { AgentService } from "../service.js";
+import { saveConfig } from "../config.js";
+import { requestAgentJsonV102 } from "../v102/api.js";
+import { setInstallationSigner } from "./signer-state.js";
+
+const proto = AgentService.prototype as any;
+const MARK = Symbol.for("monitoria.v104.installation-hardening");
+const ENROLL_RETRY_MS = 5 * 60 * 1000;
+type V104Service = any;
+
+function generateInstallationIdentity() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519", {
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  const der = createPublicKey(publicKey).export({ type: "spki", format: "der" });
+  const keyId = createHash("sha256").update(der).digest("hex");
+  return { keyId, publicKeyPem: publicKey, privateKeyPem: privateKey };
+}
+
+async function activateExistingIdentity(service: V104Service) {
+  setInstallationSigner(null);
+  const local = service.config?.installationIdentity;
+  if (!local) return false;
+  const privateKeyPem: string = await service.vault.open(local.protectedPrivateKey);
+  setInstallationSigner({
+    agentId: service.config.agentId,
+    keyId: local.keyId,
+    privateKeyPem,
+  });
+  return true;
+}
+
+async function ensureInstallationEnrolled(service: V104Service) {
+  if (service.__v104EnrollBusy || service.__v104Enrolled) return;
+  if (!service.config || !service.token || service.shuttingDown) return;
+  service.__v104EnrollBusy = true;
+  try {
+    const config = service.config;
+    if (!config.installationIdentity) {
+      const identity = generateInstallationIdentity();
+      const protectedPrivateKey = await service.vault.seal(identity.privateKeyPem);
+      // Persist BEFORE enrollment: if the response is lost after server
+      // activation, the next boot can still prove possession of the key.
+      config.installationIdentity = {
+        keyId: identity.keyId,
+        publicKeyPem: identity.publicKeyPem,
+        protectedPrivateKey,
+      };
+      await saveConfig(config);
+    }
+    await activateExistingIdentity(service);
+    await requestAgentJsonV102<{ok: true}>(
+      config.apiBaseUrl,
+      service.token,
+      "/api/agent/installation/enroll",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({
+          keyId: config.installationIdentity.keyId,
+          publicKeyPem: config.installationIdentity.publicKeyPem,
+        }),
+      },
+    );
+    service.__v104Enrolled = true;
+    service.logger.info("Identidade de instalação protegida e validada pelo servidor.");
+  } catch (error) {
+    // Um problema temporário de rede ou schema nunca apaga configuração,
+    // clipes, eventos ou câmeras. Retry é independente por instalação.
+    const message = error instanceof Error ? error.message : String(error);
+    service.logger.warn("Identidade v1.0.4: cadastro pendente; nova tentativa programada. " +
+      message.replace(/[\r\n]/g, " ").slice(0, 180));
+  } finally {
+    service.__v104EnrollBusy = false;
+  }
+}
+
+/** Instalar APÓS v103 e ANTES do scheduler explícito v102. */
+export function installV104Runtime() {
+  if (proto[MARK] === true) return;
+  if (typeof proto.start !== "function" ||
+      typeof proto.bootstrap !== "function" ||
+      typeof proto.pair !== "function")
+    throw new Error("monitoria_v104_baseline_missing");
+
+  const baselineBootstrap = proto.bootstrap;
+  const baselineStart = proto.start;
+  const baselinePair = proto.pair;
+
+  proto.bootstrap = async function(this: V104Service, ...args: any[]) {
+    // Restaurar identidade ANTES da primeira sincronização autenticada.
+    try {
+      await activateExistingIdentity(this);
+    } catch (error) {
+      setInstallationSigner(null);
+      this.logger.warn("Identidade local indisponível; recuperação autorizada necessária.");
+    }
+    return baselineBootstrap.apply(this, args);
+  };
+
+  proto.start = async function(this: V104Service, ...args: any[]) {
+    const result = await baselineStart.apply(this, args);
+    await ensureInstallationEnrolled(this);
+    const timer = setInterval(() => void ensureInstallationEnrolled(this), ENROLL_RETRY_MS);
+    this.timers.push(timer);
+    return result;
+  };
+
+  proto.pair = async function(this: V104Service, ...args: any[]) {
+    // Nunca herdar a chave de uma organização/agente que acabou de sair.
+    setInstallationSigner(null);
+    this.__v104Enrolled = false;
+    const result = await baselinePair.apply(this, args);
+    await ensureInstallationEnrolled(this);
+    return result;
+  };
+
+  proto[MARK] = true;
+}
