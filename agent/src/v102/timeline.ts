@@ -150,6 +150,22 @@ export class CameraTimeline {
   async release() { this.refs = Math.max(0, this.refs - 1); if (this.refs === 0) await this.stop(); }
   isRunning() { return !this.stopped && Boolean(this.process); }
   reconnectCount() { return this.reconnects; }
+  /** Only v104 uses decoded-frame health; a live process is not video. */
+  frameHealth(nowMs = Date.now()) {
+    const receivingFrames = !this.stopped && Boolean(this.process) &&
+      !this.stalledKillPending && this.lastFrameAtMs > 0 &&
+      !shouldRestartStalledRtsp({
+        nowMs, launchedAtMs: this.launchedAtMs,
+        lastFrameAtMs: this.lastFrameAtMs,
+        captureIntervalSeconds: this.options.captureIntervalSeconds,
+      });
+    return {
+      receivingFrames,
+      lastFrameAt: this.lastFrameAtMs > 0
+        ? new Date(this.lastFrameAtMs).toISOString() : null,
+      reconnects: this.reconnects,
+    };
+  }
   subscribe(callback: (frame: TimelineRawFrame) => void) { this.subscribers.add(callback); return () => this.subscribers.delete(callback); }
   onError(callback: (error: Error) => void) { this.errorSubscribers.add(callback); return () => this.errorSubscribers.delete(callback); }
 
