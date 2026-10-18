@@ -39,6 +39,18 @@ test("OpenSSL Ed25519 RC signing is interoperable with pinned-key offline Node v
       await writeFile(out, file);
       manifest.push(`${digest(file)}  ./${item}`);
     }
+    const candidateMeta = Buffer.from(JSON.stringify({
+      version: "1.0.4", candidate: "rc1", commit: "a".repeat(40),
+      publication: false, tagCreated: false, storePublicUrlConfiguredByThisWorkflow: false,
+    }));
+    await writeFile(path.join(artifacts, "RELEASE-CANDIDATE.json"), candidateMeta);
+    manifest.push(`${digest(candidateMeta)}  ./RELEASE-CANDIDATE.json`);
+    for (const item of artifactsList) {
+      const channel = path.posix.dirname(item);
+      const metadata = Buffer.from(JSON.stringify({ version: "1.0.4", channel }));
+      await writeFile(path.join(artifacts, channel, "MANIFEST-RC.json"), metadata);
+      manifest.push(`${digest(metadata)}  ./${channel}/MANIFEST-RC.json`);
+    }
     await writeFile(path.join(artifacts, "SHA256SUMS.txt"), manifest.join("\n") + "\n");
 
     command(["genpkey", "-algorithm", "Ed25519", "-out", "private.pem"], root);
@@ -59,7 +71,7 @@ test("OpenSSL Ed25519 RC signing is interoperable with pinned-key offline Node v
     assert.equal((await readFile(path.join(artifacts, "SHA256SUMS.sig"))).length, 64);
     assert.equal((await verifyMonitoriaV104Release(
       artifacts, path.join(root, "trusted.pem"), pinned,
-    )).verifiedArtifacts, 4);
+    )).verifiedArtifacts, 9);
 
     await writeFile(path.join(artifacts, artifactsList[2]!), "evil modified Linux package");
     await assert.rejects(
