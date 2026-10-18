@@ -377,3 +377,56 @@ export async function getRepairPairingStatusAction(
     lastHeartbeatAt,
   };
 }
+
+/**
+ * Recuperação remota da janela de matrícula PoP 1.0.4.
+ *
+ * Exclusivo de OWNER/ADMIN da própria organização; o Agent local nunca
+ * recebe acesso de escrita à tabela de concessões. Não remove chaves já
+ * cadastradas, não reemite bearer e não reinicia câmeras.
+ *
+ * A implementação pode ser ligada à seção de reparo existente quando o
+ * rollout autorizado for iniciado — sem criar novo painel.
+ */
+export async function authorizeV104InstallationEnrollmentAction(
+  agentId: string,
+): Promise<{ status: "authorized" | "paused" | "already_protected" | "denied" | "error"; expiresAt?: string }> {
+  const context = await baseContext();
+  if (!context) return { status: "denied" };
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(agentId)) {
+    return { status: "denied" };
+  }
+  // Keep initial enrollment default-disabled in production until explicit
+  // staging QA and gate approval. The operator cannot override this flag.
+  if (process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED !== "true") {
+    return { status: "paused" };
+  }
+
+  const admin = createAdminClient();
+  const { data: agent, error: agentError } = await admin
+    .from("agents")
+    .select("id")
+    .eq("id", agentId)
+    .eq("organization_id", context.organization.id)
+    .neq("status", "disabled")
+    .maybeSingle();
+  if (agentError || !agent) return { status: "denied" };
+
+  const { data: installed, error: lookupError } = await admin
+    .from("agent_installation_keys")
+    .select("key_id")
+    .eq("agent_id", agentId)
+    .maybeSingle();
+  if (lookupError) return { status: "error" };
+  if (installed) return { status: "already_protected" };
+
+  const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+  const { error: grantError } = await admin
+    .from("agent_installation_enrollment_grants")
+    .upsert({ agent_id: agentId, expires_at: expiresAt }, { onConflict: "agent_id" });
+  if (grantError) {
+    console.error("Não foi possível autorizar matrícula PoP 1.0.4:", grantError.message);
+    return { status: "error" };
+  }
+  return { status: "authorized", expiresAt };
+}
