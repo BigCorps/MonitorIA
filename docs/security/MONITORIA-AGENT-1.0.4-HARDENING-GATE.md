@@ -1,0 +1,68 @@
+# MonitorIA Agent 1.0.4 — Gate de proteção do executável e da instalação
+
+> **Status:** arquitetura de segurança proposta para implementação e revisão. Este documento **não é uma implementação nem autoriza publicação**.
+>
+> **Proteção da base existente:** Agent 1.0.3 congelado e preservado. A branch de 1.0.4 não deve modificar releases/tags/URLs do 1.0.3, nem realizar alterações de produção. Não publicar versão nova até CI, teste real e aprovação explícita.
+
+## Objetivo e limites
+
+Aumentar a resistência a engenharia reversa e adulteração nos artefatos Windows 24/7, Microsoft Store Desktop e Linux x64/arm64; tornar insuficiente copiar o executável e/ou apenas o bearer token para se passar por uma instalação legítima; preservar monitoramento contínuo, privacidade e recuperação pós-falha.
+
+**Não prometer impossibilidade de engenharia reversa.** O executável distribuído contém lógica local que pode ser examinada mesmo compilado e assinado. `bun --compile --bytecode` inclui código e bytecode no arquivo e não é mecanismo de ocultação. Ofuscação/minificação aumenta o esforço, não substitui autorização no servidor. Da mesma forma, a assinatura da Microsoft Store comprova origem, não sigilo.
+
+A inteligência que permanece exclusivamente no backend não está no instalador, mas o usuário do Agent pode observar o protocolo e as respostas que lhe são autorizadas. O GitHub privado, Supabase e Vercel devem continuar com menor privilégio, gestão de secrets e controles de acesso independentes.
+
+## A. Identidade de instalação: proof-of-possession (prioridade P0)
+
+1. Criar uma chave assimétrica exclusiva **durante um pareamento autorizado**, vinculada ao `agent_id`. Usar algoritmo e codificação especificados em um contrato versionado (por exemplo Ed25519/SPKI) com testes entre Node/Bun, Windows e Linux.
+2. A chave **privada nunca é transmitida** à API, incluída no executável, gravada em log ou incorporada a variáveis de build. Windows: priorizar chaves não exportáveis no provedor de chaves do SO/TPM onde compatível com serviço, Store e conta de serviço; caso inviável, documentar fallback real com DPAPI no escopo correto. Linux: diretório de serviço com proprietário/permissões restritas, segredo cifrado vinculado à instalação e migração/reparo explícitos. Verificar se restrições de usuário do Microsoft Store impedem compartilhar cofre com a edição 24/7.
+3. O pareamento registra chave pública / identificador no backend de maneira **atômica** com o token e sua organização. Registrar política de autenticação e estado de transição **controlados pelo servidor**; não confiar no `version` ou em metadados declarados pelo cliente para exigir a prova.
+4. Requisições autenticadas devem provar posse da chave: assinatura ligada ao método, caminho/query efetivos, hash do corpo, identificador da instalação, timestamp e nonce/identificador de requisição. Validar no servidor (centralizar em `authenticateAgent` e caminhos auxiliares), com relógio tolerante, proteção contra replay proporcional ao tipo de operação e sem registrar dados sensíveis. Auditar todos os endpoints `/api/agent/**` e rotas de evidência/clip que usam autenticação indireta, links de upload e redirecionamentos.
+5. Para instalações marcadas no backend como `pop-v1`, bearer sem prova deve ser recusado. Nunca implementar **fallback para bearer** após falha de assinatura em instalação marcada. O token antigo precisa de fluxo de migração supervisionado, sem perder IDs, câmeras, perfis, filas ou evidências; instalação legada sem migração continua na política legada **temporária**, com prazo e auditoria controlados pelo servidor.
+6. Revogação individual, rotação/renovação das chaves e fluxo de reparo/troca de computador autorizada. Evitar vinculação primária a MAC, IP, hostname, serial bruto ou fingerprint de hardware arbitrário (instáveis, privacidade e falsos bloqueios).
+7. Observabilidade mínima: `auth_policy`, `key_id`, `proof_valid`, código sanitizado de falha, versão/ambiente sem RTSP, senha, chave privada, token, IP local ou quadros.
+8. Antes de ativar enforcement: fase observação, piloto controlado, migração segura, rollback e documentação de suporte. Se houver indisponibilidade do servidor, **captura, fila e evidência local continuam normalmente**. A comunicação volta quando possível, sem excluir dados nem marcar "monitorando" apenas pelo processo.
+
+**Aceitação P0:** máquina A pareada continua operando; copiar somente exe/token/config da A para B não habilita API da instalação protegida; assinatura ausente/adulterada/repetida é rejeitada sem interferir no Agent válido; recuperação autorizada funciona e evita duplicidade de eventos.
+
+## B. Resiliência do executável e distribuição (P1)
+
+- Produzir artefatos 1.0.4 independentes de 1.0.3, com versões e URLs imutáveis. Usar `agent/src/index-v103.ts` **somente como baseline**, criando entrada/contrato 1.0.4 explícitos sem renomear binários antigos.
+- Validar minificação/transformação de código apenas para o bundle **distribuído** do Agent; verificar via teste que IPC, FFmpeg, contratos de nomes, logs sanitizados e diagnósticos não quebram. `--bytecode` pode ser benchmark de desempenho, **não** fator de segurança. Evitar proteções anti-debug agressivas, que causam falso positivo ou atrapalham auditoria/antivírus.
+- Windows: Authenticode com timestamp para executável, hosts e instalador, cadeia verificável e publicação somente de artefatos assinados. Microsoft Store continua com seu contrato por usuário/consentimento, sem NT service.
+- Linux x64/arm64: publicar checksums SHA-256 e **manifesto assinado por chave de release que não esteja no repositório**, com verificação no instalador antes de instalar/atualizar; definir rotação de chave e distribuição segura da chave pública. Hash isolado no mesmo pacote não autentica a origem.
+- Manter FFmpeg e bibliotecas de terceiros sob as obrigações atuais de licenciamento (incluindo LGPL, quando aplicável); não empacotar de forma que viole redistribuição/substituição.
+- Validar supply chain: builds reprodutíveis quando possível, dependências fixadas, aprovação para release, permissões mínimas do workflow, proveniência do SHA, segredos exclusivamente no ambiente de assinatura.
+
+## C. Salvaguardas de backend (P0)
+
+- Auditar autorização por organização/agent/camera em toda rota, rate limiting, segredos e logs. Token vazado não deve permitir clonar instalação protegida. Revogação deve produzir resposta explícita e recuperar com novo pareamento; nunca criar trava irreversível local.
+- Proibir debug/telemetria de payloads com RTSP, senha e IP privado; garantir que o cliente não receba segredos estratégicos, prompts proprietários, chaves de APIs de terceiros ou lógica de classificação reservada ao servidor.
+- Reconhecer que alguém com acesso ao sistema executando localmente ainda pode observar tráfego autorizado e comportamento. Não descrever anti-cópia como proteção absoluta.
+
+## Gates de validação antes de qualquer publicação
+
+**G0 — revisão estática:** contrato threat model, inventário de endpoints, nenhuma credencial hardcoded, integração com autenticação existente e política de migration documentada.
+
+**G1 — testes automatizados:** prova válida, ausente, incorreta, token sem prova, troca de payload, replay, timestamp, revogação, atualização, reparo, fluxo offline, isolamento A/B e idempotência de evidências.
+
+**G2 — testes reais:** Windows 24/7, Store Desktop (instalação por usuário e consentimento), Linux x64/arm64; duas câmeras simultâneas; reboot; lock/unlock; falha e retorno de rede; upgrade 1.0.3 -> 1.0.4; 1.0.3 continua estável; RTSP/credenciais e vídeos preservados. Testes de antivírus/false-positive.
+
+**G3 — rollout:** distribuição separada por canal, hashes/manifests/assinaturas verificadas, piloto com reversão testada, feedback do suporte, liberação gradual e aprovação explícita para merge, migration, release, Store e deploy.
+
+## Não fazer neste Gate
+
+- Não executar migrations/alterações no Supabase, Vercel, `main`, `staging`, releases ou Store sem aprovação explícita.
+- Não bloquear cliente offline, suspender câmeras, apagar vídeos/fila, trocar IDs ou instalar monitor de ambiente invasivo.
+- Não afirmar que `--minify`, `--bytecode`, checksum ou anti-debug isolados impedem extração.
+- Não misturar esta atualização com o backlog de watchdog/recuperação/telemetria da 1.0.4 sem novo escopo e revalidação.
+
+## Referências de implementação
+
+- `src/lib/agent-auth.ts`: autenticação atual por bearer; ponto central a fortalecer.
+- `app/api/agent/pair/route.ts`: registro do pareamento; preservar atomicidade.
+- `app/api/agent/heartbeat/route.ts`: fingerprint atual opcional não equivale a prova criptográfica.
+- `agent/src/api.ts`: transporte autenticado para adicionar prova nas requisições.
+- `agent/src/secret-store.ts`, `agent/src/config.ts` e `agent/src/service.ts`: cofre e identidade local.
+- `agent/src/index-v103.ts` e `.github/workflows/build-release-candidate-v103.yml`: baseline para versão própria v1.0.4.
+- `docs/releases/MONITORIA-1.0.3-CONTRACT.md`: invariantes obrigatórias.
