@@ -14,11 +14,14 @@ test("owner-only v104 recovery stays inside existing Agent card and behind defau
   );
   assert.match(page, /\["owner", "admin"\]\.includes\(organization\.role\)/);
   assert.match(page, /AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED/);
+  assert.match(page, /AGENT_V104_INSTALLATION_RECOVERY_ENABLED/);
   assert.match(page, /agent\.version === "1\.0\.4"/);
-  assert.match(page, /<InstallationKeyRecovery agentId=\{agent\.id\}/);
+  assert.match(page, /<InstallationKeyRecovery\s+agentId=\{agent\.id\}/);
   assert.match(control, /authorizeV104InstallationEnrollmentAction\(agentId\)/);
   assert.match(control, /Concluir proteção do computador/);
-  assert.match(control, /Concluir proteção do computador/);
+  assert.match(control, /Recuperar chave de segurança/);
+  assert.match(control, /window\.confirm\(/);
+  assert.match(control, /authorizeV104LostKeyRecoveryAction\(agentId\)/);
   assert.match(actions, /\.eq\("organization_id", context\.organization\.id\)/);
   assert.match(actions, /already_protected/);
   assert.match(actions, /expiresAt = new Date\(Date\.now\(\) \+ 30 \* 60_000\)/);
