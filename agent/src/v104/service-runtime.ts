@@ -6,7 +6,11 @@ import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/inde
 import { setInstallationSigner, enableV104RuntimeVersion } from "./signer-state.js";
 import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
 import { validateLocalInstallationKey } from "./identity-verify.js";
-import { persistRecoveredInstallationIdentity } from "./recovery-state.js";
+import {
+  persistRecoveredInstallationIdentity,
+  persistNewInstallationIdentity,
+  persistPendingInstallationRecovery,
+} from "./recovery-state.js";
 
 const proto = AgentService.prototype as any;
 const MARK = Symbol.for("monitoria.v104.installation-hardening");
@@ -44,7 +48,7 @@ async function activateExistingIdentity(service: V104Service) {
  * public key antiga; a chave NOVA prova posse na própria requisição.
  */
 async function recoverInaccessibleIdentity(service: V104Service) {
-  const config = service.config;
+  let config = service.config;
   if (!config?.installationIdentity || !service.token) return false;
   let pending = config.pendingInstallationRecovery;
   if (!pending) {
@@ -55,10 +59,11 @@ async function recoverInaccessibleIdentity(service: V104Service) {
       publicKeyPem: identity.publicKeyPem,
       protectedPrivateKey: await protectInstallationPrivateKey(identity.privateKeyPem, service.vault),
     };
-    config.pendingInstallationRecovery = pending;
-    // Persist before any network action: signed retry is idempotent after
-    // the server rotates but the response gets lost.
-    await saveConfig(config);
+    // Persist before any network action, but DO NOT mutate live state
+    // before the write succeeds: a disk-full error must not leave an
+    // unsaved replacement key in memory.
+    config = await persistPendingInstallationRecovery(config, pending, saveConfig);
+    service.config = config;
   }
   if (pending.priorKeyId !== config.installationIdentity.keyId) {
     throw new Error("pending_recovery_prior_key_mismatch");
@@ -106,18 +111,22 @@ async function ensureInstallationEnrolled(service: V104Service) {
   if (!service.config || !service.token || service.shuttingDown) return;
   service.__v104EnrollBusy = true;
   try {
-    const config = service.config;
+    let config = service.config;
     if (!config.installationIdentity) {
       const identity = generateInstallationIdentity();
       const protectedPrivateKey = await protectInstallationPrivateKey(identity.privateKeyPem, service.vault);
       // Persist BEFORE enrollment: if the response is lost after server
       // activation, the next boot can still prove possession of the key.
-      config.installationIdentity = {
-        keyId: identity.keyId,
-        publicKeyPem: identity.publicKeyPem,
-        protectedPrivateKey,
-      };
-      await saveConfig(config);
+      config = await persistNewInstallationIdentity(
+        config,
+        {
+          keyId: identity.keyId,
+          publicKeyPem: identity.publicKeyPem,
+          protectedPrivateKey,
+        },
+        saveConfig,
+      );
+      service.config = config;
     }
     try {
       await activateExistingIdentity(service);
