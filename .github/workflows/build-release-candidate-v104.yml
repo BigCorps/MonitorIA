@@ -716,7 +716,7 @@ jobs:
           cp ffmpeg-tmp/ffmpeg ffmpeg-tmp/ffprobe "$OUT/"
           cp -a ffmpeg-tmp/lib/. "$OUT/lib/"
           cp packaging/linux/monitoria-agent.service "$OUT/"
-          cp packaging/linux/install.sh "$OUT/"
+          cp packaging/linux/install-v104.sh "$OUT/install.sh"
           chmod +x "$OUT/install.sh" "$OUT/monitoria-agent" "$OUT/ffmpeg" "$OUT/ffprobe"
           find ffmpeg-tmp -maxdepth 2 -name 'LICENSE*' -exec cp {} "$OUT/LICENSE.txt" \; || true
           cat > "$OUT/FFMPEG-ORIGEM.txt" <<ORIGIN
