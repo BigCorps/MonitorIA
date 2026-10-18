@@ -765,7 +765,7 @@ jobs:
           sudo -u monitoria grep -q 'rc-upgrade-preserved' /var/lib/monitoria/upgrade-sentinel
 
           for _ in $(seq 1 30); do
-            if sudo -u monitoria /opt/monitoria/monitoria-agent status >/tmp/monitoria-status.txt 2>&1; then
+            if sudo -u monitoria /opt/monitoria/monitoria-agent status 2>&1 | tee /tmp/monitoria-status.txt >/dev/null; then
               break
             fi
             sleep 0.5
@@ -776,7 +776,7 @@ jobs:
           sudo systemctl restart monitoria-agent.service
           sleep 1
           systemctl is-active --quiet monitoria-agent.service
-          sudo -u monitoria /opt/monitoria/monitoria-agent status >/tmp/monitoria-status-after-restart.txt
+          sudo -u monitoria /opt/monitoria/monitoria-agent status 2>&1 | tee /tmp/monitoria-status-after-restart.txt >/dev/null
           grep -q "MonitorIA Agent v${AGENT_VERSION}" /tmp/monitoria-status-after-restart.txt
 
       - name: Manifesto Linux RC
