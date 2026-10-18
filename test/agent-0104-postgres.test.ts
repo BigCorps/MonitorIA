@@ -30,6 +30,21 @@ test("v1.0.4 schema enforces one registered key and atomic nonce uniqueness", as
       "INSERT INTO public.agent_installation_nonces(agent_id,nonce,timestamp_ms) VALUES ($1,$2,$3)",
       ["6a933147-77ba-4b44-8b90-a52dd119bad3", "0123456789abcdefghijklmn", 1800000000000],
     ));
+    const firstPurge = await db.query<{ deleted: number }>(
+      "SELECT public.purge_expired_agent_installation_nonces(500) AS deleted",
+    );
+    assert.equal(firstPurge.rows[0]?.deleted, 0, "fresh nonces must remain");
+    await db.query(
+      "UPDATE public.agent_installation_nonces SET accepted_at=now() - interval '2 days'",
+    );
+    const expiredPurge = await db.query<{ deleted: number }>(
+      "SELECT public.purge_expired_agent_installation_nonces(500) AS deleted",
+    );
+    assert.equal(expiredPurge.rows[0]?.deleted, 1, "expired nonces must be purged");
+    const afterPurge = await db.query<{ count: number }>(
+      "SELECT count(*)::integer AS count FROM public.agent_installation_nonces",
+    );
+    assert.equal(afterPurge.rows[0]?.count, 0);
     const flags = await db.query<{ table_name: string; rowsecurity: boolean }>(
       "SELECT relname AS table_name, relrowsecurity AS rowsecurity FROM pg_class WHERE relname IN ('agent_installation_keys','agent_installation_nonces') ORDER BY relname",
     );
