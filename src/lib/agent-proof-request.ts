@@ -57,7 +57,7 @@ export async function verifyInstallationHttpRequest(
         if (chunk.done) break;
         size += chunk.value.byteLength;
         if (size > maxBytes) {
-          await reader.cancel().catch(() => undefined);
+          void reader.cancel().catch(() => undefined);
           return false;
         }
         hash.update(chunk.value);
@@ -69,6 +69,7 @@ export async function verifyInstallationHttpRequest(
     }
   }
   const digest = hash.digest("hex");
+  if (digest !== proof.bodySha256) return false;
   try {
     const canonical = canonicalInstallationMessage({
       agentId: proof.agentId,
