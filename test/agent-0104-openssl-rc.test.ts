@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -69,6 +69,24 @@ test("OpenSSL Ed25519 RC signing is interoperable with pinned-key offline Node v
       "-in", "rc-artifacts/SHA256SUMS.txt", "-sigfile", "rc-artifacts/SHA256SUMS.sig",
     ], root);
     assert.equal((await readFile(path.join(artifacts, "SHA256SUMS.sig"))).length, 64);
+    assert.equal((await verifyMonitoriaV104Release(
+      artifacts, path.join(root, "trusted.pem"), pinned,
+    )).verifiedArtifacts, 9);
+
+    const unsignedFile = path.join(artifacts, "windows-247", "unexpected-installer.exe");
+    await writeFile(unsignedFile, "unsigned executable must never pass");
+    await assert.rejects(
+      verifyMonitoriaV104Release(artifacts, path.join(root, "trusted.pem"), pinned),
+      /unsigned_release_file/,
+    );
+    await rm(unsignedFile);
+    const link = path.join(artifacts, "linux-x64", "copied-agent.tar.gz");
+    await symlink(path.join(artifacts, artifactsList[2]!), link);
+    await assert.rejects(
+      verifyMonitoriaV104Release(artifacts, path.join(root, "trusted.pem"), pinned),
+      /release_symlink_not_allowed/,
+    );
+    await rm(link);
     assert.equal((await verifyMonitoriaV104Release(
       artifacts, path.join(root, "trusted.pem"), pinned,
     )).verifiedArtifacts, 9);
