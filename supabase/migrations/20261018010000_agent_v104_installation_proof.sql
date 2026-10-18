@@ -34,4 +34,42 @@ COMMENT ON TABLE public.agent_installation_keys IS
 COMMENT ON TABLE public.agent_installation_nonces IS
   'Nonces de prova de posse; conflito da chave primaria rejeita replay de forma atomica. Limpeza programada deve remover nonces com accepted_at anterior a 24h.';
 
+
+-- Bounded cleanup called by the existing CRON_SECRET-protected retention job.
+-- SECURITY INVOKER: only service_role, which already owns the nonce rows,
+-- can delete; no privileged SECURITY DEFINER endpoint is exposed.
+CREATE OR REPLACE FUNCTION public.purge_expired_agent_installation_nonces(
+  p_limit integer DEFAULT 500
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $
+DECLARE
+  v_deleted integer := 0;
+BEGIN
+  WITH candidates AS (
+    SELECT nonce.agent_id, nonce.nonce
+    FROM public.agent_installation_nonces AS nonce
+    WHERE nonce.accepted_at < now() - interval '1 day'
+    ORDER BY nonce.accepted_at
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 500), 1), 1000)
+    FOR UPDATE SKIP LOCKED
+  ), removed AS (
+    DELETE FROM public.agent_installation_nonces AS n
+    USING candidates AS c
+    WHERE n.agent_id = c.agent_id AND n.nonce = c.nonce
+    RETURNING n.nonce
+  )
+  SELECT count(*)::integer INTO v_deleted FROM removed;
+
+  RETURN v_deleted;
+END;
+$;
+REVOKE ALL ON FUNCTION public.purge_expired_agent_installation_nonces(integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.purge_expired_agent_installation_nonces(integer)
+  TO service_role;
+
 COMMIT;
