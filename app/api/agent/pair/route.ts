@@ -57,6 +57,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Only a successfully consumed, short-lived pairing code is sufficient
+    // to create an initial PoP enrollment grant for a NEW 1.0.4 installation.
+    // Agent-supplied version is not authorization by itself: the pairing RPC
+    // already checked and consumed the one-time code above.
+    if (
+      body.version === "1.0.4" &&
+      process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true"
+    ) {
+      const { error: grantError } = await supabase
+        .from("agent_installation_enrollment_grants")
+        .upsert({
+          agent_id: String(result.agent_id),
+          expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+        }, { onConflict: "agent_id" });
+      if (grantError) {
+        // The pairing code has ALREADY been consumed. Returning an error
+        // here would strand a real installation without its token.
+        // Leave PoP enrollment paused; operator can restore grant remotely.
+        console.error("Falha no grant inicial PoP 1.0.4:", grantError.message);
+      }
+    }
+
     return NextResponse.json(
       {
         ok: true,
