@@ -17,6 +17,9 @@ test("v104 Release Candidate stays manual, signed and non-publishing", async () 
   assert.match(workflow, /agent-0104-\*\.test\.ts/);
   assert.match(workflow, /MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64/);
   assert.match(workflow, /MONITORIA_AGENT_RELEASE_KEY_SHA256/);
+  assert.ok(workflow.includes("cp final-manifest/RELEASE-CANDIDATE.json rc-artifacts/RELEASE-CANDIDATE.json"));
+  assert.ok(workflow.includes("find . -type f -print0 | sort -z | xargs -0 sha256sum"));
+  assert.doesNotMatch(workflow, /find \\. -type f ! -name MANIFEST-RC\\.json/);
   assert.match(workflow, /openssl pkeyutl -sign -rawin/);
   assert.match(workflow, /openssl pkeyutl -verify -rawin/);
   assert.ok(workflow.includes("SHA256SUMS.sig"));
