@@ -34,6 +34,17 @@ export type StoredAgentConfigV2 = Omit<StoredAgentConfig, "schemaVersion"> & {
     publicKeyPem: string;
     protectedPrivateKey: string;
   };
+  /**
+   * Replacement identity staged without deleting the original key.
+   * Survives server outage and partial rotation; only promoted after the
+   * server explicitly accepts the owner-authorized replacement.
+   */
+  pendingInstallationRecovery?: {
+    priorKeyId: string;
+    keyId: string;
+    publicKeyPem: string;
+    protectedPrivateKey: string;
+  };
 };
 
 export async function configPath() {
