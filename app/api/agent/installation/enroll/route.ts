@@ -54,6 +54,35 @@ export async function POST(request: NextRequest) {
       : NextResponse.json({ ok: false, error: "installation_already_bound" }, { status: 409 });
   }
 
+  // Enabled only for a controlled 1.0.4 rollout. An old bearer token
+  // alone does NOT authorize the first immutable public-key enrollment.
+  // Existing installations keep their PoP requirement even if this switch
+  // is later turned off: authenticateAgent() enforces that separately.
+  if (process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED !== "true") {
+    return NextResponse.json(
+      { ok: false, error: "installation_enrollment_paused" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  const { data: grant, error: grantError } = await admin
+    .from("agent_installation_enrollment_grants")
+    .select("agent_id")
+    .eq("agent_id", agent.id)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (grantError) {
+    return NextResponse.json(
+      { ok: false, error: "enrollment_authorization_unavailable" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (!grant) {
+    return NextResponse.json(
+      { ok: false, error: "installation_enrollment_not_authorized" },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const verified = await verifyInstallationHttpRequest(
     signedRequest,
     { agentId: agent.id, keyId: input.keyId, publicKeyPem: input.publicKeyPem },
