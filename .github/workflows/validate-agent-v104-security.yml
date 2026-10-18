@@ -1,0 +1,47 @@
+name: Gate 1 - MonitorIA Agent 1.0.4 security primitives
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/agent-installation-proof.ts"
+      - "test/agent-0104-*.test.ts"
+      - ".github/workflows/validate-agent-v104-security.yml"
+  push:
+    branches:
+      - "feature/agent-v104-hardening"
+    paths:
+      - "src/lib/agent-installation-proof.ts"
+      - "test/agent-0104-*.test.ts"
+      - ".github/workflows/validate-agent-v104-security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Cryptographic proof - ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-latest
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Verify Ed25519 proof contract
+        run: node --import tsx --test test/agent-0104-installation-proof.test.ts
+      - name: Check server TypeScript
+        run: npx tsc --noEmit
