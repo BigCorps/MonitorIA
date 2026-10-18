@@ -816,6 +816,9 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Baixar todos os artifacts da execução
         uses: actions/download-artifact@v4
         with:
@@ -881,6 +884,23 @@ jobs:
           test "$(wc -c < final-manifest/SHA256SUMS.sig | tr -d ' ')" -eq 64
           rm -f final-manifest/release-public.spki.der
           echo "Manifesto de 1.0.4 assinado e conferido com fingerprint fixado."
+
+      - name: Verificação independente e obrigatória da Release Candidate assinada
+        shell: bash
+        env:
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          # The signed relative paths were hashed from inside rc-artifacts.
+          # Put the exact signed bytes at that root to reproduce the offline
+          # consumer verification. The signing key is NOT passed to this step.
+          cp final-manifest/SHA256SUMS.txt rc-artifacts/SHA256SUMS.txt
+          cp final-manifest/SHA256SUMS.sig rc-artifacts/SHA256SUMS.sig
+          node scripts/verify-agent-v104-release.mjs \
+            --root rc-artifacts \
+            --public-key final-manifest/RELEASE-PUBLIC-KEY.pem \
+            --fingerprint "$TRUSTED_RELEASE_FINGERPRINT"
+          rm -f rc-artifacts/SHA256SUMS.txt rc-artifacts/SHA256SUMS.sig
 
       - name: Publicar manifesto temporário da RC
         uses: actions/upload-artifact@v4
