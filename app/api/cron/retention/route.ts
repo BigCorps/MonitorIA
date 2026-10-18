@@ -138,6 +138,26 @@ export async function GET(request: NextRequest) {
       );
   if (healthError) console.error("Falha ao consultar saúde da retenção:", healthError.message);
 
+  // Agent 1.0.4: bounded replay-nonce retention (24h). Only the existing
+  // CRON_SECRET-protected retention job can invoke this as service_role.
+  let agentProofNoncesDeleted = 0;
+  for (let batch = 0; batch < 4; batch += 1) {
+    const { data: removed, error: nonceError } = await supabase.rpc(
+      "purge_expired_agent_installation_nonces",
+      { p_limit: 500 },
+    );
+    if (nonceError) {
+      console.error("Falha ao limpar nonces expirados do Agent 1.0.4:", nonceError.message);
+      return NextResponse.json(
+        { ok: false, error: "agent_proof_nonce_purge_failed" },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const count = Number(removed ?? 0);
+    agentProofNoncesDeleted += count;
+    if (count < 500) break;
+  }
+
   return NextResponse.json({
     ok: true,
     scanned,
@@ -146,6 +166,7 @@ export async function GET(request: NextRequest) {
     eventsDeleted,
     analysisJobsDeleted,
     assetRowsDeleted,
+    agentProofNoncesDeleted,
     keyframeMismatches,
     failedBuckets: failures,
     executedAt: now,
