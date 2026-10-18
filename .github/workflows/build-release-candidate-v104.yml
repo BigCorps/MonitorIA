@@ -52,6 +52,22 @@ jobs:
             exit 1
           fi
 
+      - name: Exigir chave offline de assinatura e fingerprint ancorado
+        shell: bash
+        env:
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MANIFEST_SIGNING_KEY_B64" ]]; then
+            echo "Bloqueado: falta segredo MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64." >&2
+            exit 1
+          fi
+          if [[ ! "$TRUSTED_RELEASE_FINGERPRINT" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Bloqueado: falta fingerprint Ed25519 ancorado MONITORIA_AGENT_RELEASE_KEY_SHA256." >&2
+            exit 1
+          fi
+
       - run: npm ci
       - name: TypeScript do Agent
         run: npx tsc --noEmit -p agent/tsconfig.json
@@ -835,6 +851,36 @@ jobs:
           }
           JSON
           cp final-manifest/RELEASE-CANDIDATE.json final-manifest/MANIFEST-RC.json
+
+      - name: Assinar manifesto Linux+Windows com chave Ed25519 fora do repositório
+        shell: bash
+        env:
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$MANIFEST_SIGNING_KEY_B64" | base64 --decode > "$KEY"
+          # SPKI DER Ed25519 tem 44 bytes; impede aceitar um algoritmo
+          # assimétrico diferente daquele que o verificador CLI espera.
+          openssl pkey -in "$KEY" -pubout -outform DER > final-manifest/release-public.spki.der
+          test "$(wc -c < final-manifest/release-public.spki.der | tr -d ' ')" -eq 44 || {
+            echo "Chave de release deve ser Ed25519." >&2
+            exit 1
+          }
+          DER_SHA="$(sha256sum final-manifest/release-public.spki.der | cut -d' ' -f1)"
+          test "$DER_SHA" = "$TRUSTED_RELEASE_FINGERPRINT" || {
+            echo "Fingerprint da chave de release não corresponde à variável protegida." >&2
+            exit 1
+          }
+          openssl pkey -in "$KEY" -pubout -out final-manifest/RELEASE-PUBLIC-KEY.pem
+          openssl pkeyutl -sign -rawin -inkey "$KEY" -in final-manifest/SHA256SUMS.txt -out final-manifest/SHA256SUMS.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey final-manifest/RELEASE-PUBLIC-KEY.pem -in final-manifest/SHA256SUMS.txt -sigfile final-manifest/SHA256SUMS.sig
+          test "$(wc -c < final-manifest/SHA256SUMS.sig | tr -d ' ')" -eq 64
+          rm -f final-manifest/release-public.spki.der
+          echo "Manifesto de 1.0.4 assinado e conferido com fingerprint fixado."
 
       - name: Publicar manifesto temporário da RC
         uses: actions/upload-artifact@v4
