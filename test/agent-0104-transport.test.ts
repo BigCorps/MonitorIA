@@ -3,8 +3,8 @@ import test from "node:test";
 import { generateInstallationIdentity } from "../src/lib/agent-installation-proof";
 import { verifyInstallationHttpRequest } from "../src/lib/agent-proof-request";
 import { requestAgentJsonV102 } from "../agent/src/v102/api";
-import { sendHeartbeat } from "../agent/src/api";
-import { setInstallationSigner } from "../agent/src/v104/signer-state";
+import { sendHeartbeat, pairAgent } from "../agent/src/api";
+import { setInstallationSigner, enableV104RuntimeVersion } from "../agent/src/v104/signer-state";
 
 const agentId = "6a933147-77ba-4b44-8b90-a52dd119bad3";
 const keys = generateInstallationIdentity();
@@ -66,6 +66,33 @@ test("legacy mode stays bearer-only and fully backward-compatible", async () => 
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
     await requestAgentJsonV102("https://monitoria.cam", "dummy-token", "/api/agent/config");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("v104 fresh pairing reports 1.0.4; frozen legacy client keeps its original pairing version", async () => {
+  const previousFetch = globalThis.fetch;
+  const versions: string[] = [];
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      versions.push(String(((await req.json()) as Record<string, unknown>).version));
+      return new Response(JSON.stringify({ ok: true, agent: { id: agentId, token: "mta_test" } }), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      });
+    };
+    const sample = {
+      code: "TEST-CODE-ONLY",
+      agentName: "QA Agent",
+      platform: "linux",
+      architecture: "x64",
+      version: "1.0.1",
+    };
+    await pairAgent("https://monitoria.cam", sample);
+    enableV104RuntimeVersion();
+    await pairAgent("https://monitoria.cam", sample);
+    assert.deepEqual(versions, ["1.0.1", "1.0.4"]);
   } finally {
     globalThis.fetch = previousFetch;
   }
