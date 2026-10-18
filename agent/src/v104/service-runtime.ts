@@ -5,6 +5,7 @@ import { requestAgentJsonV102 } from "../v102/api.js";
 import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/index.js";
 import { setInstallationSigner, enableV104RuntimeVersion } from "./signer-state.js";
 import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
+import { validateLocalInstallationKey } from "./identity-verify.js";
 
 const proto = AgentService.prototype as any;
 const MARK = Symbol.for("monitoria.v104.installation-hardening");
@@ -26,6 +27,7 @@ async function activateExistingIdentity(service: V104Service) {
   const local = service.config?.installationIdentity;
   if (!local) return false;
   const privateKeyPem: string = await revealInstallationPrivateKey(local.protectedPrivateKey, service.vault);
+  validateLocalInstallationKey(privateKeyPem, local.publicKeyPem, local.keyId);
   setInstallationSigner({
     agentId: service.config.agentId,
     keyId: local.keyId,
@@ -65,7 +67,8 @@ async function recoverInaccessibleIdentity(service: V104Service) {
     keyId: pending.keyId,
     privateKeyPem: await revealInstallationPrivateKey(pending.protectedPrivateKey, service.vault),
   };
-  await requestAgentJsonV102<{ ok: boolean; recovered: boolean }>(
+  validateLocalInstallationKey(signer.privateKeyPem, pending.publicKeyPem, pending.keyId);
+  const recoveryResult = await requestAgentJsonV102<{ ok: boolean; recovered: boolean }>(
     config.apiBaseUrl,
     service.token,
     "/api/agent/installation/recover",
@@ -81,6 +84,9 @@ async function recoverInaccessibleIdentity(service: V104Service) {
     20_000,
     signer,
   );
+  if (recoveryResult?.ok !== true || recoveryResult?.recovered !== true) {
+    throw new Error("installation_recovery_not_confirmed");
+  }
   // Commit the new key locally only AFTER server confirmation. This write
   // never deletes cameras, RTSP, queue, evidence, bearer or pairing.
   config.installationIdentity = {
@@ -125,7 +131,7 @@ async function ensureInstallationEnrolled(service: V104Service) {
       await recoverInaccessibleIdentity(service);
       return;
     }
-    await requestAgentJsonV102<{ok: true}>(
+    const enrollmentResult = await requestAgentJsonV102<{ok: boolean; enrolled: boolean}>(
       config.apiBaseUrl,
       service.token,
       "/api/agent/installation/enroll",
@@ -138,6 +144,9 @@ async function ensureInstallationEnrolled(service: V104Service) {
         }),
       },
     );
+    if (enrollmentResult?.ok !== true || enrollmentResult?.enrolled !== true) {
+      throw new Error("installation_enrollment_not_confirmed");
+    }
     service.__v104Enrolled = true;
     service.logger.info("Identidade de instalação protegida e validada pelo servidor.");
   } catch (error) {
