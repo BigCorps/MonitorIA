@@ -2,6 +2,7 @@ import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { AgentService } from "../service.js";
 import { saveConfig } from "../config.js";
 import { requestAgentJsonV102 } from "../v102/api.js";
+import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/index.js";
 import { setInstallationSigner } from "./signer-state.js";
 
 const proto = AgentService.prototype as any;
@@ -88,6 +89,8 @@ export function installV104Runtime() {
   const baselineBootstrap = proto.bootstrap;
   const baselineStart = proto.start;
   const baselinePair = proto.pair;
+  const baselineStatus = proto.statusPayload;
+  const baselineDiagnose = proto.diagnosePayload;
 
   proto.bootstrap = async function(this: V104Service, ...args: any[]) {
     // Restaurar identidade ANTES da primeira sincronização autenticada.
@@ -115,6 +118,42 @@ export function installV104Runtime() {
     const result = await baselinePair.apply(this, args);
     await ensureInstallationEnrolled(this);
     return result;
+  };
+
+
+  // Status local coerente com a versão distribuída; o Core funcional é v103.
+  if (typeof baselineStatus === "function") {
+    proto.statusPayload = async function(this: V104Service, ...args: any[]) {
+      const status = await baselineStatus.apply(this, args);
+      return { ...status, version: "1.0.4" };
+    };
+  }
+  if (typeof baselineDiagnose === "function") {
+    proto.diagnosePayload = async function(this: V104Service, ...args: any[]) {
+      const diagnosis = await baselineDiagnose.apply(this, args);
+      return { ...diagnosis, version: "1.0.4" };
+    };
+  }
+
+  // O diagnóstico de compatibilidade da 1.0.3 fazia fetch direto com bearer.
+  // Na 1.0.4 deve compartilhar o transporte assinado.
+  proto.reportCompatibility = async function(
+    this: V104Service,
+    entry: DiscoveryResult,
+    chosen: DiscoveryResult["streams"][number],
+  ) {
+    if (!this.config || !this.token) return;
+    const record = compatibilityRecordFrom(entry, chosen, "1.0.4");
+    try {
+      await requestAgentJsonV102(this.config.apiBaseUrl, this.token,
+        "/api/agent/compatibility", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(record),
+        });
+    } catch {
+      this.logger.warn("Compatibilidade: comunicação temporariamente indisponível.");
+    }
   };
 
   proto[MARK] = true;
