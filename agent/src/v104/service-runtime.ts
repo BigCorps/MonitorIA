@@ -6,6 +6,7 @@ import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/inde
 import { setInstallationSigner, enableV104RuntimeVersion } from "./signer-state.js";
 import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
 import { validateLocalInstallationKey } from "./identity-verify.js";
+import { enableV104RtspContinuity } from "./rtsp-continuity.js";
 import {
   persistRecoveredInstallationIdentity,
   persistNewInstallationIdentity,
@@ -268,5 +269,6 @@ export function installV104Runtime() {
   // The shared legacy Core still exports AGENT_VERSION=1.0.1.
   // Only this v104 executable reports its correct identity when pairing.
   enableV104RuntimeVersion();
+  enableV104RtspContinuity();
   proto[MARK] = true;
 }
