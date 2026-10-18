@@ -73,6 +73,9 @@ if (isHealthy || attempt > 1) {
     await Promise.all([failed.start(), healthy.start()]);
     await until(() => healthyFrames > 1);
     assert.deepEqual(staleGenerations, [], "stalled camera must not forge detections");
+    assert.equal(failed.frameHealth().receivingFrames, false,
+      "stalled FFmpeg PID must not be presented as healthy to Avisos");
+    assert.equal(healthy.frameHealth().receivingFrames, true);
     const before = healthyFrames;
     // Invoke the same production timer decision with a virtual 80s age.
     // No need to spend 75 real seconds in CI.
@@ -80,6 +83,8 @@ if (isHealthy || attempt > 1) {
       .checkFrameContinuity(Date.now() + 80_000);
     await until(() => failed.reconnectCount() >= 1);
     await until(() => staleGenerations.some(g => g >= 2));
+    assert.equal(failed.frameHealth().receivingFrames, true);
+    assert.ok(failed.frameHealth().lastFrameAt, "heartbeat must report fresh decoded video");
     assert.ok(healthyFrames > before, "one camera's RTSP recovery cannot stop another");
     assert.ok(logs.some(x => x.includes("sem quadros RTSP")));
     assert.ok(logs.some(x => x.includes("Reconectando")));
