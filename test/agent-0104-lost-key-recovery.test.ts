@@ -16,7 +16,7 @@ test("lost key rotation is denied without owner grant and atomically consumes on
     await db.exec("CREATE TABLE public.agents (id uuid PRIMARY KEY);");
     await db.query("INSERT INTO public.agents(id) VALUES ($1)", [id]);
     await db.exec(await readFile(
-      new URL("../supabase/migrations/20261018010000_agent_v104_installation_proof.sql", import.meta.url),
+      new URL("../supabase/migrations/20261018152120_agent_v104_installation_proof.sql", import.meta.url),
       "utf8",
     ));
     const old = generateInstallationIdentity();
