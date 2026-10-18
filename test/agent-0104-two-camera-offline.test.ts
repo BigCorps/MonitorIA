@@ -34,6 +34,7 @@ function eventFor(cameraId: string, framePath: string): LocalMotionEvent {
         capturedAt: "2026-10-18T10:00:00.000Z",
         width: 640,
         height: 360,
+        byteSize: 134,
       },
     }],
   };
