@@ -60,8 +60,19 @@ jobs:
           sudo "previous/monitoria-agent-linux-${{ matrix.arch }}/install.sh" </dev/null
           systemctl is-enabled --quiet monitoria-agent.service
           systemctl is-active --quiet monitoria-agent.service
-          sudo -u monitoria /opt/monitoria/monitoria-agent status > status-103.txt
-          grep -q "MonitorIA Agent v1.0.3" status-103.txt
+          ready=0
+          for i in $(seq 1 40); do
+            if sudo -u monitoria /opt/monitoria/monitoria-agent status > status-103.txt 2>&1 && grep -q "MonitorIA Agent v1.0.3" status-103.txt; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat status-103.txt || true
+            sudo journalctl -u monitoria-agent.service -n 50 --no-pager || true
+            exit 1
+          fi
       - name: Create protected local data to survive the upgrade
         run: |
           set -euo pipefail
@@ -102,9 +113,20 @@ jobs:
           systemd-analyze verify /etc/systemd/system/monitoria-agent.service
           systemctl is-enabled --quiet monitoria-agent.service
           systemctl is-active --quiet monitoria-agent.service
-          sudo -u monitoria /opt/monitoria/monitoria-agent status > status-104.txt
+          ready=0
+          for i in $(seq 1 40); do
+            if sudo -u monitoria /opt/monitoria/monitoria-agent status > status-104.txt 2>&1 && grep -q "MonitorIA Agent v1.0.4" status-104.txt; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat status-104.txt || true
+            sudo journalctl -u monitoria-agent.service -n 50 --no-pager || true
+            exit 1
+          fi
           cat status-104.txt
-          grep -q "MonitorIA Agent v1.0.4" status-104.txt
           test "$(sudo -u monitoria cat /var/lib/monitoria/queue/v104-preservation-probe)" = "keep-queue"
           test "$(sudo -u monitoria cat /var/lib/monitoria/frames/v104-preservation-probe.mp4)" = "keep-video"
           test "$(sudo -u monitoria cat /var/lib/monitoria/machine.key)" = "keep-machine-secret"
@@ -112,8 +134,19 @@ jobs:
           test "$(stat -c %a /var/lib/monitoria)" = "700"
           sudo systemctl restart monitoria-agent.service
           systemctl is-active --quiet monitoria-agent.service
-          sudo -u monitoria /opt/monitoria/monitoria-agent status > status-restarted.txt
-          grep -q "MonitorIA Agent v1.0.4" status-restarted.txt
+          ready=0
+          for i in $(seq 1 40); do
+            if sudo -u monitoria /opt/monitoria/monitoria-agent status > status-restarted.txt 2>&1 && grep -q "MonitorIA Agent v1.0.4" status-restarted.txt; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat status-restarted.txt || true
+            sudo journalctl -u monitoria-agent.service -n 50 --no-pager || true
+            exit 1
+          fi
       - name: Verify package has Linux installation and native binary
         run: |
           set -euo pipefail
