@@ -253,7 +253,7 @@ export async function sendHeartbeat(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify(getInstallationSigner() ? { ...body, version: "1.0.4" } : body),
+    body: JSON.stringify(getReportedRuntimeVersion() ? { ...body, version: "1.0.4" } : body),
   });
 }
 
@@ -368,7 +368,12 @@ export async function startCaptureSession(
       body: JSON.stringify({
         action: "start",
         startedAt: new Date().toISOString(),
-        metadata,
+        // A 1.0.4 reutiliza a captura confiável da 1.0.3, mas precisa
+        // identificar a versão efetiva em sessões/evidências, inclusive
+        // antes do primeiro cadastro PoP durante a migração controlada.
+        metadata: getReportedRuntimeVersion()
+          ? { ...metadata, agentVersion: "1.0.4" }
+          : metadata,
       }),
     },
   );
