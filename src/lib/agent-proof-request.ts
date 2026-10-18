@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { verifyInstallationSignature, type AgentInstallationProof } from "./agent-installation-proof";
+import { createHash, createPublicKey, verify } from "node:crypto";
+import { canonicalInstallationMessage, type AgentInstallationProof } from "./agent-installation-proof";
 
 /** A prova é o mesmo JSON base64url emitido pelo Core v1.0.4. */
 export const INSTALLATION_PROOF_HEADER = "x-monitoria-installation-proof";
@@ -69,22 +69,22 @@ export async function verifyInstallationHttpRequest(
     }
   }
   const digest = hash.digest("hex");
-  // Verify signature over the hashed body without buffering it; this digest
-  // is exactly what verifyInstallationSignature would recompute.
-  if (digest !== proof.bodySha256) return false;
-  const url = new URL(request.url);
-  const validSignature = verifyInstallationSignature({
-    publicKeyPem: key.publicKeyPem,
-    expectedAgentId: key.agentId,
-    expectedKeyId: key.keyId,
-    method: request.method.toUpperCase(),
-    pathAndQuery: url.pathname + url.search,
-    // Empty input only: override of body verification is not used; verify the
-    // actual Ed25519 signature against canonical bytes below instead.
-    body: Buffer.alloc(0),
-    proof: { ...proof, bodySha256: createHash("sha256").update(Buffer.alloc(0)).digest("hex") },
-    nowMs: options.nowMs,
-  });
-  void validSignature;
-  return false; // Implementation fail-closed until raw-digest verification lands.
+  try {
+    const canonical = canonicalInstallationMessage({
+      agentId: proof.agentId,
+      keyId: proof.keyId,
+      method: request.method.toUpperCase(),
+      pathAndQuery: new URL(request.url).pathname + new URL(request.url).search,
+      timestampMs: proof.timestampMs,
+      nonce: proof.nonce,
+      bodySha256: proof.bodySha256,
+    });
+    const now = options.nowMs ?? Date.now();
+    if (!Number.isSafeInteger(now) || Math.abs(now - proof.timestampMs) > 90_000) return false;
+    if (!/^[A-Za-z0-9_-]{86,88}$/.test(proof.signature)) return false;
+    if (!verify(null, canonical, createPublicKey(key.publicKeyPem), Buffer.from(proof.signature, "base64url"))) return false;
+    return await claimNonce(key.agentId, proof.nonce, proof.timestampMs);
+  } catch {
+    return false;
+  }
 }
