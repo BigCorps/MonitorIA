@@ -43,15 +43,42 @@ export async function verifyInstallationHttpRequest(
 ): Promise<boolean> {
   const proof = decodeInstallationProofHeader(request.headers.get(INSTALLATION_PROOF_HEADER));
   if (!proof || proof.agentId !== key.agentId || proof.keyId !== key.keyId) return false;
-  const length = request.headers.get("content-length");
+
+  // Verify identity, clock and Ed25519 BEFORE reading potentially large JPEG
+  // bodies. A copied bearer token without the installation key cannot force
+  // the backend to hash megabytes per request.
+  try {
+    const now = options.nowMs ?? Date.now();
+    if (!Number.isSafeInteger(now) || Math.abs(now - proof.timestampMs) > 90_000) return false;
+    if (!/^[A-Za-z0-9_-]{86,88}$/.test(proof.signature)) return false;
+    const target = new URL(request.url);
+    const canonical = canonicalInstallationMessage({
+      agentId: proof.agentId,
+      keyId: proof.keyId,
+      method: request.method.toUpperCase(),
+      pathAndQuery: target.pathname + target.search,
+      timestampMs: proof.timestampMs,
+      nonce: proof.nonce,
+      bodySha256: proof.bodySha256,
+    });
+    if (!verify(null, canonical, createPublicKey(key.publicKeyPem), Buffer.from(proof.signature, "base64url"))) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
   const maxBytes = options.maxBodyBytes ?? 32 * 1024 * 1024;
-  if (length && Number(length) > maxBytes) return false;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) return false;
+  const length = request.headers.get("content-length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return false;
 
   const hash = createHash("sha256");
-  const reader = request.clone().body?.getReader();
-  let size = 0;
-  if (reader) {
-    try {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    reader = request.clone().body?.getReader();
+    let size = 0;
+    if (reader) {
       while (true) {
         const chunk = await reader.read();
         if (chunk.done) break;
@@ -62,28 +89,17 @@ export async function verifyInstallationHttpRequest(
         }
         hash.update(chunk.value);
       }
-    } catch {
-      return false;
-    } finally {
-      reader.releaseLock();
     }
+  } catch {
+    return false;
+  } finally {
+    reader?.releaseLock();
   }
-  const digest = hash.digest("hex");
-  if (digest !== proof.bodySha256) return false;
+  if (hash.digest("hex") !== proof.bodySha256) return false;
+
   try {
-    const canonical = canonicalInstallationMessage({
-      agentId: proof.agentId,
-      keyId: proof.keyId,
-      method: request.method.toUpperCase(),
-      pathAndQuery: new URL(request.url).pathname + new URL(request.url).search,
-      timestampMs: proof.timestampMs,
-      nonce: proof.nonce,
-      bodySha256: proof.bodySha256,
-    });
-    const now = options.nowMs ?? Date.now();
-    if (!Number.isSafeInteger(now) || Math.abs(now - proof.timestampMs) > 90_000) return false;
-    if (!/^[A-Za-z0-9_-]{86,88}$/.test(proof.signature)) return false;
-    if (!verify(null, canonical, createPublicKey(key.publicKeyPem), Buffer.from(proof.signature, "base64url"))) return false;
+    // Atomic UNIQUE(agent_id,nonce) claim is intentionally last:
+    // malformed or incomplete HTTP bodies never burn a valid nonce.
     return await claimNonce(key.agentId, proof.nonce, proof.timestampMs);
   } catch {
     return false;
