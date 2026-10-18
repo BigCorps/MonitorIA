@@ -123,7 +123,7 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
       [AGENT_ID, ORG, SITE, hashAgentToken(TOKEN)],
     );
     await db.exec(await readFile(
-      new URL("../supabase/migrations/20261018010000_agent_v104_installation_proof.sql", import.meta.url),
+      new URL("../supabase/migrations/20261018152120_agent_v104_installation_proof.sql", import.meta.url),
       "utf8",
     ));
     globalThis.fetch = fakePostgrest(db);
