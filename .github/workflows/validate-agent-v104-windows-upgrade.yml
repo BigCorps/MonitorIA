@@ -1,0 +1,144 @@
+name: Gate 4 - MonitorIA Agent v1.0.4 Windows native upgrade
+
+on:
+  pull_request:
+    paths:
+      - "agent/**"
+      - "installer/**"
+      - ".github/workflows/validate-agent-v104-windows-upgrade.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: Windows 1.0.3 to 1.0.4 - ${{ matrix.channel }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: service
+            previous: MonitorIA-Setup.exe
+            script: installer/monitoria-service-v103.iss
+            candidate: dist/MonitorIA-Setup.exe
+          - channel: store
+            previous: MonitorIA-Store-Setup.exe
+            script: installer/monitoria-store-v103.iss
+            candidate: dist-store-v103/MonitorIA-Store-Setup.exe
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip
+          no-cache: true
+      - name: Retrieve production v1.0.3 signed installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ matrix.previous }}
+        run: |
+          gh release download agent-v1.0.3 --repo BigCorps/MonitorIA --pattern "$env:PREVIOUS" --output old-setup.exe
+          if ($LASTEXITCODE -ne 0) { throw "Release 1.0.3 indisponível" }
+          $sig = Get-AuthenticodeSignature old-setup.exe
+          if ($sig.Status -ne 'Valid') { throw "Release 1.0.3 sem assinatura válida: $($sig.Status)" }
+      - name: Install genuine v1.0.3 without pairing
+        shell: pwsh
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          $exe = (Resolve-Path old-setup.exe).Path
+          $p = Start-Process $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Instalador 1.0.3 falhou $($p.ExitCode)" }
+          $root = if ($env:CHANNEL -eq 'service') { Join-Path $env:ProgramFiles 'MonitorIA' } else { Join-Path $env:LOCALAPPDATA 'Programs\MonitorIA' }
+          $data = if ($env:CHANNEL -eq 'service') { Join-Path $env:ProgramData 'MonitorIA' } else { Join-Path $env:LOCALAPPDATA 'MonitorIA' }
+          if (!(Test-Path "$root\monitoria-agent.exe")) { throw "Core 1.0.3 ausente" }
+          & "$root\monitoria-agent.exe" self-test
+          if ($LASTEXITCODE -ne 0) { throw "Core 1.0.3 baseline falhou" }
+          New-Item -Type Directory -Force "$data\queue", "$data\frames" | Out-Null
+          Set-Content "$data\queue\ci-upgrade-probe.txt" "durable-queue" -NoNewline
+          Set-Content "$data\frames\ci-upgrade-probe.mp4" "durable-video" -NoNewline
+          "INSTALL_ROOT=$root" | Out-File -Append $env:GITHUB_ENV
+          "STATE_ROOT=$data" | Out-File -Append $env:GITHUB_ENV
+          if ($env:CHANNEL -eq 'service') {
+            $svc=Get-Service MonitorIAAgent -ErrorAction Stop
+            if ($svc.Status -ne 'Running') { throw "Serviço legado inativo" }
+          } else {
+            if (Get-Service MonitorIAAgent -ErrorAction SilentlyContinue) { throw "Store instalou serviço NT" }
+          }
+      - name: Compile v1.0.4 Core
+        shell: pwsh
+        run: |
+          Push-Location agent
+          bun build ./src/index-v104.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --outfile ./dist/monitoria-agent.exe
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar Core 1.0.4" }
+          Pop-Location
+          & agent\dist\monitoria-agent.exe self-test
+          if ($LASTEXITCODE -ne 0) { throw "Core v104 inválido" }
+      - name: Reuse signed 1.0.3 native hosts and FFmpeg for offline upgrade testing
+        shell: pwsh
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          $r=$env:INSTALL_ROOT
+          New-Item -Type Directory -Force build\ffmpeg | Out-Null
+          Copy-Item "$r\monitoria-dpapi.exe" build\monitoria-dpapi.exe
+          if ($env:CHANNEL -eq 'service') {
+            Copy-Item "$r\monitoria-service.exe" build\monitoria-service.exe
+            Copy-Item "$r\monitoria-tray.exe" build\monitoria-tray.exe
+          } else {
+            Copy-Item "$r\monitoria-desktop.exe" build\monitoria-desktop.exe
+            Copy-Item "$r\monitoria-store-launcher.exe" build\monitoria-store-launcher.exe
+          }
+          Copy-Item "$r\ffmpeg\*" build\ffmpeg -Recurse
+          foreach($f in @('ffmpeg.exe','ffprobe.exe','LICENSE.txt','FFMPEG-ORIGEM.txt')) {
+            if (!(Test-Path "build\ffmpeg\$f")) { throw "FFmpeg legado incompleto: $f" }
+          }
+      - name: Compile unsigned local test Inno v1.0.4 installer (never upload)
+        shell: pwsh
+        env:
+          ISS: ${{ matrix.script }}
+          CANDIDATE: ${{ matrix.candidate }}
+        run: |
+          $candidates=@('C:\Program Files (x86)\Inno Setup 6\ISCC.exe','C:\Program Files\Inno Setup 6\ISCC.exe')
+          $iscc=$candidates | Where-Object {Test-Path $_} | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup install failed" }
+            $iscc=$candidates | Where-Object {Test-Path $_} | Select-Object -First 1
+          }
+          if (!$iscc) { throw "Inno Setup ausente" }
+          & $iscc '/DAppVersion=1.0.4' $env:ISS
+          if ($LASTEXITCODE -ne 0) { throw "Inno build falhou" }
+          if (!(Test-Path $env:CANDIDATE)) { throw "Novo instalador não existe" }
+          if ((Get-AuthenticodeSignature $env:CANDIDATE).Status -eq 'Valid') { throw "Artefato inesperadamente assinado" }
+      - name: Upgrade actual Windows setup and preserve on-disk state
+        shell: pwsh
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          CANDIDATE: ${{ matrix.candidate }}
+        run: |
+          $exe=(Resolve-Path $env:CANDIDATE).Path
+          $p=Start-Process $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Upgrade v104 falhou: $($p.ExitCode)" }
+          $out = & "$env:INSTALL_ROOT\monitoria-agent.exe" self-test 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch '1\.0\.4') { throw "Core instalado não é 1.0.4: $out" }
+          if ((Get-Content "$env:STATE_ROOT\queue\ci-upgrade-probe.txt" -Raw) -ne 'durable-queue') { throw "Fila local perdida" }
+          if ((Get-Content "$env:STATE_ROOT\frames\ci-upgrade-probe.mp4" -Raw) -ne 'durable-video') { throw "Vídeo local perdido" }
+          if ($env:CHANNEL -eq 'service') {
+            for($i=0;$i -lt 40;$i++) {
+              if ((Get-Service MonitorIAAgent -ErrorAction SilentlyContinue).Status -eq 'Running') { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ((Get-Service MonitorIAAgent).Status -ne 'Running') { throw "Serviço v104 não reiniciou" }
+          } else {
+            if (Get-Service MonitorIAAgent -ErrorAction SilentlyContinue) { throw "Store registrou serviço NT" }
+            foreach($native in @('monitoria-desktop.exe','monitoria-store-launcher.exe')) {
+              $probe=Start-Process "$env:INSTALL_ROOT\$native" -ArgumentList '--self-test' -Wait -PassThru
+              if ($probe.ExitCode -ne 0) { throw "Host Store v104 inválido: $native" }
+            }
+          }
+          Write-Host "OK: Upgrade real Windows $env:CHANNEL preservou dados locais"
