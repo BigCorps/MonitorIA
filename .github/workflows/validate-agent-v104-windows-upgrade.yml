@@ -152,6 +152,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $settings = 'HKCU:\Software\BIGCORPS\MonitorIA\Store'
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $runRegistry = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
+          $settingsRegistry = 'HKEY_CURRENT_USER\Software\BIGCORPS\MonitorIA\Store'
           $expected = '"' + $env:INSTALL_ROOT + '\monitoria-desktop.exe" --autostart'
           New-Item -Path $settings -Force | Out-Null
           New-Item -Path $run -Force | Out-Null
@@ -163,10 +165,10 @@ jobs:
           New-ItemProperty $run -Name MonitorIA -PropertyType String -Value $expected -Force | Out-Null
           $cleanup = Start-Process "$env:INSTALL_ROOT\monitoria-store-launcher.exe" -ArgumentList '--remove-startup' -Wait -PassThru
           if ($cleanup.ExitCode -ne 0) { throw 'Actual launcher startup cleanup failed' }
-          if ($null -ne (Get-ItemPropertyValue $run -Name MonitorIA -ErrorAction SilentlyContinue)) {
+          if ($null -ne ([Microsoft.Win32.Registry]::GetValue($runRegistry, 'MonitorIA', $null))) {
             throw 'Launcher and installer disagree on canonical Run registry path'
           }
-          if ($null -ne (Get-ItemPropertyValue $settings -Name AutoStartChoice -ErrorAction SilentlyContinue)) {
+          if ($null -ne ([Microsoft.Win32.Registry]::GetValue($settingsRegistry, 'AutoStartChoice', $null))) {
             throw 'Launcher and installer disagree on canonical consent registry path'
           }
           New-Item -Path $settings -Force | Out-Null
@@ -184,7 +186,7 @@ jobs:
             New-ItemProperty $run -Name MonitorIA -PropertyType String -Value 'legacy-untrusted-command' -Force | Out-Null
             $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Store upgrade failed for startup state $choice" }
-            $value = Get-ItemPropertyValue $run -Name MonitorIA -ErrorAction SilentlyContinue
+            $value = [Microsoft.Win32.Registry]::GetValue($runRegistry, 'MonitorIA', $null)
             if ($choice -eq 'enabled') {
               if ($value -ne $expected) { throw "Explicit consent lost during silent upgrade: $value" }
               if ((Get-ItemPropertyValue $settings -Name AutoStartChoice) -ne 1) { throw 'Consent preference lost' }
