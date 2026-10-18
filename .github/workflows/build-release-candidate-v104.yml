@@ -259,9 +259,12 @@ jobs:
 
       - name: Baixar e conferir FFmpeg LGPL Windows
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force -Path build\ffmpeg | Out-Null
-          Invoke-WebRequest -Uri $env:FFMPEG_WINDOWS_URL -OutFile ffmpeg.zip
+          gh release download agent-deps-v1 --repo BigCorps/MonitorIA --pattern "monitoria-ffmpeg-win64-lgpl-shared-v1.zip" --output ffmpeg.zip
+          if ($LASTEXITCODE -ne 0) { throw "Dependência privada FFmpeg não acessível com GITHUB_TOKEN." }
           $hash = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:FFMPEG_WINDOWS_SHA256) {
             throw "SHA256 do FFmpeg divergente. Esperado $env:FFMPEG_WINDOWS_SHA256, obtido $hash."
@@ -688,10 +691,11 @@ jobs:
           ./dist/monitoria-agent self-test
 
       - name: Baixar e conferir FFmpeg Linux
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          BASE="https://github.com/BigCorps/MonitorIA/releases/download/agent-deps-v1"
-          curl -fsSL -o ffmpeg.tar.gz "${BASE}/${{ matrix.ffmpeg_asset }}"
+          gh release download agent-deps-v1 --repo BigCorps/MonitorIA --pattern "${{ matrix.ffmpeg_asset }}" --output ffmpeg.tar.gz
           HASH="$(sha256sum ffmpeg.tar.gz | cut -d' ' -f1)"
           test "$HASH" = "${{ matrix.ffmpeg_sha256 }}" || {
             echo "SHA256 divergente. Esperado ${{ matrix.ffmpeg_sha256 }}, obtido $HASH" >&2
