@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { hashAgentToken } from "@/src/lib/agent-security";
+import { verifyInstallationHttpRequest } from "@/src/lib/agent-proof-request";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 
 export type AuthenticatedAgent = {
@@ -34,6 +35,39 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
     .maybeSingle();
 
   if (error || !data) return null;
+
+  // A política NÃO vem do cliente ou de metadata/version. Uma chave registrada
+  // pelo serviço obriga prova criptográfica em todas as rotas, inclusive GET.
+  // Legacy 1.0.3 permanece compatível enquanto não existir chave registrada.
+  const { data: installation, error: installationError } = await supabase
+    .from("agent_installation_keys")
+    .select("key_id,public_key_pem")
+    .eq("agent_id", data.id)
+    .maybeSingle();
+  if (installationError) return null; // schema ausente: fail closed, nunca bypass
+
+  if (installation) {
+    const allowed = await verifyInstallationHttpRequest(
+      request,
+      {
+        agentId: String(data.id),
+        keyId: String(installation.key_id),
+        publicKeyPem: String(installation.public_key_pem),
+      },
+      async (agentId, nonce, timestampMs) => {
+        const { error: nonceError } = await supabase
+          .from("agent_installation_nonces")
+          .insert({
+            agent_id: agentId,
+            nonce,
+            timestamp_ms: timestampMs,
+          });
+        // UNIQUE(agent_id,nonce) torna a rejeição de replay atômica.
+        return !nonceError;
+      },
+    );
+    if (!allowed) return null;
+  }
 
   const metadata = data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
     ? (data.metadata as Record<string, unknown>)
