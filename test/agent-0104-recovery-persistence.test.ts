@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateInstallationIdentity } from "../src/lib/agent-installation-proof";
-import { persistRecoveredInstallationIdentity } from "../agent/src/v104/recovery-state";
+import {
+  persistRecoveredInstallationIdentity,
+  persistNewInstallationIdentity,
+  persistPendingInstallationRecovery,
+} from "../agent/src/v104/recovery-state";
 import type { StoredAgentConfigV2 } from "../agent/src/config";
 
 test("disk write failure after server ACK retains the exact same pending key for retry", async () => {
@@ -61,4 +65,73 @@ test("wrong prior-key cannot overwrite the current local identity", async () => 
   let called = false;
   await assert.rejects(persistRecoveredInstallationIdentity(value, async () => { called = true; }));
   assert.equal(called, false);
+});
+
+test("disk-full before initial enrollment never mutates live identity or allows registration", async () => {
+  const identity = generateInstallationIdentity();
+  const original = {
+    schemaVersion: 2,
+    agentId: "6a933147-77ba-4b44-8b90-a52dd119bad3",
+    cameras: { sentinel: "unaltered-rtsp" },
+    protectedAgentToken: "existing-pairing",
+  } as unknown as StoredAgentConfigV2;
+  const proposed = {
+    keyId: identity.keyId,
+    publicKeyPem: identity.publicKeyPem,
+    protectedPrivateKey: "v2p:only-a-test-placeholder",
+  };
+  let stored: StoredAgentConfigV2 | null = null;
+  await assert.rejects(
+    persistNewInstallationIdentity(original, proposed, async (_next) => {
+      throw new Error("ENOSPC: disk full");
+    }),
+    /ENOSPC/,
+  );
+  assert.equal(original.installationIdentity, undefined, "failed write must leave in-memory state untouched");
+  const durable = await persistNewInstallationIdentity(original, proposed, async (next) => {
+    stored = structuredClone(next);
+  });
+  assert.deepEqual(durable, stored);
+  assert.equal(durable.installationIdentity?.keyId, identity.keyId);
+  assert.equal(original.installationIdentity, undefined);
+  assert.deepEqual(durable.cameras, original.cameras);
+  await assert.rejects(
+    persistNewInstallationIdentity(durable, proposed, async () => undefined),
+    /installation_identity_already_exists/,
+  );
+});
+
+test("failed pending-key persistence never changes the original PoP identity", async () => {
+  const old = generateInstallationIdentity();
+  const nextKey = generateInstallationIdentity();
+  const original = {
+    agentId: "6a933147-77ba-4b44-8b90-a52dd119bad3",
+    installationIdentity: {
+      keyId: old.keyId, publicKeyPem: old.publicKeyPem, protectedPrivateKey: "v2p:old",
+    },
+    protectedAgentToken: "unmodified",
+    cameras: { sentinel: "rtsp-unchanged" },
+  } as unknown as StoredAgentConfigV2;
+  const pending = {
+    priorKeyId: old.keyId,
+    keyId: nextKey.keyId,
+    publicKeyPem: nextKey.publicKeyPem,
+    protectedPrivateKey: "v2p:pending",
+  };
+  await assert.rejects(
+    persistPendingInstallationRecovery(original, pending, async () => {
+      throw new Error("EIO: simulated storage failure");
+    }),
+    /EIO/,
+  );
+  assert.equal(original.pendingInstallationRecovery, undefined);
+  assert.equal(original.installationIdentity?.keyId, old.keyId);
+  const saved = await persistPendingInstallationRecovery(original, pending, async () => undefined);
+  assert.equal(saved.pendingInstallationRecovery?.priorKeyId, old.keyId);
+  assert.equal(original.pendingInstallationRecovery, undefined);
+  assert.deepEqual(saved.cameras, original.cameras);
+  await assert.rejects(
+    persistPendingInstallationRecovery(saved, pending, async () => undefined),
+    /recovery_pending_identity_mismatch/,
+  );
 });
