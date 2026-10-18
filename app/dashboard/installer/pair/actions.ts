@@ -430,3 +430,55 @@ export async function authorizeV104InstallationEnrollmentAction(
   }
   return { status: "authorized", expiresAt };
 }
+
+/**
+ * Grant para substituir chave privada inacessível sem perder Agent ID,
+ * cameras, tokens nem fila. NÃO é reset geral de PoP: valida owner/admin,
+ * organização, flag de recovery e prende a permissão à chave atual do banco.
+ *
+ * Necessita confirmação explícita da pessoa na interface. A próxima
+ * requisição de recuperação ainda exige o bearer e prova da chave nova.
+ */
+export async function authorizeV104LostKeyRecoveryAction(
+  agentId: string,
+): Promise<{ status: "authorized" | "paused" | "not_protected" | "denied" | "error"; expiresAt?: string }> {
+  const context = await baseContext();
+  if (!context) return { status: "denied" };
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(agentId)) {
+    return { status: "denied" };
+  }
+  if (process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED !== "true") {
+    return { status: "paused" };
+  }
+
+  const admin = createAdminClient();
+  const { data: agent, error: agentError } = await admin.from("agents")
+    .select("id")
+    .eq("id", agentId)
+    .eq("organization_id", context.organization.id)
+    .neq("status", "disabled")
+    .maybeSingle();
+  if (agentError || !agent) return { status: "denied" };
+
+  const { data: key, error: keyError } = await admin
+    .from("agent_installation_keys")
+    .select("key_id")
+    .eq("agent_id", agentId)
+    .maybeSingle();
+  if (keyError) return { status: "error" };
+  if (!key) return { status: "not_protected" };
+
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  const { error: grantError } = await admin
+    .from("agent_installation_recovery_grants")
+    .upsert({
+      agent_id: agentId,
+      prior_key_id: key.key_id,
+      expires_at: expiresAt,
+    }, { onConflict: "agent_id" });
+  if (grantError) {
+    console.error("Falha ao autorizar recuperação de chave do Agent 1.0.4:", grantError.message);
+    return { status: "error" };
+  }
+  return { status: "authorized", expiresAt };
+}
