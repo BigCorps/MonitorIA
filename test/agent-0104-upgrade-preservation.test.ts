@@ -61,6 +61,42 @@ test("1.0.3 -> 1.0.4 preserves Agent ID, sealed token, cameras, queue and eviden
     assert.equal(after.protectedAgentToken, oldState.protectedAgentToken);
     assert.deepEqual(after.cameras, oldState.cameras);
     assert.deepEqual(after.installationIdentity, before.installationIdentity);
+    // Chave original ilegível no momento da recuperação: nunca apagá-la
+    // antes de o servidor aceitar uma nova chave autorizada pelo owner.
+    const replacement = generateInstallationIdentity();
+    after.pendingInstallationRecovery = {
+      priorKeyId: identity.keyId,
+      keyId: replacement.keyId,
+      publicKeyPem: replacement.publicKeyPem,
+      protectedPrivateKey: "v2p:" + sealLinuxInstallationIdentity(
+        replacement.privateKeyPem, "8c8d0a9d67e44b93a77d8c4d7be31e52",
+      ),
+    };
+    await saveConfig(after);
+    const pending = await loadConfig();
+    assert.ok(pending);
+    assert.equal(pending.installationIdentity?.keyId, identity.keyId,
+      "cannot overwrite registered key before server CAS approval");
+    assert.equal(pending.pendingInstallationRecovery?.priorKeyId, identity.keyId);
+    assert.deepEqual(pending.cameras, oldState.cameras);
+    assert.equal(pending.protectedAgentToken, oldState.protectedAgentToken);
+
+    // Reboot and successful server acknowledgment: promote the staged key,
+    // preserving every camera/RTSP, evidence file and original pairing ID.
+    pending.installationIdentity = {
+      keyId: replacement.keyId,
+      publicKeyPem: replacement.publicKeyPem,
+      protectedPrivateKey: pending.pendingInstallationRecovery!.protectedPrivateKey,
+    };
+    delete pending.pendingInstallationRecovery;
+    await saveConfig(pending);
+    const recovered = await loadConfig();
+    assert.ok(recovered);
+    assert.equal(recovered.installationIdentity?.keyId, replacement.keyId);
+    assert.equal(recovered.pendingInstallationRecovery, undefined);
+    assert.equal(recovered.agentId, oldState.agentId);
+    assert.deepEqual(recovered.cameras, oldState.cameras);
+    assert.equal(recovered.protectedAgentToken, oldState.protectedAgentToken);
     assert.equal(await readFile(path.join(root, "queue", "pending-event.json"), "utf8"), "pending-event");
     assert.deepEqual(await readFile(path.join(root, "frames", "segment-001.mp4")), evidence);
   } finally {
