@@ -1,0 +1,34 @@
+name: Preflight MonitorIA 1.0.4 signing (no build or publish)
+
+on:
+  push:
+    branches: [feature/agent-v104-hardening]
+    paths:
+      - ".github/workflows/preflight-agent-v104-signing.yml"
+      - "scripts/preflight-agent-v104-signing.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signing:
+    if: github.ref == 'refs/heads/feature/agent-v104-hardening'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify signing readiness without publishing or contacting providers
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          MONITORIA_AGENT_RELEASE_KEY_SHA256: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: node scripts/preflight-agent-v104-signing.mjs
