@@ -1,5 +1,5 @@
 import { prepareEventFramesForUpload } from "../evidence-budget.js";
-import { encodeInstallationProofHeader, signInstallationHttpRequest } from "../v104/request-proof.js";
+import { encodeInstallationProofHeader, signInstallationHttpRequest, type InstallationSigner } from "../v104/request-proof.js";
 import { getInstallationSigner } from "../v104/signer-state.js";
 import { ApiError } from "../api.js";
 import type { EventSubmissionResponse, LocalMotionEvent } from "../types.js";
@@ -60,6 +60,7 @@ export async function requestAgentJsonV102<T>(
   pathName: string,
   init: RequestInit = {},
   timeoutMs = 20_000,
+  signerOverride?: InstallationSigner,
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -75,7 +76,7 @@ export async function requestAgentJsonV102<T>(
     let response: Response | null = null;
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      const signer = getInstallationSigner();
+      const signer = signerOverride ?? getInstallationSigner();
       // Re-sign every hop: HTTP redirects alter the canonical target.
       // Never forward a signed proof to an unrelated origin.
       const requestHeaders = { ...headers };
