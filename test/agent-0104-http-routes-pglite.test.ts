@@ -98,6 +98,7 @@ function fakePostgrest(db: PGlite): typeof fetch {
 
 test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreSQL, no paid staging", async () => {
   const originalEnv = {
+    AGENT_V104_INSTALLATION_PILOT_AGENT_IDS: process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     MONITORIA_AGENT_SECRET: process.env.MONITORIA_AGENT_SECRET,
@@ -110,6 +111,7 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
     process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:9973";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "local-mock-do-not-use-in-production";
     process.env.MONITORIA_AGENT_SECRET = "local-agent-hmac-32-chars-do-not-publish-000000";
+    delete process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS;
     delete process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED;
     delete process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED;
 
@@ -169,11 +171,16 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
       "INSERT INTO public.agent_installation_enrollment_grants(agent_id,expires_at) VALUES ($1,now()+interval '30 minutes')",
       [AGENT_ID],
     );
+    assert.equal((await enroll.POST(signedRequest(enrollUrl, first))).status, 403,
+      "even a valid grant cannot enroll outside an explicit pilot");
+    assert.equal((await db.query("SELECT * FROM public.agent_installation_keys")).rows.length, 0);
+    process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS = AGENT_ID;
     const enrolled = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(enrolled.status, 201, await enrolled.text());
     const duplicate = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(duplicate.status, 200, "lost response can retry with a fresh signed request");
     process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED = "false";
+    delete process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS;
     const stillBound = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(stillBound.status, 200, "paused onboarding cannot disable existing PoP");
 

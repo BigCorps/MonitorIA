@@ -125,3 +125,41 @@ Em 18/10/2026, o usuário autorizou testar diretamente no Supabase MonitorIA de 
 - `agent/src/secret-store.ts`, `agent/src/config.ts` e `agent/src/service.ts`: cofre e identidade local.
 - `agent/src/index-v103.ts` e `.github/workflows/build-release-candidate-v103.yml`: baseline para versão própria v1.0.4.
 - `docs/releases/MONITORIA-1.0.3-CONTRACT.md`: invariantes obrigatórias.
+
+## Escopo explícito do piloto — 18/10/2026
+
+A flag de matrícula sozinha não libera mais novas instalações. O backend exige também
+`AGENT_V104_INSTALLATION_PILOT_AGENT_IDS`, lista de UUIDs de computadores separados
+por vírgula. Lista ausente, vazia, com item inválido ou `*` bloqueia toda matrícula
+nova. Não há opção de liberação global implícita.
+
+O mesmo escopo é conferido na matrícula HTTP, na autorização administrativa e na
+criação de grant após pareamento. Um computador novo recebe seu ID normalmente,
+mas não recebe grant automático fora da lista; incluir seu ID e autorizar a
+matrícula pelo card existente são passos posteriores do rollout autorizado.
+O token e o pareamento continuam entregues mesmo fora do piloto.
+
+Remover um ID da lista impede novas matrículas e concessões, mas NÃO revoga chaves
+já registradas, NÃO desativa PoP e NÃO impede a confirmação assinada de matrícula
+já aceita. Recuperação de chave mantém seu gate independente e grant por computador
+vinculado à chave anterior; não depende da lista de matrícula, para não impedir o
+reparo de instalações que já passaram pelo piloto.
+
+Sequência antes de qualquer ativação autorizada:
+1. RC assinada real validada, fingerprint confiável e certificados conferidos.
+2. Backend publicado com ENROLLMENT/RECOVERY desligados e lista vazia.
+3. Escolher um computador explicitamente autorizado e confirmar backup local,
+   continuidade de eventos e métricas de fila/evidências. Não usar ausência de
+   acontecimentos como prova isolada de falha.
+4. Configurar somente seu UUID; habilitar matrícula e conceder janela curta.
+5. Conferir matrícula, PoP/antirreplay e telemetria antes de ampliar a lista.
+6. Interromper novas matrículas desligando a flag ou esvaziando a lista. Chaves já
+   aceitas continuam exigindo PoP; voltar somente o binário à 1.0.3 não é rollback
+   suficiente. Recuperação/revogação exige procedimento por instalação autorizado.
+
+Esta preparação não configura envs nem ativa computadores. O workflow manual da RC
+não consta na main inspecionada `96378e727c9df9b9fdebd3d37d66d62cb46fa39d`.
+Registrar o workflow na branch padrão é alteração da main e exige autorização
+específica. O conector GitHub desta sessão não oferece APIs de secrets/variables;
+portanto as credenciais eSigner e Ed25519 NÃO foram confirmadas. Não solicitar
+Run workflow enquanto esses requisitos continuarem pendentes.

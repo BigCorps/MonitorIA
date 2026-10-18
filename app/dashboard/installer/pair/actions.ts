@@ -1,5 +1,6 @@
 "use server";
 
+import { isAgentInV104EnrollmentPilot } from "@/src/lib/agent-installation-rollout";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import {
   getCurrentOrganization,
@@ -398,7 +399,8 @@ export async function authorizeV104InstallationEnrollmentAction(
   }
   // Keep initial enrollment default-disabled in production until explicit
   // staging QA and gate approval. The operator cannot override this flag.
-  if (process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED !== "true") {
+  if (process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED !== "true" ||
+      !isAgentInV104EnrollmentPilot(agentId)) {
     return { status: "paused" };
   }
 

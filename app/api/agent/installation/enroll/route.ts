@@ -1,3 +1,4 @@
+import { isAgentInV104EnrollmentPilot } from "@/src/lib/agent-installation-rollout";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -62,6 +63,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { ok: false, error: "installation_enrollment_paused" },
       { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (!isAgentInV104EnrollmentPilot(agent.id)) {
+    return NextResponse.json(
+      { ok: false, error: "installation_enrollment_not_authorized" },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
   const { data: grant, error: grantError } = await admin
