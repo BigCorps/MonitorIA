@@ -26,8 +26,7 @@ export async function POST(request: NextRequest) {
     { ok: false, error: "unauthorized" },
     { status: 401, headers: { "Cache-Control": "no-store" } },
   );
-  let input: z.infer<typeof EnrollSchema>;
-  try {
+  // The proof must see the original body: request.json() consumes its stream.\n  // Clone while unread to preserve the exact signed bytes on first enrollment.\n  const signedRequest = request.clone();\n  let input: z.infer<typeof EnrollSchema>;\n  try {
     input = EnrollSchema.parse(await request.json());
     if (installationKeyId(input.publicKeyPem) !== input.keyId)
       throw new Error("key_id_mismatch");
@@ -52,7 +51,7 @@ export async function POST(request: NextRequest) {
   }
 
   const verified = await verifyInstallationHttpRequest(
-    request,
+    signedRequest,
     { agentId: agent.id, keyId: input.keyId, publicKeyPem: input.publicKeyPem },
     async (agentId, nonce, timestampMs) => {
       const { error } = await admin.from("agent_installation_nonces").insert({
