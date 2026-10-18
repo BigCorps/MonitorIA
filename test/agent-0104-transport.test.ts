@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { generateInstallationIdentity } from "../src/lib/agent-installation-proof";
+import { verifyInstallationHttpRequest } from "../src/lib/agent-proof-request";
+import { requestAgentJsonV102 } from "../agent/src/v102/api";
+import { sendHeartbeat } from "../agent/src/api";
+import { setInstallationSigner } from "../agent/src/v104/signer-state";
+
+const agentId = "6a933147-77ba-4b44-8b90-a52dd119bad3";
+const keys = generateInstallationIdentity();
+const registered = { agentId, keyId: keys.keyId, publicKeyPem: keys.publicKeyPem };
+
+test("both authenticated transports sign the body and target when v104 is active", async () => {
+  const previousFetch = globalThis.fetch;
+  const captured: Request[] = [];
+  setInstallationSigner({ agentId, keyId: keys.keyId, privateKeyPem: keys.privateKeyPem });
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      captured.push(new Request(input, init));
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    await requestAgentJsonV102("https://monitoria.cam", "dummy-token", "/api/agent/config");
+    await sendHeartbeat("https://monitoria.cam", "dummy-token", { version: "1.0.4" });
+    assert.equal(captured.length, 2);
+    for (const req of captured) {
+      assert.equal(await verifyInstallationHttpRequest(req, registered, async () => true), true);
+    }
+  } finally {
+    setInstallationSigner(null);
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("redirect to a different origin strips bearer and installation proof", async () => {
+  const previousFetch = globalThis.fetch;
+  const captured: Request[] = [];
+  setInstallationSigner({ agentId, keyId: keys.keyId, privateKeyPem: keys.privateKeyPem });
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      captured.push(req);
+      if (captured.length === 1) {
+        return Response.redirect("https://example.org/final", 307);
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    await requestAgentJsonV102("https://monitoria.cam", "dummy-token", "/api/agent/config");
+    assert.equal(captured.length, 2);
+    assert.ok(captured[0]?.headers.has("x-monitoria-installation-proof"));
+    assert.equal(captured[1]?.headers.has("authorization"), false);
+    assert.equal(captured[1]?.headers.has("x-monitoria-installation-proof"), false);
+  } finally {
+    setInstallationSigner(null);
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("legacy mode stays bearer-only and fully backward-compatible", async () => {
+  const previousFetch = globalThis.fetch;
+  setInstallationSigner(null);
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      assert.equal(req.headers.get("authorization"), "Bearer dummy-token");
+      assert.equal(req.headers.has("x-monitoria-installation-proof"), false);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    await requestAgentJsonV102("https://monitoria.cam", "dummy-token", "/api/agent/config");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
