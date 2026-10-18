@@ -12,6 +12,19 @@ CREATE TABLE IF NOT EXISTS public.agent_installation_keys (
   ),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- A bearer 1.0.3 roubado NÃO deve poder fixar uma chave nova
+-- sem que o servidor tenha autorizado especificamente essa instalação.
+-- A concessão expira e só o service_role pode emiti-la (no pareamento
+-- legítimo 1.0.4 ou durante rollout administrado da versão anterior).
+CREATE TABLE IF NOT EXISTS public.agent_installation_enrollment_grants (
+  agent_id uuid PRIMARY KEY REFERENCES public.agents(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (expires_at > created_at)
+);
+CREATE INDEX IF NOT EXISTS agent_installation_enrollment_grants_expiry_idx
+  ON public.agent_installation_enrollment_grants(expires_at);
+
 CREATE TABLE IF NOT EXISTS public.agent_installation_nonces (
   agent_id uuid NOT NULL REFERENCES public.agents(id) ON DELETE CASCADE,
   nonce text NOT NULL CHECK (nonce ~ '^[A-Za-z0-9_-]{22,86}$'),
@@ -23,14 +36,19 @@ CREATE INDEX IF NOT EXISTS agent_installation_nonces_accepted_idx
   ON public.agent_installation_nonces(accepted_at);
 
 ALTER TABLE public.agent_installation_keys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.agent_installation_enrollment_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.agent_installation_nonces ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.agent_installation_keys FROM public, anon, authenticated;
+REVOKE ALL ON TABLE public.agent_installation_enrollment_grants FROM public, anon, authenticated;
 REVOKE ALL ON TABLE public.agent_installation_nonces FROM public, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.agent_installation_keys TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.agent_installation_enrollment_grants TO service_role;
 GRANT SELECT, INSERT, DELETE ON public.agent_installation_nonces TO service_role;
 
 COMMENT ON TABLE public.agent_installation_keys IS
   'Servidor controla identidade PoP v1.0.4. Existência da linha exige assinatura em TODAS as chamadas de Agent autenticadas. Nunca cadastrar por metadata auto declarada.';
+COMMENT ON TABLE public.agent_installation_enrollment_grants IS
+  'Grant curta e específica por Agent para a PRIMEIRA matrícula PoP; expira e jamais é criada a partir de metadata editável pelo Agent.';
 COMMENT ON TABLE public.agent_installation_nonces IS
   'Nonces de prova de posse; conflito da chave primaria rejeita replay de forma atomica. Limpeza programada deve remover nonces com accepted_at anterior a 24h.';
 
