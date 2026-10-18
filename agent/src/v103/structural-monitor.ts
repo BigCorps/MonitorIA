@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isNewRtspGeneration, v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
 import { rm } from "node:fs/promises";
 
 import {
@@ -126,7 +127,9 @@ export function startOperationalStructuralMonitorV103(options: {
   let stopped = false;
   let timeline: CameraTimeline | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeInterrupted: (() => void) | null = null;
   let previous: TimelineRawFrame | null = null;
+  let previousGeneration: number | null = null;
   let history: TimelineRawFrame[] = [];
   let candidateFrames = 0;
   let active: StructuralEvent | null = null;
@@ -147,6 +150,22 @@ export function startOperationalStructuralMonitorV103(options: {
         timeline = value;
         unsubscribe =
           value.subscribe(handleRawFrame);
+        if (v104RtspContinuityEnabled()) {
+          unsubscribeInterrupted = value.onInterrupted(() => {
+            if (stopped) return;
+            const interrupted = active;
+            if (interrupted && !interrupted.closing) {
+              void finalize(
+                interrupted,
+                previous?.capturedAt ?? interrupted.startedAt,
+                "rtsp_disconnected",
+              );
+            }
+            previous = null;
+            history = [];
+            candidateFrames = 0;
+          });
+        }
         return value;
       })
       .catch((error) => {
@@ -387,6 +406,21 @@ export function startOperationalStructuralMonitorV103(options: {
 
   function handleRawFrame(raw: TimelineRawFrame) {
     if (stopped) return;
+    if (v104RtspContinuityEnabled() && raw.generation !== undefined) {
+      if (isNewRtspGeneration(previousGeneration, raw.generation)) {
+        // Never use frames from the previous RTSP generation as a long-term
+        // reference. This reset is isolated to the 1.0.4 entrypoint.
+        const unfinished = active;
+        if (unfinished && !unfinished.closing) {
+          void finalize(unfinished, previous?.capturedAt ?? unfinished.startedAt, "rtsp_reconnected");
+        }
+        previous = null;
+        history = [];
+        candidateFrames = 0;
+        options.log(`Observação estrutural de "${options.camera.name}" reiniciou a referência após reconexão RTSP.`);
+      }
+      previousGeneration = raw.generation;
+    }
 
     totalFramesObserved += 1;
     const currentMs = Date.parse(raw.capturedAt);
@@ -567,6 +601,7 @@ export function startOperationalStructuralMonitorV103(options: {
       if (stopped) return;
       stopped = true;
       unsubscribe?.();
+      unsubscribeInterrupted?.();
 
       if (active) {
         await finalize(

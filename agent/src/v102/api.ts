@@ -1,4 +1,7 @@
 import { prepareEventFramesForUpload } from "../evidence-budget.js";
+import { encodeInstallationProofHeader, signInstallationHttpRequest, type InstallationSigner } from "../v104/request-proof.js";
+import { getInstallationSigner, getReportedRuntimeVersion } from "../v104/signer-state.js";
+import { isTrustedV104AgentRedirect } from "../v104/redirect-policy.js";
 import { ApiError } from "../api.js";
 import type { EventSubmissionResponse, LocalMotionEvent } from "../types.js";
 
@@ -58,6 +61,7 @@ export async function requestAgentJsonV102<T>(
   pathName: string,
   init: RequestInit = {},
   timeoutMs = 20_000,
+  signerOverride?: InstallationSigner,
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -73,9 +77,24 @@ export async function requestAgentJsonV102<T>(
     let response: Response | null = null;
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const signer = signerOverride ?? getInstallationSigner();
+      // Re-sign every hop: HTTP redirects alter the canonical target.
+      // Never forward a signed proof to an unrelated origin.
+      const requestHeaders = { ...headers };
+      delete requestHeaders["x-monitoria-installation-proof"];
+      if (signer && requestHeaders.Authorization) {
+        const signed = signInstallationHttpRequest(
+          signer,
+          (requestInit.method ?? "GET").toUpperCase(),
+          target,
+          requestInit.body,
+        );
+        requestHeaders["x-monitoria-installation-proof"] =
+          encodeInstallationProofHeader(signed);
+      }
       response = await fetch(target, {
         ...requestInit,
-        headers,
+        headers: requestHeaders,
         signal: controller.signal,
         redirect: "manual",
       });
@@ -87,6 +106,13 @@ export async function requestAgentJsonV102<T>(
 
       const next = new URL(location, target);
       const previous = new URL(target);
+
+      // The 1.0.4 Core must never send auth, pairing codes or evidence to an
+      // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
+      if ((getReportedRuntimeVersion() === "1.0.4" || Boolean(signerOverride)) &&
+          !isTrustedV104AgentRedirect(previous, next)) {
+        throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
+      }
       const sameOwner =
         next.protocol === "https:" &&
         registrableDomain(next.hostname) === registrableDomain(previous.hostname);

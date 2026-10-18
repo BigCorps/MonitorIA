@@ -28,6 +28,23 @@ export type SecretScope = "current-user" | "local-machine";
 export type StoredAgentConfigV2 = Omit<StoredAgentConfig, "schemaVersion"> & {
   schemaVersion: 2;
   secretScope: SecretScope;
+  /** Opcional, introduzido exclusivamente pela v1.0.4; não altera o schema legado. */
+  installationIdentity?: {
+    keyId: string;
+    publicKeyPem: string;
+    protectedPrivateKey: string;
+  };
+  /**
+   * Replacement identity staged without deleting the original key.
+   * Survives server outage and partial rotation; only promoted after the
+   * server explicitly accepts the owner-authorized replacement.
+   */
+  pendingInstallationRecovery?: {
+    priorKeyId: string;
+    keyId: string;
+    publicKeyPem: string;
+    protectedPrivateKey: string;
+  };
 };
 
 export async function configPath() {

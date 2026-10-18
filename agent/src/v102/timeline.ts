@@ -7,6 +7,7 @@ import { resolvePaths } from "../paths.js";
 import { sanitizeFfmpegError } from "../ffmpeg.js";
 import { resolveFfprobe } from "../discovery/binaries.js";
 import { MOTION_HEIGHT, MOTION_WIDTH } from "../motion.js";
+import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTERVAL_MS } from "../v104/rtsp-continuity.js";
 const MOTION_FRAME_BYTES = MOTION_WIDTH * MOTION_HEIGHT;
 import type { CapturedFrame } from "../types.js";
 import { GlobalVideoDiskBudget, protectVideoFiles } from "./disk-budget.js";
@@ -22,7 +23,7 @@ const KEEP_BUFFER_MS = 15 * 60_000;
 const MIN_SEGMENT_BYTES = 188 * 4;
 
 type Segment = { path: string; name: string; bytes: number; modifiedAt: number; startedAt: number };
-export type TimelineRawFrame = { capturedAt: string; bytes: Uint8Array };
+export type TimelineRawFrame = { capturedAt: string; bytes: Uint8Array; generation?: number };
 export type TimelineEvidence = {
   source: "rtsp_timeline";
   segmentId: string;
@@ -126,10 +127,16 @@ export class CameraTimeline {
   private pruneTimer: NodeJS.Timeout | null = null;
   private stderr = "";
   private consecutiveFailures = 0;
+  private generation = 0;
+  private launchedAtMs = 0;
+  private lastFrameAtMs = 0;
+  private rtspWatchdog: NodeJS.Timeout | null = null;
+  private stalledKillPending = false;
   private reconnects = 0;
   private evidenceRecoveryBusy = false;
   private readonly subscribers = new Set<(frame: TimelineRawFrame) => void>();
   private readonly errorSubscribers = new Set<(error: Error) => void>();
+  private readonly interruptionSubscribers = new Set<() => void>();
 
   constructor(private readonly options: {
     cameraId: string;
@@ -144,8 +151,25 @@ export class CameraTimeline {
   async release() { this.refs = Math.max(0, this.refs - 1); if (this.refs === 0) await this.stop(); }
   isRunning() { return !this.stopped && Boolean(this.process); }
   reconnectCount() { return this.reconnects; }
+  /** Only v104 uses decoded-frame health; a live process is not video. */
+  frameHealth(nowMs = Date.now()) {
+    const receivingFrames = !this.stopped && Boolean(this.process) &&
+      !this.stalledKillPending && this.lastFrameAtMs > 0 &&
+      !shouldRestartStalledRtsp({
+        nowMs, launchedAtMs: this.launchedAtMs,
+        lastFrameAtMs: this.lastFrameAtMs,
+        captureIntervalSeconds: this.options.captureIntervalSeconds,
+      });
+    return {
+      receivingFrames,
+      lastFrameAt: this.lastFrameAtMs > 0
+        ? new Date(this.lastFrameAtMs).toISOString() : null,
+      reconnects: this.reconnects,
+    };
+  }
   subscribe(callback: (frame: TimelineRawFrame) => void) { this.subscribers.add(callback); return () => this.subscribers.delete(callback); }
   onError(callback: (error: Error) => void) { this.errorSubscribers.add(callback); return () => this.errorSubscribers.delete(callback); }
+  onInterrupted(callback: () => void) { this.interruptionSubscribers.add(callback); return () => this.interruptionSubscribers.delete(callback); }
 
   async start() {
     if (this.process || this.stopped) return;
@@ -161,10 +185,36 @@ export class CameraTimeline {
     await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
     void this.recoverPreservedEvidence();
     this.spawn();
+    if (v104RtspContinuityEnabled()) {
+      this.rtspWatchdog = setInterval(
+        () => this.checkFrameContinuity(),
+        RTSP_WATCHDOG_INTERVAL_MS,
+      );
+      this.rtspWatchdog.unref?.();
+    }
     this.pruneTimer = setInterval(() => {
       void managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
       void this.recoverPreservedEvidence();
     }, 60_000);
+  }
+
+  private checkFrameContinuity(nowMs = Date.now()) {
+    if (!v104RtspContinuityEnabled()) return;
+    const child = this.process;
+    if (!child || this.stopped || this.stalledKillPending || !shouldRestartStalledRtsp({
+      nowMs, launchedAtMs: this.launchedAtMs,
+      lastFrameAtMs: this.lastFrameAtMs,
+      captureIntervalSeconds: this.options.captureIntervalSeconds,
+    })) return;
+    this.stalledKillPending = true;
+    this.options.log(`Timeline de "${this.options.cameraName}" sem quadros RTSP; reiniciando somente o decodificador desta câmera.`);
+    child.kill();
+    // SIGTERM may not close a hung decoder. Only the close handler schedules
+    // the next spawn, so there cannot be two decoders for one timeline.
+    const force = setTimeout(() => {
+      if (!this.stopped && this.process === child) child.kill("SIGKILL");
+    }, 5_000);
+    force.unref?.();
   }
 
   private spawn() {
@@ -191,17 +241,28 @@ export class CameraTimeline {
     this.process = child;
     this.stderr = "";
     this.pending = Buffer.alloc(0);
+    this.generation += 1;
+    this.launchedAtMs = Date.now();
+    this.lastFrameAtMs = 0;
+    this.stalledKillPending = false;
 
     child.stdout?.on("data", (chunk: Buffer) => {
       this.pending = Buffer.concat([this.pending, chunk]);
       while (this.pending.length >= MOTION_FRAME_BYTES) {
+        if (v104RtspContinuityEnabled()) {
+          this.lastFrameAtMs = Date.now();
+          // Do not call a stalled decoder healthy merely because its PID
+          // stayed alive for twenty seconds. Require actual decoded video.
+          this.consecutiveFailures = 0;
+        }
         const frame = Buffer.from(this.pending.subarray(0, MOTION_FRAME_BYTES));
         this.pending = this.pending.subarray(MOTION_FRAME_BYTES);
         const sampleAt = Date.now();
         const intervalMs = Math.max(200, this.options.captureIntervalSeconds * 1000);
         if (sampleAt - this.lastSampleAt < intervalMs) continue;
         this.lastSampleAt = sampleAt;
-        const item = { capturedAt: new Date(sampleAt).toISOString(), bytes: new Uint8Array(frame) };
+        const item: TimelineRawFrame = { capturedAt: new Date(sampleAt).toISOString(), bytes: new Uint8Array(frame),
+          ...(v104RtspContinuityEnabled() ? { generation: this.generation } : {}) };
         for (const subscriber of this.subscribers) {
           try { subscriber(item); } catch { /* um consumidor não derruba a timeline */ }
         }
@@ -214,6 +275,13 @@ export class CameraTimeline {
     child.once("close", () => {
       if (this.process === child) this.process = null;
       if (this.stopped) return;
+      if (v104RtspContinuityEnabled()) {
+        // Close pending motion on the last real frame even if the camera
+        // never reconnects. No false Aviso is synthesized for missing video.
+        for (const subscriber of this.interruptionSubscribers) {
+          try { subscriber(); } catch { /* one detector never stops reconnect */ }
+        }
+      }
       this.reconnects += 1;
       this.consecutiveFailures += 1;
       const detail = sanitizeFfmpegError(this.stderr) || "stream interrompido";
@@ -225,8 +293,9 @@ export class CameraTimeline {
       this.restartTimer = setTimeout(() => this.spawn(), Math.min(15_000, 2_000 * this.consecutiveFailures));
     });
 
-    // Se ficar vivo alguns segundos, zera o contador de falhas consecutivas.
-    setTimeout(() => {
+    // Preserve the already homologated 1.0.3 behavior. In 1.0.4 a PID
+    // without decoded frames is never considered evidence of recovery.
+    if (!v104RtspContinuityEnabled()) setTimeout(() => {
       if (this.process === child && !this.stopped) this.consecutiveFailures = 0;
     }, 20_000).unref?.();
   }
@@ -730,6 +799,7 @@ const fps = den ? num / den : null;
     this.stopped = true;
     if (this.restartTimer) clearTimeout(this.restartTimer);
     if (this.pruneTimer) clearInterval(this.pruneTimer);
+    if (this.rtspWatchdog) clearInterval(this.rtspWatchdog);
     const child = this.process;
     this.process = null;
     child?.kill();

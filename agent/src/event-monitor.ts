@@ -12,6 +12,7 @@ import { getAgentPlan } from "./plans.js";
 import { monitoringScheduleState } from "./schedule.js";
 import type { CapturedFrame, LocalEventFrame, LocalMotionEvent, RemoteCamera } from "./types.js";
 import { acquireTimeline, releaseTimeline, type CameraTimeline, type TimelineRawFrame } from "./v102/timeline.js";
+import { isNewRtspGeneration, v104RtspContinuityEnabled } from "./v104/rtsp-continuity.js";
 
 export type CameraEventMonitor = {
   stop: (reason?: string) => Promise<void>;
@@ -152,7 +153,10 @@ export function startCameraEventMonitor(options: {
   let timeline: CameraTimeline | null = null;
   let unsubscribe: (() => void) | null = null;
   let unsubscribeError: (() => void) | null = null;
+  let unsubscribeInterrupted: (() => void) | null = null;
   let previous: Uint8Array | null = null;
+  let previousGeneration: number | null = null;
+  let lastDecodedAt: string | null = null;
   let stopped = false;
   let totalFramesObserved = 0;
   let activeEvent: ActiveEvent | null = null;
@@ -176,6 +180,21 @@ export function startCameraEventMonitor(options: {
     timeline = value;
     unsubscribe = value.subscribe(handleRawFrame);
     unsubscribeError = value.onError((error) => { if (!stopped) options.onFatalError(error); });
+    if (v104RtspContinuityEnabled()) {
+      unsubscribeInterrupted = value.onInterrupted(() => {
+        if (stopped) return;
+        const interrupted = activeEvent;
+        if (interrupted && !interrupted.closing) {
+          void finalizeEvent(
+            interrupted,
+            lastDecodedAt ?? interrupted.startedAt,
+            "rtsp_disconnected",
+          );
+        }
+        previous = null;
+        startCandidateFrames = 0;
+      });
+    }
     return value;
   }).catch((error) => {
     if (!stopped) options.onFatalError(error instanceof Error ? error : new Error(String(error)));
@@ -331,6 +350,24 @@ export function startCameraEventMonitor(options: {
 
   function handleRawFrame(raw: TimelineRawFrame) {
     if (stopped) return;
+    if (v104RtspContinuityEnabled() && raw.generation !== undefined) {
+      if (isNewRtspGeneration(previousGeneration, raw.generation)) {
+        // A frame after RTSP reconnection must never be compared to a stale
+        // pre-outage frame. Close an in-progress event at the last REAL frame
+        // and cross the durable queue boundary before treating fresh motion.
+        const unfinished = activeEvent;
+        if (unfinished && !unfinished.closing) {
+          void finalizeEvent(unfinished, lastDecodedAt ?? unfinished.startedAt, "rtsp_reconnected");
+        }
+        previous = null;
+        startCandidateFrames = 0;
+        requireQuietBeforeRestart = false;
+        quietRecoveryFrames = 0;
+        options.log(`Detecção de "${options.camera.name}" retomada após reconexão RTSP; nova sequência de quadros iniciada.`);
+      }
+      previousGeneration = raw.generation;
+    }
+    lastDecodedAt = raw.capturedAt;
     const current = raw.bytes;
     if (!previous) { previous = current; return; }
 
@@ -486,6 +523,7 @@ export function startCameraEventMonitor(options: {
       stopped = true;
       unsubscribe?.();
       unsubscribeError?.();
+      unsubscribeInterrupted?.();
       if (activeEvent) await finalizeEvent(activeEvent, new Date().toISOString(), reason);
       try {
         const source = timeline ?? await timelinePromise;

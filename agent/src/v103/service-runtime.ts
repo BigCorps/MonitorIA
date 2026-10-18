@@ -9,6 +9,8 @@ import {
   retryDelayMs,
 } from "../camera-failure.js";
 import { CircularClipBuffer } from "../clip-buffer.js";
+import { activeTimeline } from "../v102/timeline.js";
+import { v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
 import { resolveConfigDirectory } from "../config.js";
 import {
   startCameraEventMonitor,
@@ -580,24 +582,36 @@ async function tickHeartbeatV103(
     const runtimes = [
       ...this.runtimes.values(),
     ];
-    const active = runtimes.filter(
-      (runtime: any) =>
-        runtime.monitor?.isRunning?.(),
-    ).length;
+    // In v1.0.4 a monitor with a live service and a frozen RTSP decoder
+    // must not appear healthy to Avisos. Base active camera count on actual
+    // decoded video, not solely on the monitor object / FFmpeg PID.
+    const rtspContinuityV104 = v104RtspContinuityEnabled();
+    const active = rtspContinuityV104
+      ? [...this.runtimes.entries()].filter(
+          ([cameraId, runtime]: [string, any]) =>
+            runtime.monitor?.isRunning?.() &&
+            activeTimeline(cameraId)?.frameHealth().receivingFrames,
+        ).length
+      : runtimes.filter(
+          (runtime: any) => runtime.monitor?.isRunning?.(),
+        ).length;
     const expectedActive =
       this.cameras.filter(
         (camera: any) =>
           camera.monitoringEnabled,
       ).length;
-    const reconnects = runtimes.reduce(
-      (sum: number, runtime: any) =>
-        sum +
-        Number(
-          runtime.clipBuffer
-            ?.reconnectCount?.() ?? 0,
-        ),
-      0,
-    );
+    const reconnects = rtspContinuityV104
+      ? [...this.runtimes.keys()].reduce(
+          (sum: number, cameraId: string) =>
+            sum + (activeTimeline(cameraId)?.reconnectCount() ?? 0),
+          0,
+        )
+      : runtimes.reduce(
+          (sum: number, runtime: any) =>
+            sum +
+            Number(runtime.clipBuffer?.reconnectCount?.() ?? 0),
+          0,
+        );
 
     const videoRuntime = runtimes.find(
       (runtime: any) =>
@@ -695,6 +709,11 @@ async function tickHeartbeatV103(
             0,
             expectedActive - active,
           ),
+          ...(rtspContinuityV104 ? {
+            rtspCamerasReceivingFrames: active,
+            rtspCamerasWithoutFrames: Math.max(0, expectedActive - active),
+          } : {}),
+
           eventsSentTotal: eventsTotal,
           clipsSentTotal: clipsTotal,
           rtspReconnectsTotal: reconnects,

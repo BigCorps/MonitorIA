@@ -1,3 +1,4 @@
+import { isAgentInV104EnrollmentPilot } from "@/src/lib/agent-installation-rollout";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -5,6 +6,7 @@ import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { getInstallerWorkspace } from "@/src/lib/installer-data";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import styles from "./installer.module.css";
+import { InstallationKeyRecovery } from "./installation-key-recovery";
 
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { SmartScreenNotice } from "@/src/components/installer/smartscreen-notice";
@@ -447,6 +449,16 @@ export default async function InstallerPage() {
                         <dd>{agent.queuedEvents} evento(s)</dd>
                       </div>
                     </dl>
+                    {["owner", "admin"].includes(organization.role) &&
+                      ((process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" && isAgentInV104EnrollmentPilot(agent.id)) ||
+                        process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true") &&
+                      agent.version === "1.0.4" ? (
+                        <InstallationKeyRecovery
+                          agentId={agent.id}
+                          canEnroll={(process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" && isAgentInV104EnrollmentPilot(agent.id))}
+                          canRecover={process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"}
+                        />
+                      ) : null}
                   </article>
                 ))}
               </div>

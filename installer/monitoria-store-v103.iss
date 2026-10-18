@@ -14,6 +14,10 @@
   #define AppVersion "1.0.3"
 #endif
 
+#if AppVersion == "1.0.4"
+  #define PreserveExplicitStartupChoice
+#endif
+
 #define AppPublisher "BIGCORPS TECNOLOGIA LTA"
 #define AppName "MonitorIA"
 
@@ -89,11 +93,17 @@ Name: "{autoprograms}\MonitorIA — Inicialização automática"; \
 ; Upgrade de RCs antigos: remove somente a entrada legada criada pelo próprio
 ; MonitorIA. A versão final só recria CurrentVersion\Run depois de consentimento
 ; explícito no launcher. `dontcreatekey` evita criar a chave caso não exista.
+#ifdef PreserveExplicitStartupChoice
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
+  ValueType: none; ValueName: "MonitorIA"; \
+  Flags: deletevalue dontcreatekey noerror; Check: ShouldRemoveStartup
+#else
 Root: HKCU; \
   Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
   ValueType: none; \
   ValueName: "MonitorIA"; \
   Flags: deletevalue dontcreatekey noerror
+#endif
 
 [Run]
 ; Em instalação interativa fora da Store, abrir o launcher ao terminar.
@@ -125,3 +135,33 @@ Filename: "{sys}\taskkill.exe"; \
 ; explícita desta edição/usuário.
 Type: filesandordirs; Name: "{localappdata}\MonitorIA"
 Type: filesandordirs; Name: "{app}"
+
+#ifdef PreserveExplicitStartupChoice
+; 1.0.4 keeps an already explicit opt-in across silent Store updates, without
+; waiting for another manual launch. Fresh/declined/malformed choices stay off.
+[Code]
+function HasExplicitStartupConsent: Boolean;
+var
+  Choice: Cardinal;
+begin
+  Choice := 0;
+  Result := RegQueryDWordValue(HKCU, 'Software\BIGCORPS\MonitorIA\Store',
+    'AutoStartChoice', Choice) and (Choice = 1);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and HasExplicitStartupConsent then
+  begin
+    if not RegWriteStringValue(HKCU,
+      'Software\Microsoft\Windows\CurrentVersion\Run', 'MonitorIA',
+      '"' + ExpandConstant('{app}\monitoria-desktop.exe') + '" --autostart') then
+      RaiseException('Não foi possível preservar a inicialização automática do MonitorIA.');
+  end;
+end;
+
+function ShouldRemoveStartup: Boolean;
+begin
+  Result := not HasExplicitStartupConsent;
+end;
+#endif

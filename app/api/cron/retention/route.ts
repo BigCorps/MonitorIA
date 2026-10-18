@@ -138,6 +138,43 @@ export async function GET(request: NextRequest) {
       );
   if (healthError) console.error("Falha ao consultar saúde da retenção:", healthError.message);
 
+  // Agent 1.0.4: 24-hour replay ledger. The existing once-daily
+  // CRON_SECRET-protected job must keep up with dozens of cameras; the old
+  // 4x500 ceiling (2,000/day) could leak thousands of rows every day.
+  // Each service_role RPC is bounded and uses SKIP LOCKED. Most days require
+  // just one call; long outages/backlogs stop at 80,000 per execution.
+  const AGENT_NONCE_PURGE_BATCH = 1_000;
+  const AGENT_NONCE_PURGE_MAX_BATCHES = 80;
+  let agentProofNoncesDeleted = 0;
+  let agentProofNonceBacklogPossible = false;
+  for (let batch = 0; batch < AGENT_NONCE_PURGE_MAX_BATCHES; batch += 1) {
+    const { data: removed, error: nonceError } = await supabase.rpc(
+      "purge_expired_agent_installation_nonces",
+      { p_limit: AGENT_NONCE_PURGE_BATCH },
+    );
+    if (nonceError) {
+      console.error("Falha ao limpar nonces expirados do Agent 1.0.4:", nonceError.message);
+      return NextResponse.json(
+        { ok: false, error: "agent_proof_nonce_purge_failed" },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const count = Number(removed);
+    if (!Number.isSafeInteger(count) || count < 0 || count > AGENT_NONCE_PURGE_BATCH) {
+      console.error("Falha ao limpar nonces do Agent 1.0.4: retorno inconsistente da função.");
+      return NextResponse.json(
+        { ok: false, error: "agent_proof_nonce_purge_invalid_result" },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    agentProofNoncesDeleted += count;
+    if (count < AGENT_NONCE_PURGE_BATCH) break;
+    if (batch === AGENT_NONCE_PURGE_MAX_BATCHES - 1) {
+      agentProofNonceBacklogPossible = true;
+      console.warn("Retenção Agent 1.0.4 atingiu limite diário de limpeza de nonces; revisar backlog.");
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     scanned,
@@ -146,6 +183,8 @@ export async function GET(request: NextRequest) {
     eventsDeleted,
     analysisJobsDeleted,
     assetRowsDeleted,
+    agentProofNoncesDeleted,
+    agentProofNonceBacklogPossible,
     keyframeMismatches,
     failedBuckets: failures,
     executedAt: now,

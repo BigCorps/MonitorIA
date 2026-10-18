@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { encodeInstallationProofHeader, signInstallationHttpRequest } from "./v104/request-proof.js";
+import { getInstallationSigner, getReportedRuntimeVersion } from "./v104/signer-state.js";
+import { isTrustedV104AgentRedirect } from "./v104/redirect-policy.js";
 import { readFile } from "node:fs/promises";
 import type {
   CapturedFrame,
@@ -82,10 +85,25 @@ async function requestJson<T>(
      * mesmo domínio registrável.
      */
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const signer = getInstallationSigner();
+      // Re-sign every hop: HTTP redirects alter the canonical target.
+      // Never forward a signed proof to an unrelated origin.
+      const requestHeaders = { ...headers };
+      delete requestHeaders["x-monitoria-installation-proof"];
+      if (signer && requestHeaders.Authorization) {
+        const signed = signInstallationHttpRequest(
+          signer,
+          (init.method ?? "GET").toUpperCase(),
+          target,
+          init.body,
+        );
+        requestHeaders["x-monitoria-installation-proof"] =
+          encodeInstallationProofHeader(signed);
+      }
       response = await fetch(target, {
         ...init,
         signal: controller.signal,
-        headers,
+        headers: requestHeaders,
         redirect: "manual",
       });
 
@@ -96,6 +114,13 @@ async function requestJson<T>(
 
       const next = new URL(location, target);
       const previous = new URL(target);
+
+      // The 1.0.4 Core must never send auth, pairing codes or evidence to an
+      // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
+      if ((getReportedRuntimeVersion() === "1.0.4") &&
+          !isTrustedV104AgentRedirect(previous, next)) {
+        throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
+      }
 
       const mesmaPropriedade =
         next.protocol === "https:" &&
@@ -158,7 +183,13 @@ export async function pairAgent(
     headers: {
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify(input),
+    // The old shared Core still reports 1.0.1 in service.ts. Only the
+    // explicitly activated v104 entrypoint can supersede that immutable
+    // legacy version when consuming a legitimate one-use pairing code.
+    body: JSON.stringify({
+      ...input,
+      version: getReportedRuntimeVersion() ?? input.version,
+    }),
   });
 }
 
@@ -222,7 +253,7 @@ export async function sendHeartbeat(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(getReportedRuntimeVersion() ? { ...body, version: "1.0.4" } : body),
   });
 }
 
@@ -337,7 +368,12 @@ export async function startCaptureSession(
       body: JSON.stringify({
         action: "start",
         startedAt: new Date().toISOString(),
-        metadata,
+        // A 1.0.4 reutiliza a captura confiável da 1.0.3, mas precisa
+        // identificar a versão efetiva em sessões/evidências, inclusive
+        // antes do primeiro cadastro PoP durante a migração controlada.
+        metadata: getReportedRuntimeVersion()
+          ? { ...metadata, agentVersion: "1.0.4" }
+          : metadata,
       }),
     },
   );
