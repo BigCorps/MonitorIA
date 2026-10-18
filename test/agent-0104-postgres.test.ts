@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { generateInstallationIdentity } from "../src/lib/agent-installation-proof";
+
+const migrationFile = new URL("../supabase/migrations/20261018010000_agent_v104_installation_proof.sql", import.meta.url);
+
+test("v1.0.4 schema enforces one registered key and atomic nonce uniqueness", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE ROLE service_role; CREATE ROLE anon; CREATE ROLE authenticated;");
+    await db.exec("CREATE TABLE public.agents (id uuid PRIMARY KEY);");
+    await db.exec("INSERT INTO public.agents (id) VALUES ('6a933147-77ba-4b44-8b90-a52dd119bad3');");
+    await db.exec(await readFile(migrationFile, "utf8"));
+    const keys = generateInstallationIdentity();
+    await db.query(
+      "INSERT INTO public.agent_installation_keys(agent_id,key_id,public_key_pem) VALUES ($1,$2,$3)",
+      ["6a933147-77ba-4b44-8b90-a52dd119bad3", keys.keyId, keys.publicKeyPem],
+    );
+    await assert.rejects(() => db.query(
+      "INSERT INTO public.agent_installation_keys(agent_id,key_id,public_key_pem) VALUES ($1,$2,$3)",
+      ["6a933147-77ba-4b44-8b90-a52dd119bad3", keys.keyId, keys.publicKeyPem],
+    ));
+    await db.query(
+      "INSERT INTO public.agent_installation_nonces(agent_id,nonce,timestamp_ms) VALUES ($1,$2,$3)",
+      ["6a933147-77ba-4b44-8b90-a52dd119bad3", "0123456789abcdefghijklmn", 1800000000000],
+    );
+    await assert.rejects(() => db.query(
+      "INSERT INTO public.agent_installation_nonces(agent_id,nonce,timestamp_ms) VALUES ($1,$2,$3)",
+      ["6a933147-77ba-4b44-8b90-a52dd119bad3", "0123456789abcdefghijklmn", 1800000000000],
+    ));
+    const flags = await db.query<{ table_name: string; rowsecurity: boolean }>(
+      "SELECT relname AS table_name, relrowsecurity AS rowsecurity FROM pg_class WHERE relname IN ('agent_installation_keys','agent_installation_nonces') ORDER BY relname",
+    );
+    assert.equal(flags.rows.length, 2);
+    assert.ok(flags.rows.every((row) => row.rowsecurity));
+  } finally {
+    await db.close();
+  }
+});
