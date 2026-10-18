@@ -449,9 +449,14 @@ export default async function InstallerPage() {
                       </div>
                     </dl>
                     {["owner", "admin"].includes(organization.role) &&
-                      process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" &&
+                      (process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" ||
+                        process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true") &&
                       agent.version === "1.0.4" ? (
-                        <InstallationKeyRecovery agentId={agent.id} />
+                        <InstallationKeyRecovery
+                          agentId={agent.id}
+                          canEnroll={process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true"}
+                          canRecover={process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"}
+                        />
                       ) : null}
                   </article>
                 ))}
