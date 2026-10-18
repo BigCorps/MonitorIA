@@ -34,6 +34,18 @@ done
 
 die() { echo "Erro: $*" >&2; exit 1; }
 
+# O mesmo caminho de execução deve funcionar também em distribuições mínimas
+# sem sudo: o instalador já está sendo executado como root.
+run_as_service_user() {
+  if command -v runuser >/dev/null 2>&1; then
+    runuser -u "$SERVICE_USER" -- "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo -u "$SERVICE_USER" "$@"
+  else
+    die "Este Linux precisa ter runuser ou sudo para executar o Core."
+  fi
+}
+
 [[ "$(id -u)" -eq 0 ]] || die "Execute com sudo."
 command -v systemctl >/dev/null 2>&1 || die "Este instalador requer systemd."
 
@@ -66,23 +78,53 @@ BACKUP_DIR=""
 ROLLBACK_ARMED=0
 rollback_if_needed() {
   local exit_code=$?
+  local restore_failed=0
   if [[ "$ROLLBACK_ARMED" -eq 1 && "$exit_code" -ne 0 && -n "$BACKUP_DIR" ]]; then
     echo "Atualização 1.0.4 falhou: recuperando binários anteriores." >&2
-    systemctl stop "$UNIT_NAME" >/dev/null 2>&1 || true
-    if [[ -d "$BACKUP_DIR/monitoria" ]]; then
-      rm -rf "$PREFIX"
-      cp -a "$BACKUP_DIR/monitoria" "$PREFIX" || true
+    # Se não conseguimos parar o serviço, não substituir arquivos em uso.
+    if systemctl stop "$UNIT_NAME" >/dev/null 2>&1; then
+      if [[ -d "$BACKUP_DIR/monitoria" ]]; then
+        if ! rm -rf "$PREFIX" || ! cp -a "$BACKUP_DIR/monitoria" "$PREFIX"; then
+          restore_failed=1
+        fi
+      else
+        restore_failed=1
+      fi
+      if [[ -f "$BACKUP_DIR/unit" ]]; then
+        cp -a "$BACKUP_DIR/unit" "$UNIT_PATH" || restore_failed=1
+      fi
+      systemctl daemon-reload || restore_failed=1
+      if [[ "$restore_failed" -eq 0 ]]; then
+        if systemctl start "$UNIT_NAME"; then
+          # Type=simple pode aceitar o start antes de o Core abrir o IPC.
+          # Não descartar a última cópia recuperável durante crash/restart.
+          local recovered=0
+          for _ in $(seq 1 40); do
+            if systemctl is-active --quiet "$UNIT_NAME" &&
+                run_as_service_user "$PREFIX/monitoria-agent" status >/dev/null 2>&1; then
+              recovered=1
+              break
+            fi
+            sleep 0.5
+          done
+          [[ "$recovered" -eq 1 ]] || restore_failed=1
+        else
+          restore_failed=1
+        fi
+      fi
+    else
+      restore_failed=1
     fi
-    if [[ -f "$BACKUP_DIR/unit" ]]; then
-      cp -a "$BACKUP_DIR/unit" "$UNIT_PATH" || true
+    if [[ "$restore_failed" -ne 0 ]]; then
+      echo "A restauração automática não foi concluída. Backup preservado em: $BACKUP_DIR" >&2
+      return "$exit_code"
     fi
-    systemctl daemon-reload || true
-    systemctl start "$UNIT_NAME" || true
   fi
   if [[ -n "$BACKUP_DIR" ]]; then
     rm -rf "$BACKUP_DIR"
   fi
 }
+
 trap rollback_if_needed EXIT
 
 if [[ -x "$PREFIX/monitoria-agent" ]]; then
@@ -143,19 +185,9 @@ systemctl is-active --quiet "$UNIT_NAME" ||
 # entra em loop de crash/restart. Teste sem câmeras e sem rede também funciona.
 STATUS_READY=0
 for _ in $(seq 1 40); do
-  if command -v runuser >/dev/null 2>&1; then
-    if runuser -u "$SERVICE_USER" -- "$PREFIX/monitoria-agent" status >/dev/null 2>&1; then
-      STATUS_READY=1
-      break
-    fi
-  elif command -v sudo >/dev/null 2>&1; then
-    if sudo -u "$SERVICE_USER" "$PREFIX/monitoria-agent" status >/dev/null 2>&1; then
-      STATUS_READY=1
-      break
-    fi
-  else
-    # Falta de ferramenta para inspecionar o IPC NÃO libera o rollback.
-    die "Este Linux precisa ter runuser ou sudo para confirmar o novo Core."
+  if run_as_service_user "$PREFIX/monitoria-agent" status >/dev/null 2>&1; then
+    STATUS_READY=1
+    break
   fi
   sleep 0.5
 done
@@ -173,23 +205,28 @@ if [[ -z "$PAIRING_CODE" ]]; then
   read -r -p "Código de pareamento: " PAIRING_CODE || true
 fi
 
+SERVICE_COMMAND="runuser -u ${SERVICE_USER} --"
+if ! command -v runuser >/dev/null 2>&1; then
+  SERVICE_COMMAND="sudo -u ${SERVICE_USER}"
+fi
+
 if [[ -z "$PAIRING_CODE" ]]; then
   echo
   echo "Instalado e aguardando pareamento. Quando tiver o código:"
-  echo "  sudo -u ${SERVICE_USER} ${PREFIX}/monitoria-agent pair --code SEUCODIGO"
+  echo "  ${SERVICE_COMMAND} ${PREFIX}/monitoria-agent pair --code SEUCODIGO"
   exit 0
 fi
 
-if sudo -u "$SERVICE_USER" "${PREFIX}/monitoria-agent" pair --code "$PAIRING_CODE"; then
+if run_as_service_user "${PREFIX}/monitoria-agent" pair --code "$PAIRING_CODE"; then
   echo
   echo "Pareado. Para localizar as câmeras da rede:"
-  echo "  sudo -u ${SERVICE_USER} ${PREFIX}/monitoria-agent discover"
+  echo "  ${SERVICE_COMMAND} ${PREFIX}/monitoria-agent discover"
 else
   # Falha de pareamento não desfaz a instalação: o serviço está no ar e o
   # lojista tenta de novo sem repetir o download.
   echo
   echo "O pareamento falhou — código expirado ou sem internet." >&2
   echo "O MonitorIA está instalado. Tente de novo com:" >&2
-  echo "  sudo -u ${SERVICE_USER} ${PREFIX}/monitoria-agent pair --code SEUCODIGO" >&2
+  echo "  ${SERVICE_COMMAND} ${PREFIX}/monitoria-agent pair --code SEUCODIGO" >&2
   exit 1
 fi

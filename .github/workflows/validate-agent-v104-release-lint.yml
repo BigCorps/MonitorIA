@@ -7,6 +7,8 @@ on:
       - ".github/workflows/validate-agent-v104-release-lint.yml"
       - "scripts/verify-agent-v104-release.mjs"
       - "scripts/sign-inno-authenticode.ps1"
+      - ".github/workflows/preflight-agent-v104-signing.yml"
+      - "scripts/preflight-agent-v104-signing.mjs"
       - "test/agent-0104-release-*.test.ts"
       - "test/agent-0104-openssl-rc.test.ts"
   push:
@@ -17,6 +19,8 @@ on:
       - ".github/workflows/validate-agent-v104-release-lint.yml"
       - "scripts/verify-agent-v104-release.mjs"
       - "scripts/sign-inno-authenticode.ps1"
+      - ".github/workflows/preflight-agent-v104-signing.yml"
+      - "scripts/preflight-agent-v104-signing.mjs"
       - "test/agent-0104-release-*.test.ts"
       - "test/agent-0104-openssl-rc.test.ts"
 
@@ -50,7 +54,8 @@ jobs:
           set -euo pipefail
           "$(go env GOPATH)/bin/actionlint" -color \
             .github/workflows/build-release-candidate-v104.yml \
-            .github/workflows/validate-agent-v104-release-lint.yml
+            .github/workflows/validate-agent-v104-release-lint.yml \
+            .github/workflows/preflight-agent-v104-signing.yml
       - name: Check exact signed artifact set, OpenSSL interoperability and non-publish contract
         run: |
           set -euo pipefail

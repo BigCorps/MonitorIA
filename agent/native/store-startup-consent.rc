@@ -6,8 +6,13 @@ IDI_MONITORIA ICON "../../installer/monitoria.ico"
 1 RT_MANIFEST "store-startup-consent.manifest"
 
 VS_VERSION_INFO VERSIONINFO
+#ifdef MONITORIA_V104
+ FILEVERSION 1,0,4,0
+ PRODUCTVERSION 1,0,4,0
+#else
  FILEVERSION 1,0,3,0
  PRODUCTVERSION 1,0,3,0
+#endif
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -20,11 +25,19 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "BIGCORPS TECNOLOGIA LTA\0"
             VALUE "FileDescription", "MonitorIA Store Startup Consent\0"
+#ifdef MONITORIA_V104
+            VALUE "FileVersion", "1.0.4.0\0"
+#else
             VALUE "FileVersion", "1.0.3.0\0"
+#endif
             VALUE "InternalName", "monitoria-store-launcher.exe\0"
             VALUE "OriginalFilename", "monitoria-store-launcher.exe\0"
             VALUE "ProductName", "MonitorIA\0"
+#ifdef MONITORIA_V104
+            VALUE "ProductVersion", "1.0.4.0\0"
+#else
             VALUE "ProductVersion", "1.0.3.0\0"
+#endif
         END
     END
     BLOCK "VarFileInfo"

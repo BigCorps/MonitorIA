@@ -142,3 +142,58 @@ jobs:
             }
           }
           Write-Host "OK: Upgrade real Windows $env:CHANNEL preservou dados locais"
+
+      - name: Store silent upgrade preserves only explicit startup consent
+        if: matrix.channel == 'store'
+        shell: pwsh
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $settings = 'HKCU:\Software\BIGCORPS\MonitorIA\Store'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $expected = '"' + $env:INSTALL_ROOT + '\monitoria-desktop.exe" --autostart'
+          New-Item -Path $settings -Force | Out-Null
+          New-Item -Path $run -Force | Out-Null
+          $setup = (Resolve-Path $env:CANDIDATE).Path
+          # Exercise the genuine signed launcher, whose WinAPI path literals use
+          # repeated separators. This must reach the SAME registry values as
+          # PowerShell/Inno's canonical paths; fail instead of assuming aliasing.
+          New-ItemProperty $settings -Name AutoStartChoice -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty $run -Name MonitorIA -PropertyType String -Value $expected -Force | Out-Null
+          $cleanup = Start-Process "$env:INSTALL_ROOT\monitoria-store-launcher.exe" -ArgumentList '--remove-startup' -Wait -PassThru
+          if ($cleanup.ExitCode -ne 0) { throw 'Actual launcher startup cleanup failed' }
+          if ($null -ne (Get-ItemPropertyValue $run -Name MonitorIA -ErrorAction SilentlyContinue)) {
+            throw 'Launcher and installer disagree on canonical Run registry path'
+          }
+          if ($null -ne (Get-ItemPropertyValue $settings -Name AutoStartChoice -ErrorAction SilentlyContinue)) {
+            throw 'Launcher and installer disagree on canonical consent registry path'
+          }
+          New-Item -Path $settings -Force | Out-Null
+          # Missing, declined, corrupt and explicit consent are distinct states.
+          # Never open the launcher: this reproduces a background Store upgrade.
+          foreach ($choice in @('missing', 'declined', 'invalid-type', 'enabled')) {
+            Remove-ItemProperty $settings -Name AutoStartChoice -ErrorAction SilentlyContinue
+            if ($choice -eq 'declined') {
+              New-ItemProperty $settings -Name AutoStartChoice -PropertyType DWord -Value 0 -Force | Out-Null
+            } elseif ($choice -eq 'invalid-type') {
+              New-ItemProperty $settings -Name AutoStartChoice -PropertyType String -Value '1' -Force | Out-Null
+            } elseif ($choice -eq 'enabled') {
+              New-ItemProperty $settings -Name AutoStartChoice -PropertyType DWord -Value 1 -Force | Out-Null
+            }
+            New-ItemProperty $run -Name MonitorIA -PropertyType String -Value 'legacy-untrusted-command' -Force | Out-Null
+            $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Store upgrade failed for startup state $choice" }
+            $value = Get-ItemPropertyValue $run -Name MonitorIA -ErrorAction SilentlyContinue
+            if ($choice -eq 'enabled') {
+              if ($value -ne $expected) { throw "Explicit consent lost during silent upgrade: $value" }
+              if ((Get-ItemPropertyValue $settings -Name AutoStartChoice) -ne 1) { throw 'Consent preference lost' }
+            } elseif ($null -ne $value) {
+              throw "Startup enabled without valid explicit consent: $choice"
+            }
+            if (Get-Process -Name 'monitoria-desktop','monitoria-agent','monitoria-store-launcher' -ErrorAction SilentlyContinue) {
+              throw 'Silent update opened the application'
+            }
+          }
+          Remove-ItemProperty $run -Name MonitorIA -ErrorAction SilentlyContinue
+          Remove-ItemProperty $settings -Name AutoStartChoice -ErrorAction SilentlyContinue

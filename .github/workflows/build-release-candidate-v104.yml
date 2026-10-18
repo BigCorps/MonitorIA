@@ -171,15 +171,15 @@ jobs:
           cd /d "$native"
           cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE dpapi.c /Fe:..\..\build\monitoria-dpapi.exe Crypt32.lib
           if errorlevel 1 exit /b 1
-          rc.exe /nologo /fo ..\..\build\monitoria-tray.res tray.rc
+          rc.exe /nologo /d MONITORIA_V104 /fo ..\..\build\monitoria-tray.res tray.rc
           if errorlevel 1 exit /b 1
           cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE tray.c ..\..\build\monitoria-tray.res /Fe:..\..\build\monitoria-tray.exe Advapi32.lib Shell32.lib User32.lib /link /SUBSYSTEM:WINDOWS
           if errorlevel 1 exit /b 1
-          rc.exe /nologo /fo ..\..\build\monitoria-desktop.res desktop-host.rc
+          rc.exe /nologo /d MONITORIA_V104 /fo ..\..\build\monitoria-desktop.res desktop-host.rc
           if errorlevel 1 exit /b 1
           cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE desktop-host.c ..\..\build\monitoria-desktop.res /Fe:..\..\build\monitoria-desktop.exe Shell32.lib User32.lib /link /SUBSYSTEM:WINDOWS
           if errorlevel 1 exit /b 1
-          rc.exe /nologo /fo ..\..\build\monitoria-store-launcher.res store-startup-consent.rc
+          rc.exe /nologo /d MONITORIA_V104 /fo ..\..\build\monitoria-store-launcher.res store-startup-consent.rc
           if errorlevel 1 exit /b 1
           cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE store-startup-consent.c ..\..\build\monitoria-store-launcher.res /Fe:..\..\build\monitoria-store-launcher.exe Advapi32.lib Shell32.lib User32.lib /link /SUBSYSTEM:WINDOWS
           if errorlevel 1 exit /b 1
@@ -192,6 +192,13 @@ jobs:
           if ((Get-Item build\monitoria-tray.exe).Length -lt 15000) { throw "Tray incompleto." }
           if ((Get-Item build\monitoria-desktop.exe).Length -lt 15000) { throw "Desktop Host incompleto." }
           if ((Get-Item build\monitoria-store-launcher.exe).Length -lt 12000) { throw "Launcher de consentimento Store incompleto." }
+
+          foreach ($nativeHost in @('monitoria-tray.exe', 'monitoria-desktop.exe', 'monitoria-store-launcher.exe')) {
+            $version = (Get-Item "build\$nativeHost").VersionInfo
+            if ($version.FileVersion -ne '1.0.4.0' -or $version.ProductVersion -ne '1.0.4.0') {
+              throw "Host nativo sem recursos de versão 1.0.4: $nativeHost"
+            }
+          }
 
 
           # Regressão real do bug de mojibake observado no RC Store.
