@@ -6,6 +6,7 @@ import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/inde
 import { setInstallationSigner, enableV104RuntimeVersion } from "./signer-state.js";
 import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
 import { validateLocalInstallationKey } from "./identity-verify.js";
+import { persistRecoveredInstallationIdentity } from "./recovery-state.js";
 
 const proto = AgentService.prototype as any;
 const MARK = Symbol.for("monitoria.v104.installation-hardening");
@@ -89,13 +90,8 @@ async function recoverInaccessibleIdentity(service: V104Service) {
   }
   // Commit the new key locally only AFTER server confirmation. This write
   // never deletes cameras, RTSP, queue, evidence, bearer or pairing.
-  config.installationIdentity = {
-    keyId: pending.keyId,
-    publicKeyPem: pending.publicKeyPem,
-    protectedPrivateKey: pending.protectedPrivateKey,
-  };
-  delete config.pendingInstallationRecovery;
-  await saveConfig(config);
+  const promoted = await persistRecoveredInstallationIdentity(config, saveConfig);
+  service.config = promoted;
   setInstallationSigner(signer);
   service.__v104Enrolled = true;
   service.logger.info("Identidade da instalação recuperada e validada pelo servidor.");
