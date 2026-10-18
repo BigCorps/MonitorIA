@@ -239,7 +239,7 @@ export async function sendHeartbeat(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(getInstallationSigner() ? { ...body, version: "1.0.4" } : body),
   });
 }
 
