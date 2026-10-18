@@ -97,3 +97,48 @@ test("v104 fresh pairing reports 1.0.4; frozen legacy client keeps its original 
     globalThis.fetch = previousFetch;
   }
 });
+
+test("owner-approved key recovery signs with replacement key without changing global signer", async () => {
+  const previousFetch = globalThis.fetch;
+  const replacement = generateInstallationIdentity();
+  const replacementSigner = {
+    agentId,
+    keyId: replacement.keyId,
+    privateKeyPem: replacement.privateKeyPem,
+  };
+  const recorded: Request[] = [];
+  setInstallationSigner(null);
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      recorded.push(new Request(input, init));
+      return new Response(JSON.stringify({ ok: true, recovered: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+    await requestAgentJsonV102(
+      "https://monitoria.cam", "dummy-token",
+      "/api/agent/installation/recover",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priorKeyId: keys.keyId, keyId: replacement.keyId,
+          publicKeyPem: replacement.publicKeyPem }),
+      },
+      20_000, replacementSigner,
+    );
+    assert.equal(recorded.length, 1);
+    assert.equal(await verifyInstallationHttpRequest(recorded[0]!, {
+      agentId, keyId: replacement.keyId, publicKeyPem: replacement.publicKeyPem,
+    }, async () => true), true);
+    // No global signer is enabled by merely *attempting* recovery. If the
+    // server rejects or timeouts, unrelated Agent transports cannot downgrade
+    // or switch to this proposed private key.
+    await requestAgentJsonV102("https://monitoria.cam", "dummy-token", "/api/agent/config");
+    assert.equal(recorded.length, 2);
+    assert.equal(recorded[1]!.headers.has("x-monitoria-installation-proof"), false);
+  } finally {
+    setInstallationSigner(null);
+    globalThis.fetch = previousFetch;
+  }
+});
