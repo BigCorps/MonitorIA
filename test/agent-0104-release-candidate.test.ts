@@ -19,9 +19,9 @@ test("v104 Release Candidate stays manual, signed and non-publishing", async () 
   assert.match(workflow, /MONITORIA_AGENT_RELEASE_KEY_SHA256/);
   assert.match(workflow, /openssl pkeyutl -sign -rawin/);
   assert.match(workflow, /openssl pkeyutl -verify -rawin/);
-  assert.match(workflow, /SHA256SUMS\\.sig/);
-  assert.match(workflow, /RELEASE-PUBLIC-KEY\\.pem/);
-  assert.match(workflow, /test "\\$DER_SHA" = "\\$TRUSTED_RELEASE_FINGERPRINT"/);
+  assert.ok(workflow.includes("SHA256SUMS.sig"));
+  assert.ok(workflow.includes("RELEASE-PUBLIC-KEY.pem"));
+  assert.ok(workflow.includes('test "$DER_SHA" = "$TRUSTED_RELEASE_FINGERPRINT"'));
   assert.match(workflow, /"publication": false/);
   assert.match(workflow, /"tagCreated": false/);
   assert.doesNotMatch(workflow, /gh release create|softprops\/action-gh-release|vercel deploy|create-deployment/);
