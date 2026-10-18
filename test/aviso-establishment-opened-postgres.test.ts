@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
-const migration = readFileSync("supabase/migrations/20261018220257_aviso_establishment_opened_bridge.sql", "utf8");
+const migration = readFileSync("supabase/migrations/20261018222321_aviso_establishment_opened_bridge.sql", "utf8");
 const read = (name: string) => readFileSync(`supabase/migrations/${name}.sql`, "utf8");
 const table = (sql: string, name: string) => sql.slice(sql.indexOf(`create table if not exists public.${name} (`), sql.indexOf("\n);", sql.indexOf(`create table if not exists public.${name} (`)) + 4);
 const org = "11111111-1111-4111-8111-111111111111", other = "22222222-2222-4222-8222-222222222222";
