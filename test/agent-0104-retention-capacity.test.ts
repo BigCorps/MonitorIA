@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
-const migration = new URL("../supabase/migrations/20261018010000_agent_v104_installation_proof.sql", import.meta.url);
+const migration = new URL("../supabase/migrations/20261018152120_agent_v104_installation_proof.sql", import.meta.url);
 const cron = new URL("../app/api/cron/retention/route.ts", import.meta.url);
 const vercel = new URL("../vercel.json", import.meta.url);
 
