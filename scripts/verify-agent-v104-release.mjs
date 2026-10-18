@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const REQUIRED = new Set([
   "MonitorIA-Setup.exe",
@@ -61,7 +62,7 @@ export async function verifyMonitoriaV104Release(root, publicKeyPath, trustedFin
     if (!match) throw new Error("invalid_release_checksum_row");
     const [, digest, rel] = match;
     const normalized = path.posix.normalize(rel);
-    if (normalized !== rel || normalized.includes("..") || rel.includes("//")) {
+    if (normalized !== rel.slice(2) || normalized.startsWith("../") || normalized === ".." || rel.includes("//")) {
       throw new Error("unsafe_release_path");
     }
     const filename = path.posix.basename(rel);
@@ -83,7 +84,7 @@ export async function verifyMonitoriaV104Release(root, publicKeyPath, trustedFin
   return { verifiedArtifacts: seenPaths.size, trustedFingerprint: fingerprint };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const values = Object.fromEntries(
     args.filter((x) => x.startsWith("--")).map((flag) => [flag, args[args.indexOf(flag) + 1]]),
