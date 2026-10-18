@@ -153,6 +153,7 @@ export function startCameraEventMonitor(options: {
   let timeline: CameraTimeline | null = null;
   let unsubscribe: (() => void) | null = null;
   let unsubscribeError: (() => void) | null = null;
+  let unsubscribeInterrupted: (() => void) | null = null;
   let previous: Uint8Array | null = null;
   let previousGeneration: number | null = null;
   let lastDecodedAt: string | null = null;
@@ -179,6 +180,21 @@ export function startCameraEventMonitor(options: {
     timeline = value;
     unsubscribe = value.subscribe(handleRawFrame);
     unsubscribeError = value.onError((error) => { if (!stopped) options.onFatalError(error); });
+    if (v104RtspContinuityEnabled()) {
+      unsubscribeInterrupted = value.onInterrupted(() => {
+        if (stopped) return;
+        const interrupted = activeEvent;
+        if (interrupted && !interrupted.closing) {
+          void finalizeEvent(
+            interrupted,
+            lastDecodedAt ?? interrupted.startedAt,
+            "rtsp_disconnected",
+          );
+        }
+        previous = null;
+        startCandidateFrames = 0;
+      });
+    }
     return value;
   }).catch((error) => {
     if (!stopped) options.onFatalError(error instanceof Error ? error : new Error(String(error)));
@@ -507,6 +523,7 @@ export function startCameraEventMonitor(options: {
       stopped = true;
       unsubscribe?.();
       unsubscribeError?.();
+      unsubscribeInterrupted?.();
       if (activeEvent) await finalizeEvent(activeEvent, new Date().toISOString(), reason);
       try {
         const source = timeline ?? await timelinePromise;
