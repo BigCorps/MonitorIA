@@ -3,7 +3,7 @@ import { AgentService } from "../service.js";
 import { saveConfig } from "../config.js";
 import { requestAgentJsonV102 } from "../v102/api.js";
 import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/index.js";
-import { setInstallationSigner } from "./signer-state.js";
+import { setInstallationSigner, enableV104RuntimeVersion } from "./signer-state.js";
 import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
 
 const proto = AgentService.prototype as any;
@@ -179,5 +179,8 @@ export function installV104Runtime() {
     }
   };
 
+  // The shared legacy Core still exports AGENT_VERSION=1.0.1.
+  // Only this v104 executable reports its correct identity when pairing.
+  enableV104RuntimeVersion();
   proto[MARK] = true;
 }
