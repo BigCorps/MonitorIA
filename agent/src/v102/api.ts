@@ -1,4 +1,6 @@
 import { prepareEventFramesForUpload } from "../evidence-budget.js";
+import { encodeInstallationProofHeader, signInstallationHttpRequest } from "../v104/request-proof.js";
+import { getInstallationSigner } from "../v104/signer-state.js";
 import { ApiError } from "../api.js";
 import type { EventSubmissionResponse, LocalMotionEvent } from "../types.js";
 
@@ -73,9 +75,24 @@ export async function requestAgentJsonV102<T>(
     let response: Response | null = null;
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const signer = getInstallationSigner();
+      // Re-sign every hop: HTTP redirects alter the canonical target.
+      // Never forward a signed proof to an unrelated origin.
+      const requestHeaders = { ...headers };
+      delete requestHeaders["x-monitoria-installation-proof"];
+      if (signer && requestHeaders.Authorization) {
+        const signed = signInstallationHttpRequest(
+          signer,
+          (requestInit.method ?? "GET").toUpperCase(),
+          target,
+          requestInit.body,
+        );
+        requestHeaders["x-monitoria-installation-proof"] =
+          encodeInstallationProofHeader(signed);
+      }
       response = await fetch(target, {
         ...requestInit,
-        headers,
+        headers: requestHeaders,
         signal: controller.signal,
         redirect: "manual",
       });
