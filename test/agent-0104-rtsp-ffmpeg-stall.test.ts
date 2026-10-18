@@ -66,9 +66,11 @@ if (isHealthy || attempt > 1) {
     log: m => logs.push(m),
   });
   const staleGenerations: number[] = [];
+  let interruptions = 0;
   let healthyFrames = 0;
   try {
     failed.subscribe(frame => staleGenerations.push(frame.generation ?? 0));
+    failed.onInterrupted(() => { interruptions += 1; });
     healthy.subscribe(() => { healthyFrames += 1; });
     await Promise.all([failed.start(), healthy.start()]);
     await until(() => healthyFrames > 1);
@@ -82,6 +84,7 @@ if (isHealthy || attempt > 1) {
     (failed as unknown as { checkFrameContinuity: (now: number) => void })
       .checkFrameContinuity(Date.now() + 80_000);
     await until(() => failed.reconnectCount() >= 1);
+    assert.equal(interruptions, 1, "disconnect must immediately notify both detectors to close pending events");
     await until(() => staleGenerations.some(g => g >= 2));
     assert.equal(failed.frameHealth().receivingFrames, true);
     assert.ok(failed.frameHealth().lastFrameAt, "heartbeat must report fresh decoded video");
