@@ -14,3 +14,13 @@ export function setInstallationSigner(value: InstallationSigner | null) {
 export function getInstallationSigner(): InstallationSigner | null {
   return active;
 }
+
+/** Defined only by the 1.0.4 entrypoint; legacy 1.0.3 stays unchanged. */
+let reportedRuntimeVersion: "1.0.4" | null = null;
+
+export function enableV104RuntimeVersion() {
+  reportedRuntimeVersion = "1.0.4";
+}
+export function getReportedRuntimeVersion(): "1.0.4" | null {
+  return reportedRuntimeVersion;
+}
