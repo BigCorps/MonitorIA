@@ -34,6 +34,71 @@ async function activateExistingIdentity(service: V104Service) {
   return true;
 }
 
+/**
+ * Chave privada instalada ficou inacessível (TPM/DPAPI/machine-id/conta).
+ * Nunca apaga a chave anterior nem permite auto-substituição pelo bearer.
+ * O backend só aceitará a troca após grant admin de 15min vinculado à
+ * public key antiga; a chave NOVA prova posse na própria requisição.
+ */
+async function recoverInaccessibleIdentity(service: V104Service) {
+  const config = service.config;
+  if (!config?.installationIdentity || !service.token) return false;
+  let pending = config.pendingInstallationRecovery;
+  if (!pending) {
+    const identity = generateInstallationIdentity();
+    pending = {
+      priorKeyId: config.installationIdentity.keyId,
+      keyId: identity.keyId,
+      publicKeyPem: identity.publicKeyPem,
+      protectedPrivateKey: await protectInstallationPrivateKey(identity.privateKeyPem, service.vault),
+    };
+    config.pendingInstallationRecovery = pending;
+    // Persist before any network action: signed retry is idempotent after
+    // the server rotates but the response gets lost.
+    await saveConfig(config);
+  }
+  if (pending.priorKeyId !== config.installationIdentity.keyId) {
+    throw new Error("pending_recovery_prior_key_mismatch");
+  }
+  const signer = {
+    agentId: config.agentId,
+    keyId: pending.keyId,
+    privateKeyPem: await revealInstallationPrivateKey(pending.protectedPrivateKey, service.vault),
+  };
+  await requestAgentJsonV102<{ ok: boolean; recovered: boolean }>(
+    config.apiBaseUrl,
+    service.token,
+    "/api/agent/installation/recover",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify({
+        priorKeyId: pending.priorKeyId,
+        keyId: pending.keyId,
+        publicKeyPem: pending.publicKeyPem,
+      }),
+    },
+    20_000,
+    signer,
+  );
+  // Commit the new key locally only AFTER server confirmation. This write
+  // never deletes cameras, RTSP, queue, evidence, bearer or pairing.
+  config.installationIdentity = {
+    keyId: pending.keyId,
+    publicKeyPem: pending.publicKeyPem,
+    protectedPrivateKey: pending.protectedPrivateKey,
+  };
+  delete config.pendingInstallationRecovery;
+  await saveConfig(config);
+  setInstallationSigner(signer);
+  service.__v104Enrolled = true;
+  service.logger.info("Identidade da instalação recuperada e validada pelo servidor.");
+  // Initial bootstrap was unable to authenticate while the local key was
+  // locked: retry configuration and RTSP reconciliation now that PoP works.
+  await service.bootstrap();
+  return true;
+}
+
 async function ensureInstallationEnrolled(service: V104Service) {
   if (service.__v104EnrollBusy || service.__v104Enrolled) return;
   if (!service.config || !service.token || service.shuttingDown) return;
@@ -52,7 +117,14 @@ async function ensureInstallationEnrolled(service: V104Service) {
       };
       await saveConfig(config);
     }
-    await activateExistingIdentity(service);
+    try {
+      await activateExistingIdentity(service);
+    } catch {
+      // Do not downgrade installed PoP to bearer-only. Recovery requires
+      // explicit server grant; while pending, durable video/queue stay local.
+      await recoverInaccessibleIdentity(service);
+      return;
+    }
     await requestAgentJsonV102<{ok: true}>(
       config.apiBaseUrl,
       service.token,
