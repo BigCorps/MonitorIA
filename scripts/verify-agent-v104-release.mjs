@@ -51,11 +51,15 @@ export async function verifyMonitoriaV104Release(root, publicKeyPath, trustedFin
 
   const text = sumsBytes.toString("utf8");
   const entries = text.trimEnd().split("\n");
-  if (entries.length < REQUIRED.size || entries.length > 64) {
+  // Four packages + four per-channel manifests + one release identity.
+  // Extra unsigned/unknown files are not part of the supported RC contract.
+  if (entries.length !== 9) {
     throw new Error("invalid_release_file_count");
   }
   const seenNames = new Set();
   const seenPaths = new Set();
+  const seenRelativePaths = new Set();
+  const artifactDirectories = new Set();
   const rootPrefix = rootPath + path.sep;
   for (const entry of entries) {
     const match = entry.match(/^([a-f0-9]{64})  (\.\/[A-Za-z0-9_.\/-]+)$/);
@@ -69,7 +73,9 @@ export async function verifyMonitoriaV104Release(root, publicKeyPath, trustedFin
     if (REQUIRED.has(filename)) {
       if (seenNames.has(filename)) throw new Error("duplicate_required_release_artifact");
       seenNames.add(filename);
+      artifactDirectories.add(path.posix.dirname(rel));
     }
+    seenRelativePaths.add(rel);
     const filePath = await realpath(path.resolve(rootPath, rel));
     if (!filePath.startsWith(rootPrefix) || seenPaths.has(filePath)) {
       throw new Error("release_path_escape_or_duplicate");
@@ -81,6 +87,34 @@ export async function verifyMonitoriaV104Release(root, publicKeyPath, trustedFin
     if (hash.digest("hex") !== digest) throw new Error("release_artifact_hash_mismatch:" + filename);
   }
   if (seenNames.size !== REQUIRED.size) throw new Error("required_release_artifact_missing");
+  if (!seenRelativePaths.has("./RELEASE-CANDIDATE.json") ||
+      artifactDirectories.size !== REQUIRED.size) {
+    throw new Error("required_release_metadata_missing");
+  }
+  for (const dir of artifactDirectories) {
+    const metadataPath = dir + "/MANIFEST-RC.json";
+    if (!seenRelativePaths.has(metadataPath)) {
+      throw new Error("unsigned_channel_metadata:" + dir);
+    }
+  }
+
+  // Metadata MUST itself be part of the signed SHA256SUMS, not merely
+  // copied adjacent to it. Check the release identity and default-no-publish
+  // semantics before accepting the final bundle.
+  let metadata;
+  try {
+    metadata = JSON.parse(await readFile(path.join(rootPath, "RELEASE-CANDIDATE.json"), "utf8"));
+  } catch {
+    throw new Error("invalid_release_metadata");
+  }
+  if (metadata?.version !== "1.0.4" ||
+      !/^[a-z0-9][a-z0-9._-]{0,20}$/.test(metadata?.candidate ?? "") ||
+      !/^[a-f0-9]{40}$/.test(metadata?.commit ?? "") ||
+      metadata?.publication !== false ||
+      metadata?.tagCreated !== false ||
+      metadata?.storePublicUrlConfiguredByThisWorkflow !== false) {
+    throw new Error("unexpected_release_identity_or_publication_status");
+  }
   return { verifiedArtifacts: seenPaths.size, trustedFingerprint: fingerprint };
 }
 
