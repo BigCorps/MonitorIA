@@ -136,6 +136,7 @@ export class CameraTimeline {
   private evidenceRecoveryBusy = false;
   private readonly subscribers = new Set<(frame: TimelineRawFrame) => void>();
   private readonly errorSubscribers = new Set<(error: Error) => void>();
+  private readonly interruptionSubscribers = new Set<() => void>();
 
   constructor(private readonly options: {
     cameraId: string;
@@ -168,6 +169,7 @@ export class CameraTimeline {
   }
   subscribe(callback: (frame: TimelineRawFrame) => void) { this.subscribers.add(callback); return () => this.subscribers.delete(callback); }
   onError(callback: (error: Error) => void) { this.errorSubscribers.add(callback); return () => this.errorSubscribers.delete(callback); }
+  onInterrupted(callback: () => void) { this.interruptionSubscribers.add(callback); return () => this.interruptionSubscribers.delete(callback); }
 
   async start() {
     if (this.process || this.stopped) return;
@@ -273,6 +275,13 @@ export class CameraTimeline {
     child.once("close", () => {
       if (this.process === child) this.process = null;
       if (this.stopped) return;
+      if (v104RtspContinuityEnabled()) {
+        // Close pending motion on the last real frame even if the camera
+        // never reconnects. No false Aviso is synthesized for missing video.
+        for (const subscriber of this.interruptionSubscribers) {
+          try { subscriber(); } catch { /* one detector never stops reconnect */ }
+        }
+      }
       this.reconnects += 1;
       this.consecutiveFailures += 1;
       const detail = sanitizeFfmpegError(this.stderr) || "stream interrompido";
