@@ -168,29 +168,35 @@ export class CameraTimeline {
     void this.recoverPreservedEvidence();
     this.spawn();
     if (v104RtspContinuityEnabled()) {
-      this.rtspWatchdog = setInterval(() => {
-        const child = this.process;
-        if (!child || this.stopped || this.stalledKillPending || !shouldRestartStalledRtsp({
-          nowMs: Date.now(), launchedAtMs: this.launchedAtMs,
-          lastFrameAtMs: this.lastFrameAtMs,
-          captureIntervalSeconds: this.options.captureIntervalSeconds,
-        })) return;
-        this.stalledKillPending = true;
-        this.options.log(`Timeline de "${this.options.cameraName}" sem quadros RTSP; reiniciando somente o decodificador desta câmera.`);
-        child.kill();
-        // SIGTERM can fail to close an FFmpeg process on Linux. The next
-        // close event (not this timer) schedules a reconnect, avoiding forks.
-        const force = setTimeout(() => {
-          if (!this.stopped && this.process === child) child.kill("SIGKILL");
-        }, 5_000);
-        force.unref?.();
-      }, RTSP_WATCHDOG_INTERVAL_MS);
+      this.rtspWatchdog = setInterval(
+        () => this.checkFrameContinuity(),
+        RTSP_WATCHDOG_INTERVAL_MS,
+      );
       this.rtspWatchdog.unref?.();
     }
     this.pruneTimer = setInterval(() => {
       void managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
       void this.recoverPreservedEvidence();
     }, 60_000);
+  }
+
+  private checkFrameContinuity(nowMs = Date.now()) {
+    if (!v104RtspContinuityEnabled()) return;
+    const child = this.process;
+    if (!child || this.stopped || this.stalledKillPending || !shouldRestartStalledRtsp({
+      nowMs, launchedAtMs: this.launchedAtMs,
+      lastFrameAtMs: this.lastFrameAtMs,
+      captureIntervalSeconds: this.options.captureIntervalSeconds,
+    })) return;
+    this.stalledKillPending = true;
+    this.options.log(`Timeline de "${this.options.cameraName}" sem quadros RTSP; reiniciando somente o decodificador desta câmera.`);
+    child.kill();
+    // SIGTERM may not close a hung decoder. Only the close handler schedules
+    // the next spawn, so there cannot be two decoders for one timeline.
+    const force = setTimeout(() => {
+      if (!this.stopped && this.process === child) child.kill("SIGKILL");
+    }, 5_000);
+    force.unref?.();
   }
 
   private spawn() {
