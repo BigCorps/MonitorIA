@@ -100,7 +100,8 @@ jobs:
           cp agent/dist/monitoria-agent "$OUT/monitoria-agent"
           cp "$LEGACY/ffmpeg" "$LEGACY/ffprobe" "$OUT/"
           cp -a "$LEGACY/lib" "$OUT/"
-          cp "$LEGACY/install.sh" "$LEGACY/monitoria-agent.service" "$OUT/"
+          cp packaging/linux/install-v104.sh "$OUT/install.sh"
+          cp packaging/linux/monitoria-agent.service "$OUT/monitoria-agent.service"
           for f in LICENSE.txt FFMPEG-ORIGEM.txt; do
             test ! -f "$LEGACY/$f" || cp "$LEGACY/$f" "$OUT/"
           done
