@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { getAvisoKind, AvisoRuleInput } from "../src/avisos/rule-catalog";
 import { MonitoriaNotificationSchema, templateVariables } from "../src/avisos/gateway-notification-contract";
 import { createOneSignalTransport } from "../src/avisos/transports";
-const migration=readFileSync("supabase/migrations/20261018220257_aviso_establishment_opened_bridge.sql","utf8");
+const migration=readFileSync("supabase/migrations/20261018222321_aviso_establishment_opened_bridge.sql","utf8");
 test("refresh patch preserves the installed definition and fails closed on drift",()=>{
  assert.ok(migration.includes("pg_get_functiondef('public.refresh_intelligent_alerts_v1()'::regprocedure)"));
  assert.ok(migration.includes("opening_refresh_patch_target_mismatch"));
