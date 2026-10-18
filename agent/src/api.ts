@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { encodeInstallationProofHeader, signInstallationHttpRequest } from "./v104/request-proof.js";
 import { getInstallationSigner, getReportedRuntimeVersion } from "./v104/signer-state.js";
+import { isTrustedV104AgentRedirect } from "./v104/redirect-policy.js";
 import { readFile } from "node:fs/promises";
 import type {
   CapturedFrame,
@@ -113,6 +114,13 @@ async function requestJson<T>(
 
       const next = new URL(location, target);
       const previous = new URL(target);
+
+      // The 1.0.4 Core must never send auth, pairing codes or evidence to an
+      // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
+      if ((getReportedRuntimeVersion() === "1.0.4") &&
+          !isTrustedV104AgentRedirect(previous, next)) {
+        throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
+      }
 
       const mesmaPropriedade =
         next.protocol === "https:" &&
