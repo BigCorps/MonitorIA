@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import test from "node:test";
 import {
   canonicalInstallationMessage,
@@ -81,4 +82,10 @@ test("canonicalizer refuses malformed inputs and delimiter injection", () => {
   assert.throws(() => canonicalInstallationMessage({ ...values, nonce: "bad nonce" }));
   assert.throws(() => canonicalInstallationMessage({ ...values, method: "POST\nGET" }));
   assert.throws(() => canonicalInstallationMessage({ ...values, timestampMs: NaN }));
+});
+
+test("first enrollment rejects RSA and other non-Ed25519 SPKI keys", () => {
+  const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
+  assert.throws(() => installationKeyId(pem), /installation_key_must_be_ed25519/);
 });
