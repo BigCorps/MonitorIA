@@ -138,9 +138,33 @@ done
 systemctl is-active --quiet "$UNIT_NAME" ||
   die "O serviço não iniciou. Veja: journalctl -u ${UNIT_NAME} -n 50"
 
-# Liberação do rollback somente após o start do serviço.
+# 'active' no systemd não significa que o Core chegou a abrir o IPC.
+# Exigir um diagnóstico válido impede concluir sucesso com um binário que
+# entra em loop de crash/restart. Teste sem câmeras e sem rede também funciona.
+STATUS_READY=0
+for _ in $(seq 1 40); do
+  if command -v runuser >/dev/null 2>&1; then
+    if runuser -u "$SERVICE_USER" -- "$PREFIX/monitoria-agent" status >/dev/null 2>&1; then
+      STATUS_READY=1
+      break
+    fi
+  elif command -v sudo >/dev/null 2>&1; then
+    if sudo -u "$SERVICE_USER" "$PREFIX/monitoria-agent" status >/dev/null 2>&1; then
+      STATUS_READY=1
+      break
+    fi
+  else
+    # Falta de ferramenta para inspecionar o IPC NÃO libera o rollback.
+    die "Este Linux precisa ter runuser ou sudo para confirmar o novo Core."
+  fi
+  sleep 0.5
+done
+[[ "$STATUS_READY" -eq 1 ]] ||
+  die "O novo Agent não respondeu ao diagnóstico. Restaurando a versão anterior."
+
+# Liberação do rollback somente após a confirmação do Core v1.0.4.
 ROLLBACK_ARMED=0
-echo "Serviço ativo."
+echo "Serviço ativo e diagnóstico confirmado."
 
 if [[ -z "$PAIRING_CODE" ]]; then
   echo
