@@ -1,0 +1,26 @@
+# Registration stub for the default branch. No checkout, secrets, build or publish.
+# Select feature/agent-v104-hardening in Run workflow to execute the reviewed RC.
+name: Build MonitorIA 1.0.4 Release Candidate (no publish)
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: "Identificador curto da RC (ex.: rc1)"
+        required: true
+        default: "rc1"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  select-reviewed-feature:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Require the reviewed RC implementation branch
+        run: |
+          echo "Registro apenas. Selecione feature/agent-v104-hardening em Run workflow."
+          echo "Confirme preflight de assinatura e gates do mesmo SHA antes de executar."
+          exit 1
