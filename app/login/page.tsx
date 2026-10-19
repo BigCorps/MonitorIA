@@ -10,6 +10,7 @@ import {
   sendMagicLink,
 } from "./actions";
 import { AuthButtons } from "./auth-buttons";
+import { PasswordLoginForm } from "./password-login-form";
 import { SignupWizard } from "./signup-wizard";
 import { appConfig } from "@/src/lib/app-config";
 import {
@@ -129,40 +130,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 <span>ou use sua senha</span>
               </div>
 
-              <form action={loginWithPassword} className="auth-form">
-                <input type="hidden" name="next" value={next} />
-
-                <label>
-                  <span>E-mail</span>
-                  <input
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="voce@empresa.com.br"
-                    required
-                  />
-                </label>
-
-                <label>
-                  <span>Senha</span>
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="Mínimo de 8 caracteres"
-                    minLength={8}
-                    required
-                  />
-                </label>
-
-                <div className="auth-inline-row">
-                  <Link href="/forgot-password">Esqueci minha senha</Link>
-                </div>
-
-                <button className="auth-submit" type="submit">
-                  Entrar com senha
-                </button>
-              </form>
+              <PasswordLoginForm next={next} loginAction={loginWithPassword} />
 
               <div className="auth-divider">
                 <span>não quer usar senha?</span>
