@@ -1,6 +1,7 @@
 import { requestTabletCloudToken, readTabletCloudSalesPage, readTabletCloudSale, type TabletCloudCredentials } from "./tabletcloud-api";
 import { createPdvTokenLease, withPdvToken } from "./token-lease";
 import type { PdvBatchSource } from "./sync-batch";
+import { instantFromPdvLocal } from "./provider-time";
 
 /** Explicit TabletCloud selection only, after user authorization. Never fallback
  * between provider hosts or share an OAuth token between organizations.
@@ -35,7 +36,21 @@ export function createTabletCloudSource(input: Readonly<{
     },
     async details(ref) {
       if (ref.branchId !== branchId || !terminals.has(ref.terminalId.toUpperCase())) throw new Error("pdv_batch_branch_or_key_invalid");
-      return withPdvToken(lease, token => readTabletCloudSale(token, { ...ref, terminalId: ref.terminalId.toUpperCase() }, branchId, request));
+      const sale=await withPdvToken(lease, token =>
+        readTabletCloudSale(token, {...ref,terminalId:ref.terminalId.toUpperCase()},branchId,request));
+      // O fornecedor transmite horários locais sem offset. Nunca converter com
+      // o timezone implícito do servidor: usar só fuso homologado em ambiente.
+      return {
+        ...sale,
+        dtAbertura:instantFromPdvLocal(sale.dtAbertura??null,timeZone),
+        dtRecebimento:instantFromPdvLocal(sale.dtRecebimento??null,timeZone),
+        dtEstorno:instantFromPdvLocal(sale.dtEstorno??null,timeZone),
+        itens:sale.itens.map(item=>({
+          ...item,
+          dtMovimento:instantFromPdvLocal(item.dtMovimento??null,timeZone),
+          dtCancelamento:instantFromPdvLocal(item.dtCancelamento??null,timeZone),
+        })),
+      };
     },
   };
 }
