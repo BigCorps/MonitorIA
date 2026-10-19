@@ -4,7 +4,7 @@
 - Clientes sem integração habilitada mantêm **exatamente** a timeline padrão e a atualização de 60s; não recebem vendas, barras ou menus adicionais.
 - Credenciais salvas sem câmera apta não iniciam importação. Cada câmera pode atender somente um terminal, com vínculo exclusivo validado também por índice de banco.
 - Câmera deve estar online, pareada, autorização operacional ativa, entitlement de monitoramento vigente, heartbeat de até 3 minutos e vínculo aprovado na própria organização.
-- Primeira consulta começa na **ativação real da câmera**, não no cadastro do token, com espera conservadora de 3 minutos pela publicação na nuvem. Janelas pequenas e checkpoint atômico impedem repetir grandes históricos.
+- Primeira consulta começa na **ativação real da câmera**, não no cadastro do token, consultando após 1 minuto e repetindo os últimos 5 minutos para capturar cupons ainda em publicação. Janelas pequenas e checkpoint atômico impedem repetir grandes históricos.
 - Um cupom que aparece primeiro é mostrado como **Venda registrada · Aguardando conferência das imagens**. Um acontecimento existente pode receber o cupom se houver correspondência **única** em ambos os sentidos e os relógios estiverem calibrados.
 - Se existir mais de uma venda/acontecimento possível, horários ruins ou terminal duplicado, manter a venda separada; jamais inventar vínculo nem afirmar fraude.
 - Detalhes do acontecimento podem mostrar unidades, cancelamentos e códigos de produtos mínimos, sem CPF, cartão, nome do comprador, segredos, conteúdo fiscal ou campos originais do fornecedor.

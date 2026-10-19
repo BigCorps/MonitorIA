@@ -9,9 +9,9 @@ export function nextLivePdvWindow(input:Readonly<{
   if(!Number.isFinite(start)||!Number.isFinite(now)||
      start>now || (last!==null&&(!Number.isFinite(last)||last<start||last>now)))
     throw new Error("pdv_live_window_invalid");
-  const end=now-180_000; // nuvem do PDV pode publicar cupom com atraso
+  const end=now-60_000; // consultar cedo; overlap recupera vendas que ainda não chegaram à nuvem
   if(end<=start || (last!==null&&end-last<60_000))return null;
-  const from=last===null?start:Math.max(start,last-180_000);
+  const from=last===null?start:Math.max(start,last-300_000);
   const to=Math.min(from+300_000,end);
   if(to<=from)return null;
   return {from:new Date(from).toISOString(),to:new Date(to).toISOString(),recheck:last!==null};
