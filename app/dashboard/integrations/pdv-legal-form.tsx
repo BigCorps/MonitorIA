@@ -1,7 +1,9 @@
 "use client";
 import { useActionState } from "react";
-import { initialPdvPilotActionState, savePdvLegalCredentials } from "./pdv-legal-actions";
+import { type PdvPilotActionState, savePdvLegalCredentials } from "./pdv-legal-actions";
 import styles from "./integration-request.module.css";
+
+const initialPdvPilotActionState: PdvPilotActionState = { status: "idle", message: "" };
 
 export function PdvLegalCredentialsForm() {
   const [state, action, pending] = useActionState(savePdvLegalCredentials, initialPdvPilotActionState);

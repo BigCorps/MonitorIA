@@ -1,9 +1,9 @@
 "use server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getPdvPilotAdminScope } from "@/src/pdv-legal/pilot-access";
+import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 
 export type PdvCameraSaveState = { status: "idle" | "error" | "saved"; message: string };
-export const initialPdvCameraSaveState: PdvCameraSaveState = { status: "idle", message: "" };
 
 export async function savePdvConferenceBinding(
   _previous: PdvCameraSaveState,
@@ -23,8 +23,11 @@ export async function savePdvConferenceBinding(
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!uuid.test(cameraId) || !uuid.test(zoneId) ||
       !/^[a-zA-Z0-9_-]{1,30}$/.test(branchCode) ||
-      !/^[a-zA-Z0-9_-]{1,60}$/.test(terminalId))
+      !/^[a-zA-Z0-9:_-]{1,60}$/.test(terminalId))
     return fail("Identificadores inválidos. Confira filial, terminal e zona.");
+  if (!isAuthorizedPdvTerminal(process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,
+      scope.organizationId, branchCode, terminalId))
+    return fail("Filial e terminal precisam ser confirmados na conexão antes da associação.");
   const admin = createAdminClient();
   const [camera, connection, zone] = await Promise.all([
     admin.from("cameras").select("id").eq("organization_id", scope.organizationId).eq("id", cameraId).maybeSingle(),

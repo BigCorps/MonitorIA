@@ -1,5 +1,10 @@
 # MonitorIA — Conferência Inteligente / PDV Legal (Dreams Food)
 
+> Estado vigente em 19/10/2026: [contrato oficial e resultado real](OFFICIAL-CONTRACT-2026-10-19.md).
+> O restante preserva o histórico dos gates. Requisitos antigos de não autenticar, não consultar
+> filiais e exigir credencial exclusiva não impedem as consultas de leitura explicitamente
+> autorizadas pelo responsável nesta tarefa. A tentativa oficial retornou 401; piloto segue OFF.
+
 ## Status em 15/10/2026
 Branch: `feature/pdvlegal-conferencia-inteligente`; derivada da main, **não** da branch Avisos #33.
 O cliente piloto é **Dreams Food**, filial **Ideal Life** (confirmada por Walmir e pelo técnico em 17/10/2026). **Código Ideal Life no licenciamento: 37766; confirmar campo correspondente na API.** Há referência à filial MANHATTHAN (37651), mas **não é a filial escolhida para o piloto**. A Ideal Life tem 2 terminais; seus `terminalId` ainda precisam ser confirmados.

@@ -7,7 +7,7 @@ test("429 e 5xx são classificados sem vazar detalhes do provedor", async () => 
   for (const [status,code] of [[429,"pdv_rate_limited"],[502,"pdv_provider_unavailable"],[403,"pdv_read_failed"]] as const) {
     const http = (async()=>new Response("Sensitive customer body", {status})) as typeof fetch;
     await assert.rejects(
-      ()=>pdvLegalReadVenda({accessToken:"ABC",clientId:"client"}, {},http),
+      ()=>pdvLegalReadVenda({accessToken:"ABC",clientId:"client"}, {Filiais:"37766"},http),
       (e:unknown)=>e instanceof Error && e.message === code && !e.message.includes("Sensitive"));
   }
 });

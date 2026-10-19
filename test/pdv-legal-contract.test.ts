@@ -42,7 +42,9 @@ test("sem itens carregados ou chave composta não é possível conciliar", () =>
   assert.throws(() => normalizePdvLegalSale({ ...paidWithCancellation, terminalId: null }), /pdv_sale_key_incomplete/);
 });
 test("cliente HTTP só aceita venda e origem fixa", () => {
-  assert.equal(buildPdvLegalReadUrl("/v1/venda", { codFilial: "37651" }).origin, "https://api.pdvlegal.com.br");
+  assert.equal(buildPdvLegalReadUrl("/v1/venda", { Filiais: "37651" }).origin, "https://api.pdvlegal.com.br");
+  assert.throws(() => buildPdvLegalReadUrl("/v1/venda", {}), /pdv_branch_required/);
+  assert.throws(() => buildPdvLegalReadUrl("/v1/venda", { Filiais:"37766", filial:"37651" }), /pdv_query_invalid/);
   for (const path of ["/v1/filial", "/v1/clientes", "/v1/fiscal", "/token", "//evil.test/v1/venda", "/v1/venda/../filial"]) {
     assert.throws(() => buildPdvLegalReadUrl(path, {}), /pdv_path_not_allowed/);
   }
@@ -51,13 +53,13 @@ test("requisição de venda é GET, headers mínimos e sem redirecionamento", as
   let called = false;
   const fakeFetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
     called = true;
-    assert.equal(String(input), "https://api.pdvlegal.com.br/v1/venda?filial=37651");
+    assert.equal(String(input), "https://api.pdvlegal.com.br/v1/venda?Filiais=37651");
     assert.equal(init?.method, "GET");
     assert.equal(init?.redirect, "error");
     assert.equal((init?.headers as Record<string, string>).clientid, "TEST-ID");
     return new Response('{"result":[]}', { status: 200 });
   }) as typeof fetch;
-  await pdvLegalReadVenda({ accessToken: "TEST-JWT", clientId: "TEST-ID" }, { filial: "37651" }, fakeFetch);
+  await pdvLegalReadVenda({ accessToken: "TEST-JWT", clientId: "TEST-ID" }, { Filiais: "37651" }, fakeFetch);
   assert.equal(called, true);
 });
 test("sem visibilidade, relógio errado ou vendas ambíguas não gera divergência", () => {

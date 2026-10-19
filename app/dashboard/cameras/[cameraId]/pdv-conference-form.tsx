@@ -1,6 +1,8 @@
 "use client";
 import { useActionState } from "react";
-import { initialPdvCameraSaveState, savePdvConferenceBinding } from "./pdv-conference-actions";
+import { type PdvCameraSaveState, savePdvConferenceBinding } from "./pdv-conference-actions";
+
+const initialPdvCameraSaveState: PdvCameraSaveState = { status: "idle", message: "" };
 
 export function PdvConferenceForm(props: {
   cameraId: string; zones: { id: string; name: string }[];
@@ -11,7 +13,7 @@ export function PdvConferenceForm(props: {
     <input type="hidden" name="cameraId" value={props.cameraId}/>
     <label style={{display:"grid",gap:5,fontSize:12}}>Código da filial
       <input name="branchCode" required maxLength={30} defaultValue={props.branchCode}
-        placeholder="Ex.: 37651" style={{padding:10,borderRadius:8,border:"1px solid #b9cad5"}} />
+        placeholder="Código da filial selecionada" style={{padding:10,borderRadius:8,border:"1px solid #b9cad5"}} />
     </label>
     <label style={{display:"grid",gap:5,fontSize:12}}>Terminal do caixa
       <input name="terminalId" required maxLength={60} defaultValue={props.terminalId}

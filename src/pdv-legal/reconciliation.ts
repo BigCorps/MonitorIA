@@ -26,7 +26,8 @@ export function compareCheckout(
   sales: readonly PdvLegalSale[],
 ): CheckoutComparison {
   if (visual.observedUnits === null || !Number.isInteger(visual.observedUnits) ||
-      visual.observedUnits < 0 || visual.countConfidence < 0.9)
+      visual.observedUnits < 0 || !Number.isFinite(visual.countConfidence) ||
+      visual.countConfidence > 1 || visual.countConfidence < 0.9)
     return { status: "inconclusive", reason: "visibility" };
   const offset = visual.clockOffsetSeconds;
   const start = safeEpoch(visual.startedAt);

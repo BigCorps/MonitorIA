@@ -4,7 +4,6 @@ import { encryptPdvCredentials } from "@/src/pdv-legal/credentials";
 import { getPdvPilotAdminScope } from "@/src/pdv-legal/pilot-access";
 
 export type PdvPilotActionState = { status: "idle" | "error" | "saved"; message: string };
-export const initialPdvPilotActionState: PdvPilotActionState = { status: "idle", message: "" };
 
 export async function savePdvLegalCredentials(
   _previous: PdvPilotActionState,
