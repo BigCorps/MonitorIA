@@ -188,7 +188,7 @@ export function MfaChallenge({
       await enterWithVerifiedMfa();
     } catch (verifyError) {
       setError(errorMessage(verifyError));
-    } finally {
+      // Em erro, libera uma nova tentativa; no sucesso mantém o loader até a navegação.
       setWorking(false);
     }
   }
@@ -216,7 +216,7 @@ export function MfaChallenge({
       await enterWithVerifiedMfa();
     } catch (verifyError) {
       setError(errorMessage(verifyError));
-    } finally {
+      // Em erro, libera uma nova tentativa; no sucesso mantém o loader até a navegação.
       setWorking(false);
     }
   }
