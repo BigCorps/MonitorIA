@@ -45,28 +45,41 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   if(connection.error||connection.data?.status!=="paused"||!connection.data.credential_ciphertext)
     return off();
   const bindings=await admin.from("pdv_legal_camera_bindings")
-    .select("camera_id,branch_code,terminal_id,status").eq("organization_id",org)
+    .select("camera_id,branch_code,terminal_id,status,zone_id").eq("organization_id",org)
     .eq("branch_code",branch).eq("status","draft").limit(30);
   if(bindings.error||!bindings.data?.length)return idle();
   const unique=uniquePdvTerminalCameraKeys(bindings.data.map(row=>({
     cameraId:String(row.camera_id),branchCode:String(row.branch_code),
-    terminalId:String(row.terminal_id).toUpperCase(),
+    terminalId:String(row.terminal_id).toUpperCase(),zoneId:String(row.zone_id),
   }))).filter(row=>authorized.terminalIds.includes(row.terminalId));
   if(!unique.length)return idle();
+  // Perfil e zona devem continuar válidos mesmo após mudança do perfil.
+  const zones=await admin.from("camera_zones").select("id,camera_profile_id")
+    .eq("organization_id",org).in("id",unique.map(b=>b.zoneId));
+  if(zones.error||!zones.data?.length)return idle();
+  const profiles=await admin.from("camera_profiles").select("id,camera_id")
+    .eq("organization_id",org).eq("is_active",true)
+    .in("id",zones.data.map(z=>String(z.camera_profile_id)));
+  if(profiles.error||!profiles.data)return idle();
+  const linkedZoneCameras=new Set(profiles.data.flatMap(profile=>
+    zones.data!.filter(zone=>String(zone.camera_profile_id)===String(profile.id))
+      .map(zone=>String(profile.camera_id)+":"+String(zone.id))));
+  const validUnique=unique.filter(b=>linkedZoneCameras.has(b.cameraId+":"+b.zoneId));
+  if(!validUnique.length)return idle();
 
   const [cams,rights]=await Promise.all([
     admin.from("cameras")
       .select("id,status,pairing_status,operational_access_enabled,last_seen_at")
-      .eq("organization_id",org).in("id",unique.map(x=>x.cameraId)),
+      .eq("organization_id",org).in("id",validUnique.map(x=>x.cameraId)),
     admin.from("camera_entitlements")
       .select("camera_id,monitoring_allowed,capture_ends_at")
-      .eq("organization_id",org).in("camera_id",unique.map(x=>x.cameraId)),
+      .eq("organization_id",org).in("camera_id",validUnique.map(x=>x.cameraId)),
   ]);
   if(cams.error||rights.error||!cams.data||!rights.data)return idle();
   const now=new Date();
   const byCamera=new Map(cams.data.map(row=>[String(row.id),row]));
   const byRight=new Map(rights.data.map(row=>[String(row.camera_id),row]));
-  const terminals=unique.filter(binding=>{
+  const terminals=validUnique.filter(binding=>{
     const c=byCamera.get(binding.cameraId),right=byRight.get(binding.cameraId);
     if(!c||!right)return false;
     if(right.capture_ends_at&&Date.parse(String(right.capture_ends_at))<=now.getTime())

@@ -94,11 +94,14 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const [valid,entitlements]=await Promise.all([
     admin.from("cameras").select("id,name,status,pairing_status,operational_access_enabled,last_seen_at")
       .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId)),
-    admin.from("camera_entitlements").select("camera_id,monitoring_allowed")
+    admin.from("camera_entitlements").select("camera_id,monitoring_allowed,capture_ends_at")
       .eq("organization_id",organizationId).in("camera_id",cameras.map(c=>c.cameraId)),
   ]);
   if(valid.error||entitlements.error||!valid.data||!entitlements.data)return inactiveSnapshot();
-  const activeEntitlements=new Set(entitlements.data.filter(e=>e.monitoring_allowed===true)
+  const nowForRights=Date.now();
+  const activeEntitlements=new Set(entitlements.data.filter(e=>
+    e.monitoring_allowed===true &&
+    (!e.capture_ends_at || Date.parse(String(e.capture_ends_at))>nowForRights))
     .map(e=>String(e.camera_id)));
   const nowIso=new Date().toISOString();
   const liveCameras=new Map(valid.data.filter(camera=>pdvMayStartWithCamera("connected",{
