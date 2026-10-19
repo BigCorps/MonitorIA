@@ -1,0 +1,112 @@
+import "server-only";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
+import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
+
+/** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
+export type PdvMonitoringSale = Readonly<{
+  key: string;
+  cameraId: string;
+  cameraName: string;
+  branchCode: string;
+  terminalId: string;
+  openedAt: string | null;
+  receivedAt: string;
+  registeredUnits: number;
+  cancelledUnits: number;
+  totalAmount: number | null;
+  hasItemCancellation: boolean;
+}>;
+
+const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Não consulta nenhum dado do PDV para quem não tem integração habilitada.
+ * A autorização de monitoramento exige três gates além da senha cadastrada:
+ * checkpoint ativo, orçamento habilitado e vínculo com terminal inventariado.
+ * Erros na consulta retornam lista vazia, preservando a UI normal.
+ */
+export async function loadPdvMonitoringSales(input: Readonly<{
+  organizationId: string;
+  selectedCameraIds?: readonly string[];
+  fromIso: string;
+  toIso: string;
+}>): Promise<PdvMonitoringSale[]> {
+  const {organizationId,fromIso,toIso}=input;
+  if (process.env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
+      !idPattern.test(organizationId) ||
+      !Number.isFinite(Date.parse(fromIso)) || !Number.isFinite(Date.parse(toIso)) ||
+      Date.parse(toIso)<=Date.parse(fromIso) ||
+      Date.parse(toIso)-Date.parse(fromIso)>31*86400_000) return [];
+  const requested=(input.selectedCameraIds??[]).filter(id=>idPattern.test(id)).slice(0,32);
+  if (input.selectedCameraIds?.length && !requested.length) return [];
+
+  const admin=createAdminClient();
+  const [connection,budget,checkpoints,bindings]=await Promise.all([
+    admin.from("pdv_legal_connections").select("organization_id,status")
+      .eq("organization_id",organizationId).maybeSingle(),
+    admin.from("pdv_legal_read_budgets").select("enabled")
+      .eq("organization_id",organizationId).maybeSingle(),
+    admin.from("pdv_legal_sync_checkpoints").select("branch_code,status")
+      .eq("organization_id",organizationId).eq("status","enabled").limit(50),
+    admin.from("pdv_legal_camera_bindings").select("camera_id,organization_id,branch_code,terminal_id,status")
+      .eq("organization_id",organizationId).limit(50),
+  ]);
+  if (connection.error||budget.error||checkpoints.error||bindings.error ||
+      !connection.data || budget.data?.enabled!==true ||
+      !checkpoints.data?.length || !bindings.data?.length) return [];
+
+  const cameras = uniquePdvTerminalCameraKeys((bindings.data??[]).map(row=>({
+    cameraId:String(row.camera_id),organizationId:String(row.organization_id),
+    branchCode:String(row.branch_code),terminalId:String(row.terminal_id),
+    status:String(row.status),
+  }))).filter(row=>
+    (!requested.length || requested.includes(row.cameraId)) &&
+    pdvMonitoringVisibility({
+      requestedOrganizationId:organizationId,
+      connectionOrganizationId:String(connection.data!.organization_id),
+      credentialStatus:String(connection.data!.status),
+      bindingOrganizationId:row.organizationId,
+      cameraId:row.cameraId,branchCode:row.branchCode,
+      terminalId:row.terminalId,bindingStatus:row.status,
+      checkpointStatus:(checkpoints.data??[]).find(cp=>cp.branch_code===row.branchCode)?.status??null,
+      budgetEnabled:true,
+      allowedTerminal:isAuthorizedPdvTerminal(
+        process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,row.branchCode,row.terminalId),
+      featureEnabled:true,
+    })==="connected").slice(0,12);
+  if(!cameras.length)return [];
+
+  // Garante existência de cada câmera na própria organização (client não controla essa lista).
+  const valid=await admin.from("cameras").select("id,name")
+    .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId));
+  if(valid.error||!valid.data)return [];
+  const names=new Map(valid.data.map(c=>[String(c.id),String(c.name)]));
+
+  // Nunca carregar vendas de outros terminais ou de outras filiais.
+  const results=await Promise.all(cameras.filter(c=>names.has(c.cameraId)).map(async camera=>{
+    const {data,error}=await admin.from("pdv_legal_sale_records")
+      .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation")
+      .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
+      .eq("terminal_id",camera.terminalId)
+      .gte("received_at",fromIso).lt("received_at",toIso)
+      .order("received_at",{ascending:false}).limit(50);
+    if(error||!data)return [];
+    return data.flatMap(row=>{
+      const received=String(row.received_at??"");
+      if(!received||!Number.isFinite(Date.parse(received)))return[];
+      return[{
+        key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(encodeURIComponent).join(":"),
+        cameraId:camera.cameraId,cameraName:names.get(camera.cameraId)!,
+        branchCode:camera.branchCode,terminalId:camera.terminalId,
+        openedAt:row.opened_at?String(row.opened_at):null,
+        receivedAt:received,
+        registeredUnits:Number(row.registered_units),
+        cancelledUnits:Number(row.cancelled_units),
+        totalAmount:row.total_amount==null?null:Number(row.total_amount),
+        hasItemCancellation:row.has_item_cancellation===true,
+      }];
+    });
+  }));
+  return results.flat().sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,60);
+}
