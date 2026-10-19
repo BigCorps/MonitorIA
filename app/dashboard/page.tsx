@@ -178,7 +178,7 @@ export default async function DashboardPage({ searchParams }: Props) {
             </span>
             <h1>{greeting(site.timezone)}. Veja o que importa agora.</h1>
             <p>
-              `Monitoramento visual da organização ${organization.name}, sem misturar configurações técnicas com a rotina diária.`
+              Monitoramento visual da organização {organization.name}, sem misturar configurações técnicas com a rotina diária.
             </p>
           </div>
 
@@ -290,7 +290,7 @@ export default async function DashboardPage({ searchParams }: Props) {
             <div className={styles.sectionHeading}>
               <div>
                 <span>
-                  "CÂMERAS E INSTALAÇÃO"
+                  CÂMERAS E INSTALAÇÃO
                 </span>
                 <h2>
                   {setupComplete ? "Tudo conectado" : "Conclua a configuração"}
@@ -342,7 +342,7 @@ export default async function DashboardPage({ searchParams }: Props) {
                   : "Verificação necessária"}
               </strong>
               <p>
-                `Banco ${data.databaseReady ? "conectado" : "indisponível"} · ${sourceContext.agentOnlineCount} computador(es) online · dados guardados por ${data.retention.metadata_days} dias`
+                Banco {data.databaseReady ? "conectado" : "indisponível"} · {sourceContext.agentOnlineCount} computador(es) online · dados guardados por {data.retention.metadata_days} dias
               </p>
             </div>
           </div>
