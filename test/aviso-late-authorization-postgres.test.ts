@@ -29,7 +29,7 @@ test('late final authorization requires the original posted request and all live
   assert.equal(await allowed(),true);
   await db.exec("update public.aviso_dispatches set status='manual_review',reason_code='ack_unknown'");
   assert.equal(await allowed(),false,'reproduce the caller-timeout race');
-  const patch=readFileSync(new URL('../supabase/security-drafts/aviso_gateway_late_authorization.sql',import.meta.url),'utf8');
+  const patch=readFileSync(new URL('../supabase/migrations/20261019221722_aviso_gateway_late_authorization.sql',import.meta.url),'utf8');
   await db.exec(patch);
   assert.equal(await allowed(),true,'original in-flight request can finish');
   assert.equal(await allowed('different'),false);

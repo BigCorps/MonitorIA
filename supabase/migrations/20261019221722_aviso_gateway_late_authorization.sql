@@ -1,4 +1,4 @@
--- Proposed correction only. Do not replay or reset any existing dispatch.
+-- Authorized and applied production correction. Do not replay or reset any existing dispatch.
 -- Final authorization may outlive the caller's HTTP wait while its original
 -- posted request and financial hold are still valid. All other checks remain.
 do $patch$
