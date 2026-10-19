@@ -17,7 +17,9 @@ test("VIP compartilha exatamente a navegação responsiva, logo e menus Standard
   assert.match(sidebar, /id: "overview"/);
   assert.match(sidebar, /id: "monitoring"/);
   assert.match(sidebar, /id: "cameras"/);
-  assert.match(sidebar, /id: "recordings"/);
+  assert.doesNotMatch(sidebar, /id: "recordings"/);
+  // A análise avulsa continua exclusivamente na jornada de primeiro acesso.
+  assert.match(await read("app/dashboard/first-run-setup.tsx"), /href="\/dashboard\/recordings"/);
   assert.match(sidebar, /id: "search"/);
   assert.match(sidebar, /id: "integrations"/);
   assert.match(sidebar, /preview && item\.id !== "overview"/);
