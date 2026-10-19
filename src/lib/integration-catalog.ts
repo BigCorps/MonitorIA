@@ -4,6 +4,7 @@ export const integrationGroups = [
     label: "PDV, restaurante e gestão",
     description: "Sistemas usados no caixa, salão, produção, estoque e gestão do food service.",
     options: [
+      { key: "pdv_legal", label: "PDV Legal" },
       { key: "eye_mobile", label: "Eye Mobile" },
       { key: "grandchef", label: "GrandChef" },
       { key: "saipos", label: "Saipos" },
