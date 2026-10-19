@@ -442,6 +442,7 @@ export function DashboardSidebarClient({
           <button
             type="button"
             className={styles.menuButton}
+            data-variant={variant}
             aria-label={
               open ? "Fechar menu do dashboard" : "Abrir menu do dashboard"
             }
@@ -476,6 +477,7 @@ export function DashboardSidebarClient({
           <button
             type="button"
             aria-label="Fechar menu"
+            data-variant={variant}
             onClick={() => setOpen(false)}
           >
             <MenuIcon open />

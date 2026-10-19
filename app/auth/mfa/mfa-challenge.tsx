@@ -257,7 +257,8 @@ export function MfaChallenge({
         ) : null}
 
         {loading ? (
-          <div className={styles.loading}>
+          <div className={styles.loading} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
             Carregando proteção da conta...
           </div>
         ) : enrollment ? (
@@ -306,10 +307,10 @@ export function MfaChallenge({
               className={styles.primary}
               onClick={verifyEnrollment}
               disabled={working}
+              aria-busy={working}
             >
-              {working
-                ? "Verificando..."
-                : "Ativar e continuar"}
+              {working ? <span className={styles.spinner} aria-hidden="true" /> : null}
+              <span role="status" aria-live="polite">{working ? "Verificando..." : "Ativar e continuar"}</span>
             </button>
           </div>
         ) : factors.length ? (
@@ -361,10 +362,10 @@ export function MfaChallenge({
               className={styles.primary}
               onClick={verifyExisting}
               disabled={working}
+              aria-busy={working}
             >
-              {working
-                ? "Verificando..."
-                : "Confirmar acesso"}
+              {working ? <span className={styles.spinner} aria-hidden="true" /> : null}
+              <span role="status" aria-live="polite">{working ? "Verificando..." : "Confirmar acesso"}</span>
             </button>
           </div>
         ) : (
@@ -379,10 +380,10 @@ export function MfaChallenge({
               className={styles.primary}
               onClick={startEnrollment}
               disabled={working}
+              aria-busy={working}
             >
-              {working
-                ? "Preparando..."
-                : "Configurar autenticador"}
+              {working ? <span className={styles.spinner} aria-hidden="true" /> : null}
+              <span role="status" aria-live="polite">{working ? "Preparando..." : "Configurar autenticador"}</span>
             </button>
           </div>
         )}

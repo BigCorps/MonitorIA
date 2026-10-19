@@ -212,3 +212,28 @@
     margin: 0 auto;
   }
 }
+
+/* Estado de trabalho explícito nas etapas de MFA/TOTP. */
+.primary[aria-busy="true"], .loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
+.spinner {
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mfaSpinnerRotate 0.75s linear infinite;
+}
+@keyframes mfaSpinnerRotate {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; border-right-color: currentColor; }
+}

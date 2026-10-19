@@ -71,3 +71,14 @@ test("QA sem pagamento imita layout da visão geral, sem liberar funcionalidades
   assert.match(actions, /\.eq\("status", "active"\)/);
   assert.doesNotMatch(page, /upsert\(|\.update\(|\.insert\(/);
 });
+
+test("VIP mobile usa dourado no hamburger e fecha menu; Standard mantém a própria cor", async () => {
+  const [sidebar, css] = await Promise.all([
+    read("app/dashboard/dashboard-sidebar-client.tsx"),
+    read("app/dashboard/dashboard-sidebar.module.css"),
+  ]);
+  assert.match(sidebar, /className=\{styles\.menuButton\}[\s\S]*?data-variant=\{variant\}/);
+  assert.match(css, /\.menuButton\[data-variant="vip"\]/);
+  assert.match(css, /\.drawerHeader button\[data-variant="vip"\]/);
+  assert.match(css, /color: #d4af37/);
+});

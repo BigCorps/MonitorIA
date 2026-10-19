@@ -83,3 +83,35 @@
   font-size: 10px;
   line-height: 1.5;
 }
+
+/* Indicador visível enquanto autenticação e redirecionamento estão em curso. */
+.spinner {
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: authSpinnerRotate 0.75s linear infinite;
+}
+
+.button[aria-busy="true"] .fingerprint,
+.button[aria-busy="true"] .googleIcon {
+  display: none;
+}
+
+:global(.auth-submit)[aria-busy="true"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
+@keyframes authSpinnerRotate {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; border-right-color: currentColor; }
+}

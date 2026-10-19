@@ -187,14 +187,16 @@ export function AuthButtons({
           className={`${styles.button} ${styles.passkey}`}
           onClick={signInWithPasskey}
           disabled={loading !== null}
+          aria-busy={loading === "passkey"}
         >
+          {loading === "passkey" ? <span className={styles.spinner} aria-hidden="true" /> : null}
           <span
             className={styles.fingerprint}
             aria-hidden="true"
           >
             ◎
           </span>
-          <span>
+          <span role="status" aria-live="polite">
             {loading === "passkey"
               ? "Validando biometria..."
               : "Entrar com biometria"}
@@ -220,7 +222,9 @@ export function AuthButtons({
           className={`${styles.button} ${styles.google}`}
           onClick={signInWithGoogle}
           disabled={loading !== null}
+          aria-busy={loading === "google"}
         >
+          {loading === "google" ? <span className={styles.spinner} aria-hidden="true" /> : null}
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
@@ -243,7 +247,7 @@ export function AuthButtons({
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
             />
           </svg>
-          <span>
+          <span role="status" aria-live="polite">
             {loading === "google"
               ? "Abrindo Google..."
               : "Continuar com Google"}
