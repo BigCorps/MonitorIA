@@ -43,6 +43,8 @@ export type PdvCameraPairing = Readonly<{
   cameraStatus: string | null;
   operationalAccessEnabled: boolean;
   monitoringAllowed: boolean;
+  lastSeenAt: string | null;
+  nowIso: string;
 }>;
 
 /** Apenas a captura ativa pode disparar o início da consulta; histórico é separado. */
@@ -54,7 +56,12 @@ export function pdvMayStartWithCamera(
     camera.pairingStatus === "paired" &&
     camera.cameraStatus === "online" &&
     camera.operationalAccessEnabled &&
-    camera.monitoringAllowed;
+    camera.monitoringAllowed &&
+    camera.lastSeenAt!==null &&
+    Number.isFinite(Date.parse(camera.lastSeenAt)) &&
+    Number.isFinite(Date.parse(camera.nowIso)) &&
+    Date.parse(camera.lastSeenAt)<=Date.parse(camera.nowIso)+30_000 &&
+    Date.parse(camera.nowIso)-Date.parse(camera.lastSeenAt)<180_000;
 }
 
 /** Em caso de duas câmeras mapeadas ao mesmo caixa, falhar fechado. */

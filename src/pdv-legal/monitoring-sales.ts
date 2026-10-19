@@ -92,7 +92,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
 
   // Garante existência de cada câmera na própria organização (client não controla essa lista).
   const [valid,entitlements]=await Promise.all([
-    admin.from("cameras").select("id,name,status,pairing_status,operational_access_enabled")
+    admin.from("cameras").select("id,name,status,pairing_status,operational_access_enabled,last_seen_at")
       .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId)),
     admin.from("camera_entitlements").select("camera_id,monitoring_allowed")
       .eq("organization_id",organizationId).in("camera_id",cameras.map(c=>c.cameraId)),
@@ -100,11 +100,14 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   if(valid.error||entitlements.error||!valid.data||!entitlements.data)return inactiveSnapshot();
   const activeEntitlements=new Set(entitlements.data.filter(e=>e.monitoring_allowed===true)
     .map(e=>String(e.camera_id)));
+  const nowIso=new Date().toISOString();
   const liveCameras=new Map(valid.data.filter(camera=>pdvMayStartWithCamera("connected",{
     pairingStatus:String(camera.pairing_status??""),
     cameraStatus:String(camera.status??""),
     operationalAccessEnabled:camera.operational_access_enabled===true,
     monitoringAllowed:activeEntitlements.has(String(camera.id)),
+    lastSeenAt:camera.last_seen_at ? String(camera.last_seen_at) : null,
+    nowIso,
   })).map(camera=>[String(camera.id),String(camera.name)]));
   if(!liveCameras.size)return inactiveSnapshot();
 
