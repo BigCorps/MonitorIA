@@ -12,7 +12,7 @@ export function nextLivePdvWindow(input:Readonly<{
   const end=now-60_000; // consultar cedo; overlap recupera vendas que ainda não chegaram à nuvem
   if(end<=start || (last!==null&&end-last<60_000))return null;
   const from=last===null?start:Math.max(start,last-300_000);
-  const to=Math.min(from+300_000,end);
+  const to=Math.min(from+600_000,end);
   if(to<=from)return null;
   return {from:new Date(from).toISOString(),to:new Date(to).toISOString(),recheck:last!==null};
 }
