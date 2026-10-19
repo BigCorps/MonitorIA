@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/src/lib/supabase/client";
+import styles from "./login-auth.module.css";
 
 type Props = { next: string };
 
@@ -63,7 +64,7 @@ export function PasswordLoginForm({ next }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="auth-form">
+    <form onSubmit={handleSubmit} className="auth-form" aria-busy={loading}>
       {errorMessage ? <div className="form-alert error" role="alert">{errorMessage}</div> : null}
 
       <label>
@@ -93,8 +94,9 @@ export function PasswordLoginForm({ next }: Props) {
         <Link href="/forgot-password">Esqueci minha senha</Link>
       </div>
 
-      <button className="auth-submit" type="submit" disabled={loading}>
-        {loading ? "Entrando..." : "Entrar com senha"}
+      <button className="auth-submit" type="submit" disabled={loading} aria-busy={loading}>
+        {loading ? <span className={styles.spinner} aria-hidden="true" /> : null}
+        <span role="status" aria-live="polite">{loading ? "Entrando..." : "Entrar com senha"}</span>
       </button>
     </form>
   );

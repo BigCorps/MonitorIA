@@ -198,6 +198,13 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Ações do menu VIP usam o dourado da marca, mantendo o Standard verde. */
+  .menuButton[data-variant="vip"],
+  .drawerHeader button[data-variant="vip"] {
+    color: #d4af37;
+    border-color: rgba(212, 175, 55, 0.28);
+  }
+
   .menuButton svg,
   .drawerHeader button svg {
     width: 22px;
