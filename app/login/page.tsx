@@ -5,10 +5,7 @@ import {
   getAuthenticatedUser,
   normalizeNextPath,
 } from "@/src/lib/auth";
-import {
-  loginWithPassword,
-  sendMagicLink,
-} from "./actions";
+import { sendMagicLink } from "./actions";
 import { AuthButtons } from "./auth-buttons";
 import { PasswordLoginForm } from "./password-login-form";
 import { SignupWizard } from "./signup-wizard";
@@ -130,7 +127,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 <span>ou use sua senha</span>
               </div>
 
-              <PasswordLoginForm next={next} loginAction={loginWithPassword} />
+              <PasswordLoginForm next={next} />
 
               <div className="auth-divider">
                 <span>não quer usar senha?</span>
