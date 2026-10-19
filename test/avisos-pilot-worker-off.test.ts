@@ -23,7 +23,7 @@ test("cron is bounded and refuses all sends unless every independent gate is ope
    [{path:"/api/cron/avisos",schedule:"* * * * *"}]);
  for(const gate of ["CRON_SECRET","MONITORIA_AVISOS_WORKER_ENABLED",
    "MONITORIA_AVISOS_DELIVERY_ENABLED","aviso_pilot_worker_state",
-   "enabledPilotCount","MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED",
+   "avisoPilotRuntimeAuthorized","MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED",
    "MONITORIA_AVISOS_PROVIDER_PAID_APPROVED","MONITORIA_NOTIFICATIONS_HMAC_SECRET"])
    assert.ok(cron.includes(gate),gate);
  assert.match(cron,/limit:3/);
