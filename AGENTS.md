@@ -103,6 +103,7 @@ Não fazer push direto no GitHub sem pedido explícito.
 ## 10. Skills e revisão de agentes
 
 - Skills são auxiliares e nunca prevalecem sobre código/testes/migrations atuais, `AGENTS.md` ou contratos canônicos existentes.
+- Para decisões médias/críticas, o piloto BigCorps usa as Skills locais `.agents/skills/grill-me` (alinhamento rápido) e `.agents/skills/grill-with-docs` (alinhamento + registro durável). Fluxo, limites e exemplos: `docs/agents/BIGCORPS-PLANNING.md`. Não reabrir decisões já aprovadas nem exigir entrevistas em mudanças triviais; nenhuma Skill dá autorização de implementação ou publicação.
 - As Skills oficiais `supabase` e `supabase-postgres-best-practices` (`supabase/agent-skills`) ficam no escopo do projeto para Codex e Claude Code. Use-as conforme o tema quando a tarefa envolver Auth, cookies/sessão, SSR Supabase, RLS, migrations, Postgres, índices, funções/triggers ou Realtime/Storage.
 - Nenhuma Skill autoriza alteração de produção: sem migration ou `update`/`delete`/configuração em produção sem pedido explícito. Migrations antigas nunca são alteradas; continuam valendo as regras da seção 6.
 - Fluxo preferencial: alteração pequena/trivial usa um agente; alteração crítica usa construtor + revisor independente. Nunca dois agentes escrevem simultaneamente no mesmo branch/worktree.
