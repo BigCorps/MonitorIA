@@ -169,14 +169,9 @@ function readSignupIntake(
   return intake;
 }
 
-export type PasswordLoginState =
-  | { status: "idle" }
-  | { status: "authenticated"; next: string };
-
 export async function loginWithPassword(
-  _previousState: PasswordLoginState,
   formData: FormData,
-): Promise<PasswordLoginState> {
+) {
   const { email, password, next } =
     readCredentials(formData);
 
@@ -228,9 +223,7 @@ export async function loginWithPassword(
     );
   }
 
-  // A transição interna do App Router pode falhar após a renovação dos cookies
-  // (especialmente em webviews). Deixe o cliente navegar com documento completo.
-  return { status: "authenticated", next };
+  redirect(next);
 }
 
 export async function createPasswordAccount(
