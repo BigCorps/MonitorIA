@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
-import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
+import { pdvMonitoringVisibility, pdvMayStartWithCamera, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
 
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
@@ -85,13 +85,25 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   if(!cameras.length)return inactiveSnapshot();
 
   // Garante existência de cada câmera na própria organização (client não controla essa lista).
-  const valid=await admin.from("cameras").select("id,name")
-    .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId));
-  if(valid.error||!valid.data)return inactiveSnapshot();
-  const names=new Map(valid.data.map(c=>[String(c.id),String(c.name)]));
+  const [valid,entitlements]=await Promise.all([
+    admin.from("cameras").select("id,name,status,pairing_status,operational_access_enabled")
+      .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId)),
+    admin.from("camera_entitlements").select("camera_id,monitoring_allowed")
+      .eq("organization_id",organizationId).in("camera_id",cameras.map(c=>c.cameraId)),
+  ]);
+  if(valid.error||entitlements.error||!valid.data||!entitlements.data)return inactiveSnapshot();
+  const activeEntitlements=new Set(entitlements.data.filter(e=>e.monitoring_allowed===true)
+    .map(e=>String(e.camera_id)));
+  const liveCameras=new Map(valid.data.filter(camera=>pdvMayStartWithCamera("connected",{
+    pairingStatus:String(camera.pairing_status??""),
+    cameraStatus:String(camera.status??""),
+    operationalAccessEnabled:camera.operational_access_enabled===true,
+    monitoringAllowed:activeEntitlements.has(String(camera.id)),
+  })).map(camera=>[String(camera.id),String(camera.name)]));
+  if(!liveCameras.size)return inactiveSnapshot();
 
   // Nunca carregar vendas de outros terminais ou de outras filiais.
-  const results=await Promise.all(cameras.filter(c=>names.has(c.cameraId)).map(async camera=>{
+  const results=await Promise.all(cameras.filter(c=>liveCameras.has(c.cameraId)).map(async camera=>{
     const {data,error}=await admin.from("pdv_legal_sale_records")
       .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation")
       .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
@@ -104,7 +116,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       if(!received||!Number.isFinite(Date.parse(received)))return[];
       return[{
         key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(encodeURIComponent).join(":"),
-        cameraId:camera.cameraId,cameraName:names.get(camera.cameraId)!,
+        cameraId:camera.cameraId,cameraName:liveCameras.get(camera.cameraId)!,
         branchCode:camera.branchCode,terminalId:camera.terminalId,
         openedAt:row.opened_at?String(row.opened_at):null,
         receivedAt:received,
