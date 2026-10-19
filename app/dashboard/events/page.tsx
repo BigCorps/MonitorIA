@@ -336,6 +336,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <EventList
             rows={result.rows}
             pdvSales={pdv.sales}
+            pdvClockCalibrated={process.env.PDV_LEGAL_CLOCK_CALIBRATED==="true"}
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page) }}
           />

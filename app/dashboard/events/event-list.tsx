@@ -10,6 +10,7 @@ import { EventThumbnailImage } from "./event-thumbnail";
 import styles from "./events.module.css";
 import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
 import { orderPdvMonitoringTimeline } from "@/src/pdv-legal/monitoring-timeline";
+import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
 
 type Row = SearchEventRow | TimelineSearchRow;
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
   emptyMessage?: string;
   detailParams?: Record<string, string>;
   pdvSales?: readonly PdvMonitoringSale[];
+  pdvClockCalibrated?: boolean;
 };
 
 function detailHref(eventId: string, detailParams: Record<string, string> | undefined) {
@@ -34,7 +36,9 @@ function isProcessing(row: Row): row is TimelineSearchRow {
   return "rowKind" in row && row.rowKind === "analysis";
 }
 
-function CardContents({ event, timezone }: { event: Row; timezone: string }) {
+function CardContents({ event, timezone, sale }: {
+  event: Row; timezone: string; sale?: PdvMonitoringSale;
+}) {
   const processing = isProcessing(event);
   return (
     <>
@@ -70,6 +74,14 @@ function CardContents({ event, timezone }: { event: Row; timezone: string }) {
 
         <p>{event.summary}</p>
 
+        {sale ? (
+          <p><strong>Venda registrada para este horário:</strong>{" "}
+            {countLabel(sale.registeredUnits,"unidade no caixa","unidades no caixa")}
+            {sale.hasItemCancellation
+              ? ` · ${countLabel(sale.cancelledUnits,"unidade cancelada","unidades canceladas")}`
+              : ""}
+            . Associação por horário; a conferência das imagens ainda precisa ser validada.</p>
+        ) : null}
         <div className={styles.meta}>
           {processing ? (
             <>
@@ -148,7 +160,16 @@ export function EventList({
   emptyMessage = "Nenhum acontecimento encontrado com esses filtros.",
   detailParams,
   pdvSales = [],
+  pdvClockCalibrated = false,
 }: Props) {
+  const links=matchPdvSalesByTime(rows.map(event=>({
+    id:event.id,cameraId:event.cameraId,startedAt:event.startedAt,
+    endedAt:event.endedAt,
+  })),pdvSales,pdvClockCalibrated);
+  const saleMap=new Map(pdvSales.map(s=>[s.key,s]));
+  const matchedByEvent=new Map(links.map(link=>[link.eventId,saleMap.get(link.saleKey)!]));
+  const linkedSales=new Set(links.map(link=>link.saleKey));
+  const awaitingSales=pdvSales.filter(s=>!linkedSales.has(s.key));
   if (!rows.length && !pdvSales.length) {
     return (
       <section className={styles.empty}>
@@ -162,8 +183,8 @@ export function EventList({
   return (
     <div className={styles.list}>
 
-      {(pdvSales.length
-        ? orderPdvMonitoringTimeline(rows,pdvSales)
+      {(awaitingSales.length
+        ? orderPdvMonitoringTimeline(rows,awaitingSales)
         : rows.map((event,index)=>({
             kind:"event" as const,key:event.id,when:event.startedAt,eventIndex:index,
           }))
@@ -174,7 +195,7 @@ export function EventList({
         const event=rows[item.eventIndex!];
         return isProcessing(event) ? (
           <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
-            <CardContents event={event} timezone={timezone} />
+            <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} />
           </article>
         ) : (
           <Link key={event.id} href={detailHref(event.id,detailParams)}
