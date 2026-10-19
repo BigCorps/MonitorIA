@@ -18,7 +18,8 @@ async function database():Promise<PGlite>{
     "create schema auth;", "create schema private;",
     "create table auth.users(id uuid primary key);",
     "create table public.organizations(id uuid primary key);",
-    "create table public.cameras(id uuid primary key, organization_id uuid references public.organizations(id));",
+    "create table public.cameras(id uuid primary key, organization_id uuid references public.organizations(id),status text,pairing_status text,operational_access_enabled boolean default false,last_seen_at timestamptz);",
+    "create table public.camera_entitlements(camera_id uuid primary key references public.cameras(id), organization_id uuid references public.organizations(id),monitoring_allowed boolean,capture_ends_at timestamptz);",
     "create table public.camera_profiles(id uuid primary key,camera_id uuid references public.cameras(id),organization_id uuid references public.organizations(id),is_active boolean);",
     "create table public.camera_zones(id uuid primary key,organization_id uuid references public.organizations(id),camera_profile_id uuid references public.camera_profiles(id));",
   ].join("\n"));
@@ -28,6 +29,7 @@ async function database():Promise<PGlite>{
     "20261016040000_pdv_legal_global_read_budget_off.sql",
     "20261016050000_pdv_legal_atomic_batch_off.sql",
     "20261016060000_pdv_legal_leased_sync_off.sql",
+    "20261019190000_pdv_legal_live_camera_gate_off.sql",
   ]) await db.exec(readFileSync("supabase/migrations/"+migration,"utf8"));
   return db;
 }
@@ -163,5 +165,36 @@ test("invalid_payload interrompe imediatamente para revisão, sem novas tentativ
     assert.equal(state.rows[0]?.state,"exhausted");
     assert.equal(state.rows[0]?.attempt_count,1);
     assert.equal(await claim(db),null,"não saltar para segunda janela sem revisão humana");
+  }finally{await db.close();}
+});
+
+test("ativação do PDV exige câmera online recente e não consulta vendas retroativas",async()=>{
+  const db=await database();
+  const cam="00000000-0000-4000-8000-000000000040";
+  const prof="00000000-0000-4000-8000-000000000041";
+  const zone="00000000-0000-4000-8000-000000000042";
+  try{
+    await db.query("insert into public.organizations(id) values($1),($2)",[ORG,OTHER]);
+    await db.query("insert into public.pdv_legal_connections(organization_id,credential_ciphertext,authorization_reference) values($1,'DUMMY-NO-SECRET-PLACEHOLDER','written-authorization-placeholder')",[ORG]);
+    await db.query("insert into public.pdv_legal_read_budgets(organization_id,enabled) values($1,true)",[ORG]);
+    assert.equal((await db.query<{activated:string|null}>("select public.pdv_legal_begin_live_sync($1::uuid,'37766')::text as activated",[ORG])).rows[0]?.activated,null);
+    await db.query("insert into public.cameras(id,organization_id,status,pairing_status,operational_access_enabled,last_seen_at) values($1,$2,'online','paired',true,clock_timestamp())",[cam,ORG]);
+    await db.query("insert into public.camera_entitlements(camera_id,organization_id,monitoring_allowed) values($1,$2,true)",[cam,ORG]);
+    await db.query("insert into public.camera_profiles(id,camera_id,organization_id,is_active) values($1,$2,$3,true)",[prof,cam,ORG]);
+    await db.query("insert into public.camera_zones(id,camera_profile_id,organization_id) values($1,$2,$3)",[zone,prof,ORG]);
+    await db.query("insert into public.pdv_legal_camera_bindings(organization_id,camera_id,branch_code,terminal_id,zone_id) values($1,$2,'37766','8CFE728B0857',$3)",[ORG,cam,zone]);
+    const first=await db.query<{activated:string}>("select public.pdv_legal_begin_live_sync($1::uuid,'37766')::text as activated",[ORG]);
+    assert.ok(first.rows[0]?.activated);
+    const again=await db.query<{activated:string}>("select public.pdv_legal_begin_live_sync($1::uuid,'37766')::text as activated",[ORG]);
+    assert.equal(again.rows[0]?.activated,first.rows[0]?.activated,"não resetar instante inicial");
+    const cp=await db.query<{status:string,last:string|null}>("select status,last_successful_at::text as last from public.pdv_legal_sync_checkpoints where organization_id=$1",[ORG]);
+    assert.deepEqual(cp.rows[0],{status:"enabled",last:null},"checkpoint só avança depois de commit atômico");
+    await db.query("update public.cameras set last_seen_at=clock_timestamp()-interval '10 minutes' where id=$1",[cam]);
+    assert.equal((await db.query<{activated:string|null}>("select public.pdv_legal_begin_live_sync($1::uuid,'37766')::text as activated",[ORG])).rows[0]?.activated,null);
+    assert.equal((await db.query<{activated:string|null}>("select public.pdv_legal_begin_live_sync($1::uuid,'37766')::text as activated",[OTHER])).rows[0]?.activated,null);
+    const roles=await db.query<{a:boolean;s:boolean}>(
+      "select has_function_privilege('authenticated','public.pdv_legal_begin_live_sync(uuid,text)','EXECUTE') a,"+
+      "has_function_privilege('service_role','public.pdv_legal_begin_live_sync(uuid,text)','EXECUTE') s");
+    assert.deepEqual(roles.rows[0],{a:false,s:true});
   }finally{await db.close();}
 });
