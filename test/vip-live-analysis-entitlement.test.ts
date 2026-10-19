@@ -27,7 +27,7 @@ test('VIP live ingestion agrees with grants and preserves legacy authorization p
  insert into vip_contracts values (gen_random_uuid(),'00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000001','active',now()-interval '1 day',now()+interval '29 days','{}',now(),now());`);
  const insert=(start="now()",org="00000000-0000-4000-8000-000000000001")=>db.query<{analysis_plan_code:string}>(`insert into analysis_jobs(organization_id,camera_id,source_agent_id,agent_event_id,started_at) values ('${org}','00000000-0000-4000-8000-000000000002',gen_random_uuid(),gen_random_uuid(),${start}) returning analysis_plan_code`);
  await assert.rejects(insert(),/camera_monitoring_not_allowed/);
- await db.exec(read('20261019121529_vip_live_analysis_entitlement'));
+ await db.exec(read('20261019121733_vip_live_analysis_entitlement'));
  assert.equal((await insert()).rows[0].analysis_plan_code,'intensive');
  await assert.rejects(insert("now()-interval '2 days'"),/camera_monitoring_not_allowed/);
  await assert.rejects(insert('now()', '00000000-0000-4000-8000-000000000009'),/camera_monitoring_not_allowed/);
@@ -45,6 +45,6 @@ test('VIP live ingestion agrees with grants and preserves legacy authorization p
  await db.exec(`insert into recording_sessions values('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','processing','standard',null)`);
  const recording=await db.query<{analysis_plan_code:string}>(`insert into analysis_jobs(organization_id,camera_id,source_agent_id,recording_session_id,started_at) values('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002',gen_random_uuid(),'00000000-0000-4000-8000-000000000004',now()) returning analysis_plan_code`);
  assert.equal(recording.rows[0].analysis_plan_code,'standard');
- await assert.rejects(db.exec(read('20261019121529_vip_live_analysis_entitlement')),/already_present/);
+ await assert.rejects(db.exec(read('20261019121733_vip_live_analysis_entitlement')),/already_present/);
  }finally{await db.close();}
 });
