@@ -4,6 +4,7 @@ import { runAvisoBatch } from "@/src/avisos/worker";
 import { createOneSignalTransport, createGatewayTransport } from "@/src/avisos/transports";
 import { reconcileGatewayBatch } from "@/src/avisos/gateway-client";
 import { runAdminPushTest } from "@/src/avisos/admin-push-test";
+import { avisoPilotRuntimeAuthorized } from "@/src/avisos/worker-state";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -25,9 +26,7 @@ export async function GET(request:NextRequest){
  // authenticated service_role RPC returning coarse operational booleans.
  const {data:raw,error:readError}=await admin.rpc("aviso_pilot_worker_state");
  const status=raw && typeof raw==="object" && !Array.isArray(raw)?raw as Record<string,unknown>:null;
- if(readError || !status || status.deliveryEnabled!==true ||
-    Number(status.globalDailyLimit)<1 || Number(status.globalDailyLimit)>10 ||
-    status.enabledPilotCount!==1)
+ if(readError || !avisoPilotRuntimeAuthorized(status))
   return response({ok:false,error:"runtime_not_authorized"},503);
  const push=process.env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED==="true";
  const paid=process.env.MONITORIA_AVISOS_PROVIDER_PAID_APPROVED==="true" && status.paidEnabled===true;
