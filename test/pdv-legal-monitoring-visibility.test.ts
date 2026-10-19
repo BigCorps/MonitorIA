@@ -27,7 +27,7 @@ test("sem integração, sem vínculo ou só credencial salva => MonitorIA normal
     {checkpointStatus:null},
     {budgetEnabled:false},
     {allowedTerminal:false},
-    {branchCode:"37651"},
+    {branchCode:"37651",allowedTerminal:false},
     {terminalId:"invalid"},
     {cameraId:"invalid"},
   ];
