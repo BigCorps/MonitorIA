@@ -1,4 +1,3 @@
-import "server-only";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
@@ -26,20 +25,27 @@ const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * checkpoint ativo, orçamento habilitado e vínculo com terminal inventariado.
  * Erros na consulta retornam lista vazia, preservando a UI normal.
  */
+export type PdvMonitoringSnapshot = Readonly<{
+  connected: boolean;
+  sales: PdvMonitoringSale[];
+}>;
+
+const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:[] });
+
 export async function loadPdvMonitoringSales(input: Readonly<{
   organizationId: string;
   selectedCameraIds?: readonly string[];
   fromIso: string;
   toIso: string;
-}>): Promise<PdvMonitoringSale[]> {
+}>): Promise<PdvMonitoringSnapshot> {
   const {organizationId,fromIso,toIso}=input;
   if (process.env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
       !idPattern.test(organizationId) ||
       !Number.isFinite(Date.parse(fromIso)) || !Number.isFinite(Date.parse(toIso)) ||
       Date.parse(toIso)<=Date.parse(fromIso) ||
-      Date.parse(toIso)-Date.parse(fromIso)>31*86400_000) return [];
+      Date.parse(toIso)-Date.parse(fromIso)>31*86400_000) return inactiveSnapshot();
   const requested=(input.selectedCameraIds??[]).filter(id=>idPattern.test(id)).slice(0,32);
-  if (input.selectedCameraIds?.length && !requested.length) return [];
+  if (input.selectedCameraIds?.length && !requested.length) return inactiveSnapshot();
 
   const admin=createAdminClient();
   const [connection,budget,checkpoints,bindings]=await Promise.all([
@@ -54,7 +60,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   ]);
   if (connection.error||budget.error||checkpoints.error||bindings.error ||
       !connection.data || budget.data?.enabled!==true ||
-      !checkpoints.data?.length || !bindings.data?.length) return [];
+      !checkpoints.data?.length || !bindings.data?.length) return inactiveSnapshot();
 
   const cameras = uniquePdvTerminalCameraKeys((bindings.data??[]).map(row=>({
     cameraId:String(row.camera_id),organizationId:String(row.organization_id),
@@ -75,12 +81,12 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,row.branchCode,row.terminalId),
       featureEnabled:true,
     })==="connected").slice(0,12);
-  if(!cameras.length)return [];
+  if(!cameras.length)return inactiveSnapshot();
 
   // Garante existência de cada câmera na própria organização (client não controla essa lista).
   const valid=await admin.from("cameras").select("id,name")
     .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId));
-  if(valid.error||!valid.data)return [];
+  if(valid.error||!valid.data)return inactiveSnapshot();
   const names=new Map(valid.data.map(c=>[String(c.id),String(c.name)]));
 
   // Nunca carregar vendas de outros terminais ou de outras filiais.
@@ -108,5 +114,5 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       }];
     });
   }));
-  return results.flat().sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,60);
+  return {connected:true,sales:results.flat().sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,60)};
 }
