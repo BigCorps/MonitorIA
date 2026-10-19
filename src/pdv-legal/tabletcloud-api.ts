@@ -1,0 +1,151 @@
+import { normalizePdvLegalSale } from "./contract";
+import { pdvTransportFailure } from "./read-client";
+import type { TokenGrant } from "./token-lease";
+import type { PdvListingPage, PdvSaleReference } from "./sync-batch";
+import type { SyncWindow } from "./sync-plan";
+
+/** Explicitly authorized provider; never a silent fallback from api.pdvlegal. */
+export const TABLETCLOUD_ORIGIN = "https://api.tabletcloud.com.br";
+export type TabletCloudCredentials = Readonly<{
+  code: string; apiToken: string; integrationUsername: string; integrationPassword: string;
+}>;
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("pdv_payload_invalid");
+  return value as Record<string, unknown>;
+}
+function id(value: unknown): string {
+  const text = String(value ?? "");
+  if (!/^[1-9]\d{0,9}$/.test(text) || Number(text) > 2147483647) throw new Error("pdv_identifier_invalid");
+  return text;
+}
+function mac(value: unknown): string {
+  if (typeof value !== "string" || !/^[A-Fa-f0-9]{12}$/.test(value)) throw new Error("pdv_identifier_invalid");
+  return value.toUpperCase();
+}
+async function response(request: typeof fetch, path: string, init: RequestInit): Promise<unknown> {
+  let result: Response;
+  try {
+    result = await request(new URL(path, TABLETCLOUD_ORIGIN), {
+      ...init, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) { throw pdvTransportFailure(error); }
+  if (!result.ok) throw new Error(result.status === 401 ?
+    (path === "/token" ? "pdv_auth_rejected" : "pdv_token_expired") :
+    result.status === 429 ? "pdv_rate_limited" : result.status >= 500 ? "pdv_provider_unavailable" : "pdv_read_failed");
+  try { return await result.json() as unknown; } catch { throw new Error("pdv_payload_invalid"); }
+}
+export async function requestTabletCloudToken(credentials: TabletCloudCredentials,
+  request: typeof fetch = fetch): Promise<TokenGrant> {
+  id(credentials.code);
+  for (const field of [credentials.apiToken, credentials.integrationUsername, credentials.integrationPassword])
+    if (!field || field.length > 400 || /[\u0000-\u001f]/.test(field)) throw new Error("pdv_credentials_invalid");
+  const row = record(await response(request, "/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams({ grant_type: "password", client_id: credentials.code,
+      client_secret: credentials.apiToken, username: credentials.integrationUsername, password: credentials.integrationPassword }),
+  }));
+  const seconds = typeof row.expires_in === "number" ? row.expires_in :
+    typeof row.expires_in === "string" && /^\d+$/.test(row.expires_in) ? Number(row.expires_in) : NaN;
+  if (typeof row.access_token !== "string" || row.access_token.length < 3 || row.access_token.length > 8192 ||
+      /[\u0000-\u0020]/.test(row.access_token) || !Number.isFinite(seconds) || seconds <= 60 || seconds > 86400 ||
+      String(row.token_type).toLowerCase() !== "bearer") throw new Error("pdv_token_response_invalid");
+  return { accessToken: row.access_token, expiresIn: seconds };
+}
+function get(token: string): RequestInit {
+  if (!token || token.length > 8192 || /[\u0000-\u0020]/.test(token)) throw new Error("pdv_credentials_invalid");
+  return { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } };
+}
+/** Filial endpoint includes fiscal secrets: return code/name only, before any caller sees it. */
+export async function readTabletCloudBranches(token: string, allowedBranchIds: readonly string[], request: typeof fetch = fetch) {
+  if (!allowedBranchIds.length) throw new Error("pdv_source_scope_invalid");
+  allowedBranchIds.forEach(id);
+  const payload = await response(request, "/filial/get", get(token));
+  if (!Array.isArray(payload) || payload.length > 500) throw new Error("pdv_payload_invalid");
+  return payload.flatMap(value => {
+    const row = record(value), code = id(row.codigo);
+    if (!allowedBranchIds.includes(code)) return [];
+    if (typeof row.nome !== "string" || !row.nome.trim() || row.nome.length > 150) throw new Error("pdv_payload_invalid");
+    return [{ code, name: row.nome }];
+  });
+}
+
+/** Preserve offset-less provider timestamps. Storage/conference will fail closed until calibrated. */
+export function projectTabletCloudSale(payload: unknown, ref: PdvSaleReference) {
+  const row = record(payload);
+  if (id(row.loja_id) !== ref.branchId || id(row.venda_id) !== ref.vendaId || mac(row.terminal_id) !== mac(ref.terminalId))
+    throw new Error("pdv_batch_detail_mismatch");
+  if (!Array.isArray(row.itens) || row.itens.length > 2500 ||
+      typeof row.iscancelado !== "boolean" || typeof row.isestornado !== "boolean" ||
+      (row.formaPgtos !== null && row.formaPgtos !== undefined && !Array.isArray(row.formaPgtos)))
+    throw new Error("pdv_payload_invalid");
+  const dto = {
+    vendaId: ref.vendaId, lojaId: ref.branchId, terminalId: mac(ref.terminalId),
+    pontoVendaId: row.pontoVenda, dtAbertura: row.dtabertura, dtRecebimento: row.dtrecebimento,
+    dtEstorno: row.dtestorno, isCancelado: row.iscancelado, isEstornado: row.isestornado,
+    valorTotal: row.valortotal, valorCancelamento: row.valorCancelamento ?? row.valorcancelamento,
+    formaPgtos: Array.isArray(row.formaPgtos) && row.formaPgtos.length ? [{}] : [],
+    itens: row.itens.map(value => {
+      const item = record(value);
+      if (typeof item.iscancelado !== "boolean") throw new Error("pdv_payload_invalid");
+      return { codProduto: item.codproduto, codRef: item.codRef ?? item.codigoVenda,
+        quantidade: item.quantidade, isCancelado: item.iscancelado,
+        dtMovimento: item.dtmovimento, dtCancelamento: item.dtcancelamento };
+    }),
+  };
+  // Validate before returning the minimal DTO consumed by the existing batch.
+  normalizePdvLegalSale(dto);
+  return dto;
+}
+function localDate(value: string, timeZone: string): string {
+  if (!/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value)))
+    throw new Error("pdv_window_invalid");
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(value));
+  const field = (name: string) => parts.find(part => part.type === name)?.value;
+  return `${field("year")}-${field("month")}-${field("day")}T${field("hour")}:${field("minute")}:${field("second")}`;
+}
+export function tabletCloudSalesPath(window: SyncWindow, branchId: string, cursor: string | null, verifiedTimeZone: string) {
+  id(branchId);
+  const page = cursor ?? "1", duration = Date.parse(window.to) - Date.parse(window.from);
+  if (!/^[1-9]\d{0,4}$/.test(page)) throw new Error("pdv_page_invalid");
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 24 * 3600_000) throw new Error("pdv_window_invalid");
+  // Timezone is an explicit, verified server setting. Never infer from browser locale.
+  if (!verifiedTimeZone) throw new Error("pdv_storage_timezone_required");
+  return `/cupom/get/${page}/${encodeURIComponent(localDate(window.from, verifiedTimeZone))}/${encodeURIComponent(localDate(window.to, verifiedTimeZone))}/${branchId}`;
+}
+export async function readTabletCloudSalesPage(token: string, window: SyncWindow, branchId: string,
+  cursor: string | null, verifiedTimeZone: string, request: typeof fetch = fetch): Promise<PdvListingPage> {
+  const page = Number(cursor ?? "1");
+  const row = record(await response(request, tabletCloudSalesPath(window, branchId, cursor, verifiedTimeZone), get(token)));
+  if (row.current_page !== page || !Number.isInteger(row.total_pages) || (row.total_pages as number) < 0 ||
+      (row.total_pages as number) > 99999 || ((row.total_pages as number) < page && !(page === 1 && row.total_pages === 0)) ||
+      !Array.isArray(row.data) || row.data.length > 100 || row.total_on_this_page !== row.data.length ||
+      !Number.isInteger(row.total_records) || (row.total_records as number) < row.data.length ||
+      (row.total_pages === 0 && row.data.length > 0)) throw new Error("pdv_batch_page_invalid");
+  const references = row.data.map(value => {
+    const sale = record(value);
+    if (id(sale.loja_id) !== branchId) throw new Error("pdv_batch_branch_or_key_invalid");
+    return { vendaId: id(sale.venda_id), branchId, terminalId: mac(sale.terminal_id) };
+  });
+  return { references, nextCursor: page < (row.total_pages as number) ? String(page + 1) : null };
+}
+export async function readTabletCloudSale(token: string, ref: PdvSaleReference, authorizedBranchId: string, request: typeof fetch = fetch) {
+  if (ref.branchId !== authorizedBranchId) throw new Error("pdv_batch_branch_or_key_invalid");
+  const path = `/cupom/getByMac/${id(ref.vendaId)}/${id(ref.branchId)}/${mac(ref.terminalId)}`;
+  const result = await response(request, path, get(token));
+  // Live provider detail returns an object; no unverified list/envelope fallback.
+  return projectTabletCloudSale(result, ref);
+}
+
+/** Caller supplies product IDs observed in authorized pilot sale items. No catalog scan. */
+export async function readTabletCloudProduct(token: string, productId: string, observedProductIds: readonly string[], request: typeof fetch = fetch) {
+  id(productId);
+  if (!observedProductIds.includes(productId)) throw new Error("pdv_product_scope_invalid");
+  const row = record(await response(request, `/produtos/get/${productId}`, get(token)));
+  if (id(row.codigo) !== productId) throw new Error("pdv_product_scope_invalid");
+  const reference = row.codigoVenda;
+  const unit = row.unidade;
+  if ((typeof reference !== "string" && typeof reference !== "number") || String(reference).length > 120 ||
+      typeof unit !== "string" || unit.length > 20) throw new Error("pdv_payload_invalid");
+  return { productCode: productId, reference: String(reference), unit };
+}

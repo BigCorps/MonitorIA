@@ -20,7 +20,7 @@ export async function PdvLegalPilotCard(props: {
     {status === "ready_for_configuration" || configured
       ? <PdvLegalCredentialsForm />
       : <p className={styles.pdvPilotNote}>A conexão segura será habilitada após autorização formal,
-          aprovação do banco e preparação do cofre. Nenhum acesso ao PDV foi realizado.
+          aprovação do banco e preparação do cofre. Nenhuma sincronização é iniciada nesta etapa.
           {status === "restricted" ? " Somente o administrador pode gerenciar credenciais." : ""}
         </p>}
     <p className={styles.pdvPilotNote}>Outros fornecedores podem ser solicitados abaixo, sem criar novos menus.{" "}

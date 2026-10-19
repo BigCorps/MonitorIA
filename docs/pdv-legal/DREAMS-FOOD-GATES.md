@@ -1,5 +1,7 @@
 # MonitorIA — Conferência Inteligente / PDV Legal (Dreams Food)
 
+> Atualização vigente: [validação autorizada Tablet Cloud](TABLETCLOUD-VALIDATION-2026-10-19.md). Autenticação, filial, dois MACs, vendas, detalhe, produto e cancelamento parcial confirmados. Produção continua OFF. Este documento preserva a investigação anterior.
+
 > Estado vigente em 19/10/2026: [contrato oficial e resultado real](OFFICIAL-CONTRACT-2026-10-19.md).
 > O restante preserva o histórico dos gates. Requisitos antigos de não autenticar, não consultar
 > filiais e exigir credencial exclusiva não impedem as consultas de leitura explicitamente

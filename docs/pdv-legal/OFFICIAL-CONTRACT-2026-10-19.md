@@ -1,5 +1,7 @@
 # PDV Legal — contrato oficial e validação de 19/10/2026
 
+> Atualização vigente: [validação autorizada Tablet Cloud](TABLETCLOUD-VALIDATION-2026-10-19.md). Autenticação, filial, dois MACs, vendas, detalhe, produto e cancelamento parcial confirmados. Produção continua OFF. Este documento preserva a investigação anterior.
+
 ## Resultado real
 
 Foram executados dois POSTs `/token`, no host oficial, com `grant_type=client_credentials`: primeiro com Código da matriz e depois com código da filial 37766, após confirmar seu cadastro no portal. Ambos usaram o Token API fornecido pelo responsável e retornaram **HTTP 401**. A segunda tentativa foi fundamentada pelo código da filial confirmado no portal e pelo contrato oficial, sem varredura de códigos.
