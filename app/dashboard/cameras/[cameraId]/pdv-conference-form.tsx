@@ -27,7 +27,7 @@ export function PdvConferenceForm(props: {
       <select name="terminalId" required value={terminals.includes(terminalId) ? terminalId : ""} disabled={!branchCode}
         onChange={e => setTerminalId(e.target.value)} style={{padding:10,borderRadius:8,border:"1px solid #b9cad5"}}>
         <option value="" disabled>Selecione o terminal</option>
-        {terminals.map(id => <option key={id} value={id}>{id}</option>)}
+        {terminals.map(id => <option key={id} value={id}>{`Caixa · identificação final ${id.slice(-4)}`}</option>)}
       </select>
     </label>
     <label style={{display:"grid",gap:5,fontSize:12}}>Área de conferência
@@ -39,7 +39,7 @@ export function PdvConferenceForm(props: {
     </label>
     <div><button type="submit" disabled={pending}
       style={{border:0,borderRadius:8,background:"#15765c",color:"#fff",padding:"11px 16px",cursor:"pointer"}}>
-      {pending ? "Salvando..." : "Salvar vínculo em rascunho"}</button></div>
+      {pending ? "Salvando..." : "Salvar configuração"}</button></div>
     {state.status!=="idle"?<p role="status" aria-live="polite">{state.message}</p>:null}
   </form>;
 }
