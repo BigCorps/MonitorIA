@@ -9,3 +9,46 @@
 .qaBanner span{color:#d1c8ae}
 .qaBanner a{color:#f3d16c;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:820px){.qaBanner{margin:12px}}
+
+
+/* VIP project/QA detail screens follow the Standard's light content palette.
+ * Dark sidebar styling remains in vip-shared-theme.css.
+ */
+.main { min-width: 0; background: #f2f5f9; color: #142033; }
+.page { color: #142033; }
+.hero, .projectHero, .aiHero, .section,
+.projectCard, .betaCard, .metrics article, .quickGrid > a,
+.siteCard, .memberList > div, .featureMiniList > div,
+.capacityWarning, .empty, .contractBadge, .betaNotice {
+  background: #ffffff;
+  border-color: #e1e7ee;
+  color: #142033;
+}
+.hero, .projectHero, .aiHero { background: linear-gradient(135deg, #ffffff, #fcf8ec); }
+.hero h1, .projectHero h1, .sectionHeading h2,
+.projectCard h3, .quickGrid strong, .projectTop h3,
+.memberList strong, .featureMiniList strong { color: #142033; }
+.hero p, .projectHero p, .aiHero p, .betaCard p,
+.projectTop small, .quickGrid small, .metrics small,
+.cameraRows span, .siteCard header small { color: #607087; }
+.hero span, .projectHero span, .sectionHeading span,
+.projectCard span, .metrics span, .aiHero span,
+.contractBadge span, .projectHero > div > a { color: #82610e; }
+.metrics strong, .projectTop b, .contractBadge strong,
+.siteCard header b, .projectLink, .sectionHeading > a { color: #71540d; }
+.projectFacts span, .cameraState > b, .siteCard > header,
+.track, .betaCard button, .accountSwitch {
+  background: #f6f8fb;
+  color: #44556b;
+  border-color: #dfe5ed;
+}
+.cameraRows > div { border-top-color: #e5ebf2; }
+.cameraState > b[data-online="true"] { color: #087e60; background: #e6f8f0; }
+.cameraState a, .cameraState button, .projectTabs a { color: #765913; }
+.projectTabs a { border-color: #dfe5ed; background: #fff; }
+.projectTabs a[data-active="true"] { background: #fff8df; border-color: #c5a241; color: #70520c; }
+.assignForm select { background: #fff; color: #142033; border-color: #ccd7e3; }
+.featureMiniList > div > span[data-enabled="true"] { color: #087e60; }
+.qaBanner { background: #fff8df; color: #2d3543; border-color: #d4af37; }
+.qaBanner strong, .qaBanner a { color: #725509; }
+.qaBanner span { color: #4f5c6d; }

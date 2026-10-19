@@ -142,7 +142,7 @@ test("Login compacto mantém os métodos sem guias e alertas removidos pelo prod
 
   assert.match(page, /mesma forma de acesso/i);
   assert.match(page, /Google/);
-  assert.match(page, /loginWithPassword/);
+  assert.match(page, /PasswordLoginForm/);
   assert.match(page, /sendMagicLink/);
   assert.match(page, /SignupWizard/);
   assert.match(page, /wantsSignup/);

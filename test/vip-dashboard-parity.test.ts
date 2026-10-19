@@ -41,7 +41,12 @@ test("VIP com contrato ativo usa a home Standard, sem cópia do mesmo produto", 
   assert.match(standardLayout, /activeVipProject/);
   assert.match(standardLayout, /vip-dashboard-shell/);
   assert.match(standardSidebar, /variant=\{vipActive \? "vip" : "standard"\}/);
-  assert.match(theme, /--dashboard-accent:#d4af37/);
+  // Fundo claro igual ao Standard, textos escuros e dourado somente nos acentos VIP.
+  assert.match(theme, /--dashboard-surface: #ffffff/);
+  assert.match(theme, /--dashboard-text: #142033/);
+  assert.match(theme, /background: #f2f5f9/);
+  assert.match(theme, /--dashboard-accent: #896812/);
+  assert.match(theme, /\.vip-dashboard-shell \.dashboard-sidebar \{[\s\S]*?background: #080b0f/);
   assert.match(css, /var\(--dashboard-surface/);
 });
 

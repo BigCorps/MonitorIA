@@ -1,36 +1,76 @@
-
 /*
- * VIP inherits exactly the Standard dashboard grid/sidebar/responsive shell.
- * Scoped palette overrides only; Standard's CSS and navigation remain canonical.
+ * VIP shares Standard's light dashboard surfaces and typography.
+ * Only the brand accents and dark, gold-trimmed sidebar differ.
+ * Scoping prevents this palette from affecting the Standard dashboard.
  */
 .vip-dashboard-shell {
-  --green: #d4af37;
-  --dashboard-surface: #101318;
-  --dashboard-surface-muted: #11161c;
-  --dashboard-text: #f5f5f4;
-  --dashboard-muted: #a0a9b5;
-  --dashboard-border: #2f343b;
+  --green: #8a6912;
+  --dashboard-surface: #ffffff;
+  --dashboard-surface-muted: #f7fafc;
+  --dashboard-text: #142033;
+  --dashboard-text-strong: #253746;
+  --dashboard-muted: #65758b;
+  --dashboard-border: #e1e7ee;
+  --dashboard-accent: #896812;
+  --dashboard-accent-bright: #d4af37;
+  --dashboard-surface-accent: #fff8df;
+  --dashboard-onaccent: #1f1907;
   min-height: 100vh;
-  background: #07090c;
-  color: #f5f5f4;
+  background: #f2f5f9;
+  color: #142033;
 }
+
+.vip-dashboard-shell .dashboard-shell {
+  background: #f2f5f9;
+  color: #142033;
+}
+
+.vip-dashboard-shell .dashboard-content {
+  background: transparent;
+  color: #142033;
+}
+
+.vip-dashboard-shell .dashboard-header h1 {
+  color: #142033;
+}
+
+.vip-dashboard-shell .dashboard-header p {
+  color: #596c82;
+}
+
+.vip-dashboard-shell .dashboard-header .dashboard-eyebrow,
+.vip-dashboard-shell .dashboard-content .dashboard-eyebrow {
+  color: #82610e;
+}
+
+.vip-dashboard-shell .dashboard-content .back-link {
+  color: #75570e;
+  background: #ffffff;
+  border-color: #dfe5ed;
+}
+
+/* VIP identity retained on the sidebar only. */
 .vip-dashboard-shell .dashboard-sidebar {
   background: #080b0f;
-  border-right: 1px solid rgba(212,175,55,.2);
+  border-right: 1px solid rgba(212, 175, 55, .22);
   color: #f5f5f4;
 }
+
+.vip-dashboard-shell .dashboard-sidebar nav a {
+  color: #b8bec8;
+}
+
 .vip-dashboard-shell .dashboard-sidebar nav a:hover,
 .vip-dashboard-shell .dashboard-sidebar nav a.active {
-  background: rgba(212,175,55,.095);
+  background: rgba(212, 175, 55, .10);
   color: #f2d77b;
 }
+
 .vip-dashboard-shell .dashboard-sidebar nav a.active span,
 .vip-dashboard-shell .dashboard-brand > span:last-child > span {
   color: #d4af37;
 }
-.vip-dashboard-shell .dashboard-sidebar nav a {
-  color: #aeb4bf;
-}
+
 .vip-dashboard-shell .dashboard-sidebar [aria-disabled="true"] {
   display: flex;
   min-height: 43px;
@@ -38,56 +78,35 @@
   align-items: center;
   padding: 0 12px;
   border-radius: 10px;
-  color: #656e7b;
-  opacity: .65;
+  color: #979daa;
+  opacity: .70;
   cursor: not-allowed;
   font-size: 13px;
   font-weight: 700;
 }
-.vip-dashboard-shell .dashboard-brand {
+
+.vip-dashboard-shell .dashboard-brand,
+.vip-dashboard-shell .sidebar-account {
   color: #fafafa;
 }
+
 .vip-dashboard-shell .dashboard-logo-mark {
-  border-color: rgba(212,175,55,.2);
-  background: rgba(212,175,55,.065);
+  border-color: rgba(212, 175, 55, .25);
+  background: rgba(212, 175, 55, .08);
 }
-.vip-dashboard-shell .sidebar-account {
-  color: #f1f3f5;
+
+.vip-dashboard-shell .dashboard-logo-mark img {
+  object-fit: contain;
 }
-.vip-dashboard-shell .dashboard-content {
-  color: #f5f5f4;
+
+.vip-dashboard-shell .dashboard-sidebar .sidebar-account {
+  border-color: rgba(212, 175, 55, .20);
 }
-.vip-dashboard-shell .dashboard-header h1 {
-  color: #f8f8f7;
-}
-.vip-dashboard-shell .dashboard-header p {
-  color: #aeb5bf;
-}
-@media(max-width:980px) {
+
+@media (max-width: 980px) {
   .vip-dashboard-shell .dashboard-sidebar {
     border-right: 0;
-    border-bottom: 1px solid rgba(212,175,55,.19);
+    border-bottom: 1px solid rgba(212, 175, 55, .22);
     background: #080b0f !important;
   }
 }
-
-/* Shared Standard overview on paid VIP routes; layout and markup are unchanged. */
-.vip-dashboard-shell {
-  --dashboard-surface:#101318;
-  --dashboard-surface-muted:#131820;
-  --dashboard-text:#f7f6f1;
-  --dashboard-text-strong:#e6ebef;
-  --dashboard-muted:#9eacba;
-  --dashboard-border:#30353d;
-  --dashboard-accent:#d4af37;
-  --dashboard-accent-bright:#d4af37;
-  --dashboard-surface-accent:#25200e;
-  --dashboard-onaccent:#151208;
-}
-.vip-dashboard-shell .dashboard-shell { background:#07090c; color:#f8f8f6; }
-.vip-dashboard-shell .dashboard-content { background:transparent; }
-.vip-dashboard-shell .dashboard-sidebar .sidebar-account { border-color:rgba(212,175,55,.2); }
-.vip-dashboard-shell .dashboard-header .dashboard-eyebrow,
-.vip-dashboard-shell .dashboard-content .dashboard-eyebrow { color:#d4af37; }
-.vip-dashboard-shell .dashboard-content .back-link { color:#d4af37; }
-.vip-dashboard-shell .dashboard-logo-mark img { object-fit:contain; }
