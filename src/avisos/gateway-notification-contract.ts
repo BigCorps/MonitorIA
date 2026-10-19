@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 const uuid=z.string().uuid();
 export const AVISO_LABELS = {
- restricted_access:'Acesso a área restrita',camera_low_quality:'Imagem com baixa qualidade',process_incomplete:'Processo interrompido',session_long:'Permanência prolongada',object_removed:'Objeto retirado',opening_late:'Abertura fora do horário',establishment_opened:'Loja abriu',queue_excessive:'Fila acima do esperado',camera_offline:'Câmera desconectada',agent_offline:'Computador desconectado',storage_pressure:'Espaço de armazenamento reduzido',clip_failing:'Gravação indisponível',analysis_failing:'Análise não concluída',
+ restricted_access:'Acesso a área restrita',camera_low_quality:'Imagem com baixa qualidade',process_incomplete:'Processo interrompido',session_long:'Permanência prolongada',object_removed:'Objeto retirado',opening_late:'Abertura fora do horário',establishment_opened:'Loja abriu',establishment_closed:'Loja fechou',probable_child:'Provável criança identificada',queue_excessive:'Fila acima do esperado',camera_offline:'Câmera desconectada',agent_offline:'Computador desconectado',storage_pressure:'Espaço de armazenamento reduzido',clip_failing:'Gravação indisponível',analysis_failing:'Análise não concluída',
 } as const;
 export const MONITORIA_TEMPLATE_BODY='O MonitorIA identificou um acontecimento correspondente ao aviso que você configurou.\n\n*Aviso:* {{1}}\n*Câmera:* {{2}}\n*Data e horário:* {{3}}\n\nToque no botão abaixo para consultar o acontecimento e as evidências disponíveis no seu painel.' as const;
 export const MONITORIA_TEMPLATE_NAME='monitoria_aviso_operacional_v1' as const;
