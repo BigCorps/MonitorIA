@@ -36,6 +36,7 @@ import {
 } from "../actions";
 import { ReviewDeleteForm } from "./review-delete-form";
 import styles from "./event-detail.module.css";
+import { loadPdvEventSaleDetails } from "@/src/pdv-legal/event-detail";
 
 export const dynamic = "force-dynamic";
 
@@ -254,6 +255,10 @@ export default async function EventDetailPage({
   ]);
 
   if (!event) notFound();
+  const linkedSale=await loadPdvEventSaleDetails({
+    organizationId:organization.id,eventId:event.id,
+    cameraId:event.cameraId,startedAt:event.startedAt,endedAt:event.endedAt,
+  });
 
   const contextParams = detailContext(rawSearchParams);
   const detailQuery = contextParams.toString();
@@ -356,6 +361,41 @@ export default async function EventDetailPage({
         </header>
 
         <DashboardSectionTabs group="monitoring" />
+        {linkedSale ? (
+          <section className={styles.section} aria-label="Venda relacionada ao horário">
+            <div className={styles.sectionHeading}>
+              <div>
+                <span>CONFERÊNCIA DO CAIXA</span>
+                <h2>Venda registrada neste horário</h2>
+              </div>
+            </div>
+            <p>Identificamos uma venda próxima ao horário desta câmera.
+              A associação ainda depende da conferência das imagens e não indica irregularidade.</p>
+            <p>
+              <strong>{linkedSale.sale.registeredUnits} unidades registradas</strong>
+              {linkedSale.sale.hasItemCancellation
+                ? ` · ${linkedSale.sale.cancelledUnits} unidades canceladas no caixa`
+                : ""}
+              {linkedSale.sale.totalAmount!==null
+                ? ` · ${new Intl.NumberFormat("pt-BR",{
+                    style:"currency",currency:"BRL",
+                  }).format(linkedSale.sale.totalAmount)}`
+                : ""}
+            </p>
+            {linkedSale.items.length ? (
+              <ul>
+                {linkedSale.items.map((item,index)=>(
+                  <li key={index}>
+                    {item.quantity} un. · {item.reference
+                      ? `Código ${item.reference}`
+                      : item.productCode?`Produto ${item.productCode}`:"Produto registrado"}
+                    {item.cancelled ? " · Cancelado no caixa" : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
 
         {!returnToRecording ? (
           <EventNavigationBar

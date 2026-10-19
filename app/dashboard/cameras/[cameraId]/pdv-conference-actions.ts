@@ -24,7 +24,7 @@ export async function savePdvConferenceBinding(
   if (!uuid.test(cameraId) || !uuid.test(zoneId) ||
       !/^[a-zA-Z0-9_-]{1,30}$/.test(branchCode) ||
       !/^[a-zA-Z0-9:_-]{1,60}$/.test(terminalId))
-    return fail("Identificadores inválidos. Confira filial, terminal e zona.");
+    return fail("Confira o caixa, a filial e a área selecionada.");
   if (!isAuthorizedPdvTerminal(process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,
       scope.organizationId, branchCode, terminalId))
     return fail("Filial e terminal precisam ser confirmados na conexão antes da associação.");
@@ -48,6 +48,6 @@ export async function savePdvConferenceBinding(
     configured_by: scope.userId, status: "draft",
     updated_at: new Date().toISOString(),
   }, { onConflict: "organization_id,camera_id" });
-  if (error) return fail("Não foi possível salvar o vínculo com segurança.");
-  return { status: "saved", message: "Associação salva em rascunho. Conferência e avisos continuam desligados." };
+  if (error) return fail("Não foi possível salvar a configuração. Tente novamente.");
+  return { status: "saved", message: "Configuração salva. As vendas aparecerão quando a câmera e a integração estiverem ativas." };
 }

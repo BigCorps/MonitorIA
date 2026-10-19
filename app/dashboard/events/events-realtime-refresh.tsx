@@ -10,6 +10,7 @@ type Props = {
   autoDateRange?: boolean;
   automaticFromDate: string;
   automaticToDate: string;
+  pdvMonitoringEnabled?: boolean;
 };
 type RealtimeState = "connecting" | "live" | "updating" | "offline";
 const REFRESH_DEBOUNCE_MS = 1400;
@@ -20,6 +21,7 @@ export function EventsRealtimeRefresh({
   autoDateRange = false,
   automaticFromDate,
   automaticToDate,
+  pdvMonitoringEnabled = false,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -112,7 +114,7 @@ export function EventsRealtimeRefresh({
     const safetyPoll = window.setInterval(() => {
       if (!active || document.visibilityState !== "visible") return;
       router.refresh();
-    }, SAFETY_POLL_MS);
+    }, pdvMonitoringEnabled ? 15_000 : SAFETY_POLL_MS);
 
     const onVisibility = () => {
       if (active && document.visibilityState === "visible") router.refresh();
@@ -126,7 +128,7 @@ export function EventsRealtimeRefresh({
       document.removeEventListener("visibilitychange", onVisibility);
       void supabase.removeChannel(channel);
     };
-  }, [organizationId, router]);
+  }, [organizationId, router, pdvMonitoringEnabled]);
 
   const label = state === "live"
     ? "Sincronizado"

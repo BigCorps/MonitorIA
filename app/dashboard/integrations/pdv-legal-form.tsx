@@ -8,10 +8,10 @@ const initialPdvPilotActionState: PdvPilotActionState = { status: "idle", messag
 export function PdvLegalCredentialsForm() {
   const [state, action, pending] = useActionState(savePdvLegalCredentials, initialPdvPilotActionState);
   return <form action={action} className={styles.pdvPilotForm} autoComplete="off">
-    <p><strong>Credenciais da integração</strong> · somente administradores. Quando liberada, a validação consulta apenas dados de leitura. Sincronização automática, cobrança e avisos permanecem desligados.</p>
+    <p><strong>Dados de acesso ao PDV</strong> · somente administradores. Quando a conexão estiver pronta, as informações das vendas poderão aparecer no Monitoramento.</p>
     <label>Código da matriz <input name="code" autoComplete="off" required inputMode="numeric" maxLength={10} /></label>
     <label>Token API <input type="password" name="apiToken" autoComplete="new-password" required maxLength={400} /></label>
-    <button type="submit" disabled={pending}>{pending ? "Salvando..." : "Salvar conexão desativada"}</button>
+    <button type="submit" disabled={pending}>{pending ? "Salvando..." : "Salvar dados da conexão"}</button>
     {state.status !== "idle" ? <p role="status" aria-live="polite">{state.message}</p> : null}
     {state.branches ? <div>
       {state.branches.length ? state.branches.map(branch => <p key={branch.code}>

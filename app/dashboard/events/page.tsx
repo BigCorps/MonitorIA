@@ -25,6 +25,7 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
+import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -112,6 +113,22 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     limit,
     offset: (page - 1) * limit,
   });
+
+  // Clientes sem PDV continuam com exatamente a timeline atual.
+  // Vendas filtradas só aparecem com organização, filial, câmera e caixa autorizados.
+  const eligibleCameras = siteId
+    ? cameras.filter(c => c.siteId===siteId &&
+        (!cameraIds.length || cameraIds.includes(c.id))).map(c=>c.id)
+    : cameraIds;
+  const pdv = page===1 && !eventType && !ageGroup && review==="all" &&
+    (!siteId || eligibleCameras.length>0)
+    ? await loadPdvMonitoringSales({
+        organizationId:organization.id,
+        selectedCameraIds:eligibleCameras,
+        fromIso:dateOnlyToIso(fromDate,timeZone),
+        toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
+      })
+    : {connected:false,sales:[]};
 
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
@@ -308,15 +325,18 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             <EventsRealtimeRefresh
               organizationId={organization.id}
               autoDateRange={!customDateRange}
+              pdvMonitoringEnabled={pdv.connected}
               automaticFromDate={defaultFrom}
               automaticToDate={today}
             />
           </div>
         </div>
 
-        {result.rows.length ? (
+        {result.rows.length || pdv.sales.length ? (
           <EventList
             rows={result.rows}
+            pdvSales={pdv.sales}
+            pdvClockCalibrated={process.env.PDV_LEGAL_CLOCK_CALIBRATED==="true"}
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page) }}
           />

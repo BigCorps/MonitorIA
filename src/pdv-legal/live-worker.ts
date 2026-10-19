@@ -1,0 +1,159 @@
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { getAuthorizedPdvBranches } from "./authorized-terminals";
+import { decryptPdvCredentials } from "./credentials";
+import { pdvMayStartWithCamera, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
+import { nextLivePdvWindow } from "./live-window";
+import { makePdvInternalQueue,makePdvGlobalReadBudget,type PdvInternalRpc } from "./supabase-rpc-adapter";
+import { executeTabletCloudSyncBatch } from "./live-sync";
+
+export type PdvCycleResult=Readonly<{
+  status:"off"|"idle"|"committed"|"retry_queued"|"manual_review"|"lease_lost";
+  salesStored:number;
+}>;
+const off=():PdvCycleResult=>({status:"off",salesStored:0});
+const idle=():PdvCycleResult=>({status:"idle",salesStored:0});
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Chamado exclusivamente pela rota protegida. Em ambiente não autorizado,
+ * sai SEM acessar banco ou PDV. Não guarda secrets no Agent nem no browser.
+ */
+export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
+  const env=process.env;
+  const org=env.PDV_LEGAL_PILOT_ORGANIZATION_ID??"";
+  const branch=env.PDV_LEGAL_PILOT_BRANCH_CODE??"";
+  const tz=env.PDV_LEGAL_VERIFIED_TIME_ZONE??"";
+  if(env.PDV_LEGAL_CRON_ENABLED!=="true" ||
+     env.PDV_LEGAL_SYNC_ENABLED!=="true" ||
+     env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
+     env.PDV_LEGAL_CLOCK_CALIBRATED!=="true" ||
+     env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true" ||
+     env.PDV_LEGAL_API_PROVIDER!=="tabletcloud" ||
+     env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true" ||
+     env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true" ||
+     !uuid.test(org)||!/^[1-9]\d{0,9}$/.test(branch)||
+     !tz||!env.PDV_LEGAL_CREDENTIALS_KEY_B64||
+     !env.PDV_LEGAL_INTEGRATION_USERNAME||!env.PDV_LEGAL_INTEGRATION_PASSWORD)
+    return off();
+
+  const authorized=getAuthorizedPdvBranches(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,org)
+    .find(row=>row.code===branch);
+  if(!authorized)return off();
+  const admin=createAdminClient();
+  const connection=await admin.from("pdv_legal_connections")
+    .select("status,credential_ciphertext").eq("organization_id",org).maybeSingle();
+  if(connection.error||connection.data?.status!=="paused"||!connection.data.credential_ciphertext)
+    return off();
+  const bindings=await admin.from("pdv_legal_camera_bindings")
+    .select("camera_id,branch_code,terminal_id,status,zone_id").eq("organization_id",org)
+    .eq("branch_code",branch).eq("status","draft").limit(30);
+  if(bindings.error||!bindings.data?.length)return idle();
+  const unique=uniquePdvTerminalCameraKeys(bindings.data.map(row=>({
+    cameraId:String(row.camera_id),branchCode:String(row.branch_code),
+    terminalId:String(row.terminal_id).toUpperCase(),zoneId:String(row.zone_id),
+  }))).filter(row=>authorized.terminalIds.includes(row.terminalId));
+  if(!unique.length)return idle();
+  // Perfil e zona devem continuar válidos mesmo após mudança do perfil.
+  const zones=await admin.from("camera_zones").select("id,camera_profile_id")
+    .eq("organization_id",org).in("id",unique.map(b=>b.zoneId));
+  if(zones.error||!zones.data?.length)return idle();
+  const profiles=await admin.from("camera_profiles").select("id,camera_id")
+    .eq("organization_id",org).eq("is_active",true)
+    .in("id",zones.data.map(z=>String(z.camera_profile_id)));
+  if(profiles.error||!profiles.data)return idle();
+  const linkedZoneCameras=new Set(profiles.data.flatMap(profile=>
+    zones.data!.filter(zone=>String(zone.camera_profile_id)===String(profile.id))
+      .map(zone=>String(profile.camera_id)+":"+String(zone.id))));
+  const validUnique=unique.filter(b=>linkedZoneCameras.has(b.cameraId+":"+b.zoneId));
+  if(!validUnique.length)return idle();
+
+  const [cams,rights]=await Promise.all([
+    admin.from("cameras")
+      .select("id,status,pairing_status,operational_access_enabled,last_seen_at")
+      .eq("organization_id",org).in("id",validUnique.map(x=>x.cameraId)),
+    admin.from("camera_entitlements")
+      .select("camera_id,monitoring_allowed,capture_ends_at")
+      .eq("organization_id",org).in("camera_id",validUnique.map(x=>x.cameraId)),
+  ]);
+  if(cams.error||rights.error||!cams.data||!rights.data)return idle();
+  const now=new Date();
+  const byCamera=new Map(cams.data.map(row=>[String(row.id),row]));
+  const byRight=new Map(rights.data.map(row=>[String(row.camera_id),row]));
+  const terminals=validUnique.filter(binding=>{
+    const c=byCamera.get(binding.cameraId),right=byRight.get(binding.cameraId);
+    if(!c||!right)return false;
+    if(right.capture_ends_at&&Date.parse(String(right.capture_ends_at))<=now.getTime())
+      return false;
+    return pdvMayStartWithCamera("connected",{
+      pairingStatus:String(c.pairing_status??""),
+      cameraStatus:String(c.status??""),
+      operationalAccessEnabled:c.operational_access_enabled===true,
+      monitoringAllowed:right.monitoring_allowed===true,
+      lastSeenAt:c.last_seen_at?String(c.last_seen_at):null,
+      nowIso:now.toISOString(),
+    });
+  }).map(x=>x.terminalId);
+  if(!terminals.length)return idle();
+
+  const rpc:PdvInternalRpc=async(operation,args)=>{
+    const result=await admin.rpc(operation,args as Record<string,unknown>);
+    return{data:result.data,error:result.error};
+  };
+  // Begin RPC confere outra vez a câmera online e registra o início real.
+  // O checkpoint NÃO é avançado até a gravação atômica do lote.
+  const activation=await admin.rpc("pdv_legal_begin_live_sync",{
+    p_organization_id:org,p_branch_code:branch,
+  });
+  if(activation.error||typeof activation.data!=="string")return off();
+  const checkpoint=await admin.from("pdv_legal_sync_checkpoints")
+    .select("status,last_successful_at,activation_started_at")
+    .eq("organization_id",org).eq("branch_code",branch).maybeSingle();
+  if(checkpoint.error||checkpoint.data?.status!=="enabled")return off();
+
+  const window=nextLivePdvWindow({
+    activatedAt:String(activation.data),
+    lastSuccessfulAt:checkpoint.data.last_successful_at
+      ? String(checkpoint.data.last_successful_at):null,
+    now:now.toISOString(),
+  });
+  if(window){
+    const scheduled=await admin.from("pdv_legal_sync_batches").upsert({
+      organization_id:org,branch_code:branch,
+      window_from:window.from,window_to:window.to,state:"prepared",
+    },{onConflict:"organization_id,branch_code,window_from,window_to",ignoreDuplicates:true});
+    if(scheduled.error)return {status:"manual_review",salesStored:0};
+  }
+
+  let secure;
+  try {
+    secure=decryptPdvCredentials(org,connection.data.credential_ciphertext,
+      env.PDV_LEGAL_CREDENTIALS_KEY_B64);
+  }catch{return {status:"manual_review",salesStored:0};}
+  const globalBudget=makePdvGlobalReadBudget(rpc,org);
+  const reserve=async()=>{
+    // Uma só vaga por HTTP; se outra câmera acabou de consumir a vaga,
+    // aguarda brevemente em vez de marcar venda como falha.
+    for(let attempt=0;attempt<4;attempt++){
+      try{await globalBudget();return;}catch(error){
+        if(!(error instanceof Error)||error.message!=="pdv_rate_limited"||attempt===3)
+          throw error;
+        await new Promise(resolve=>setTimeout(resolve,1100));
+      }
+    }
+  };
+  return executeTabletCloudSyncBatch({
+    organizationId:org,authorizedOrganizationId:org,branchId:branch,terminalIds:terminals,
+    credentials:{
+      code:secure.code,apiToken:secure.apiToken,
+      integrationUsername:env.PDV_LEGAL_INTEGRATION_USERNAME,
+      integrationPassword:env.PDV_LEGAL_INTEGRATION_PASSWORD,
+    },
+    verifiedTimeZone:tz,
+    gate:{
+      explicitlyEnabled:true,formalAuthorizationVerified:true,
+      credentialScopeVerified:true,providerContractVerified:true,
+      clockCalibrated:true,liveCameraLinked:true,
+    },
+    queue:makePdvInternalQueue(rpc),reserveGlobalSlot:reserve,
+  });
+}
