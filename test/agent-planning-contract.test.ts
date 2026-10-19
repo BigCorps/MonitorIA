@@ -9,7 +9,7 @@ test("skills BigCorps de revisão estão instaladas no caminho de projeto", () =
   const documented = ".agents/skills/grill-with-docs/SKILL.md";
   const protocol = "docs/agents/BIGCORPS-PLANNING.md";
   for (const path of [quick, documented, protocol]) {
-    assert.ok(existsSync(path), `ausente: \${path}`);
+    assert.ok(existsSync(path), `ausente: ${path}`);
   }
   assert.match(read(quick), /^name: grill-me$/m);
   assert.match(read(documented), /^name: grill-with-docs$/m);
@@ -27,7 +27,7 @@ test("revisão de requisitos respeita contratos, gates e proibição de publica�
   assert.match(agents, /nunca prevalecem sobre código\/testes\/migrations/i);
   assert.match(protocol, /sem merge na `main` sem autorização explícita/i);
   assert.match(protocol, /não são ferramentas de segurança infalíveis/i);
-  assert.match(quick, /não autoriza push, merge, deploy/i);
-  assert.match(documented, /não.*sobrepõem|nunca.*sobrepõem|nunca.*sobrepõem as fontes canônicas/i);
+  assert.match(quick, /nunca.*autoriza push, merge, deploy/i);
+  assert.match(documented, /hierarquia de verdade estabelecida em/i);
   assert.match(documented, /ADRs/i);
 });
