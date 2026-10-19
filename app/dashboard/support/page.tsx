@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { appConfig } from "@/src/lib/app-config";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
-import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import styles from "./support.module.css";
@@ -56,43 +55,12 @@ const liveHelpItems = [
   },
 ] as const;
 
-const recordingHelpItems = [
-  {
-    title: "Não consigo analisar um arquivo",
-    description:
-      "Confira o formato e a duração do vídeo ou tente selecionar o arquivo novamente.",
-    href: "/dashboard/recordings",
-    action: "Abrir gravações",
-  },
-  {
-    title: "Quero analisar vídeos de outro lugar",
-    description:
-      "Crie outro ambiente de gravação para separar câmeras veiculares, equipamentos sem Wi-Fi ou outros arquivos avulsos.",
-    href: "/dashboard/recordings",
-    action: "Gerenciar ambientes",
-  },
-  {
-    title: "Quero acompanhar uma câmera continuamente",
-    description:
-      "Ambientes de gravação são para arquivos avulsos. Para acompanhamento contínuo, conecte uma câmera ao MonitorIA.",
-    href: "/dashboard/cameras",
-    action: "Conectar câmera",
-  },
-] as const;
-
 export default async function SupportPage() {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
 
-  const sourceContext =
-    await getOrganizationSourceContext(organization.id);
-  const helpItems =
-    sourceContext.mode === "recordings_only"
-      ? recordingHelpItems
-      : sourceContext.mode === "hybrid"
-        ? [...recordingHelpItems, ...liveHelpItems]
-        : liveHelpItems;
+  const helpItems = liveHelpItems;
 
   return (
     <main className="dashboard-shell">

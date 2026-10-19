@@ -107,7 +107,7 @@ test("RC9 planos não mostram ambiente de gravações como offline", () => {
   const selector = read("app/dashboard/plans/plan-selector.tsx");
 
   assert.match(selector, /camera\.sourceKind !== "local_recording"/);
-  assert.match(selector, /Gravações/);
+  assert.match(selector, /Fonte de teste/);
 });
 
 test("RC9 armazenamento conhece sourceKind e não promete clipe para gravação", () => {

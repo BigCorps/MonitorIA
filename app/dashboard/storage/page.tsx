@@ -135,7 +135,7 @@ export default async function StoragePage() {
                     <div>
                       <span>
                         {camera.sourceKind === "local_recording"
-                          ? "Gravações"
+                          ? "Fonte de teste"
                           : "Câmera conectada"}
                         {" · "}Plano {retentionPlanLabel(camera.planCode)}
                       </span>
@@ -218,8 +218,7 @@ export default async function StoragePage() {
             <div className={styles.emptyState}>
               <strong>Nenhuma fonte disponível</strong>
               <p>
-                Cadastre uma câmera ou crie um ambiente de gravações para acompanhar o histórico e os arquivos
-                armazenados.
+                Conecte uma câmera para acompanhar o histórico e as evidências armazenadas.
               </p>
               <Link href="/dashboard/cameras">Abrir câmeras</Link>
             </div>

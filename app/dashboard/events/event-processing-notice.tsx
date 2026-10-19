@@ -19,17 +19,15 @@ export function EventProcessingNotice() {
   const copy =
     mode === "recordings_only"
       ? {
-          title: "Resultados das gravações analisadas",
+          title: "Acontecimentos analisados",
           text:
-            "Os acontecimentos desta tela vêm dos arquivos que você analisou. " +
-            "Novos registros aparecem quando outra gravação é analisada.",
+            "Consulte o histórico dos acontecimentos já analisados.",
         }
       : mode === "hybrid"
         ? {
-            title: "Câmeras conectadas e gravações no mesmo histórico",
+            title: "Histórico de acontecimentos",
             text:
-              "Acontecimentos das câmeras conectadas e dos arquivos analisados aparecem juntos. " +
-              "Use os filtros para consultar uma fonte específica.",
+              "Consulte os acontecimentos em um só lugar e use os filtros disponíveis.",
           }
         : {
             title:

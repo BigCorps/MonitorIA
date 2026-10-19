@@ -347,7 +347,7 @@ export function PlanSelector({
                         {camera.siteName}
                         {" · "}
                         {camera.sourceKind === "local_recording"
-                          ? "Gravações"
+                          ? "Fonte de teste"
                           : "Câmera conectada"}
                         {excluded
                           ? " · não será incluída na cobrança"

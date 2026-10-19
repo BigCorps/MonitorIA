@@ -126,74 +126,17 @@ export default async function DashboardPage({ searchParams }: Props) {
     }
   }
 
-  const recordingOnly =
-    sourceContext.mode === "recordings_only";
-  const hybrid = sourceContext.mode === "hybrid";
-
-  const progress = recordingOnly
-    ? [
-        true,
-        sourceContext.recordingEnvironmentCount > 0,
-      ]
-    : hybrid
-      ? [
-          true,
-          sourceContext.liveCameraCount > 0,
-          sourceContext.recordingEnvironmentCount > 0,
-          sourceContext.agentCount > 0,
-        ]
-      : [
-          true,
-          sourceContext.liveCameraCount > 0,
-          sourceContext.agentCount > 0,
-        ];
-
+  // A página comercial apresenta apenas o monitoramento contínuo.
+  // A análise avulsa permanece exclusiva da jornada de primeiro acesso.
+  const progress = [true, sourceContext.liveCameraCount > 0, sourceContext.agentCount > 0];
   const completed = progress.filter(Boolean).length;
   const setupComplete = completed === progress.length;
 
   const metrics = [
-    ...(recordingOnly
-      ? [
-          {
-            label: "Ambientes",
-            value: String(
-              sourceContext.recordingEnvironmentCount,
-            ),
-            helper: "para envio de arquivos",
-          },
-          {
-            label: "Modo de uso",
-            value: "Gravações",
-            helper: "arquivos avulsos, sem câmera online",
-          },
-        ]
-      : [
-          {
-            label: "Câmeras conectadas",
-            value: String(sourceContext.liveCameraCount),
-            helper: sourceContext.liveCameraCount
-              ? "monitoramento contínuo"
-              : "aguardando configuração",
-          },
-          {
-            label: "Computadores online",
-            value: String(sourceContext.agentOnlineCount),
-            helper: sourceContext.agentOnlineCount
-              ? "monitoramento contínuo ativo"
-              : "nenhum computador online",
-          },
-        ]),
-    ...(hybrid
-      ? [
-          {
-            label: "Ambientes de gravação",
-            value: String(
-              sourceContext.recordingEnvironmentCount,
-            ),
-            helper: "arquivos enviados separadamente",
-          },
-        ]
-      : []),
+    { label: "Câmeras conectadas", value: String(sourceContext.liveCameraCount),
+      helper: sourceContext.liveCameraCount ? "monitoramento contínuo" : "aguardando configuração" },
+    { label: "Computadores online", value: String(sourceContext.agentOnlineCount),
+      helper: sourceContext.agentOnlineCount ? "monitoramento contínuo ativo" : "nenhum computador online" },
     {
       label: "Hoje",
       value: String(data.eventsToday),
@@ -210,50 +153,11 @@ export default async function DashboardPage({ searchParams }: Props) {
     },
   ];
 
-  const steps = recordingOnly
-    ? [
-        {
-          title: "Local cadastrado",
-          text: `${site.name} · ${site.timezone}`,
-        },
-        {
-          title: "Ambientes de gravação",
-          text: `${sourceContext.recordingEnvironmentCount} ambiente(s) para arquivos avulsos.`,
-        },
-      ]
-    : hybrid
-      ? [
-          {
-            title: "Local cadastrado",
-            text: `${site.name} · ${site.timezone}`,
-          },
-          {
-            title: "Câmeras conectadas",
-            text: `${sourceContext.liveCameraCount} fonte(s) de monitoramento contínuo.`,
-          },
-          {
-            title: "Ambientes de gravação",
-            text: `${sourceContext.recordingEnvironmentCount} ambiente(s) para arquivos avulsos.`,
-          },
-          {
-            title: "Computador configurado",
-            text: "Monitoramento contínuo disponível para as câmeras conectadas.",
-          },
-        ]
-      : [
-          {
-            title: "Local cadastrado",
-            text: `${site.name} · ${site.timezone}`,
-          },
-          {
-            title: "Câmera cadastrada",
-            text: "Nome, local e perfil de monitoramento definidos.",
-          },
-          {
-            title: "Computador conectado",
-            text: "Monitoramento e envio de acontecimentos funcionando.",
-          },
-        ];
+  const steps = [
+    { title: "Local cadastrado", text: `${site.name} · ${site.timezone}` },
+    { title: "Câmera cadastrada", text: "Nome, local e perfil de monitoramento definidos." },
+    { title: "Computador conectado", text: "Monitoramento e envio de acontecimentos funcionando." },
+  ];
 
   return (
     <main className="dashboard-shell">
@@ -272,30 +176,14 @@ export default async function DashboardPage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">
               VISÃO GERAL · {site.name.toUpperCase()}
             </span>
-            <h1>
-              {greeting(site.timezone)}.{" "}
-              {recordingOnly
-                ? "Veja o que suas gravações já mostraram."
-                : hybrid
-                  ? "Veja câmeras conectadas e gravações em um só lugar."
-                  : "Veja o que importa agora."}
-            </h1>
+            <h1>{greeting(site.timezone)}. Veja o que importa agora.</h1>
             <p>
-              {recordingOnly
-                ? `Analise arquivos avulsos da organização ${organization.name} sem precisar manter uma câmera conectada.`
-                : hybrid
-                  ? `Acompanhe o monitoramento contínuo e consulte também os arquivos enviados pela organização ${organization.name}.`
-                  : `Monitoramento visual da organização ${organization.name}, sem misturar configurações técnicas com a rotina diária.`}
+              Monitoramento visual da organização {organization.name}, sem misturar configurações técnicas com a rotina diária.
             </p>
           </div>
 
-          <Link
-            href={recordingOnly ? "/dashboard/recordings" : "/dashboard/events"}
-            className="back-link"
-          >
-            {recordingOnly
-              ? "Analisar gravação →"
-              : "Abrir monitoramento →"}
+          <Link href="/dashboard/events" className="back-link">
+            Abrir monitoramento →
           </Link>
         </header>
 
@@ -402,18 +290,10 @@ export default async function DashboardPage({ searchParams }: Props) {
             <div className={styles.sectionHeading}>
               <div>
                 <span>
-                  {recordingOnly
-                    ? "GRAVAÇÕES"
-                    : hybrid
-                      ? "CÂMERAS E GRAVAÇÕES"
-                      : "CÂMERAS E INSTALAÇÃO"}
+                  CÂMERAS E INSTALAÇÃO
                 </span>
                 <h2>
-                  {setupComplete
-                    ? recordingOnly
-                      ? "Pronto para analisar arquivos"
-                      : "Tudo conectado"
-                    : "Conclua a configuração"}
+                  {setupComplete ? "Tudo conectado" : "Conclua a configuração"}
                 </h2>
               </div>
               <span
@@ -440,31 +320,8 @@ export default async function DashboardPage({ searchParams }: Props) {
             </div>
 
             <div className={styles.cardActions}>
-              {recordingOnly ? (
-                <>
-                  <Link href="/dashboard/recordings">
-                    Abrir gravações
-                  </Link>
-                  <Link href="/dashboard/cameras">
-                    Conectar câmeras
-                  </Link>
-                  <Link href="/dashboard/cameras/connections">
-                    Como conectar
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <Link href="/dashboard/cameras">
-                    Gerenciar câmeras
-                  </Link>
-                  <Link href="/dashboard/recordings">
-                    Gravações avulsas
-                  </Link>
-                  <Link href="/dashboard/installer">
-                    Instalação
-                  </Link>
-                </>
-              )}
+              <Link href="/dashboard/cameras">Gerenciar câmeras</Link>
+              <Link href="/dashboard/installer">Instalação</Link>
             </div>
           </section>
         </div>
@@ -485,23 +342,13 @@ export default async function DashboardPage({ searchParams }: Props) {
                   : "Verificação necessária"}
               </strong>
               <p>
-                {recordingOnly
-                  ? `Histórico disponível · ${sourceContext.recordingEnvironmentCount} ambiente(s) de gravação · dados guardados por ${data.retention.metadata_days} dias`
-                  : `Banco ${data.databaseReady ? "conectado" : "indisponível"} · ${sourceContext.agentOnlineCount} computador(es) online · dados guardados por ${data.retention.metadata_days} dias`}
+                Banco {data.databaseReady ? "conectado" : "indisponível"} · {sourceContext.agentOnlineCount} computador(es) online · dados guardados por {data.retention.metadata_days} dias
               </p>
             </div>
           </div>
 
-          <Link
-            href={
-              recordingOnly
-                ? "/dashboard/recordings"
-                : "/dashboard/camera-health"
-            }
-          >
-            {recordingOnly
-              ? "Analisar outra gravação →"
-              : "Ver funcionamento das câmeras →"}
+          <Link href="/dashboard/camera-health">
+            Ver funcionamento das câmeras →
           </Link>
         </section>
       </section>

@@ -81,7 +81,7 @@ async function redirectOverviewAfterTrial(input: {
       : trial.camera;
 
     if (relation?.source_kind === "local_recording") {
-      redirect("/dashboard/recordings");
+      redirect("/dashboard/trial");
     }
 
     redirect("/dashboard/trial");
