@@ -98,7 +98,7 @@ async function fixture() {
   await db.exec(`ALTER TABLE public.events ADD COLUMN created_at timestamptz DEFAULT clock_timestamp()-interval '1 minute', ADD COLUMN site_id uuid DEFAULT '${site}', ADD COLUMN profile_id uuid DEFAULT '${user}', ADD COLUMN analyzed_payload jsonb DEFAULT '{"people":[{"apparentAgeGroup":"child","apparentAgeGroupConfidence":0.8}]}', ADD COLUMN requires_review boolean DEFAULT true;
     CREATE TABLE public.camera_profiles(id uuid,organization_id uuid,camera_id uuid,is_active boolean,monitoring_goals jsonb);
     INSERT INTO public.camera_profiles VALUES('${user}','${org}','${camera}',true,'["PROINF_CHILD_ADULT_CLASSIFICATION"]');`);
-  await db.exec(read("20261019122648_aviso_closure_and_probable_child"));
+  await db.exec(read("20261019123023_aviso_closure_and_probable_child"));
   return db;
 }
 
