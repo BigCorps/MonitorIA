@@ -2,7 +2,7 @@
 
 ## Status em 15/10/2026
 Branch: `feature/pdvlegal-conferencia-inteligente`; derivada da main, **não** da branch Avisos #33.
-O cliente piloto é **Dreams Food**, filial **Ideal Life** (confirmada por Walmir e pelo técnico em 17/10/2026). **Código/id da Ideal Life ainda pendente.** Há referência à filial MANHATTHAN (37651), mas **não é a filial escolhida para o piloto**. A Ideal Life tem 2 terminais; seus `terminalId` ainda precisam ser confirmados.
+O cliente piloto é **Dreams Food**, filial **Ideal Life** (confirmada por Walmir e pelo técnico em 17/10/2026). **Código Ideal Life no licenciamento: 37766; confirmar campo correspondente na API.** Há referência à filial MANHATTHAN (37651), mas **não é a filial escolhida para o piloto**. A Ideal Life tem 2 terminais; seus `terminalId` ainda precisam ser confirmados.
 Não usar o nome Rios Potengi como razão social; era uma referência à ocorrência/condomínio.
 Pilotagem de **30 dias** é autorização comercial excepcional, NÃO o trial padrão de 24h/60min.
 Não habilitar produção, credenciais, sync, IA adicional ou notificações automaticamente.
@@ -16,6 +16,16 @@ Configuração de credenciais exige **ambas** as flags `PDV_LEGAL_PILOT_CONFIG_E
 - O relato de tempo de disponibilização continua em torno de **90 segundos após pagamento**, medição preliminar, não garantia contratual.
 - Próximo passo aceito pelo técnico: demonstração de integração do aplicativo dele. Confirmar origem da credencial, valor de `clientid`, cabeçalhos, corpo `POST /token`, filtro da filial, paginação, detalhe do cupom, controle de data/fuso e operação offline. **Não enviar nem registrar segredos em gravações, prints, chat ou repositório**.
 - A credencial de matriz, mesmo exclusiva para integração, **não tem escopo somente leitura no fornecedor**. Bloquear operações e endpoints não permitidos no backend, limitar por autorização escrita às filiais autorizadas e não consultar dados fiscais/pessoais.
+
+## Evidência da reunião de 19/10/2026 (gravação analisada; sem segredos)
+- Tela E-TECH Copiloto demonstra cadastro de Código + Token e seleção de uma entre 6 filiais. A credencial principal pertence à matriz.
+- Tela de licenciamento TabletCloud identifica Dreams Foods CD: código 31142 e Ideal Life: código 37766. São códigos no licenciamento; confirmar com Evando se 37766 é o parâmetro efetivo de filial na API PDV Legal (lojaId, codFilial ou outro).
+- Em parte do vídeo o E-TECH mostra Green Plaza (37653) como filial ativa, não a Ideal Life. Não confundir com o piloto.
+- A gravação NÃO demonstra corpo POST /token, clientid efetivo, requests/responses GET /v1/venda, paginação, detalhamento de venda, terminalId dos dois caixas Ideal Life ou autorização formal.
+- A interface TabletCloud demonstra um serviço terceiro, diferente do Swagger de vendas PDV Legal. Nunca usar seu webhook/API como substituto automático do PDV Legal.
+- Segurança: Token API e senha de serviço terceiro foram expostos nas mensagens/gravação. Solicitar rotação/reemissão, usar credencial exclusiva e segura, não copiar segredos para código, logs, GitHub, Vercel ou documentação. Confirmar autorização escrita Dreams Food.
+- Todas as flags, migrations, filas, autenticação real e Avisos permanecem OFF; apenas documentação e códigos não secretos foram atualizados.
+- Próximo material: Swagger JSON/Postman e exemplos sanitizados para POST /token, filtro filial/terminal, listagem/detalhe, 401/429, horário/offline; confirmar IDs dos dois terminais, horários e autorização.
 
 ## Fonte técnica do fornecedor (relato do integrador, requer Swagger e homologação)
 - `POST /token`: client_credentials, Código + Token API; JWT + expires_in (~8h), header Bearer e `clientid`.
