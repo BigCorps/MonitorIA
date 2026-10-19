@@ -9,7 +9,7 @@ const LOCAL = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?$/;
 export function instantFromPdvLocal(value:unknown,verifiedTimeZone:string):string|null {
   if(value===null || value===undefined)return null;
   if(typeof value!=="string")throw new Error("pdv_time_invalid");
-  if( || /^0001-01-01(?:[T ]|$)/.test(value))return null;
+  if(/^0001-01-01(?:[T ]|$)/.test(value))return null;
   if(!verifiedTimeZone||!Intl.supportedValuesOf("timeZone").includes(verifiedTimeZone))
     throw new Error("pdv_timezone_not_verified");
   if(ZONED.test(value)){
