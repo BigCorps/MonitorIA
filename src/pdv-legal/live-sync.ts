@@ -1,4 +1,5 @@
-import { createTabletCloudSource, type TabletCloudCredentials } from "./tabletcloud-source";
+import { createTabletCloudSource } from "./tabletcloud-source";
+import type { TabletCloudCredentials } from "./tabletcloud-api";
 import { preparePdvLegalBatch } from "./sync-batch";
 import { preparePdvAuditStorageRows } from "./storage-rows";
 import type { PdvBatchQueue, PdvSyncIteration } from "./sync-iteration";
@@ -43,9 +44,10 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
   if(lease.organizationId!==input.organizationId||lease.branchId!==input.branchId)
     return {status:"manual_review",salesStored:0};
 
+  const activeLease=lease;
   let leaseLost=false;
   async function requireLease(){
-    if(!(await input.queue.renew(lease))){
+    if(!(await input.queue.renew(activeLease))){
       leaseLost=true;
       throw new Error("pdv_lease_lost");
     }
