@@ -35,11 +35,12 @@ const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:
 export async function loadPdvMonitoringSales(input: Readonly<{
   organizationId: string;
   selectedCameraIds?: readonly string[];
-  fromIso: string;
-  toIso: string;
+  fromIso: string | null;
+  toIso: string | null;
 }>): Promise<PdvMonitoringSnapshot> {
   const {organizationId,fromIso,toIso}=input;
   if (process.env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
+      !fromIso || !toIso ||
       !idPattern.test(organizationId) ||
       !Number.isFinite(Date.parse(fromIso)) || !Number.isFinite(Date.parse(toIso)) ||
       Date.parse(toIso)<=Date.parse(fromIso) ||
