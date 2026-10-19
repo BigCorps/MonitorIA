@@ -40,6 +40,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
 }>): Promise<PdvMonitoringSnapshot> {
   const {organizationId,fromIso,toIso}=input;
   if (process.env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
+      (process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID &&
+       process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId) ||
       !fromIso || !toIso ||
       !idPattern.test(organizationId) ||
       !Number.isFinite(Date.parse(fromIso)) || !Number.isFinite(Date.parse(toIso)) ||
@@ -49,9 +51,13 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   if (input.selectedCameraIds?.length && !requested.length) return inactiveSnapshot();
 
   const admin=createAdminClient();
-  const [connection,budget,checkpoints,bindings]=await Promise.all([
-    admin.from("pdv_legal_connections").select("organization_id,status")
-      .eq("organization_id",organizationId).maybeSingle(),
+  // Sem credenciais da organização não consultar orçamentos, câmeras ou vendas.
+  const connection=await admin.from("pdv_legal_connections")
+    .select("organization_id,status").eq("organization_id",organizationId).maybeSingle();
+  if(connection.error||!connection.data||connection.data.status!=="paused")
+    return inactiveSnapshot();
+
+  const [budget,checkpoints,bindings]=await Promise.all([
     admin.from("pdv_legal_read_budgets").select("enabled")
       .eq("organization_id",organizationId).maybeSingle(),
     admin.from("pdv_legal_sync_checkpoints").select("branch_code,status")
@@ -59,8 +65,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     admin.from("pdv_legal_camera_bindings").select("camera_id,organization_id,branch_code,terminal_id,status")
       .eq("organization_id",organizationId).limit(50),
   ]);
-  if (connection.error||budget.error||checkpoints.error||bindings.error ||
-      !connection.data || budget.data?.enabled!==true ||
+  if (budget.error||checkpoints.error||bindings.error ||
+      budget.data?.enabled!==true ||
       !checkpoints.data?.length || !bindings.data?.length) return inactiveSnapshot();
 
   const cameras = uniquePdvTerminalCameraKeys((bindings.data??[]).map(row=>({
