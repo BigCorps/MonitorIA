@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import styles from "./dashboard-sidebar.module.css";
-import { useDashboardSourceContext } from "./dashboard-source-context";
 
 export type DashboardSection =
   | "overview"
@@ -34,7 +33,6 @@ type NavId =
   | "overview"
   | "monitoring"
   | "cameras"
-  | "recordings"
   | "avisos"
   | "integrations"
   | "search"
@@ -114,17 +112,6 @@ const baseItems: NavigationItem[] = [
     ),
   },
   {
-    id: "recordings",
-    href: "/dashboard/recordings",
-    label: "Gravações",
-    icon: (
-      <Icon>
-        <rect x="3" y="5" width="18" height="14" rx="3" />
-        <path d="m10 9 5 3-5 3V9Z" />
-      </Icon>
-    ),
-  },
-  {
     id: "avisos",
     href: "/dashboard/avisos",
     label: "Avisos",
@@ -185,8 +172,9 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     return "cameras";
   }
 
+  // O teste de arquivos continua acessível pela jornada de onboarding.
   if (pathname.startsWith("/dashboard/recordings")) {
-    return "recordings";
+    return "cameras";
   }
 
   if (
@@ -229,7 +217,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
   const map: Record<DashboardSection, NavId> = {
     overview: "overview",
     cameras: "cameras",
-    recordings: "recordings",
+    recordings: "cameras",
     installer: "cameras",
     events: "monitoring",
     sessions: "monitoring",
@@ -396,27 +384,13 @@ export function DashboardSidebarClient({
   preview = false,
 }: Props) {
   const pathname = usePathname();
-  const { mode } = useDashboardSourceContext();
   const [open, setOpen] = useState(false);
   const drawerId = useId();
   const current = resolvedActive(pathname, active);
 
   const items = useMemo(
-    () => [
-      ...baseItems.map((item) =>
-        item.id === "monitoring"
-          ? {
-              ...item,
-              label:
-                mode === "recordings_only"
-                  ? "Análises"
-                  : "Monitoramento",
-            }
-          : item,
-      ),
-      ...(isInternalOperator && !preview ? [adminItem] : []),
-    ],
-    [isInternalOperator, mode, preview],
+    () => [...baseItems, ...(isInternalOperator && !preview ? [adminItem] : [])],
+    [isInternalOperator, preview],
   );
 
   const navigationItems = items.map((item) => ({

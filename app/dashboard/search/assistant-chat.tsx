@@ -665,7 +665,7 @@ export function AssistantChat({
                     {mode === "hybrid"
                       ? ` · ${
                           camera.sourceKind === "local_recording"
-                            ? "Gravações"
+                            ? "Fonte de teste"
                             : "Câmera conectada"
                         }`
                       : ""}

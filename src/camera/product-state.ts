@@ -155,11 +155,11 @@ function standardAction(
     return {
       label:
         input.sourceKind === "local_recording"
-          ? "Começar análise"
+          ? "Conectar câmera"
           : "Verificar monitoramento",
       href:
         input.sourceKind === "local_recording"
-          ? `/dashboard/recordings?source=${encodeURIComponent(input.id)}`
+          ? "/dashboard/cameras"
           : `/dashboard/cameras/${encodeURIComponent(input.id)}?setup=guided#perfil-inteligente`,
     };
   }

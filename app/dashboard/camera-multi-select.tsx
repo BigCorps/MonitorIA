@@ -123,7 +123,7 @@ export function CameraMultiSelect({
                         <small>
                           {" · "}
                           {camera.sourceKind === "local_recording"
-                            ? "Gravações"
+                            ? "Fonte de teste"
                             : "Câmera conectada"}
                         </small>
                       ) : null}
@@ -147,7 +147,7 @@ export function CameraMultiSelect({
             {mode === "recordings_only"
               ? "Selecione um ou mais ambientes. “Todos” mantém a visão consolidada."
               : mode === "hybrid"
-                ? "Selecione uma ou mais fontes. “Todas” reúne câmeras conectadas e gravações."
+                ? "Selecione uma ou mais fontes. “Todas” mantém a visão consolidada."
                 : "Selecione uma ou mais câmeras. “Todas” mantém a visão consolidada; “Somente esta” isola uma câmera em um clique."}
           </small>
         </div>

@@ -82,20 +82,16 @@ export default async function CameraHealthPage({ searchParams }: Props) {
               <h1>Funcionamento das câmeras</h1>
               <p>
                 Esta área acompanha câmeras conectadas continuamente.
-                Ambientes de gravação não ficam online ou offline.
               </p>
             </div>
           </header>
           <DashboardSectionTabs group="monitoring" />
           <section className={styles.introCard}>
             <div>
-              <strong>Seus ambientes de gravação não precisam ficar online</strong>
-              <p>
-                Para arquivos avulsos, basta abrir Gravações e escolher um vídeo.
-                Se quiser acompanhamento contínuo, conecte uma câmera ao MonitorIA.
-              </p>
+              <strong>Conecte suas câmeras para acompanhar o funcionamento</strong>
+              <p>Assim que uma câmera estiver conectada, você poderá acompanhar sua comunicação e a qualidade das imagens.</p>
             </div>
-            <Link href="/dashboard/recordings">Abrir gravações</Link>
+            <Link href="/dashboard/cameras">Conectar câmeras</Link>
           </section>
         </main>
       </div>

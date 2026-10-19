@@ -97,7 +97,7 @@ export default async function OperationsPage({
             <h1>Alertas</h1>
             <p>
               {recordingOnly
-                ? "Veja avisos da conta que realmente precisam de atenção. Ambientes de gravação não geram alertas de câmera offline ou falta de sinal."
+                ? "Veja avisos da conta que precisam de atenção. Os alertas de conexão ficam disponíveis quando você conectar suas câmeras."
                 : "Uma caixa única para situações que podem precisar da sua atenção, desde conexão de câmeras até desvios de rotina e processos."}
             </p>
           </div>

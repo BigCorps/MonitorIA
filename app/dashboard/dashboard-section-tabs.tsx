@@ -56,20 +56,18 @@ function monitoringNotice(
   ) {
     if (recordingOnly) {
       return {
-        title: "Resultados das gravações analisadas",
+        title: "Acontecimentos analisados",
         text:
-          "Os acontecimentos desta tela vêm dos arquivos enviados aos seus ambientes. " +
-          "Novos registros aparecem quando outra gravação é analisada.",
+          "Consulte aqui os acontecimentos já analisados e seus detalhes.",
         tone: "neutral",
       };
     }
 
     if (hybrid) {
       return {
-        title: "Câmeras conectadas e gravações no mesmo histórico",
+        title: "Histórico de acontecimentos",
         text:
-          "Acontecimentos das câmeras conectadas e dos arquivos analisados aparecem juntos. " +
-          "Use os filtros para consultar uma fonte específica.",
+          "Consulte os acontecimentos em um só lugar e use os filtros disponíveis.",
         tone: "active",
       };
     }
@@ -86,10 +84,10 @@ function monitoringNotice(
   if (pathname.startsWith("/dashboard/sessions")) {
     return {
       title: recordingOnly
-        ? "Períodos são formados a partir das gravações analisadas"
+        ? "Períodos são formados a partir dos acontecimentos"
         : "Períodos são formados automaticamente",
       text: recordingOnly
-        ? "O MonitorIA agrupa acontecimentos relacionados dentro do histórico dos arquivos enviados."
+        ? "O MonitorIA agrupa acontecimentos relacionados no histórico disponível."
         : "O MonitorIA agrupa acontecimentos relacionados em períodos operacionais conforme novos registros chegam.",
       tone: "learning",
     };
@@ -98,10 +96,10 @@ function monitoringNotice(
   if (pathname.startsWith("/dashboard/routines")) {
     return {
       title: recordingOnly
-        ? "Padrões históricos podem ser aprendidos com suas gravações"
+        ? "Aprendendo os padrões da operação"
         : "Aprendendo a rotina da operação",
       text: recordingOnly
-        ? "Quanto mais dias e horários diferentes você enviar, melhor o MonitorIA consegue reconhecer padrões históricos. Gravações não geram alertas sobre o que está acontecendo agora."
+        ? "O MonitorIA aprende padrões a partir dos acontecimentos disponíveis. Conecte câmeras para acompanhar novas observações continuamente."
         : "O sistema compara dias e horários recorrentes e precisa de observações suficientes antes de considerar um padrão confiável.",
       tone: "learning",
     };
@@ -110,7 +108,7 @@ function monitoringNotice(
   if (pathname.startsWith("/dashboard/processes")) {
     return {
       title: recordingOnly
-        ? "Processos são reconstruídos a partir dos arquivos analisados"
+        ? "Processos são reconstruídos a partir dos acontecimentos"
         : "Processos são reconstruídos a partir dos períodos",
       text:
         "Atendimentos, entregas, abertura, fechamento e outras sequências são montados a partir dos acontecimentos já analisados.",
@@ -132,7 +130,7 @@ function monitoringNotice(
       ? {
           title: "Funcionamento contínuo é para câmeras conectadas",
           text:
-            "Ambientes de gravação não ficam online ou offline. Esta área será usada quando você conectar uma câmera ao MonitorIA.",
+            "Esta área mostrará os indicadores de funcionamento quando você conectar uma câmera ao MonitorIA.",
           tone: "neutral",
         }
       : {
@@ -148,7 +146,7 @@ function monitoringNotice(
       ? {
           title: "Alertas de conexão só se aplicam a câmeras conectadas",
           text:
-            "Acontecimentos encontrados nas gravações ficam no histórico. Esta área também pode mostrar avisos gerais da conta quando necessário.",
+            "Esta área pode mostrar avisos gerais da conta. Os alertas de câmera ficam disponíveis após conectar as câmeras.",
           tone: "neutral",
         }
       : {
@@ -164,7 +162,7 @@ function monitoringNotice(
       ? {
           title: "Entre câmeras é um recurso do monitoramento contínuo",
           text:
-            "Arquivos enviados permanecem independentes. Para acompanhar passagens entre câmeras em sequência, conecte as câmeras ao MonitorIA.",
+            "Para acompanhar passagens entre câmeras em sequência, conecte as câmeras ao MonitorIA.",
           tone: "neutral",
         }
       : {
