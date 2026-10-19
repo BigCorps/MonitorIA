@@ -52,7 +52,7 @@ export function pdvMayStartWithCamera(
 ): boolean {
   return visibility === "connected" &&
     camera.pairingStatus === "paired" &&
-    camera.cameraStatus !== "disabled" &&
+    camera.cameraStatus === "online" &&
     camera.operationalAccessEnabled &&
     camera.monitoringAllowed;
 }

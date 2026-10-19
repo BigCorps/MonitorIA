@@ -39,12 +39,12 @@ test("filial, terminal e organização autorizados, com sincronização ativa =>
   assert.equal(pdvMonitoringVisibility(active),"connected");
 });
 test("conectar fisicamente a câmera não equivale a liberar análise e sincronização",()=>{
-  const good={pairingStatus:"paired",cameraStatus:"active",
+  const good={pairingStatus:"paired",cameraStatus:"online",
     operationalAccessEnabled:true,monitoringAllowed:true};
   assert.equal(pdvMayStartWithCamera("connected",good),true);
   assert.equal(pdvMayStartWithCamera("normal",good),false);
   for(const broken of [
-    {pairingStatus:"pending"},{cameraStatus:"disabled"},
+    {pairingStatus:"pending"},{cameraStatus:"disabled"},{cameraStatus:"error"},{cameraStatus:"pending"},
     {operationalAccessEnabled:false},{monitoringAllowed:false},
   ])assert.equal(pdvMayStartWithCamera("connected",{...good,...broken}),false);
 });
