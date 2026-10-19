@@ -8,6 +8,8 @@ export const AVISO_KINDS = [
   { code: "object_removed", label: "Objeto retirado", source: "intelligent" },
   { code: "opening_late", label: "Abertura fora do horário", source: "intelligent" },
   { code: "establishment_opened", label: "Loja abriu", source: "intelligent" },
+  { code: "establishment_closed", label: "Loja fechou", source: "intelligent" },
+  { code: "probable_child", label: "Provável criança identificada", source: "intelligent" },
   { code: "queue_excessive", label: "Fila acima do esperado", source: "intelligent" },
   { code: "camera_offline", label: "Câmera desconectada", source: "operational" },
   { code: "agent_offline", label: "Computador desconectado", source: "operational" },
@@ -26,6 +28,8 @@ export const AvisoRuleInput = z.object({
   dailyLimit: z.coerce.number().int().min(1).max(30),
   monthlyCreditLimit: z.coerce.number().int().min(0).max(10000),
 }).superRefine((v,ctx) => {
+  if (v.alertCode === "probable_child" && v.channel !== "push")
+    ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push."});
   if (v.channel !== "push" && v.monthlyCreditLimit < 1)
     ctx.addIssue({code:"custom",path:["monthlyCreditLimit"],message:"Defina ao menos um crédito mensal para SMS ou WhatsApp."});
   if (v.channel === "push" && v.monthlyCreditLimit !== 0)
