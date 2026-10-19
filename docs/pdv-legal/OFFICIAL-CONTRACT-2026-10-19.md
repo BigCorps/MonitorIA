@@ -2,15 +2,13 @@
 
 ## Resultado real
 
-Foi executado um único POST `/token`, no host oficial, com `grant_type=client_credentials`,
-Código da matriz e Token API fornecidos pelo responsável. Resultado: **HTTP 401**.
+Foram executados dois POSTs `/token`, no host oficial, com `grant_type=client_credentials`: primeiro com Código da matriz e depois com código da filial 37766, após confirmar seu cadastro no portal. Ambos usaram o Token API fornecido pelo responsável e retornaram **HTTP 401**. A segunda tentativa foi fundamentada pelo código da filial confirmado no portal e pelo contrato oficial, sem varredura de códigos.
 Nenhum JWT foi emitido; nenhuma consulta autenticada a filiais, vendas, produtos ou terminais
-foi executada. Não houve tentativa de usar a senha do portal como usuário `users_ws`, troca
-de códigos, operação fiscal, notificação, configuração de produção ou contorno de autenticação.
+foi executada na API. Não houve tentativa de usar a senha do portal como usuário `users_ws`, varredura de códigos, operação fiscal, notificação, configuração de produção ou contorno de autenticação.
 O 401 não permite distinguir token inválido, habilitação ausente ou modalidade incorreta.
 
-Ideal Life = código informado/licenciamento **37766**, ainda não confirmado em `lojaId` de venda.
-Os dois `terminalId` continuam desconhecidos. MANHATTHAN **37651** não é o piloto.
+Ideal Life = código **37766** confirmado no cadastro de Filiais e seletor do portal oficial, ainda não confirmado em `lojaId` de venda.
+Login seguro do portal concluído: conta DREAM FOODS. Cadastro da Ideal Life / Meus Terminais mostra 2 equipamentos: **8CFE728B0857 (LIFE)** e **FC77706E2048 (IDEAL)**. São MACs confirmados no portal, ainda sem confronto com `terminalId` retornado pela API. MANHATTHAN **37651** não é o piloto.
 Não há nova medição de latência; aproximadamente 90 segundos continua sendo relato preliminar.
 
 ## Fontes consultadas
@@ -42,8 +40,7 @@ Swagger declara 200 sem schema de resposta. Postman comprova `access_token` e de
 Autorização de GET via `Authorization: Bearer <JWT>`.
 **`clientid` não aparece no OpenAPI nem nos headers da coleção Postman. Seu valor e necessidade
 não foram confirmados.** O cliente legado mantém o header injetado; não foi homologado.
-Não usar credencial de portal no servidor MonitorIA. Acesso de portal no navegador depende
-do fluxo seguro de autenticação do navegador e não foi concluído nesta execução.
+Não usar credencial de portal no servidor MonitorIA. Acesso de portal foi concluído pelo formulário seguro do navegador, sem alteração de dados. Não foram consultados cadastros de clientes/cartões/CPF ou dados fiscais; inspeção restrita ao cadastro da filial, terminais e opções de configuração.
 
 ## Vendas, detalhe e paginação
 
@@ -118,8 +115,8 @@ capturas da gravação em entregáveis. Não usar TabletCloud em substituição 
 1. Fornecedor confirmar modalidade e habilitação da credencial atual: matriz via `password`
    com usuário de integração `users_ws`, ou token de filial via `client_credentials`.
    Confirmar `clientid` e formato de validade da resposta. Não pedir segredo em relatório.
-2. Repetir uma autenticação no fluxo confirmado; descobrir Ideal Life, validar `lojaId=37766`,
-   dois MACs e detalhe mínimo. Testar cancelamento e medir latência com venda observável.
+2. Repetir uma autenticação no fluxo confirmado; validar `lojaId=37766` e confrontar
+   os MACs do portal com os `terminalId` da API e detalhe mínimo. Testar cancelamento e medir latência com venda observável.
 3. Concluir seleção simples na UI a partir da descoberta real; revisar relógios/zona e retenção.
 4. Autorizações separadas: merge PR #34; migrations listadas na PR; secrets e flags de ambiente
    para organização explícita; sincronização recorrente restrita com orçamento e prazo de 30 dias.
@@ -140,3 +137,12 @@ Nenhuma dessas ativações está implicitamente autorizada. O piloto real ainda 
 - Preview anterior b761dc2 READY; acesso sem sessão a Integrações retorna login,
   sem expor configuração. QA autenticado e nova Preview dependem da publicação desta branch.
 - Nenhuma migration, alteração da main/PR #33, Agent, cobrança ou onboarding.
+
+## Preview final desta execução
+
+Commit de código `c49dc8907b252885d5c536b6a0a7e6bdd4e97afc` publicado exclusivamente na branch da PR #34.
+Vercel `dpl_HJYmXYZ6VWjwMQizjTaj9SfNsf5P`: READY, build no ambiente Vercel concluído.
+https://monitoria-i3andfqdb-ithiels-projects.vercel.app
+Smoke GET /dashboard/integrations sem sessão: HTTP 200 com tela de login e sem formulário de segredo.
+QA autenticado de cadastro/seleção permanece pendente; as flags estão desligadas e não houve migração.
+Atualização documental posterior registra descoberta no portal e segundo 401, sem nova alteração de runtime.

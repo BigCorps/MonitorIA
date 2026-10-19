@@ -3,7 +3,7 @@
 > Estado vigente em 19/10/2026: [contrato oficial e resultado real](OFFICIAL-CONTRACT-2026-10-19.md).
 > O restante preserva o histórico dos gates. Requisitos antigos de não autenticar, não consultar
 > filiais e exigir credencial exclusiva não impedem as consultas de leitura explicitamente
-> autorizadas pelo responsável nesta tarefa. A tentativa oficial retornou 401; piloto segue OFF.
+> autorizadas pelo responsável nesta tarefa. As tentativas oficiais retornaram 401; portal confirmou Ideal Life 37766 e os dois MACs. Piloto segue OFF.
 
 ## Status em 15/10/2026
 Branch: `feature/pdvlegal-conferencia-inteligente`; derivada da main, **não** da branch Avisos #33.
