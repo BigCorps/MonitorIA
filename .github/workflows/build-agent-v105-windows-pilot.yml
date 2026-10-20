@@ -1,0 +1,207 @@
+name: Build MonitorIA Agent 1.0.5 Windows PILOT (signed, no release)
+
+on:
+  pull_request:
+    paths:
+      - "agent/**"
+      - "installer/**"
+      - "test/agent-0105-*.test.ts"
+      - ".github/workflows/build-agent-v105-windows-pilot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-pilot:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-v104-video-rtsp-reliability-20261020'
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout candidate without persisted credentials
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip
+          no-cache: true
+
+      - name: Check compiler and hotfix tests
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci falhou" }
+          npx tsc --noEmit -p agent/tsconfig.json
+          if ($LASTEXITCODE -ne 0) { throw "TS Agent falhou" }
+          node --import tsx --test test/agent-0105-pilot.test.ts test/agent-0104-video-rtsp-reliability.test.ts
+          if ($LASTEXITCODE -ne 0) { throw "Regressoes da 1.0.5 falharam" }
+
+      - name: Fetch and authenticate production Agent 1.0.4 (upgrade baseline)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download agent-v1.0.4 --repo BigCorps/MonitorIA --pattern MonitorIA-Setup.exe --output old-setup.exe
+          if ($LASTEXITCODE -ne 0) { throw "Instalador 1.0.4 original ausente" }
+          $signature = Get-AuthenticodeSignature old-setup.exe
+          if ($signature.Status -ne 'Valid') { throw "Instalador 1.0.4 nao assinado validamente: $($signature.Status)" }
+
+      - name: Install genuine 1.0.4 and create non-camera preservation probe
+        shell: pwsh
+        run: |
+          $original = (Resolve-Path old-setup.exe).Path
+          $p = Start-Process $original -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Instalacao 1.0.4 falhou: $($p.ExitCode)" }
+          $root = Join-Path $env:ProgramFiles 'MonitorIA'
+          $data = Join-Path $env:ProgramData 'MonitorIA'
+          & "$root\monitoria-agent.exe" self-test
+          if ($LASTEXITCODE -ne 0) { throw "Base 1.0.4 invalida" }
+          $service = Get-Service MonitorIAAgent -ErrorAction Stop
+          if ($service.Status -ne 'Running') { throw "Servico 1.0.4 nao iniciou" }
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          Set-Content (Join-Path $data 'pilot-v105-preservation-check.txt') 'preserve-agent-local-data' -NoNewline
+          "BASE_INSTALL_ROOT=$root" | Out-File -Append $env:GITHUB_ENV
+          "BASE_DATA_ROOT=$data" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Compile real Windows 1.0.5 binary
+        shell: pwsh
+        run: |
+          Push-Location agent
+          bun build ./src/index-v105.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --windows-icon=../installer/monitoria.ico --windows-title="MonitorIA Agent" --windows-version=1.0.5 --windows-description="MonitorIA Windows 24/7 1.0.5" --outfile ./dist/monitoria-agent.exe
+          if ($LASTEXITCODE -ne 0) { throw "Compilacao do Windows 1.0.5 falhou" }
+          Pop-Location
+          $selfTest = & agent\dist\monitoria-agent.exe self-test 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $selfTest -notmatch 'v1\.0\.5 aprovado') {
+            throw "Autoteste do Core 1.0.5 falhou: $selfTest"
+          }
+          Write-Host $selfTest
+
+      - name: Reuse original signed WinSW, DPAPI, tray and FFmpeg from 1.0.4
+        shell: pwsh
+        run: |
+          $r = $env:BASE_INSTALL_ROOT
+          New-Item -ItemType Directory -Force -Path build\ffmpeg | Out-Null
+          foreach ($binary in @('monitoria-dpapi.exe','monitoria-service.exe','monitoria-tray.exe')) {
+            Copy-Item (Join-Path $r $binary) (Join-Path build $binary) -Force
+            if ((Get-AuthenticodeSignature (Join-Path build $binary)).Status -ne 'Valid') {
+              throw "Dependencia nao assinada: $binary"
+            }
+          }
+          Copy-Item "$r\ffmpeg\*" build\ffmpeg -Recurse -Force
+          foreach ($required in @('ffmpeg.exe','ffprobe.exe','LICENSE.txt','FFMPEG-ORIGEM.txt')) {
+            if (!(Test-Path "build\ffmpeg\$required")) { throw "Pacote FFmpeg incompleto: $required" }
+          }
+
+      - name: Sign only new 1.0.5 Core
+        uses: sslcom/esigner-codesign@v1.3.2
+        with:
+          command: batch_sign
+          username: ${{ secrets.ESIGNER_USERNAME }}
+          password: ${{ secrets.ESIGNER_PASSWORD }}
+          credential_id: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          dir_path: ${{ github.workspace }}\agent\dist
+          output_path: ${{ github.workspace }}\signed-core
+          malware_block: true
+          environment_name: PROD
+
+      - name: Verify signed 1.0.5 Core
+        shell: pwsh
+        run: |
+          Copy-Item signed-core\monitoria-agent.exe agent\dist\monitoria-agent.exe -Force
+          $sig = Get-AuthenticodeSignature agent\dist\monitoria-agent.exe
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) {
+            throw "Core 1.0.5 nao foi assinado e carimbado"
+          }
+          $output = & agent\dist\monitoria-agent.exe self-test 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $output -notmatch 'v1\.0\.5 aprovado') { throw "Core assinado reprovado: $output" }
+
+      - name: Locate Inno Setup
+        id: inno
+        shell: pwsh
+        run: |
+          $candidates = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe','C:\Program Files\Inno Setup 6\ISCC.exe')
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup nao instalado" }
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC nao encontrado" }
+          "path=$iscc" | Out-File -Append $env:GITHUB_OUTPUT
+
+      - name: Sign Inno 1.0.5 Setup and uninstaller with existing SSL.com gate
+        shell: pwsh
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          $signWrapper = Join-Path $env:GITHUB_WORKSPACE 'scripts\sign-inno-authenticode.ps1'
+          if (!(Test-Path $signWrapper)) { throw "Assinatura Inno oficial ausente" }
+          if ([string]::IsNullOrWhiteSpace($env:CODE_SIGN_TOOL_PATH) -and [string]::IsNullOrWhiteSpace($env:CODESIGNTOOL_PATH)) {
+            throw "CodeSignTool indisponivel"
+          }
+          $pwsh = (Get-Command pwsh.exe -ErrorAction Stop).Source
+          $signTool = 'monitoria=$q' + $pwsh + '$q -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $q' + $signWrapper + '$q $f'
+          $env:MONITORIA_SIGN_CONTEXT = 'windows-247-pilot-105'
+          & "${{ steps.inno.outputs.path }}" '/DAppVersion=1.0.5' '/DSignCommand=1' "/S$signTool" installer\monitoria-service-v103.iss
+          if ($LASTEXITCODE -ne 0) { throw "Instalador Windows 1.0.5 nao compilado" }
+          Remove-Item Env:MONITORIA_SIGN_CONTEXT -ErrorAction SilentlyContinue
+          if (!(Test-Path dist\MonitorIA-Setup.exe)) { throw "Arquivo final nao existe" }
+          $sig = Get-AuthenticodeSignature dist\MonitorIA-Setup.exe
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "Instalador piloto 1.0.5 sem Authenticode valido" }
+
+      - name: Upgrade genuine signed 1.0.4 to signed 1.0.5 and preserve local files
+        shell: pwsh
+        run: |
+          $candidate = (Resolve-Path dist\MonitorIA-Setup.exe).Path
+          $p = Start-Process $candidate -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Upgrade 1.0.4 para 1.0.5 falhou: $($p.ExitCode)" }
+          $root = $env:BASE_INSTALL_ROOT
+          $data = $env:BASE_DATA_ROOT
+          $output = & "$root\monitoria-agent.exe" self-test 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $output -notmatch 'v1\.0\.5 aprovado') { throw "Core instalado difere da 1.0.5: $output" }
+          $sentinel = Get-Content (Join-Path $data 'pilot-v105-preservation-check.txt') -Raw
+          if ($sentinel -ne 'preserve-agent-local-data') { throw "Upgrade apagou o estado local" }
+          $service = Get-Service MonitorIAAgent -ErrorAction Stop
+          if ($service.Status -ne 'Running') { throw "Servico nao ficou ativo apos upgrade" }
+          $installed = Get-AuthenticodeSignature "$root\monitoria-agent.exe"
+          if ($installed.Status -ne 'Valid') { throw "Core instalado perdeu assinatura" }
+
+      - name: Compute artifact SHA-256 and pilot manifest
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist\MonitorIA-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $manifest = [ordered]@{
+            version = "1.0.5"
+            channel = "windows-247"
+            distribution = "pilot-only"
+            signed = $true
+            sourceCommit = $env:GITHUB_SHA
+            sha256 = $hash
+            releasePublished = $false
+            storeBlobUpdated = $false
+            preservePairing = $true
+          }
+          $manifest | ConvertTo-Json | Set-Content -Path dist\pilot-manifest.json -Encoding utf8
+          "$hash  MonitorIA-Setup.exe" | Set-Content dist\SHA256SUMS.txt -Encoding ascii
+          Write-Host "SHA256 do Windows piloto 1.0.5: $hash"
+
+      - name: Share pilot installer only as private GitHub Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonitorIA-Agent-1.0.5-Windows-PILOTO
+          path: |
+            dist/MonitorIA-Setup.exe
+            dist/pilot-manifest.json
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

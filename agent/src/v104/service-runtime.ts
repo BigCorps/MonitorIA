@@ -3,7 +3,7 @@ import { AgentService } from "../service.js";
 import { saveConfig } from "../config.js";
 import { requestAgentJsonV102 } from "../v102/api.js";
 import { compatibilityRecordFrom, type DiscoveryResult } from "../discovery/index.js";
-import { setInstallationSigner, enableV104RuntimeVersion } from "./signer-state.js";
+import { setInstallationSigner, enableV104RuntimeVersion, getReportedRuntimeVersion } from "./signer-state.js";
 import { protectInstallationPrivateKey, revealInstallationPrivateKey } from "./identity-protection.js";
 import { validateLocalInstallationKey } from "./identity-verify.js";
 import { enableV104RtspContinuity } from "./rtsp-continuity.js";
@@ -235,13 +235,13 @@ export function installV104Runtime() {
   if (typeof baselineStatus === "function") {
     proto.statusPayload = async function(this: V104Service, ...args: any[]) {
       const status = await baselineStatus.apply(this, args);
-      return { ...status, version: "1.0.4" };
+      return { ...status, version: getReportedRuntimeVersion() ?? "1.0.4" };
     };
   }
   if (typeof baselineDiagnose === "function") {
     proto.diagnosePayload = async function(this: V104Service, ...args: any[]) {
       const diagnosis = await baselineDiagnose.apply(this, args);
-      return { ...diagnosis, version: "1.0.4" };
+      return { ...diagnosis, version: getReportedRuntimeVersion() ?? "1.0.4" };
     };
   }
 
@@ -253,7 +253,7 @@ export function installV104Runtime() {
     chosen: DiscoveryResult["streams"][number],
   ) {
     if (!this.config || !this.token) return;
-    const record = compatibilityRecordFrom(entry, chosen, "1.0.4");
+    const record = compatibilityRecordFrom(entry, chosen, getReportedRuntimeVersion() ?? "1.0.4");
     try {
       await requestAgentJsonV102(this.config.apiBaseUrl, this.token,
         "/api/agent/compatibility", {

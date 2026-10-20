@@ -109,7 +109,7 @@ export async function requestAgentJsonV102<T>(
 
       // The 1.0.4 Core must never send auth, pairing codes or evidence to an
       // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
-      if ((getReportedRuntimeVersion() === "1.0.4" || Boolean(signerOverride)) &&
+      if ((getReportedRuntimeVersion() !== null || Boolean(signerOverride)) &&
           !isTrustedV104AgentRedirect(previous, next)) {
         throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
       }

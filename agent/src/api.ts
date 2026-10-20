@@ -117,7 +117,7 @@ async function requestJson<T>(
 
       // The 1.0.4 Core must never send auth, pairing codes or evidence to an
       // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
-      if ((getReportedRuntimeVersion() === "1.0.4") &&
+      if ((getReportedRuntimeVersion() !== null) &&
           !isTrustedV104AgentRedirect(previous, next)) {
         throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
       }
@@ -253,7 +253,7 @@ export async function sendHeartbeat(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify(getReportedRuntimeVersion() ? { ...body, version: "1.0.4" } : body),
+    body: JSON.stringify(getReportedRuntimeVersion() ? { ...body, version: getReportedRuntimeVersion() } : body),
   });
 }
 
@@ -372,7 +372,7 @@ export async function startCaptureSession(
         // identificar a versão efetiva em sessões/evidências, inclusive
         // antes do primeiro cadastro PoP durante a migração controlada.
         metadata: getReportedRuntimeVersion()
-          ? { ...metadata, agentVersion: "1.0.4" }
+          ? { ...metadata, agentVersion: getReportedRuntimeVersion() }
           : metadata,
       }),
     },
