@@ -6,7 +6,7 @@ Data: 20/10/2026. Branch `feature/android-private-agent-sk210`, PR#88. Base main
 
 | Gate | Evidência | Estado |
 |---|---|---|
-| A — build/lint/unit/licenças | Gradle8.13/AGP8.13.2/Kotlin2.2, SDK36; debug+release unsigned+APK instrumentação compilados. Lint sem erros (17warnings: principalmente strings/layout/configuração de debug);13JUnitKotlin sem falhas;21dependências inventariadas/POMs/parents/NOTICE e lock. | Local aprovado, release ainda unsigned. |
+| A — build/lint/unit/licenças | Gradle8.13/AGP8.13.2/Kotlin2.2, SDK36; debug+release unsigned+APK instrumentação compilados. Lint sem erros (17warnings: principalmente strings/layout/configuração de debug);15JUnitKotlin sem falhas;21dependências inventariadas/POMs/parents/NOTICE e lock. | Local aprovado, release ainda unsigned. |
 | B — protocolo/autorização | Vetor RFC8032 assinado Node e Kotlin byte a byte, UTF8/query/hash/Ed25519.78regressões desktop+novos contratos;6testes Android incluindo HTTP com PostgREST/PGlite local;21testes PostgreSQL17.6 nativo, migration original integral e reaplicação. | Local aprovado com fixture sintético; não atesta SO/hardware nem paridade do schema real. |
 | C — RTSP | Servidor loopback de teste com RTP/TCP H264 testsrc2, testes de quadros reais/evidência, stall17s, reconexão e independência de2câmeras. | Código instrumentado compilado; execução depende do resultado CIAPI33 no SHA. Sem aprovação física. |
 | D — fila | JUnit: ACK correlacionado, erro/200 sem ACK. Instrumentados: restart, checkpoint, duplicidade, concorrência, quotaSQLitecheia, retençãoheld, perda de resposta. | Unit local passou; parte instrumentada dependeCI. QuotaSQLite não representa todas as falhas possíveis do flash real. |
@@ -25,7 +25,7 @@ Revisor independente identificou inicialmente ordem de locks agents→code incom
 ## Compatibilidade e regressões
 
 - `npm run check` aprovado; testes existentes `npm test`:1108aprovados,0falhas. O teste HTTP Android adicional também passou separadamente. Build web comNode22 e valoresCI fictícios aprovado, sem variáveis de produção.
-- Native debug/release unsigned/instrumentação e13JUnit locais aprovados, sem usar a assinatura debug como definitiva.
+- Native debug/release unsigned/instrumentação e15JUnit locais aprovados, sem usar a assinatura debug como definitiva.
 - Windows/Linux `agent/**`, installers, packaging, TWA/PWA, suporte, onboarding, pagamentos, PesquisaIA e Avisos não foram modificados. Helpers de autenticação/configuração recebem branch restrita à identidade Android do servidor; registros desktop antigos continuam usando o contrato atual.
 - Nenhum merge, deploy manual, migration remota, backfill, segredo, autorização de projeto ou flag foi alterado. Sem APK no Git, release pública ou site.
 - Testes simulados/CI não são homologação de decodificador/thermal/Doze/MDM/PDV no SK210.

@@ -41,7 +41,8 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
             override fun onVideoSizeChanged(videoSize:VideoSize){if(videoSize.width>640||videoSize.height>480||videoSize.width*videoSize.height>640*360)failure()}
         })
         // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
-        player.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
+        val origin=java.net.URI(url)
+        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
         player.prepare();player.playWhenReady=true
         }catch(e:Exception){activePlayer?.release();surface.release();throw e}
     }
