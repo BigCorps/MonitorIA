@@ -21,8 +21,10 @@ export function oauthAuthorizationMetadataUrl(issuer: string) {
 
 export function evaluateMcpDiagnostics(input: {
   canonicalMcpUrl: string;
-  endpointStatus: number;
-  endpointLocation: string | null;
+  initializeStatus: number;
+  toolsListStatus: number;
+  toolCount: number;
+  protectedCallStatus: number;
   wwwAuthenticate: string | null;
   protectedResourceStatus: number;
   protectedResource: Record<string, unknown> | null;
@@ -32,31 +34,30 @@ export function evaluateMcpDiagnostics(input: {
 }): McpDiagnosticCheck[] {
   const checks: McpDiagnosticCheck[] = [];
 
-  const endpointIsCanonical =
-    input.endpointStatus === 401 && !input.endpointLocation;
+  const initialized = input.initializeStatus === 200;
   checks.push({
     id: "mcp_endpoint",
-    label: "Endpoint MCP canônico",
-    status: endpointIsCanonical ? "ok" : "error",
-    detail: endpointIsCanonical
-      ? "O endpoint respondeu 401 sem redirecionamento, como esperado antes do OAuth."
-      : `Resposta ${input.endpointStatus}${
-          input.endpointLocation
-            ? ` com redirecionamento para ${input.endpointLocation}`
-            : ""
-        }. Use a URL canônica sem redirecionamento.`,
+    label: "Inicialização MCP",
+    status: initialized ? "ok" : "error",
+    detail: initialized ? "Inicialização respondeu 200." : `Inicialização respondeu ${input.initializeStatus}.`,
   });
 
-  const resourceMetadataAdvertised =
-    Boolean(input.wwwAuthenticate) &&
-    input.wwwAuthenticate!.includes("resource_metadata=");
+  const discovered = input.toolsListStatus === 200 && input.toolCount > 0;
   checks.push({
-    id: "www_authenticate",
-    label: "Descoberta do recurso protegido",
-    status: resourceMetadataAdvertised ? "ok" : "error",
-    detail: resourceMetadataAdvertised
-      ? "WWW-Authenticate anuncia o Protected Resource Metadata."
-      : "O cabeçalho WWW-Authenticate não anunciou resource_metadata.",
+    id: "mcp_tools",
+    label: "Listagem de ferramentas",
+    status: discovered ? "ok" : "error",
+    detail: discovered ? `Foram encontradas ${input.toolCount} ferramentas.` : `Listagem respondeu ${input.toolsListStatus}.`,
+  });
+
+  const protectedCall =
+    input.protectedCallStatus === 401 &&
+    Boolean(input.wwwAuthenticate?.includes("resource_metadata="));
+  checks.push({
+    id: "mcp_protection",
+    label: "Execução autenticada",
+    status: protectedCall ? "ok" : "error",
+    detail: protectedCall ? "Chamada sem credenciais corretamente bloqueada." : `Chamada respondeu ${input.protectedCallStatus}.`,
   });
 
   const resource = String(input.protectedResource?.resource ?? "");
