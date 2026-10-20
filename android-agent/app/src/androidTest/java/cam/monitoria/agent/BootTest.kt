@@ -12,6 +12,8 @@ class BootTest {
     @Test fun rebootPreservesQueueAndRequestsExplicitResume(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val prefs=context.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE)
+        val deadline=android.os.SystemClock.elapsedRealtime()+10_000
+        while(prefs.getString("state",null)!="Equipamento reiniciado. Abra o MonitorIA para retomar." && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(200)
         assertFalse(prefs.getBoolean("requested",false))
         assertEquals("Equipamento reiniciado. Abra o MonitorIA para retomar.",prefs.getString("state",null))
         val vault=Vault(context);assertTrue(vault.read().getBoolean("syntheticUpgradeMarker"))

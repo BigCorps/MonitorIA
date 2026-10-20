@@ -20,6 +20,9 @@ run_test 'cam.monitoria.agent.UpgradeTest#seed' android-agent/app/build/reports/
 adb install -r "$app"
 run_test 'cam.monitoria.agent.UpgradeTest#verify' android-agent/app/build/reports/instrumented/upgrade-verify.txt
 
+# Instrumentation/reinstall may leave the package stopped; a genuine prior user launch
+# is required before Android delivers BOOT_COMPLETED. Do not synthesize the broadcast.
+adb shell am start -W -n cam.monitoria.agent.privatepilot/cam.monitoria.agent.MainActivity
 adb reboot
 adb wait-for-device
 for attempt in $(seq 1 60); do
@@ -28,4 +31,6 @@ for attempt in $(seq 1 60); do
 done
 adb shell getprop sys.boot_completed | tr -d '\r' | grep -q '^1$'
 adb shell input keyevent 82
+# sys.boot_completed precedes completion of unlock/broadcast delivery.
+sleep 5
 run_test 'cam.monitoria.agent.BootTest' android-agent/app/build/reports/instrumented/boot.txt
