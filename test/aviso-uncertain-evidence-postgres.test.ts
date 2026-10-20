@@ -85,7 +85,7 @@ test('unknown provider ACK may open recipient-only evidence without financial se
    assert.equal(await receipt(),null);
    await db.exec(restore);
   }
-  assert.equal((await db.query(`select public.aviso_evidence_receipt('${evidence}','${otherSid}') r`)).rows[0].r,null);
+  assert.equal((await db.query<{r:unknown}>(`select public.aviso_evidence_receipt('${evidence}','${otherSid}') r`)).rows[0].r,null);
   await db.exec(`select set_config('test.uid','${uid}',false),set_config('test.sid','${sid}',false),set_config('test.mfa','false',false)`);
   await assert.rejects(context,/authentication_required/);
   assert.equal(await receipt(),null);
