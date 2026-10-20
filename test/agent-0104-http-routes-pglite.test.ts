@@ -98,6 +98,7 @@ function fakePostgrest(db: PGlite): typeof fetch {
 
 test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreSQL, no paid staging", async () => {
   const originalEnv = {
+    AGENT_V104_PUBLIC_ENROLLMENT_ENABLED: process.env.AGENT_V104_PUBLIC_ENROLLMENT_ENABLED,
     AGENT_V104_INSTALLATION_PILOT_AGENT_IDS: process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
@@ -112,6 +113,7 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
     process.env.SUPABASE_SERVICE_ROLE_KEY = "local-mock-do-not-use-in-production";
     process.env.MONITORIA_AGENT_SECRET = "local-agent-hmac-32-chars-do-not-publish-000000";
     delete process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS;
+    delete process.env.AGENT_V104_PUBLIC_ENROLLMENT_ENABLED;
     delete process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED;
     delete process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED;
 
@@ -174,12 +176,20 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
     assert.equal((await enroll.POST(signedRequest(enrollUrl, first))).status, 403,
       "even a valid grant cannot enroll outside an explicit pilot");
     assert.equal((await db.query("SELECT * FROM public.agent_installation_keys")).rows.length, 0);
-    process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS = AGENT_ID;
+    process.env.AGENT_V104_PUBLIC_ENROLLMENT_ENABLED = "true";
+    await db.query("DELETE FROM public.agent_installation_enrollment_grants WHERE agent_id=$1", [AGENT_ID]);
+    assert.equal((await enroll.POST(signedRequest(enrollUrl, first))).status, 403,
+      "public scope must still reject bearer and key without server grant");
+    await db.query("INSERT INTO public.agent_installation_enrollment_grants(agent_id,created_at,expires_at) VALUES ($1,now()-interval '2 minutes',now()-interval '1 minute')", [AGENT_ID]);
+    assert.equal((await enroll.POST(signedRequest(enrollUrl, first))).status, 403,
+      "public scope must reject expired pairing grants");
+    await db.query("UPDATE public.agent_installation_enrollment_grants SET expires_at=now()+interval '30 minutes' WHERE agent_id=$1", [AGENT_ID]);
     const enrolled = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(enrolled.status, 201, await enrolled.text());
     const duplicate = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(duplicate.status, 200, "lost response can retry with a fresh signed request");
     process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED = "false";
+    delete process.env.AGENT_V104_PUBLIC_ENROLLMENT_ENABLED;
     delete process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS;
     const stillBound = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(stillBound.status, 200, "paused onboarding cannot disable existing PoP");

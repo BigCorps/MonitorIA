@@ -1,4 +1,4 @@
-import { isAgentInV104EnrollmentPilot } from "@/src/lib/agent-installation-rollout";
+import { isAgentAllowedV104Enrollment } from "@/src/lib/agent-installation-rollout";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
-  if (!isAgentInV104EnrollmentPilot(agent.id)) {
+  if (!isAgentAllowedV104Enrollment(agent.id)) {
     return NextResponse.json(
       { ok: false, error: "installation_enrollment_not_authorized" },
       { status: 403, headers: { "Cache-Control": "no-store" } },
