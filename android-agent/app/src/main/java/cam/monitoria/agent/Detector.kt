@@ -18,6 +18,7 @@ class FrameDetector {
     fun stalled(now:Long,startedAt:Long):Boolean = now-(if(lastRealFrame==0L)startedAt else lastRealFrame)>15_000
 }
 object ResourceBudget {
+    fun cpuPercent(cpuDelta:Long,elapsed:Long):Double = if(cpuDelta<0||elapsed<0)Double.POSITIVE_INFINITY else if(elapsed<1000)0.0 else cpuDelta*100.0/elapsed
     const val MIN_DISK = 512L*1024*1024
     const val MAX_PSS = 160L*1024*1024
     fun mayCapture(disk:Long,pss:Long,thermal:Int,cpuOneCorePercent:Double,queueAge:Long):Boolean =

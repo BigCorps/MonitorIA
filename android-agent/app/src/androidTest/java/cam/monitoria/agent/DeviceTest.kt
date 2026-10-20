@@ -28,7 +28,14 @@ class DeviceTest {
         queue.enqueue(event,camera,"first".toByteArray());queue.writableDatabase.disableWriteAheadLogging();queue.writableDatabase.maximumSize=128*1024
         var failed=false
         for(i in 0..20){try {if(!queue.enqueue(UUID.randomUUID().toString(),camera,ByteArray(90_000){(it%251).toByte()})){failed=true;break}}catch(_:android.database.sqlite.SQLiteFullException){failed=true;break}}
-        assertTrue(failed);assertArrayEquals("first".toByteArray(),queue.next()!!.payload)
+        assertTrue(failed);queue.close();queue=OfflineQueue(context,vault);assertArrayEquals("first".toByteArray(),queue.next()!!.payload)
+    }
+    @Test fun failedCheckpointReplacementRetainsTheEarlierCommittedCheckpoint(){
+        assertTrue(queue.checkpoint(event,camera,"prior synthetic checkpoint".toByteArray()))
+        queue.writableDatabase.disableWriteAheadLogging();queue.writableDatabase.maximumSize=128*1024
+        var failed=false
+        try {failed=!queue.checkpoint(event,camera,ByteArray(200_000){(it%251).toByte()})}catch(_:android.database.sqlite.SQLiteFullException){failed=true}
+        assertTrue(failed);queue.close();queue=OfflineQueue(context,vault);assertTrue(queue.recover());assertArrayEquals("prior synthetic checkpoint".toByteArray(),queue.next()!!.payload)
     }
     @Test fun concurrentRetriesKeepOnePayload(){
         val threads=(0..5).map {Thread {queue.enqueue(event,camera,"same".toByteArray())}.apply {start()}};threads.forEach {it.join()};assertEquals(1,queue.count())

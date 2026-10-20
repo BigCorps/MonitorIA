@@ -63,14 +63,14 @@ class CameraService:Service() {
     private val tick=object:Runnable { override fun run(){
         if(stopped)return
         queue.quarantineExpired();val now=SystemClock.elapsedRealtime();val cpu=Process.getElapsedCpuTime();val elapsed=(now-lastTick).coerceAtLeast(1)
-        val cpuPercent=(cpu-lastCpu)*100.0/elapsed;lastCpu=cpu;lastTick=now
+        val cpuPercent=ResourceBudget.cpuPercent(cpu-lastCpu,elapsed);lastCpu=cpu;lastTick=now
         val pss=Debug.getPss()*1024L;val thermal=getSystemService(PowerManager::class.java).currentThermalStatus
         val allowed=ResourceBudget.mayCapture(filesDir.usableSpace,pss,thermal,cpuPercent,queue.oldestAge())
         if(!allowed){resourcePause=true;safeTicks=0;stopLanes();state("Cobertura pausada: limite de recursos. Fila preservada.")}
         else if(resourcePause){if(++safeTicks>=30){resourcePause=false;safeTicks=0}}
         val lease=lastConfig>0 && now-lastConfig<600_000
         if(!lease || authorizationPause){stopLanes();state(if(authorizationPause)"Autorização suspensa. Fila preservada." else "Aguardando configuração autorizada. Fila preservada.")}
-        if(lease&&!resourcePause&&!authorizationPause)reconcile(now)
+        if(lease&&!resourcePause&&!authorizationPause){if(lanes.isEmpty()&&!queue.recover()){resourcePause=true;state("Não foi possível recuperar a fila. Captura pausada.")}else reconcile(now)}
         if(!busy.get() && now-lastPoll>=20_000){lastPoll=now;work()}
         main.postDelayed(this,2000)
     }}

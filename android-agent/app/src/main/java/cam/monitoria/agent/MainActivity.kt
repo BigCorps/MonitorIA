@@ -80,7 +80,7 @@ class MainActivity:Activity(){
             if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210);status.text="Autorize a notificação e toque em iniciar novamente."}
             else runCatching {startForegroundService(Intent(this,CameraService::class.java))}.onFailure {status.text="O sistema bloqueou o início. Verifique as políticas do equipamento com o responsável."}
         }
-        button("Ajustes de energia do equipamento") {startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}
+        button("Ajustes de energia do equipamento") {runCatching {startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}.onFailure {status.text="As políticas do equipamento impedem abrir os ajustes. Solicite orientação ao responsável pelo MDM."}}
         button("Pausar • preservar fila") {stopService(Intent(this,CameraService::class.java));status.text="Pausado. Evidências pendentes preservadas."}
         button("Diagnóstico sem credenciais") {
             val ram=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}

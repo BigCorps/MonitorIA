@@ -4,7 +4,6 @@ app=android-agent/app/build/outputs/apk/debug/app-debug.apk
 tests=android-agent/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb install -r "$app"
 adb install -r "$tests"
-adb shell pm grant cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
 mkdir -p android-agent/app/build/reports/instrumented
 run_test() {
   local class_name="$1"
@@ -13,7 +12,20 @@ run_test() {
   grep -E 'OK \([0-9]+ tests?\)' "$result_file"
   if grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=' "$result_file"; then return 1; fi
 }
+adb shell pm revoke cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
+run_test 'cam.monitoria.agent.PermissionTest' android-agent/app/build/reports/instrumented/permission-denied.txt
+adb shell pm grant cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
 run_test 'cam.monitoria.agent.DeviceTest,cam.monitoria.agent.RtspTest' android-agent/app/build/reports/instrumented/device.txt
 run_test 'cam.monitoria.agent.UpgradeTest#seed' android-agent/app/build/reports/instrumented/upgrade-seed.txt
 adb install -r "$app"
 run_test 'cam.monitoria.agent.UpgradeTest#verify' android-agent/app/build/reports/instrumented/upgrade-verify.txt
+
+adb reboot
+adb wait-for-device
+for attempt in $(seq 1 60); do
+  if adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -q '^1$'; then break; fi
+  sleep 2
+done
+adb shell getprop sys.boot_completed | tr -d '\r' | grep -q '^1$'
+adb shell input keyevent 82
+run_test 'cam.monitoria.agent.BootTest' android-agent/app/build/reports/instrumented/boot.txt

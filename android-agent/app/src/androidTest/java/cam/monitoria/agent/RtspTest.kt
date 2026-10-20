@@ -32,6 +32,11 @@ class RtspTest {
             try {assertTrue(first.await(30,TimeUnit.SECONDS));a.paused=true;val before=second.get();Thread.sleep(17_000);assertTrue(camA.stalled(SystemClock.elapsedRealtime()));assertFalse(camB.stalled(SystemClock.elapsedRealtime()));assertTrue(second.get()>before+5)}finally{release(camA);release(camB)}
         }}
     }
+    @Test fun offscreenFramesContinueWithDisplayOff(){
+        server().use {source->val first=CountDownLatch(2);val count=AtomicInteger(0);val camera=camera(source.url){bitmap,_->bitmap.recycle();count.incrementAndGet();first.countDown()}
+            try {assertTrue(first.await(30,TimeUnit.SECONDS));val before=count.get();instrumentation.uiAutomation.executeShellCommand("input keyevent 223").close();Thread.sleep(4000);assertTrue(count.get()>before+1);assertFalse(camera.stalled(SystemClock.elapsedRealtime()))}finally{instrumentation.uiAutomation.executeShellCommand("input keyevent 224").close();release(camera)}
+        }
+    }
     @Test fun disconnectAndReconnectResetTheDetectorReference(){
         val server=server();val first=CountDownLatch(2);val detector=FrameDetector();val cam=camera(server.url){bitmap,time->detector.frame(ByteArray(8),time);bitmap.recycle();first.countDown()}
         try {assertTrue(first.await(30,TimeUnit.SECONDS));server.close();Thread.sleep(16_000);assertTrue(cam.stalled(SystemClock.elapsedRealtime()));detector.reset();assertNull(detector.frame(ByteArray(8){127},SystemClock.elapsedRealtime()))}finally{release(cam);server.close()}
