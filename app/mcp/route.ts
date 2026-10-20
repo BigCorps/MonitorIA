@@ -4,6 +4,8 @@ import {
   mcpAuthErrorResponse,
 } from "@/src/mcp/auth";
 import { createMonitoriaMcpServer } from "@/src/mcp/server";
+import { isPublicMcpDiscoveryRequest } from "@/src/mcp/public-discovery";
+import type { McpAuthContext } from "@/src/mcp/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,24 +52,25 @@ export async function OPTIONS() {
 }
 
 async function handle(request: Request) {
-  const authentication = await authenticateMcpRequest(request);
+  const publicDiscovery = await isPublicMcpDiscoveryRequest(request);
+  let context: McpAuthContext | null = null;
 
-  if (!authentication.ok) {
-    console.warn("MonitorIA MCP authentication rejected", {
-      code: authentication.code,
-      status: authentication.status,
-      hasAuthorizationHeader: Boolean(
-        request.headers.get("authorization"),
-      ),
-      method: request.method,
-    });
-
-    return withCors(
-      mcpAuthErrorResponse(request, authentication),
-    );
+  if (!publicDiscovery) {
+    // Authorization stays at the HTTP boundary for every protected method.
+    // In particular, no tools/call can execute or reach a database without OAuth.
+    const authentication = await authenticateMcpRequest(request);
+    if (!authentication.ok) {
+      console.warn("MonitorIA MCP authentication rejected", {
+        code: authentication.code,
+        status: authentication.status,
+        hasAuthorizationHeader: Boolean(request.headers.get("authorization")),
+        method: request.method,
+      });
+      return withCors(mcpAuthErrorResponse(request, authentication));
+    }
+    context = authentication.context;
   }
 
-  const context = authentication.context;
   const handler = createMcpHandler(
     () => createMonitoriaMcpServer(context),
     { legacy: "stateless" },
