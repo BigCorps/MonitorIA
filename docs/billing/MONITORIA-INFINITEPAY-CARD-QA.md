@@ -4,7 +4,7 @@ Implementação em branch de feature, sem alterar produção.
 
 ## Produto
 
-- Cartão de crédito por checkout avulso, mesma InfiniteTag bigcorps dos outros aplicativos.
+- Cartão de crédito via checkout.bigcorps.com.br/redirect.html (repositório BigCorps/infinitepay), usando o handle bigcorps e sem API Key.
 - Contratação inicial de câmeras, faturas mensais Standard e fechamento VIP mensal/anual.
 - Sem recorrência automática, sem tabela de taxas adicionais e sem repasse de taxas da ConviteIA.
 - Pix via Banco Inter permanece intacto. O cliente paga a fatura por um único método.
@@ -17,9 +17,9 @@ Implementação em branch de feature, sem alterar produção.
 3. Confirmar no banco que todos os objetos existem: billing_card_payments, billing_payment_events.card_payment_id,
    vip_contracts.card_payment_id e as funções de confirmação e ativação VIP atualizada.
 4. Configurar em ambiente apropriado MONITORIA_CARD_PAYMENTS_ENABLED=true; sem a flag o checkout fica desligado.
-5. Opcional: INFINITEPAY_CHECKOUT_API_KEY. A API oficial aceita também a InfiniteTag bigcorps sem chave
-   para checkout básico. Nunca enviar a chave ao navegador.
-6. Validar webhooks e URLs de retorno monitoria.cam, incluindo vip.monitoria.cam.
+5. Publicar a permissão de retorno da MonitorIA no repositório BigCorps/infinitepay ANTES de habilitar o cartão.
+6. O checkout hospedado devolve transaction_nsu/order_nsu/slug pelo redirect; validar o retorno monitoria.cam.
+   O fluxo usa payment_check no backend com handle=bigcorps. Não há API Key nem garantia de webhook no checkout hospedado.
 7. Fazer uma operação real de baixo valor autorizada, conferindo saldo InfinitePay, transação,
    fatura, ativação de acesso e conciliação. Não realizar compras reais automaticamente.
 8. Obter autorização separada antes de merge/deploy em main.
@@ -31,8 +31,8 @@ Implementação em branch de feature, sem alterar produção.
 - [ ] Standard: troca de planos e fatura ajustada, sem duplicar assinatura.
 - [ ] VIP: fechamento mensal e cartão aprovado, gatilho Gate 5 libera o ambiente.
 - [ ] VIP: fechamento anual; a vigência corresponde ao contrato original.
-- [ ] Card: aprovação, recusa, abandono, link expirado e erro da InfinitePay.
-- [ ] Card: webhook, redirect e polling repetidos não geram ativação dupla.
+- [ ] Card: aprovação, recusa, abandono, múltiplas abas, retorno sem parâmetros e erro da InfinitePay.
+- [ ] Card: redirect e polling repetidos não geram ativação dupla; sem depender de webhook hospedado.
 - [ ] Proibir iniciar cartão enquanto Pix válido; proibir gerar Pix após checkout cartão válido.
 - [ ] Conciliação: divergência de valor ou método exige revisão, nunca libera acesso.
 - [ ] Pix existente e contrato VIP com payment_id legados continuam funcionando.
@@ -55,3 +55,7 @@ Implementação em branch de feature, sem alterar produção.
 - minhAi/supabase/functions/funcionaria-storefront-payments-v2/index.ts
 - MonitorIA/supabase/functions/monitoria-check-pix/index.ts
 - https://ajuda.infinitepay.io/pt-BR/articles/10766888-como-usar-o-checkout-integrado-da-infinitepay
+
+## Dependência entre repositórios
+
+A branch BigCorps/infinitepay/feature/monitoria-card-redirect-20261020 adiciona app=monitoria ao allowlist seguro de retorno. A página de checkout é da BigCorps, mas os dados financeiros continuam validados server-to-server pela InfinitePay. Não é necessário criar API Key. Não presumir vencimento real do link hospedado; uma tentativa pendente não deve ser expirada e substituída automaticamente.

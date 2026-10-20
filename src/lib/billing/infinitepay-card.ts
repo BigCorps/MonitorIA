@@ -3,13 +3,10 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 
 const HANDLE = "bigcorps";
 const API = "https://api.checkout.infinitepay.io";
+const CHECKOUT_BRIDGE = "https://checkout.bigcorps.com.br/redirect.html";
 const SITE = "https://monitoria.cam";
 export const cardBillingEnabled = () => process.env.MONITORIA_CARD_PAYMENTS_ENABLED === "true";
-const headers = () => ({
-  "Content-Type": "application/json",
-  ...(process.env.INFINITEPAY_CHECKOUT_API_KEY?.trim()
-    ? { "X-Api-Key": process.env.INFINITEPAY_CHECKOUT_API_KEY!.trim() } : {}),
-});
+const headers = () => ({ "Content-Type": "application/json" });
 type CardRow = {
   id: string; invoice_id: string; organization_id: string;
   order_nsu: string; transaction_nsu: string | null; invoice_slug: string | null;
@@ -60,16 +57,14 @@ export async function createCardCheckout(invoiceId: string, orgId: string, actor
   if (last && ["confirmed","manual_review","reconciliation_required"].includes(last.status))
     throw new Error("card_payment_needs_review");
   if (last?.status === "pending") {
-    if (last.transaction_nsu || new Date(last.expires_at).getTime() > Date.now()) {
-      if (!last.checkout_url) throw new Error("checkout_preparing");
-      return { ...summary(last), reused: true };
-    }
-    await db.from("billing_card_payments").update({ status: "expired",
-      updated_at: new Date().toISOString() }).eq("id", last.id)
-      .eq("status", "pending").is("transaction_nsu", null);
+    // The $bigcorps hosted checkout does not provide an enforceable expiry.
+    // Reusing the same order avoids double charges from older open payment tabs.
+    if (last.checkout_url) return { ...summary(last), reused: true };
+    throw new Error("checkout_preparing");
   }
 
-  const expires = new Date(Date.now() + 30 * 60_000).toISOString();
+  // Internal audit horizon only; never presented as an InfinitePay link expiry.
+  const expires = new Date(Date.now() + 365 * 24 * 60 * 60_000).toISOString();
   const order = "monitoria-" + crypto.randomUUID();
   const { data: p, error: insertError } = await db.from("billing_card_payments")
     .insert({ organization_id: orgId, invoice_id: invoiceId, order_nsu: order,
@@ -77,40 +72,27 @@ export async function createCardCheckout(invoiceId: string, orgId: string, actor
     .select("id").single();
   if (insertError || !p) throw new Error("checkout_preparing");
   const vip = types.has("vip_contract_base") || types.has("vip_contract_excess");
-  try {
-    const res = await fetch(API + "/links", {
-      method: "POST", headers: headers(), cache: "no-store",
-      body: JSON.stringify({
-        handle: HANDLE, order_nsu: order,
-        redirect_url: SITE + "/api/billing/card/return",
-        ...(process.env.INFINITEPAY_CHECKOUT_API_KEY?.trim()
-          ? { webhook: { url: SITE + "/api/billing/card/webhook",
-              events: ["paid", "refunded", "canceled"] } }
-          : { webhook_url: SITE + "/api/billing/card/webhook" }),
-        items: [{ quantity: 1, price: amount, description:
-          "MonitorIA " + (vip ? "VIP" : "Standard") + " - " + invoice.invoice_number }],
-        options: { single_payment: true, payment_methods_enabled: ["credit_card"],
-          valid_until: expires, require_delivery_address: false },
-      }),
-      signal: AbortSignal.timeout(12000),
-    });
-    const result = await res.json().catch(() => null);
-    const url = typeof result?.url === "string" ? result.url : "";
-    if (!res.ok || !url.startsWith("https://")) throw new Error("provider_checkout_failed");
-    const { error: saveError } = await db.from("billing_card_payments")
-      .update({ checkout_url: url, updated_at: new Date().toISOString() })
-      .eq("id", p.id).eq("status", "pending");
-    if (saveError) throw new Error("checkout_save_failed");
-    return { payment_id: p.id, invoice_id: invoiceId, status: "pending",
-      amount_cents: amount, checkout_url: url, expires_at: expires, reused: false };
-  } catch {
-    // A cobrança pode ter sido criada no provedor. Bloquear reenvio até conciliar.
-    await db.from("billing_card_payments").update({
-      status: "reconciliation_required", error_code: "checkout_creation_uncertain",
-      updated_at: new Date().toISOString(),
-    }).eq("id", p.id).eq("status", "pending");
-    throw new Error("provider_checkout_failed");
+  // Use the same BigCorps redirect bridge as ConviteIA / FuncionarIA.
+  // It creates the hosted checkout using $bigcorps: no InfinitePay API key needed.
+  const params = new URLSearchParams({
+    valor_centavos: String(amount),
+    order_id: order,
+    handle: HANDLE,
+    payment_method: "credit",
+    app: "monitoria",
+    result_url: SITE + "/api/billing/card/return",
+  });
+  const url = CHECKOUT_BRIDGE + "?" + params.toString();
+  const { error: saveError } = await db.from("billing_card_payments")
+    .update({ checkout_url: url, updated_at: new Date().toISOString() })
+    .eq("id", p.id).eq("status", "pending");
+  if (saveError) {
+    // The provider has not been called yet. Record is still pending for retry/review.
+    throw new Error("checkout_save_failed");
   }
+  return { payment_id: p.id, invoice_id: invoiceId, status: "pending",
+    amount_cents: amount, checkout_url: url, expires_at: expires, reused: false,
+    plan: vip ? "vip" : "standard" };
 }
 
 export async function confirmCardOrder(

@@ -5,13 +5,16 @@ import { join } from "node:path";
 
 const read = (path: string) => readFileSync(join(process.cwd(),path),"utf8");
 
-test("InfinitePay $bigcorps is a guarded, single-use credit checkout", () => {
+test("InfinitePay $bigcorps uses the shared hosted checkout without an API Key", () => {
   const impl = read("src/lib/billing/infinitepay-card.ts");
   assert.match(impl, /const HANDLE = "bigcorps"/);
   assert.match(impl, /MONITORIA_CARD_PAYMENTS_ENABLED/);
-  assert.match(impl, /payment_methods_enabled: \["credit_card"\]/);
-  assert.match(impl, /single_payment: true/);
-  assert.match(impl, /valid_until: expires/);
+  assert.match(impl, /checkout\.bigcorps\.com\.br\/redirect\.html/);
+  assert.match(impl, /payment_method: "credit"/);
+  assert.match(impl, /app: "monitoria"/);
+  assert.match(impl, /result_url: SITE \+ "\/api\/billing\/card\/return"/);
+  assert.doesNotMatch(impl, /INFINITEPAY_CHECKOUT_API_KEY/);
+  assert.doesNotMatch(impl, /API \+ "\/links"/);
   assert.match(impl, /payment_check/);
   assert.match(impl, /capture === "credit_card" \|\| capture === "pix"/);
   assert.match(impl, /amount !== p\.amount_cents/);
