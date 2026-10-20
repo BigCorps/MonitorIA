@@ -7,6 +7,8 @@ import { getBillingDashboardData } from "@/src/lib/billing-payment-data";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { PixPaymentPanel } from "./pix-payment-panel";
+import { CardPaymentOption } from "@/src/components/billing/card-payment-option";
+import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 import styles from "./billing.module.css";
 
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
@@ -72,7 +74,7 @@ export default async function BillingPage({
             </span>
             <h1>Faturas e pagamentos</h1>
             <p>
-              Gere o Pix, acompanhe a confirmação e consulte os
+              Pague com Pix ou cartão, acompanhe a confirmação e consulte os
               ciclos anteriores em um único lugar.
             </p>
           </div>
@@ -206,6 +208,12 @@ export default async function BillingPage({
                   </span>
                 </footer>
               </section>
+
+              {cardBillingEnabled() && billing.selectedInvoice.status !== "paid" ? (
+                <CardPaymentOption invoiceId={billing.selectedInvoice.id}
+                  invoiceStatus={billing.selectedInvoice.status}
+                  canManage={canManage} />
+              ) : null}
 
               <PixPaymentPanel
                 invoiceId={billing.selectedInvoice.id}
