@@ -46,7 +46,7 @@ export type InstallerWorkspace = {
  * Atualize este único valor quando uma nova versão direta for publicada.
  * Windows 24/7, Linux e o fallback de versão recomendada usam a mesma fonte.
  */
-export const CURRENT_AGENT_VERSION = "1.0.3";
+export const CURRENT_AGENT_VERSION = "1.0.4";
 
 /**
  * Downloads diretos usam a URL versionada da release.
@@ -110,11 +110,13 @@ function publishedV104Url(platform: InstallerPlatform): string | null {
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    const host = url.hostname.toLowerCase();
-    if (url.protocol !== "https:" ||
-        !host.endsWith(".public.blob.vercel-storage.com") ||
-        !url.pathname.includes("1.0.4") ||
-        !url.pathname.endsWith(platform === "windows" ? ".exe" : ".tar.gz") ||
+    const filename = {
+      windows: "MonitorIA-Setup.exe",
+      "linux-x64": "monitoria-agent-linux-x64.tar.gz",
+      "linux-arm64": "monitoria-agent-linux-arm64.tar.gz",
+    }[platform];
+    if (url.origin !== "https://github.com" ||
+        url.pathname !== `/BigCorps/MonitorIA/releases/download/agent-v1.0.4/${filename}` ||
         url.username || url.password || url.search || url.hash) return null;
     return url.toString();
   } catch {

@@ -17,11 +17,10 @@ Fingerprint SPKI ancorado no workflow: `2e0c9b2eb9fce9cdc29e278f7f519d48d517fff7
 
 ## Upload pelo responsável
 
-1. Vercel: projeto MonitorIA → Storage → abrir o Blob público existente.
-2. Criar uma pasta exclusiva `agent/1.0.4/`. Não substituir arquivos 1.0.3.
-3. Enviar os quatro arquivos acima, sem extrair os `.tar.gz` e sem enviar os ZIPs do GitHub Actions.
-4. Copiar as quatro URLs públicas HTTPS. O caminho precisa conter `1.0.4`; os URLs não podem conter query string.
-5. Entregar as URLs ao operador para download de conferência e ativação. Upload isolado não troca o site.
+1. GitHub Releases: publicar `agent-v1.0.4` com os quatro arquivos da tabela, sem extrair os `.tar.gz` e sem enviar os ZIPs do Actions. Preservar 1.0.3.
+2. Windows 24/7 e Linux usam exclusivamente URLs versionadas `https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.4/{arquivo}`. Não usar `latest/download`.
+3. Vercel Blob é usado somente para `MonitorIA-Store-Setup.exe`, em pasta exclusiva `agent/1.0.4/`, devido ao requisito do canal Microsoft Store.
+4. Conferir todos os hashes antes de ativar o site. A release 1.0.4 foi publicada pelo responsável e os quatro digests conferem com a RC assinada.
 
 ## Ativação pelo operador
 
@@ -31,8 +30,8 @@ Fingerprint SPKI ancorado no workflow: `2e0c9b2eb9fce9cdc29e278f7f519d48d517fff7
 - Instalações existentes sem chave precisam da ação do proprietário/administrador no card existente do computador; não criar grants em massa. Instalações com chave mantêm PoP mesmo com flags desligadas. Recuperação continua separada e desativada.
 - Configurar `AGENT_WINDOWS_DOWNLOAD_URL`, `AGENT_LINUX_X64_DOWNLOAD_URL`, `AGENT_LINUX_ARM64_DOWNLOAD_URL` com as URLs verificadas.
 - Só então configurar `AGENT_RECOMMENDED_VERSION=1.0.4` e `AGENT_DOWNLOAD_PUBLISHED_VERSION=1.0.4`, fazer um deployment de produção e conferir as três rotas `/api/download-agent/{windows,linux-x64,linux-arm64}`.
-- Não atualizar `CURRENT_AGENT_VERSION` enquanto os URLs públicos não forem confirmados. O fallback 1.0.3 é deliberado.
-- Rollback dos downloads: voltar as duas versões para 1.0.3 e redeploy. Não apagar chaves, grants, configurações locais ou migrations. Não desligar PoP de chaves existentes.
+- `CURRENT_AGENT_VERSION=1.0.4` após confirmação dos quatro assets publicados.
+- Rollback dos downloads: restaurar o commit anterior de downloads (CURRENT_AGENT_VERSION 1.0.3), voltar as duas variáveis de versão para 1.0.3 e redeploy. Não apagar chaves, grants, configurações locais ou migrations. Não desligar PoP de chaves existentes.
 
 ## Microsoft Store — edição Win32 EXE
 
