@@ -1,5 +1,6 @@
 import { readdir, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
+import { v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -7,6 +8,25 @@ const EVENT_RESERVE_BYTES = 2 * GB;
 const MIN_FREE_RESERVE_BYTES = 4 * GB;
 const DEFAULT_VIDEO_CAP_BYTES = 8 * GB;
 const MIN_VIDEO_BUDGET_BYTES = 512 * MB;
+// Do not let already-pinned evidence monopolize the soft video budget
+// and erase the live source ring before a new incident can create its clip.
+const LIVE_TIMELINE_GUARD_MS = 8 * 60_000;
+const LIVE_TIMELINE_FREE_FLOOR = 6 * GB;
+
+export function shouldPreserveLiveTimelineV104(input: {
+  kind: "timeline" | "evidence";
+  modifiedAtMs: number;
+  nowMs: number;
+  filesystemFreeBytes: number;
+  emergencyPrune: boolean;
+}) {
+  return v104RtspContinuityEnabled() &&
+    !input.emergencyPrune &&
+    input.kind === "timeline" &&
+    Number.isFinite(input.filesystemFreeBytes) &&
+    input.filesystemFreeBytes >= LIVE_TIMELINE_FREE_FLOOR &&
+    input.modifiedAtMs >= input.nowMs - LIVE_TIMELINE_GUARD_MS;
+}
 
 const runtimeProtectedPaths = new Map<string, number>();
 
@@ -189,6 +209,8 @@ export class GlobalVideoDiskBudget {
   ) {
     const files = await walkFiles(this.dataRoot);
     const limits = await this.limits();
+    const pruneNowMs = Date.now();
+    const emergencyPrune = !Number.isFinite(timelineKeepAfterMs);
     const perCamera = new Map<string, number>();
     for (const f of files) perCamera.set(f.cameraId, (perCamera.get(f.cameraId) ?? 0) + f.bytes);
 
@@ -232,6 +254,13 @@ export class GlobalVideoDiskBudget {
     const remaining = files
       .filter((file) =>
         !file.protected &&
+        !shouldPreserveLiveTimelineV104({
+          kind: file.kind,
+          modifiedAtMs: file.mtimeMs,
+          nowMs: pruneNowMs,
+          filesystemFreeBytes: limits.filesystemFree,
+          emergencyPrune,
+        }) &&
         (!file.persistentPinning || allowPersistentPinningEviction) &&
         !expired.some((x) => x.path === file.path) &&
         (allowEvidencePressureEviction || file.kind === "timeline")

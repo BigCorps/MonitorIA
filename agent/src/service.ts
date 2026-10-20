@@ -53,6 +53,8 @@ import { scanLocalNetwork } from "./discovery/scan.js";
 import { validateStream } from "./discovery/validate.js";
 import type { Credentials } from "./discovery/types.js";
 import { CircularClipBuffer } from "./clip-buffer.js";
+import { activeTimeline } from "./v102/timeline.js";
+import { v104RtspContinuityEnabled } from "./v104/rtsp-continuity.js";
 import type {
   ClipUploadRequest,
   DiscoveryRequest,
@@ -1133,6 +1135,17 @@ export class AgentService {
         const runtime = this.runtimes.get(camera.id);
 
         if (runtime?.monitor.isRunning()) {
+          // A live process is not proof of decoded video. Darkness or lack of
+          // motion still produces frames and must not trigger this error.
+          if (v104RtspContinuityEnabled() &&
+              activeTimeline(camera.id)?.frameHealth().receivingFrames !== true) {
+            await sendCameraStatus(config.apiBaseUrl, token, camera.id, {
+              status: "error",
+              errorCode: "rtsp_frames_missing",
+              errorMessage: "O Agent está ativo, mas a câmera não entrega quadros RTSP recentes.",
+            });
+            continue;
+          }
           await sendCameraStatus(config.apiBaseUrl, token, camera.id, {
             status: "online",
             streamLabel: "stream0",
