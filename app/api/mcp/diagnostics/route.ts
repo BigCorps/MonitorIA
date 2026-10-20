@@ -32,6 +32,31 @@ async function jsonResponse(response: Response) {
   }
 }
 
+async function mcpResponseBody(response: Response) {
+  if (!response.ok) return null;
+  try {
+    const raw = await response.text();
+    const sseData = raw.split(/\r?\n/).find((line) => line.startsWith("data:"));
+    const parsed: unknown = JSON.parse(sseData ? sseData.slice(5).trim() : raw);
+    return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function mcpPost(url: string, id: number, method: string, params: unknown) {
+  return fetch(url, {
+    method: "POST",
+    redirect: "manual",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+}
+
 export async function GET(request: Request) {
   await requireAuthenticatedUser();
 
@@ -41,20 +66,24 @@ export async function GET(request: Request) {
     `${resourceOrigin}/.well-known/oauth-protected-resource/mcp`;
 
   try {
-    const [endpointResponse, protectedResourceResponse] = await Promise.all([
-      fetch(mcpUrl, {
-        method: "GET",
-        redirect: "manual",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
+    const [initializeResponse, toolsResponse, protectedCallResponse, protectedResourceResponse] = await Promise.all([
+      mcpPost(mcpUrl, 1, "initialize", {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "monitoria-diagnostics", version: "1.0.0" },
+      }),
+      mcpPost(mcpUrl, 2, "tools/list", {}),
+      mcpPost(mcpUrl, 3, "tools/call", {
+        name: "get_monitoria_capabilities", arguments: {},
       }),
       fetch(protectedResourceMetadataUrl, {
-        method: "GET",
-        redirect: "manual",
-        cache: "no-store",
+        method: "GET", redirect: "manual", cache: "no-store",
         headers: { Accept: "application/json" },
       }),
     ]);
+    const toolsEnvelope = await mcpResponseBody(toolsResponse);
+    const toolsResult = toolsEnvelope?.result as Record<string, unknown> | undefined;
+    const toolCount = Array.isArray(toolsResult?.tools) ? toolsResult.tools.length : 0;
 
     const protectedResource =
       await jsonResponse(protectedResourceResponse);
@@ -87,9 +116,11 @@ export async function GET(request: Request) {
 
     const checks = evaluateMcpDiagnostics({
       canonicalMcpUrl: mcpUrl,
-      endpointStatus: endpointResponse.status,
-      endpointLocation: endpointResponse.headers.get("location"),
-      wwwAuthenticate: endpointResponse.headers.get("www-authenticate"),
+      initializeStatus: initializeResponse.status,
+      toolsListStatus: toolsResponse.status,
+      toolCount,
+      protectedCallStatus: protectedCallResponse.status,
+      wwwAuthenticate: protectedCallResponse.headers.get("www-authenticate"),
       protectedResourceStatus: protectedResourceResponse.status,
       protectedResource,
       authorizationMetadataStatus:
