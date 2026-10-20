@@ -183,6 +183,17 @@ jobs:
       - name: Upgrade genuine signed 1.0.4 to signed 1.0.5 and preserve local files
         shell: pwsh
         run: |
+          # Reproduce user's DeleteFile code 5: launch running tray and
+          # require the new installer to stop it before replacing its executable.
+          $trayExe = Join-Path $env:BASE_INSTALL_ROOT 'monitoria-tray.exe'
+          if (!(Test-Path $trayExe)) { throw "Tray ausente na baseline de upgrade" }
+          $tray = Start-Process -FilePath $trayExe -ArgumentList '--service-companion' -PassThru
+          Start-Sleep -Seconds 3
+          if (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue) {
+            Write-Host "Tray ativo antes do upgrade, verificando limpeza segura do instalador."
+          } else {
+            Write-Warning "Tray encerrou sozinho no runner; o teste de lock real sera feito no computador piloto."
+          }
           $candidate = (Resolve-Path dist\MonitorIA-Setup.exe).Path
           $p = Start-Process $candidate -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Upgrade 1.0.4 para 1.0.5 falhou: $($p.ExitCode)" }
@@ -194,6 +205,9 @@ jobs:
           if ($sentinel -ne 'preserve-agent-local-data') { throw "Upgrade apagou o estado local" }
           $service = Get-Service MonitorIAAgent -ErrorAction Stop
           if ($service.Status -ne 'Running') { throw "Servico nao ficou ativo apos upgrade" }
+          if (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue) {
+            throw "Tray da versao anterior permaneceu rodando depois do upgrade"
+          }
           $installed = Get-AuthenticodeSignature "$root\monitoria-agent.exe"
           if ($installed.Status -ne 'Valid') { throw "Core instalado perdeu assinatura" }
 

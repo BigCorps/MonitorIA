@@ -26,3 +26,17 @@ test("1.0.5 uses hardened core, correct runtime version in every authenticated p
   assert.match(files[3], /getReportedRuntimeVersion\(\) !== null/);
   assert.match(files[4], /version: getReportedRuntimeVersion\(\) \?\? "1\.0\.4"/);
 });
+
+test("1.0.5 installer stops tray before replacing its executable, 1.0.4 untouched", async () => {
+  const installer = await readFile(new URL("../installer/monitoria.iss", import.meta.url), "utf8");
+  assert.match(installer, /#if AppVersion == "1\.0\.5"/);
+  assert.match(installer, /taskkill\.exe/);
+  assert.match(installer, /'\/F \/IM monitoria-tray\.exe'/);
+  assert.match(installer, /tasklist \/FI "IMAGENAME eq monitoria-tray\.exe"/);
+  assert.match(installer, /O MonitorIA ainda esta aberto na area de notificacao/);
+  const prepare = installer.indexOf("function PrepareToInstall");
+  const stop = installer.indexOf("taskkill.exe", prepare);
+  const serviceStop = installer.indexOf("'stop MonitorIAAgent'", prepare);
+  assert.ok(prepare > 0 && stop > prepare && serviceStop > stop,
+    "tray should be stopped before the service and before file replacement");
+});

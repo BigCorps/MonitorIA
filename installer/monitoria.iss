@@ -137,6 +137,43 @@ var
 begin
   Result := '';
 
+#if AppVersion == "1.0.5"
+  { Antes de substituir o executavel do tray, encerra-lo. Parar apenas o
+    WinSW nao encerra o companion que roda na sessao do usuario. Foi isso que
+    causou DeleteFile codigo 5 no piloto real Windows. A instalacao aborta
+    ANTES da troca de arquivos se o tray continuar bloqueado. }
+  for Tentativa := 1 to 8 do
+  begin
+    Exec(
+      ExpandConstant('{sys}\taskkill.exe'),
+      '/F /IM monitoria-tray.exe',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    );
+    Sleep(500);
+
+    if (not Exec(
+      ExpandConstant('{cmd}'),
+      '/C tasklist /FI "IMAGENAME eq monitoria-tray.exe" /NH | findstr /I /C:"monitoria-tray.exe" >NUL',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    )) or (ResultCode <> 0) then
+      Break;
+  end;
+
+  if Tentativa > 8 then
+  begin
+    Result := 'O MonitorIA ainda esta aberto na area de notificacao. ' +
+      'Feche o MonitorIA no Gerenciador de Tarefas e tente novamente. ' +
+      'Seus dados e cameras nao foram alterados.';
+    Exit;
+  end;
+#endif
+
   if not ServicoInstalado() then
     Exit;
 
