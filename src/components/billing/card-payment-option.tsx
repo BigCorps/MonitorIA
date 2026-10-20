@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import styles from "./card-payment-option.module.css";
 
-type CardStatus = "not_started" | "pending" | "paid" | "manual_review" |
+type CardStatus = "not_started" | "pending" | "paid" | "confirmed" | "manual_review" |
   "reconciliation_required" | "expired" | "failed" | "cancelled";
 type CardResponse = {
   success?: boolean; status?: CardStatus; error?: string;
@@ -97,7 +97,7 @@ export function CardPaymentOption({ invoiceId, invoiceStatus, canManage, vip = f
       setBusy(false);
     }
   }
-  const paid = status === "paid" || invoiceStatus === "paid";
+  const paid = status === "paid" || status === "confirmed" || invoiceStatus === "paid";
   const blocked = status === "manual_review" || status === "reconciliation_required";
   return (
     <section className={styles.card} data-vip={vip} aria-label="Pagar plano MonitorIA com cartão">

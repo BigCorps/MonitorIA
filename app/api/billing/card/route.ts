@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
       return out({ success: true, ...checked });
     }
     return out({ success: true, payment_id: payment.id, invoice_id: payment.invoice_id,
-      status: payment.status, checkout_url: payment.checkout_url,
+      status: payment.status === "confirmed" ? "paid" : payment.status, checkout_url: payment.checkout_url,
       expires_at: payment.expires_at, amount_cents: payment.amount_cents });
   } catch {
     return out({ success: true, status: payment.status, payment_id: payment.id });
