@@ -13,10 +13,9 @@ Referência de concepção: [Matt Pocock / skills](https://github.com/mattpocock
 
 ## Fontes e precedência
 
-1. HEAD real da `main`, código, testes, migrations; 2. `AGENTS.md`; 3. `README-CONTINUIDADE.md`; 4. `docs/PRODUCT-CONTRACT.md`; 5. demais documentos ativos.
-6. `GLOSSARY.md` e `docs/adr/`, se existirem, explicam termos e porquês, mas **nunca** sobrepõem as fontes canônicas nem atualizam o estado de produção por suposição.
+Prioridade: (1) código, testes e migrations atuais da `main`; (2) `AGENTS.md`; (3) `README-CONTINUIDADE.md`; (4) `docs/PRODUCT-CONTRACT.md`; (5) `README.md`; (6) documentação operacional ativa; (7) histórico do Git.
 
-As fontes de 1 a 5 seguem a ordem exata do `AGENTS.md`; esta linha é só um lembrete. Verifique o estado efetivo a cada tarefa. Documentos antigos podem estar desatualizados: se disserem Agent 1.0.3, mas a versão tiver mudado no código aprovado, não retorne automaticamente a 1.0.3.
+`GLOSSARY.md` e `docs/adr/`, se existirem, explicam termos e porquês, mas **nunca** sobrepõem as fontes canônicas nem atualizam o estado de produção por suposição. Esta ordem reproduz a precedência de `AGENTS.md`; qualquer conflito deve ser resolvido por investigação do estado atual. Verifique o estado efetivo a cada tarefa. Documentos antigos podem estar desatualizados: se disserem Agent 1.0.3, mas a versão tiver mudado no código aprovado, não retorne automaticamente a 1.0.3.
 
 ## Quando usar
 
