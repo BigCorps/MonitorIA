@@ -26,7 +26,8 @@ async function readBoundedBody(request: Request): Promise<string | null> {
       if (done) break;
       bytes += value.byteLength;
       if (bytes > MAX_DISCOVERY_BYTES) {
-        await reader.cancel();
+        // Do not await cancellation of a cloned tee stream: the other
+        // branch is intentionally unread and could keep cancellation pending.
         return null;
       }
       body += decoder.decode(value, { stream: true });
