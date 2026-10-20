@@ -10,8 +10,8 @@ run_test() {
   local class_name="$1"
   local result_file="$2"
   adb shell am instrument -w -e class "$class_name" cam.monitoria.agent.privatepilot.test/androidx.test.runner.AndroidJUnitRunner | tee "$result_file"
-  rg 'OK \([0-9]+ tests?\)' "$result_file"
-  if rg 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=' "$result_file"; then return 1; fi
+  grep -E 'OK \([0-9]+ tests?\)' "$result_file"
+  if grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=' "$result_file"; then return 1; fi
 }
 run_test 'cam.monitoria.agent.DeviceTest,cam.monitoria.agent.RtspTest' android-agent/app/build/reports/instrumented/device.txt
 run_test 'cam.monitoria.agent.UpgradeTest#seed' android-agent/app/build/reports/instrumented/upgrade-seed.txt

@@ -17,6 +17,7 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val ORIGINS=setOf("https://monitoria.cam","https://vip.monitoria.cam")
         private val client=OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(40,TimeUnit.SECONDS).callTimeout(50,TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        fun cancelPending(){client.dispatcher.cancelAll()}
         fun exchange(origin:String,path:String,body:ByteArray?,token:String?=null,proof:String?=null):JSONObject {
             require(origin in ORIGINS && path.startsWith("/api/agent/") && !path.contains("..") && !path.contains('?'))
             val b=Request.Builder().url(origin+path).header("Cache-Control","no-store")

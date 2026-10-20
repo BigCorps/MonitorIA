@@ -5,6 +5,7 @@ export function androidPilotEnabled(value = process.env.MONITORIA_ANDROID_PRIVAT
 export const ANDROID_AGENT_VERSION = "0.1.0-private";
 export function androidPathAllowed(path: string): boolean {
   return path === "/api/agent/android/config" || path === "/api/agent/heartbeat" ||
+    /^\/api\/agent\/cameras\/[a-f0-9-]{36}\/(session|status)$/i.test(path) ||
     /^\/api\/agent\/android\/cameras\/[a-f0-9-]{36}\/events$/i.test(path);
 }
 export function validAndroidAuthorization(row: { enabled?: boolean; expires_at?: string; maximum_cameras?: number; camera_ids?: unknown; second_camera_validated_at?: string | null }, now = Date.now()): boolean {

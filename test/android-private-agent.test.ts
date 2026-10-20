@@ -15,6 +15,8 @@ test("private project expiry, camera cap and second physical gate fail closed",(
 });
 test("Android cannot reach legacy discovery, enrollment, recovery or arbitrary cameras route",()=>{
   assert.equal(androidPathAllowed("/api/agent/android/config"),true);
+  assert.equal(androidPathAllowed(`/api/agent/cameras/${camera}/session`),true);
+  assert.equal(androidPathAllowed(`/api/agent/cameras/${camera}/status`),true);
   assert.equal(androidPathAllowed(`/api/agent/android/cameras/${camera}/events`),true);
   for(const path of ["/api/agent/config","/api/agent/discovery","/api/agent/installation/enroll","/api/agent/installation/recover",`/api/agent/cameras/${camera}/events`,`/api/agent/v2/cameras/${camera}/events`])assert.equal(androidPathAllowed(path),false);
 });

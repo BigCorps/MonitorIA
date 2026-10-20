@@ -19,9 +19,12 @@ import androidx.media3.exoplayer.rtsp.RtspMediaSource
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true) {
     @Volatile var lastFrame=0L;private set
+    @Volatile var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
-    private val surface=FrameSurface(onFrame,{lastFrame=it},failure)
     private var activePlayer:ExoPlayer?=null
+    private val surface=FrameSurface(onFrame,{lastFrame=it;framesObserved++},failure,{target->
+        activePlayer?.let {player->player.setVideoSurface(target);player.prepare();player.playWhenReady=true}
+    })
     init {
         androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF)
         androidx.media3.common.util.Log.setLogStackTraces(false)
@@ -35,7 +38,6 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         val player=ExoPlayer.Builder(context,renderer).setLoadControl(buffers).build()
         activePlayer=player
         player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-        player.setVideoSurface(surface.surface)
         player.addListener(object:Player.Listener {
             override fun onPlayerError(error:PlaybackException){failure()}
             override fun onVideoSizeChanged(videoSize:VideoSize){if(videoSize.width>640||videoSize.height>480||videoSize.width*videoSize.height>640*360)failure()}
@@ -43,10 +45,10 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
         val origin=java.net.URI(url)
         player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
-        player.prepare();player.playWhenReady=true
         }catch(e:Exception){activePlayer?.release();surface.release();throw e}
     }
     fun excessiveFrameRate()=(activePlayer?.videoFormat?.frameRate ?: 0f)>15f
     fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
+    fun awaitRelease(timeout:Long)=surface.awaitReleased(timeout)
     fun release(){activePlayer?.release();activePlayer=null;surface.release()}
 }

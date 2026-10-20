@@ -12,7 +12,7 @@ class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->B
     private val detector=FrameDetector()
     private val wallAnchor=System.currentTimeMillis()
     private val monotonicAnchor=android.os.SystemClock.elapsedRealtime()
-    private val session=UUID.randomUUID().toString()
+    private val session=config.getString("captureSessionId").also {require(it.matches(Regex("[a-fA-F0-9-]{36}")))}
     private var start:JSONObject?=null;private var peak:JSONObject?=null;private var end:JSONObject?=null
     private var peakScore=0.0;private var total=0.0;private var count=0;private var consecutive=0;private var quiet=0
     private var eventId=UUID.randomUUID().toString()

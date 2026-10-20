@@ -25,7 +25,7 @@ class DeviceTest {
     @Test fun payloadLimitPreservesExistingEvidence(){queue.enqueue(event,camera,"first".toByteArray());assertFalse(queue.enqueue(UUID.randomUUID().toString(),camera,ByteArray(600_001)));assertEquals(1,queue.count())}
     @Test fun oldEvidenceIsHeldAndDoesNotBlockFreshEvidence(){val now=System.currentTimeMillis();queue.enqueue(event,camera,"old".toByteArray(),now-8L*86400*1000);val fresh=UUID.randomUUID().toString();queue.enqueue(fresh,camera,"new".toByteArray(),now);queue.quarantineExpired(now);assertEquals(fresh,queue.next(now)!!.id);assertEquals(2,queue.count());assertEquals(1,queue.heldCount())}
     @Test fun queueQuotaFailureNeverDeletesPriorEvidence(){
-        queue.enqueue(event,camera,"first".toByteArray());queue.writableDatabase.maximumSize=128*1024
+        queue.enqueue(event,camera,"first".toByteArray());queue.writableDatabase.disableWriteAheadLogging();queue.writableDatabase.maximumSize=128*1024
         var failed=false
         for(i in 0..20){try {if(!queue.enqueue(UUID.randomUUID().toString(),camera,ByteArray(90_000){(it%251).toByte()})){failed=true;break}}catch(_:android.database.sqlite.SQLiteFullException){failed=true;break}}
         assertTrue(failed);assertArrayEquals("first".toByteArray(),queue.next()!!.payload)

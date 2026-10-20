@@ -27,6 +27,8 @@ class CameraService:Service() {
     private val main=Handler(Looper.getMainLooper())
     private val io=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean(false)
+    private val sessionIds=mutableMapOf<String,String>() // IO executor only
+    private val cameraStatuses=java.util.concurrent.ConcurrentHashMap<String,JSONObject>()
     private val lanes=mutableMapOf<String,Lane>()
     private lateinit var vault:Vault;private lateinit var queue:OfflineQueue
     private var backend:AgentTransport?=null
@@ -36,7 +38,11 @@ class CameraService:Service() {
     private data class Lane(val fingerprint:String,val window:EventWindow,var rtsp:RtspCamera?,var retryAt:Long=0,var failures:Int=0,var generation:Int=0)
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){
-        super.onCreate();channel();vault=Vault(this);queue=OfflineQueue(this,vault);if(!queue.recover())resourcePause=true
+        super.onCreate();channel()
+        // A startForegroundService request MUST be promoted even if enrollment is absent;
+        // promote immediately, then fail closed/stop in onStartCommand. No camera runs before authorization.
+        startForeground(ID,notification("Preparando verificação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        vault=Vault(this);queue=OfflineQueue(this,vault);if(!queue.recover())resourcePause=true
         runCatching {val state=vault.read();backend=if(BuildConfig.DEBUG && testTransport!=null)testTransport!!.invoke() else if(state.has("agentId"))Backend(state) else null}
     }
     private fun channel(){getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))}
@@ -82,7 +88,7 @@ class CameraService:Service() {
     }
     private fun reconcile(now:Long){
         val local=vault.read().optJSONObject("cameras") ?: JSONObject()
-        val eligible=configs.take(maxCameras).filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&scheduled(it)&&
+        val eligible=configs.take(maxCameras).filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&it.has("captureSessionId")&&scheduled(it)&&
             (it.optString("captureEndsAt").isBlank() || it.optString("captureEndsAt")=="null" || Instant.parse(it.getString("captureEndsAt")).isAfter(Instant.now()))}
         val ids=eligible.map {it.getString("id")}.toSet()
         for(id in lanes.keys.toList())if(id !in ids){lanes.remove(id)?.let {it.rtsp?.release();it.window.discontinuity(now)}}
@@ -98,27 +104,45 @@ class CameraService:Service() {
                 try {current.rtsp=RtspCamera(this,url,{bitmap,time->current.window.sample(bitmap,time)},{main.post {if(lanes[id]===current && current.generation==generation)disconnect(id,SystemClock.elapsedRealtime())}})}catch(_:Exception){disconnect(id,now)}
             }
         }
+        for(config in configs){val id=config.getString("id");val live=lanes[id]?.rtsp
+            val real=live?.lastFrame?.let {it>0&&now-it<15_000}==true
+            cameraStatuses[id]=JSONObject().put("status",if(real)"online" else "offline").put("metadata",JSONObject().put("continuousMonitoring",real).put("framesObserved",live?.framesObserved?:0).put("activeProfileVersion",config.optInt("activeProfileVersion")).put("planCode",config.optString("plan")))
+        }
         val healthy=lanes.values.count {it.rtsp?.lastFrame?.let {t->t>0&&now-t<15_000}==true}
         state(if(healthy>0)"$healthy câmera(s) com quadros recentes • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)" else "Sem quadros confirmados. Verifique a conexão da câmera.")
     }
     private fun disconnect(id:String,now:Long){lanes[id]?.let {it.rtsp?.release();it.rtsp=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
-    private fun stopLanes(){for(lane in lanes.values){lane.rtsp?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
+    private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.rtsp?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
     private fun work(){
         if(!busy.compareAndSet(false,true))return
         io.execute {try {
+            if(stopped)return@execute
             val client=backend ?: return@execute
             val config=client.request("/api/agent/android/config")
             require(config.optBoolean("ok"))
             require(kotlin.math.abs(Instant.parse(config.getString("serverTime")).toEpochMilli()-System.currentTimeMillis())<90_000) {"clock_not_synchronized"}
             val array=config.getJSONArray("cameras");val next=(0 until array.length()).map {array.getJSONObject(it)}
             val cap=config.getInt("maximumCameras");require(cap in 1..2 && next.size<=cap)
+            val local=vault.read().optJSONObject("cameras")?:JSONObject()
+            for(camera in next){val id=camera.getString("id")
+                if(camera.optBoolean("monitoringEnabled")&&camera.optBoolean("monitoringAllowed")&&local.has(id)){
+                    if(!sessionIds.containsKey(id)){
+                        val session=client.request("/api/agent/cameras/$id/session",JSONObject().put("action","start").put("metadata",JSONObject().put("platform","android").put("version",BuildConfig.VERSION_NAME)))
+                        val sessionId=session.getString("sessionId");require(session.optBoolean("ok")&&sessionId.matches(Regex("[a-fA-F0-9-]{36}")));sessionIds[id]=sessionId
+                    }
+                    camera.put("captureSessionId",sessionIds.getValue(id))
+                }
+            }
             main.post {configs=next;maxCameras=cap;lastConfig=SystemClock.elapsedRealtime();authorizationPause=false}
+            if(stopped)return@execute
             client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",true)))
+            for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id})client.request("/api/agent/cameras/$id/status",status)
+            if(stopped)return@execute
             val item=queue.next()
             if(item!=null && item.created>System.currentTimeMillis()-7L*86400*1000){try{if(!queue.acknowledge(item,client.upload(item)))queue.retry(item)}catch(e:SecurityException){throw e}catch(_:Exception){queue.retry(item)}}
         }catch(_:SecurityException){main.post {authorizationPause=true;stopLanes();state("Autorização suspensa. Fila preservada.")}}
         catch(_:Exception){main.post {state("Conexão indisponível. Fila preservada; autorização com prazo limitado.")}}
         finally{busy.set(false)} }
     }
-    override fun onDestroy(){stopped=true;main.removeCallbacksAndMessages(null);stopLanes();io.shutdown();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",false).putString("state","Pausado. Fila preservada.").apply();super.onDestroy()}
+    override fun onDestroy(){stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend)Backend.cancelPending();main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null)for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",false).putString("state","Pausado. Fila preservada.").apply();super.onDestroy()}
 }

@@ -18,9 +18,9 @@ class RtspTest {
     private val context=instrumentation.targetContext
     private fun server()=SyntheticRtspServer(instrumentation.context.assets.open("synthetic.h264").use {it.readBytes()})
     private fun camera(url:String,onFrame:(Bitmap,Long)->Unit):RtspCamera {var camera:RtspCamera?=null;instrumentation.runOnMainSync {camera=RtspCamera(context,url,onFrame,{},hardwareRequired=false)};return camera!!}
-    private fun release(camera:RtspCamera){instrumentation.runOnMainSync {camera.release()}}
+    private fun release(camera:RtspCamera){instrumentation.runOnMainSync {camera.release()};assertTrue(camera.awaitRelease(5000))}
     @Test fun actualDecodedFramesProduceSyntheticEventEvidence(){
-        server().use {server->val emitted=mutableListOf<JSONObject>();val config=JSONObject().put("motionStartThreshold",1).put("motionStartConsecutiveFrames",1).put("motionCooldownSeconds",0).put("motionOverlayMask","none")
+        server().use {server->val emitted=mutableListOf<JSONObject>();val config=JSONObject().put("captureSessionId","11111111-1111-4111-8111-111111111111").put("motionStartThreshold",1).put("motionStartConsecutiveFrames",1).put("motionCooldownSeconds",0).put("motionOverlayMask","none")
             val detector=EventWindow(config,{synchronized(emitted){emitted.add(it)};true},{true});val samples=CountDownLatch(5)
             val cam=camera(server.url){bitmap,now->detector.sample(bitmap,now);samples.countDown()}
             try {assertTrue("real RTSP samples missing",samples.await(30,TimeUnit.SECONDS));detector.close("synthetic_end",SystemClock.elapsedRealtime());assertTrue(cam.lastFrame>0);assertTrue(emitted.isNotEmpty());assertTrue(emitted.first().getJSONArray("frames").getJSONObject(0).getInt("byteSize")>1000)}finally{release(cam)}

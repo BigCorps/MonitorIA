@@ -17,7 +17,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Offscreen GPU downsample. No Activity/View required. CPU readback is capped to one 320x180 sample/s. */
-class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFrame:(Long)->Unit,private val onFailure:()->Unit) {
+class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFrame:(Long)->Unit,private val onFailure:()->Unit,private val onReady:(Surface)->Unit) {
+    companion object {private val permits=java.util.concurrent.Semaphore(2)}
+    private val reserved=permits.tryAcquire().also {check(it){"decoder_slots_busy"}}
+    private val closed=java.util.concurrent.atomic.AtomicBoolean(false)
+    private val releaseDone=CountDownLatch(1)
     private val thread=HandlerThread("monitoria-frame").apply {start()}
     private val handler=Handler(thread.looper)
     lateinit var surface:Surface; private set
@@ -30,9 +34,10 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
     private var program=0
     private val pixels=ByteBuffer.allocateDirect(320*180*4).order(ByteOrder.nativeOrder())
     init {
-        val ready=CountDownLatch(1); var failure:Throwable?=null
-        handler.post { try { initialize() } catch(e:Throwable){failure=e} finally{ready.countDown()} }
-        if(!ready.await(8,TimeUnit.SECONDS) || failure!=null){release();error("decoder_surface_unavailable")}
+        handler.post {
+            try {initialize();Handler(android.os.Looper.getMainLooper()).post {if(!released)onReady(surface)}}
+            catch(_:Exception){onFailure();release()}
+        }
     }
     private fun shader(type:Int,source:String):Int = GLES20.glCreateShader(type).also { GLES20.glShaderSource(it,source);GLES20.glCompileShader(it);val ok=IntArray(1);GLES20.glGetShaderiv(it,GLES20.GL_COMPILE_STATUS,ok,0);check(ok[0]!=0) }
     private fun initialize() {
@@ -70,5 +75,14 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         check(GLES20.glGetError()==GLES20.GL_NO_ERROR)
         pixels.rewind();val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(pixels);onFrame(bitmap,now)
     }
-    fun release(){released=true;handler.post {if(::surface.isInitialized)surface.release();if(::texture.isInitialized)texture.release();if(display!=EGL14.EGL_NO_DISPLAY){GLES20.glDeleteProgram(program);EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);EGL14.eglDestroySurface(display,eglSurface);EGL14.eglDestroyContext(display,eglContext);EGL14.eglTerminate(display)};thread.quitSafely() }}
+    fun release(){
+        released=true
+        if(!closed.compareAndSet(false,true))return
+        handler.post {try {
+            if(::surface.isInitialized)surface.release()
+            if(::texture.isInitialized)texture.release()
+            if(display!=EGL14.EGL_NO_DISPLAY){GLES20.glDeleteProgram(program);EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);EGL14.eglDestroySurface(display,eglSurface);EGL14.eglDestroyContext(display,eglContext);EGL14.eglTerminate(display)}
+        }finally{if(reserved)permits.release();releaseDone.countDown();thread.quitSafely()}}
+    }
+    fun awaitReleased(timeout:Long)=releaseDone.await(timeout,TimeUnit.MILLISECONDS)
 }

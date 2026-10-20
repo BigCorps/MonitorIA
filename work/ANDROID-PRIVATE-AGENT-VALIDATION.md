@@ -33,7 +33,7 @@ Revisor independente identificou inicialmente ordem de locks agents→code incom
 ## Limitações e próximo checkpoint
 
 1. Assinatura definitiva e canal de distribuição privado precisam ser provisionados por responsável autorizado. Há instruções precisas no READMEAndroid; não gerar chave efêmera nem anexar binário ao repositório que a API reporta público.
-2. Acompanhar workflow nativo do SHA da PR; qualquer falha instrumentada mantém C–E pendentes. Logs são evidência, não apenas a existência do teste.
+2. As primeiras execuções CI identificaram pacoteSDKobsoleto e reproduziram um crash real de promoção FGS quando não havia matrícula; corrigido promovendo imediatamente e encerrando sem captura. O teste de quotaSQLite foi ajustado para aplicar limite à conexão correta semWAL; o runner usa grep portátil. Acompanhar workflow nativo do SHA da PR; qualquer falha instrumentada mantém C–E pendentes. Logs são evidência, não apenas a existência do teste.
 3. Antes de parear cliente: revisão operacional e autorização separadas para migration, flag AndroidOFF e política temporária de projeto/local/câmera; validar schema real sem dados de clientes. Reparo de chave não é remoto/bearer-only.
 4. Piloto inicial é de keyframes/H264/LANIPv4,1câmera, semclipsMP4/ONVIF/câmerainterna. Agenda fora de horário significant_only não captura. Configuração offline tem lease10min; queda longa pausa cobertura, não gera indicador verde falso.
 5. GateG medirá efeitos sobre o PDV, codecs/ABI reais e estabilidade prolongada; segunda câmera segue bloqueada. Política de limpeza de evidências retidas exige procedimento seguro antes de operação contínua.
