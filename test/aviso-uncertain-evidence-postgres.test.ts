@@ -21,7 +21,7 @@ test('unknown provider ACK may open recipient-only evidence without financial se
    create function public.current_session_meets_mfa_policy() returns boolean language sql as $$select current_setting('test.mfa',true)='true'$$;
    create table auth.sessions(id uuid,user_id uuid,not_after timestamptz);
    create table public.organization_members(organization_id uuid,user_id uuid);
-   create function private.is_org_member(uuid) returns boolean language sql as $select exists(select 1 from public.organization_members where organization_id=$1 and user_id=auth.uid())$;
+   create function private.is_org_member(uuid) returns boolean language sql as $$select exists(select 1 from public.organization_members where organization_id=$1 and user_id=auth.uid())$$;
    create table public.vip_projects(organization_id uuid,status text);
    create table private.aviso_active_context(session_id uuid,user_id uuid,organization_id uuid);
    create table public.aviso_dispatches(id uuid,organization_id uuid,recipient_user_id uuid,evidence_receipt_id uuid,status text,channel text,source_kind text);
