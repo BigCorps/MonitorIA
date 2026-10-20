@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 const uid='11111111-1111-4111-8111-111111111111';
 const other='11111111-1111-4111-8111-111111111112';
 const sid='22222222-2222-4222-8222-222222222222';
+const otherSid='77777777-7777-4777-8777-777777777777';
 const org='33333333-3333-4333-8333-333333333333';
 const dispatch='44444444-4444-4444-8444-444444444444';
 const evidence='55555555-5555-4555-8555-555555555555';
@@ -28,6 +29,7 @@ test('unknown provider ACK may open recipient-only evidence without financial se
    create table private.aviso_outbox(dispatch_id uuid,outcome text,send_started_at timestamptz,evidence_ids uuid[]);
    create table public.events(id uuid,organization_id uuid,deleted_at timestamptz,expires_at timestamptz);
    insert into auth.sessions values('${sid}','${uid}',now()+interval '1 day');
+   insert into auth.sessions values('${otherSid}','${other}',now()+interval '1 day');
    insert into public.organization_members values('${org}','${uid}');
    insert into public.vip_projects values('${org}','active');
    insert into public.aviso_dispatches values('${dispatch}','${org}','${uid}','${evidence}','manual_review','whatsapp','intelligent');
@@ -67,10 +69,10 @@ test('unknown provider ACK may open recipient-only evidence without financial se
    }
    await db.exec(restore);
   }
-  await db.exec(`select set_config('test.uid','${other}',false)`);
+  await db.exec(`select set_config('test.uid','${other}',false),set_config('test.sid','${otherSid}',false)`);
   assert.equal((await context()).organizationId,null);
   assert.equal(await receipt(),null);
-  await db.exec(`select set_config('test.uid','${uid}',false),set_config('test.mfa','false',false)`);
+  await db.exec(`select set_config('test.uid','${uid}',false),set_config('test.sid','${sid}',false),set_config('test.mfa','false',false)`);
   await assert.rejects(context,/authentication_required/);
   assert.equal(await receipt(),null);
  } finally { await db.close(); }
