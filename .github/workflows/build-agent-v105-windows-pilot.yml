@@ -51,10 +51,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Instalador 1.0.4 original ausente" }
           $signature = Get-AuthenticodeSignature old-setup.exe
           if ($signature.Status -ne 'Valid') { throw "Instalador 1.0.4 nao assinado validamente: $($signature.Status)" }
+          gh release download agent-v1.0.3 --repo BigCorps/MonitorIA --pattern MonitorIA-Setup.exe --output old-setup-v103.exe
+          if ($LASTEXITCODE -ne 0) { throw "Baseline assinado 1.0.3 indisponivel" }
+          if ((Get-AuthenticodeSignature old-setup-v103.exe).Status -ne 'Valid') { throw "Baseline 1.0.3 sem assinatura valida" }
 
       - name: Install genuine 1.0.4 and create non-camera preservation probe
         shell: pwsh
         run: |
+          # Published 1.0.4 package can lack the 24/7 tray.
+          # Recover homologated signed tray from genuine 1.0.3, then
+          # upgrade to the real 1.0.4 in the same AppId and data folder.
+          $previous = (Resolve-Path old-setup-v103.exe).Path
+          $p103 = Start-Process $previous -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p103.ExitCode -ne 0) { throw "Baseline 1.0.3 falhou: $($p103.ExitCode)" }
+          $oldTray = Join-Path (Join-Path $env:ProgramFiles 'MonitorIA') 'monitoria-tray.exe'
+          if (!(Test-Path $oldTray)) { throw "Baseline 1.0.3 nao forneceu tray homologado" }
+          if ((Get-AuthenticodeSignature $oldTray).Status -ne 'Valid') { throw "Tray 1.0.3 sem assinatura" }
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          Copy-Item $oldTray build\monitoria-tray.exe -Force
+
           $original = (Resolve-Path old-setup.exe).Path
           $p = Start-Process $original -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Instalacao 1.0.4 falhou: $($p.ExitCode)" }
@@ -87,9 +102,15 @@ jobs:
         run: |
           $r = $env:BASE_INSTALL_ROOT
           New-Item -ItemType Directory -Force -Path build\ffmpeg | Out-Null
-          foreach ($binary in @('monitoria-dpapi.exe','monitoria-service.exe','monitoria-tray.exe')) {
+          foreach ($binary in @('monitoria-dpapi.exe','monitoria-service.exe')) {
             Copy-Item (Join-Path $r $binary) (Join-Path build $binary) -Force
-            if ((Get-AuthenticodeSignature (Join-Path build $binary)).Status -ne 'Valid') {
+          }
+          if (Test-Path (Join-Path $r 'monitoria-tray.exe')) {
+            Copy-Item (Join-Path $r 'monitoria-tray.exe') build\monitoria-tray.exe -Force
+          }
+          foreach ($binary in @('monitoria-dpapi.exe','monitoria-service.exe','monitoria-tray.exe')) {
+            $target = Join-Path build $binary
+            if (!(Test-Path $target) -or (Get-AuthenticodeSignature $target).Status -ne 'Valid') {
               throw "Dependencia nao assinada: $binary"
             }
           }
