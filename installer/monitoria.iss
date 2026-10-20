@@ -156,7 +156,7 @@ begin
     );
     Sleep(500);
 
-    if (not Exec(
+    if Exec(
       ExpandConstant('{cmd}'),
       '/C tasklist /FI "IMAGENAME eq monitoria-tray.exe" /NH | findstr /I /C:"monitoria-tray.exe" >NUL',
       '',
