@@ -134,10 +134,12 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
   Tentativa: Integer;
+  TrayClosed: Boolean;
 begin
   Result := '';
 
 #if AppVersion == "1.0.5"
+  TrayClosed := False;
   { Antes de substituir o executavel do tray, encerra-lo. Parar apenas o
     WinSW nao encerra o companion que roda na sessao do usuario. Foi isso que
     causou DeleteFile codigo 5 no piloto real Windows. A instalacao aborta
@@ -161,11 +163,14 @@ begin
       SW_HIDE,
       ewWaitUntilTerminated,
       ResultCode
-    )) or (ResultCode <> 0) then
+    ) and (ResultCode <> 0) then
+    begin
+      TrayClosed := True;
       Break;
+    end;
   end;
 
-  if Tentativa > 8 then
+  if not TrayClosed then
   begin
     Result := 'O MonitorIA ainda esta aberto na area de notificacao. ' +
       'Feche o MonitorIA no Gerenciador de Tarefas e tente novamente. ' +
