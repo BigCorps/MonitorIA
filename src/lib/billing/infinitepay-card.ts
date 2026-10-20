@@ -158,10 +158,14 @@ export async function confirmCardOrder(
   const amount = Number(result.amount);
   const paidAmount = Number(result.paid_amount ?? result.amount);
   const capture = String(result.capture_method || "");
-  if (amount !== p.amount_cents || capture !== "credit_card"
+  // Without an API Key InfinitePay may still show Pix despite requesting card.
+  // If a client paid a verified Pix through this checkout, never hold the funds
+  // without crediting the invoice. Store the real capture method for reconciliation.
+  const acceptedMethod = capture === "credit_card" || capture === "pix";
+  if (amount !== p.amount_cents || !acceptedMethod
     || !Number.isFinite(paidAmount) || paidAmount < amount) {
     await db.from("billing_card_payments").update({
-      status: "manual_review", error_code: capture !== "credit_card"
+      status: "manual_review", error_code: !acceptedMethod
         ? "capture_method_mismatch" : "amount_mismatch",
       provider_last_response: { amount, paidAmount, capture },
     }).eq("id", p.id).eq("status", "pending");

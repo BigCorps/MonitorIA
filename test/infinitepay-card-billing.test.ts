@@ -13,7 +13,7 @@ test("InfinitePay $bigcorps is a guarded, single-use credit checkout", () => {
   assert.match(impl, /single_payment: true/);
   assert.match(impl, /valid_until: expires/);
   assert.match(impl, /payment_check/);
-  assert.match(impl, /capture !== "credit_card"/);
+  assert.match(impl, /capture === "credit_card" \|\| capture === "pix"/);
   assert.match(impl, /amount !== p\.amount_cents/);
   assert.match(impl, /apply_confirmed_monitoria_card_payment/);
 });
