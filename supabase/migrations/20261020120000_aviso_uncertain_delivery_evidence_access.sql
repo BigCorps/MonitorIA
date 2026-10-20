@@ -7,7 +7,7 @@ declare
   canonical text := pg_get_functiondef('public.current_dashboard_context(uuid)'::regprocedure);
   receipt text := pg_get_functiondef('public.aviso_evidence_receipt(uuid,uuid)'::regprocedure);
   canonical_target text := $search$d.status IN ('accepted','delivered')$search$;
-  receipt_target text := $search$d.status in ('accepted','delivered')$search$;
+  receipt_target text := $search$status in ('accepted','delivered')$search$;
   extra text := $replacement$(d.status in ('accepted','delivered')
     or (d.status='manual_review' and d.channel in ('sms','whatsapp')
       and exists (
