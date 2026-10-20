@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, stat, statfs, utimes, writeFile } from "n
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { GlobalVideoDiskBudget, shouldPreserveLiveTimelineV104 } from "../agent/src/v102/disk-budget";
+import { GlobalVideoDiskBudget, shouldPreserveLiveTimelineV104, removeVideoFileWithoutCrashingV104 } from "../agent/src/v102/disk-budget";
 import { enableV104RtspContinuity } from "../agent/src/v104/rtsp-continuity";
 
 test("1.0.3 stays unchanged; v104 protects recent timeline only with safe disk reserve", () => {
@@ -67,4 +67,37 @@ test("v104 never labels a live camera process healthy without decoded frames", a
   assert.match(service, /errorCode: "rtsp_frames_missing"/);
   assert.match(heartbeat, /rtspFrameHealthByCamera/);
   assert.match(heartbeat, /agentProcessUptimeSeconds: Math\.round\(process\.uptime\(\)\)/);
+});
+
+test("v104 defers locked Windows FFmpeg segments without crashing the Agent", async () => {
+  enableV104RtspContinuity();
+  const locked = ["EBUSY", "EPERM", "EACCES"];
+  for (const code of locked) {
+    const mockRm: typeof rm = async () => {
+      const error = Object.assign(new Error("Windows holds MPEG-TS segment"), { code });
+      throw error;
+    };
+    assert.equal(await removeVideoFileWithoutCrashingV104("video.ts", mockRm), false,
+      code + " should defer deletion");
+  }
+  let attempts = 0;
+  const unlocked: typeof rm = async () => { attempts++; };
+  assert.equal(await removeVideoFileWithoutCrashingV104("video.ts", unlocked), true);
+  assert.equal(attempts, 1);
+  await assert.rejects(
+    removeVideoFileWithoutCrashingV104("video.ts", async () => {
+      throw Object.assign(new Error("Unexpected I/O failure"), { code: "EIO" });
+    }),
+    { code: "EIO" },
+    "unexpected failures must still be reported",
+  );
+});
+
+test("v104 prevents orphaned timer rejections and preserves 1.0.3 runtime", async () => {
+  const source = await readFile(new URL("../agent/src/v102/timeline.ts", import.meta.url), "utf8");
+  const budget = await readFile(new URL("../agent/src/v102/disk-budget.ts", import.meta.url), "utf8");
+  assert.match(source, /if \(v104RtspContinuityEnabled\(\)\) \{\s*void cleanup.catch/);
+  assert.match(source, /if \(!v104RtspContinuityEnabled\(\)\) throw error/);
+  assert.match(budget, /if \(!removed\) return false/);
+  assert.match(budget, /if \(!\(await this.removeFile\(file\)\)\) continue/);
 });

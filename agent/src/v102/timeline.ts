@@ -182,7 +182,12 @@ export class CameraTimeline {
       mkdir(this.directory, { recursive: true }),
       mkdir(this.evidenceRoot, { recursive: true }),
     ]);
-    await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+    try {
+      await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+    } catch (error) {
+      if (!v104RtspContinuityEnabled()) throw error;
+      this.options.log(`Limpeza local de vídeos adiada; a câmera seguirá monitorando: ${error instanceof Error ? error.message : String(error)}`);
+    }
     void this.recoverPreservedEvidence();
     this.spawn();
     if (v104RtspContinuityEnabled()) {
@@ -193,7 +198,14 @@ export class CameraTimeline {
       this.rtspWatchdog.unref?.();
     }
     this.pruneTimer = setInterval(() => {
-      void managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      const cleanup = managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      if (v104RtspContinuityEnabled()) {
+        void cleanup.catch((error) => {
+          this.options.log(`Limpeza local de vídeos adiada; capturas mantidas: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      } else {
+        void cleanup;
+      }
       void this.recoverPreservedEvidence();
     }, 60_000);
   }
