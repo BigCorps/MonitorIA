@@ -1,8 +1,8 @@
 # Agent Android privado — plano de implementação e critérios de entrega
 
-Estado: especificação inicial. Nenhum APK foi construído, assinado ou homologado.
+Estado: implementação nativa em `android-agent/` nesta PR. Debug e release unsigned compilados; assinatura definitiva, distribuição privada e homologação física ainda não concluídas. Evidências e limitações em `android-agent/README.md` e `work/ANDROID-PRIVATE-AGENT-VALIDATION.md`.
 Base inspecionada: MonitorIA main 716da00d087defe207958abc0a13a7a1990f85ac.
-Bloqueio atual: ambiente de execução indisponível; não há compilação/testes locais disponíveis nesta sessão.
+Ambiente de execução recuperado em20/10/2026; gates locais executados. Não há binding de assinatura persistente e a API GitHub retornou `private:false`: publicação de binários bloqueada.
 
 ## Escopo autorizado
 

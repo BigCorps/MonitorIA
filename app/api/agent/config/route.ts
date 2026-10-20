@@ -273,7 +273,7 @@ export async function GET(request: NextRequest) {
   const cameraRows = (data ?? []).flatMap((row: any) => {
     const relation = row.camera;
     const camera = Array.isArray(relation) ? relation[0] : relation;
-    return camera ? [camera] : [];
+    return camera && (!agent.androidAuthorization || agent.androidAuthorization.cameraIds.includes(String(camera.id))) ? [camera] : [];
   });
 
   const cameraIds = cameraRows.map((camera: any) => String(camera.id));
@@ -475,12 +475,13 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const discovery = await claimDiscoveryRequest(supabase, agent.id);
+  const discovery = agent.androidAuthorization ? { pending: null, active: false } : await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
     {
       ok: true,
       configVersion: 4,
+      ...(agent.androidAuthorization ? { maximumCameras: agent.androidAuthorization.maximumCameras } : {}),
       agent: { id: agent.id, name: agent.name },
       cameras,
       discovery: discovery.pending,

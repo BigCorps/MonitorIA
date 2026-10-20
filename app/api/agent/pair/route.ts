@@ -33,6 +33,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (body.platform?.toLowerCase() === "android") {
+      return NextResponse.json({ ok: false, error: "android_requires_private_pairing" }, { status: 403 });
+    }
     const pairingHash = hashPairingCode(body.code);
     const agentToken = generateAgentToken();
     const tokenHash = hashAgentToken(agentToken);

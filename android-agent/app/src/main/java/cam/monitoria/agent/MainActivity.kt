@@ -1,0 +1,98 @@
+package cam.monitoria.agent
+
+import android.Manifest
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaCodecList
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.text.InputType
+import android.view.WindowManager
+import android.widget.*
+import org.json.JSONObject
+import java.net.URI
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.Executors
+
+class MainActivity:Activity(){
+    private lateinit var vault:Vault;private lateinit var layout:LinearLayout;private lateinit var status:TextView
+    private val ui=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor()
+    private var alive=false
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        layout=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)};setContentView(ScrollView(this).apply {addView(layout)})
+        try {vault=Vault(this);vault.read()}catch(_:Exception){text("Não foi possível recuperar a identidade protegida. Piloto bloqueado. Solicite ao responsável reparo do vínculo; não remova evidências pendentes.");return}
+        text("MonitorIA • Piloto privado SK210",22f);text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")
+        status=text("Pausado")
+        if(!vault.read().has("agentId"))pairing() else configured()
+    }
+    private fun text(value:String,size:Float=16f)=TextView(this).apply {text=value;textSize=size;setPadding(0,12,0,12);this@MainActivity.layout.addView(this)}
+    private fun input(hintText:String,secret:Boolean=false)=EditText(this).apply {hint=hintText;inputType=if(secret)InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT;importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS;this@MainActivity.layout.addView(this)}
+    private fun button(label:String,action:()->Unit)=Button(this).apply {text=label;setOnClickListener {action()};this@MainActivity.layout.addView(this)}
+    private fun pairing(){
+        val origin=Spinner(this).apply {adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,Backend.ORIGINS.toList());this@MainActivity.layout.addView(this)}
+        val code=input("Código temporário do painel",true)
+        button("Vincular projeto autorizado") {
+            val value=code.text.toString().trim();if(value.length !in 8..40){status.text="Informe um código válido.";return@button}
+            val chosen=origin.selectedItem.toString();code.text.clear();status.text="Validando vínculo…"
+            io.execute {try {
+                // Persist pending seed + bearer before network: a lost pairing response is retried with exactly the same identity.
+                val state=vault.update {value->
+                    if(!value.has("seed"))value.put("seed",Base64.getEncoder().encodeToString(ByteArray(32).also {SecureRandom().nextBytes(it)}))
+                    if(!value.has("token"))value.put("token","android_"+Proof.nonce()+Proof.nonce())
+                    value.put("origin",chosen)
+                }
+                val seed=Base64.getDecoder().decode(state.getString("seed"));val time=System.currentTimeMillis();val nonce=Proof.nonce()
+                val codeHash=Proof.sha(value.uppercase(java.util.Locale.ROOT).replace(Regex("[^A-Z0-9]"),"").toByteArray())
+                val tokenHash=Proof.sha(state.getString("token").toByteArray())
+                val message="MONITORIA-ANDROID-PAIR-V1\n$codeHash\n${Proof.sha(Proof.publicDer(seed))}\n$tokenHash\n$time\n$nonce\n"
+                val body=JSONObject().put("code",value).put("agentToken",state.getString("token")).put("publicKeyPem",Proof.publicPem(seed))
+                    .put("timestampMs",time).put("nonce",nonce).put("signature",Proof.sign(seed,message.toByteArray())).put("architecture",Build.SUPPORTED_ABIS.joinToString(","))
+                val result=Backend.exchange(chosen,"/api/agent/android/pair",body.toString().toByteArray())
+                require(result.optBoolean("ok"));vault.update {it.put("agentId",result.getString("agentId"))}
+                runOnUiThread {recreate()}
+            }catch(_:Exception){runOnUiThread {status.text="Vínculo não concluído. Confirme autorização do projeto, relógio e conexão. A identidade local foi preservada para tentar novamente."}}}
+        }
+    }
+    private fun configured(){
+        text("As credenciais ficam somente neste equipamento. Use o fluxo secundário H.264 de até 640×360; 5–10 quadros/s recomendados.")
+        val cameras=mutableListOf<Pair<String,String>>()
+        val camera=Spinner(this).apply {this@MainActivity.layout.addView(this)}
+        fun displayCameras(array:org.json.JSONArray){cameras.clear();for(i in 0 until array.length()){val row=array.getJSONObject(i);cameras.add(row.getString("id") to row.getString("name"))};camera.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,if(cameras.isEmpty())listOf("Nenhuma câmera autorizada") else cameras.map {it.second})}
+        displayCameras(vault.read().optJSONArray("authorizedCameras")?:org.json.JSONArray())
+        button("Atualizar câmeras autorizadas") {
+            status.text="Consultando configuração autorizada…"
+            io.execute {try {val config=Backend(vault.read()).request("/api/agent/android/config");val rows=config.getJSONArray("cameras");vault.update {it.put("authorizedCameras",rows)};runOnUiThread {displayCameras(rows);status.text="Selecione uma câmera autorizada."}}catch(_:Exception){runOnUiThread {status.text="Não foi possível confirmar as câmeras. Verifique autorização do projeto e conexão."}}}
+        }
+        val address=input("Endereço de conexão privado da câmera",true)
+        button("Salvar câmera neste equipamento") {
+            try {require(cameras.isNotEmpty());val id=cameras[camera.selectedItemPosition].first;require(id.matches(Regex("[a-fA-F0-9-]{36}")))
+                val url=address.text.toString().trim();val uri=URI(url);require(LocalCameraAddress.valid(url))
+                vault.update {state->val cams=state.optJSONObject("cameras")?:JSONObject();require(cams.has(id)||cams.length()<2);cams.put(id,url);state.put("cameras",cams)};address.text.clear();status.text="Câmera salva localmente. A autorização será conferida ao iniciar."
+            }catch(_:Exception){status.text="Não foi possível salvar. Confira os dados e o limite de duas câmeras."}
+        }
+        button("Iniciar monitoramento") {
+            if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210);status.text="Autorize a notificação e toque em iniciar novamente."}
+            else runCatching {startForegroundService(Intent(this,CameraService::class.java))}.onFailure {status.text="O sistema bloqueou o início. Verifique as políticas do equipamento com o responsável."}
+        }
+        button("Ajustes de energia do equipamento") {startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}
+        button("Pausar • preservar fila") {stopService(Intent(this,CameraService::class.java));status.text="Pausado. Evidências pendentes preservadas."}
+        button("Diagnóstico sem credenciais") {
+            val ram=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
+            val codecs=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {!it.isEncoder&&it.supportedTypes.contains("video/avc")}.map {"${it.name}: hardware=${it.isHardwareAccelerated}"}
+            val power=getSystemService(PowerManager::class.java)
+            android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
+        }
+        button("Licenças de componentes") {android.app.AlertDialog.Builder(this).setTitle("Licenças").setMessage(assets.open("THIRD-PARTY-NOTICES.txt").bufferedReader().use {it.readText()}).setPositiveButton("Fechar",null).show()}
+        text("Piloto acompanhado: nenhuma garantia de operação ininterrupta ou compatibilidade com o PDV antes da validação física. Não remova o aplicativo enquanto houver evidências na fila.")
+    }
+    private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
+    override fun onResume(){super.onResume();alive=true;ui.post(refresh)}
+    override fun onPause(){alive=false;ui.removeCallbacks(refresh);super.onPause()}
+    override fun onDestroy(){io.shutdown();super.onDestroy()}
+}

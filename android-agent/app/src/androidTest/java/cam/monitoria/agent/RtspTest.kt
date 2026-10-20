@@ -1,0 +1,40 @@
+package cam.monitoria.agent
+
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
+import org.junit.Test
+import org.junit.Assert.*
+import android.os.SystemClock
+import android.graphics.Bitmap
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+class RtspTest {
+    private val instrumentation=InstrumentationRegistry.getInstrumentation()
+    private val context=instrumentation.targetContext
+    private fun server()=SyntheticRtspServer(instrumentation.context.assets.open("synthetic.h264").use {it.readBytes()})
+    private fun camera(url:String,onFrame:(Bitmap,Long)->Unit):RtspCamera {var camera:RtspCamera?=null;instrumentation.runOnMainSync {camera=RtspCamera(context,url,onFrame,{},hardwareRequired=false)};return camera!!}
+    private fun release(camera:RtspCamera){instrumentation.runOnMainSync {camera.release()}}
+    @Test fun actualDecodedFramesProduceSyntheticEventEvidence(){
+        server().use {server->val emitted=mutableListOf<JSONObject>();val config=JSONObject().put("motionStartThreshold",1).put("motionStartConsecutiveFrames",1).put("motionCooldownSeconds",0).put("motionOverlayMask","none")
+            val detector=EventWindow(config,{synchronized(emitted){emitted.add(it)};true},{true});val samples=CountDownLatch(5)
+            val cam=camera(server.url){bitmap,now->detector.sample(bitmap,now);samples.countDown()}
+            try {assertTrue("real RTSP samples missing",samples.await(30,TimeUnit.SECONDS));detector.close("synthetic_end",SystemClock.elapsedRealtime());assertTrue(cam.lastFrame>0);assertTrue(emitted.isNotEmpty());assertTrue(emitted.first().getJSONArray("frames").getJSONObject(0).getInt("byteSize")>1000)}finally{release(cam)}
+        }
+    }
+    @Test fun twoCamerasAndFrozenStreamRemainIndependent(){
+        server().use {a->server().use {b->val first=CountDownLatch(2);val second=AtomicInteger(0)
+            val camA=camera(a.url){bitmap,_->bitmap.recycle();first.countDown()};val camB=camera(b.url){bitmap,_->bitmap.recycle();second.incrementAndGet()}
+            try {assertTrue(first.await(30,TimeUnit.SECONDS));a.paused=true;val before=second.get();Thread.sleep(17_000);assertTrue(camA.stalled(SystemClock.elapsedRealtime()));assertFalse(camB.stalled(SystemClock.elapsedRealtime()));assertTrue(second.get()>before+5)}finally{release(camA);release(camB)}
+        }}
+    }
+    @Test fun disconnectAndReconnectResetTheDetectorReference(){
+        val server=server();val first=CountDownLatch(2);val detector=FrameDetector();val cam=camera(server.url){bitmap,time->detector.frame(ByteArray(8),time);bitmap.recycle();first.countDown()}
+        try {assertTrue(first.await(30,TimeUnit.SECONDS));server.close();Thread.sleep(16_000);assertTrue(cam.stalled(SystemClock.elapsedRealtime()));detector.reset();assertNull(detector.frame(ByteArray(8){127},SystemClock.elapsedRealtime()))}finally{release(cam);server.close()}
+        server().use {replacement->val resumed=CountDownLatch(2);val reconnected=camera(replacement.url){bitmap,_->bitmap.recycle();resumed.countDown()};try{assertTrue(resumed.await(30,TimeUnit.SECONDS))}finally{release(reconnected)}}
+    }
+}

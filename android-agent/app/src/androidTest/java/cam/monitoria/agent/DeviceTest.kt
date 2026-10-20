@@ -1,0 +1,58 @@
+package cam.monitoria.agent
+
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
+import org.junit.Test
+import org.junit.Before
+import org.junit.After
+import org.junit.Assert.*
+import org.json.JSONObject
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    private val context=InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var vault:Vault;private lateinit var queue:OfflineQueue
+    private val event="11111111-1111-4111-8111-111111111111";private val camera="22222222-2222-4222-8222-222222222222"
+    @Before fun setup(){context.deleteDatabase("outbox.v1.db");vault=Vault(context);queue=OfflineQueue(context,vault)}
+    @After fun cleanup(){CameraService.testTransport=null;context.stopService(android.content.Intent(context,CameraService::class.java));queue.close();context.deleteDatabase("outbox.v1.db")}
+    @Test fun keystoreEncryptionAuthenticatesAndRandomizes(){val original="synthetic evidence".toByteArray();val a=vault.seal(original);val b=vault.seal(original);assertFalse(a.contentEquals(b));assertArrayEquals(original,vault.open(a));a[a.lastIndex]=(a.last().toInt() xor 1).toByte();assertTrue(runCatching {vault.open(a)}.isFailure)}
+    @Test fun offlineRestartPreservesBytesAndIdentity(){val body="synthetic".toByteArray();assertTrue(queue.enqueue(event,camera,body));queue.close();queue=OfflineQueue(context,Vault(context));val item=queue.next()!!;assertEquals(event,item.id);assertEquals(camera,item.camera);assertArrayEquals(body,item.payload)}
+    @Test fun checkpointSurvivesCrashAndIsRecoveredOnce(){val body="active synthetic evidence".toByteArray();assertTrue(queue.checkpoint(event,camera,body));queue.close();queue=OfflineQueue(context,vault);assertTrue(queue.recover());assertTrue(queue.recover());assertEquals(1,queue.count());assertArrayEquals(body,queue.next()!!.payload)}
+    @Test fun lostResponseRetainsPayloadUntilDurableCorrelatedAck(){queue.enqueue(event,camera,"synthetic".toByteArray());val item=queue.next()!!;queue.retry(item);assertEquals(1,queue.count());assertFalse(queue.acknowledge(item,JSONObject().put("ok",true)));val ack=JSONObject().put("ok",true).put("pending",true).put("analysisJobId",event).put("ingestionId",camera).put("acceptedAgentEventId",event).put("acceptedCameraId",camera);assertTrue(queue.acknowledge(item,ack));assertFalse(queue.acknowledge(item,ack));assertEquals(0,queue.count())}
+    @Test fun duplicatesNeverOverwriteOriginalEvidence(){queue.enqueue(event,camera,"first".toByteArray());queue.enqueue(event,camera,"second".toByteArray());assertArrayEquals("first".toByteArray(),queue.next()!!.payload);assertEquals(1,queue.count())}
+    @Test fun payloadLimitPreservesExistingEvidence(){queue.enqueue(event,camera,"first".toByteArray());assertFalse(queue.enqueue(UUID.randomUUID().toString(),camera,ByteArray(600_001)));assertEquals(1,queue.count())}
+    @Test fun oldEvidenceIsHeldAndDoesNotBlockFreshEvidence(){val now=System.currentTimeMillis();queue.enqueue(event,camera,"old".toByteArray(),now-8L*86400*1000);val fresh=UUID.randomUUID().toString();queue.enqueue(fresh,camera,"new".toByteArray(),now);queue.quarantineExpired(now);assertEquals(fresh,queue.next(now)!!.id);assertEquals(2,queue.count());assertEquals(1,queue.heldCount())}
+    @Test fun queueQuotaFailureNeverDeletesPriorEvidence(){
+        queue.enqueue(event,camera,"first".toByteArray());queue.writableDatabase.maximumSize=128*1024
+        var failed=false
+        for(i in 0..20){try {if(!queue.enqueue(UUID.randomUUID().toString(),camera,ByteArray(90_000){(it%251).toByte()})){failed=true;break}}catch(_:android.database.sqlite.SQLiteFullException){failed=true;break}}
+        assertTrue(failed);assertArrayEquals("first".toByteArray(),queue.next()!!.payload)
+    }
+    @Test fun concurrentRetriesKeepOnePayload(){
+        val threads=(0..5).map {Thread {queue.enqueue(event,camera,"same".toByteArray())}.apply {start()}};threads.forEach {it.join()};assertEquals(1,queue.count())
+    }
+    @Test fun foregroundLifecycleAndScreenOffUseSyntheticTransportOnly(){
+        val received=java.util.concurrent.CountDownLatch(1)
+        CameraService.testTransport={object:AgentTransport {
+            override fun request(path:String,payload:JSONObject?):JSONObject {received.countDown();return JSONObject().put("ok",true).put("cameras",org.json.JSONArray()).put("maximumCameras",1).put("serverTime",java.time.Instant.now().toString())}
+            override fun upload(item:OfflineQueue.Item):JSONObject=error("no_real_upload")
+        }}
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {context.startActivity(android.content.Intent(context,MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))}
+        Thread.sleep(500)
+        instrumentation.runOnMainSync {context.startForegroundService(android.content.Intent(context,CameraService::class.java))}
+        assertTrue(received.await(10,java.util.concurrent.TimeUnit.SECONDS))
+        val manager=context.getSystemService(android.app.NotificationManager::class.java)
+        assertTrue(manager.activeNotifications.any {it.id==CameraService.ID && it.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0})
+        instrumentation.uiAutomation.executeShellCommand("input keyevent 223").close();Thread.sleep(1000)
+        assertTrue(manager.activeNotifications.any {it.id==CameraService.ID})
+        instrumentation.uiAutomation.executeShellCommand("input keyevent 224").close()
+        context.stopService(android.content.Intent(context,CameraService::class.java));Thread.sleep(500)
+        assertFalse(context.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE).getBoolean("requested",false))
+    }
+    @Test fun backupsDisabledAndOnlyLegitimateForegroundType(){val info=context.packageManager.getApplicationInfo(context.packageName,0);assertEquals(0,info.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP);val service=context.packageManager.getServiceInfo(android.content.ComponentName(context,CameraService::class.java),0);assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,service.foregroundServiceType);assertFalse(service.exported)}
+    @Test fun pauseDoesNotRemoveQueue(){queue.enqueue(event,camera,"evidence".toByteArray());context.stopService(android.content.Intent(context,CameraService::class.java));assertEquals(1,queue.count())}
+    @Test fun serviceDoesNotStartWithoutEnrollment(){val old=vault.read();vault.write(JSONObject());try {InstrumentationRegistry.getInstrumentation().runOnMainSync {context.startForegroundService(android.content.Intent(context,CameraService::class.java))};Thread.sleep(1000);assertEquals(0,queue.count())}finally{vault.write(old)}}
+}

@@ -1,0 +1,15 @@
+{
+  "provenance": "RFC8032 test 1, public test seed only",
+  "seedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "publicDerHex": "302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "agentId": "11111111-1111-4111-8111-111111111111",
+  "keyId": "06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9",
+  "method": "POST",
+  "target": "/api/agent/android/cameras/22222222-2222-4222-8222-222222222222/events?sample=%C3%A1",
+  "timestampMs": 1700000000000,
+  "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "body": "{\"synthetic\":\"ação\"}",
+  "bodySha256": "e41b69601d05e6253fb45ff8f9858ba0cb9e74ba12fe7b5f287fdbf011ad123e",
+  "canonical": "MONITORIA-AGENT-POP-V1\n11111111-1111-4111-8111-111111111111\n06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9\nPOST\n/api/agent/android/cameras/22222222-2222-4222-8222-222222222222/events?sample=%C3%A1\n1700000000000\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ne41b69601d05e6253fb45ff8f9858ba0cb9e74ba12fe7b5f287fdbf011ad123e\n",
+  "signature": "v4TpAtcFq6eQOQhQa7zP_NXbzMG_BtyPrAOpr5vRQ10W9Pit2MS7UsuvIfjROmvA6oIu9MHsI-I4Om9qN-1eCw"
+}
