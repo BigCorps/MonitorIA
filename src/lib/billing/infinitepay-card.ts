@@ -83,7 +83,10 @@ export async function createCardCheckout(invoiceId: string, orgId: string, actor
       body: JSON.stringify({
         handle: HANDLE, order_nsu: order,
         redirect_url: SITE + "/api/billing/card/return",
-        webhook_url: SITE + "/api/billing/card/webhook",
+        ...(process.env.INFINITEPAY_CHECKOUT_API_KEY?.trim()
+          ? { webhook: { url: SITE + "/api/billing/card/webhook",
+              events: ["paid", "refunded", "canceled"] } }
+          : { webhook_url: SITE + "/api/billing/card/webhook" }),
         items: [{ quantity: 1, price: amount, description:
           "MonitorIA " + (vip ? "VIP" : "Standard") + " - " + invoice.invoice_number }],
         options: { single_payment: true, payment_methods_enabled: ["credit_card"],
