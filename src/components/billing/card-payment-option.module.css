@@ -1,0 +1,15 @@
+.card{border:1px solid #297b77;border-radius:16px;background:rgba(19,133,126,.06);padding:20px;margin-top:18px;color:inherit}
+.card[data-vip="true"]{border-color:#b78a43;background:rgba(183,138,67,.08)}
+.header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.header strong{display:block;font-size:17px;line-height:1.4}
+.header p{font-size:13px;opacity:.8;margin:6px 0 0}
+.header span{font-size:25px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;align-items:center}
+.primary{border:0;display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;padding:10px 16px;background:#147d77;color:white;font-weight:700;font-size:14px;text-decoration:none;cursor:pointer}
+.card[data-vip="true"] .primary{background:#a47935;color:white}
+.primary:disabled{opacity:.55;cursor:not-allowed}
+.secondary{min-height:44px;border:1px solid currentColor;border-radius:10px;background:transparent;color:inherit;padding:10px 16px;cursor:pointer}
+.message{margin:14px 0 0;font-size:13px}
+.success{color:#15803d;font-weight:650}
+.warning{color:#b45309;font-weight:650}
+.card small{display:block;opacity:.78;margin-top:12px;font-size:12px}

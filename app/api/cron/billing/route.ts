@@ -1,3 +1,4 @@
+import { reconcilePendingCardPayments } from "@/src/lib/billing/infinitepay-card";
 import { NextResponse, type NextRequest } from "next/server";
 
 export const runtime = "nodejs";
@@ -32,6 +33,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Card reconciliation must continue even during a Banco Inter outage.
+    const cardPromise = reconcilePendingCardPayments().catch((error) => {
+      console.error("Conciliação InfinitePay:", error instanceof Error ? error.message : String(error));
+      return { scanned: 0, paid: 0, error: "card_reconciliation_failed" };
+    });
     const response = await fetch(
       `${supabaseUrl}/functions/v1/monitoria-process-billing`,
       {
@@ -55,13 +61,15 @@ export async function GET(request: NextRequest) {
     if (!response.ok) {
       console.error("Cron de cobrança falhou:", payload);
       return NextResponse.json(
-        { ok: false, edge: payload },
+        { ok: false, edge: payload, card: await cardPromise },
         { status: response.status },
       );
     }
 
+    const card = await cardPromise;
+
     return NextResponse.json(
-      { ok: true, edge: payload },
+      { ok: true, edge: payload, card },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

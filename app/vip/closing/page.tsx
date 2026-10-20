@@ -18,6 +18,8 @@ import { getVipQaPreviewForOrganization } from "@/src/vip/qa-preview";
 import { VIP_ONBOARDING_STEPS, vipProgressPercent, vipStepIndex } from "@/src/vip/onboarding";
 import onboardingStyles from "@/app/vip/onboarding/vip-onboarding.module.css";
 import { VipPaymentPanel } from "./vip-payment-panel";
+import { CardPaymentOption } from "@/src/components/billing/card-payment-option";
+import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 import styles from "./vip-closing.module.css";
 
 export const metadata = { title: "Escolha seu plano VIP" };
@@ -206,6 +208,12 @@ export default async function VipClosingPage({ searchParams }: Props) {
                   </p>
                 </div>
               ) : billing.invoice ? (
+                <>
+                  {cardBillingEnabled() ? (
+                    <CardPaymentOption invoiceId={billing.invoice.id}
+                      invoiceStatus={billing.invoice.status}
+                      canManage={canManage} vip />
+                  ) : null}
                 <VipPaymentPanel
                   invoiceId={billing.invoice.id}
                   invoiceNumber={billing.invoice.invoiceNumber}
@@ -214,6 +222,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
                   initialPayment={billing.payment}
                   canManage={canManage}
                 />
+                </>
               ) : (
                 <div className={styles.error}>
                   Seu plano foi selecionado, mas a fatura ainda não pôde ser carregada.
