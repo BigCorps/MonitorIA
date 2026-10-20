@@ -1,4 +1,4 @@
-import { isAgentInV104EnrollmentPilot } from "@/src/lib/agent-installation-rollout";
+import { isAgentAllowedV104Enrollment } from "@/src/lib/agent-installation-rollout";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     if (
       body.version === "1.0.4" &&
       process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" &&
-      isAgentInV104EnrollmentPilot(String(result.agent_id))
+      isAgentAllowedV104Enrollment(String(result.agent_id))
     ) {
       const { error: grantError } = await supabase
         .from("agent_installation_enrollment_grants")
