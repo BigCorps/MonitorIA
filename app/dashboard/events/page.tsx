@@ -17,6 +17,8 @@ import { EVENT_TYPE_OPTIONS } from "@/src/lib/event-labels";
 import { paginationWindow } from "@/src/lib/pagination";
 import { getRunningTrialCameraState } from "@/src/lib/trial-camera-state";
 import { DashboardSidebar } from "../dashboard-sidebar";
+import { AgentStorageWarning } from "../agent-storage-warning";
+import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
 import { CameraMultiSelect } from "../camera-multi-select";
 import {
   cameraSelectionCsv,
@@ -73,11 +75,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
 
-  const [sites, cameras, trialState, rawParams] = await Promise.all([
+  const [sites, cameras, trialState, rawParams, diskWarnings] = await Promise.all([
     getOrganizationSites(organization.id),
     getOrganizationCameras(organization.id),
     getRunningTrialCameraState(organization.id),
     searchParams,
+    getAgentDiskWarnings(organization.id),
   ]);
 
   const siteId = scalar(rawParams.site);
@@ -208,6 +211,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             Perguntar à Pesquisa IA
           </Link>
         </header>
+
+        <AgentStorageWarning warnings={diskWarnings} />
 
         <DashboardSectionTabs group="monitoring" />
 

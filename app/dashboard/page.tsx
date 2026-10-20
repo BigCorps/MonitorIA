@@ -17,6 +17,8 @@ import {
   eventTypeLabel,
 } from "@/src/lib/event-labels";
 import { DashboardSidebar } from "./dashboard-sidebar";
+import { AgentStorageWarning } from "./agent-storage-warning";
+import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
 import styles from "./overview.module.css";
 import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { FirstRunSetup } from "./first-run-setup";
@@ -78,11 +80,12 @@ export default async function DashboardPage({ searchParams }: Props) {
   if (!sites.length) redirect("/onboarding");
 
   const site = sites[0];
-  const [data, cameras, agent, sourceContext] = await Promise.all([
+  const [data, cameras, agent, sourceContext, diskWarnings] = await Promise.all([
     getDashboardData(organization, site),
     getOrganizationSetupCameras(organization.id),
     getSiteAgentStatus(organization.id),
     getOrganizationSourceContext(organization.id),
+    getAgentDiskWarnings(organization.id),
   ]);
 
   const params = await searchParams;
@@ -206,6 +209,8 @@ export default async function DashboardPage({ searchParams }: Props) {
             ) : null}
           </div>
         ) : null}
+
+        <AgentStorageWarning warnings={diskWarnings} />
 
         <section className={styles.aiCard}>
           <div className={styles.aiCopy}>
