@@ -60,7 +60,7 @@ export function VipCameraHealth({
           <h2>Conectada não basta. Aqui você vê quem está realmente monitorando.</h2>
           <p>
             Cada câmera mostra a causa provável quando os sinais não fecham,
-            o que o MonitorIA já tenta sozinho e a próxima ação segura para a equipe.
+            o que a MonitorIA já tenta sozinho e a próxima ação segura para a equipe.
           </p>
         </div>
 

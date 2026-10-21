@@ -141,7 +141,7 @@ export default async function CameraHealthPage({ searchParams }: Props) {
             </span>
             <h1>Funcionamento das câmeras</h1>
             <p>
-              O MonitorIA verifica automaticamente se a imagem continua clara,
+              A MonitorIA verifica automaticamente se a imagem continua clara,
               nítida e no enquadramento esperado. Quando algo muda, você recebe
               uma orientação simples do que conferir.
             </p>
@@ -322,7 +322,7 @@ export default async function CameraHealthPage({ searchParams }: Props) {
                       <details className={styles.referenceUpdate}>
                         <summary>A câmera foi reposicionada de propósito?</summary>
                         <p>
-                          Se esta passou a ser a posição normal, o MonitorIA pode
+                          Se esta passou a ser a posição normal, a MonitorIA pode
                           usar a imagem mais recente como nova referência. A
                           referência anterior fica preservada no histórico.
                         </p>
@@ -427,7 +427,7 @@ export default async function CameraHealthPage({ searchParams }: Props) {
                     <span>{baseline.cameraName}</span>
                     <h3>Esta é a posição normal desta câmera?</h3>
                     <p>
-                      O MonitorIA observou uma imagem estável em{" "}
+                      A MonitorIA observou uma imagem estável em{" "}
                       {baseline.sampleCount} verificações ao longo de{" "}
                       {baseline.distinctDays} dia(s) e preparou uma referência
                       para sua confirmação.
@@ -501,7 +501,7 @@ export default async function CameraHealthPage({ searchParams }: Props) {
             ) : (
               <div className={styles.empty}>
                 {missingReferences.length
-                  ? "O MonitorIA ainda está observando as câmeras que não possuem uma referência confirmada. A sugestão aparecerá aqui quando houver imagens estáveis suficientes."
+                  ? "A MonitorIA ainda está observando as câmeras que não possuem uma referência confirmada. A sugestão aparecerá aqui quando houver imagens estáveis suficientes."
                   : "Todas as câmeras deste filtro já possuem uma referência visual confirmada ou não têm revisão pendente."}
               </div>
             )}

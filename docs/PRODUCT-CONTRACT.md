@@ -11,7 +11,7 @@ O runtime continua sendo protegido por código, testes, catálogo do Supabase e 
 - VIP: MonitorIA VIP.
 - Slogan: importar de `src/lib/app-config.ts`.
 - O vídeo contínuo permanece no equipamento/local do cliente.
-- O MonitorIA organiza acontecimentos e evidências selecionadas; não é gravação contínua em nuvem.
+- A MonitorIA organiza acontecimentos e evidências selecionadas; não é gravação contínua em nuvem.
 
 ## 2. Limites permanentes
 
@@ -19,7 +19,7 @@ O runtime continua sendo protegido por código, testes, catálogo do Supabase e 
 - sem promessa de leitura automática de placas;
 - continuidade de pessoas/veículos é correspondência provável e não biométrica;
 - resultados de IA podem conter erro e devem ser confrontados com a gravação original quando a decisão for relevante;
-- o MonitorIA não substitui DVR/NVR, alarmes, controle de acesso ou vigilância humana.
+- a MonitorIA não substitui DVR/NVR, alarmes, controle de acesso ou vigilância humana.
 
 # 3. Standard
 
@@ -77,7 +77,7 @@ Desconto marginal por posição da câmera:
 
 ## 3.6 Instalação
 
-O cliente instala o programa do MonitorIA e conclui a descoberta/configuração pelo painel. Linguagem técnica de conexão deve permanecer fora da interface comum sempre que houver equivalente simples.
+O cliente instala o programa da MonitorIA e conclui a descoberta/configuração pelo painel. Linguagem técnica de conexão deve permanecer fora da interface comum sempre que houver equivalente simples.
 
 # 4. VIP
 

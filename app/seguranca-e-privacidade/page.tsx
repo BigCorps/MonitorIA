@@ -11,7 +11,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 export const metadata = createPageMetadata({
   title: "Segurança e privacidade",
   description:
-    "Conheça os limites de privacidade do MonitorIA.cam: vídeo contínuo local, credenciais protegidas, isolamento por empresa e continuidade visual não biométrica.",
+    "Conheça os limites de privacidade da MonitorIA.cam: vídeo contínuo local, credenciais protegidas, isolamento por empresa e continuidade visual não biométrica.",
   path: "/seguranca-e-privacidade",
   keywords: [
     "LGPD câmeras com IA",
@@ -25,13 +25,13 @@ export default function SegurancaPrivacidadePage() {
     <MarketingPage
       eyebrow="Segurança e privacidade"
       title="O sistema foi desenhado para analisar menos dados, não para copiar toda a gravação."
-      lead="O vídeo contínuo permanece no ambiente do cliente. O MonitorIA.cam trabalha com quadros selecionados de acontecimentos e metadados necessários para pesquisa e inteligência operacional."
+      lead="O vídeo contínuo permanece no ambiente do cliente. A MonitorIA.cam trabalha com quadros selecionados de acontecimentos e metadados necessários para pesquisa e inteligência operacional."
     >
       <ContentSection label="Princípios" title="Limites técnicos incorporados ao produto.">
         <InfoList>
           <InfoListItem title="Gravação contínua no local">
             O DVR ou NVR continua armazenando o vídeo original conforme a
-            configuração da empresa. O MonitorIA recebe somente as evidências
+            configuração da empresa. A MonitorIA recebe somente as evidências
             selecionadas necessárias ao serviço.
           </InfoListItem>
           <InfoListItem title="Credenciais protegidas localmente">
@@ -49,7 +49,7 @@ export default function SegurancaPrivacidadePage() {
             próprios locais, câmeras, eventos, evidências e conversas.
           </InfoListItem>
           <InfoListItem title="Sem reconhecimento facial ou identificação civil">
-            O MonitorIA não usa reconhecimento facial para descobrir o nome ou
+            A MonitorIA não usa reconhecimento facial para descobrir o nome ou
             a identidade civil de uma pessoa. Quando recursos de continuidade
             estão habilitados, características visuais amplas podem ser
             correlacionadas de forma probabilística entre acontecimentos.
@@ -81,7 +81,7 @@ export default function SegurancaPrivacidadePage() {
           <p>
             Quadros selecionados e contexto técnico do acontecimento podem ser
             processados por provedores de inteligência artificial contratados
-            pelo MonitorIA.cam. Dependendo do fornecedor e da infraestrutura,
+            pela MonitorIA.cam. Dependendo do fornecedor e da infraestrutura,
             esse processamento pode envolver transferência internacional de
             dados.
           </p>

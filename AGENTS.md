@@ -25,7 +25,9 @@ Documentos removidos ou commits antigos explicam como chegamos até aqui, mas n�
 - VIP: `https://vip.monitoria.cam`.
 - Stack web: Next.js 16.3.8, React 19, TypeScript, Node 22.x, Supabase e Vercel.
 - Slogan: importar de `src/lib/app-config.ts`; nunca duplicar texto.
-- O produto é masculino: **o MonitorIA**.
+- Nome e identidade: **a MonitorIA** (feminino) em toda a experiência do cliente.
+- O slogan canônico é **“Sua câmera vê, a MonitorIA lembra!”**, sempre vindo de `src/lib/app-config.ts`.
+- Essa escolha é deliberada e permanente; não restaurar o masculino por inferência gramatical, sem autorização expressa do responsável.
 
 ## 3. Agent congelado
 
@@ -85,6 +87,14 @@ Projeto Vercel MonitorIA: `prj_5YEoHm2nwgMhcQZooDGSYm4okdvk`.
 Evitar na UI comum: `ONVIF`, `RTSP`, `snapshot`, `frame`, `payload`, `token`, `endpoint`, `RLS`, `SMTP`, `polling`, `x64`, `Agent`.
 
 DVR e NVR podem aparecer. Mensagem de erro deve explicar o que o cliente pode fazer.
+
+## 8.1. Regra editorial obrigatória — gênero feminino
+
+- Tratar o nome próprio como **a MonitorIA**, **da MonitorIA**, **na MonitorIA**, **pela MonitorIA**, **à MonitorIA** em TODA comunicação voltada ao cliente: landing Standard/VIP, /teste, SEO/metadados, dashboard e onboarding, relatórios, Pesquisa IA, suporte, e-mails e notificações.
+- Manter o feminino mesmo quando se refira ao software ou serviço. Exemplo: “A MonitorIA encontrou...”, “dados da MonitorIA” e “A MonitorIA usa suas câmeras”.
+- “A plataforma MonitorIA”, “a Pesquisa IA” e “a câmera” continuam gramaticalmente femininos; não alterar identificadores técnicos, URLs, IDs, nomes de tabelas, APIs, templates, marcas ou a semântica de termos como “o agente”, “o sistema”, “o conector”.
+- **Exceção de integração aprovada:** o texto fixo do template Meta WhatsApp `monitoria_aviso_operacional_v1` deve continuar idêntico à versão aprovada até que `monitoria_aviso_operacional_v2`, redigida no feminino, esteja aprovada na Meta e configurada ponta a ponta. Não trocar texto nem nome de template já aprovado unilateralmente: isso pode interromper notificações de clientes. Todo novo template será no feminino.
+- Antes de publicar nova copy, executar busca regressiva por `o MonitorIA`, `do MonitorIA`, `no MonitorIA`, `pelo MonitorIA`, `ao MonitorIA` e variantes em maiúsculas/minúsculas, ignorando apenas referências históricas e a exceção de template acima. Adicionar testes quando a frase for central ou disparada por integrações.
 
 ## 9. Entrega e validação
 

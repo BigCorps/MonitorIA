@@ -22,11 +22,11 @@ Documento de preenchimento do Partner Center. Não publica nada por si só.
 
 ### Observação sobre preço
 
-O MonitorIA é um serviço recorrente por câmera, com trial e contratação fora da Microsoft Store. Para aplicativos não relacionados a jogos no PC, a política da Microsoft admite cobrança segura de terceiros para assinaturas digitais. O preenchimento deve refletir a experiência comercial realmente oferecida no momento da submissão. Não marcar `Free`, `Paid` ou `Freemium` se isso contradisser a contratação exibida ao usuário.
+A MonitorIA é um serviço recorrente por câmera, com trial e contratação fora da Microsoft Store. Para aplicativos não relacionados a jogos no PC, a política da Microsoft admite cobrança segura de terceiros para assinaturas digitais. O preenchimento deve refletir a experiência comercial realmente oferecida no momento da submissão. Não marcar `Free`, `Paid` ou `Freemium` se isso contradisser a contratação exibida ao usuário.
 
 ## Descrição breve — recomendada (<270 caracteres)
 
-Transforme câmeras comuns em uma memória visual pesquisável. O MonitorIA seleciona acontecimentos, organiza evidências e usa IA para ajudar sua empresa a entender o que ocorreu sem enviar a gravação contínua para a nuvem.
+Transforme câmeras comuns em uma memória visual pesquisável. A MonitorIA seleciona acontecimentos, organiza evidências e usa IA para ajudar sua empresa a entender o que ocorreu sem enviar a gravação contínua para a nuvem.
 
 ## Descrição completa
 
@@ -34,15 +34,15 @@ MonitorIA transforma câmeras de segurança compatíveis em uma memória visual 
 
 O Agent instalado no Windows conecta-se às câmeras ou ao DVR/NVR da sua rede, detecta acontecimentos localmente e envia somente os quadros e clipes selecionados necessários ao serviço. A gravação contínua permanece no ambiente do cliente.
 
-No painel do MonitorIA você pode pesquisar acontecimentos, acompanhar câmeras, consultar evidências, receber descrições geradas por inteligência artificial e usar recursos de inteligência operacional conforme o plano e a configuração de cada câmera.
+No painel da MonitorIA você pode pesquisar acontecimentos, acompanhar câmeras, consultar evidências, receber descrições geradas por inteligência artificial e usar recursos de inteligência operacional conforme o plano e a configuração de cada câmera.
 
-Recursos de memória curta e continuidade podem correlacionar acontecimentos de forma probabilística usando características visuais amplas, áreas, horários e atividades. O MonitorIA não usa reconhecimento facial para descobrir identidade civil, e correspondências operacionais não confirmam a identidade de uma pessoa.
+Recursos de memória curta e continuidade podem correlacionar acontecimentos de forma probabilística usando características visuais amplas, áreas, horários e atividades. A MonitorIA não usa reconhecimento facial para descobrir identidade civil, e correspondências operacionais não confirmam a identidade de uma pessoa.
 
-A edição Microsoft Store funciona por usuário: inicia quando o usuário abre o MonitorIA e pode continuar durante o bloqueio da tela enquanto a sessão estiver ativa. Na primeira abertura, o usuário escolhe explicitamente se deseja iniciar o MonitorIA automaticamente nos próximos logins. Para monitoramento antes do login ou sem usuário conectado, use a edição MonitorIA 24/7 distribuída pelo site oficial.
+A edição Microsoft Store funciona por usuário: inicia quando o usuário abre a MonitorIA e pode continuar durante o bloqueio da tela enquanto a sessão estiver ativa. Na primeira abertura, o usuário escolhe explicitamente se deseja iniciar a MonitorIA automaticamente nos próximos logins. Para monitoramento antes do login ou sem usuário conectado, use a ediçãa MonitorIA 24/7 distribuída pelo site oficial.
 
 É necessário possuir conta MonitorIA e um DVR, NVR ou câmera compatível acessível pela rede. A disponibilidade e a qualidade da análise dependem da câmera, rede, energia, iluminação e enquadramento.
 
-O MonitorIA não substitui DVR, NVR, alarmes, vigilância humana, controle de acesso ou procedimentos profissionais de segurança. Resultados de inteligência artificial podem conter erros ou omissões e devem ser confrontados com a gravação original quando uma decisão relevante depender deles.
+A MonitorIA não substitui DVR, NVR, alarmes, vigilância humana, controle de acesso ou procedimentos profissionais de segurança. Resultados de inteligência artificial podem conter erros ou omissões e devem ser confrontados com a gravação original quando uma decisão relevante depender deles.
 
 Consulte privacidade, retenção, subprocessadores e termos em monitoria.cam.
 
@@ -77,12 +77,12 @@ MonitorIA 1.0.3 consolida o novo Core de monitoramento, melhora o suporte a múl
 
 ## Requisitos adicionais do sistema
 
-- Conta ativa no MonitorIA.cam.
+- Conta ativa na MonitorIA.cam.
 - Windows 10 ou Windows 11 64 bits.
 - Conexão com a internet para sincronização e análise na nuvem.
 - DVR, NVR ou câmera compatível acessível pela rede do computador.
 - O computador precisa permanecer ligado e com a sessão do usuário ativa para a edição Store monitorar.
-- Para funcionamento antes do login, use a edição MonitorIA 24/7 do site oficial.
+- Para funcionamento antes do login, use a ediçãa MonitorIA 24/7 do site oficial.
 
 ## Pacote EXE
 
@@ -101,13 +101,13 @@ MonitorIA 1.0.3 consolida o novo Core de monitoramento, melhora o suporte a múl
 
 ## Notas para certificação — manter abaixo de 2.000 caracteres
 
-O MonitorIA é um cliente Win32 para um serviço web de análise de câmeras. Esta edição da Microsoft Store instala por usuário e não cria Windows Service nem exige privilégio administrativo.
+A MonitorIA é um cliente Win32 para um serviço web de análise de câmeras. Esta edição da Microsoft Store instala por usuário e não cria Windows Service nem exige privilégio administrativo.
 
 Instalação silenciosa do EXE: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 
-A instalação silenciosa não abre o aplicativo e não cria inicialização automática. Na primeira abertura manual, o MonitorIA pergunta se o usuário deseja iniciar o aplicativo automaticamente nos próximos logins; “Não” é a opção padrão. A preferência pode ser alterada posteriormente pelo atalho “MonitorIA — Inicialização automática”.
+A instalação silenciosa não abre o aplicativo e não cria inicialização automática. Na primeira abertura manual, a MonitorIA pergunta se o usuário deseja iniciar o aplicativo automaticamente nos próximos logins; “Não” é a opção padrão. A preferência pode ser alterada posteriormente pelo atalho “MonitorIA — Inicialização automática”.
 
-Para usar o produto, abra o MonitorIA, conecte o computador à conta com um código temporário gerado no painel https://monitoria.cam e, no painel, execute “Procurar câmeras”. O serviço requer uma conta MonitorIA e uma câmera/DVR/NVR compatível disponível na rede. A gravação contínua permanece no ambiente do cliente; somente evidências selecionadas são enviadas ao serviço.
+Para usar o produto, abra a MonitorIA, conecte o computador à conta com um código temporário gerado no painel https://monitoria.cam e, no painel, execute “Procurar câmeras”. O serviço requer uma conta MonitorIA e uma câmera/DVR/NVR compatível disponível na rede. A gravação contínua permanece no ambiente do cliente; somente evidências selecionadas são enviadas ao serviço.
 
 A edição Store monitora após o login e enquanto a sessão do Windows permanecer ativa, inclusive com tela bloqueada. O produto não depende da edição 24/7, que é uma distribuição separada.
 

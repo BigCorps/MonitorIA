@@ -91,7 +91,7 @@ export function GuidedCameraProfile({
         <span className={styles.kicker}>PERFIL INTELIGENTE</span>
         <h3>Aguardando uma imagem real da câmera</h3>
         <p>
-          Assim que a primeira imagem chegar, o MonitorIA prepara uma sugestão
+          Assim que a primeira imagem chegar, a MonitorIA prepara uma sugestão
           de perfil automaticamente. Você não precisa procurar outra tela.
         </p>
       </section>
@@ -115,7 +115,7 @@ export function GuidedCameraProfile({
                 : "Vamos preparar o perfil desta câmera"}
             </h3>
             <p>
-              O MonitorIA usa esta imagem para sugerir o ambiente, os objetivos
+              A MonitorIA usa esta imagem para sugerir o ambiente, os objetivos
               e as áreas importantes. Depois você só aprova ou edita.
             </p>
 
@@ -157,7 +157,7 @@ export function GuidedCameraProfile({
         <span className={styles.kicker}>MONITORAMENTO</span>
         <h3>Perfil inteligente aprovado ✓</h3>
         <p>
-          O contexto desta câmera está ativo. O MonitorIA usa esta versão na
+          O contexto desta câmera está ativo. A MonitorIA usa esta versão na
           configuração enviada ao computador responsável.
         </p>
       </section>

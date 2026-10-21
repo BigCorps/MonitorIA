@@ -1527,7 +1527,7 @@ export function RecordingsClient({
             <div className={styles.privacyStrip}>
               <strong>Privacidade da sua gravação</strong>
               <span>
-                Seu vídeo original não é armazenado pelo MonitorIA.
+                Seu vídeo original não é armazenado pela MonitorIA.
               </span>
             </div>
 
@@ -1648,7 +1648,7 @@ export function RecordingsClient({
                   </div>
                 ) : (
                   <p className={styles.muted}>
-                    Selecione uma gravação para o MonitorIA entender este
+                    Selecione uma gravação para a MonitorIA entender este
                     ambiente antes da primeira análise.
                   </p>
                 )}
@@ -1659,7 +1659,7 @@ export function RecordingsClient({
                       <span>AMBIENTE IDENTIFICADO</span>
                       <h4>Ambiente reconhecido</h4>
                       <p>
-                        O MonitorIA reconheceu o local desta gravação.
+                        A MonitorIA reconheceu o local desta gravação.
                         Se a imagem acima representa o ambiente corretamente,
                         confirme para continuar.
                       </p>
@@ -1931,7 +1931,7 @@ export function RecordingsClient({
                   <Link href="/dashboard/plans">
                     <strong>Ver planos e contratar</strong>
                     <span>
-                      Escolha como deseja continuar usando o MonitorIA.
+                      Escolha como deseja continuar usando a MonitorIA.
                     </span>
                   </Link>
 

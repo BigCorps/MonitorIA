@@ -102,7 +102,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div className="auth-form-heading">
             <span className={loginStyles.desktopKicker}>{isVipLogin ? "MonitorIA VIP" : "MonitorIA.cam"}</span>
             <h2>
-              {wantsSignup ? "Começar seu teste grátis" : isVipLogin ? "Entrar no MonitorIA VIP" : "Entrar no painel"}
+              {wantsSignup ? "Começar seu teste grátis" : isVipLogin ? "Entrar na MonitorIA VIP" : "Entrar no painel"}
             </h2>
             <p>
               {wantsSignup

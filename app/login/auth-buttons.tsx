@@ -259,7 +259,7 @@ export function AuthButtons({
         <p className={styles.hint}>
           A biometria usa uma passkey já cadastrada
           neste aparelho. Nenhuma impressão digital ou
-          imagem facial é enviada ao MonitorIA.
+          imagem facial é enviada à MonitorIA.
         </p>
       ) : null}
     </div>

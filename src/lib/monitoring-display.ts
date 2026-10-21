@@ -1,5 +1,5 @@
 /**
- * Contrato de apresentação do MonitorIA para o cliente final.
+ * Contrato de apresentação da MonitorIA para o cliente final.
  *
  * Este arquivo não altera cálculos nem dados. Ele centraliza somente
  * formatação e labels amigáveis usados pelo dashboard.

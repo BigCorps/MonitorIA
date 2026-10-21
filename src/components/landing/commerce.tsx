@@ -140,14 +140,14 @@ export function Assistant() {
             <span className={styles.eyebrowTime}>—</span>
             <span>Pesquisa IA</span>
           </p>
-          <h2 className={styles.h2}>Aconteceu? Pergunte ao MonitorIA.</h2>
+          <h2 className={styles.h2}>Aconteceu? Pergunte à MonitorIA.</h2>
           <p className={styles.lede}>
             Quer saber se houve movimento depois do expediente, quando chegou
             uma entrega ou quanto tempo alguém ficou esperando?
           </p>
           <p className={`${styles.lede} ${styles.assistantFollowup}`}>
             Em vez de assistir horas de gravação, faça a pergunta com suas próprias
-            palavras. O MonitorIA pesquisa os acontecimentos disponíveis e mostra
+            palavras. A MonitorIA pesquisa os acontecimentos disponíveis e mostra
             horários, resumos e evidências para você conferir.
           </p>
 
@@ -166,7 +166,7 @@ export function Assistant() {
             <p className={styles.tableCaption}>Suas câmeras agora têm respostas</p>
             <h3 className={styles.assistantValueHeadline}>Encontre o momento certo.</h3>
             <p className={styles.quotaCaption}>
-              Suas câmeras registram o que acontece. O MonitorIA ajuda você a
+              Suas câmeras registram o que acontece. A MonitorIA ajuda você a
               encontrar a informação que precisa, sem perder tempo procurando
               manualmente nas gravações.
             </p>

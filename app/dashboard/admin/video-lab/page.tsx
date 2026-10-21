@@ -15,7 +15,7 @@ export default async function AdminVideoLabPage() {
       active="video-lab"
       eyebrow="LABORATÓRIO · VÍDEO LOCAL"
       title="Analisar gravação sem enviar o vídeo"
-      description="Teste interno para validar uma futura fonte por upload. O navegador procura mudanças no arquivo local e envia somente quadros selecionados para a IA do MonitorIA."
+      description="Teste interno para validar uma futura fonte por upload. O navegador procura mudanças no arquivo local e envia somente quadros selecionados para a IA da MonitorIA."
     >
       <section className={styles.notice}>
         <strong>POC interna · não grava o vídeo original</strong>

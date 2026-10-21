@@ -82,7 +82,7 @@ function inspectState() {
   const trialStarted =
     url.searchParams.get('conversion') === 'trial_started' ||
     text.includes(
-      'Teste iniciado. O MonitorIA já pode começar a receber e analisar as imagens.',
+      'Teste iniciado. A MonitorIA já pode começar a receber e analisar as imagens.',
     );
 
   if (url.searchParams.get('conversion') === 'signup_completed') {

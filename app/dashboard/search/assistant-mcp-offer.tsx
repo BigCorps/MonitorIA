@@ -20,8 +20,8 @@ export function AssistantMcpOffer({ suggested = false, dark = false }: { suggest
         <div className={styles.details} role="note">
           <p>
             {suggested
-              ? "Se você deseja consultar os registros do MonitorIA em outro aplicativo de IA, pode conectar sua conta pelo MCP."
-              : "Se a resposta não resolveu sua dúvida, faça uma pergunta mais específica. Você também pode conectar o MonitorIA à sua IA preferida."}
+              ? "Se você deseja consultar os registros da MonitorIA em outro aplicativo de IA, pode conectar sua conta pelo MCP."
+              : "Se a resposta não resolveu sua dúvida, faça uma pergunta mais específica. Você também pode conectar a MonitorIA à sua IA preferida."}
           </p>
           <p>
             O MCP conecta sua IA aos registros autorizados da MonitorIA. Não cria evidências

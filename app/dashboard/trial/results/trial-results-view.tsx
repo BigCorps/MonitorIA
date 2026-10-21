@@ -39,7 +39,7 @@ export function TrialResultsView({ result, viewer }: Props) {
         <div>
           <span>{finished ? "RESULTADO DA DEMONSTRAÇÃO" : "RESULTADO PARCIAL"}</span>
           <h1>
-            O que o MonitorIA encontrou em {durationLabel(result.durationMinutes)}
+            O que a MonitorIA encontrou em {durationLabel(result.durationMinutes)}
           </h1>
           <p>
             {finished

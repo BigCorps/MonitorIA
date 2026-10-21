@@ -33,7 +33,7 @@ export function EventProcessingNotice() {
             title:
               "Monitoramento ativo · analisando novos acontecimentos",
             text:
-              "Os acontecimentos não aparecem instantaneamente. O MonitorIA acompanha " +
+              "Os acontecimentos não aparecem instantaneamente. A MonitorIA acompanha " +
               "o movimento até ele terminar e depois faz a análise com IA. " +
               "Normalmente um novo registro aparece em 1 a 3 minutos após o fim do acontecimento.",
           };

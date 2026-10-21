@@ -4,7 +4,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Adendo de tratamento de dados",
-  description: "Base pública do adendo de tratamento de dados do MonitorIA.cam.",
+  description: "Base pública do adendo de tratamento de dados da MonitorIA.cam.",
   path: "/dpa",
 });
 
@@ -12,7 +12,7 @@ export default function DpaPage() {
   return (
     <MarketingPage
       eyebrow="DPA"
-      title="Adendo de tratamento de dados do MonitorIA.cam."
+      title="Adendo de tratamento de dados da MonitorIA.cam."
       lead="Versão-base de 7 de agosto de 2026. Este adendo passa a integrar o contrato somente quando aceito ou incorporado pelas partes."
     >
       <ContentSection label="Condições" title="Papéis, instruções e controles.">

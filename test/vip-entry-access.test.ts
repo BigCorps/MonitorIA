@@ -61,7 +61,7 @@ test("login compartilhado respeita next VIP para sessão já autenticada", async
   assert.match(page, /const isVipLogin = next\.startsWith\("\/vip\/"\)/);
   assert.match(page, /if \(user\) redirect\(next\)/);
   assert.match(page, /ACESSO MONITORIA VIP/);
-  assert.match(page, /Entrar no MonitorIA VIP/);
+  assert.match(page, /Entrar na MonitorIA VIP/);
 });
 
 test("card de cookies usa identidade dourada somente no host VIP", async () => {

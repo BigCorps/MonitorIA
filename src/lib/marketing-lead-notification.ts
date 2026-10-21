@@ -71,7 +71,7 @@ export async function notifyQualificationLead(input: Notification): Promise<{ se
   const whatsLink = "https://wa.me/" + input.whatsapp.replace(/\D/g, "");
   const inbox = appConfig.url + "/dashboard/admin/customers/qualifications";
   const lines = [
-    "Novo lead da pré-qualificação MonitorIA / GrowX",
+    "Novo lead da pré-qualificaçãa MonitorIA / GrowX",
     "", "Classificação: " + grade, "Empresa: " + input.company,
     "Contato: " + input.name, "E-mail: " + input.email, "WhatsApp: " + input.whatsapp,
     "Setor: " + answerLabel("industry", input.answers.industry),
@@ -99,7 +99,7 @@ export async function notifyQualificationLead(input: Notification): Promise<{ se
 
   const contactText = [
     "Olá, " + input.name + ".", "",
-    "Recebemos sua avaliação preliminar de compatibilidade com o MonitorIA.",
+    "Recebemos sua avaliação preliminar de compatibilidade com a MonitorIA.",
     "Sobre a " + input.company + ": " + decision.reason,
     "A confirmação da compatibilidade depende da verificação do equipamento.",
     "Se precisar de ajuda, fale conosco: " + appConfig.whatsappUrl,
@@ -114,7 +114,7 @@ export async function notifyQualificationLead(input: Notification): Promise<{ se
       "<p>Olá, " + escapeHtml(input.name) + ".</p><p>" +
       escapeHtml(decision.reason) + "</p>" +
       "<p>Antes da instalação, precisamos confirmar a fonte de vídeo e o equipamento.</p>" +
-      "<p>MonitorIA — <a href=\"" + escapeHtml(appConfig.url) + "\">Conhecer o MonitorIA</a></p></div>",
+      "<p>MonitorIA — <a href=\"" + escapeHtml(appConfig.url) + "\">Conhecer a MonitorIA</a></p></div>",
   });
   return { seller, lead };
 }

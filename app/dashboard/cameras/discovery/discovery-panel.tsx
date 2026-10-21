@@ -61,7 +61,7 @@ function DiscoveryReviewPanel({
       <div className={styles.reviewHeader}>
         <div>
           <span className={styles.reviewEyebrow}>REVISÃO DA BUSCA</span>
-          <h3>O MonitorIA separou o que encontrou</h3>
+          <h3>A MonitorIA separou o que encontrou</h3>
           <p>
             Em vez de criar cópias silenciosamente, a busca cruza o Local,
             os vínculos existentes e o histórico do cadastro antes de indicar
@@ -163,7 +163,7 @@ function DiscoveryHelp({ partial }: { partial: boolean }) {
         <article>
           <strong>DVR ou NVR</strong>
           <p>
-            O computador escolhido precisa estar na rede do gravador. O
+            O computador escolhido precisa estar na rede do gravador. A
             MonitorIA compara a imagem dos canais para evitar que aliases do
             mesmo vídeo virem câmeras duplicadas.
           </p>

@@ -225,7 +225,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">
               {standardDemo ? "TESTE STANDARD · " : "DEMONSTRAÇÃO ASSISTIDA · "}{organization.name.toUpperCase()}
             </span>
-            <h1>{minutesLabel(durationMinutes)} para ver o MonitorIA em ação</h1>
+            <h1>{minutesLabel(durationMinutes)} para ver a MonitorIA em ação</h1>
             <p>
               Escolha até {maxCameras} câmeras. O relógio só começa depois que
               todas as selecionadas estiverem prontas e você confirmar o início.
@@ -401,7 +401,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
         {(status === "exploration" || status === "capture_completed") ? (
           <section className={styles.completeCard}>
             <span>DEMONSTRAÇÃO CONCLUÍDA</span>
-            <h2>Agora veja o que o MonitorIA encontrou</h2>
+            <h2>Agora veja o que a MonitorIA encontrou</h2>
             <p>
               As novas análises gratuitas foram encerradas, mas os resultados continuam disponíveis durante o período de exploração.
             </p>

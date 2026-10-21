@@ -65,7 +65,7 @@ export default async function CamerasPage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">
               CÂMERAS · {organization.name.toUpperCase()}
             </span>
-            <h1>Câmeras do MonitorIA</h1>
+            <h1>Câmeras da MonitorIA</h1>
             <p>
               Veja quais câmeras estão realmente monitorando, quais ainda
               precisam de configuração e qual é o próximo passo para cada uma.

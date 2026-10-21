@@ -142,7 +142,7 @@ export async function authenticateMcpRequest(
       ok: false,
       status: 401,
       code: "invalid_token_audience",
-      message: "O token não foi emitido especificamente para o MonitorIA MCP.",
+      message: "O token não foi emitido especificamente para a MonitorIA MCP.",
     };
   }
 
@@ -152,7 +152,7 @@ export async function authenticateMcpRequest(
       ok: false,
       status: 403,
       code: "oauth_client_not_allowed",
-      message: "Este cliente OAuth não está autorizado no MonitorIA.",
+      message: "Este cliente OAuth não está autorizado na MonitorIA.",
     };
   }
 

@@ -47,7 +47,7 @@ export default async function StoragePage() {
 async function StorageDetails({ organizationId }: { organizationId: string }) {
   let cameras;
   try { cameras = await getOrganizationRetentionUsage(organizationId); }
-  catch { return <section className={styles.explanation} role="status"><div><h2>Armazenamento no MonitorIA</h2><p>Não foi possível consultar os dados agora. Seus arquivos continuam preservados. Recarregue a página para tentar novamente.</p><a href="/dashboard/storage">Tentar novamente</a></div></section>; }
+  catch { return <section className={styles.explanation} role="status"><div><h2>Armazenamento na MonitorIA</h2><p>Não foi possível consultar os dados agora. Seus arquivos continuam preservados. Recarregue a página para tentar novamente.</p><a href="/dashboard/storage">Tentar novamente</a></div></section>; }
 
   const totals = cameras.reduce(
     (result, camera) => ({
@@ -72,7 +72,7 @@ async function StorageDetails({ organizationId }: { organizationId: string }) {
 
   return <>
     <div className={styles.headerFact}>
-      <span>Armazenamento no MonitorIA · histórico pesquisável</span>
+      <span>Armazenamento na MonitorIA · histórico pesquisável</span>
       <strong>{longestHistoryDays === null ? "Consulte o plano de cada câmera" : `até ${longestHistoryDays} dias`}</strong>
     </div>
         <section className={styles.summaryGrid} aria-label="Resumo dos dados armazenados">
@@ -231,10 +231,10 @@ async function ComputerStorage({ organizationId }: { organizationId: string }) {
     {!computers.length ? <p>Nenhum computador conectado a esta organização.</p> : <div className={styles.cameraGrid}>{computers.map(c => <article key={c.id} className={styles.cameraCard}>
       <h3>{c.name.replace(/^Agent\s+/i, "")}</h3>
       <strong>{c.freeBytes === null ? "Espaço livre não informado" : `${formatStorageBytes(c.freeBytes)} livres`}</strong>
-      <p>Última leitura: {formatDate(c.recordedAt, "America/Sao_Paulo")}{!c.recent ? " · Informação desatualizada ou indisponível. Abra o MonitorIA no computador para atualizar." : ""}</p>
-      {c.warning && <p role="status">{c.warning === "critical" ? "Espaço crítico" : c.warning === "warning" ? "Pouco espaço livre" : "O espaço livre está ficando baixo"}. Libere espaço em outros arquivos para preservar os vídeos. Não apague a pasta do MonitorIA.</p>}
+      <p>Última leitura: {formatDate(c.recordedAt, "America/Sao_Paulo")}{!c.recent ? " · Informação desatualizada ou indisponível. Abra a MonitorIA no computador para atualizar." : ""}</p>
+      {c.warning && <p role="status">{c.warning === "critical" ? "Espaço crítico" : c.warning === "warning" ? "Pouco espaço livre" : "O espaço livre está ficando baixo"}. Libere espaço em outros arquivos para preservar os vídeos. Não apague a pasta da MonitorIA.</p>}
     </article>)}</div>}
-    <p>Os vídeos mantidos no computador dependem dele estar ligado e conectado. O espaço livre não representa o tamanho dos arquivos do MonitorIA. A capacidade total do disco ainda não é informada.</p>
+    <p>Os vídeos mantidos no computador dependem dele estar ligado e conectado. O espaço livre não representa o tamanho dos arquivos da MonitorIA. A capacidade total do disco ainda não é informada.</p>
     <Link href="/dashboard/installer">Ver computadores conectados</Link>
   </section>;
 }

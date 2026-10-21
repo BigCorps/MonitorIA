@@ -87,7 +87,7 @@ export default async function OAuthConsentPage({
       <main className={styles.page}>
         <section className={styles.card}>
           <h1>Aplicativo não autorizado</h1>
-          <p>Este cliente ainda não foi liberado para usar o MonitorIA.</p>
+          <p>Este cliente ainda não foi liberado para usar a MonitorIA.</p>
         </section>
       </main>
     );
@@ -180,7 +180,7 @@ export default async function OAuthConsentPage({
 
           <div className={styles.warning}>
             Pessoas e veículos são tratados como correspondências visuais
-            prováveis. O MonitorIA não oferece reconhecimento facial por este
+            prováveis. A MonitorIA não oferece reconhecimento facial por este
             conector.
           </div>
 

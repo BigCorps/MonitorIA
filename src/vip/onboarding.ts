@@ -91,7 +91,7 @@ export function vipNextAction(
       return {
         code: attentionCode,
         title: "Conectar o primeiro computador",
-        description: "Instale ou abra o MonitorIA no computador que enxerga as câmeras. O teste ainda não começa.",
+        description: "Instale ou abra a MonitorIA no computador que enxerga as câmeras. O teste ainda não começa.",
       };
     case "discover_cameras":
       return {
@@ -151,7 +151,7 @@ export function vipNextAction(
       return {
         code: attentionCode ?? "continue_onboarding",
         title: "Continuar a implantação",
-        description: "O MonitorIA salvou seu progresso e mostra abaixo a próxima etapa necessária.",
+        description: "A MonitorIA salvou seu progresso e mostra abaixo a próxima etapa necessária.",
       };
   }
 }

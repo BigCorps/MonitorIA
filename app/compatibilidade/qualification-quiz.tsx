@@ -62,7 +62,7 @@ export function QualificationQuiz(){
   finally{setBusy(false);}
  };
  const fallbackWhatsApp = appConfig.whatsappUrl.split("?")[0] + "?text=" + encodeURIComponent([
- "Olá! Quero ajuda com a pré-qualificação do MonitorIA.",
+ "Olá! Quero ajuda com a pré-qualificação da MonitorIA.",
  "Nome: " + lead.leadName,
  "Empresa/local: " + lead.companyName,
  "E-mail: " + lead.email,
@@ -131,7 +131,7 @@ export function QualificationQuiz(){
        </div>
        <div className={styles.honeypot} aria-hidden="true"><label>Deixe este campo vazio<input tabIndex={-1} autoComplete="off" value={website} onChange={e=>setWebsite(e.target.value)}/></label></div>
        <label className={styles.checkRow}><input required type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>Autorizo o contato sobre esta avaliação. Li a <a href="/privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
-       <label className={styles.checkRow}><input type="checkbox" checked={marketing} onChange={e=>setMarketing(e.target.checked)}/><span>Também quero receber novidades e conteúdos do MonitorIA (opcional).</span></label>
+       <label className={styles.checkRow}><input type="checkbox" checked={marketing} onChange={e=>setMarketing(e.target.checked)}/><span>Também quero receber novidades e conteúdos da MonitorIA (opcional).</span></label>
        {error?<p className={styles.error} role="alert">{error}</p>:null}
        <div className={styles.navActions}>
         <button className={styles.secondaryButton} type="button" onClick={back} disabled={busy}>Voltar</button>

@@ -29,7 +29,7 @@ export default function IaParaCamerasPage() {
       <ContentSection label="Limites" title="Análise visual é evidência auxiliar, não certeza absoluta.">
         <Prose>
           <p>A qualidade depende do enquadramento, iluminação, resolução, distância e obstruções. Uma câmera pode registrar que uma pessoa carregava um objeto visível, mas não deve inferir identidade, intenção ou culpa.</p>
-          <p>O MonitorIA.cam foi desenhado para ajudar a localizar e organizar acontecimentos. Quando uma decisão importante depende do fato, o usuário deve conferir o trecho original no DVR.</p>
+          <p>A MonitorIA.cam foi desenhado para ajudar a localizar e organizar acontecimentos. Quando uma decisão importante depende do fato, o usuário deve conferir o trecho original no DVR.</p>
           <Note>O produto padrão não utiliza reconhecimento facial e não tenta acompanhar a identidade de uma pessoa entre eventos diferentes.</Note>
         </Prose>
       </ContentSection>

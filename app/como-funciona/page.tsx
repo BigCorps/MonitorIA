@@ -3,7 +3,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Como funciona",
-  description: "Entenda como o MonitorIA.cam conecta câmeras e DVRs existentes, detecta acontecimentos localmente e cria uma memória visual pesquisável.",
+  description: "Entenda como a MonitorIA.cam conecta câmeras e DVRs existentes, detecta acontecimentos localmente e cria uma memória visual pesquisável.",
   path: "/como-funciona",
   keywords: ["como funciona câmera com IA", "IA para DVR", "pesquisa em gravação de câmera"],
 });
@@ -13,7 +13,7 @@ export default function ComoFuncionaPage() {
     <MarketingPage
       eyebrow="Como funciona"
       title="Da câmera existente até uma resposta pesquisável."
-      lead="O MonitorIA.cam não substitui o DVR e não precisa receber a gravação contínua. Um Agent local identifica movimentações, seleciona quadros relevantes e envia somente os acontecimentos necessários para análise."
+      lead="A MonitorIA.cam não substitui o DVR e não precisa receber a gravação contínua. Um Agent local identifica movimentações, seleciona quadros relevantes e envia somente os acontecimentos necessários para análise."
     >
       <ContentSection label="Fluxo" title="Quatro etapas, do movimento à pesquisa.">
         <CardGrid>

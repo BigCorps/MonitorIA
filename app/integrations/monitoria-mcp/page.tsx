@@ -4,7 +4,7 @@ import styles from "./monitoria-mcp.module.css";
 export const metadata = {
   title: "MonitorIA para aplicativos de IA",
   description:
-    "Conecte seus dados do MonitorIA ao ChatGPT, Claude e clientes compatíveis com MCP.",
+    "Conecte seus dados da MonitorIA ao ChatGPT, Claude e clientes compatíveis com MCP.",
 };
 
 const tools = [
@@ -67,7 +67,7 @@ export default function MonitoriaMcpPage() {
       <section className={styles.capabilities}>
         <div>
           <span>CAPACIDADES</span>
-          <h2>Uma superfície estável para toda a evolução do MonitorIA</h2>
+          <h2>Uma superfície estável para toda a evolução da MonitorIA</h2>
           <p>
             Novas fases enriquecem as mesmas ferramentas, preservando os
             contratos públicos usados pelos aplicativos aprovados.

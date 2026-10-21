@@ -78,10 +78,10 @@ export default async function VipDashboardPage() {
       <section className={overview.aiCard}>
         <div className={overview.aiCopy}>
           <span>PESQUISE DO SEU JEITO</span>
-          <h2>Use a Pesquisa IA do MonitorIA ou conecte a IA que sua equipe já utiliza.</h2>
+          <h2>Use a Pesquisa IA da MonitorIA ou conecte a IA que sua equipe já utiliza.</h2>
           <p>
             Pergunte o que aconteceu, compare períodos, encontre evidências e
-            consulte a operação pelo MonitorIA, ChatGPT, Claude ou Cursor.
+            consulte a operação pela MonitorIA, ChatGPT, Claude ou Cursor.
           </p>
           <div className={overview.integrationChips}>
             <span>MonitorIA</span><span>ChatGPT</span><span>Claude</span>

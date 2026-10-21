@@ -9,7 +9,7 @@ import styles from "../compatibilidade/compatibility.module.css";
 
 export const metadata:Metadata={
  title:"Veja se suas câmeras são compatíveis | MonitorIA",
- description:"Descubra em poucos passos como aproveitar suas câmeras com o MonitorIA. Checagem preliminar gratuita e orientações para instalar.",
+ description:"Descubra em poucos passos como aproveitar suas câmeras com a MonitorIA. Checagem preliminar gratuita e orientações para instalar.",
  robots:{index:false,follow:false},alternates:{canonical:"https://monitoria.cam/teste"},
 };
 
@@ -18,14 +18,14 @@ export default function CompatibilityPage(){
   <main className={[landing.page,styles.page].join(" ")}>
    <header className={[styles.container,styles.top].join(" ")}>
     <Link className={styles.brand} href="/">Monitor<span>IA</span>.cam</Link>
-    <Link className={styles.topLink} href="/">Conhecer o MonitorIA →</Link>
+    <Link className={styles.topLink} href="/">Conhecer a MonitorIA →</Link>
    </header>
    <section className={styles.hero}>
     <div className={[styles.container,styles.heroGrid].join(" ")}>
      <div className={styles.heroCopy}>
       <span className={styles.eyebrow}>MAIS INTELIGÊNCIA PARA SUAS CÂMERAS</span>
       <h1>A câmera grava tudo. <em>Agora você pergunta o que aconteceu.</em></h1>
-      <p>Suas câmeras podem ajudar a encontrar acontecimentos, horários e evidências. Descubra como começar com o MonitorIA sem trocar o sistema inteiro.</p>
+      <p>Suas câmeras podem ajudar a encontrar acontecimentos, horários e evidências. Descubra como começar com a MonitorIA sem trocar o sistema inteiro.</p>
       <ul className={styles.bullets}>
        <li>Aproveite muitas câmeras e DVRs que você já possui</li>
        <li>Consulta de acontecimentos com IA e avisos inteligentes</li>
@@ -65,7 +65,7 @@ export default function CompatibilityPage(){
     <div className={styles.container}>
      <span className={styles.eyebrow}>TRANSPARÊNCIA E PRIVACIDADE</span>
      <h2 id="privacidade">Sua gravação contínua permanece no local.</h2>
-     <p className={styles.sectionIntro}>O MonitorIA usa imagens selecionadas e dados de acontecimentos para análise. Não identifica pessoas por reconhecimento facial, não faz leitura de placas e não recupera acontecimentos anteriores à ativação. A IA pode errar: confira as evidências antes de decisões importantes.</p>
+     <p className={styles.sectionIntro}>A MonitorIA usa imagens selecionadas e dados de acontecimentos para análise. Não identifica pessoas por reconhecimento facial, não faz leitura de placas e não recupera acontecimentos anteriores à ativação. A IA pode errar: confira as evidências antes de decisões importantes.</p>
      <div className={styles.smallGrid}>
       <div className={styles.checkCard}><h3>Você controla os acessos</h3><p>O responsável pela operação define usuários e permissões e deve sinalizar a área monitorada, conforme a legislação aplicável.</p></div>
       <div className={styles.checkCard}><h3>Documentação disponível</h3><p>Consulte nossa <Link href="/seguranca-e-privacidade">Segurança e privacidade</Link>, <Link href="/privacidade">Política de Privacidade</Link> e o <Link href="/dpa">DPA</Link> (sujeito à aceitação contratual).</p></div>

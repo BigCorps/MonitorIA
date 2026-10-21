@@ -65,7 +65,7 @@ export async function requestVipContactAction(formData: FormData) {
 
   if (!parsed.success) {
     errorRedirect(
-      "Revise seus dados. O MonitorIA VIP começa a partir de 10 câmeras.",
+      "Revise seus dados. A MonitorIA VIP começa a partir de 10 câmeras.",
     );
   }
 

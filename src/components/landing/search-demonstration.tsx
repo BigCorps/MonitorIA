@@ -20,7 +20,7 @@ export function SearchDemonstration({ experience }: { experience: Experience }) 
           </h2>
           <p className={styles.lede}>
             {vip
-              ? "Pergunte sobre os locais e câmeras do Projeto. O MonitorIA consulta o histórico disponível para orientar a investigação."
+              ? "Pergunte sobre os locais e câmeras do Projeto. A MonitorIA consulta o histórico disponível para orientar a investigação."
               : "Pergunte com suas palavras. Confira horários, resumos e evidências dos acontecimentos registrados."}
           </p>
         </div>

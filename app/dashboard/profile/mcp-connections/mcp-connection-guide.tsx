@@ -141,9 +141,9 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
       href: "https://chatgpt.com",
       steps: [
         "Abra Configurações → Apps e ative o modo de desenvolvedor.",
-        "Crie um novo app MCP e informe a URL do MonitorIA.",
+        "Crie um novo app MCP e informe a URL da MonitorIA.",
         "Em OAuth, escolha o registro automático/dinâmico.",
-        "Faça login no MonitorIA, escolha as organizações e autorize.",
+        "Faça login na MonitorIA, escolha as organizações e autorize.",
         "Execute “Verificar ferramentas” e salve o app como rascunho.",
       ],
     },
@@ -156,7 +156,7 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
       steps: [
         "Abra Settings → Connectors.",
         "Clique em Add custom connector.",
-        "Informe um nome e cole a URL do MonitorIA.",
+        "Informe um nome e cole a URL da MonitorIA.",
         "Clique em Add e depois em Connect.",
         "Faça login, selecione as organizações e autorize.",
       ],
@@ -170,7 +170,7 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
       steps: [
         "Abra Settings → Tools & MCP.",
         "Adicione um novo servidor MCP remoto.",
-        "Cole a URL do MonitorIA ou use o mcp.json abaixo.",
+        "Cole a URL da MonitorIA ou use o mcp.json abaixo.",
         "Ative o servidor e conclua o login OAuth no navegador.",
         "Confirme se as 14 ferramentas aparecem como disponíveis.",
       ],
@@ -331,7 +331,7 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
             [
               "1",
               "Capacidades",
-              "Pergunte quais módulos do MonitorIA estão disponíveis.",
+              "Pergunte quais módulos da MonitorIA estão disponíveis.",
             ],
             [
               "2",

@@ -285,7 +285,7 @@ export function deriveCameraProductState(
     connecting: {
       label: "Conectando",
       description:
-        "A câmera ou o computador ainda está terminando a conexão. O MonitorIA continua verificando automaticamente.",
+        "A câmera ou o computador ainda está terminando a conexão. A MonitorIA continua verificando automaticamente.",
     },
     needs_configuration: {
       label: "Precisa concluir configuração",

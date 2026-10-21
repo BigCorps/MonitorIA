@@ -84,7 +84,7 @@ export function StandardAdvantages() {
         <div className={`${landing.sectionHead} ${styles.intro}`}>
           <p className={landing.eyebrow}>
             <span className={landing.eyebrowTime}>—</span>
-            <span>Por que escolher o MonitorIA</span>
+            <span>Por que escolher a MonitorIA</span>
           </p>
           <h2 className={landing.h2} id="standard-advantages-title">
             8 motivos para suas câmeras fazerem muito mais.

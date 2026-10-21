@@ -14,7 +14,7 @@ export function AgentStorageWarning({ warnings }: { warnings: AgentDiskWarning[]
             ? "Atenção: o armazenamento pode comprometer os vídeos"
             : "Espaço do computador de monitoramento ficando baixo"}</strong>
           <p>Libere espaço em outros arquivos do computador para preservar os vídeos dos acontecimentos.
-            Não apague a pasta do MonitorIA.</p>
+            Não apague a pasta da MonitorIA.</p>
         </div>
       </div>
       <ul className={styles.computers}>

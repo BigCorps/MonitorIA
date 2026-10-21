@@ -247,7 +247,7 @@ function Brand({ variant = "standard", preview = false }: { variant?: "standard"
     <Link
       href={variant === "vip" && preview ? "/vip/dashboard" : "/dashboard"}
       className={`dashboard-brand ${styles.brand}`}
-      aria-label="Abrir visão geral do MonitorIA"
+      aria-label="Abrir visão geral da MonitorIA"
     >
       <span
         className={`dashboard-logo-mark ${styles.logoMark}`}
@@ -467,7 +467,7 @@ export function DashboardSidebarClient({
         id={drawerId}
         className={`${styles.mobileDrawer} ${open ? styles.drawerOpen : ""}`}
         aria-hidden={!open}
-        aria-label="Navegação mobile do MonitorIA"
+        aria-label="Navegação mobile da MonitorIA"
       >
         <div className={styles.drawerHeader}>
           <div>

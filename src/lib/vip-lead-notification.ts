@@ -111,7 +111,7 @@ export async function notifyVipLeadRequest(input: VipLeadNotificationInput) {
         to: sellerEmail,
         subject: `[MonitorIA VIP] Novo interesse — ${input.companyName}`,
         text: [
-          "Novo interesse recebido pela landing do MonitorIA VIP.",
+          "Novo interesse recebido pela landing da MonitorIA VIP.",
           "",
           `Empresa: ${input.companyName}`,
           `Contato: ${input.leadName}`,
@@ -146,11 +146,11 @@ export async function notifyVipLeadRequest(input: VipLeadNotificationInput) {
 
   const lead = await sendEmail({
     to: input.leadEmail,
-    subject: "Recebemos seu interesse no MonitorIA VIP",
+    subject: "Recebemos seu interesse na MonitorIA VIP",
     text: [
       `Olá, ${input.leadName}.`,
       "",
-      `Recebemos o interesse da ${input.companyName} no MonitorIA VIP.`,
+      `Recebemos o interesse da ${input.companyName} na MonitorIA VIP.`,
       `Seu projeto informou aproximadamente ${input.expectedCameraCount} câmeras.`,
       "",
       `${sellerName} recebeu seus dados e dará continuidade ao contato.`,

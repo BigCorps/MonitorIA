@@ -11,7 +11,7 @@ export default async function Page() {
       active="customers"
       eyebrow="CLIENTES · BIGCORPS"
       title="Clientes"
-      description="Planos, cobranças, trials e acompanhamento comercial do MonitorIA."
+      description="Planos, cobranças, trials e acompanhamento comercial da MonitorIA."
       cards={[
         { eyebrow: "ACOMPANHAMENTO", title: "Entregas e lembretes", description: "Instalação acompanhada, materiais e histórico de mensagens.", href: "/dashboard/admin/customers/entregas" },
         { eyebrow: "FINANCEIRO", title: "Financeiro global", description: "Receita, pagamentos, pendências e base pagante.", href: "/dashboard/admin/finance" },

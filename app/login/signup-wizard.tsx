@@ -409,7 +409,7 @@ export function SignupWizard() {
             Você poderá adicionar outros
             locais depois. O nome das
             câmeras só será pedido quando
-            o MonitorIA encontrar os
+            a MonitorIA encontrar os
             aparelhos reais na sua rede.
           </div>
 

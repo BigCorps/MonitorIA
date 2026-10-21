@@ -18,7 +18,7 @@ export function SmartScreenNotice({
         <p className={styles.text}>
           O instalador oficial é assinado digitalmente. O SmartScreen ou seu
           antivírus pode analisá-lo nas primeiras instalações. Baixe sempre pelo
-          site ou painel oficial do MonitorIA e confira o editor antes de
+          site ou painel oficial da MonitorIA e confira o editor antes de
           continuar.
         </p>
       </aside>
@@ -44,7 +44,7 @@ export function SmartScreenNotice({
         <ol className={styles.list}>
           <li>
             Confirme que o arquivo foi baixado pelo <strong>site ou painel
-            oficial do MonitorIA</strong>.
+            oficial da MonitorIA</strong>.
           </li>
           <li>
             Nas propriedades do arquivo, confira a aba <strong>Assinaturas
@@ -59,7 +59,7 @@ export function SmartScreenNotice({
 
       <p className={styles.text}>
         Não é necessário desativar o antivírus nem reduzir a proteção do
-        computador para usar o MonitorIA. Se uma ferramenta de segurança
+        computador para usar a MonitorIA. Se uma ferramenta de segurança
         bloquear o arquivo, mantenha a proteção ativa e fale com o suporte para
         conferirmos o instalador e a assinatura.
       </p>

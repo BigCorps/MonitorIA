@@ -1,4 +1,4 @@
-# Entregas e lembretes do MonitorIA
+# Entregas e lembretes da MonitorIA
 
 Base: MonitorIA main `66377abeb29b12e75a71a16bbe06647e9ca0079f`; minhAi main `20603a1e3cfde0e34704dd63cf65644c55ff1570`.
 Branch: `feature/monitoria-customer-deliveries`. Implementação integrada sobre a main atual, preservando Pesquisa IA e distribuição de instaladores.
@@ -45,7 +45,7 @@ Cron próprio por hora, 10h–18h Brasília, todos os dias, sem alterar concilia
 Migration aplicada em 21/10/2026, versão 20261021170707. Flags OFF por padrão; ativação e publicação coordenadas autorizadas pelo responsável.
 
 1. Revisar commits; validar tela em staging autorizado, sem previews repetidos.
-2. Aplicar migration 20261021170707_customer_service_journey.sql no MonitorIA, conferir catálogo/RLS/grants/advisors.
+2. Aplicar migration 20261021170707_customer_service_journey.sql na MonitorIA, conferir catálogo/RLS/grants/advisors.
 3. Após autorização para main: banco → minhAi → MonitorIA, flags OFF durante publicação.
 4. Na liberação autorizada, `MONITORIA_CUSTOMER_SERVICE_ENABLED=true` em ambos. HMAC e demais credenciais existentes.
 5. Usuário de teste confirma telefone em Avisos e autoriza finalidades em Entregas; preencher kit e preparar relatório.

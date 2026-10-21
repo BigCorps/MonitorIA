@@ -28,7 +28,7 @@ function subjectLabel(subjectType: "person" | "vehicle") {
 
 function humanExplanation(subjectType: "person" | "vehicle") {
   if (subjectType === "person") {
-    return "Os registros parecem mostrar a mesma pessoa, mas o MonitorIA não faz reconhecimento facial.";
+    return "Os registros parecem mostrar a mesma pessoa, mas a MonitorIA não faz reconhecimento facial.";
   }
 
   return "Os registros parecem mostrar o mesmo veículo com base nas características visíveis e no intervalo entre as câmeras.";
@@ -113,7 +113,7 @@ export default async function CrossCameraPage() {
         <div>
           <strong>Comparação visual, sem reconhecimento facial</strong>
           <p>
-            O MonitorIA compara tempo e características visíveis dos registros.
+            A MonitorIA compara tempo e características visíveis dos registros.
             O resultado é uma possibilidade para ajudar na análise, não uma
             confirmação de identidade.
           </p>
@@ -160,7 +160,7 @@ export default async function CrossCameraPage() {
               </div>
 
               <div className={styles.explanation}>
-                <strong>O que o MonitorIA percebeu</strong>
+                <strong>O que a MonitorIA percebeu</strong>
                 <p>{humanExplanation(journey.subjectType)}</p>
               </div>
 

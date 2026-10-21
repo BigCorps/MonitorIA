@@ -9,7 +9,7 @@ export default function Page() {
         <Link href="/integrations/monitoria-mcp">← MonitorIA MCP</Link>
         <h1>Suporte</h1>
         <p>Para suporte ao conector, informe o nome do aplicativo de IA, horário aproximado, ferramenta utilizada e mensagem de erro. Não envie tokens OAuth, senhas ou URLs assinadas de evidência.</p>
-        <p>Antes da publicação, substitua este parágrafo pelo canal oficial de suporte, e-mail e prazo de atendimento do MonitorIA.</p>
+        <p>Antes da publicação, substitua este parágrafo pelo canal oficial de suporte, e-mail e prazo de atendimento da MonitorIA.</p>
         <p>Endpoint MCP: <code>https://monitoria.cam/mcp</code></p>
       </article>
     </main>

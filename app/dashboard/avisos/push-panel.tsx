@@ -157,7 +157,7 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
       ? <p className={styles.hint}>O recebimento automático ainda não está disponível. Suas preferências ficam salvas para quando o serviço for liberado.</p>
       : null}
     {available && supported === false
-      ? <p>Este navegador não permite notificações. No iPhone ou iPad, adicione o MonitorIA à tela inicial e abra por lá.</p>
+      ? <p>Este navegador não permite notificações. No iPhone ou iPad, adicione a MonitorIA à tela inicial e abra por lá.</p>
       : null}
     {available && blocked && state.permission === "denied"
       ? <p>As notificações estão bloqueadas no navegador. Para receber avisos, permita-as nas configurações do aparelho.</p>

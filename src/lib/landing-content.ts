@@ -14,7 +14,7 @@ import { appConfig } from "./app-config";
  * DVR e NVR ficam: o público conhece e são a prova de que falamos
  * a língua dele.
  *
- * O produto é "o MonitorIA" (masculino). Ver appConfig.slogan.
+ * O nome do produto é sempre "a MonitorIA" (feminino). Ver appConfig.slogan e AGENTS.md.
  */
 
 /* ==========================================================================
@@ -168,7 +168,7 @@ export const trialFacts = [
 ] as const;
 
 /**
- * §2.1 — o que o MonitorIA não será na v1.
+ * §2.1 — o que a MonitorIA não será na v1.
  *
  * Reduzido de 8 para 5. Os três que saíram viraram afirmação em outro
  * lugar da página: "usa as câmeras que você já tem" foi para o herói,
@@ -203,14 +203,14 @@ export const steps = [
     time: "09:14",
     kicker: "Registro",
     title: "O que acontece vira anotação com horário",
-    text: "Parado, nada é registrado. Quando alguém entra, um carro chega ou algo sai do lugar, o MonitorIA guarda horário, descrição, pessoas, veículos, objetos, áreas e imagem.",
+    text: "Parado, nada é registrado. Quando alguém entra, um carro chega ou algo sai do lugar, a MonitorIA guarda horário, descrição, pessoas, veículos, objetos, áreas e imagem.",
     media: "event-capture",
   },
   {
     time: "19:47",
     kicker: "Consulta",
     title: "Você pergunta com as suas palavras",
-    text: "Pesquise acontecimentos registrados pelo MonitorIA e confira horários, resumos e evidências na gravação original.",
+    text: "Pesquise acontecimentos registrados pela MonitorIA e confira horários, resumos e evidências na gravação original.",
     media: "search-answer",
   },
 ] as const;
@@ -239,11 +239,11 @@ export const problems = [
 export const retentionScales = [
   { label: "Gravação em nuvem comum", span: "3 a 7 dias", width: "2%", mine: false },
   { label: "HD do seu DVR", span: "15 a 30 dias", width: "8%", mine: false },
-  { label: "Histórico no MonitorIA.cam", span: "1 ano", width: "100%", mine: true },
+  { label: "Histórico na MonitorIA.cam", span: "1 ano", width: "100%", mine: true },
 ] as const;
 
 export const retentionNote =
-  "O MonitorIA guarda horário, descrição, pessoas, veículos, objetos, áreas e as imagens do acontecimento. O vídeo inteiro continua no seu equipamento.";
+  "A MonitorIA guarda horário, descrição, pessoas, veículos, objetos, áreas e as imagens do acontecimento. O vídeo inteiro continua no seu equipamento.";
 
 /** Setores. Os números são fatos do produto, não resultados de cliente. */
 export const sectors = [
@@ -261,7 +261,7 @@ export const sectors = [
   },
   {
     value: "0 câmeras",
-    label: "para comprar. O MonitorIA usa as que já estão instaladas",
+    label: "para comprar. A MonitorIA usa as que já estão instaladas",
     sector: "Condomínios e depósitos",
     media: "sector-warehouse",
   },
@@ -332,7 +332,7 @@ export const integration = {
   title: "Use também no ChatGPT e no Claude",
   items: [
     "Consulte os acontecimentos sem sair do assistente que você já utiliza",
-    "Encontre horários e evidências disponíveis no MonitorIA",
+    "Encontre horários e evidências disponíveis na MonitorIA",
     "Você controla e autoriza o acesso às integrações",
   ],
 } as const;
@@ -354,11 +354,11 @@ export const faq = [
   },
   {
     q: "O vídeo vai para a nuvem?",
-    a: "Não. O vídeo inteiro permanece no seu DVR, NVR, câmera ou computador. O MonitorIA envia para análise apenas as imagens escolhidas de cada acontecimento.",
+    a: "Não. O vídeo inteiro permanece no seu DVR, NVR, câmera ou computador. A MonitorIA envia para análise apenas as imagens escolhidas de cada acontecimento.",
   },
   {
     q: "Tem reconhecimento facial?",
-    a: "Não. O MonitorIA descreve o que aparece na cena, não identifica quem é. Também não faz leitura de placas. É uma decisão de projeto, não algo em desenvolvimento.",
+    a: "Não. A MonitorIA descreve o que aparece na cena, não identifica quem é. Também não faz leitura de placas. É uma decisão de projeto, não algo em desenvolvimento.",
   },
   {
     q: "Em quais sistemas o programa roda?",
@@ -370,7 +370,7 @@ export const faq = [
   },
   {
     q: "Posso integrar os acontecimentos ao meu PDV?",
-    a: "Sim. O MonitorIA oferece integração assistida com PDVs compatíveis, incluindo PDV Legal, para relacionar vendas, horários e acontecimentos com evidências. A implantação depende de compatibilidade e homologação.",
+    a: "Sim. A MonitorIA oferece integração assistida com PDVs compatíveis, incluindo PDV Legal, para relacionar vendas, horários e acontecimentos com evidências. A implantação depende de compatibilidade e homologação.",
   },
   {
     q: "Posso receber avisos por WhatsApp ou Push?",
@@ -378,7 +378,7 @@ export const faq = [
   },
   {
     q: "Consigo pesquisar acontecimentos anteriores à instalação?",
-    a: "Não. O MonitorIA registra acontecimentos a partir da ativação. Resultados de IA podem conter erros: confira as evidências e a gravação original para decisões importantes.",
+    a: "Não. A MonitorIA registra acontecimentos a partir da ativação. Resultados de IA podem conter erros: confira as evidências e a gravação original para decisões importantes.",
   },
   {
     q: "Existe mensalidade além das câmeras?",
