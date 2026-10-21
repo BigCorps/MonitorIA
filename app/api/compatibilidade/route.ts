@@ -46,8 +46,32 @@ export async function POST(request:Request){
  if(process.env.MONITORIA_LEAD_QUALIFICATION_ENABLED!=="true")return NextResponse.json({error:"Pré-qualificação temporariamente indisponível."},{status:503});
  try {
   const admin=createAdminClient();
-  const {data,error}=await admin.from("marketing_lead_qualifications").upsert({
-   submission_id:input.submissionId,
+
+  // O mesmo operador comercial ativo selecionado pela landing VIP.
+  const {data:operator,error:operatorError}=await admin.from("sales_operators")
+   .select("id,name,email")
+   .eq("active",true)
+   .order("created_at",{ascending:true})
+   .limit(1).maybeSingle();
+  if(operatorError){
+   console.error("qualification_seller_lookup",operatorError.code);
+   return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente."},{status:503});
+  }
+
+  // submission_id é a chave idempotente: reenviar não gera um segundo e-mail.
+  const {data:existing,error:existingError}=await admin.from("marketing_lead_qualifications")
+   .select("id,answers").eq("submission_id",input.submissionId).maybeSingle();
+  if(existingError){
+   console.error("qualification_existing_lookup",existingError.code);
+   return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente."},{status:503});
+  }
+  if(existing){
+   const savedResult=isValidAnswers(existing.answers)?classifyLead(existing.answers):result;
+   return NextResponse.json({ok:true,preview:false,saved:true,leadId:existing.id,result:savedResult});
+  }
+
+  const payload={
+   submission_id:input.submissionId,sales_operator_id:operator?.id||null,
    lead_name:input.leadName,company_name:input.companyName,
    lead_email:input.email,whatsapp:input.whatsapp,
    answers:input.answers,grade:result.grade,next_action:result.next,compatibility:result.compatibility,
@@ -55,20 +79,36 @@ export async function POST(request:Request){
    utm_source:input.acquisition.utm_source||null,utm_medium:input.acquisition.utm_medium||null,
    utm_campaign:input.acquisition.utm_campaign||null,utm_content:input.acquisition.utm_content||null,
    referrer:input.acquisition.referrer||null,
-  },{onConflict:"submission_id"}).select("id").single();
+  };
+  const {data,error}=await admin.from("marketing_lead_qualifications")
+   .insert(payload).select("id").single();
+
+  if(error?.code==="23505"){
+   const {data:duplicate}=await admin.from("marketing_lead_qualifications")
+    .select("id,answers").eq("submission_id",input.submissionId).maybeSingle();
+   if(duplicate){
+    const savedResult=isValidAnswers(duplicate.answers)?classifyLead(duplicate.answers):result;
+    return NextResponse.json({ok:true,preview:false,saved:true,leadId:duplicate.id,result:savedResult});
+   }
+  }
   if(error||!data?.id){
    console.error("qualification_persist_failed",error?.code||"missing_id");
    return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente ou fale no WhatsApp."},{status:503});
   }
-  if(result.grade==="hot"||result.grade==="vip"){
-   await notifyQualificationLead({
-    name:input.leadName,company:input.companyName,email:input.email,whatsapp:input.whatsapp,
-    grade:result.grade,cameras:input.answers.cameras,goal:input.answers.goal,id:String(data.id),
-   });
-  }
+
+  // Todos os leads entram na mesma caixa comercial. O assunto indica a prioridade.
+  // Como no VIP, enviamos alerta ao vendedor e confirmação ao próprio interessado.
+  const deliveries=await notifyQualificationLead({
+   id:String(data.id),name:input.leadName,company:input.companyName,
+   email:input.email,whatsapp:input.whatsapp,answers:input.answers,
+   grade:result.grade,sellerName:operator?.name||null,sellerEmail:operator?.email||null,
+  });
+  if(!deliveries.seller.ok)console.error("qualification_seller_email",deliveries.seller.error);
+  if(!deliveries.lead.ok)console.error("qualification_lead_confirmation",deliveries.lead.error);
   return NextResponse.json({ok:true,preview:false,saved:true,leadId:data.id,result});
  } catch(error){
   console.error("qualification_submit_error",error instanceof Error?error.name:"unknown");
   return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente ou fale no WhatsApp."},{status:503});
  }
+}
 }

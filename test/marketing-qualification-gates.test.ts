@@ -8,7 +8,12 @@ test("marketing lead is never persisted or notified from preview",()=>{
  assert.match(api,/preview:true,saved:false/);
  assert.match(api,/MONITORIA_LEAD_QUALIFICATION_ENABLED/);
  assert.match(api,/contactConsent:z\.literal\(true\)/);
- assert.match(api,/\.upsert\(/);
+ assert.match(api,/\.insert\(/);
+ assert.match(api,/sales_operators/);
+ assert.match(api,/\.eq\("active",true\)/);
+ assert.match(api,/\.order\("created_at",\{ascending:true\}\)/);
+ assert.match(api,/submission_id/);
+ assert.match(api,/error\?\.code==="23505"/);
  assert.match(api,/isValidAnswers/);
 });
 test("quiz has explicit consent, four outcomes and Lead only after confirmed save",()=>{
@@ -28,4 +33,19 @@ test("ads page: noindex, no fictional customer, requirements and privacy",()=>{
  assert.match(p,/\/dpa/);
  const css=read("app/compatibilidade/compatibility.module.css");
  assert.match(css,/@media\(max-width:600px\)/);
+});
+
+test("GrowX usa destinatário VIP e Resend sem um segundo e-mail de ambiente",()=>{
+ const notification=read("src/lib/marketing-lead-notification.ts");
+ assert.match(notification,/RESEND_API_KEY/);
+ assert.match(notification,/RESEND_FROM/);
+ assert.match(notification,/api\.resend\.com\/emails/);
+ assert.match(notification,/sellerEmail/);
+ assert.match(notification,/to: input\.email/);
+ assert.match(notification,/Prioridade|Classificação/);
+ assert.doesNotMatch(notification,/MONITORIA_QUALIFICATION_ALERT_EMAIL/);
+ const api=read("app/api/compatibilidade/route.ts");
+ assert.match(api,/notifyQualificationLead/);
+ assert.match(api,/deliveries\.seller/);
+ assert.match(api,/deliveries\.lead/);
 });

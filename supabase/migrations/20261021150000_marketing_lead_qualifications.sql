@@ -2,6 +2,7 @@
 create table if not exists public.marketing_lead_qualifications (
  id uuid primary key default gen_random_uuid(),
  submission_id uuid not null unique,
+ sales_operator_id uuid references public.sales_operators(id) on delete set null,
  lead_name varchar(120) not null,
  company_name varchar(160) not null,
  lead_email varchar(254) not null,
