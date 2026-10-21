@@ -337,8 +337,12 @@ export function planDeterministicallyV2(input: {
     ops.push(operation("attention", "attention_summary", "summary", "attention", legacy));
   }
 
-  if (/\b(camer\w*|imagem)\b.*\b(offline|escura|luminos|desfoc|embacad|obstru|movid|enquadr|congelad|saude|problema)\b|\b(offline|baixa luminosidade|desfocada|obstruida)\b/.test(n)) {
-    const history = explicitHistorical(n, input.currentDate, legacy);
+  if (/\b(camer\w*|imagem)\b.*\b(offline|escura|luminos|desfoc|embacad|obstru|movid|enquadr|congelad|saude|problemas?|falhas?|desconectad\w*|instabilidade)\b|\b(offline|baixa luminosidade|desfocada|obstruida)\b/.test(n)) {
+    // A pergunta "quais câmeras tiveram problemas?" consulta incidentes no período,
+    // não o estado ao vivo; "estão com problemas?" continua sendo estado atual.
+    const pastIssue = /\b(tiveram|apresentaram|ficaram|estiveram|deram)\b/.test(n)
+      && /\b(problemas?|falhas?|offline|desconectad\w*)\b/.test(n);
+    const history = pastIssue || explicitHistorical(n, input.currentDate, legacy);
     ops.push(operation("health", history ? "camera_health_history" : "camera_health_current", aggregationFromText(n), "camera_health", legacy));
   }
 
