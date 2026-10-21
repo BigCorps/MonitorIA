@@ -95,6 +95,7 @@ jobs:
 
 
   prepare:
+    needs: contract
     name: Validate existing Store and staging provenance
     runs-on: ubuntu-latest
     permissions:
@@ -853,7 +854,7 @@ jobs:
 
   publish:
     name: Publish all four verified installers and signed manifest
-    needs: [prepare, windows, linux]
+    needs: [contract, prepare, windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
