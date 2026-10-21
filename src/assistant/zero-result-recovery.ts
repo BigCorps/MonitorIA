@@ -38,7 +38,13 @@ export function shouldRecoverEmptySearch(plan: AssistantPlanV2, execution: Assis
   const results = objectValue(objectValue(execution.retrievedData).operationResults);
   if (!Object.prototype.hasOwnProperty.call(results, op.id)) return false;
   const found = objectValue(results[op.id]);
-  if (found.totalIsExact === false) return false;
+  // Hybrid/RAG returns a bounded selection, not an exact total. An empty
+  // selection is enough to *try* a scoped synonym search, never to claim that
+  // nothing happened during the Agent's operating period.
+  if (found.totalIsExact === false) {
+    return Array.isArray(found.events) && found.events.length === 0 &&
+      found.returnedCount === 0;
+  }
   if (!Object.prototype.hasOwnProperty.call(found, "total") && !Object.prototype.hasOwnProperty.call(found, "totalFound")) return false;
   const count = Number(found.total ?? found.totalFound ?? 0);
   return Number.isFinite(count) && count === 0 && (!Array.isArray(found.events) || found.events.length === 0);

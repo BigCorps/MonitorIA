@@ -6,7 +6,8 @@ export default class OpenAI {
     const state = (globalThis as any).__followupProvider;
     state.requests.push(request);
     if (state.fail) throw new Error("synthetic_provider_unavailable");
-    return { id: "synthetic-response", output_parsed: state.response,
+    const output = Array.isArray(state.responses) ? state.responses.shift() : state.response;
+    return { id: "synthetic-response", output_parsed: output,
       usage: { input_tokens: 80, output_tokens: 20, total_tokens: 100 } };
   } };
 }

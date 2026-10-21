@@ -5,6 +5,7 @@ import { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE, SCOPE
 import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
 import { evidenceMatches } from "@/src/assistant/evidence-presentation-v3";
 import { sanitizeAssistantScope } from "@/src/assistant/scope-v3";
+import { assistantMaySuggestMcp } from "@/src/assistant/mcp-guidance";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { addAssistantUsage, answerAssistantQuery, planAssistantQuery, suggestEmptySearchTerms } from "@/src/assistant/openai";
@@ -91,6 +92,7 @@ async function earliestAvailableDate(input: {
     .select("started_at")
     .eq("organization_id", input.organizationId)
     .is("deleted_at", null)
+    .gt("expires_at", new Date().toISOString())
     .order("started_at", { ascending: true })
     .limit(1);
 
@@ -571,6 +573,7 @@ export async function POST(request: Request) {
       signal: executionSignal,
     });
 
+    const mcpRecommended = assistantMaySuggestMcp(body.message);
     let evidenceIds = answered.answer.evidenceEventIds.filter((id) => executed.candidateEvidenceIds.includes(id));
     if (!evidenceIds.length) evidenceIds = executed.candidateEvidenceIds.slice(0, 4);
     const clock = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: effectiveTimeZone });
@@ -610,6 +613,7 @@ export async function POST(request: Request) {
       periodLabel: displayPeriodLabel,
       caution: answered.answer.caution,
       suggestions: answered.answer.suggestions,
+      mcpRecommended,
       chart,
       plannerSource: planned.source,
       localConfidence: planned.localConfidence,
@@ -651,7 +655,7 @@ export async function POST(request: Request) {
       ok: true,
       threadId: activeThreadId,
       userMessage: { id: String(userMessage.id), role: "user", content: body.message, createdAt: String(userMessage.created_at), evidenceEventIds: [], periodLabel: null, caution: null, suggestions: [], chart: null },
-      assistantMessage: { id: String(assistantMessage.id), role: "assistant", content: answered.answer.answer, createdAt: String(assistantMessage.created_at), evidenceEventIds: evidenceIds, periodLabel: displayPeriodLabel, caution: answered.answer.caution, suggestions: answered.answer.suggestions, chart, evidenceMatches: storedPlan.evidenceMatches },
+      assistantMessage: { id: String(assistantMessage.id), role: "assistant", content: answered.answer.answer, createdAt: String(assistantMessage.created_at), evidenceEventIds: evidenceIds, periodLabel: displayPeriodLabel, caution: answered.answer.caution, suggestions: answered.answer.suggestions, mcpRecommended, chart, evidenceMatches: storedPlan.evidenceMatches },
       evidence,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

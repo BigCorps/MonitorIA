@@ -291,7 +291,7 @@ export function planDeterministicallyV2(input: {
     : bestNamedMatch(n, input.directory.zones);
   const mentionsAdolescent = /\badolescentes?\b/.test(ageIntentText);
   const availablePeriod =
-    /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro)\b/.test(
+    /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro|desde que (?:instalei|instalamos|ativei|conectei) (?:o |a )?(?:agent|agente|cameras?)|desde a instalacao (?:do |das? )?(?:agent|agente|cameras?)|desde que o agente esta funcionando)\b/.test(
       n,
     );
 
@@ -337,8 +337,12 @@ export function planDeterministicallyV2(input: {
     ops.push(operation("attention", "attention_summary", "summary", "attention", legacy));
   }
 
-  if (/\b(camer\w*|imagem)\b.*\b(offline|escura|luminos|desfoc|embacad|obstru|movid|enquadr|congelad|saude|problema)\b|\b(offline|baixa luminosidade|desfocada|obstruida)\b/.test(n)) {
-    const history = explicitHistorical(n, input.currentDate, legacy);
+  if (/\b(camer\w*|imagem)\b.*\b(offline|escura|luminos|desfoc|embacad|obstru|movid|enquadr|congelad|saude|problemas?|falhas?|desconectad\w*|instabilidade)\b|\b(offline|baixa luminosidade|desfocada|obstruida)\b/.test(n)) {
+    // A pergunta "quais câmeras tiveram problemas?" consulta incidentes no período,
+    // não o estado ao vivo; "estão com problemas?" continua sendo estado atual.
+    const pastIssue = /\b(tiveram|apresentaram|ficaram|estiveram|deram)\b/.test(n)
+      && /\b(problemas?|falhas?|offline|desconectad\w*)\b/.test(n);
+    const history = pastIssue || explicitHistorical(n, input.currentDate, legacy);
     ops.push(operation("health", history ? "camera_health_history" : "camera_health_current", aggregationFromText(n), "camera_health", legacy));
   }
 

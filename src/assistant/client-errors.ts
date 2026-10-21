@@ -2,12 +2,12 @@ import { SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "./
 export function assistantErrorMessage(code: string): string {
   const messages: Record<string, string> = {
     [SCOPED_SEARCH_UNAVAILABLE]: SCOPED_SEARCH_UNAVAILABLE_MESSAGE,
-    assistant_scope_invalid: "Não consegui relacionar a pergunta aos filtros atuais. Informe a câmera e o período desejados, mantendo os filtros necessários.",
+    assistant_scope_invalid: "Para consultar corretamente, preciso confirmar a câmera ou o período. Confira os filtros selecionados e envie novamente.",
     assistant_clarification_required: "Preciso de mais contexto. Informe o que deseja detalhar ou o nome da câmera.",
     assistant_context_unavailable: "Não consegui recuperar o contexto da conversa agora. Tente novamente em alguns instantes.",
     vip_pilot_unavailable: "Não foi possível acessar os dados do piloto desta organização. Atualize a página e confira se o período de exploração está ativo.",
-    search_temporarily_unavailable: "Não consegui consultar as câmeras neste momento. Tente novamente em instantes.",
-    assistant_query_failed: "Ocorreu uma dificuldade ao consultar os registros do piloto. Sua pergunta foi preservada; tente novamente.",
+    search_temporarily_unavailable: "A consulta aos registros está temporariamente indisponível. Sua pergunta pode ser reenviada em instantes.",
+    assistant_query_failed: "Os registros não puderam ser confirmados nesta tentativa. Sua pergunta foi preservada; toque em enviar para tentar novamente.",
     rate_limit_unavailable: "A pesquisa está temporariamente indisponível. Tente novamente em instantes.",
     message_creation_failed: "Não consegui registrar a pergunta. Ela permanece no campo para tentar novamente.",
     invalid_request: "Não consegui interpretar o envio. Atualize a página e tente novamente.",
