@@ -32,6 +32,7 @@ export function Plans() {
             Não existe mensalidade por conta, por empresa nem por local. Você paga só pelas
             câmeras ativas e escolhe o plano de cada uma. Uma fatura por empresa.
           </p>
+          <p className={styles.scaleNote}>Pagamento por Pix ou cartão de crédito no checkout BigCorps com InfinitePay. Sem renovação automática no cartão.</p>
         </div>
 
         <div className={`${styles.planGrid} ${styles.stagger}`}>
