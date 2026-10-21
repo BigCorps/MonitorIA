@@ -65,7 +65,8 @@ const INTENT_RULES: IntentRule[] = [
     patterns: [
       /\bcamer\w*\b.*\b(offline|problema|falh|escura|baixa luz|luminos|emba[cç]ad|desfoc|sem foco|obstru|movid|enquadr|congelad|sa[uú]de|drift)\b/,
       /\b(offline|escura|emba[cç]ad|desfoc|obstru[ií]d|imagem ruim|baixa luminosidade)\b/,
-      /\bquais? camer\w*\b.*\bproblema\b/,
+      /\bquais? camer\w*\b.*\b(?:problemas?|falhas?|desconex(?:ao|oes)|desconectad\w*|offline)\b/,
+      /\b(?:camer\w*|imagem)\b.*\b(?:problemas?|falhas?|desconectad\w*|offline|instabilidade|indisponivel)\b/,
     ],
   },
   {
