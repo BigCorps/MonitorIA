@@ -30,7 +30,8 @@ test("modalidades de teste Standard e VIP assistido preservadas", () => {
   assert.match(trial, /24h com 1 câmera/);
   assert.match(trial, /60 min com até 6 câmeras/);
   const page = read("app/vip/landing/page.tsx");
-  assert.match(page, /index: false/);
+  assert.match(page, /index: process\.env\.VERCEL_ENV === "production"/);
+  assert.match(read("app/vip/layout.tsx"), /index: false/);
   assert.match(page, /<VipAssistedClosing/);
   assert.match(page, /getVipPlanCatalog/);
 });
