@@ -3,6 +3,8 @@ import { getAvisoKind } from "./rule-catalog";
 
 const Claim = z.object({ dispatchId:z.string().uuid(),claimToken:z.string().uuid(),channel:z.enum(["push","sms","whatsapp"]),receiptId:z.string().uuid() });
 const Permit = z.object({ claimToken:z.string().uuid(),dispatchId:z.string().uuid(),channel:z.enum(["push","sms","whatsapp"]),destination:z.string().min(1).max(128),
+ /** A single logical Push dispatch may target every verified device of this same user. */
+ pushDestinations:z.array(z.string().uuid()).min(1).max(2000).optional(),
  receiptId:z.string().uuid(),idempotencyKey:z.string().uuid(),appId:z.string().uuid().nullable(),origin:z.string().nullable(),organizationId:z.string().uuid(),ruleId:z.string().uuid(),alertCode:z.string(),
  observedAt:z.string().datetime({offset:true}),consentReference:z.string().uuid().nullable(),cameraId:z.string().uuid().nullable() });
 export type SendPermit = z.infer<typeof Permit>;
