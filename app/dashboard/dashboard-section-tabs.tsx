@@ -75,7 +75,7 @@ function monitoringNotice(
     return {
       title: "Monitoramento ativo · analisando novos acontecimentos",
       text:
-        "Os acontecimentos não aparecem instantaneamente. O MonitorIA acompanha o movimento " +
+        "Os acontecimentos não aparecem instantaneamente. A MonitorIA acompanha o movimento " +
         "até ele terminar e depois faz a análise com IA.",
       tone: "active",
     };
@@ -87,8 +87,8 @@ function monitoringNotice(
         ? "Períodos são formados a partir dos acontecimentos"
         : "Períodos são formados automaticamente",
       text: recordingOnly
-        ? "O MonitorIA agrupa acontecimentos relacionados no histórico disponível."
-        : "O MonitorIA agrupa acontecimentos relacionados em períodos operacionais conforme novos registros chegam.",
+        ? "A MonitorIA agrupa acontecimentos relacionados no histórico disponível."
+        : "A MonitorIA agrupa acontecimentos relacionados em períodos operacionais conforme novos registros chegam.",
       tone: "learning",
     };
   }
@@ -99,7 +99,7 @@ function monitoringNotice(
         ? "Aprendendo os padrões da operação"
         : "Aprendendo a rotina da operação",
       text: recordingOnly
-        ? "O MonitorIA aprende padrões a partir dos acontecimentos disponíveis. Conecte câmeras para acompanhar novas observações continuamente."
+        ? "A MonitorIA aprende padrões a partir dos acontecimentos disponíveis. Conecte câmeras para acompanhar novas observações continuamente."
         : "O sistema compara dias e horários recorrentes e precisa de observações suficientes antes de considerar um padrão confiável.",
       tone: "learning",
     };
@@ -120,7 +120,7 @@ function monitoringNotice(
     return {
       title: "Padrões da operação são aprendidos a partir do histórico",
       text:
-        "O MonitorIA usa acontecimentos analisados para reconhecer padrões recorrentes sem reconhecimento facial.",
+        "A MonitorIA usa acontecimentos analisados para reconhecer padrões recorrentes sem reconhecimento facial.",
       tone: "learning",
     };
   }
@@ -130,13 +130,13 @@ function monitoringNotice(
       ? {
           title: "Funcionamento contínuo é para câmeras conectadas",
           text:
-            "Esta área mostrará os indicadores de funcionamento quando você conectar uma câmera ao MonitorIA.",
+            "Esta área mostrará os indicadores de funcionamento quando você conectar uma câmera à MonitorIA.",
           tone: "neutral",
         }
       : {
           title: "Funcionamento das câmeras é verificado continuamente",
           text:
-            "O MonitorIA acompanha comunicação, qualidade da imagem e mudanças importantes das câmeras conectadas.",
+            "A MonitorIA acompanha comunicação, qualidade da imagem e mudanças importantes das câmeras conectadas.",
           tone: "active",
         };
   }
@@ -162,7 +162,7 @@ function monitoringNotice(
       ? {
           title: "Entre câmeras é um recurso do monitoramento contínuo",
           text:
-            "Para acompanhar passagens entre câmeras em sequência, conecte as câmeras ao MonitorIA.",
+            "Para acompanhar passagens entre câmeras em sequência, conecte as câmeras à MonitorIA.",
           tone: "neutral",
         }
       : {

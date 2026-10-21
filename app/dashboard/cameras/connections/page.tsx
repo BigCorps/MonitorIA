@@ -16,7 +16,7 @@ const sourceTypes = [
     title: "Câmera IP",
     badge: "Conexão pela rede",
     description:
-      "O MonitorIA acessa a câmera pela rede local. Usamos o usuário e a senha durante a busca e os apagamos quando ela termina; guardados mesmo, eles ficam só no computador instalado.",
+      "A MonitorIA acessa a câmera pela rede local. Usamos o usuário e a senha durante a busca e os apagamos quando ela termina; guardados mesmo, eles ficam só no computador instalado.",
     steps: [
       "Encontre o endereço da câmera na rede.",
       "Ative a transmissão local nas configurações da câmera.",
@@ -31,7 +31,7 @@ const sourceTypes = [
     steps: [
       "Encontre o endereço do gravador na rede.",
       "Escolha o canal que será monitorado.",
-      "Informe ao MonitorIA o endereço de transmissão desse canal.",
+      "Informe à MonitorIA o endereço de transmissão desse canal.",
     ],
   },
   {
@@ -95,7 +95,7 @@ export default async function CameraConnectionsPage() {
             </article>
             <article>
               <strong>3</strong>
-              <p>Instale o MonitorIA em um computador da mesma rede.</p>
+              <p>Instale a MonitorIA em um computador da mesma rede.</p>
             </article>
             <article>
               <strong>4</strong>
@@ -137,7 +137,7 @@ export default async function CameraConnectionsPage() {
 
           <div>
             <Link href="/dashboard/installer">
-              Instalar ou verificar o MonitorIA
+              Instalar ou verificar a MonitorIA
             </Link>
             <Link href="/dashboard/cameras">Ver câmeras cadastradas</Link>
           </div>
