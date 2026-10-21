@@ -41,7 +41,11 @@ test("schema is fail-closed: writes only drafts, dispatch never granted to brows
  const a=read("app/dashboard/avisos/actions.ts");
  assert.match(a,/MONITORIA_AVISOS_RULE_CONFIG_ENABLED !== "true"/);
  assert.match(a,/requirePushActor\(\)/);
- assert.match(a,/status:"draft" as const/);
+ assert.match(a,/aviso_create_and_activate_self/);
+ const create=read("supabase/migrations/20261021210000_aviso_create_and_activate_self.sql");
+ assert.match(create,/INSERT INTO public\.aviso_rules/);
+ assert.match(create,/status='active'/);
+ assert.match(create,/private\.aviso_self_rule_actor/);
  const d=read("src/avisos/push-config.ts");
  assert.match(d,/AVISOS_DELIVERY_ENABLED = false/);
 });
