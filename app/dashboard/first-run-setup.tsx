@@ -178,7 +178,7 @@ export async function FirstRunSetup({
         <header className="dashboard-header">
           <div>
             <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
-            <h1>Vamos colocar o MonitorIA para funcionar</h1>
+            <h1>Vamos colocar a MonitorIA para funcionar</h1>
             <p>
               Local <strong>{site.name}</strong>. Você pode testar primeiro com
               uma gravação ou conectar suas câmeras quando quiser.
@@ -220,7 +220,7 @@ export async function FirstRunSetup({
                 <span>PASSO 1 DE 4</span>
                 <h2>Escolha como quer começar</h2>
                 <p>
-                  Para conhecer o MonitorIA mais rápido, teste com um vídeo que
+                  Para conhecer a MonitorIA mais rápido, teste com um vídeo que
                   você já tem. Se preferir, conecte suas câmeras agora para o
                   acompanhamento contínuo.
                 </p>
@@ -231,7 +231,7 @@ export async function FirstRunSetup({
                   <span>MAIS RÁPIDO PARA TESTAR</span>
                   <h3>Teste agora com uma gravação</h3>
                   <p>
-                    Escolha um vídeo do celular ou computador e veja o MonitorIA
+                    Escolha um vídeo do celular ou computador e veja a MonitorIA
                     organizar os acontecimentos importantes. Você não precisa
                     configurar suas câmeras agora e pode testar até 6 ambientes
                     durante as 24 horas grátis.
@@ -261,7 +261,7 @@ export async function FirstRunSetup({
                     <li>
                       <span>1</span>
                       <div>
-                        <strong>Abra o MonitorIA no computador da loja</strong>
+                        <strong>Abra a MonitorIA no computador da loja</strong>
                         <p>
                           Esse computador deve estar na mesma rede das suas câmeras,
                           DVR ou NVR.
@@ -305,7 +305,7 @@ export async function FirstRunSetup({
 
                   <div className={styles.asideTitle}>
                     <strong>2. Conecte este local</strong>
-                    <span>Gere o código quando o MonitorIA solicitar.</span>
+                    <span>Gere o código quando a MonitorIA solicitar.</span>
                   </div>
                   <SitePairingCode />
                 </aside>

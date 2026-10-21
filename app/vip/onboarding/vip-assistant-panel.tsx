@@ -108,7 +108,7 @@ export function VipAssistantPanel({
           <p>
             {trialFinished
               ? "A captura terminou, mas a inteligência continua consultando os dados já registrados durante o período de exploração."
-              : "Use linguagem natural enquanto o piloto acontece. As respostas usam os dados reais que o MonitorIA está estruturando."}
+              : "Use linguagem natural enquanto o piloto acontece. As respostas usam os dados reais que a MonitorIA está estruturando."}
           </p>
         </div>
         <strong>{remaining} {remaining === 1 ? "pergunta disponível" : "perguntas disponíveis"}</strong>

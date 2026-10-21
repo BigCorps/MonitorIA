@@ -225,7 +225,7 @@ export default async function TrialPage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">
               TESTE GRÁTIS · {organization.name.toUpperCase()}
             </span>
-            <h1>Veja o MonitorIA trabalhando na sua própria câmera</h1>
+            <h1>Veja a MonitorIA trabalhando na sua própria câmera</h1>
             <p>
               Escolha uma câmera e qualquer modo. O sistema analisará
               acontecimentos reais durante 24 horas e manterá os resultados

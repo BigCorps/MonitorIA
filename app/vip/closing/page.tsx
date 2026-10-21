@@ -234,7 +234,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
           <section className={styles.hero}>
             <div>
               <span>PROVA DE VALOR · DADOS REAIS DO PILOTO</span>
-              <h2>O que o MonitorIA conseguiu estruturar em 60 minutos</h2>
+              <h2>O que a MonitorIA conseguiu estruturar em 60 minutos</h2>
               <p>
                 Este resumo usa somente o que foi registrado nas câmeras
                 selecionadas. Itens marcados para revisão continuam exigindo
@@ -319,10 +319,10 @@ export default async function VipClosingPage({ searchParams }: Props) {
           ) : null}
 
           {!contract && ["trial_completed", "proposal"].includes(project.status) ? (
-            <section className={styles.plansPanel} aria-label="Planos e contratação do MonitorIA VIP">
+            <section className={styles.plansPanel} aria-label="Planos e contratação da MonitorIA VIP">
               <div className={styles.plansHeading}>
                 <span>ETAPA 7 · ESCOLHA SEU PLANO</span>
-                <h1>Seu teste terminou. Escolha o MonitorIA VIP ideal para sua operação.</h1>
+                <h1>Seu teste terminou. Escolha a MonitorIA VIP ideal para sua operação.</h1>
                 <p>O piloto está salvo. Escolha um dos planos oficiais e a periodicidade; a cobrança Pix aparece aqui mesmo, sem esperar uma proposta do vendedor.</p>
                 <small>Quantidade prevista: <strong>{project.expectedCameraCount} câmeras</strong>. Os valores são calculados pelo servidor com o catálogo oficial.</small>
               </div>
