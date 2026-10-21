@@ -44,7 +44,7 @@ function ruleEditor(input: {
         </label>
         <label className={styles.field}><span>Canal de entrega</span>
           <select name="channel" defaultValue={rule?.channel??"push"}>
-            <option value="push">Neste aparelho · grátis</option>
+            <option value="push">Notificações nos aparelhos · grátis</option>
             <option value="sms">SMS · 1 crédito por envio</option>
             <option value="whatsapp">WhatsApp · 1 crédito por envio</option>
           </select>
@@ -58,9 +58,9 @@ function ruleEditor(input: {
         </label>
         <input type="hidden" name="monthlyCreditLimit" value="0"/>
       </div>
-      <p className={styles.hint}>Escolha como deseja ser avisado. Ative a regra e autorize o recebimento para avisar sobre novas ocorrências compatíveis.</p>
+      <p className={styles.hint}>Ao criar, você autoriza o recebimento deste aviso no canal escolhido. Se seu Push ou celular já estiver confirmado, o aviso ficará ativo automaticamente. WhatsApp e SMS usam 1 crédito por mensagem aceita.</p>
       <div className={styles.ruleActions}>
-        <button type="submit">{id?"Salvar alterações":"Salvar novo aviso"}</button>
+        <button type="submit">{id?"Salvar alterações":"Criar aviso e ativar"}</button>
       </div>
     </fieldset>
   </AvisosActionForm>;
@@ -133,16 +133,19 @@ export default async function AvisosPage() {
         !workspace.configurationEnabled?<section className={styles.notice} role="status"><strong>Configuração temporariamente indisponível</strong><p>Você poderá configurar seus avisos em breve.</p></section>:null}
 
       <section className={styles.card}>
-        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PERSONALIZE</span><h2>Crie seus avisos</h2><p>Escolha entre os acontecimentos que o MonitorIA já reconhece. Sem consultas adicionais de IA para cada ocorrência.</p></div></div>
+        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PERSONALIZE</span><h2>Crie seu aviso</h2><p>Escolha o acontecimento e como deseja receber. Ao salvar, configuramos automaticamente seu recebimento quando o canal já estiver autorizado.</p></div></div>
         {!canManage?<p className={styles.hint}>Somente o proprietário ou administradores podem modificar regras; você pode acompanhar os registros.</p>:null}
         {ruleEditor({cameras:workspace.cameras,disabled:!canConfigure})}
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
-          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Rascunho"}</span></div>
+          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Aguardando ativação"}</span></div>
           <p>{channelLabel(rule.channel)} · {rule.daily_limit===0?"sem teto diário":`máximo ${rule.daily_limit}/dia`} · {rule.alert_code==="probable_child" && rule.channel==="push"?"por novo acontecimento identificado":`intervalo ${rule.cooldown_minutes} min`}</p>
           <div className={styles.ruleActions}>
+            <details className={styles.ruleSettings}>
+              <summary>Gerenciar recebimento, editar ou desativar</summary>
+              <div className={styles.ruleSettingsBody}>
             {workspace.recipientSelectionAvailable?<AvisosActionForm kind="recipient">
               <input type="hidden" name="ruleId" value={rule.id}/>
               <button type="submit" name="recipientChoice"
@@ -150,16 +153,18 @@ export default async function AvisosPage() {
                 className={styles.secondary}>
                 {workspace.selfRecipientRuleIds.includes(rule.id)
                   ?"Recebimento autorizado · cancelar"
-                  :rule.channel==="push"?"Receber este aviso no aparelho":rule.channel==="sms"?"Receber este aviso por SMS":"Receber este aviso por WhatsApp"}
+                  :rule.channel==="push"?"Receber este aviso nos aparelhos":rule.channel==="sms"?"Receber este aviso por SMS":"Receber este aviso por WhatsApp"}
               </button>
             </AvisosActionForm>:null}
             <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
             {canConfigure?<AvisosActionForm kind="manage" confirmDelete>
               <input type="hidden" name="id" value={rule.id}/>
-              {workspace.pilotReady && rule.status!=="active"?<button type="submit" name="operation" value="activate" className={styles.secondary}>Ativar aviso</button>:null}
+              {workspace.pilotReady && rule.status!=="active"?<button type="submit" name="operation" value="activate" className={styles.secondary}>Concluir ativação</button>:null}
               <button type="submit" name="operation" value={rule.status==="paused"?"draft":"pause"} className={styles.secondary}>{rule.status==="paused"?"Voltar a rascunho":"Pausar"}</button>
               <button type="submit" name="operation" value="delete" className={styles.danger}>Excluir</button>
             </AvisosActionForm>:null}
+              </div>
+            </details>
           </div>
         </article>)}</div>:<p className={styles.empty}>Você ainda não criou avisos. Use o formulário acima para começar.</p>}
       </section>
