@@ -32,14 +32,11 @@ test("tenant, camera, source, recipient, evidence and consent must match",()=>{
    [{approvedSenderReady:false},"provider_not_ready"],
  ] as const) assert.equal(evaluateAviso(rule,event,{...ctx,...change}).reason,reason);
 });
-test("one paid message requires enforced balance and aggregate organization budget",()=>{
+test("paid message requires real credit balance but not legacy volume caps",()=>{
  assert.deepEqual(evaluateAviso(rule,event,ctx),{eligible:true,reason:"eligible_for_future_reservation",cost:1});
  for(const [change,reason] of [
    [{balanceEnforced:false},"commercial_gate_off"],
    [{availableCredits:0},"credit_balance_insufficient"],
-   [{monthlyCreditsReservedOrUsed:10},"monthly_limit_reached"],
-   [{organizationMonthlyCreditCapRemaining:0},"organization_limit_reached"],
-   [{organizationDailyPaidMessagesReservedOrUsed:5},"organization_daily_limit_reached"],
  ] as const) assert.equal(evaluateAviso(rule,event,{...ctx,...change}).reason,reason);
 });
 test("push is free but requires a verified device and never crosses orgs",()=>{
@@ -85,4 +82,19 @@ test("rule daily limit and replay survive channel edits across recipients",()=>{
  assert.equal(evaluateAviso({...rule,dailyLimit:1},event,{...ctx,prior:[prior]}).reason,"daily_limit_reached");
  assert.equal(evaluateAviso(rule,event,{...ctx,prior:[{...prior,recipientUserId:ctx.recipientUserId,sourceId:event.sourceId}]}).reason,"already_recorded");
  assert.equal(evaluateAviso(rule,event,{...ctx,prior:[{...prior,createdAt:now}]}).reason,"cooldown_active");
+});
+
+test("unlimited configured rule honors paid credit balance and safe controls",()=>{
+ const unlimited={...rule,dailyLimit:0};
+ const prior=Array.from({length:50},(_,i)=>({
+  ruleId:rule.id,recipientUserId:"another",sourceId:"old-"+i,
+  sourceKind:"intelligent" as const,channel:"whatsapp" as const,
+  status:"accepted" as const,createdAt:"2026-10-15T09:00:00-03:00",
+ }));
+ assert.deepEqual(evaluateAviso(unlimited,event,{
+   ...ctx,prior,organizationMonthlyCreditCapRemaining:0,
+   organizationDailyPaidMessageCap:0,monthlyCreditsReservedOrUsed:200
+ }),{eligible:true,reason:"eligible_for_future_reservation",cost:1});
+ assert.equal(evaluateAviso(unlimited,event,{...ctx,availableCredits:0}).reason,"credit_balance_insufficient");
+ assert.equal(evaluateAviso(unlimited,event,{...ctx,verifiedChannelConsent:false}).reason,"consent_missing");
 });
