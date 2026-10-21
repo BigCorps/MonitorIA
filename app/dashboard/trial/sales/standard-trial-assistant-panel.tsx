@@ -1,6 +1,7 @@
 "use client";
 
 import { assistantErrorMessage } from "@/src/assistant/client-errors";
+import { AssistantMcpOffer } from "@/app/dashboard/search/assistant-mcp-offer";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { vipDisplayText } from "@/app/vip/onboarding/vip-display-text";
@@ -10,6 +11,7 @@ type Message = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  mcpRecommended?: boolean;
 };
 
 type QueryResponse = {
@@ -127,6 +129,7 @@ export function StandardTrialAssistantPanel({
             <article key={item.id} data-role={item.role}>
               <span>{item.role === "assistant" ? "MonitorIA" : "Você"}</span>
               <p>{vipDisplayText(item.content)}</p>
+              {item.role === "assistant" ? <AssistantMcpOffer suggested={item.mcpRecommended} dark /> : null}
             </article>
           ))}
           {pending ? <div className={styles.vipAssistantThinking}>Consultando os dados do teste…</div> : null}
