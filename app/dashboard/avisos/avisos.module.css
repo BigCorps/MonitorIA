@@ -105,3 +105,8 @@
 .ruleSettingsBody{display:flex;align-items:flex-start;flex-direction:column;gap:10px;padding-top:6px}
 .ruleSettingsBody>form{display:flex;flex-wrap:wrap;gap:10px}
 .ruleSettingsBody>details{width:100%}
+
+/* A stable neutral status while native Push verifies the previous session. */
+.statusSpinner{display:inline-block;width:14px;height:14px;border:2px solid var(--dashboard-border,#cad5da);border-top-color:var(--avisos-accent);border-radius:50%;animation:avisosStatusSpin .8s linear infinite;vertical-align:-2px;margin-right:7px}
+@keyframes avisosStatusSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.statusSpinner{animation:none}}
