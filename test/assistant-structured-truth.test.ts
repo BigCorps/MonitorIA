@@ -23,6 +23,13 @@ test("pergunta natural sobre criança procura classificação estruturada se tex
   assert.equal(selected.operations.length, 1);
   assert.equal(selected.operations[0].kind, "search_events");
   assert.equal(selected.operations[0].apparentAgeGroup, "child");
+  // Reproduce a nonempty lexical location qualifier without inventing an
+  // unrestricted lookup: the fallback must keep the structured age and scope.
+  const scoped = {
+    ...selected,
+    legacyPlan: { ...selected.legacyPlan, query: "balcao" },
+    operations: selected.operations.map(op => ({ ...op, query: "balcao" })),
+  };
 
   const invoked: Array<{ name: string; args: Record<string, unknown> }> = [];
   const supabase = { rpc(name: string, args: Record<string, unknown>) {
@@ -37,7 +44,7 @@ test("pergunta natural sobre criança procura classificação estruturada se tex
     return Promise.resolve({ data, error: null });
   } };
   const result = await executeAssistantPlanV2({
-    supabase, organizationId: site, plan: selected, ...period,
+    supabase, organizationId: site, plan: scoped, ...period,
     compareFromIso: null, compareToIso: null, selectedPeriod: true, timeZone: "America/Sao_Paulo",
   });
   const payload = (result.retrievedData as any).operationResults[selected.operations[0].id];
@@ -50,7 +57,7 @@ test("pergunta natural sobre criança procura classificação estruturada se tex
   assert.equal(ageRpc.args.p_camera_id, selected.operations[0].cameraId);
   assert.equal(ageRpc.args.p_site_id, selected.operations[0].siteId);
   const response = answerDeterministicallyV2({
-    message: "Passou alguma criança no balcão hoje?", plan: selected,
+    message: "Passou alguma criança no balcão hoje?", plan: scoped,
     retrievedData: result.retrievedData, allowedEvidenceIds: [eventId],
   });
   assert.match(response.answer, /Encontrei 1 evento.*classificação visual de provável criança/);
