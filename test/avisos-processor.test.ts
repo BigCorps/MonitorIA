@@ -7,9 +7,9 @@ import { pushAppForOrigin } from "../src/avisos/push-config";
 const id="11111111-1111-4111-8111-111111111111",token="22222222-2222-4222-8222-222222222222";
 const context={cameraId:null,organizationId:id,ruleId:id,alertCode:"restricted_access",observedAt:"2026-10-15T12:00:00Z",consentReference:id};
 const claim={dispatchId:id,claimToken:token,channel:"sms",receiptId:id};
-function dbFixture(options:{begin?:unknown;failReconcile?:boolean}={}){
+function dbFixture(options:{begin?:unknown;failReconcile?:boolean;claim?:unknown}={}){
  const calls:{name:string;args?:Record<string,unknown>}[]=[];
- return {calls,db:{async rpc(name:string,args?:Record<string,unknown>){calls.push({name,args});return {data:name==="aviso_claim"?claim:name==="aviso_begin_send"?("begin" in options?options.begin:{...claim,...context,destination:"5511999999999",appId:null,origin:null,idempotencyKey:id}):{},error:options.failReconcile&&name==="aviso_reconcile"?Error("synthetic-offline"):null};}}};
+ return {calls,db:{async rpc(name:string,args?:Record<string,unknown>){calls.push({name,args});return {data:name==="aviso_claim"?(options.claim??claim):name==="aviso_begin_send"?("begin" in options?options.begin:{...claim,...context,destination:"5511999999999",appId:null,origin:null,idempotencyKey:id}):{},error:options.failReconcile&&name==="aviso_reconcile"?Error("synthetic-offline"):null};}}};
 }
 test("worker OFF makes zero DB/provider calls",async()=>{
  const f=dbFixture();assert.deepEqual(await processAvisoOnce({db:f.db,gates:{worker:false,delivery:true},transports:{}}),{status:"off"});assert.equal(f.calls.length,0);
@@ -60,7 +60,7 @@ test("durable confirm cannot report success on missing store, rollback or false 
 
 test("Push permit supports several subscriptions but still reconciles only one dispatch",async()=>{
  const second="22222222-2222-4222-8222-222222222222";
- const f=dbFixture({begin:{...claim,...context,channel:"push",destination:id,
+ const f=dbFixture({claim:{...claim,channel:"push"},begin:{...claim,...context,channel:"push",destination:id,
    pushDestinations:[id,second],appId:"1cb0d906-83af-45b4-9763-38e4cc01cf4e",
    origin:"https://monitoria.cam",idempotencyKey:id}});
  let sent=0;
@@ -72,7 +72,7 @@ test("Push permit supports several subscriptions but still reconciles only one d
  assert.equal(f.calls.filter(c=>c.name==="aviso_reconcile").length,1);
 });
 test("Malformed Push fanout fails closed without calling provider",async()=>{
- const f=dbFixture({begin:{...claim,...context,channel:"push",destination:id,
+ const f=dbFixture({claim:{...claim,channel:"push"},begin:{...claim,...context,channel:"push",destination:id,
   pushDestinations:[id,"invalid"],appId:"1cb0d906-83af-45b4-9763-38e4cc01cf4e",
   origin:"https://monitoria.cam",idempotencyKey:id}});
  let sent=0;
