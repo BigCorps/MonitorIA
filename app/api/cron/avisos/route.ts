@@ -66,7 +66,7 @@ export async function GET(request:NextRequest){
   }
   // Claims, provider dispatch, reserve/complete/release are serialized and
   // idempotent by the existing database procedures. No fake "delivered" status.
-  const result=await runAvisoBatch({db,enabled:true,delivery:true,transports,limit:3});
+  const result=await runAvisoBatch({db,enabled:true,delivery:true,transports,limit:10});
   if(paid && process.env.MONITORIA_AVISOS_RECONCILE_ENABLED==="true")
    await reconcileGatewayBatch({db,enabled:true,secret:hmac,limit:3});
   console.info("avisos_pilot_worker_cycle",{status:result.status,processed:result.processed});

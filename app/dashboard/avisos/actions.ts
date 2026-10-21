@@ -32,10 +32,6 @@ export async function saveAvisoRuleAction(formData:FormData) {
     monthlyCreditLimit:formData.get("monthlyCreditLimit"),
   });
   if (!parsed.success) {
-    const monthly = Number(formData.get("monthlyCreditLimit"));
-    const channel = formData.get("channel");
-    if ((channel === "sms" || channel === "whatsapp") && monthly < 1)
-      throw Error("Para SMS ou WhatsApp, defina pelo menos 1 crédito no limite mensal.");
     throw Error("Confira o nome, o tipo de aviso e os limites definidos.");
   }
   const data = parsed.data, kind = getAvisoKind(data.alertCode);
@@ -69,7 +65,7 @@ export async function pauseAvisoRuleAction(formData:FormData) {
   const supabase=await createClient();
   if(action==="activate"){
     const {data:pilot,error:pilotError}=await supabase.rpc("aviso_pilot_customer_ready",{p_org:actor.organizationId});
-    if(pilotError || pilot!==true)throw Error("Ativação disponível somente para a empresa piloto autorizada.");
+    if(pilotError || pilot!==true)throw Error("Ativação indisponível. Confira sua sessão e a configuração dos Avisos.");
   }
   const result=action==="delete"
     ? await supabase.from("aviso_rules").delete().eq("id",id).eq("organization_id",actor.organizationId)
@@ -111,7 +107,6 @@ async function resultOf(
   try{await action(formData);return {ok:true,message:success};}
   catch(error){
     const safe=error instanceof Error && [
-      "Para SMS ou WhatsApp, defina pelo menos 1 crédito no limite mensal.",
       "Confira o nome, o tipo de aviso e os limites definidos.",
       "Selecione uma câmera da sua organização.",
       "Somente um administrador pode configurar avisos desta organização.",

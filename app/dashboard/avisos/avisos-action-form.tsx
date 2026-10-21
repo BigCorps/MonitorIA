@@ -18,15 +18,7 @@ export function AvisosActionForm({kind,children,className,confirmDelete}:Props){
         !window.confirm("Excluir este aviso? Os registros anteriores permanecerão no histórico."))
         event.preventDefault();
     }}
-    onChange={event=>{
-      if(kind!=="rule")return;
-      if(!(event.target instanceof HTMLSelectElement) || event.target.name!=="channel")return;
-      const target=event.target;
-      const creditInput=event.currentTarget.elements.namedItem("monthlyCreditLimit") as HTMLInputElement|null;
-      if(!creditInput)return;
-      if(target.value==="push")creditInput.value="0";
-      else if(Number(creditInput.value)<1)creditInput.value="1";
-    }}
+
   >
     {children}
     {state.message?<p role={state.ok?"status":"alert"} className={state.ok?"":"avisos-form-error"}>

@@ -26,7 +26,7 @@ test("cron is bounded and refuses all sends unless every independent gate is ope
    "avisoPilotRuntimeAuthorized","MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED",
    "MONITORIA_AVISOS_PROVIDER_PAID_APPROVED","MONITORIA_NOTIFICATIONS_HMAC_SECRET"])
    assert.ok(cron.includes(gate),gate);
- assert.match(cron,/limit:3/);
+ assert.match(cron,/limit:10/);
  assert.match(cron,/createOneSignalTransport/);
  assert.match(cron,/createGatewayTransport/);
  assert.match(cron,/reconcileGatewayBatch/);

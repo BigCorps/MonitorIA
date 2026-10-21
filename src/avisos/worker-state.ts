@@ -1,10 +1,5 @@
-/** Coarse worker readiness only. Every send still requires the database's
- * tenant allowlist, rule recipient, device/phone consent and budget gates. */
+/** Volume caps from the former pilot must never block a paying customer.
+ * Security and credit reservations remain enforced by the database. */
 export function avisoPilotRuntimeAuthorized(status: Record<string, unknown> | null): status is Record<string, unknown> {
-  return status?.deliveryEnabled === true &&
-    typeof status.globalDailyLimit === "number" &&
-    Number.isSafeInteger(status.globalDailyLimit) &&
-    status.globalDailyLimit >= 1 && status.globalDailyLimit <= 10 &&
-    typeof status.enabledPilotCount === "number" &&
-    Number.isSafeInteger(status.enabledPilotCount) && status.enabledPilotCount >= 1;
+  return status?.deliveryEnabled === true && typeof status.paidEnabled === "boolean";
 }

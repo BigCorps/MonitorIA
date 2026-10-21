@@ -24,14 +24,12 @@ export const AvisoRuleInput = z.object({
   alertCode: z.enum(codes),
   cameraId: z.union([z.string().uuid(), z.literal("all")]),
   channel: z.enum(["push", "sms", "whatsapp"]),
-  cooldownMinutes: z.coerce.number().int().min(5).max(1440),
-  dailyLimit: z.coerce.number().int().min(1).max(30),
+  cooldownMinutes: z.coerce.number().int().min(0).max(1440),
+  dailyLimit: z.coerce.number().int().min(0).max(1000000),
   monthlyCreditLimit: z.coerce.number().int().min(0).max(10000),
 }).superRefine((v,ctx) => {
   if (v.alertCode === "probable_child" && v.channel !== "push")
     ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push."});
-  if (v.channel !== "push" && v.monthlyCreditLimit < 1)
-    ctx.addIssue({code:"custom",path:["monthlyCreditLimit"],message:"Defina ao menos um crédito mensal para SMS ou WhatsApp."});
   if (v.channel === "push" && v.monthlyCreditLimit !== 0)
     ctx.addIssue({code:"custom",path:["monthlyCreditLimit"],message:"Push é gratuito e não usa créditos."});
 });
