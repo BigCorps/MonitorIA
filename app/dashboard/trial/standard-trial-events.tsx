@@ -45,7 +45,7 @@ export async function StandardTrialEvents({
       ) : (
         <div className={styles.standardEventEmpty}>
           <strong>Aguardando os primeiros acontecimentos</strong>
-          <p>O MonitorIA organiza os registros assim que a análise encontra algo relevante. Uma câmera online não significa que um acontecimento já foi detectado.</p>
+          <p>A MonitorIA organiza os registros assim que a análise encontra algo relevante. Uma câmera online não significa que um acontecimento já foi detectado.</p>
         </div>
       )}
       <Link className={styles.standardEventMore} href="/dashboard/events">Explorar todos os acontecimentos</Link>

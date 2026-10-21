@@ -51,7 +51,7 @@ export function IntegrationRequestForm() {
           compatível. Dependendo da complexidade, pode existir um valor adicional
           de implantação ou desenvolvimento. Qualquer valor é informado antes do
           início do trabalho. Eventuais taxas cobradas pelo próprio fornecedor são
-          independentes do MonitorIA.
+          independentes da MonitorIA.
         </p>
       </div>
 

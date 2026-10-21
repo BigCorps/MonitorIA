@@ -90,7 +90,7 @@ if (!current) {
             <span className="dashboard-eyebrow">INTEGRAÇÕES DE IA</span>
             <h1>Conexões MCP</h1>
             <p>
-              Conecte o MonitorIA ao ChatGPT, Claude e Cursor e controle os
+              Conecte a MonitorIA ao ChatGPT, Claude e Cursor e controle os
               acessos já autorizados.
             </p>
           </div>
@@ -166,7 +166,7 @@ if (!current) {
                 </div>
                 <h3>Nenhuma integração conectada</h3>
                 <p>
-                  Escolha uma plataforma acima, adicione a URL do MonitorIA e
+                  Escolha uma plataforma acima, adicione a URL da MonitorIA e
                   conclua o login para que a conexão apareça aqui.
                 </p>
               </div>

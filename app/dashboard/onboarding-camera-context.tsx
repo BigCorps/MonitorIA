@@ -65,7 +65,7 @@ function waitState(
       title: "Preparando a primeira imagem",
       text: guidedLanguage
         ? "A câmera já foi encontrada. Agora estamos esperando uma imagem real para preparar a configuração inteligente."
-        : "A câmera já foi encontrada. O MonitorIA está aguardando o primeiro snapshot enviado pelo Agent, sem processamento de IA.",
+        : "A câmera já foi encontrada. A MonitorIA está aguardando o primeiro snapshot enviado pelo Agent, sem processamento de IA.",
       label: guidedLanguage
         ? "Câmera conectada · aguardando imagem"
         : "Câmera conectada · aguardando primeiro snapshot",
@@ -77,7 +77,7 @@ function waitState(
     return {
       title: "Aguardando o primeiro ciclo da câmera",
       text: guidedLanguage
-        ? "Pode deixar esta tela aberta. O MonitorIA continua verificando automaticamente e segue assim que a imagem chegar."
+        ? "Pode deixar esta tela aberta. A MonitorIA continua verificando automaticamente e segue assim que a imagem chegar."
         : "Com o Agent 1.0.0, a primeira imagem normalmente aparece entre 3 e 5 minutos. Você pode deixar esta tela aberta; ela atualiza sozinha.",
       label: guidedLanguage
         ? "Computador conectado · verificando a imagem"
@@ -227,7 +227,7 @@ export function OnboardingCameraContext({
             <strong>Preparando {camera.name}</strong>
             <span>
               Primeiro recebemos uma imagem real; depois você identifica a câmera
-              e o MonitorIA prepara a configuração inteligente.
+              e a MonitorIA prepara a configuração inteligente.
             </span>
           </div>
           <span className={styles.cameraCount}>
@@ -405,7 +405,7 @@ export function OnboardingCameraContext({
           </strong>
           <span>
             {guidedExperience
-              ? "O MonitorIA prepara uma sugestão a partir da imagem real. Configurações avançadas continuam disponíveis se você quiser editar."
+              ? "A MonitorIA prepara uma sugestão a partir da imagem real. Configurações avançadas continuam disponíveis se você quiser editar."
               : "Todas as funções atuais de análise, zonas, edição manual e aprovação continuam disponíveis abaixo."}
           </span>
         </div>
