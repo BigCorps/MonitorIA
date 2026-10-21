@@ -20,8 +20,8 @@
     "path": "/workspaces/MonitorIA/twa/android.keystore",
     "alias": "monitoria"
   },
-  "appVersionName": "1.0.0",
-  "appVersionCode": 3,
+  "appVersionName": "1.0.1",
+  "appVersionCode": 4,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://monitoria.cam/manifest.webmanifest",
@@ -37,11 +37,13 @@
   "minSdkVersion": 21,
   "orientation": "portrait",
   "fingerprints": [],
-  "additionalTrustedOrigins": ["https://vip.monitoria.cam"],
+  "additionalTrustedOrigins": [
+    "https://vip.monitoria.cam"
+  ],
   "retainedBundles": [],
   "protocolHandlers": [],
   "fileHandlers": [],
   "launchHandlerClientMode": "",
   "displayOverride": [],
-  "appVersion": "1.0.0"
+  "appVersion": "1.0.1"
 }

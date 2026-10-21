@@ -29,6 +29,8 @@
     https://developers.google.com/web/updates/2017/10/using-twa#set_up_digital_asset_links_in_an_android_app
     and is injected into the AndroidManifest.xml
   -->
+  <!-- A TWA exige ambas as origens também nos asset_statements.
+       Mantenha sincronizado com additional_trusted_origins e os dois assetlinks.json. -->
   <string name="assetStatements">
     [{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
@@ -36,7 +38,13 @@
             \"namespace\": \"web\",
             \"site\": \"https://monitoria.cam\"
         }
+    },
+    {
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {
+            \"namespace\": \"web\",
+            \"site\": \"https://vip.monitoria.cam\"
+        }
     }]
-    
   </string>  
 </resources>

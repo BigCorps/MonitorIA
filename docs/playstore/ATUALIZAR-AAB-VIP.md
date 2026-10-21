@@ -1,0 +1,98 @@
+# MonitorIA Android — atualização VIP sem barra superior
+
+A TWA tem duas origens confiáveis: `https://monitoria.cam` (principal) e
+`https://vip.monitoria.cam` (adicional). A configuração precisa concordar
+em `twa/twa-manifest.json`, no Android Manifest, em
+`twa/app/src/main/res/values/trusted_origins.xml` e nos
+`assetStatements` de `twa/app/src/main/res/values/strings.xml`.
+
+**Versão preparada no repositório:** Android `1.0.1`, `versionCode 4`,
+pacote **`cam.monitoria.twa`**. Não confundir com a versão do Agent de
+Windows/Linux. Antes de enviar à Play, confirme na Play Console o maior
+`versionCode` **já usado em todas as faixas**; ele precisa ser inferior a 4.
+Se for 4 ou maior, ajuste `appVersionCode` no `twa/twa-manifest.json`
+e `versionCode` no `twa/app/build.gradle` para um inteiro maior
+e mantenha as versões sincronizadas.
+
+## 1. Codespace: atualizar a main
+
+```bash
+cd /workspaces/MonitorIA
+git switch main
+git pull --ff-only origin main
+git status --short
+```
+
+Se houver arquivos alterados, não descarte alterações do Codespace sem
+conferir a origem. Não faça `bubblewrap init` nem `bubblewrap update`:
+esse projeto Android já existe e a regeneração pode substituir os ajustes
+multi-origem. Não crie uma keystore nova.
+
+## 2. Conferir pré-requisitos e chave de upload
+
+```bash
+java -version
+bubblewrap --version
+test -f /workspaces/MonitorIA/twa/android.keystore \
+  && echo "Keystore de upload encontrada" \
+  || echo "FALTA a keystore ORIGINAL — NÃO gere outra"
+grep -n 'versionCode\|versionName' twa/app/build.gradle
+grep -n 'appVersionCode\|appVersionName\|additionalTrustedOrigins' twa/twa-manifest.json
+grep -n 'monitoria.cam' twa/app/src/main/res/values/strings.xml
+```
+
+Se a keystore estiver ausente, recupere a **mesma** chave de upload
+utilizada nas versões anteriores da Play Store; nunca coloque a chave
+ou senhas no Git.
+
+## 3. Confirmar associação dos dois domínios
+
+```bash
+for host in monitoria.cam vip.monitoria.cam; do
+  echo "==== $host ===="
+  curl -fsSL "https://$host/.well-known/assetlinks.json" |
+    python3 -m json.tool
+done
+```
+
+Cada host precisa retornar JSON válido contendo
+`delegate_permission/common.handle_all_urls`, o pacote
+`cam.monitoria.twa` e a **fingerprint SHA-256 do certificado de assinatura
+do aplicativo na Play Console** (não a chave de upload). Confira em
+**Play Console → Integridade do app → Assinatura de apps**. Se falhar,
+corrija as variáveis `TWA_PACKAGE_NAME` e
+`TWA_SHA256_FINGERPRINTS` na Vercel/Production e o deploy antes de
+testar a ausência da barra. O código do backend já atende o mesmo caminho
+em ambos os hostnames, mas isso não substitui a validação HTTP real.
+
+## 4. Gerar AAB sem regenerar o projeto Android
+
+```bash
+cd /workspaces/MonitorIA/twa
+bubblewrap build
+test -s app-release-bundle.aab && ls -lh app-release-bundle.aab
+```
+
+O Bubblewrap pode solicitar senhas **localmente**: não as cole em
+conversas ou commits. Baixe o arquivo
+`/workspaces/MonitorIA/twa/app-release-bundle.aab` pelo Explorer do
+Codespace (clique direito → Download). Não envie o APK nem o
+`android.keystore` à Play. Se o build regenerar arquivos, confira
+`strings.xml` e `trusted_origins.xml` antes de publicar: os dois
+domínios precisam continuar presentes.
+
+## 5. Play Console e teste
+
+1. Publicar esse **AAB** primeiro na faixa **Teste interno** do app
+   existente `cam.monitoria.twa`, nunca criar outro aplicativo.
+2. Instalar **via Play Store** no Android de teste e testar login,
+   navegação Standard → VIP e VIP → Standard, sem barra de URL,
+   passkeys e notificações push. Verificar também links de evidências.
+3. Após o teste interno real, liberar à produção.
+
+Um deploy web não atualiza o AAB já instalado. Caso a barra continue
+visível após o novo AAB, investigar a validação de Digital Asset Links
+de **cada** origem no aparelho antes de aplicar qualquer workaround.
+
+Referência oficial:
+https://developer.chrome.com/docs/android/trusted-web-activity/multi-origin/
