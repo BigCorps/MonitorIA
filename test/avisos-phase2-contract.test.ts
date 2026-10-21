@@ -18,7 +18,7 @@ test("one channel only, push free, paid sends use purchased credits and allow no
   assert.ok(AvisoRuleInput.safeParse(valid).success);
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",monthlyCreditLimit:10}).success);
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"whatsapp",monthlyCreditLimit:10}).success);
-  assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",dailyLimit:0,monthlyCreditLimit:0}).success);
+  assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",dailyLimit:0,cooldownMinutes:0,monthlyCreditLimit:0}).success);
   for (const bad of [{...valid,channel:["sms","whatsapp"]},{...valid,monthlyCreditLimit:12},{...valid,dailyLimit:-1},{...valid,alertCode:"face_identification"}])
     assert.ok(!AvisoRuleInput.safeParse(bad).success);
 });

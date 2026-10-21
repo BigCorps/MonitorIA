@@ -24,7 +24,7 @@ export const AvisoRuleInput = z.object({
   alertCode: z.enum(codes),
   cameraId: z.union([z.string().uuid(), z.literal("all")]),
   channel: z.enum(["push", "sms", "whatsapp"]),
-  cooldownMinutes: z.coerce.number().int().min(5).max(1440),
+  cooldownMinutes: z.coerce.number().int().min(0).max(1440),
   dailyLimit: z.coerce.number().int().min(0).max(1000000),
   monthlyCreditLimit: z.coerce.number().int().min(0).max(10000),
 }).superRefine((v,ctx) => {

@@ -49,8 +49,8 @@ function ruleEditor(input: {
             <option value="whatsapp">WhatsApp · 1 crédito por envio</option>
           </select>
         </label>
-        <label className={styles.field}><span>Intervalo mínimo (minutos)</span>
-          <input name="cooldownMinutes" type="number" min="5" max="1440" step="1" defaultValue={rule?.cooldown_minutes??30} required/>
+        <label className={styles.field}><span>Intervalo entre acontecimentos similares (0 = sem espera)</span>
+          <input name="cooldownMinutes" type="number" min="0" max="1440" step="1" defaultValue={rule?.cooldown_minutes??30} required/>
         </label>
         <label className={styles.field}><span>Máximo de avisos por dia (0 = sem limite)</span>
           <input name="dailyLimit" type="number" min="0" max="1000000" step="1" defaultValue={rule?.daily_limit??0} required/>
