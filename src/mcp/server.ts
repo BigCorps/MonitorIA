@@ -127,7 +127,7 @@ export function createMonitoriaMcpServer(context: McpAuthContext | null) {
   server.registerTool(
     "get_monitoria_capabilities",
     {
-      title: "Capacidades do MonitorIA",
+      title: "Capacidades da MonitorIA",
       description:
         "Lista organizações autorizadas, módulos disponíveis e limitações atuais. Use no início quando o escopo ou as capacidades não estiverem claros.",
       inputSchema: GetCapabilitiesInputSchema.shape,
@@ -352,7 +352,7 @@ export function createMonitoriaMcpServer(context: McpAuthContext | null) {
     {
       title: "Pesquisar insights operacionais",
       description:
-        "Pesquisa insights operacionais já produzidos pelo MonitorIA, com filtros por tipo, severidade, estado, período, local e câmera.",
+        "Pesquisa insights operacionais já produzidos pela MonitorIA, com filtros por tipo, severidade, estado, período, local e câmera.",
       inputSchema: SearchInsightsInputSchema.shape,
       annotations: MCP_AUDITED_QUERY_ANNOTATIONS,
       _meta: MCP_PROTECTED_TOOL_META,
@@ -365,9 +365,9 @@ export function createMonitoriaMcpServer(context: McpAuthContext | null) {
   server.registerTool(
     "ask_monitoria",
     {
-      title: "Perguntar ao MonitorIA",
+      title: "Perguntar à MonitorIA",
       description:
-        "Ferramenta padrão para perguntas operacionais em linguagem natural. Use para perguntas como o que aconteceu, que horas abriu/fechou, quando houve movimento, quantos atendimentos/entregas ocorreram, o que mudou ou como dois períodos se comparam. Roteia deterministicamente a pergunta para dados estruturados do MonitorIA; a IA cliente redige a resposta final sem nova chamada de LLM no servidor.",
+        "Ferramenta padrão para perguntas operacionais em linguagem natural. Use para perguntas como o que aconteceu, que horas abriu/fechou, quando houve movimento, quantos atendimentos/entregas ocorreram, o que mudou ou como dois períodos se comparam. Roteia deterministicamente a pergunta para dados estruturados da MonitorIA; a IA cliente redige a resposta final sem nova chamada de LLM no servidor.",
       inputSchema: AskMonitoriaInputSchema.shape,
       annotations: MCP_AUDITED_QUERY_ANNOTATIONS,
       _meta: MCP_PROTECTED_TOOL_META,

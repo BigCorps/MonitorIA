@@ -118,7 +118,7 @@ export function processScopeLabel(
     return siteName ? `Local ${siteName}` : "Um local";
   }
   if (source === "organization") return "Toda a empresa";
-  return "Modelo padrão do MonitorIA";
+  return "Modelo padrão da MonitorIA";
 }
 
 export function processObservationLabel(value: string) {

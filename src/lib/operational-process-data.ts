@@ -308,7 +308,7 @@ function buildRefinements(
           ...value,
           key,
           title: "Vale revisar se esta etapa precisa ser obrigatória",
-          detail: `A mesma etapa não foi confirmada em ${value.count} processos recentes. O MonitorIA não vai alterar a regra sozinho.`,
+          detail: `A mesma etapa não foi confirmada em ${value.count} processos recentes. A MonitorIA não vai alterar a regra sozinho.`,
         };
       }
 

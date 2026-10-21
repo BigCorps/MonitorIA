@@ -76,7 +76,7 @@ export async function getOperationPatterns(
     capabilities: await capabilities(context, organizationId),
     limitations: [
       "Padrões da operação descrevem recorrências observadas; não confirmam identidade de uma pessoa.",
-      "O MonitorIA não usa reconhecimento facial nem biometria para criar esses padrões.",
+      "A MonitorIA não usa reconhecimento facial nem biometria para criar esses padrões.",
       "Correções humanas ajudam análises futuras, mas mudanças em padrões aprovados dependem de revisão do administrador.",
       "Uniformes semelhantes, baixa resolução, oclusão e mudanças de rotina podem gerar incerteza.",
     ],
