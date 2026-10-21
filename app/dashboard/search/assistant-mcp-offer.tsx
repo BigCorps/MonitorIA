@@ -7,11 +7,11 @@ import styles from "./assistant-mcp-offer.module.css";
 /** MCP is an optional alternative client, not an escape from source permissions
  * or a claim that another model can recover events never recorded by MonitorIA.
  */
-export function AssistantMcpOffer({ suggested = false }: { suggested?: boolean }) {
+export function AssistantMcpOffer({ suggested = false, dark = false }: { suggested?: boolean; dark?: boolean }) {
   const [unsatisfied, setUnsatisfied] = useState(false);
   const visible = suggested || unsatisfied;
   return (
-    <div className={styles.offer}>
+    <div className={`${styles.offer} ${dark ? styles.dark : ""}`}>
       {!visible ? (
         <button type="button" className={styles.feedback} onClick={() => setUnsatisfied(true)}>
           Esta resposta não ajudou?
