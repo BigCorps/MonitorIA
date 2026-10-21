@@ -38,7 +38,7 @@ test("foreign origin and more than pilot quota never send",async()=>{
 });
 test("confirmed welcome uses only the selected device, its own copy and a stable idempotency key",async()=>{
  const f=fixture({kind:"welcome"});await runAdminPushTest(f.input);
- assert.equal((f.sends[0].headings as {pt:string}).pt,"Bem-vindo ao MonitorIA");
+ assert.equal((f.sends[0].headings as {pt:string}).pt,"Bem-vindo à MonitorIA");
  assert.deepEqual(f.sends[0].include_subscription_ids,[binding.subscription_id]);
  const same=fixture({kind:"welcome"});await runAdminPushTest(same.input);
  assert.equal(f.sends[0].idempotency_key,same.sends[0].idempotency_key);

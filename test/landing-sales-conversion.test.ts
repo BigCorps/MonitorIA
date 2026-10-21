@@ -82,7 +82,7 @@ test("somente landings: atalho VIP dourado ao lado de Entrar no Standard", async
   ]);
   assert.match(hero, /href="\/dashboard"[\s\S]*?Entrar[\s\S]*?href=\{vipConfig\.url\}/);
   assert.match(hero, /className=\{playStoreStyles\.vipShortcut\}/);
-  assert.match(hero, /Conhecer o MonitorIA VIP/);
+  assert.match(hero, /Conhecer a MonitorIA VIP/);
   assert.match(vipConfig, /url: "https:\/\/vip\.monitoria\.cam"/);
   assert.match(css, /\.vipShortcut\s*\{[\s\S]*?width: 52px;[\s\S]*?height: 52px;/);
   assert.match(css, /\.vipShortcut\s*\{[\s\S]*?linear-gradient/);
@@ -213,9 +213,9 @@ test("Standard separa limites da Pesquisa IA das integrações MCP", async () =>
     read("src/components/vip-landing/commerce.tsx"),
   ]);
   const assistantSection = commerce.split("export function Assistant() {")[1]?.split("export function Trial()")[0] ?? "";
-  assert.match(assistantSection, /Aconteceu\? Pergunte ao MonitorIA\./);
+  assert.match(assistantSection, /Aconteceu\? Pergunte à MonitorIA\./);
   assert.match(assistantSection, /Em vez de assistir horas de gravação/);
-  assert.match(assistantSection, /O MonitorIA pesquisa os acontecimentos disponíveis/);
+  assert.match(assistantSection, /A MonitorIA pesquisa os acontecimentos disponíveis/);
   assert.match(assistantSection, /Encontre o momento certo\./);
   assert.doesNotMatch(assistantSection, /90 perguntas incluídas por mês, por empresa/);
   assert.doesNotMatch(assistantSection, /Sem cobrança automática por perguntas extras/);

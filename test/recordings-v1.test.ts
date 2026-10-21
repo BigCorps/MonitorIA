@@ -346,7 +346,7 @@ rc3Test(
   () => {
     rc3Assert.match(
       recordingsPageUi,
-      /Teste o MonitorIA com uma gravação/,
+      /Teste a MonitorIA com uma gravação/,
     );
 
     rc3Assert.match(
@@ -448,7 +448,7 @@ rc3Test(
 
     rc3Assert.match(
       recordingsClientUi,
-      /O MonitorIA reconheceu o local desta gravação/,
+      /A MonitorIA reconheceu o local desta gravação/,
     );
   },
 );

@@ -19,7 +19,7 @@ test("landing VIP notifica vendedor e confirma recebimento ao lead", async () =>
   assert.match(notification, /RESEND_FROM/);
   assert.match(notification, /MonitorIA <\$\{email\}>/);
   assert.match(notification, /Novo interesse/);
-  assert.match(notification, /Recebemos seu interesse no MonitorIA VIP/);
+  assert.match(notification, /Recebemos seu interesse na MonitorIA VIP/);
   assert.match(notification, /to: sellerEmail/);
   assert.match(notification, /to: input\.leadEmail/);
 });

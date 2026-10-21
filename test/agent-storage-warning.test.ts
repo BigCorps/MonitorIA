@@ -36,5 +36,5 @@ test("Overview and Events share organization-scoped warnings", async () => {
   assert.match(events, /<AgentStorageWarning warnings=\{diskWarnings\}/);
   assert.match(data, /\.eq\("organization_id", organizationId\)/);
   assert.match(data, /\.eq\("agent_id", agent\.id\)/);
-  assert.match(warning, /Não apague a pasta do MonitorIA/);
+  assert.match(warning, /Não apague a pasta da MonitorIA/);
 });
