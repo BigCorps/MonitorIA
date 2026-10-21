@@ -134,7 +134,7 @@ export default async function ProcessesPage({
             </span>
             <h1>Processos da operação</h1>
             <p>
-              Acompanhe etapas que o MonitorIA conseguiu confirmar e configure
+              Acompanhe etapas que a MonitorIA conseguiu confirmar e configure
               o que realmente importa para a sua operação.
             </p>
           </div>
@@ -155,7 +155,7 @@ export default async function ProcessesPage({
             <strong>Modelo padrão observa. Sua configuração cobra.</strong>
           </div>
           <p>
-            Os modelos padrão ajudam o MonitorIA a organizar o que viu, mas não
+            Os modelos padrão ajudam a MonitorIA a organizar o que viu, mas não
             acusam falha na sua empresa. Uma etapa só passa a pedir atenção
             quando owner ou admin cria uma configuração própria.
           </p>
@@ -362,7 +362,7 @@ export default async function ProcessesPage({
                             <dd>
                               {configured
                                 ? `Personalizado · v${instance.definitionVersion}`
-                                : "Padrão do MonitorIA"}
+                                : "Padrão da MonitorIA"}
                             </dd>
                           </div>
                           <div>

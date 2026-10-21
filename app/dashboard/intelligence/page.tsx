@@ -77,7 +77,7 @@ export default async function IntelligencePage() {
           <div>
             <span>ANÁLISE RESPONSÁVEL</span>
             <h2>
-              O MonitorIA organiza o que foi observado sem tirar conclusões
+              A MonitorIA organiza o que foi observado sem tirar conclusões
               sobre intenções.
             </h2>
           </div>

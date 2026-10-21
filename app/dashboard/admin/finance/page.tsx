@@ -43,7 +43,7 @@ export default async function AdminFinancePage() {
   const recentPayments = invoices.filter((row: any) => row.status === "paid" && row.paid_at).slice(0, 30);
 
   return (
-    <AdminShell admin={{ email: user.email }} active="finance" eyebrow="RECEITA · BIGCORPS" title="Financeiro" description="Faturamento do MonitorIA, pagamentos confirmados, cobranças pendentes e base pagante.">
+    <AdminShell admin={{ email: user.email }} active="finance" eyebrow="RECEITA · BIGCORPS" title="Financeiro" description="Faturamento da MonitorIA, pagamentos confirmados, cobranças pendentes e base pagante.">
       <section className={styles.metricsGrid}>
         <AdminMetric title="Receita no mês" value={money(revenueMonth)} subtitle="faturas pagas" emphasized />
         <AdminMetric title="Pagamentos" value={paidMonth.length} subtitle="confirmados no mês" />
@@ -54,7 +54,7 @@ export default async function AdminFinancePage() {
       </section>
 
       <section className={styles.panel}>
-        <div className={styles.panelHeader}><div><span>PAGAMENTOS</span><h2>Recebimentos recentes</h2><p>Somente faturamento do MonitorIA confirmado.</p></div></div>
+        <div className={styles.panelHeader}><div><span>PAGAMENTOS</span><h2>Recebimentos recentes</h2><p>Somente faturamento da MonitorIA confirmado.</p></div></div>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead><tr><th>Cliente</th><th>Status</th><th>Valor</th><th>Quando</th></tr></thead>

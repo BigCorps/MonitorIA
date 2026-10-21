@@ -338,7 +338,7 @@ export default async function RoutinesPage({
             <h1>Rotinas da operação</h1>
             <p>
               Compare períodos e padrões aprendidos no histórico. Para câmeras
-              conectadas, o MonitorIA também acompanha o que foi observado hoje.
+              conectadas, a MonitorIA também acompanha o que foi observado hoje.
             </p>
           </div>
 
@@ -358,7 +358,7 @@ export default async function RoutinesPage({
             <strong>Informado · aprendido · observado</strong>
           </div>
           <p>
-            O horário informado nunca substitui o aprendizado. O MonitorIA
+            O horário informado nunca substitui o aprendizado. A MonitorIA
             mantém as duas referências separadas para mostrar quando o dia está
             dentro do esperado ou diferente do habitual.
           </p>
@@ -608,7 +608,7 @@ export default async function RoutinesPage({
           </div>
         ) : (
           <div className={styles.emptyState}>
-            <strong>O MonitorIA ainda está aprendendo estas rotinas.</strong>
+            <strong>A MonitorIA ainda está aprendendo estas rotinas.</strong>
             <p>
               Os padrões aparecem quando existem dias suficientes com
               observações comparáveis.

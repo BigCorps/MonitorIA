@@ -192,7 +192,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SALDO COMPARTILHADO</span><h2>Créditos e recargas</h2></div></div>
         <p>SMS e WhatsApp utilizam os créditos contratados; as notificações no aparelho são gratuitas. Cada regra pode ter seu próprio limite diário ou funcionar sem teto. Envios duplicados e indevidos continuam bloqueados.</p>
-        {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className={styles.creditLink}>Consultar saldo e comprar mais créditos por Pix →</Link>:<p>As recargas ficam disponíveis após concluir a contratação do MonitorIA.</p>}
+        {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className={styles.creditLink}>Consultar saldo e comprar mais créditos por Pix →</Link>:<p>As recargas ficam disponíveis após concluir a contratação da MonitorIA.</p>}
       </section>
     </section>
   </main>;
