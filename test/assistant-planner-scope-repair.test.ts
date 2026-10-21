@@ -71,7 +71,7 @@ test("OpenAI retries an invalid scope once, validates the repair, and counts bot
     assert.equal(degraded.source, "deterministic_after_fallback");
     assert.equal(degraded.usage.totalTokens, 200);
     assert.equal(state.requests.length, 2);
-    assert.ok(degraded.plan.operations.every(op => op.cameraId !== foreignCamera));
+    assert.ok(degraded.plan.operations.every((op: { cameraId: string | null }) => op.cameraId !== foreignCamera));
   } finally {
     if (previous === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = previous;
