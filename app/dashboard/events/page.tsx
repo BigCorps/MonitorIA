@@ -366,7 +366,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 Esta é a imagem de referência da câmera {starterFrame.cameraName}
                 {sites.length > 1 && starterFrame.siteName
                   ? ` · Local: ${starterFrame.siteName}`
-                  : ""}. O MonitorIA já conhece este ambiente e
+                  : ""}. A MonitorIA já conhece este ambiente e
                 {starterFrame.activeInTrial
                   ? " está acompanhando esta câmera durante o período de teste."
                   : " está pronto para acompanhar esta câmera quando o monitoramento estiver ativo."}
@@ -388,7 +388,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <EventList
             rows={[]}
             timezone={timeZone}
-            emptyMessage="O MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."
+            emptyMessage="A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."
           />
         )}
 

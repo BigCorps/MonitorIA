@@ -1281,7 +1281,7 @@ export function VideoLabClient() {
 
       setStatus(
         info.duration
-          ? `${info.codec ? info.codec.toUpperCase() : "Codec"} detectado. O navegador não precisa reproduzir o vídeo: o MonitorIA vai extrair miniaturas diretamente do arquivo local.`
+          ? `${info.codec ? info.codec.toUpperCase() : "Codec"} detectado. O navegador não precisa reproduzir o vídeo: a MonitorIA vai extrair miniaturas diretamente do arquivo local.`
           : `${info.codec ? info.codec.toUpperCase() : "Stream de câmera"} detectado sem duração de container. Isso é comum em alguns exports de DVR; a duração será inferida durante o mapeamento e o POC limitará a leitura à primeira hora.`,
       );
     } catch (compatibilityError) {
@@ -1809,7 +1809,7 @@ export function VideoLabClient() {
             onChange={(event) => onSelectFile(event.target.files?.[0] ?? null)}
           />
           <strong>{file ? file.name : "Selecionar vídeo"}</strong>
-          <span>MP4, MOV, MKV, AVI, WebM, HEVC/H.265, MTS/M2TS, MPEG, 3GP e outros. Se o navegador não reproduzir, o MonitorIA lê os quadros diretamente no dispositivo.</span>
+          <span>MP4, MOV, MKV, AVI, WebM, HEVC/H.265, MTS/M2TS, MPEG, 3GP e outros. Se o navegador não reproduzir, a MonitorIA lê os quadros diretamente no dispositivo.</span>
         </label>
 
         <video

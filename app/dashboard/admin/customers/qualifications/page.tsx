@@ -26,7 +26,7 @@ export default async function QualificationLeadsPage(){
  }catch{unavailable=true;}
  return <main style={{maxWidth:1160,margin:"auto",padding:"32px 22px",fontFamily:"system-ui"}}>
   <p><Link href="/dashboard/admin/customers">← Área comercial</Link></p>
-  <h1>Pré-qualificação MonitorIA</h1>
+  <h1>Pré-qualificaçãa MonitorIA</h1>
   <p>Leads dos anúncios · Quente Standard, VIP, morno e revisão técnica. Somente operadores internos.</p>
   {unavailable?<p role="status">Carteira ainda indisponível: é necessário aplicar a migração comercial com autorização antes de utilizar dados reais. O Preview não registra contatos.</p>:null}
   {!unavailable&&leads.length===0?<p>Nenhuma oportunidade registrada ainda.</p>:null}

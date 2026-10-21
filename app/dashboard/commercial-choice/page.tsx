@@ -96,7 +96,7 @@ export default async function CommercialChoicePage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">PRIMEIRO ACESSO · PASSO 4</span>
             <h1>Como deseja começar?</h1>
             <p>
-              O MonitorIA ainda não está fazendo análises. Escolha uma das duas
+              A MonitorIA ainda não está fazendo análises. Escolha uma das duas
               opções abaixo para liberar o monitoramento.
             </p>
           </div>
