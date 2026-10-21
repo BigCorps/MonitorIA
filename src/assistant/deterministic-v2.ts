@@ -622,6 +622,12 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
     const raw = exact ? payload.total ?? payload.totalFound : payload.returnedCount ?? events.length;
     const count = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
     const age = op.apparentAgeGroup === "child" ? "provável criança" : "provável adulto";
+    if (payload.recoveryMatchType === "text_only") {
+      const sample = events.slice(0, 3).map(event =>
+        `${stringValue(event.cameraName) || "Câmera"}: ${stringValue(event.headline) || stringValue(event.summary) || "Registro"}.`
+      ).join(" ");
+      return `A busca visual não encontrou classificação confirmada de ${age} neste período. Encontrei ${count ?? events.length} menção textual compatível${(count ?? events.length) === 1 ? "" : "s"}, sem confirmação de faixa etária. ${sample}`.trim();
+    }
     if (count === null) return `Não foi possível confirmar a contagem visual de ${age} no período.`;
     if (count === 0) return `Não encontrei eventos com classificação visual de ${age} nos filtros consultados.`;
     const details = events.slice(0, 4).map(event => {
