@@ -57,11 +57,11 @@ export const CURRENT_AGENT_VERSION = "1.0.5";
  */
 export const DEFAULT_INSTALLER_URLS: Record<InstallerPlatform, string> = {
   windows:
-    `https://github.com/BigCorps/MonitorIA/releases/download/agent-v${CURRENT_AGENT_VERSION}/MonitorIA-Setup.exe`,
+    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/MonitorIA-Setup.exe`,
   "linux-x64":
-    `https://github.com/BigCorps/MonitorIA/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-x64.tar.gz`,
+    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-x64.tar.gz`,
   "linux-arm64":
-    `https://github.com/BigCorps/MonitorIA/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-arm64.tar.gz`,
+    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-arm64.tar.gz`,
 };
 
 export const STORE_INSTALLER_FILENAME = "MonitorIA-Store-Setup.exe";
@@ -119,7 +119,8 @@ function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    const pathname = "/BigCorps/MonitorIA/releases/download/agent-v" +
+    const releaseRepo = version === "1.0.5" ? "MonitorIA-Downloads" : "MonitorIA";
+    const pathname = "/BigCorps/" + releaseRepo + "/releases/download/agent-v" +
       version + "/" + INSTALLER_FILENAMES[platform];
     if (url.protocol !== "https:" || url.origin !== "https://github.com" ||
         url.pathname !== pathname || url.username || url.password ||

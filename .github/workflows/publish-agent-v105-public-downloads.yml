@@ -1,0 +1,115 @@
+name: Publish MonitorIA 1.0.5 installers publicly
+
+# Manual, lightweight transfer: NEVER rebuild or resign Agent packages.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoria-v105-public-downloads
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify signed assets and publish public release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check public-repository credential
+        shell: bash
+        env:
+          PUBLIC_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: |
+          if [[ -z "$PUBLIC_TOKEN" ]]; then
+            echo "::error::Configure MONITORIA_DOWNLOADS_PUBLISH_TOKEN on the PRIVATE MonitorIA repository (fine-grained PAT, Contents read/write, ONLY BigCorps/MonitorIA-Downloads)."
+            exit 1
+          fi
+
+      - name: Download immutable official 1.0.5 release assets from private repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p public-release
+          for name in             MonitorIA-Setup.exe             monitoria-agent-linux-x64.tar.gz             monitoria-agent-linux-arm64.tar.gz             SHA256SUMS.txt             SHA256SUMS.sig             RELEASE-PUBLIC-KEY.pem             RELEASE-MANIFEST.json; do
+            gh release download agent-v1.0.5 --repo BigCorps/MonitorIA \
+              --pattern "$name" --dir public-release
+          done
+          cd public-release
+          printf '%s  %s\n' \
+            ee2fe9e011db027a251063c9584fd3b45e0263fb37412d2b96f30c15c37c7d85 MonitorIA-Setup.exe \
+            d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6 monitoria-agent-linux-x64.tar.gz \
+            c188c711d4d9a61c27ee6427204f5758bb5619c42dc4c4dc42f48371fb948d61 monitoria-agent-linux-arm64.tar.gz \
+            | sha256sum --check --status
+          printf '%s  %s\n' \
+            d625b89e2f54e9198f852b4232511e28193db830fac369237b5ebfdb5d6fcd2a SHA256SUMS.txt \
+            d4b7a021809fde945608b631a764068f12fa291e8eef67ed56fef61bba9c1117 SHA256SUMS.sig \
+            c486a14223b8349737c65ea2e492c8e45d2044c635ae959b3a1c0b6c2418fee8 RELEASE-PUBLIC-KEY.pem \
+            84a035587205c7f4833697acff0f0d51d013a33adc693e15c7e8246d5a38eeb3 RELEASE-MANIFEST.json \
+            | sha256sum --check --status
+          openssl pkeyutl -verify -pubin -inkey RELEASE-PUBLIC-KEY.pem \
+            -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.sig
+          echo "Source asset hashes and Ed25519 signature verified."
+
+      - name: Publish verified assets to public GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="BigCorps/MonitorIA-Downloads"
+          if gh release view agent-v1.0.5 --repo "$repo" >/dev/null 2>&1; then
+            echo "::error::Public release tag already exists. Review assets manually; never overwrite."
+            exit 1
+          fi
+
+          cat > release-notes.md <<'EOF'
+          MonitorIA Agent 1.0.5 — public installers for Windows 24/7 and Linux.
+
+          - Windows 10/11 (64-bit): MonitorIA-Setup.exe (signed)
+          - Linux x64: monitoria-agent-linux-x64.tar.gz
+          - Linux ARM64: monitoria-agent-linux-arm64.tar.gz
+
+          Checksums: SHA256SUMS.txt, signed with Ed25519.
+          Verification material: SHA256SUMS.sig, RELEASE-PUBLIC-KEY.pem.
+          The Windows Microsoft Store package is distributed separately and is not included here.
+          The private source code and build secrets are never published here.
+          EOF
+
+          gh release create agent-v1.0.5 \
+            public-release/MonitorIA-Setup.exe \
+            public-release/monitoria-agent-linux-x64.tar.gz \
+            public-release/monitoria-agent-linux-arm64.tar.gz \
+            public-release/SHA256SUMS.txt \
+            public-release/SHA256SUMS.sig \
+            public-release/RELEASE-PUBLIC-KEY.pem \
+            public-release/RELEASE-MANIFEST.json \
+            --repo "$repo" --target main --draft \
+            --title "MonitorIA Agent 1.0.5" --notes-file release-notes.md
+
+          gh api "repos/$repo/releases/tags/agent-v1.0.5" > release.json
+          jq -e '.draft == true and (.assets | length) == 7' release.json >/dev/null
+          for spec in \
+            'MonitorIA-Setup.exe:ee2fe9e011db027a251063c9584fd3b45e0263fb37412d2b96f30c15c37c7d85' \
+            'monitoria-agent-linux-x64.tar.gz:d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6' \
+            'monitoria-agent-linux-arm64.tar.gz:c188c711d4d9a61c27ee6427204f5758bb5619c42dc4c4dc42f48371fb948d61' \
+            'SHA256SUMS.txt:d625b89e2f54e9198f852b4232511e28193db830fac369237b5ebfdb5d6fcd2a' \
+            'SHA256SUMS.sig:d4b7a021809fde945608b631a764068f12fa291e8eef67ed56fef61bba9c1117' \
+            'RELEASE-PUBLIC-KEY.pem:c486a14223b8349737c65ea2e492c8e45d2044c635ae959b3a1c0b6c2418fee8' \
+            'RELEASE-MANIFEST.json:84a035587205c7f4833697acff0f0d51d013a33adc693e15c7e8246d5a38eeb3'; do
+            name="${spec%%:*}"
+            digest="${spec#*:}"
+            jq -e --arg name "$name" --arg digest "sha256:$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' \
+              release.json >/dev/null
+          done
+
+          gh release edit agent-v1.0.5 --repo "$repo" --draft=false
+          for name in MonitorIA-Setup.exe monitoria-agent-linux-x64.tar.gz monitoria-agent-linux-arm64.tar.gz; do
+            url="https://github.com/$repo/releases/download/agent-v1.0.5/$name"
+            curl --fail --silent --show-error --location --head --retry 3 "$url" >/dev/null
+          done
+          echo "All 3 public download URLs responded successfully."

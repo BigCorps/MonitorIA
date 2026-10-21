@@ -9,7 +9,8 @@ const keys = [
 ] as const;
 type Version = "1.0.4" | "1.0.5";
 function urls(version: Version) {
-  const base = "https://github.com/BigCorps/MonitorIA/releases/download/agent-v" + version + "/";
+  const repo = version === "1.0.5" ? "MonitorIA-Downloads" : "MonitorIA";
+  const base = "https://github.com/BigCorps/" + repo + "/releases/download/agent-v" + version + "/";
   return { windows: base + "MonitorIA-Setup.exe",
     "linux-x64": base + "monitoria-agent-linux-x64.tar.gz",
     "linux-arm64": base + "monitoria-agent-linux-arm64.tar.gz" };
@@ -46,9 +47,12 @@ test("rollout supports 1.0.4 and promotes exactly 1.0.5 when all five settings m
     process.env.AGENT_WINDOWS_DOWNLOAD_URL = "https://downloads.github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.5/MonitorIA-Setup.exe";
     assert.equal(installerUrlFor("windows"), "", "exact host required");
     apply("1.0.5");
+    process.env.AGENT_WINDOWS_DOWNLOAD_URL = "https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.5/MonitorIA-Setup.exe";
+    assert.equal(installerUrlFor("windows"), "", "private v105 release must never be served publicly");
+    apply("1.0.5");
     process.env.AGENT_WINDOWS_DOWNLOAD_URL = "";
     assert.equal(installerUrlFor("linux-arm64"), "");
-    assert.equal(storeInstallerUrlFor("1.0.5"), urls("1.0.5").windows.replace("MonitorIA-Setup.exe", "MonitorIA-Store-Setup.exe"));
+    assert.equal(storeInstallerUrlFor("1.0.5"), "https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.5/MonitorIA-Store-Setup.exe", "Microsoft Store stays on the private-source distribution channel");
   } finally {
     for (const key of keys) {
       if (saved[key] === undefined) delete process.env[key];
