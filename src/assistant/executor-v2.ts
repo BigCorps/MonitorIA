@@ -229,9 +229,22 @@ export async function executeAssistantPlanV2(input: {
             p_camera_id: cameraId, p_site_id: siteId,
           }),
         ]);
+        let customerActivity: [unknown, unknown] | null = null;
+        if (op.metric === "customers") {
+          customerActivity = await Promise.all([
+            rpc(supabase, "assistant_customer_appearances_v1", {
+              p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
+              p_camera_id: cameraId, p_site_id: siteId,
+            }),
+            rpc(supabase, "assistant_customer_appearances_v1", {
+              p_organization_id: organizationId, p_from: input.compareFromIso, p_to: input.compareToIso,
+              p_camera_id: cameraId, p_site_id: siteId,
+            }),
+          ]);
+        }
         operationResults[op.id] = {
-          periodA: { summary: a },
-          periodB: { summary: b },
+          periodA: { summary: a, ...(customerActivity ? { customerActivity: customerActivity[0] } : {}) },
+          periodB: { summary: b, ...(customerActivity ? { customerActivity: customerActivity[1] } : {}) },
         };
         break;
       }
