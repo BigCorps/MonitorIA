@@ -1,3 +1,4 @@
+import { ServiceTarget } from "@/src/customer-service/target";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatBrl } from "@/src/billing/pricing";
@@ -38,9 +39,10 @@ export default async function BillingPage({
 }: Props) {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
-  if (!organization) redirect("/onboarding");
-
   const query = await searchParams;
+  const target=await ServiceTarget({id:query.invoice,kind:"invoice",currentOrg:organization?.id??null,userId:user.id});
+  if(target)return target;
+  if (!organization) redirect("/onboarding");
   const canManage = ["owner", "admin"].includes(
     organization.role,
   );
