@@ -143,7 +143,7 @@ function explicitLexicalSubject(message: string, directory: AssistantDirectoryV2
 
 function metricFromText(n: string): AssistantOperation["metric"] {
   if (/\bpessoas?\b/.test(n)) return "people";
-  if (/\b(clientes?|atendimentos? de clientes?)\b/.test(n)) return "customers";
+  if (/\b(clientes?|atendimentos?|visitas?)\b/.test(n)) return "customers";
   if (/\b(funcionarios?|funcionarios|equipe|staff)\b/.test(n)) return "staff";
   if (/\b(entregas?|pacotes?|entregadores?)\b/.test(n)) return "deliveries";
   if (/\b(veiculos?|carros?|motos?|caminhoes?)\b/.test(n)) return "vehicles";
@@ -575,9 +575,72 @@ function coverageCaution(coverage: Record<string, unknown> | null) {
 }
 
 function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>) {
+  if (op.kind === "period_summary" && op.metric === "customers") {
+    const activity = objectValue(payload.customerActivity);
+    const appearances = activity.customerAppearances;
+    const events = activity.eventsWithCustomers;
+    if (typeof appearances !== "number" || typeof events !== "number")
+      return "Não foi possível confirmar o número de aparições classificadas como clientes; isso não significa zero clientes.";
+    return `Encontrei ${appearances} apariç${appearances === 1 ? "ão" : "ões"} visuais de clientes prováveis em ${events} acontecimento${events === 1 ? "" : "s"} no período. A mesma pessoa pode aparecer mais de uma vez; não representa pessoas únicas nem atendimentos concluídos.`;
+  }
+  if (op.kind === "compare_periods" && op.metric === "customers") {
+    const before = objectValue(objectValue(payload.periodB).customerActivity);
+    const after = objectValue(objectValue(payload.periodA).customerActivity);
+    if (typeof before.customerAppearances !== "number" || typeof after.customerAppearances !== "number")
+      return "Não foi possível comparar aparições classificadas como clientes com segurança.";
+    const delta = after.customerAppearances - before.customerAppearances;
+    return `Foram registradas ${after.customerAppearances} aparições visuais de clientes prováveis neste período e ${before.customerAppearances} no período anterior (diferença: ${delta >= 0 ? "+" : ""}${delta}). A contagem representa aparições, não pessoas únicas.`;
+  }
+  // This RPC returns exact totals and a bounded sample of 20 sessions.
+  // Count customer_service, not the full activity mix or sample length.
+  if (op.kind === "interactions") {
+    const byType = objectValue(payload.byType);
+    const totalSessions = typeof payload.totalSessions === "number" ? payload.totalSessions : null;
+    const customerSessions = typeof byType.customer_service === "number" ? byType.customer_service : null;
+    const deliverySessions = typeof byType.delivery_or_pickup === "number" ? byType.delivery_or_pickup : null;
+    const count = op.metric === "customers" ? customerSessions
+      : op.metric === "deliveries" ? deliverySessions : totalSessions;
+    if (count === null) return "Não consegui confirmar a contagem consolidada desse tipo de atividade; isso não significa zero atendimentos.";
+    const label = op.metric === "customers" ? "atendimentos de clientes"
+      : op.metric === "deliveries" ? "entregas/retiradas consolidadas"
+      : "sessões operacionais";
+    const details = arrayValue(payload.sessions).map(objectValue)
+      .filter(row => op.metric === "customers" ? row.session_type === "customer_service"
+        : op.metric === "deliveries" ? row.session_type === "delivery_or_pickup" : true)
+      .slice(0, 3).map(row => stringValue(row.summary)).filter(Boolean);
+    return `Foram consolidados ${count} ${label} no período consultado.${details.length ? ` Exemplos: ${details.join(" ")}` : ""} ${op.metric === "customers" ? "É uma contagem de sessões com evidência visual, não de vendas nem de pessoas únicas." : ""}`.trim();
+  }
   if (op.kind === "period_summary" && op.metric === "people") {
     if (payload.available === false || typeof payload.totalAppearances !== "number") return "A contagem de aparições de pessoas ainda não está disponível neste recorte. Isso não significa zero pessoas.";
     return `Foram registradas ${numberValue(payload.totalAppearances)} aparições de pessoas em ${numberValue(payload.totalEvents)} acontecimentos. São observações registradas, não pessoas únicas; a mesma pessoa pode aparecer mais de uma vez.`;
+  }
+  // Structured visual age classification must precede the generic
+  // semantic-top-k message; "returnedCount" is not a verified exact total.
+  if (op.kind === "search_events" && op.apparentAgeGroup) {
+    const events = arrayValue(payload.events).map(objectValue);
+    const exact = payload.totalIsExact !== false;
+    const raw = exact ? payload.total ?? payload.totalFound : payload.returnedCount ?? events.length;
+    const count = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    const age = op.apparentAgeGroup === "child" ? "provável criança" : "provável adulto";
+    if (payload.recoveryMatchType === "text_only") {
+      const sample = events.slice(0, 3).map(event =>
+        `${stringValue(event.cameraName) || "Câmera"}: ${stringValue(event.headline) || stringValue(event.summary) || "Registro"}.`
+      ).join(" ");
+      return `A busca visual não encontrou classificação confirmada de ${age} neste período. Encontrei ${count ?? events.length} menção textual compatível${(count ?? events.length) === 1 ? "" : "s"}, sem confirmação de faixa etária. ${sample}`.trim();
+    }
+    if (count === null) return `Não foi possível confirmar a contagem visual de ${age} no período.`;
+    if (count === 0) return `Não encontrei eventos com classificação visual de ${age} nos filtros consultados.`;
+    const details = events.slice(0, 4).map(event => {
+      const name = stringValue(event.cameraName) || "Câmera";
+      const headline = stringValue(event.headline) || stringValue(event.summary) || "Acontecimento";
+      const at = formatTime(event.startedAt);
+      return `${name}: ${headline}${at ? `, às ${at}` : ""}.`;
+    }).join(" ");
+    const qualifier = payload.ageOnlyFallback === true
+      ? " A classificação visual foi encontrada no período e nas câmeras autorizadas, mas não foi possível confirmar o detalhe adicional do local ou objeto mencionado na pergunta."
+      : "";
+    const precision = exact ? "" : " Esses são registros selecionados; não representam uma contagem total.";
+    return `Encontrei ${count} ${exact ? "evento" : "registro"}${count === 1 ? "" : "s"} com classificação visual de ${age}.${precision}${qualifier} ${details}`.trim();
   }
   if (op.kind === "search_events" && payload.totalIsExact === false) {
     const events = arrayValue(payload.events).map(objectValue);
@@ -586,38 +649,6 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
       `${stringValue(event.cameraName) || "Câmera"}: ${stringValue(event.headline) || "Acontecimento"}${formatTime(event.startedAt) ? `, às ${formatTime(event.startedAt)}` : ""}.`).join(" ");
     return `Selecionei ${events.length} registro(s) compatível(is) para consulta; esta seleção não é uma contagem total. A semelhança de palavras ou significado não confirma uma detecção visual. ${details}`;
   }
-  if (op.kind === "search_events" && op.apparentAgeGroup) {
-    const total = numberValue(payload.total ?? payload.totalFound);
-    const events = arrayValue(payload.events).map(objectValue);
-    const label =
-      op.apparentAgeGroup === "child"
-        ? "provável criança"
-        : "provável adulto";
-
-    if (!total) {
-      return `Não encontrei eventos com classificação visual de ${label} no período consultado.`;
-    }
-
-    const details = events
-      .slice(0, 4)
-      .map((event) => {
-        const camera = stringValue(event.cameraName) || "Câmera";
-        const headline =
-          stringValue(event.headline) ||
-          stringValue(event.summary) ||
-          "Acontecimento";
-        const at = formatTime(event.startedAt);
-        return `${camera}: ${headline}${at ? `, às ${at}` : ""}.`;
-      })
-      .join(" ");
-
-    if (payload.recoveryMatchType === "text_only") {
-      return "Não encontrei eventos com classificação visual de " + label +
-        " neste período. Há " + total + " registro(s) com menção textual compatível, sem confirmação de faixa etária. " + details;
-    }
-    return `Encontrei ${total} evento${total === 1 ? "" : "s"} com pelo menos uma classificação visual de ${label}. ${details}`.trim();
-  }
-
   if (op.kind === "camera_health_history") {
     const summary = objectValue(payload.summary);
     const incidents = arrayValue(payload.incidents).map(objectValue);

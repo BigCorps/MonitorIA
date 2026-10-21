@@ -1,5 +1,6 @@
 import { safeMetaFollowup, AssistantClarificationError, conversationalPlan, previousAssistantContext } from "./followup-v3";
 import { sanitizeAssistantScope } from "./scope-v3";
+import { removeUnrequestedClosingFilter } from "./implicit-filter-guard";
 import OpenAI from "openai";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import {
@@ -211,7 +212,7 @@ export async function planAssistantQuery(input: {
     const parsed = AssistantPlanV2Schema.safeParse(output);
     if (!parsed.success) return null;
     try {
-      return sanitizeAssistantScope(parsed.data, input.directory, input.selectedCameraId, input.selectedSiteId);
+      return sanitizeAssistantScope(removeUnrequestedClosingFilter(parsed.data, input.message, input.history), input.directory, input.selectedCameraId, input.selectedSiteId);
     } catch {
       return null;
     }
