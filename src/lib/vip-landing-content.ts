@@ -197,12 +197,12 @@ export const vipBoundaries = [
 
 export const vipFaq = [
   {
-    q: "Para quem a MonitorIA VIP foi feito?",
+    q: "Para quem a MonitorIA VIP foi feita?",
     a:
       "Para operações a partir de 10 câmeras que precisam de uma implantação acompanhada e de inteligência em escala: grandes empresas, indústrias, redes com múltiplas unidades e operações de segurança.",
   },
   {
-    q: "Qual é a diferença entre a MonitorIA padrão e o VIP?",
+    q: "Qual é a diferença entre a MonitorIA padrão e a MonitorIA VIP?",
     a:
       "No VIP, todas as câmeras usam o nível máximo de análise, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
   },
