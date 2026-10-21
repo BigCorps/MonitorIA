@@ -56,6 +56,10 @@
     {
       "path": "/api/cron/pdv-monitoring",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/customer-service",
+      "schedule": "0 13-21 * * *"
     }
   ]
 }

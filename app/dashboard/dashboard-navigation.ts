@@ -119,6 +119,7 @@ export const dashboardNavigationGroups: Record<
   settings: {
     label: "Navegação de configurações",
     items: [
+      {id: "entregas", label: "Entregas e acompanhamento", href: "/dashboard/entregas", exactPaths: ["/dashboard/entregas"]},
       {
         id: "company",
         label: "Perfil e empresa",
