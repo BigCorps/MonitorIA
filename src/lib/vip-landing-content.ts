@@ -2,12 +2,12 @@ import type { VipPlanCode } from "@/src/vip/types";
 
 export const vipHero = {
   kicker: "MonitorIA VIP · Intensive",
-  titleFirst: "Grandes operações com",
-  titleSecond: "memória pesquisável.",
+  titleFirst: "Dezenas de câmeras.",
+  titleSecond: "Uma operação pesquisável.",
   lede:
-    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir o que fazer. Sem depender de alguém assistindo tudo o tempo todo. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude e outras IAs.",
+    "Transforme acontecimentos das câmeras da sua empresa em informações pesquisáveis com IA. Investigue diferentes locais, períodos e evidências sem revisar câmera por câmera.",
   note:
-    "Para grandes empresas, empresas de segurança e projetos científicos com muitas câmeras",
+    "Projetos de 10 a 150 câmeras, ou maiores sob avaliação · Demonstração e implantação assistidas",
 } as const;
 
 export const vipProof = [
@@ -224,7 +224,15 @@ export const vipFaq = [
   {
     q: "Como funciona o pagamento?",
     a:
-      "O cliente recebe uma proposta do Projeto e escolhe mensal ou anual. A base anual é pré-paga; câmeras excedentes continuam mensais. O pagamento é por Pix e a ativação ocorre depois da confirmação.",
+      "O cliente recebe proposta mensal ou anual, com base anual pré-paga e excedentes mensais. A ativação ocorre após a confirmação do pagamento pelo checkout disponível.",
+  },
+  {
+    q: "O VIP se integra a sistemas de PDV?",
+    a: "Integrações comerciais, incluindo PDV, dependem de avaliação e homologação técnica por operação. Não estão disponíveis automaticamente em todos os Projetos. Solicite uma avaliação.",
+  },
+  {
+    q: "Como usar assistentes como ChatGPT e Claude?",
+    a: "Quando habilitadas e autorizadas, as integrações MCP permitem consultar informações disponíveis do Projeto por assistentes compatíveis, incluindo ChatGPT e Claude.",
   },
   {
     q: "Posso usar a Pesquisa IA em muitas câmeras?",

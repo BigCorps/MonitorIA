@@ -16,6 +16,7 @@ import {
   trialFacts,
 } from "@/src/lib/landing-content";
 import { CtaLink } from "./cta-link";
+import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 import styles from "./landing.module.css";
 
 export function Plans() {
@@ -207,11 +208,11 @@ export function Trial() {
               <span className={styles.eyebrowTime}>00:00</span>
               <span>Teste grátis</span>
             </p>
-            <h2 className={styles.h2}>Uma câmera, um dia real.</h2>
+            <h2 className={styles.h2}>Escolha como testar, sem cartão.</h2>
             <p className={styles.lede}>
               {trialIsLive
-                ? "O teste começa quando a primeira câmera estiver ligada e você clicar em iniciar — não quando você se cadastra. Assim as 24 horas contam análise de verdade, e não tempo de instalação."
-                : "Será assim: o teste começa quando a primeira câmera estiver ligada e você clicar em iniciar — não quando você se cadastra. Assim as 24 horas contam análise de verdade, e não tempo de instalação."}
+                ? "Teste por 24 horas com 1 câmera ou por 60 minutos com até 6 câmeras. O relógio só começa após a prontidão e sua confirmação; depois, você tem 7 dias para explorar os resultados."
+                : "Existem modalidades de 24 horas com 1 câmera ou 60 minutos com até 6. O início depende da prontidão e da sua confirmação."}
             </p>
           </div>
 
@@ -252,6 +253,7 @@ export function Trial() {
 }
 
 export function Faq() {
+  const cardEnabled = cardBillingEnabled();
   return (
     <section className={`${styles.section} ${styles.sectionDeep}`} id="duvidas">
       <div className={`${styles.container} ${styles.recede}`}>
@@ -267,7 +269,13 @@ export function Faq() {
           {faq.map((item) => (
             <details className={styles.faqItem} key={item.q}>
               <summary>{item.q}</summary>
-              <p className={styles.faqAnswer}>{item.a}</p>
+              <p className={styles.faqAnswer}>
+                {item.q === "Como é o pagamento?"
+                  ? cardEnabled
+                    ? "Pix ou cartão de crédito conforme as opções liberadas no checkout InfinitePay. O pagamento é por fatura; não existe cobrança automática no cartão."
+                    : "O pagamento disponível é Pix, por fatura, sem cobrança automática. Não precisa de cartão para testar."
+                  : item.a}
+              </p>
             </details>
           ))}
         </div>

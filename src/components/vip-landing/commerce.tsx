@@ -8,6 +8,7 @@ import {
   vipTrialFacts,
 } from "@/src/lib/vip-landing-content";
 import { requestVipContactAction } from "@/app/vip/landing/actions";
+import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 import styles from "@/src/components/landing/landing.module.css";
 import vip from "@/app/vip/landing/vip-landing.module.css";
 
@@ -272,6 +273,7 @@ export function VipTrial() {
 }
 
 export function VipFaq() {
+  const cardEnabled = cardBillingEnabled();
   return (
     <section
       className={`${styles.section} ${vip.vipSection}`}
@@ -295,7 +297,13 @@ export function VipFaq() {
               key={item.q}
             >
               <summary>{item.q}</summary>
-              <p className={styles.faqAnswer}>{item.a}</p>
+              <p className={styles.faqAnswer}>
+                {item.q === "Como funciona o pagamento?"
+                  ? cardEnabled
+                    ? "Após proposta e aceite, a empresa paga por Pix ou cartão de crédito no checkout habilitado. O contrato segue os termos mensais ou anuais; cartão não é uma assinatura automática."
+                    : "Após proposta e aceite, o pagamento é por Pix. O contrato pode ser mensal ou anual, com base anual pré-paga e excedentes mensais."
+                  : item.a}
+              </p>
             </details>
           ))}
         </div>
