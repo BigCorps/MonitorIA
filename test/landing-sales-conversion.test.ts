@@ -167,7 +167,7 @@ test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda dire
   assert.match(css, /\.heroAlignedGrid > \.heroActions > a\s*\{\s*display: flex;\s*width: 100%;/);
   assert.match(css, /\.heroAlignedGrid > \.heroActions\s*\{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(std, /cta=\{heroPrimaryCta\}/);
-  assert.match(std, /cta=\{accountCta\}/);
+  assert.match(std, /cta=\{heroSecondaryCta\}/);
   assert.match(vip, /data-vip-event="hero_contact"/);
   assert.match(vip, /data-vip-event="hero_plans"/);
 });

@@ -1293,3 +1293,11 @@
   color: var(--ink-3);
 }
 .assistantQuotaNote strong { color: var(--ink-2); font-weight: 700; }
+
+/* Standard mostra três argumentos comerciais em vez de quatro.
+   O VIP mantém os quatro indicadores e sua identidade original. */
+@media (min-width: 1060px) {
+  .standardHero .heroProof {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

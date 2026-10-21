@@ -125,7 +125,7 @@ test("hero VIP traz o texto aprovado sem duplicar selo dourado e amplia a anima�
   ]);
   assert.match(content, /kicker: "MonitorIA VIP · Intensive"/);
   assert.match(content, /titleFirst: "Dezenas de câmeras\."/);
-  assert.match(content, /titleSecond: "memória pesquisável\."/);
+  assert.match(content, /titleSecond: "Uma operação pesquisável\."/);
   assert.match(content, /Transforme acontecimentos das câmeras da sua empresa/);
   assert.match(content, /sem revisar câmera por câmera/);
   assert.match(content, /Demonstração e implantação assistidas/);
