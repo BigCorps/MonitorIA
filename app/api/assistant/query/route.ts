@@ -92,6 +92,7 @@ async function earliestAvailableDate(input: {
     .select("started_at")
     .eq("organization_id", input.organizationId)
     .is("deleted_at", null)
+    .gt("expires_at", new Date().toISOString())
     .order("started_at", { ascending: true })
     .limit(1);
 
