@@ -1,0 +1,23 @@
+.offer { margin-top: 6px; }
+.feedback {
+  border: 0;
+  background: transparent;
+  color: #667789;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.feedback:hover, .feedback:focus-visible { color: #1b827b; }
+.details {
+  border: 1px solid #d9e5e4;
+  background: #f7faf9;
+  color: #304c4a;
+  border-radius: 10px;
+  padding: 12px;
+  max-width: 590px;
+}
+.details p { margin: 0 0 7px; font-size: 12px; line-height: 1.55; }
+.details a { font-size: 12px; font-weight: 650; color: #166f67; text-decoration: underline; text-underline-offset: 3px; }
