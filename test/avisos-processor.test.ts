@@ -57,3 +57,27 @@ test("durable confirm cannot report success on missing store, rollback or false 
   const r=await handlers.POST(new Request(origin+"/api/avisos/push",{method:"POST",headers:{origin,cookie:PUSH_DEVICE_COOKIE+"="+id},body:JSON.stringify({action:"confirm",subscriptionId:token,generation:1})}));assert.equal(r.status,503);assert.notEqual((await r.json()).persisted,true);
  }
 });
+
+test("Push permit supports several subscriptions but still reconciles only one dispatch",async()=>{
+ const second="22222222-2222-4222-8222-222222222222";
+ const f=dbFixture({begin:{...claim,...context,channel:"push",destination:id,
+   pushDestinations:[id,second],appId:"1cb0d906-83af-45b4-9763-38e4cc01cf4e",
+   origin:"https://monitoria.cam",idempotencyKey:id}});
+ let sent=0;
+ const result=await processAvisoOnce({db:f.db,gates:{worker:true,delivery:true},transports:{
+  push:{send:async p=>{sent++;assert.deepEqual(p.pushDestinations,[id,second]);return {outcome:"accepted",receipt:"one-provider-receipt"};}}
+ }});
+ assert.equal(result.status,"accepted");
+ assert.equal(sent,1);
+ assert.equal(f.calls.filter(c=>c.name==="aviso_reconcile").length,1);
+});
+test("Malformed Push fanout fails closed without calling provider",async()=>{
+ const f=dbFixture({begin:{...claim,...context,channel:"push",destination:id,
+  pushDestinations:[id,"invalid"],appId:"1cb0d906-83af-45b4-9763-38e4cc01cf4e",
+  origin:"https://monitoria.cam",idempotencyKey:id}});
+ let sent=0;
+ const result=await processAvisoOnce({db:f.db,gates:{worker:true,delivery:true},transports:{
+  push:{send:async()=>{sent++;return {outcome:"accepted",receipt:"should-not-send"};}}
+ }});
+ assert.equal(result.status,"unknown");assert.equal(sent,0);
+});
