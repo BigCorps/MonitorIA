@@ -56,7 +56,7 @@ export function ExternalSupportLauncher() {
       {floating && !state.mounted && (
         <button type="button"
           className={`${styles.link} ${state.options.variant === "vip" ? styles.vip : styles.standard}`}
-          aria-label="Abrir suporte do MonitorIA" aria-busy={state.loading} disabled={state.loading}
+          aria-label="Abrir suporte da MonitorIA" aria-busy={state.loading} disabled={state.loading}
           data-monitoria-support-open="monitoria">
           {/* Keep the first-paint icon identical to minhAi's published floating trigger.
               The embed still loads only after an explicit user click. */}

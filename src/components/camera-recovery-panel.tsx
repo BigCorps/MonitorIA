@@ -52,7 +52,7 @@ export function CameraRecoveryPanel({
               ))}
             </ul>
             <small>
-              O MonitorIA mostra a divergência em vez de alterar o cadastro ou
+              A MonitorIA mostra a divergência em vez de alterar o cadastro ou
               fingir que a câmera voltou a funcionar.
             </small>
           </div>
@@ -75,7 +75,7 @@ export function CameraRecoveryPanel({
 
         {diagnosis.automaticRecovery ? (
           <div className={styles.automatic}>
-            <strong>O que o MonitorIA já tenta sozinho</strong>
+            <strong>O que a MonitorIA já tenta sozinho</strong>
             <p>{diagnosis.automaticRecovery}</p>
           </div>
         ) : null}

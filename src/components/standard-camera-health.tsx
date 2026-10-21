@@ -59,7 +59,7 @@ export function StandardCameraHealth({
           <span>ESTADO REAL DAS CÂMERAS</span>
           <h2>Conectada não basta. Veja quem está realmente monitorando.</h2>
           <p>
-            O MonitorIA cruza conexão, imagem, plano, perfil e monitor local.
+            A MonitorIA cruza conexão, imagem, plano, perfil e monitor local.
             Quando algo não fecha, o diagnóstico separa a causa e orienta a
             recuperação sem esconder o problema.
           </p>

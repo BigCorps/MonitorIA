@@ -114,7 +114,7 @@ export function CookieConsent() {
         ) : (
           <>
             Usamos cookies de medição para entender a navegação, atribuir
-            resultados de campanhas e melhorar o MonitorIA. Você pode aceitar
+            resultados de campanhas e melhorar a MonitorIA. Você pode aceitar
             ou recusar os cookies não essenciais. Veja a nossa{" "}
             <a href="/privacidade" style={{ color: linkColor }}>
               política de privacidade
