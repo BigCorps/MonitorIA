@@ -41,3 +41,14 @@ test("current state questions do not silently query historical incidents", () =>
     assert.doesNotThrow(() => sanitizeAssistantScope(result.plan, directory, null, null));
   }
 });
+
+test("consulta desde a instalação do Agent inclui todo o histórico ainda retido", () => {
+  for (const question of [
+    "Mostre os acontecimentos desde que instalei o Agent",
+    "Pesquise desde que o agente está funcionando",
+    "Liste eventos de todo o período disponível",
+  ]) {
+    const result = plan(question);
+    assert.ok(result.plan.plannerNotes.includes("period:available"), question);
+  }
+});
