@@ -11,6 +11,8 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
   const [supported, setSupported] = useState<boolean | null>(null);
   const [consent, setConsent] = useState(false);
   const [hasConsent, setHasConsent] = useState(false);
+  // Never flash "pending" while restoring an already-enabled device.
+  const [initialRestorePending, setInitialRestorePending] = useState(true);
   const [busy, setBusy] = useState(false);
   const [testAvailable, setTestAvailable] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
@@ -24,16 +26,28 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     const controller = browserPushController();
     setSupported(pushSupported());
     setState(controller.snapshot);
+    const initialConsent = rememberedPushConsent() !== null;
+    if (!initialConsent || controller.snapshot.phase === "verified") setInitialRestorePending(false);
     const refreshConsent = () => { if (mounted) setHasConsent(rememberedPushConsent() !== null); };
     refreshConsent();
     window.addEventListener(PUSH_CONTEXT_EVENT, refreshConsent);
     window.addEventListener("storage", refreshConsent);
     window.addEventListener("pageshow", refreshConsent);
-    const unsubscribe = controller.subscribe(() => { if (mounted) setState(controller.snapshot); });
+    const unsubscribe = controller.subscribe(() => {
+      if (!mounted) return;
+      setState(controller.snapshot);
+      if (controller.snapshot.phase === "verified" || controller.snapshot.phase === "unavailable" ||
+          rememberedPushConsent() === null) setInitialRestorePending(false);
+    });
+    // If the service is temporarily unavailable, stop the spinner without
+    // falsely labelling a previously active device as a pending activation.
+    const restoreDeadline = window.setTimeout(() => {
+      if (mounted) setInitialRestorePending(false);
+    }, 10000);
     void readPushContext().then(value => { if (mounted) setConfig(value); })
       .catch(() => { if (mounted) setConfig(null); });
     return () => {
-      mounted = false; unsubscribe();
+      mounted = false; window.clearTimeout(restoreDeadline); unsubscribe();
       window.removeEventListener(PUSH_CONTEXT_EVENT, refreshConsent);
       window.removeEventListener("storage", refreshConsent);
       window.removeEventListener("pageshow", refreshConsent);
@@ -130,7 +144,12 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>
     {pilotReady ? <p>A confirmação deste aparelho também solicita uma mensagem de boas-vindas. As notificações neste aparelho são gratuitas e não têm cota diária.</p> : null}
     {verified ? <p className={styles.status} role="status">Notificações ativas neste aparelho</p> : null}
-    {!verified && !state.failureCode && hasConsent && state.permission === "granted" ? <p className={styles.status} role="status">Ativação de notificações pendente</p> : null}
+    {!verified && initialRestorePending && hasConsent ? <p className={styles.status} role="status" aria-busy="true">
+      <span className={styles.statusSpinner} aria-hidden="true"/> Verificando notificações deste aparelho…
+    </p> : null}
+    {!verified && !initialRestorePending && !state.failureCode && hasConsent &&
+      ["confirmation_required","revalidation_pending"].includes(state.phase)
+      ? <p className={styles.hint} role="status">Não foi possível confirmar as notificações deste aparelho. Se necessário, use a opção de recuperar a ativação.</p> : null}
     {state.phase === "unavailable" ? <p className={styles.hint} role="status">{state.failureCode === "push_native_service_unavailable" && state.permission === "granted"
       ? "A permissão está concedida, mas o serviço de notificações do navegador não conseguiu cadastrar este aparelho. A mensagem de boas-vindas ainda não foi solicitada."
       : "O serviço de notificações deste navegador está indisponível. A inscrição não foi concluída. Suas outras preferências foram preservadas."}</p> : null}
