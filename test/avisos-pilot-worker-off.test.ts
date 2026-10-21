@@ -37,7 +37,7 @@ test("rules can be activated only by MFA-checked owner/admin while pilot enabled
  assert.ok(actions.includes('await authorizedEditor()'));
  assert.ok(actions.includes('supabase.rpc("aviso_pilot_customer_ready"'));
  assert.ok(page.includes("workspace.pilotReady"));
- assert.ok(page.includes("Ativar aviso"));
+ assert.ok(page.includes("Concluir ativação"));
  assert.ok(workspace.includes('client.rpc("aviso_pilot_customer_ready"'));
 });
 test("only real accepted recipient receipts display evidence link",()=>{

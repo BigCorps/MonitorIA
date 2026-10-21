@@ -51,13 +51,31 @@ export async function saveAvisoRuleAction(formData:FormData) {
   };
   // Preserve 'paused' on edit. A missing selected camera must be reselected
   // explicitly; editing must NEVER silently broaden the camera scope.
-  const result = data.id
-    ? await supabase.from("aviso_rules").update(values).eq("id",data.id)
-        .eq("organization_id",actor.organizationId).select("id").single()
-    : await supabase.from("aviso_rules").insert({...values,status:"draft" as const,
-        organization_id:actor.organizationId,created_by:actor.userId}).select("id").single();
+  if(!data.id){
+    // Atomic database operation: never expose a rule as active unless the same
+    // authenticated recipient was successfully authorized in that transaction.
+    const {data:created,error}=await supabase.rpc("aviso_create_and_activate_self",{
+      p_org:actor.organizationId,p_name:data.name,p_code:data.alertCode,
+      p_source:kind.source,p_camera:data.cameraId==="all"?null:data.cameraId,
+      p_scope:data.cameraId==="all"?"all":"camera",p_channel:data.channel,
+      p_cooldown:data.cooldownMinutes,p_daily:data.dailyLimit,
+    });
+    if(error || !created || !["active","draft"].includes(created.status))
+      throw Error("Não foi possível criar o aviso. Confira a configuração e tente novamente.");
+    revalidatePath("/dashboard/avisos");
+    if(created.status==="active")return "Aviso criado, autorizado e ativo. Você já pode receber novos acontecimentos.";
+    if(created.needsDeviceOrPhone===true)return data.channel==="push"
+      ? "Aviso criado. Para começar a receber, ative as notificações em um dos seus aparelhos e conclua a ativação em Meus avisos."
+      : "Aviso criado. Confirme seu número na seção SMS e WhatsApp para concluir a ativação em Meus avisos.";
+    return "Aviso salvo. A entrega está temporariamente indisponível; ele ainda não está ativo.";
+  }
+  // Editing existing rules retains the previous status. Any change to the
+  // channel, type or camera revokes recipient opt-in per the DB audit trigger.
+  const result=await supabase.from("aviso_rules").update(values).eq("id",data.id)
+    .eq("organization_id",actor.organizationId).select("id").single();
   if(result.error)throw Error("Não foi possível salvar o aviso. Confira seus dados e tente novamente.");
   revalidatePath("/dashboard/avisos");
+  return "Alterações salvas. Confira o recebimento autorizado se alterou o aviso.";
 }
 export async function pauseAvisoRuleAction(formData:FormData) {
   const actor=await authorizedEditor(), id=uuid.parse(formData.get("id"));
@@ -102,9 +120,12 @@ export async function saveAvisoLimitsAction(formData:FormData) {
 /** Safe inline action results; no raw SQL or provider errors reach the client. */
 export type AvisoFormFeedback = { ok:boolean; message:string };
 async function resultOf(
-  action:(formData:FormData)=>Promise<void>, formData:FormData, success:string
+  action:(formData:FormData)=>Promise<string|void>, formData:FormData, success:string
 ):Promise<AvisoFormFeedback>{
-  try{await action(formData);return {ok:true,message:success};}
+  try{
+    const feedback=await action(formData);
+    return {ok:true,message:typeof feedback==="string"?feedback:success};
+  }
   catch(error){
     const safe=error instanceof Error && [
       "Confira o nome, o tipo de aviso e os limites definidos.",
@@ -112,6 +133,7 @@ async function resultOf(
       "Somente um administrador pode configurar avisos desta organização.",
       "A configuração de avisos ainda aguarda homologação.",
       "Não foi possível salvar o aviso. Confira seus dados e tente novamente.",
+      "Não foi possível criar o aviso. Confira a configuração e tente novamente.",
       "Não foi possível atualizar este aviso.",
       "Ativação disponível somente para a empresa piloto autorizada.",
       "Não foi possível salvar os limites de avisos.",
