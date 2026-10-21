@@ -61,7 +61,6 @@ export async function POST(request:Request){
    return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente ou fale no WhatsApp."},{status:503});
   }
   if(result.grade==="hot"||result.grade==="vip"){
-   void 0;
    await notifyQualificationLead({
     name:input.leadName,company:input.companyName,email:input.email,whatsapp:input.whatsapp,
     grade:result.grade,cameras:input.answers.cameras,goal:input.answers.goal,id:String(data.id),

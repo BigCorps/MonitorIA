@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   assistantExamples,
   boundaries,
@@ -222,6 +223,7 @@ export function Trial() {
           <div>
             <div className={styles.actions}>
               <CtaLink cta={trialCta} variant="primary" />
+              <Link href="/compatibilidade" className={[styles.btn,styles.btnGhost].join(" ")}>Verificar minhas câmeras</Link>
             </div>
             <p className={styles.trialNote}>{trialNote}</p>
           </div>
