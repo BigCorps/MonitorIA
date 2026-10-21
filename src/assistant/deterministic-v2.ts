@@ -291,7 +291,7 @@ export function planDeterministicallyV2(input: {
     : bestNamedMatch(n, input.directory.zones);
   const mentionsAdolescent = /\badolescentes?\b/.test(ageIntentText);
   const availablePeriod =
-    /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro)\b/.test(
+    /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro|desde que (?:instalei|instalamos|ativei|conectei) (?:o |a )?(?:agent|agente|cameras?)|desde a instalacao (?:do |das? )?(?:agent|agente|cameras?)|desde que o agente esta funcionando)\b/.test(
       n,
     );
 
