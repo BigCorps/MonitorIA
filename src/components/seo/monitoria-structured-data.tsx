@@ -1,8 +1,7 @@
 import { appConfig } from "@/src/lib/app-config";
-import { landingFaqForCheckout } from "@/src/lib/landing-content";
-import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
+import { faq } from "@/src/lib/landing-content";
 
-function createStructuredData(cardEnabled: boolean) {
+function createStructuredData() {
   return {
   "@context": "https://schema.org",
   "@graph": [
@@ -58,8 +57,8 @@ function createStructuredData(cardEnabled: boolean) {
         "Agrupamento de eventos em sessões de atendimento, entrega e visita",
         "Acompanhamento de rotinas de abertura e fechamento",
         "Diagnóstico de saúde da câmera: lente obstruída, imagem congelada, enquadramento alterado",
-        "Acompanhamento de estado visual de portões, portas e cofres",
-        "Perfil operacional de equipe por padrão de turno, sem biometria",
+        "Avisos inteligentes por WhatsApp e Push, conforme habilitação",
+        "Integração com PDV Legal e sistemas de vendas compatíveis",
         "Continuidade provável entre acontecimentos, sem identificação biométrica",
         "Consulta aos acontecimentos por integrações MCP autorizadas e habilitadas",
       ],
@@ -124,7 +123,7 @@ function createStructuredData(cardEnabled: boolean) {
       "@id": `${appConfig.url}/#faq`,
       inLanguage: appConfig.language,
       isPartOf: { "@id": `${appConfig.url}/#website` },
-      mainEntity: landingFaqForCheckout(cardEnabled).map((item) => ({
+      mainEntity: faq.map((item) => ({
         "@type": "Question",
         name: item.q,
         acceptedAnswer: {
@@ -138,7 +137,7 @@ function createStructuredData(cardEnabled: boolean) {
 }
 
 export function MonitoriaStructuredData() {
-  const structuredData = createStructuredData(cardBillingEnabled());
+  const structuredData = createStructuredData();
   return (
     <script
       type="application/ld+json"

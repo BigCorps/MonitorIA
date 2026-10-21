@@ -3,12 +3,11 @@ import {
   vipAssistantExamples,
   vipAssistantIncludes,
   vipBoundaries,
-  vipFaqForCheckout,
+  vipFaq,
   vipPlanPositioning,
   vipTrialFacts,
 } from "@/src/lib/vip-landing-content";
 import { requestVipContactAction } from "@/app/vip/landing/actions";
-import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 import styles from "@/src/components/landing/landing.module.css";
 import vip from "@/app/vip/landing/vip-landing.module.css";
 
@@ -273,7 +272,6 @@ export function VipTrial() {
 }
 
 export function VipFaq() {
-  const cardEnabled = cardBillingEnabled();
   return (
     <section
       className={`${styles.section} ${vip.vipSection}`}
@@ -291,7 +289,7 @@ export function VipFaq() {
         </div>
 
         <div className={styles.faqList}>
-          {vipFaqForCheckout(cardEnabled).map((item) => (
+          {vipFaq.map((item) => (
             <details
               className={`${styles.faqItem} ${vip.faqItem}`}
               key={item.q}

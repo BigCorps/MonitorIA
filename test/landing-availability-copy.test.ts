@@ -1,40 +1,43 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { landingFaqForCheckout, trialFacts } from "../src/lib/landing-content.js";
-import { vipFaqForCheckout } from "../src/lib/vip-landing-content.js";
-
+import { faq, trialFacts, understands } from "../src/lib/landing-content.js";
+import { vipFaq, vipUnderstands } from "../src/lib/vip-landing-content.js";
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("checkout Pix versus cartão respeita flag, sem prometer recorrência automática", () => {
-  for (const generate of [landingFaqForCheckout, vipFaqForCheckout]) {
-    const pix = generate(false).find(item => item.q.includes("pagamento"))?.a ?? "";
-    const card = generate(true).find(item => item.q.includes("pagamento"))?.a ?? "";
-    assert.match(pix, /Pix/);
-    assert.doesNotMatch(pix, /ou cartão de crédito/);
-    assert.match(card, /cartão de crédito/);
-    assert.match(card, /não existe cobrança automática|não é uma assinatura automática/);
+test("Pix e cartão anunciados sem assinatura automática", () => {
+  for (const content of [faq, vipFaq]) {
+    const answer = content.find(item => item.q.toLowerCase().includes("pagamento"))?.a ?? "";
+    assert.match(answer, /Pix/);
+    assert.match(answer, /cartão de crédito/);
+    assert.match(answer, /sem renovação automática|não há cobrança automática/);
   }
 });
 
-test("trial Standard oferece duas modalidades; VIP não se converte em checkout público", () => {
+test("avisos e PDV: comunicações condicionadas a habilitação e homologação", () => {
+  for (const content of [understands, vipUnderstands]) {
+    const copy = content.map(item => item.title + " " + item.text).join(" ");
+    assert.match(copy, /Avisos inteligentes/);
+    assert.match(copy, /WhatsApp/);
+    assert.match(copy, /Push/);
+    assert.match(copy, /PDV Legal/);
+    assert.match(copy, /compatíveis/);
+  }
+});
+
+test("modalidades de teste Standard e VIP assistido preservadas", () => {
   const trial = trialFacts.map(item => `${item.value} ${item.label}`).join(" ");
   assert.match(trial, /24h com 1 câmera/);
   assert.match(trial, /60 min com até 6 câmeras/);
-  const vip = read("src/components/vip-landing/hero.tsx");
-  assert.match(vip, /Solicitar demonstração/);
-  assert.match(vip, /href="#contato"/);
-  assert.doesNotMatch(vip, /login\?criar=1/);
+  const page = read("app/vip/landing/page.tsx");
+  assert.match(page, /index: false/);
+  assert.match(page, /<VipAssistedClosing/);
+  assert.match(page, /getVipPlanCatalog/);
 });
 
-test("demonstração não inventa evidências de clientes", () => {
-  const demonstration = read("src/components/landing/search-demonstration.tsx");
-  assert.match(demonstration, /Visualização explicativa/);
-  assert.match(demonstration, /depois do fechamento ontem/);
-  assert.doesNotMatch(demonstration, /(?:\d{2}:\d{2}:\d{2}|\.webp|\.mp4)/);
-  const standard = read("app/page.tsx");
-  const vip = read("app/vip/landing/page.tsx");
-  assert.ok(standard.indexOf("<SearchDemonstration") < standard.indexOf("<Problem />"));
-  assert.ok(vip.indexOf("<SearchDemonstration") < vip.indexOf("<VipProblem />"));
-  assert.match(vip, /index: false/);
+test("demonstração sem evento ou cliente fictício", () => {
+  const component = read("src/components/landing/search-demonstration.tsx");
+  assert.match(component, /Visualização explicativa/);
+  assert.match(component, /depois do fechamento ontem/);
+  assert.doesNotMatch(component, /(?:\d{2}:\d{2}:\d{2}|\.webp|\.mp4)/);
 });

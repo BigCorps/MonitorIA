@@ -1,27 +1,25 @@
-# MonitorIA — revisão comercial das landings (branch de Preview)
+# MonitorIA — handoff para Preview das landings Standard e VIP
 
-## Escopo e decisões
+## Decisões e entrega
 
-- Mantidas identidades Standard (azul-marinho/menta) e VIP (preto/dourado), modelos comerciais e jornada VIP assistida.
-- Standard: slogan de `appConfig`, proposta direta, CTA de teste, CTA de demonstração, as modalidades 24h/1 câmera e 60min/até 6 câmeras e requisitos de compatibilidade mais claros.
-- VIP: proposta de pesquisar uma operação com dezenas de câmeras, CTA de demonstração assistida e link direto para pacotes existentes, sem checkout aberto.
-- Demonstração conceitual compartilhada com temas separados: não inclui resultados ou imagens fictícias de clientes. Captura real autorizada ainda deve substituí-la quando disponível.
-- Ajustada mensagem do pagamento para respeitar a flag `MONITORIA_CARD_PAYMENTS_ENABLED`, sem prometer recorrência automática.
-- O FAQ responde à procura por integrações PDV **sem anunciar homologação ou contratação pública**.
-- Avisos por WhatsApp/Push **não anunciados como disponibilidade universal**: gates por organização e por provedor podem restringir entrega a pilotos.
-- Saúde das câmeras e continuidade comunicadas com limites: análises dependem de evidência e correspondências são prováveis.
-- Removida régua comparativa de retenção de DVR/nuvem não comprovada; restantes preços e planos não foram modificados.
-- FAQ visível e JSON-LD agora usam a mesma resposta de pagamento condicionada ao checkout.
+- Revisão exclusiva de landings, copy, SEO e testes. Identidades Standard e VIP preservadas.
+- Hero Standard com slogan canônico, proposta direta, CTAs Testar grátis e Ver como funciona.
+- Hero VIP com proposta de escala, Solicitar demonstração e Conhecer os planos. Venda assistida, convites, proposta e noindex mantidos.
+- Demonstração conceitual logo após o hero, sem resultados ou imagens inventados. Substituir por demonstração real autorizada, se aprovada.
+- Standard: duas modalidades de trial (24h/1 câmera e 60min/até 6), sem cartão; 7 dias de exploração.
+- **Conforme confirmação expressa do responsável (20/10/2026)**, comunicar pagamento via Pix ou cartão de crédito no checkout BigCorps com InfinitePay (handle $bigcorps). **Sem recorrência automática no cartão**. O checkout financeiro e suas flags não foram alterados.
+- **Avisos inteligentes disponíveis**: WhatsApp e Push, condicionados a regras, habilitação, consentimento e limites. Sem prometer ativação automática/universal.
+- **Integração com PDVs disponível sob implantação assistida**: inclui PDV Legal e sistemas compatíveis. Depende de homologação por operação. **Não liberar main antes do aval da Dreams Foods**, conforme decisão do responsável.
+- Sem depoimentos, estatísticas ou vídeos de clientes não autorizados. Limites da IA e compatibilidade conservados.
+- As mesmas respostas do FAQ aparecem no JSON-LD SEO, evitando divergência dos meios de pagamento.
 
-## Materiais a levantar antes da publicação
+## Material real a providenciar (não bloqueia revisão da branch)
 
-1. Captura de tela ou gravação aprovada da **Pesquisa IA** com uma pergunta real, horário, resumo e evidência; remover dados pessoais, placas, nomes de clientes, IPs e imagens sem consentimento.
-2. Confirmação em ambiente de produção do **checkout de cartão**, incluindo prova de pagamento e ativação. Sem a flag, a página só declara Pix.
-3. Homologação formal de integração **PDV Legal** antes de publicidade como recurso liberado, com contrato comercial e público-alvo definidos.
-4. Checklist de disponibilidade universal dos **avisos**, incluindo provedores, habilitação por organização, consentimento, cotas e entrega comprovada.
-5. Checagem visual Standard/VIP em 360, 390, 768, 1024 e 1440 px, CTAs, cabeçalhos, leitura e navegação.
-6. Rodar `npm run check` e os testes dirigidos `node --import tsx --test test/landing-sales-conversion.test.ts test/vip-landing-premium.test.ts test/landing-availability-copy.test.ts test/vip-gate6.test.ts` no checkout completo do repo. Não houve execução de Node/Next no ambiente do conector GitHub.
+O responsável poderá fornecer gravações de Dreams Foods, Meeting Soluções e Loja de Serviços. Selecionar uma evidência real com horário/resumo/imagem da Pesquisa IA, anonimizar dados de pessoas, empresa, horários sensíveis, endereços e identificadores, e obter autorização explícita para publicação de cada trecho. O oferecimento de material não equivale a licença de divulgação.
 
-## Limites de implantação
+## Validação ainda necessária
 
-Não houve merge em `main`, deploy, alteração de `staging`, cobrança, migrations, Vercel, Agent ou autenticação. Somente branch de conteúdo/CSS/testes/SEO. A revisão visual precisa passar no Preview antes de `staging`/produção.
+- `npm run check` e testes dirigidos `node --import tsx --test test/landing-sales-conversion.test.ts test/vip-landing-premium.test.ts test/landing-availability-copy.test.ts test/vip-gate6.test.ts` no checkout completo do repositório.
+- Inspeção visual/funcional nas resoluções 360, 390, 768, 1024 e 1440px, links de CTAs, contrastes e navegação.
+- Validar diferenças Standard/VIP e impedir regressões nos fluxos de convite e testes.
+- Somente depois da revisão visual autorizada usar `staging`/Preview; não houve alteração em main nem deploy.

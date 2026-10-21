@@ -8,7 +8,7 @@ import {
   trialIsLive,
   trialNote,
   discountTiers,
-  landingFaqForCheckout,
+  faq,
   integration,
   invoiceExample,
   landingPlans,
@@ -16,7 +16,6 @@ import {
   trialFacts,
 } from "@/src/lib/landing-content";
 import { CtaLink } from "./cta-link";
-import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 import styles from "./landing.module.css";
 
 export function Plans() {
@@ -253,7 +252,6 @@ export function Trial() {
 }
 
 export function Faq() {
-  const cardEnabled = cardBillingEnabled();
   return (
     <section className={`${styles.section} ${styles.sectionDeep}`} id="duvidas">
       <div className={`${styles.container} ${styles.recede}`}>
@@ -266,7 +264,7 @@ export function Faq() {
         </div>
 
         <div className={`${styles.faqList} ${styles.stagger}`}>
-          {landingFaqForCheckout(cardEnabled).map((item) => (
+          {faq.map((item) => (
             <details className={styles.faqItem} key={item.q}>
               <summary>{item.q}</summary>
               <p className={styles.faqAnswer}>{item.a}</p>

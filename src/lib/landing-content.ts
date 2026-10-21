@@ -300,12 +300,12 @@ export const understands = [
     text: "Acompanhe possíveis problemas de imagem e disponibilidade, como escurecimento, obstrução, congelamento ou mudança de posição.",
   },
   {
-    title: "Portão, porta e cofre",
-    text: "Aberto, fechado e por quanto tempo ficou assim. O MonitorIA acompanha o estado das coisas, não só o movimento das pessoas.",
+    title: "Avisos inteligentes",
+    text: "Configure quais acontecimentos merecem aviso e receba notificações por WhatsApp ou Push, conforme os canais habilitados para sua conta.",
   },
   {
-    title: "Sua equipe, sem reconhecimento facial",
-    text: "Informações observáveis podem ajudar na análise de turnos, sem identificar pessoas pelo rosto.",
+    title: "Integração com PDV",
+    text: "Conecte vendas aos acontecimentos do caixa para investigar divergências com horários e evidências. Implantação assistida com PDV Legal e sistemas compatíveis.",
   },
   {
     title: "A mesma pessoa em momentos diferentes",
@@ -366,11 +366,15 @@ export const faq = [
   },
   {
     q: "Como é o pagamento?",
-    a: "A cobrança é por fatura, em ciclos de 30 dias. O método aparece conforme habilitação do checkout; não há cobrança recorrente automática no cartão.",
+    a: "Pague por Pix ou cartão de crédito no checkout BigCorps com InfinitePay. A cobrança é por fatura, a cada 30 dias, sem renovação automática no cartão.",
   },
   {
     q: "Posso integrar os acontecimentos ao meu PDV?",
-    a: "Integrações com sistemas de vendas são avaliadas e homologadas por operação. Ainda não são padrão em todos os planos; converse com a equipe para verificar seu sistema.",
+    a: "Sim. O MonitorIA oferece integração assistida com PDVs compatíveis, incluindo PDV Legal, para relacionar vendas, horários e acontecimentos com evidências. A implantação depende de compatibilidade e homologação.",
+  },
+  {
+    q: "Posso receber avisos por WhatsApp ou Push?",
+    a: "Sim. Você configura as situações e os canais de aviso habilitados para sua organização. Os disparos dependem de configuração, autorização do destinatário e limites do serviço.",
   },
   {
     q: "Consigo pesquisar acontecimentos anteriores à instalação?",
@@ -386,15 +390,6 @@ export const faq = [
   },
 ] as const;
 
-// Respostas compartilhadas entre FAQ visual e dados estruturados. A flag é
-// consultada no servidor; cartão só é divulgado quando o checkout está ativo.
-export function landingFaqForCheckout(cardEnabled: boolean) {
-  return faq.map((item) => ({
-    ...item,
-    a: item.q === "Como é o pagamento?"
-      ? cardEnabled
-        ? "Pix ou cartão de crédito conforme as opções liberadas no checkout InfinitePay. O pagamento é por fatura; não existe cobrança automática no cartão."
-        : "O pagamento disponível é Pix, por fatura, sem cobrança automática. Não precisa de cartão para testar."
-      : item.a,
-  }));
-}
+// Pix e cartão anunciados conforme confirmação comercial de produção em 20/10/2026.
+// Nenhuma alteração na lógica de checkout ou recorrência automática.
+// A landing comunica o produto, sem alterar gates financeiros.

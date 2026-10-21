@@ -131,14 +131,14 @@ export const vipUnderstands = [
       "Abertura, fechamento, movimento recorrente e outros padrões operacionais podem ser consultados e comparados ao longo do tempo.",
   },
   {
-    title: "Processos",
+    title: "Integração com PDV",
     text:
-      "Etapas e desvios configurados deixam de ficar espalhados em gravações e passam a poder ser pesquisados pelo contexto do Projeto.",
+      "Associe vendas a acontecimentos do caixa e evidências. Implantação assistida com PDV Legal e outros sistemas de venda compatíveis.",
   },
   {
-    title: "Câmeras ao vivo e gravações",
+    title: "Avisos inteligentes",
     text:
-      "Projetos científicos e investigações podem trabalhar com fontes conectadas ou arquivos locais dentro do mesmo nível técnico Intensive.",
+      "Defina situações de atenção e receba avisos por WhatsApp ou Push, conforme canais, regras e autorizações habilitados no Projeto.",
   },
 ] as const;
 
@@ -224,11 +224,15 @@ export const vipFaq = [
   {
     q: "Como funciona o pagamento?",
     a:
-      "O cliente recebe proposta mensal ou anual, com base anual pré-paga e excedentes mensais. A ativação ocorre após a confirmação do pagamento pelo checkout disponível.",
+      "Após proposta e aceite, o Projeto pode ser pago por Pix ou cartão de crédito no checkout da BigCorps com InfinitePay. A base anual é pré-paga, excedentes seguem mensais e não há cobrança automática no cartão.",
   },
   {
     q: "O VIP se integra a sistemas de PDV?",
-    a: "Integrações comerciais, incluindo PDV, dependem de avaliação e homologação técnica por operação. Não estão disponíveis automaticamente em todos os Projetos. Solicite uma avaliação.",
+    a: "Sim. O VIP oferece integração assistida com PDVs compatíveis, incluindo PDV Legal, para relacionar vendas e acontecimentos com evidências. A implantação exige avaliação e homologação do cenário.",
+  },
+  {
+    q: "O VIP envia avisos inteligentes?",
+    a: "Sim. Configure avisos por acontecimento, com WhatsApp e Push conforme os canais habilitados, consentimento, regras e limites do Projeto.",
   },
   {
     q: "Como usar assistentes como ChatGPT e Claude?",
@@ -241,14 +245,4 @@ export const vipFaq = [
   },
 ] as const;
 
-// Compartilhado pela página pública e pelo JSON-LD; o checkout VIP continua assistido.
-export function vipFaqForCheckout(cardEnabled: boolean) {
-  return vipFaq.map((item) => ({
-    ...item,
-    a: item.q === "Como funciona o pagamento?"
-      ? cardEnabled
-        ? "Após proposta e aceite, a empresa paga por Pix ou cartão de crédito no checkout habilitado. O contrato segue os termos mensais ou anuais; cartão não é uma assinatura automática."
-        : "Após proposta e aceite, o pagamento é por Pix. O contrato pode ser mensal ou anual, com base anual pré-paga e excedentes mensais."
-      : item.a,
-  }));
-}
+// Pix e cartão são opções da proposta, que continua assistida.
