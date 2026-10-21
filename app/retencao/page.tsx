@@ -26,7 +26,7 @@ export default function RetencaoPage() {
           <h2>1. Gravação contínua</h2>
           <p>
             O vídeo contínuo permanece no DVR, NVR, câmera ou ambiente local do
-            cliente e segue a política configurada nesse equipamento. O
+            cliente e segue a política configurada nesse equipamento. A
             MonitorIA.cam não copia essa gravação integral para a nuvem.
           </p>
 

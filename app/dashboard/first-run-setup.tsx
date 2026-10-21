@@ -319,7 +319,7 @@ export async function FirstRunSetup({
                 <span>PASSO 2 DE 4</span>
                 <h2>Agora vamos encontrar suas câmeras</h2>
                 <p>
-                  A busca acontece aqui mesmo. Se faltar alguma câmera, o
+                  A busca acontece aqui mesmo. Se faltar alguma câmera, a
                   MonitorIA orienta o que testar antes de continuar.
                 </p>
               </div>

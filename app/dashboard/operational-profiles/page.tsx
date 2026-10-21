@@ -523,7 +523,7 @@ export default async function OperationalProfilesPage({
               </div>
 
               <p className={styles.sectionHelp}>
-                Quando uma ocorrência fica parecida com mais de uma hipótese, o
+                Quando uma ocorrência fica parecida com mais de uma hipótese, a
                 MonitorIA pede confirmação em vez de assumir.
               </p>
 

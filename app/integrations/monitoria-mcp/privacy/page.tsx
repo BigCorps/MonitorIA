@@ -42,7 +42,7 @@ export default function Page() {
           trata dados quando uma pessoa conecta sua conta MonitorIA a um cliente
           compatível com Model Context Protocol, como o ChatGPT. Ela complementa
           a <Link href="/privacidade">Política de Privacidade geral</Link> e a{" "}
-          <Link href="/retencao">Política de Retenção e Exclusão</Link> do
+          <Link href="/retencao">Política de Retenção e Exclusão</Link> da
           MonitorIA.
         </p>
 

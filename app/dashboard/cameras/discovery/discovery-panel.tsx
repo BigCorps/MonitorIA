@@ -163,7 +163,7 @@ function DiscoveryHelp({ partial }: { partial: boolean }) {
         <article>
           <strong>DVR ou NVR</strong>
           <p>
-            O computador escolhido precisa estar na rede do gravador. O
+            O computador escolhido precisa estar na rede do gravador. A
             MonitorIA compara a imagem dos canais para evitar que aliases do
             mesmo vídeo virem câmeras duplicadas.
           </p>

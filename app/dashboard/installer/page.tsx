@@ -158,7 +158,7 @@ export default async function InstallerPage() {
                 </div>
 
                 <p className={styles.securityFootnote}>
-                  Baixe esta edição somente pelo site ou painel oficial do
+                  Baixe esta edição somente pelo site ou painel oficial da
                   MonitorIA. O Windows ou seu antivírus pode analisar o arquivo;
                   não é necessário desativar a proteção do computador.
                 </p>
@@ -174,7 +174,7 @@ export default async function InstallerPage() {
                 </div>
 
                 <p>
-                  Instalação mais simples para computadores de uso normal. O
+                  Instalação mais simples para computadores de uso normal. A
                   MonitorIA começa depois que o usuário entra no Windows e
                   continua ativo enquanto essa sessão permanecer aberta.
                 </p>
