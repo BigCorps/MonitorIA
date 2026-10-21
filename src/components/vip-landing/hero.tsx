@@ -27,7 +27,7 @@ export function VipLandingHeader() {
     <header className={`${styles.header} ${styles.container}`}>
       <VipBrand />
 
-      <nav className={styles.nav} aria-label="Navegação MonitorIA VIP">
+      <nav className={styles.nav} aria-label="Navegaçãa MonitorIA VIP">
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
         <Link href="#planos">Pacotes</Link>

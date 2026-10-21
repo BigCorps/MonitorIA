@@ -55,7 +55,7 @@ export default async function VipAccessPage() {
         <span className={styles.eyebrow}>ACESSO VIP</span>
         <h1>Esta conta ainda não possui um Projeto VIP ativo.</h1>
         <p>
-          Você já está conectado ao MonitorIA
+          Você já está conectado à MonitorIA
           {user.email ? ` como ${user.email}` : ""}. O acesso Standard e o VIP
           usam a mesma conta; não é necessário criar outro cadastro.
         </p>
@@ -73,7 +73,7 @@ export default async function VipAccessPage() {
             Abrir meu painel MonitorIA
           </a>
           <Link className={styles.secondary} href="/">
-            Voltar ao MonitorIA VIP
+            Voltar à MonitorIA VIP
           </Link>
         </div>
 

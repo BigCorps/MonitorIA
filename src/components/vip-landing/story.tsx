@@ -42,7 +42,7 @@ export function VipSectors() {
             melhor — não em assistir mais.
           </h2>
           <p className={styles.lede}>
-            O MonitorIA VIP foi desenhado para quem precisa transformar volume
+            A MonitorIA VIP foi desenhado para quem precisa transformar volume
             de vídeo em contexto para decidir, investigar e acompanhar.
           </p>
         </div>

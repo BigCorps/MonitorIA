@@ -98,15 +98,15 @@ export default async function OnboardingPage({
             ? "Confirme o primeiro local"
             : hasGuidedIntake
               ? "Só confirme os dados e continue"
-              : "Vamos preparar o MonitorIA para o seu negócio"}
+              : "Vamos preparar a MonitorIA para o seu negócio"}
         </h1>
 
         <p>
           {organization
-            ? `A empresa ${organization.name} está criada. Agora confirme o local onde o MonitorIA será instalado.`
+            ? `A empresa ${organization.name} está criada. Agora confirme o local onde a MonitorIA será instalado.`
             : hasGuidedIntake
               ? "As respostas do seu cadastro já vieram para cá. Você pode corrigir qualquer informação antes de continuar."
-              : "Primeiro informe sua empresa e o local. A câmera só receberá um nome depois que o MonitorIA encontrá-la de verdade na sua rede."}
+              : "Primeiro informe sua empresa e o local. A câmera só receberá um nome depois que a MonitorIA encontrá-la de verdade na sua rede."}
         </p>
 
         {error ? (
@@ -134,7 +134,7 @@ export default async function OnboardingPage({
             </span>
             <span>
               Essa quantidade será reaproveitada
-              quando o MonitorIA procurar as
+              quando a MonitorIA procurar as
               câmeras.
             </span>
           </div>
@@ -243,7 +243,7 @@ export default async function OnboardingPage({
             </strong>
             <span>
               No painel você seguirá um passo por
-              vez: instalar o MonitorIA no
+              vez: instalar a MonitorIA no
               computador, procurar as câmeras,
               dar nome às câmeras encontradas,
               escolher entre 24 horas grátis ou
