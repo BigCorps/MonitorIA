@@ -572,7 +572,7 @@ export async function POST(request: Request) {
       signal: executionSignal,
     });
 
-    const mcpRecommended = assistantMaySuggestMcp({ plan, retrievedData: executed.retrievedData, response: answered.answer.answer });
+    const mcpRecommended = assistantMaySuggestMcp(body.message);
     let evidenceIds = answered.answer.evidenceEventIds.filter((id) => executed.candidateEvidenceIds.includes(id));
     if (!evidenceIds.length) evidenceIds = executed.candidateEvidenceIds.slice(0, 4);
     const clock = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: effectiveTimeZone });
