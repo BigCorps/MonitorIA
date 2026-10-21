@@ -207,7 +207,7 @@ function EventCard({
 export function SceneHero() {
   return (
     <svg className={styles.svgScene} viewBox="0 0 800 500" role="img"
-      aria-label="Loja vista em 3D com a câmera do MonitorIA: cada acontecimento vira um cartão com horário, e uma pergunta em português encontra o momento exato.">
+      aria-label="Loja vista em 3D com a câmera da MonitorIA: cada acontecimento vira um cartão com horário, e uma pergunta em português encontra o momento exato.">
       <defs>
         <filter id="hero-soft" x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="5" />
@@ -308,7 +308,7 @@ export function SceneHero() {
 export function SceneAgentInstall() {
   return (
     <svg className={styles.svgScene} viewBox="0 0 800 500" role="img"
-      aria-label="Janela do programa do MonitorIA no Windows, com instalação concluída, status conectado, versão e identificação.">
+      aria-label="Janela do programa da MonitorIA no Windows, com instalação concluída, status conectado, versão e identificação.">
       <Frame title="Programa MonitorIA" right="v1.0.0" />
 
       <rect x="120" y="86" width="560" height="330" rx="10" fill={C.panel} stroke={C.line} />
@@ -368,7 +368,7 @@ export function SceneCameraDiscovery() {
   ];
   return (
     <svg className={styles.svgScene} viewBox="0 0 800 500" role="img"
-      aria-label="Tela de descoberta do MonitorIA encontrando quatro câmeras automaticamente, já com a imagem de cada uma, sem digitar endereço.">
+      aria-label="Tela de descoberta da MonitorIA encontrando quatro câmeras automaticamente, já com a imagem de cada uma, sem digitar endereço.">
       <Frame title="Descoberta de câmeras" right="Rede local" />
       <Line x={28} y={82} size={19} fill={C.ink} weight={700} delay={0.2}>
         Procurando câmeras na rede
@@ -524,7 +524,7 @@ export function SceneEventCapture() {
 export function SceneSearchAnswer() {
   return (
     <svg className={styles.svgScene} viewBox="0 0 800 500" role="img"
-      aria-label="Pergunta escrita em português e resposta do MonitorIA com o horário exato e as imagens usadas como evidência.">
+      aria-label="Pergunta escrita em português e resposta da MonitorIA com o horário exato e as imagens usadas como evidência.">
       <Frame title="Assistente" right="90 perguntas no mês" />
       {/* pergunta */}
       <g className={styles.sIn} style={d(0.3)}>

@@ -182,7 +182,7 @@ export function Understands() {
           </p>
           <h2 className={styles.h2}>Ele não só guarda. Ele entende.</h2>
           <p className={styles.lede}>
-            O MonitorIA organiza os acontecimentos registrados e ajuda
+            A MonitorIA organiza os acontecimentos registrados e ajuda
             a pesquisar rotinas, relacionar fatos e acompanhar a saúde das câmeras.
           </p>
         </div>

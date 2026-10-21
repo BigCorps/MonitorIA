@@ -197,19 +197,19 @@ export const vipBoundaries = [
 
 export const vipFaq = [
   {
-    q: "Para quem o MonitorIA VIP foi feito?",
+    q: "Para quem a MonitorIA VIP foi feito?",
     a:
       "Para operações a partir de 10 câmeras que precisam de uma implantação acompanhada e de inteligência em escala: grandes empresas, indústrias, redes com múltiplas unidades e operações de segurança.",
   },
   {
-    q: "Qual é a diferença entre o MonitorIA padrão e o VIP?",
+    q: "Qual é a diferença entre a MonitorIA padrão e o VIP?",
     a:
       "No VIP, todas as câmeras usam o nível máximo de análise, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
   },
   {
     q: "Preciso trocar minhas câmeras?",
     a:
-      "Não quando a fonte já é compatível com o MonitorIA. O Projeto pode aproveitar câmeras conectadas por equipamentos existentes e também trabalhar com gravações locais em diferentes ambientes operacionais. A compatibilidade é validada antes do piloto.",
+      "Não quando a fonte já é compatível com a MonitorIA. O Projeto pode aproveitar câmeras conectadas por equipamentos existentes e também trabalhar com gravações locais em diferentes ambientes operacionais. A compatibilidade é validada antes do piloto.",
   },
   {
     q: "O piloto começa quando eu preencher o formulário?",
@@ -217,7 +217,7 @@ export const vipFaq = [
       "Não. O formulário apenas inicia a avaliação comercial. Se o cenário fizer sentido, um especialista cria o Projeto e envia um convite. Os 60 minutos só começam depois de Agent, câmeras, contexto e prontidão estarem concluídos.",
   },
   {
-    q: "O MonitorIA identifica pessoas pelo rosto ou lê placas?",
+    q: "A MonitorIA identifica pessoas pelo rosto ou lê placas?",
     a:
       "Não. O produto trabalha com acontecimentos e contexto observável, sem reconhecimento facial e sem leitura automática de placas. Continuidade entre câmeras é tratada como correspondência provável, não como identidade.",
   },

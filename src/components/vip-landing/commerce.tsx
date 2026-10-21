@@ -42,7 +42,7 @@ export function VipAssistant() {
           </h2>
           <p className={styles.lede}>
             Em vez de escolher uma câmera e começar a procurar, comece pela
-            dúvida. O MonitorIA cruza o contexto estruturado do Projeto e
+            dúvida. A MonitorIA cruza o contexto estruturado do Projeto e
             devolve horários, resumo e evidências para você continuar a
             investigação.
           </p>
@@ -170,7 +170,7 @@ export function VipPlans({
         </div>
 
         <div className={`${styles.includes} ${styles.reveal} ${vip.includes}`}>
-          <p className={styles.tableCaption}>Incluído no MonitorIA VIP</p>
+          <p className={styles.tableCaption}>Incluído na MonitorIA VIP</p>
           <ul className={`${styles.includesList} ${vip.includesList}`}>
             <li>Pesquisa IA com contexto do Projeto</li>
             <li>Inteligência entre câmeras</li>
@@ -208,7 +208,7 @@ export function VipTrial() {
               <span>Piloto acompanhado</span>
             </p>
             <h2 className={styles.h2}>
-              Veja o MonitorIA VIP trabalhando na sua própria operação antes
+              Veja a MonitorIA VIP trabalhando na sua própria operação antes
               de decidir.
             </h2>
             <p className={styles.lede}>

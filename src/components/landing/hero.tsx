@@ -46,7 +46,7 @@ export function LandingHeader() {
           href={playStoreUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Baixar o MonitorIA no Google Play"
+          aria-label="Baixar a MonitorIA no Google Play"
         >
           <img
             className={playStoreStyles.storeBadge}
@@ -62,7 +62,7 @@ export function LandingHeader() {
           href={microsoftStoreUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Baixar o MonitorIA na Microsoft Store"
+          aria-label="Baixar a MonitorIA na Microsoft Store"
         >
           <img
             className={playStoreStyles.storeBadge}
@@ -77,7 +77,7 @@ export function LandingHeader() {
           Entrar
         </Link>
         <a className={playStoreStyles.vipShortcut} href={vipConfig.url}
-          aria-label="Conhecer o MonitorIA VIP" title="MonitorIA VIP">
+          aria-label="Conhecer a MonitorIA VIP" title="MonitorIA VIP">
           VIP
         </a>
       </div>
