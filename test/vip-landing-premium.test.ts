@@ -31,7 +31,8 @@ test("copy VIP vende valor para os três públicos prioritários", async () => {
 
   assert.match(content, /Grandes empresas/);
   assert.match(content, /Empresas de segurança/);
-  assert.match(content, /Projetos científicos/);
+  assert.match(content, /Indústrias, centros logísticos e redes com múltiplas unidades/);
+  assert.doesNotMatch(content, /Projetos científicos/i);
   assert.match(content, /Dezenas de câmeras/);
   assert.match(content, /titleSecond: "Uma operação pesquisável\."/);
   assert.match(content, /continuidade/i);
@@ -123,7 +124,7 @@ test("hero VIP traz o texto aprovado sem duplicar selo dourado e amplia a anima�
     read("app/vip/landing/vip-landing.module.css"),
     read("src/components/landing/hero.tsx"),
   ]);
-  assert.match(content, /kicker: "MonitorIA VIP · Intensive"/);
+  assert.match(content, /kicker: "MonitorIA VIP · Operações em escala"/);
   assert.match(content, /titleFirst: "Dezenas de câmeras\."/);
   assert.match(content, /titleSecond: "Uma operação pesquisável\."/);
   assert.match(content, /Transforme acontecimentos das câmeras da sua empresa/);

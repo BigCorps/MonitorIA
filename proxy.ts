@@ -29,6 +29,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(canonical, 308);
   }
 
+  // URL única de anúncios: preserva UTMs e click IDs.
+  if (pathname === "/compatibilidade") {
+    const destination = request.nextUrl.clone();
+    destination.pathname = "/teste";
+    return NextResponse.redirect(destination, 308);
+  }
+
   // A raiz do subdomínio é a landing pública. O rewrite mantém
   // https://vip.monitoria.cam/ como URL canônica no navegador.
   if (isVip && pathname === "/") {

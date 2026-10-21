@@ -90,9 +90,10 @@ export default function PrivacidadePage() {
           <p>
             Recursos de continuidade de veículos podem comparar características
             visíveis, como tipo, cor, formato, área e proximidade temporal, dentro
-            de janelas configuradas. Recursos específicos de placa, quando
-            habilitados, devem ser usados pelo cliente de acordo com a finalidade
-            e a base legal aplicáveis.
+            de janelas configuradas. O MonitorIA não realiza leitura automática
+            de placas nem identifica proprietários ou condutores por placas. As
+            correlações visuais entre veículos são estimativas e não confirmam
+            identidade.
           </p>
 
           <h2>5. Finalidades</h2>

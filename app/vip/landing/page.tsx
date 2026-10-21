@@ -72,14 +72,13 @@ export const metadata: Metadata = {
       "Muitas câmeras deixam de ser muitas telas e viram uma operação pesquisável.",
     images: [`${vipConfig.url}/vip/landing/twitter-image`],
   },
-  // O VIP é uma venda consultiva. A página continua acessível pelo link,
-  // mas não deve entrar em aquisição orgânica nem competir com a landing padrão.
+  // Somente landing pública indexável em produção; VIP privado segue noindex.
   robots: {
-    index: false,
-    follow: false,
+    index: process.env.VERCEL_ENV === "production",
+    follow: process.env.VERCEL_ENV === "production",
     googleBot: {
-      index: false,
-      follow: false,
+      index: process.env.VERCEL_ENV === "production",
+      follow: process.env.VERCEL_ENV === "production",
       "max-image-preview": "large",
       "max-snippet": -1,
       "max-video-preview": -1,

@@ -20,7 +20,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: blockedPaths,
       },
     ],
-    sitemap: `${appConfig.url}/sitemap.xml`,
+    sitemap: [`${appConfig.url}/sitemap.xml`, "https://vip.monitoria.cam/vip-sitemap.xml"],
     host: appConfig.url,
   };
 }

@@ -1,7 +1,7 @@
 import type { VipPlanCode } from "@/src/vip/types";
 
 export const vipHero = {
-  kicker: "MonitorIA VIP · Intensive",
+  kicker: "MonitorIA VIP · Operações em escala",
   titleFirst: "Dezenas de câmeras.",
   titleSecond: "Uma operação pesquisável.",
   lede:
@@ -16,7 +16,7 @@ export const vipProof = [
     label: "Projetos desenhados para operações que já trabalham em escala.",
   },
   {
-    value: "Intensive",
+    value: "Análise detalhada",
     label: "O nível máximo de análise em todas as câmeras do Projeto VIP.",
   },
   {
@@ -50,7 +50,7 @@ export const vipSectors = [
     value: "Longos períodos",
     label:
       "Câmeras ao vivo e gravações locais viram uma base consultável por tempo, ambiente, acontecimento e contexto observável.",
-    sector: "Fábricas, Faculdades, Projetos científicos, etc",
+    sector: "Indústrias, centros logísticos e redes com múltiplas unidades",
     tone: "science",
     media: "sector-warehouse",
   },
@@ -104,7 +104,7 @@ export const vipValueSteps = [
     kicker: "Prova",
     title: "Veja valor no seu próprio ambiente antes de contratar",
     text:
-      "O piloto usa até 6 câmeras reais da operação em modo Intensive. Os 60 minutos só começam depois da prontidão técnica e geram uma prova de valor para a decisão.",
+      "O piloto usa até 6 câmeras reais da operação em análise detalhada. Os 60 minutos só começam depois da prontidão técnica e geram uma prova de valor para a decisão.",
     scene: "science",
   },
 ] as const;
@@ -199,17 +199,17 @@ export const vipFaq = [
   {
     q: "Para quem o MonitorIA VIP foi feito?",
     a:
-      "Para operações a partir de 10 câmeras que precisam de uma implantação acompanhada e de inteligência em escala: grandes empresas, empresas de segurança, centrais de monitoramento e projetos científicos.",
+      "Para operações a partir de 10 câmeras que precisam de uma implantação acompanhada e de inteligência em escala: grandes empresas, indústrias, redes com múltiplas unidades e operações de segurança.",
   },
   {
     q: "Qual é a diferença entre o MonitorIA padrão e o VIP?",
     a:
-      "No VIP, todas as câmeras usam o nível técnico Intensive, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
+      "No VIP, todas as câmeras usam o nível máximo de análise, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
   },
   {
     q: "Preciso trocar minhas câmeras?",
     a:
-      "Não quando a fonte já é compatível com o MonitorIA. O Projeto pode aproveitar câmeras conectadas por equipamentos existentes e também trabalhar com gravações locais em cenários científicos. A compatibilidade é validada antes do piloto.",
+      "Não quando a fonte já é compatível com o MonitorIA. O Projeto pode aproveitar câmeras conectadas por equipamentos existentes e também trabalhar com gravações locais em diferentes ambientes operacionais. A compatibilidade é validada antes do piloto.",
   },
   {
     q: "O piloto começa quando eu preencher o formulário?",

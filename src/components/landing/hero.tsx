@@ -36,7 +36,7 @@ export function LandingHeader() {
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
         <Link href="#planos">Planos</Link>
-        <Link href="/compatibilidade">Compatibilidade</Link>
+        <Link href="/teste">Verificar câmeras</Link>
         <Link href="/recursos">Recursos</Link>
         <Link href="#duvidas">Dúvidas</Link>
       </nav>

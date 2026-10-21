@@ -27,7 +27,7 @@ test("quiz has explicit consent, four outcomes and Lead only after confirmed sav
  assert.match(jsx,/PRÉVIA DE TESTE/);
 });
 test("ads page: noindex, no fictional customer, requirements and privacy",()=>{
- const p=read("app/compatibilidade/page.tsx");
+ const p=read("app/teste/page.tsx");
  assert.match(p,/index:false/);assert.match(p,/<QualificationQuiz\/>/);
  assert.match(p,/DVR e NVR/);assert.match(p,/Ring, Nest, Blink e Arlo/);
  assert.match(p,/\/dpa/);
@@ -48,4 +48,19 @@ test("GrowX usa destinatário VIP e Resend sem um segundo e-mail de ambiente",()
  assert.match(api,/notifyQualificationLead/);
  assert.match(api,/deliveries\.seller/);
  assert.match(api,/deliveries\.lead/);
+});
+
+test("URL de anúncios e SEO: VIP público indexável só em produção",()=>{
+ const proxy=read("proxy.ts");
+ assert.match(proxy,/pathname === "\/compatibilidade"/);
+ assert.match(proxy,/pathname = "\/teste"/);
+ assert.match(proxy,/NextResponse.redirect\(destination, 308\)/);
+ const vip=read("app/vip/landing/page.tsx");
+ assert.match(vip,/index: process.env.VERCEL_ENV === "production"/);
+ assert.match(read("app/vip/layout.tsx"),/index: false/);
+ assert.match(read("app/vip-sitemap.xml/route.ts"),/vipConfig.url/);
+ const landing=read("app/teste/page.tsx");
+ assert.match(landing,/canonical:"https:\/\/monitoria.cam\/teste"/);
+ assert.match(landing,/Windows ou Linux/);
+ assert.doesNotMatch(landing,/Windows 10|x64|ARM64|ONVIF|RTSP/);
 });

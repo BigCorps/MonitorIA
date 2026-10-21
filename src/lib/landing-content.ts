@@ -151,12 +151,12 @@ export const invoiceExample = {
   lines: [
     { label: "Detalhada", value: "R$ 149,90" },
     { label: "Atenta", value: "R$ 79,90" },
-    { label: "Essencial · 5%", value: "R$ 37,91" },
-    { label: "Essencial · 5%", value: "R$ 37,91" },
+    { label: "Essencial · 5%", value: "R$ 37,90" },
+    { label: "Essencial · 5%", value: "R$ 37,90" },
   ],
   subtotal: "R$ 309,60",
-  discount: "R$ 3,99",
-  total: "R$ 305,61",
+  discount: "R$ 4,00",
+  total: "R$ 305,60",
 } as const;
 
 /** §3.3 — teste gratuito. */
