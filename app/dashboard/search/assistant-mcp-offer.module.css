@@ -21,3 +21,9 @@
 }
 .details p { margin: 0 0 7px; font-size: 12px; line-height: 1.55; }
 .details a { font-size: 12px; font-weight: 650; color: #166f67; text-decoration: underline; text-underline-offset: 3px; }
+
+.dark .feedback { color: #c4cbd0; }
+.dark .feedback:hover, .dark .feedback:focus-visible { color: #f0cf72; }
+.dark .details { border-color: #50431f; background: #141713; color: #e1e7de; }
+.dark .details p { color: #d2d9d2; }
+.dark .details a { color: #efcf72; }
