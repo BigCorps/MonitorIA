@@ -4,9 +4,10 @@ import {questions,classifyLead,qualificationMessage,type Answers,type AnswerKey}
 import {trackEvent,trackEventOnce} from "@/src/lib/analytics";
 import {measureMetaAdsLeadOnce} from "@/src/lib/meta-ads";
 import styles from "./compatibility.module.css";
+import {appConfig} from "@/src/lib/app-config";
 
 type SubmissionResult={grade:"hot"|"vip"|"warm"|"review";next:"trial"|"vip"|"technical";reason:string;compatibility:"likely"|"needs_review"};
-type Confirmed={preview:boolean;saved:boolean;result:SubmissionResult;leadId?:string};
+type Confirmed={preview:boolean;saved:boolean;pending?:boolean;result:SubmissionResult;leadId?:string};
 
 export function QualificationQuiz(){
  const [step,setStep]=useState(0);
@@ -60,6 +61,14 @@ export function QualificationQuiz(){
   }catch(reason){setError(reason instanceof Error?reason.message:"Tente novamente em instantes.");}
   finally{setBusy(false);}
  };
+ const fallbackWhatsApp = appConfig.whatsappUrl.split("?")[0] + "?text=" + encodeURIComponent([
+ "Olá! Quero ajuda com a pré-qualificação do MonitorIA.",
+ "Nome: " + lead.leadName,
+ "Empresa/local: " + lead.companyName,
+ "E-mail: " + lead.email,
+ "WhatsApp: " + lead.whatsapp,
+ ...questions.map(q=>q.title + " " + (q.options.find(option=>option[0]===answers[q.key])?.[1]||"Não informado")),
+ ].join("\n"));
  const [grade,setGrade]=useState<SubmissionResult|null>(null);
  useEffect(()=>{setGrade(complete?classifyLead(answers as Answers):null);},[answers,complete]);
  return (
@@ -70,12 +79,13 @@ export function QualificationQuiz(){
    </div>
    {confirmed?(
     <div className={styles.result} role="status">
-     {confirmed.preview?<p className={styles.previewBadge}>PRÉVIA DE TESTE — dados não gravados nem enviados ao comercial</p>:<p className={styles.savedBadge}>Avaliação registrada com sucesso</p>}
+     {confirmed.preview?<p className={styles.previewBadge}>PRÉVIA DE TESTE — dados não gravados nem enviados ao comercial</p>:confirmed.pending?<p className={styles.previewBadge}>Avaliação concluída, mas os dados ainda NÃO foram enviados. Para receber atendimento, envie seu resumo pelo WhatsApp abaixo.</p>:<p className={styles.savedBadge}>Avaliação registrada com sucesso</p>}
      <span className={styles.successIcon} aria-hidden="true">✓</span>
      <h3>{qualificationMessage(confirmed.result.grade)}</h3>
      <p>{confirmed.result.reason}</p>
      {confirmed.result.compatibility==="likely"?<p className={styles.small}>Indicação preliminar: a conexão real depende do modelo da câmera, da fonte de vídeo e do computador.</p>:null}
      <div className={styles.resultActions}>
+      {confirmed.pending?<a className={styles.primaryButton} href={fallbackWhatsApp} target="_blank" rel="noopener noreferrer">Enviar meu diagnóstico pelo WhatsApp</a>:null}
       {confirmed.result.next==="trial"?(
        <a className={styles.primaryButton} href="/login?criar=1">Começar meu teste grátis</a>
       ):confirmed.result.next==="vip"?(

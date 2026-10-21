@@ -43,7 +43,7 @@ export async function POST(request:Request){
  const result=classifyLead(input.answers);
  // Zero gravações, notificações ou eventos comerciais no ambiente Preview.
  if(process.env.VERCEL_ENV!=="production")return NextResponse.json({ok:true,preview:true,saved:false,result});
- if(process.env.MONITORIA_LEAD_QUALIFICATION_ENABLED!=="true")return NextResponse.json({error:"Pré-qualificação temporariamente indisponível."},{status:503});
+ if(process.env.MONITORIA_LEAD_QUALIFICATION_ENABLED!=="true")return NextResponse.json({ok:true,preview:false,saved:false,pending:true,result});
  try {
   const admin=createAdminClient();
 

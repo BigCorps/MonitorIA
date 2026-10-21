@@ -7,6 +7,7 @@ test("marketing lead is never persisted or notified from preview",()=>{
  assert.match(api,/process\.env\.VERCEL_ENV!=="production"/);
  assert.match(api,/preview:true,saved:false/);
  assert.match(api,/MONITORIA_LEAD_QUALIFICATION_ENABLED/);
+ assert.match(api,/preview:false,saved:false,pending:true/);
  assert.match(api,/contactConsent:z\.literal\(true\)/);
  assert.match(api,/\.insert\(/);
  assert.match(api,/sales_operators/);
