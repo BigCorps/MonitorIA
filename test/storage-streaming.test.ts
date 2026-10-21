@@ -24,6 +24,8 @@ test("storage shows navigation and loading before slow metrics, then streams the
     if (name.endsWith("/auth")) return { requireAuthenticatedUser: async () => ({ id: "user", email: "test@example.com" }) };
     if (name.endsWith("/dashboard-data")) return { getCurrentOrganization: async () => ({ id: "org", name: "Example" }) };
     if (name.endsWith("/retention-data")) return { getOrganizationRetentionUsage: () => usage, formatStorageBytes: () => "0 B" };
+    if (name === "./storage-shell") return { StorageShell: ({children}: any) => React.createElement("main", null, React.createElement("nav", null, "Configurações"), children) };
+    if (name.endsWith("/computer-storage")) return { getComputerStorage: async () => [] };
     if (name === "../dashboard-sidebar") return { DashboardSidebar: () => React.createElement("aside", null, "Menu") };
     if (name === "../dashboard-section-tabs") return { DashboardSectionTabs: () => React.createElement("nav", null, "Configurações") };
     if (name === "./storage-loading") return { StorageLoading: () => React.createElement("div", { role: "status" }, "Calculando os dados armazenados") };
