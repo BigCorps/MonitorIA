@@ -50,7 +50,7 @@ test("OpenAI retries an invalid scope once, validates the repair, and counts bot
     };
     const result = await api.planAssistantQuery({
       ...base, organizationId: "standard",
-      message: "Analise a saúde das câmeras e explique quais estão com falhas",
+      message: "Explique o que parece diferente na operação",
       authorizeProvider: async () => { authorizations++; },
     });
     assert.equal(result.source, "openai_fallback_v2");
@@ -65,7 +65,7 @@ test("OpenAI retries an invalid scope once, validates the repair, and counts bot
     state.responses = [invalid, invalid];
     const degraded = await api.planAssistantQuery({
       ...base, organizationId: "standard",
-      message: "Analise a saúde das câmeras e explique quais estão com falhas",
+      message: "Explique o que parece diferente na operação",
       authorizeProvider: async () => {},
     });
     assert.equal(degraded.source, "deterministic_after_fallback");
