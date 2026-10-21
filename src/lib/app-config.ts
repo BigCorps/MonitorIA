@@ -6,8 +6,8 @@ const whatsappMessage = encodeURIComponent(
  * SLOGAN — FONTE ÚNICA
  * ---------------------------------------------------------------------------
  * O slogan estava escrito à mão em quatro lugares e havia divergido em três
- * versões diferentes: "A MonitorIA lembra" aqui, "O MonitorIA lembra" no
- * herói e no login, e "A IA lembra" no README.
+ * versões diferentes e não canônicas. O feminino “a MonitorIA” agora é
+ * obrigatório em todo o produto; ver AGENTS.md para evitar regressões.
  *
  * Agora existe um só lugar. Quem precisa da frase inteira usa
  * `appConfig.slogan`; quem precisa das duas metades separadas — só o herói,
@@ -22,7 +22,7 @@ const whatsappMessage = encodeURIComponent(
  */
 const sloganParts = {
   first: "Sua câmera vê,",
-  second: "o MonitorIA lembra!",
+  second: "a MonitorIA lembra!",
 } as const;
 
 export const appConfig = {

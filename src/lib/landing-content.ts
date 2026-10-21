@@ -14,7 +14,7 @@ import { appConfig } from "./app-config";
  * DVR e NVR ficam: o público conhece e são a prova de que falamos
  * a língua dele.
  *
- * O produto é "o MonitorIA" (masculino). Ver appConfig.slogan.
+ * O nome do produto é sempre "a MonitorIA" (feminino). Ver appConfig.slogan e AGENTS.md.
  */
 
 /* ==========================================================================

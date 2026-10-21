@@ -110,7 +110,7 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
     read("src/lib/app-config.ts"),
   ]);
   assert.match(config, /first: "Sua câmera vê,"/);
-  assert.match(config, /second: "o MonitorIA lembra!"/);
+  assert.match(config, /second: "a MonitorIA lembra!"/);
   assert.match(hero, /<span className=\{styles\.heroSlogan\}>\{appConfig\.sloganParts\.first\}<\/span>/);
   assert.match(hero, /\{appConfig\.sloganParts\.second\}/);
   assert.match(hero, /Suas câmeras já gravam/);
