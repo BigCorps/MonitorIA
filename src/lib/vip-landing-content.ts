@@ -240,3 +240,15 @@ export const vipFaq = [
       "Sim. A Pesquisa IA do VIP foi desenhada para consultar o contexto do Projeto: períodos, locais, câmeras, saúde, rotinas, processos e continuidades. O saldo de interações segue a política comercial da conta e pode receber pacotes adicionais.",
   },
 ] as const;
+
+// Compartilhado pela página pública e pelo JSON-LD; o checkout VIP continua assistido.
+export function vipFaqForCheckout(cardEnabled: boolean) {
+  return vipFaq.map((item) => ({
+    ...item,
+    a: item.q === "Como funciona o pagamento?"
+      ? cardEnabled
+        ? "Após proposta e aceite, a empresa paga por Pix ou cartão de crédito no checkout habilitado. O contrato segue os termos mensais ou anuais; cartão não é uma assinatura automática."
+        : "Após proposta e aceite, o pagamento é por Pix. O contrato pode ser mensal ou anual, com base anual pré-paga e excedentes mensais."
+      : item.a,
+  }));
+}

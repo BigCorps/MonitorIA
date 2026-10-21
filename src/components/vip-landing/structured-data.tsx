@@ -1,6 +1,7 @@
 import type { VipPlanCatalogEntry } from "@/src/vip/types";
 import { vipConfig } from "@/src/vip/config";
-import { vipFaq } from "@/src/lib/vip-landing-content";
+import { vipFaqForCheckout } from "@/src/lib/vip-landing-content";
+import { cardBillingEnabled } from "@/src/lib/billing/infinitepay-card";
 
 export function VipStructuredData({
   plans,
@@ -55,7 +56,7 @@ export function VipStructuredData({
         "@type": "FAQPage",
         "@id": `${vipConfig.url}/#faq`,
         inLanguage: "pt-BR",
-        mainEntity: vipFaq.map((item) => ({
+        mainEntity: vipFaqForCheckout(cardBillingEnabled()).map((item) => ({
           "@type": "Question",
           name: item.q,
           acceptedAnswer: {

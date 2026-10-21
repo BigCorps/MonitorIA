@@ -8,7 +8,7 @@ import {
   trialIsLive,
   trialNote,
   discountTiers,
-  faq,
+  landingFaqForCheckout,
   integration,
   invoiceExample,
   landingPlans,
@@ -266,16 +266,10 @@ export function Faq() {
         </div>
 
         <div className={`${styles.faqList} ${styles.stagger}`}>
-          {faq.map((item) => (
+          {landingFaqForCheckout(cardEnabled).map((item) => (
             <details className={styles.faqItem} key={item.q}>
               <summary>{item.q}</summary>
-              <p className={styles.faqAnswer}>
-                {item.q === "Como é o pagamento?"
-                  ? cardEnabled
-                    ? "Pix ou cartão de crédito conforme as opções liberadas no checkout InfinitePay. O pagamento é por fatura; não existe cobrança automática no cartão."
-                    : "O pagamento disponível é Pix, por fatura, sem cobrança automática. Não precisa de cartão para testar."
-                  : item.a}
-              </p>
+              <p className={styles.faqAnswer}>{item.a}</p>
             </details>
           ))}
         </div>

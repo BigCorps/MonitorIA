@@ -385,3 +385,16 @@ export const faq = [
     a: "Primeiro são usadas as 90 perguntas incluídas no mês; depois, qualquer saldo extra que você tenha contratado. Sem saldo, a Pesquisa IA oferece um pacote adicional, sem cobrança automática. Abrir acontecimentos, pesquisar por texto, aplicar filtros, ver gráficos, exportar, respostas que falharam e perguntas canceladas antes de concluir não consomem a franquia.",
   },
 ] as const;
+
+// Respostas compartilhadas entre FAQ visual e dados estruturados. A flag é
+// consultada no servidor; cartão só é divulgado quando o checkout está ativo.
+export function landingFaqForCheckout(cardEnabled: boolean) {
+  return faq.map((item) => ({
+    ...item,
+    a: item.q === "Como é o pagamento?"
+      ? cardEnabled
+        ? "Pix ou cartão de crédito conforme as opções liberadas no checkout InfinitePay. O pagamento é por fatura; não existe cobrança automática no cartão."
+        : "O pagamento disponível é Pix, por fatura, sem cobrança automática. Não precisa de cartão para testar."
+      : item.a,
+  }));
+}

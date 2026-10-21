@@ -3,7 +3,7 @@ import {
   vipAssistantExamples,
   vipAssistantIncludes,
   vipBoundaries,
-  vipFaq,
+  vipFaqForCheckout,
   vipPlanPositioning,
   vipTrialFacts,
 } from "@/src/lib/vip-landing-content";
@@ -291,19 +291,13 @@ export function VipFaq() {
         </div>
 
         <div className={styles.faqList}>
-          {vipFaq.map((item) => (
+          {vipFaqForCheckout(cardEnabled).map((item) => (
             <details
               className={`${styles.faqItem} ${vip.faqItem}`}
               key={item.q}
             >
               <summary>{item.q}</summary>
-              <p className={styles.faqAnswer}>
-                {item.q === "Como funciona o pagamento?"
-                  ? cardEnabled
-                    ? "Após proposta e aceite, a empresa paga por Pix ou cartão de crédito no checkout habilitado. O contrato segue os termos mensais ou anuais; cartão não é uma assinatura automática."
-                    : "Após proposta e aceite, o pagamento é por Pix. O contrato pode ser mensal ou anual, com base anual pré-paga e excedentes mensais."
-                  : item.a}
-              </p>
+              <p className={styles.faqAnswer}>{item.a}</p>
             </details>
           ))}
         </div>

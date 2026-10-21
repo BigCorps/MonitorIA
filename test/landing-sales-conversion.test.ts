@@ -33,7 +33,8 @@ test("landing padrão vende a dor antes de apresentar setores", async () => {
   assert.match(hero, /appConfig\.sloganParts\.first/);
   assert.match(hero, /appConfig\.sloganParts\.second/);
   assert.doesNotMatch(hero, /Você já tem câmeras\.|Encontre o que elas viram\./);
-  assert.match(hero, /Testar nas minhas câmeras/);
+  assert.match(hero, /Testar grátis/);
+  assert.match(page, /<SearchDemonstration experience="standard" \/>/);
 });
 
 test("VIP preserva hero premium e antecipa dor + prova antes dos setores", async () => {
@@ -47,8 +48,9 @@ test("VIP preserva hero premium e antecipa dor + prova antes dos setores", async
   assert.match(page, /<VipSectors \/>/);
   assert.ok(page.indexOf("<VipProblem />") < page.indexOf("<VipSectors />"));
   assert.ok(page.indexOf("<SalesProof experience=\"vip\" />") < page.indexOf("<VipSectors />"));
-  assert.match(content, /Grandes operações com/);
-  assert.match(content, /titleSecond: "memória pesquisável\."/);
+  assert.match(content, /Dezenas de câmeras/);
+  assert.match(content, /titleSecond: "Uma operação pesquisável\."/);
+  assert.match(page, /<SearchDemonstration experience="vip" \/>/);
 });
 
 test("prova comercial não inventa ROI nem economia", async () => {
@@ -111,10 +113,9 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
   assert.match(config, /second: "o MonitorIA lembra!"/);
   assert.match(hero, /<span className=\{styles\.heroSlogan\}>\{appConfig\.sloganParts\.first\}<\/span>/);
   assert.match(hero, /\{appConfig\.sloganParts\.second\}/);
-  assert.match(hero, /Em vez de rebobinar horas de DVR/);
-  assert.match(hero, /às evidências e ao trecho que importa\./);
-  assert.match(hero, /Teste em tempo real e configure tudo sozinho em cerca de 10 minutos/);
-  assert.equal((hero.match(/configure tudo sozinho em cerca de 10 minutos/g) ?? []).length, 1);
+  assert.match(hero, /Suas câmeras já gravam/);
+  assert.match(hero, /Encontre acontecimentos com IA/);
+  assert.doesNotMatch(hero, /em cerca de 10 minutos/);
   assert.match(hero, /styles\.standardHero/);
   assert.match(css, /\.standardHero \.heroGrid\s*\{\s*grid-template-columns: minmax\(0, 0\.728fr\) minmax\(0, 1\.272fr\);/);
   assert.equal((1.272 / 2) / (1.06 / 2), 1.2);
@@ -122,7 +123,7 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
   assert.doesNotMatch(vipHero, /styles\.standardHero/);
 });
 
-test("hero Standard e VIP exibem dois CTAs largos e quatro benefícios distribuídos no desktop", async () => {
+test("hero Standard e VIP preservam dois CTAs largos e benefícios legíveis no desktop", async () => {
   const [standard, vip, layout] = await Promise.all([
     read("src/components/landing/hero.tsx"),
     read("src/components/vip-landing/hero.tsx"),
@@ -137,16 +138,16 @@ test("hero Standard e VIP exibem dois CTAs largos e quatro benefícios distribu�
     assert.ok(hero.indexOf("styles.heroActions") < hero.indexOf("styles.heroMedia"));
     assert.ok(hero.indexOf("styles.heroMedia") < hero.indexOf("styles.heroProof"));
   }
-  assert.equal((standard.match(/className=\{styles\.proofItem\}/g) || []).length, 4);
+  assert.equal((standard.match(/className=\{styles\.proofItem\}/g) || []).length, 3);
   assert.match(vip, /vipProof\.map/);
   assert.match(layout, /@media \(min-width: 1060px\)\s*\{\s*\.heroAlignedGrid/);
   assert.match(layout, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(layout, /\.heroAlignedGrid > \.heroProof[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(layout, /\.heroAlignedGrid > \.heroMedia[\s\S]*?align-self: start;/);
   assert.match(standard, /cta=\{heroPrimaryCta\}/);
-  assert.match(standard, /cta=\{accountCta\}/);
+  assert.match(standard, /cta=\{heroSecondaryCta\}/);
   assert.match(vip, /href="#contato"/);
-  assert.match(vip, /href="#como-funciona"/);
+  assert.match(vip, /href="#planos"/);
 });
 
 test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda direita", async () => {
@@ -168,7 +169,7 @@ test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda dire
   assert.match(std, /cta=\{heroPrimaryCta\}/);
   assert.match(std, /cta=\{accountCta\}/);
   assert.match(vip, /data-vip-event="hero_contact"/);
-  assert.match(vip, /data-vip-event="hero_how_it_works"/);
+  assert.match(vip, /data-vip-event="hero_plans"/);
 });
 
 test("no mobile ambas as landings apresentam título, animação, CTAs e só depois os textos", async () => {
@@ -186,9 +187,9 @@ test("no mobile ambas as landings apresentam título, animação, CTAs e só dep
     assert.equal((hero.match(/styles\.heroIntro/g) || []).length, 1);
     assert.equal((hero.match(/styles\.heroDetails/g) || []).length, 1);
   }
-  assert.match(standard, /Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT/);
-  assert.match(standard, /Se precisar de ajuda, basta chamar o suporte em tempo real/);
-  assert.match(standard, /R\$ 39,90\*/);
+  assert.match(standard, /Suas câmeras já gravam/);
+  assert.match(standard, /compatibility\.short/);
+  assert.match(standard, /A partir de R\$ 39,90/);
   assert.match(css, /@media \(max-width: 1059px\)[\s\S]*?\.heroAlignedGrid > \.heroCopy\s*\{\s*display: contents;/);
   const rows: Array<[string, number]> = [
     [".heroIntro", 1], [".heroMedia", 2], [".heroActions", 3],
