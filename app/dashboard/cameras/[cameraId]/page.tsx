@@ -86,7 +86,7 @@ export default async function CameraDetailPage({ params, searchParams }: Props) 
               </span>
               <h1>Configure {camera.name}</h1>
               <p>
-                Assim que uma imagem real estiver disponível, o MonitorIA
+                Assim que uma imagem real estiver disponível, a MonitorIA
                 prepara uma sugestão de perfil. Você só precisa conferir e aprovar.
               </p>
             </div>

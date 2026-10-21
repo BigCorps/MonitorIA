@@ -288,7 +288,7 @@ export default async function SessionDetailPage({
 
               <p className={styles.technicalNote}>
                 Pessoas e correspondências entre registros são estimativas
-                visuais. O MonitorIA não usa reconhecimento facial para
+                visuais. A MonitorIA não usa reconhecimento facial para
                 identificar pessoas.
               </p>
             </div>

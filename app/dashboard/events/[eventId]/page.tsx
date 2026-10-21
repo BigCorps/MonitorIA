@@ -649,7 +649,7 @@ export default async function EventDetailPage({
               <p>
                 Sua resposta corrige este acontecimento imediatamente.
                 Correções semelhantes podem gerar uma sugestão de
-                refinamento no futuro, mas o MonitorIA não muda regras
+                refinamento no futuro, mas a MonitorIA não muda regras
                 sozinho.
               </p>
             </div>

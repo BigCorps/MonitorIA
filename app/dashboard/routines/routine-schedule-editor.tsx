@@ -269,7 +269,7 @@ export function RoutineScheduleEditor({
         ) : null}
 
         <small className={styles.scheduleFootnote}>
-          O horário informado não altera o que o MonitorIA aprendeu. Os dois
+          O horário informado não altera o que a MonitorIA aprendeu. Os dois
           ficam separados para comparar o esperado com o comportamento observado.
         </small>
       </div>
