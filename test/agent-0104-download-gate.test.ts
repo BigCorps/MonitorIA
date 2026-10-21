@@ -14,7 +14,7 @@ test("v104 download gate needs explicit version and every exact versioned GitHub
     for (const key of keys) delete process.env[key];
     assert.equal(installerUrlFor("windows"), DEFAULT_INSTALLER_URLS.windows);
     process.env.AGENT_RECOMMENDED_VERSION = "1.0.4";
-    assert.equal(installerUrlFor("linux-x64"), DEFAULT_INSTALLER_URLS["linux-x64"]);
+    assert.equal(installerUrlFor("linux-x64"), "", "partial production configuration must fail closed");
 
     process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION = "1.0.4";
     assert.equal(installerUrlFor("windows"), "", "never serve 1.0.3 under v104 gate");
