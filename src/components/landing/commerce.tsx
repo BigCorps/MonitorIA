@@ -126,10 +126,9 @@ export function Plans() {
 /**
  * Assistente.
  *
- * Invertido: antes a seção abria explicando o limite de uso — vendia a
- * fatura, não o produto. Agora a capacidade vem primeiro, a cota mensal
- * desceu para nota de rodapé do cartão da direita, e a integração com
- * ChatGPT e Claude entrou aqui em vez de virar uma seção própria.
+ * A capacidade da Pesquisa IA vem primeiro. A franquia mensal é explicada
+ * nos planos e nas perguntas frequentes, separadamente das integrações
+ * com ChatGPT e Claude.
  */
 export function Assistant() {
   return (
@@ -180,11 +179,6 @@ export function Assistant() {
               ))}
             </ul>
           </div>
-          <p className={styles.assistantQuotaNote}>
-            <strong>90 perguntas incluídas por mês, por empresa.</strong>{" "}
-            Pesquisas por texto, filtros, gráficos e exportações não consomem
-            essa franquia. Sem cobrança automática por perguntas extras.
-          </p>
         </div>
       </div>
     </section>
