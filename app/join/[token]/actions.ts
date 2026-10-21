@@ -109,7 +109,7 @@ async function auditInvite(input: {
 }
 
 /**
- * Convites corporativos usam um código próprio do MonitorIA.
+ * Convites corporativos usam um código próprio da MonitorIA.
  *
  * O link do convite não autentica ninguém. Scanners corporativos podem abri-lo
  * sem consumir o acesso; a confirmação depende de um código de 6 dígitos que
@@ -199,7 +199,7 @@ export async function sendTeamInviteAccessCodeAction(formData: FormData) {
       token,
       "error",
       delivery.error === "resend_from_not_configured"
-        ? "O e-mail de acesso ainda não está configurado corretamente. A administração do MonitorIA foi avisada."
+        ? "O e-mail de acesso ainda não está configurado corretamente. A administração da MonitorIA foi avisada."
         : "Não foi possível enviar o código por e-mail agora. Tente novamente.",
     );
   }

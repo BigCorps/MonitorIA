@@ -33,7 +33,7 @@ export default function Page() {
       >
         <Link href="/integrations/monitoria-mcp">← MonitorIA MCP</Link>
 
-        <h1>Privacidade do MonitorIA MCP</h1>
+        <h1>Privacidade da MonitorIA MCP</h1>
         <p>
           <strong>Última atualização: 30 de setembro de 2026.</strong>
         </p>
@@ -82,7 +82,7 @@ export default function Page() {
               a consulta operacional adequada.
             </li>
             <li>
-              <strong>Dados operacionais do MonitorIA:</strong> informações de
+              <strong>Dados operacionais da MonitorIA:</strong> informações de
               locais e câmeras, acontecimentos, horários, descrições, estados
               visuais, sessões operacionais, pessoas e veículos observados,
               continuidade probabilística, rotinas, processos, alertas e
@@ -118,7 +118,7 @@ export default function Page() {
             chamada.
           </p>
           <p>
-            As ferramentas públicas do MonitorIA MCP não são projetadas para
+            As ferramentas públicas da MonitorIA MCP não são projetadas para
             solicitar senhas de câmera, chaves de API, códigos MFA/OTP, dados de
             cartão de pagamento, números de documentos governamentais ou outras
             credenciais secretas. Não envie esse tipo de informação como texto
@@ -150,7 +150,7 @@ export default function Page() {
             </li>
           </ul>
           <p>
-            O conjunto público do MonitorIA MCP é somente leitura: ele não apaga
+            O conjunto público da MonitorIA MCP é somente leitura: ele não apaga
             acontecimentos, não altera configurações e não controla câmeras.
           </p>
         </section>
@@ -171,7 +171,7 @@ export default function Page() {
           </p>
           <p>
             Correspondências de pessoas e veículos são probabilísticas e não
-            representam identidade civil. O MonitorIA não usa reconhecimento
+            representam identidade civil. A MonitorIA não usa reconhecimento
             facial no conector.
           </p>
           <p>
@@ -196,7 +196,7 @@ export default function Page() {
               aplicáveis ao ChatGPT.
             </li>
             <li>
-              <strong>Fornecedores de infraestrutura do MonitorIA:</strong>{" "}
+              <strong>Fornecedores de infraestrutura da MonitorIA:</strong>{" "}
               serviços necessários para autenticação, banco de dados,
               armazenamento, hospedagem, execução do backend, segurança e
               disponibilidade. A relação atual está em{" "}
@@ -208,7 +208,7 @@ export default function Page() {
               válida, proteger direitos ou responder a incidente de segurança.
             </li>
           </ul>
-          <p>O MonitorIA não vende dados pessoais tratados pelo MCP.</p>
+          <p>A MonitorIA não vende dados pessoais tratados pelo MCP.</p>
         </section>
 
         <section style={sectionStyle}>
@@ -219,7 +219,7 @@ export default function Page() {
               argumentos e o conteúdo integral da resposta não são copiados para
               o registro de auditoria MCP. Eles são processados durante a
               execução da ferramenta. Os dados de origem permanecem sujeitos aos
-              prazos próprios do MonitorIA.
+              prazos próprios da MonitorIA.
             </li>
             <li>
               <strong>Auditoria técnica do MCP:</strong> a política operacional
@@ -240,7 +240,7 @@ export default function Page() {
               conta ou atendimento de solicitação de privacidade aplicável.
             </li>
             <li>
-              <strong>Dados de origem do MonitorIA:</strong> a referência
+              <strong>Dados de origem da MonitorIA:</strong> a referência
               operacional atual é de 3 dias para frames temporários, 365 dias para
               keyframes e metadados de acontecimentos e 30 dias para clipes
               preservados, podendo variar conforme plano, configuração e
@@ -255,7 +255,7 @@ export default function Page() {
           <p>O usuário pode:</p>
           <ul style={listStyle}>
             <li>
-              escolher quais organizações do MonitorIA autoriza para o cliente
+              escolher quais organizações da MonitorIA autoriza para o cliente
               MCP;
             </li>
             <li>
@@ -276,7 +276,7 @@ export default function Page() {
             </li>
           </ul>
           <p>
-            Revogar o MonitorIA MCP impede novas consultas pelo grant revogado,
+            Revogar a MonitorIA MCP impede novas consultas pelo grant revogado,
             mesmo que um token previamente emitido ainda não tenha atingido seu
             vencimento técnico.
           </p>

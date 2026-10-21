@@ -39,7 +39,7 @@ function salesTrialError(message: string) {
     return "Um dos computadores selecionados já foi utilizado em outro teste gratuito.";
   }
   if (normalized.includes("device_trial_already_used")) {
-    return "Um dos computadores selecionados já utilizou um teste gratuito do MonitorIA.";
+    return "Um dos computadores selecionados já utilizou um teste gratuito da MonitorIA.";
   }
   if (normalized.includes("user_trial_already_used")) {
     return "Este usuário já utilizou um teste gratuito em outra empresa.";
@@ -186,7 +186,7 @@ export async function startSalesTrialAction() {
       encodeURIComponent(
         result.duplicate === true
           ? `Sua demonstração de ${duration} já estava em andamento.`
-          : `Demonstração iniciada. O MonitorIA já está analisando as câmeras durante ${duration}.`,
+          : `Demonstração iniciada. A MonitorIA já está analisando as câmeras durante ${duration}.`,
       ),
   );
 }
