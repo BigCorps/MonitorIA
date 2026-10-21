@@ -1,17 +1,11 @@
 name: Gate 2 - MonitorIA Agent v1.0.4 compiled runtime
 
 on:
-  pull_request:
-    paths:
-      - "agent/**"
-      - "src/lib/agent-installation-proof.ts"
-      - "src/lib/agent-proof-request.ts"
-      - "src/lib/agent-auth.ts"
-      - "app/api/agent/installation/**"
-      - "test/agent-0104-*.test.ts"
-      - "supabase/migrations/*agent_v104*.sql"
-      - ".github/workflows/validate-agent-v104-runtime.yml"
   workflow_dispatch:
+
+concurrency:
+  group: gated-validate-agent-v104-runtime-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

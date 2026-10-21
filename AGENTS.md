@@ -29,9 +29,9 @@ Documentos removidos ou commits antigos explicam como chegamos até aqui, mas n�
 
 ## 3. Agent congelado
 
-O Core atual é **MonitorIA Agent 1.0.3**.
+O Core 1.0.3 é a fundação de compatibilidade; **a distribuição Agent 1.0.5** foi aprovada, com pacote Windows piloto validado e release oficial sendo preparada. A versão exata publicada deve ser conferida em GitHub Releases, não presumida.
 
-**Não alterar `agent/**`, installers, hosts nativos, FFmpeg local ou workflows de release do Agent** em Gates web/backend/comerciais. Melhorias de runtime local ficam em `docs/MONITORIA-AGENT-1.0.4-BACKLOG.md` e só entram numa atualização 1.0.4 consolidada.
+**Não alterar `agent/**`, instaladores, hosts nativos, FFmpeg local ou workflows de release do Agent** em tarefas web/backend/comerciais. Manter correções do Agent em branches e validar a versão atual antes de distribuir. A atualização dos instaladores exige gate e autorização de publicação.
 
 Atenção: `agent/package.json` ainda contém superfícies legadas 1.0.2. Não “corrigir” isso isoladamente. O contrato 1.0.3 usa `agent/src/index-v103.ts` e os workflows específicos de 1.0.3.
 
@@ -94,6 +94,7 @@ Fluxo oficial da BigCorps:
 - Alterações médias/grandes usam branch temporária. Alterações pequenas e seguras só podem ir direto para `main` com autorização explícita. Nunca fazer merge na `main` sem aprovação explícita.
 - Mudanças que exigem validação visual/web, depois de aprovadas, devem ser levadas à branch permanente `staging`, usada para Preview da Vercel. Não usar `staging` desnecessariamente para alterações sem validação visual.
 - GitHub Actions fazem parte da validação; executar somente workflows relevantes. No MonitorIA, não compilar Agent/Windows/Linux/release nativa quando a alteração for somente web, dashboard, CSS, texto, documentação ou configuração de agentes. O Agent 1.0.3 continua congelado.
+- Política anti-desperdício, obrigatório: ler `docs/operations/GITHUB-ACTIONS-COST-GATES.md` antes de editar CI, Agent ou criar workflows. Nunca reativar build Windows/Linux/assinatura em todo push ou PR. Para mudanças exclusivamente web/documentação, não executar gates nativos. Usar `workflow_dispatch` para suítes de upgrade nativo e releases; concorrência cancelável apenas para validação PR, nunca para builds assinados.
 - Executar check/test e build somente conforme o escopo da mudança. Build local pode depender de variáveis disponíveis somente na Vercel; nesse caso usar check/test + GitHub Actions/Vercel do mesmo SHA conforme aplicável. Verificar erros de runtime quando aplicável.
 
 Antes de considerar a implementação concluída, informar: branch, commit, arquivos alterados, testes executados, resultado, limitações/riscos e se está pronto para Preview, teste manual ou merge.
