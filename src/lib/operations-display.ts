@@ -34,7 +34,7 @@ function cameraHealthPresentation(alert: OperationalAlert) {
       return {
         title: "Sem nova verificação da imagem",
         summary:
-          "O MonitorIA não recebeu uma nova verificação visual desta câmera no intervalo esperado.",
+          "A MonitorIA não recebeu uma nova verificação visual desta câmera no intervalo esperado.",
         recommendation:
           "Confira se a câmera e o computador do Agent estão ligados e com conexão de rede.",
       };
@@ -163,16 +163,16 @@ function basePresentation(alert: OperationalAlert) {
       return {
         title: "Agent sem comunicação",
         summary:
-          "O computador responsável por enviar as imagens deixou de se comunicar com o MonitorIA.",
+          "O computador responsável por enviar as imagens deixou de se comunicar com a MonitorIA.",
         recommendation:
-          "Confira se o computador está ligado, conectado à internet e com o serviço MonitorIA em execução.",
+          "Confira se o computador está ligado, conectado à internet e com o serviça MonitorIA em execução.",
         categoryLabel: "Conexão",
       };
     case "camera_offline":
       return {
         title: "Câmera sem comunicação",
         summary:
-          "O MonitorIA não está conseguindo receber imagens desta câmera.",
+          "A MonitorIA não está conseguindo receber imagens desta câmera.",
         recommendation:
           "Confira energia, rede e conexão da câmera. Se outras câmeras também estiverem offline, verifique o Agent.",
         categoryLabel: "Câmera",

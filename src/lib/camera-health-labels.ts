@@ -27,9 +27,9 @@ const issueLabels: Record<CameraHealthIncidentType, string> = {
 
 const issueRecommendations: Record<CameraHealthIncidentType, string> = {
   baseline_required:
-    "Confirme qual é a posição normal desta câmera para que o MonitorIA consiga comparar as próximas imagens.",
+    "Confirme qual é a posição normal desta câmera para que a MonitorIA consiga comparar as próximas imagens.",
   no_recent_observation:
-    "Verifique se a câmera e o computador com o MonitorIA Agent estão conectados.",
+    "Verifique se a câmera e o computador com a MonitorIA Agent estão conectados.",
   possible_frame_freeze:
     "Confira a imagem da câmera. Se ela estiver parada, verifique a conexão ou reinicie o equipamento.",
   lens_obstructed:

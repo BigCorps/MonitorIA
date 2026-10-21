@@ -783,7 +783,7 @@ export function answerDeterministicallyV2(input: {
   ) {
     return AssistantAnswerSchema.parse({
       answer:
-        "O MonitorIA não possui uma classe visual separada para adolescentes nesta versão. Posso pesquisar por provável criança ou provável adulto, sempre como triagem visual ampla e probabilística.",
+        "A MonitorIA não possui uma classe visual separada para adolescentes nesta versão. Posso pesquisar por provável criança ou provável adulto, sempre como triagem visual ampla e probabilística.",
       caution:
         "A classificação visual não determina idade exata, maioridade legal ou identidade.",
       evidenceEventIds: [],
