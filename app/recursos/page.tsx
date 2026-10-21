@@ -3,7 +3,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Recursos",
-  description: "Conheça os recursos do MonitorIA.cam para organizar acontecimentos, pesquisar gravações, comparar períodos e gerar relatórios visuais.",
+  description: "Conheça os recursos da MonitorIA.cam para organizar acontecimentos, pesquisar gravações, comparar períodos e gerar relatórios visuais.",
   path: "/recursos",
   keywords: ["análise de vídeo com IA", "pesquisa de eventos em câmeras", "relatório de câmeras"],
 });
@@ -13,7 +13,7 @@ export default function RecursosPage() {
     <MarketingPage
       eyebrow="Recursos"
       title="Uma camada de inteligência sobre as câmeras que sua empresa já possui."
-      lead="O MonitorIA.cam organiza acontecimentos em vez de obrigar o usuário a assistir horas de gravação. Os recursos foram pensados para segurança, operação e análise da rotina."
+      lead="A MonitorIA.cam organiza acontecimentos em vez de obrigar o usuário a assistir horas de gravação. Os recursos foram pensados para segurança, operação e análise da rotina."
     >
       <ContentSection label="Pesquisa" title="Pergunte sobre o que aconteceu.">
         <CardGrid>
