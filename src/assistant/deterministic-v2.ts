@@ -575,6 +575,22 @@ function coverageCaution(coverage: Record<string, unknown> | null) {
 }
 
 function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>) {
+  if (op.kind === "period_summary" && op.metric === "customers") {
+    const activity = objectValue(payload.customerActivity);
+    const appearances = activity.customerAppearances;
+    const events = activity.eventsWithCustomers;
+    if (typeof appearances !== "number" || typeof events !== "number")
+      return "Não foi possível confirmar o número de aparições classificadas como clientes; isso não significa zero clientes.";
+    return `Encontrei ${appearances} apariç${appearances === 1 ? "ão" : "ões"} visuais de clientes prováveis em ${events} acontecimento${events === 1 ? "" : "s"} no período. A mesma pessoa pode aparecer mais de uma vez; não representa pessoas únicas nem atendimentos concluídos.`;
+  }
+  if (op.kind === "compare_periods" && op.metric === "customers") {
+    const before = objectValue(objectValue(payload.periodB).customerActivity);
+    const after = objectValue(objectValue(payload.periodA).customerActivity);
+    if (typeof before.customerAppearances !== "number" || typeof after.customerAppearances !== "number")
+      return "Não foi possível comparar aparições classificadas como clientes com segurança.";
+    const delta = after.customerAppearances - before.customerAppearances;
+    return `Foram registradas ${after.customerAppearances} aparições visuais de clientes prováveis neste período e ${before.customerAppearances} no período anterior (diferença: ${delta >= 0 ? "+" : ""}${delta}). A contagem representa aparições, não pessoas únicas.`;
+  }
   // This RPC returns exact totals and a bounded sample of 20 sessions.
   // Count customer_service, not the full activity mix or sample length.
   if (op.kind === "interactions") {
