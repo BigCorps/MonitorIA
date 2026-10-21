@@ -170,3 +170,10 @@ export function measureMetaAdsPurchaseOnce(invoiceId: string, value?: number | n
     value: value ?? undefined,
   });
 }
+
+/** Lead de pré-qualificação: apenas depois da gravação confirmada no servidor. */
+export function measureMetaAdsLeadOnce(leadId:string){
+ return measureOnce("qualification:"+leadId,"Lead",{
+  content_name:"MonitorIA - compatibilidade",content_category:"monitoria",status:true,
+ });
+}

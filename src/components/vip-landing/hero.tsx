@@ -106,14 +106,14 @@ export function VipHero() {
             href="#contato"
             data-vip-event="hero_contact"
           >
-            Solicitar avaliação VIP
+            Solicitar demonstração
           </a>
           <a
             className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
-            href="#como-funciona"
-            data-vip-event="hero_how_it_works"
+            href="#planos"
+            data-vip-event="hero_plans"
           >
-            Ver como funciona
+            Conhecer os planos
           </a>
         </div>
 

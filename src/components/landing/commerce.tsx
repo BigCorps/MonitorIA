@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   assistantExamples,
   boundaries,
@@ -32,6 +33,7 @@ export function Plans() {
             Não existe mensalidade por conta, por empresa nem por local. Você paga só pelas
             câmeras ativas e escolhe o plano de cada uma. Uma fatura por empresa.
           </p>
+          <p className={styles.scaleNote}>Pagamento por Pix ou cartão de crédito no checkout BigCorps com InfinitePay. Sem renovação automática no cartão.</p>
         </div>
 
         <div className={`${styles.planGrid} ${styles.stagger}`}>
@@ -125,10 +127,9 @@ export function Plans() {
 /**
  * Assistente.
  *
- * Invertido: antes a seção abria explicando o limite de uso — vendia a
- * fatura, não o produto. Agora a capacidade vem primeiro, a cota mensal
- * desceu para nota de rodapé do cartão da direita, e a integração com
- * ChatGPT e Claude entrou aqui em vez de virar uma seção própria.
+ * A capacidade da Pesquisa IA vem primeiro. A franquia mensal é explicada
+ * nos planos e nas perguntas frequentes, separadamente das integrações
+ * com ChatGPT e Claude.
  */
 export function Assistant() {
   return (
@@ -179,11 +180,6 @@ export function Assistant() {
               ))}
             </ul>
           </div>
-          <p className={styles.assistantQuotaNote}>
-            <strong>90 perguntas incluídas por mês, por empresa.</strong>{" "}
-            Pesquisas por texto, filtros, gráficos e exportações não consomem
-            essa franquia. Sem cobrança automática por perguntas extras.
-          </p>
         </div>
       </div>
     </section>
@@ -207,11 +203,11 @@ export function Trial() {
               <span className={styles.eyebrowTime}>00:00</span>
               <span>Teste grátis</span>
             </p>
-            <h2 className={styles.h2}>Uma câmera, um dia real.</h2>
+            <h2 className={styles.h2}>Escolha como testar, sem cartão.</h2>
             <p className={styles.lede}>
               {trialIsLive
-                ? "O teste começa quando a primeira câmera estiver ligada e você clicar em iniciar — não quando você se cadastra. Assim as 24 horas contam análise de verdade, e não tempo de instalação."
-                : "Será assim: o teste começa quando a primeira câmera estiver ligada e você clicar em iniciar — não quando você se cadastra. Assim as 24 horas contam análise de verdade, e não tempo de instalação."}
+                ? "Teste por 24 horas com 1 câmera ou por 60 minutos com até 6 câmeras. O relógio só começa após a prontidão e sua confirmação; depois, você tem 7 dias para explorar os resultados."
+                : "Existem modalidades de 24 horas com 1 câmera ou 60 minutos com até 6. O início depende da prontidão e da sua confirmação."}
             </p>
           </div>
 
@@ -227,6 +223,7 @@ export function Trial() {
           <div>
             <div className={styles.actions}>
               <CtaLink cta={trialCta} variant="primary" />
+              <Link href="/teste" className={[styles.btn,styles.btnGhost].join(" ")}>Verificar minhas câmeras</Link>
             </div>
             <p className={styles.trialNote}>{trialNote}</p>
           </div>

@@ -1,7 +1,8 @@
 import { appConfig } from "@/src/lib/app-config";
 import { faq } from "@/src/lib/landing-content";
 
-const structuredData = {
+function createStructuredData() {
+  return {
   "@context": "https://schema.org",
   "@graph": [
     {
@@ -54,12 +55,12 @@ const structuredData = {
         "Credenciais de câmera mantidas no computador local",
         "Sem reconhecimento facial no produto padrão",
         "Agrupamento de eventos em sessões de atendimento, entrega e visita",
-        "Aprendizado da rotina de abertura e fechamento com alerta de desvio",
+        "Acompanhamento de rotinas de abertura e fechamento",
         "Diagnóstico de saúde da câmera: lente obstruída, imagem congelada, enquadramento alterado",
-        "Acompanhamento de estado visual de portões, portas e cofres",
-        "Perfil operacional de equipe por padrão de turno, sem biometria",
-        "Continuidade de pessoas e veículos entre acontecimentos diferentes",
-        "Consulta às câmeras por assistentes externos via MCP",
+        "Avisos inteligentes por WhatsApp e Push, conforme habilitação",
+        "Integração com PDV Legal e sistemas de vendas compatíveis",
+        "Continuidade provável entre acontecimentos, sem identificação biométrica",
+        "Consulta aos acontecimentos por integrações MCP autorizadas e habilitadas",
       ],
       areaServed: {
         "@type": "Country",
@@ -109,7 +110,7 @@ const structuredData = {
         price: "0",
         priceCurrency: "BRL",
         description:
-          "1 câmera, 24 horas de análise real, 7 dias para explorar os resultados e 21 perguntas ao Assistente. Sem cartão de crédito.",
+          "24 horas com 1 câmera ou 60 minutos com até 6 câmeras, 7 dias para explorar resultados e 21 perguntas. Sem cartão.",
       },
     },
     /*
@@ -132,9 +133,11 @@ const structuredData = {
       })),
     },
   ],
-};
+  };
+}
 
 export function MonitoriaStructuredData() {
+  const structuredData = createStructuredData();
   return (
     <script
       type="application/ld+json"

@@ -3,14 +3,16 @@ import { MonitoriaStructuredData } from "@/src/components/seo/monitoria-structur
 import { Hero, LandingFooter, LandingHeader } from "@/src/components/landing/hero";
 import { HowItWorks, Problem, Sectors, Understands } from "@/src/components/landing/story";
 import { SalesProof } from "@/src/components/landing/sales-proof";
+import { SearchDemonstration } from "@/src/components/landing/search-demonstration";
+import { StandardAdvantages } from "@/src/components/landing/advantages";
 import { Assistant, Closing, Faq, Plans, Trial } from "@/src/components/landing/commerce";
 import { appConfig } from "@/src/lib/app-config";
 import { createPageMetadata } from "@/src/lib/seo";
 import styles from "@/src/components/landing/landing.module.css";
 
 export const metadata = createPageMetadata({
-  title: `${appConfig.name} — ${appConfig.slogan}`,
-  description: appConfig.description,
+  title: `${appConfig.name} — Pesquise o que aconteceu nas suas câmeras`,
+  description: "Pesquise acontecimentos com IA nas câmeras compatíveis que você já utiliza. Teste grátis por 24 horas ou 60 minutos com até 6 câmeras, sem cartão.",
   path: "/",
   keywords: [
     "inteligência artificial para câmeras",
@@ -39,6 +41,8 @@ export default function HomePage() {
 
       <LandingHeader />
       <Hero />
+      <StandardAdvantages />
+      <SearchDemonstration experience="standard" />
       <Problem />
       <SalesProof experience="standard" />
       <Sectors />

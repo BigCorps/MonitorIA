@@ -110,6 +110,7 @@ export function VipPlans({
             Todas as câmeras VIP trabalham no nível técnico Intensive. O pacote
             define a capacidade incluída e o valor de cada câmera excedente.
           </p>
+          <p className={styles.scaleNote}>Após proposta e aceite, pague por Pix ou cartão de crédito. Sem cobrança automática no cartão.</p>
         </div>
 
         <div className={`${styles.planGrid} ${styles.stagger}`}>

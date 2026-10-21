@@ -1,13 +1,13 @@
 import type { VipPlanCode } from "@/src/vip/types";
 
 export const vipHero = {
-  kicker: "MonitorIA VIP · Intensive",
-  titleFirst: "Grandes operações com",
-  titleSecond: "memória pesquisável.",
+  kicker: "MonitorIA VIP · Operações em escala",
+  titleFirst: "Dezenas de câmeras.",
+  titleSecond: "Uma operação pesquisável.",
   lede:
-    "Transforme dezenas ou centenas de câmeras em informação que sua equipe consegue consultar, comparar e usar para decidir o que fazer. Sem depender de alguém assistindo tudo o tempo todo. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude e outras IAs.",
+    "Transforme acontecimentos das câmeras da sua empresa em informações pesquisáveis com IA. Investigue diferentes locais, períodos e evidências sem revisar câmera por câmera.",
   note:
-    "Para grandes empresas, empresas de segurança e projetos científicos com muitas câmeras",
+    "Projetos de 10 a 150 câmeras, ou maiores sob avaliação · Demonstração e implantação assistidas",
 } as const;
 
 export const vipProof = [
@@ -16,7 +16,7 @@ export const vipProof = [
     label: "Projetos desenhados para operações que já trabalham em escala.",
   },
   {
-    value: "Intensive",
+    value: "Análise detalhada",
     label: "O nível máximo de análise em todas as câmeras do Projeto VIP.",
   },
   {
@@ -50,7 +50,7 @@ export const vipSectors = [
     value: "Longos períodos",
     label:
       "Câmeras ao vivo e gravações locais viram uma base consultável por tempo, ambiente, acontecimento e contexto observável.",
-    sector: "Fábricas, Faculdades, Projetos científicos, etc",
+    sector: "Indústrias, centros logísticos e redes com múltiplas unidades",
     tone: "science",
     media: "sector-warehouse",
   },
@@ -104,7 +104,7 @@ export const vipValueSteps = [
     kicker: "Prova",
     title: "Veja valor no seu próprio ambiente antes de contratar",
     text:
-      "O piloto usa até 6 câmeras reais da operação em modo Intensive. Os 60 minutos só começam depois da prontidão técnica e geram uma prova de valor para a decisão.",
+      "O piloto usa até 6 câmeras reais da operação em análise detalhada. Os 60 minutos só começam depois da prontidão técnica e geram uma prova de valor para a decisão.",
     scene: "science",
   },
 ] as const;
@@ -131,14 +131,14 @@ export const vipUnderstands = [
       "Abertura, fechamento, movimento recorrente e outros padrões operacionais podem ser consultados e comparados ao longo do tempo.",
   },
   {
-    title: "Processos",
+    title: "Integração com PDV",
     text:
-      "Etapas e desvios configurados deixam de ficar espalhados em gravações e passam a poder ser pesquisados pelo contexto do Projeto.",
+      "Associe vendas a acontecimentos do caixa e evidências. Implantação assistida com PDV Legal e outros sistemas de venda compatíveis.",
   },
   {
-    title: "Câmeras ao vivo e gravações",
+    title: "Avisos inteligentes",
     text:
-      "Projetos científicos e investigações podem trabalhar com fontes conectadas ou arquivos locais dentro do mesmo nível técnico Intensive.",
+      "Defina situações de atenção e receba avisos por WhatsApp ou Push, conforme canais, regras e autorizações habilitados no Projeto.",
   },
 ] as const;
 
@@ -199,17 +199,17 @@ export const vipFaq = [
   {
     q: "Para quem o MonitorIA VIP foi feito?",
     a:
-      "Para operações a partir de 10 câmeras que precisam de uma implantação acompanhada e de inteligência em escala: grandes empresas, empresas de segurança, centrais de monitoramento e projetos científicos.",
+      "Para operações a partir de 10 câmeras que precisam de uma implantação acompanhada e de inteligência em escala: grandes empresas, indústrias, redes com múltiplas unidades e operações de segurança.",
   },
   {
     q: "Qual é a diferença entre o MonitorIA padrão e o VIP?",
     a:
-      "No VIP, todas as câmeras usam o nível técnico Intensive, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
+      "No VIP, todas as câmeras usam o nível máximo de análise, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
   },
   {
     q: "Preciso trocar minhas câmeras?",
     a:
-      "Não quando a fonte já é compatível com o MonitorIA. O Projeto pode aproveitar câmeras conectadas por equipamentos existentes e também trabalhar com gravações locais em cenários científicos. A compatibilidade é validada antes do piloto.",
+      "Não quando a fonte já é compatível com o MonitorIA. O Projeto pode aproveitar câmeras conectadas por equipamentos existentes e também trabalhar com gravações locais em diferentes ambientes operacionais. A compatibilidade é validada antes do piloto.",
   },
   {
     q: "O piloto começa quando eu preencher o formulário?",
@@ -224,7 +224,19 @@ export const vipFaq = [
   {
     q: "Como funciona o pagamento?",
     a:
-      "O cliente recebe uma proposta do Projeto e escolhe mensal ou anual. A base anual é pré-paga; câmeras excedentes continuam mensais. O pagamento é por Pix e a ativação ocorre depois da confirmação.",
+      "Após proposta e aceite, o Projeto pode ser pago por Pix ou cartão de crédito no checkout da BigCorps com InfinitePay. A base anual é pré-paga, excedentes seguem mensais e não há cobrança automática no cartão.",
+  },
+  {
+    q: "O VIP se integra a sistemas de PDV?",
+    a: "Sim. O VIP oferece integração assistida com PDVs compatíveis, incluindo PDV Legal, para relacionar vendas e acontecimentos com evidências. A implantação exige avaliação e homologação do cenário.",
+  },
+  {
+    q: "O VIP envia avisos inteligentes?",
+    a: "Sim. Configure avisos por acontecimento, com WhatsApp e Push conforme os canais habilitados, consentimento, regras e limites do Projeto.",
+  },
+  {
+    q: "Como usar assistentes como ChatGPT e Claude?",
+    a: "Quando habilitadas e autorizadas, as integrações MCP permitem consultar informações disponíveis do Projeto por assistentes compatíveis, incluindo ChatGPT e Claude.",
   },
   {
     q: "Posso usar a Pesquisa IA em muitas câmeras?",
@@ -232,3 +244,5 @@ export const vipFaq = [
       "Sim. A Pesquisa IA do VIP foi desenhada para consultar o contexto do Projeto: períodos, locais, câmeras, saúde, rotinas, processos e continuidades. O saldo de interações segue a política comercial da conta e pode receber pacotes adicionais.",
   },
 ] as const;
+
+// Pix e cartão são opções da proposta, que continua assistida.

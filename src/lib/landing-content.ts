@@ -78,13 +78,13 @@ export const trialNote = trialIsLive
 export const compatibility = {
   /** Uma linha, para o herói. */
   short:
-    "Funciona com a câmera que você já tem, pelo DVR, pelo NVR ou até pelo aplicativo de câmeras Wifi padrão com Onvif.",
+    "Aproveite as câmeras que já possui, desde que ofereçam vídeo compatível. Um programa roda no computador ou servidor da sua operação.",
   /** Frase da exceção, reaproveitada no FAQ e nos limites. */
   exception:
-    "Fica de fora só a câmera que vive presa na nuvem do fabricante, como Ring, Nest, Blink e Arlo.",
+    "Câmeras limitadas à nuvem do fabricante podem não ser compatíveis. O equipamento local precisa atender aos requisitos técnicos.",
   /** Convite que abre conversa em vez de deixar a dúvida no ar. */
   invite:
-    "Não sabe qual é a sua? Manda o modelo no WhatsApp que a gente confirma em minutos.",
+    "Tem dúvidas? Envie o modelo pelo WhatsApp para avaliarmos a compatibilidade.",
 } as const;
 
 export const landingPlans = [
@@ -120,7 +120,7 @@ export const landingPlans = [
     history: "1 ano",
     images: "3 imagens de cada acontecimento",
     imageDetail: "começo, meio e fim",
-    clip: "Vídeo do acontecimento inteiro, guardado por 30 dias",
+    clip: "Trecho do acontecimento em vídeo, quando disponível, por até 30 dias",
   },
 ] as const;
 
@@ -151,20 +151,20 @@ export const invoiceExample = {
   lines: [
     { label: "Detalhada", value: "R$ 149,90" },
     { label: "Atenta", value: "R$ 79,90" },
-    { label: "Essencial · 5%", value: "R$ 37,91" },
-    { label: "Essencial · 5%", value: "R$ 37,91" },
+    { label: "Essencial · 5%", value: "R$ 37,90" },
+    { label: "Essencial · 5%", value: "R$ 37,90" },
   ],
   subtotal: "R$ 309,60",
-  discount: "R$ 3,99",
-  total: "R$ 305,61",
+  discount: "R$ 4,00",
+  total: "R$ 305,60",
 } as const;
 
 /** §3.3 — teste gratuito. */
 export const trialFacts = [
-  { value: "1", label: "câmera" },
-  { value: "24h", label: "de análise real" },
-  { value: "7 dias", label: "para explorar os resultados" },
-  { value: "21", label: "perguntas ao Assistente" },
+  { value: "24h", label: "com 1 câmera" },
+  { value: "60 min", label: "com até 6 câmeras" },
+  { value: "7 dias", label: "para explorar resultados" },
+  { value: "21", label: "perguntas durante o teste" },
 ] as const;
 
 /**
@@ -176,11 +176,11 @@ export const trialFacts = [
  * de placas entrou junto do reconhecimento facial.
  */
 export const boundaries = [
-  "Não manda seu vídeo para a nuvem: ele fica no seu equipamento",
+  "A gravação contínua permanece no seu equipamento",
   "Não substitui o seu DVR ou NVR",
   "Não usa reconhecimento facial nem leitura de placas",
-  "Não pede cartão de crédito",
-  "Não renova sozinho: a decisão é sua todo mês",
+  "Teste gratuito sem cartão",
+  "Não recupera acontecimentos anteriores à ativação",
 ] as const;
 
 /** §3.6 e §7.4 — instalação e descoberta. */
@@ -189,14 +189,14 @@ export const steps = [
     time: "08:04",
     kicker: "Instalação",
     title: "Você instala o programa no computador da loja",
-    text: "Um programa para Windows ou Linux que você mesmo instala, sem taxa e sem visita técnica. Ele fica no seu computador e conversa com as suas câmeras.",
+    text: "Instale o programa em um computador ou servidor compatível. O suporte pode ajudar na configuração.",
     media: "agent-install",
   },
   {
     time: "08:09",
     kicker: "Suas câmeras",
-    title: "As câmeras aparecem sozinhas",
-    text: "O MonitorIA testa por conta própria as formas de conexão do seu equipamento até encontrar as câmeras. Digitar endereço à mão é a exceção, não o caminho.",
+    title: "Conecte suas câmeras compatíveis",
+    text: "Conecte fontes de vídeo compatíveis pelo painel e confira a prontidão antes de iniciar a análise.",
     media: "camera-discovery",
   },
   {
@@ -210,7 +210,7 @@ export const steps = [
     time: "19:47",
     kicker: "Consulta",
     title: "Você pergunta com as suas palavras",
-    text: "Em vez de rebobinar duas horas de gravação, pergunte e receba o horário exato. Depois é só abrir aquele minuto no seu equipamento.",
+    text: "Pesquise acontecimentos registrados pelo MonitorIA e confira horários, resumos e evidências na gravação original.",
     media: "search-answer",
   },
 ] as const;
@@ -293,23 +293,23 @@ export const understands = [
   },
   {
     title: "A rotina, aprendida sozinha",
-    text: "Depois de alguns dias, o MonitorIA já sabe a que hora sua loja costuma abrir e fechar. Quando abre tarde, fecha cedo ou tem movimento fora do horário, ele aponta.",
+    text: "Acompanhe padrões de abertura, fechamento e movimentação com base nos acontecimentos disponíveis.",
   },
   {
-    title: "Aviso quando a câmera para de servir",
-    text: "Lente suja, imagem congelada, câmera torta, escuro demais. Você descobre no dia — não no dia em que precisou da gravação.",
+    title: "Saúde das câmeras",
+    text: "Acompanhe possíveis problemas de imagem e disponibilidade, como escurecimento, obstrução, congelamento ou mudança de posição.",
   },
   {
-    title: "Portão, porta e cofre",
-    text: "Aberto, fechado e por quanto tempo ficou assim. O MonitorIA acompanha o estado das coisas, não só o movimento das pessoas.",
+    title: "Avisos inteligentes",
+    text: "Configure quais acontecimentos merecem aviso e receba notificações por WhatsApp ou Push, conforme os canais habilitados para sua conta.",
   },
   {
-    title: "Sua equipe, sem reconhecimento facial",
-    text: "Ele aprende o padrão de turno de quem trabalha ali e separa equipe de cliente. Sem identificar o rosto de ninguém.",
+    title: "Integração com PDV",
+    text: "Conecte vendas aos acontecimentos do caixa para investigar divergências com horários e evidências. Implantação assistida com PDV Legal e sistemas compatíveis.",
   },
   {
     title: "A mesma pessoa em momentos diferentes",
-    text: "O carro que passou três vezes e a pessoa que voltou uma hora depois aparecem ligados, e não como registros sem relação.",
+    text: "Identifique possíveis relações entre acontecimentos. Correspondências são probabilísticas, não identificação de pessoas ou veículos.",
   },
 ] as const;
 
@@ -350,7 +350,7 @@ export const assistantFree = [
 export const faq = [
   {
     q: "Funciona com a minha câmera?",
-    a: `${compatibility.short} Não precisa trocar nada e não precisa comprar equipamento novo. ${compatibility.exception} ${compatibility.invite}`,
+    a: `${compatibility.short} ${compatibility.exception} ${compatibility.invite}`,
   },
   {
     q: "O vídeo vai para a nuvem?",
@@ -366,7 +366,19 @@ export const faq = [
   },
   {
     q: "Como é o pagamento?",
-    a: "Pix, uma fatura por empresa, ciclo de 30 dias, com três dias de tolerância após o vencimento. Sem cartão preso e sem cobrança automática.",
+    a: "Pague por Pix ou cartão de crédito no checkout BigCorps com InfinitePay. A cobrança é por fatura, a cada 30 dias, sem renovação automática no cartão.",
+  },
+  {
+    q: "Posso integrar os acontecimentos ao meu PDV?",
+    a: "Sim. O MonitorIA oferece integração assistida com PDVs compatíveis, incluindo PDV Legal, para relacionar vendas, horários e acontecimentos com evidências. A implantação depende de compatibilidade e homologação.",
+  },
+  {
+    q: "Posso receber avisos por WhatsApp ou Push?",
+    a: "Sim. Você configura as situações e os canais de aviso habilitados para sua organização. Os disparos dependem de configuração, autorização do destinatário e limites do serviço.",
+  },
+  {
+    q: "Consigo pesquisar acontecimentos anteriores à instalação?",
+    a: "Não. O MonitorIA registra acontecimentos a partir da ativação. Resultados de IA podem conter erros: confira as evidências e a gravação original para decisões importantes.",
   },
   {
     q: "Existe mensalidade além das câmeras?",
@@ -377,3 +389,7 @@ export const faq = [
     a: "Primeiro são usadas as 90 perguntas incluídas no mês; depois, qualquer saldo extra que você tenha contratado. Sem saldo, a Pesquisa IA oferece um pacote adicional, sem cobrança automática. Abrir acontecimentos, pesquisar por texto, aplicar filtros, ver gráficos, exportar, respostas que falharam e perguntas canceladas antes de concluir não consomem a franquia.",
   },
 ] as const;
+
+// Pix e cartão anunciados conforme confirmação comercial de produção em 20/10/2026.
+// Nenhuma alteração na lógica de checkout ou recorrência automática.
+// A landing comunica o produto, sem alterar gates financeiros.

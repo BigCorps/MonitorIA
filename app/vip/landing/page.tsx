@@ -23,6 +23,7 @@ import { AssistedJourneyTracker } from "@/src/components/vip-landing/assisted-jo
 import { VipAssistedClosing } from "@/src/components/vip-landing/assisted-closing";
 import { VipVideoEvidence } from "@/src/components/vip-landing/video-evidence";
 import { SalesProof } from "@/src/components/landing/sales-proof";
+import { SearchDemonstration } from "@/src/components/landing/search-demonstration";
 import { VipStructuredData } from "@/src/components/vip-landing/structured-data";
 import { getSalesTrialInvite } from "@/src/lib/sales-trial";
 import { getVipPlanCatalog } from "@/src/vip/server";
@@ -38,7 +39,7 @@ export const metadata: Metadata = {
     absolute: "MonitorIA VIP — Inteligência para operações em escala",
   },
   description:
-    "Transforme dezenas ou centenas de câmeras em informação pesquisável. MonitorIA VIP para grandes empresas, empresas de segurança e projetos científicos.",
+    "Pesquise acontecimentos em diferentes locais e câmeras com IA. MonitorIA VIP com demonstração e implantação assistidas para operações em escala.",
   applicationName: vipConfig.productName,
   alternates: {
     canonical: vipConfig.url,
@@ -71,14 +72,13 @@ export const metadata: Metadata = {
       "Muitas câmeras deixam de ser muitas telas e viram uma operação pesquisável.",
     images: [`${vipConfig.url}/vip/landing/twitter-image`],
   },
-  // O VIP é uma venda consultiva. A página continua acessível pelo link,
-  // mas não deve entrar em aquisição orgânica nem competir com a landing padrão.
+  // Somente landing pública indexável em produção; VIP privado segue noindex.
   robots: {
-    index: false,
-    follow: false,
+    index: process.env.VERCEL_ENV === "production",
+    follow: process.env.VERCEL_ENV === "production",
     googleBot: {
-      index: false,
-      follow: false,
+      index: process.env.VERCEL_ENV === "production",
+      follow: process.env.VERCEL_ENV === "production",
       "max-image-preview": "large",
       "max-snippet": -1,
       "max-video-preview": -1,
@@ -126,6 +126,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
 
       <VipLandingHeader />
       <VipHero />
+      <SearchDemonstration experience="vip" />
       <VipProblem />
       <SalesProof experience="vip" />
       <VipSectors />

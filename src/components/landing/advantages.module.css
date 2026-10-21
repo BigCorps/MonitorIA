@@ -1,0 +1,121 @@
+/* Diferenciais Standard: dois cards por linha em desktop; um no mobile. */
+.section {
+  padding-block: clamp(62px, 8vw, 108px);
+  background: #07111f;
+}
+
+.intro {
+  margin-bottom: clamp(24px, 4vw, 42px);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 19px;
+  min-width: 0;
+  min-height: 158px;
+  padding: clamp(20px, 2.4vw, 29px);
+  border: 1px solid rgba(148, 172, 200, 0.19);
+  border-radius: 18px;
+  background: linear-gradient(137deg, rgba(18, 42, 59, .96), rgba(11, 25, 43, .96));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .13);
+}
+
+.card:first-child {
+  border-color: rgba(88, 226, 199, .43);
+  background: linear-gradient(137deg, rgba(23, 60, 69, .93), rgba(10, 27, 43, .97));
+}
+
+.iconWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border: 1px solid rgba(88, 226, 199, .25);
+  border-radius: 13px;
+  color: #58e2c7;
+  background: rgba(88, 226, 199, .095);
+}
+
+.icon {
+  width: 23px;
+  height: 23px;
+}
+
+.cardCopy {
+  min-width: 0;
+}
+
+.number {
+  display: block;
+  margin-bottom: 7px;
+  color: #6b9f9f;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: .12em;
+}
+
+.cardTitle {
+  margin: 0 0 8px;
+  color: #f2f7fd;
+  font-size: clamp(17px, 1.55vw, 21px);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -.022em;
+  overflow-wrap: break-word;
+}
+
+.cardDescription {
+  margin: 0;
+  color: #b0c1d1;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+@media (max-width: 740px) {
+  .section {
+    padding-block: 58px 74px;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .card {
+    min-height: 0;
+    gap: 15px;
+    padding: 19px;
+    border-radius: 14px;
+  }
+  .iconWrap {
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+  }
+  .icon {
+    width: 21px;
+    height: 21px;
+  }
+  .cardTitle {
+    font-size: 17px;
+  }
+  .cardDescription {
+    font-size: 13.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+    transition: none;
+  }
+}
