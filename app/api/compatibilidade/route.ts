@@ -111,4 +111,3 @@ export async function POST(request:Request){
   return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente ou fale no WhatsApp."},{status:503});
  }
 }
-}
