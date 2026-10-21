@@ -8,7 +8,7 @@ test("GA removes every pilot/global/org/monthly cap yet preserves real credits a
   assert.match(s,/DROP CONSTRAINT aviso_paid_budget/);
   assert.match(s,/CHECK \(daily_limit >= 0\)/);
   assert.match(s,/if r.daily_limit>0 and ct>=r.daily_limit/);
-  assert.match(s,/if r.daily_limit=0 THEN RETURN true/);
+  assert.match(s,/IF r\.daily_limit=0 THEN RETURN true/);
   assert.match(s,/private\.aviso_budget_time\(id,created_at\)/);
   assert.match(s,/raise exception 'cooldown_active'/);
   assert.match(s,/recipient_not_authorized/);
