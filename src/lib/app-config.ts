@@ -1,5 +1,5 @@
 const whatsappMessage = encodeURIComponent(
-  "Olá! Quero saber mais sobre o MonitorIA.cam para as câmeras do meu negócio.",
+  "Olá! Quero saber mais sobre a MonitorIA.cam para as câmeras do meu negócio.",
 );
 
 /*
