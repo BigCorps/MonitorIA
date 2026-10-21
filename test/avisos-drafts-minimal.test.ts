@@ -39,5 +39,6 @@ test("draft UI degrades gracefully until dispatch tables and paid ledger go live
  assert.doesNotMatch(workspace,/const ready = .*history\.error/);
  assert.match(page,/const canConfigure = workspace\.configurationEnabled && canManage;/);
  assert.match(page,/Nenhum aviso processado ainda/);
- assert.match(editor,/status:"draft" as const/);
+ assert.match(editor,/aviso_create_and_activate_self/);
+ assert.match(readFileSync("supabase/migrations/20261021210000_aviso_create_and_activate_self.sql","utf8"),/p_org,v_uid,trim\(p_name\)[\s\S]*'draft'/);
 });
