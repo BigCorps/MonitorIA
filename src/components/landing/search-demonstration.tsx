@@ -1,5 +1,6 @@
 import styles from "./landing.module.css";
 import demo from "./search-demonstration.module.css";
+import vipTheme from "@/app/vip/landing/vip-landing.module.css";
 
 type Experience = "standard" | "vip";
 
@@ -7,7 +8,7 @@ type Experience = "standard" | "vip";
 export function SearchDemonstration({ experience }: { experience: Experience }) {
   const vip = experience === "vip";
   return (
-    <section className={`${styles.section} ${demo.section}`} id="demonstracao">
+    <section className={`${styles.section} ${demo.section} ${vip ? vipTheme.vipSection : ""}`} id="demonstracao">
       <div className={styles.container}>
         <div className={`${styles.sectionHead} ${styles.wipe}`}>
           <p className={styles.eyebrow}>
