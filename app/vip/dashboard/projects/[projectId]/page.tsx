@@ -47,7 +47,7 @@ export default async function VipProjectPage({ params, searchParams }: Props) {
           <Link href="/vip/dashboard">← Visão executiva</Link>
           <span>PROJETO VIP · {workspace.project.planCode.toUpperCase()}</span>
           <h1>{workspace.project.name}</h1>
-          <p>{workspace.project.objective || `${workspace.project.companyName} · operação MonitorIA VIP`}</p>
+          <p>{workspace.project.objective || `${workspace.project.companyName} · operaçãa MonitorIA VIP`}</p>
         </div>
         <div className={styles.contractBadge}>
           <span>CONTRATO</span>
