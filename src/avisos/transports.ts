@@ -22,11 +22,19 @@ export function createOneSignalTransport(input:{approved?:boolean;keyForApp:(app
   if(!input.approved)return {outcome:"rejected",receipt:"local:transport-off"};
   const app=permit.origin?pushAppForOrigin(permit.origin):null,key=app?input.keyForApp(app.appId):null;
   const kind=getAvisoKind(permit.alertCode);
-  if(permit.channel!=="push" || !app || app.appId!==permit.appId || !key || !kind || !/^[0-9a-f-]{36}$/i.test(permit.destination))return {outcome:"rejected",receipt:"local:invalid-permit"};
+  // One OneSignal request/receipt per event+recipient, even with many consented devices.
+  // Never send beyond the bounded, database-confirmed subscription list.
+  const destinations=permit.pushDestinations??[permit.destination];
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if(permit.channel!=="push" || !app || app.appId!==permit.appId || !key || !kind ||
+    !uuid.test(permit.destination) || destinations.length===0 || destinations.length>2000 ||
+    destinations.some(id=>!uuid.test(id)) || new Set(destinations).size!==destinations.length ||
+    !destinations.includes(permit.destination))
+    return {outcome:"rejected",receipt:"local:invalid-permit"};
   try{
    const r=await (input.fetch??fetch)("https://api.onesignal.com/notifications",{method:"POST",redirect:"error",cache:"no-store",
     signal:AbortSignal.any([signal,AbortSignal.timeout(5000)]),headers:{Authorization:"Key "+key,"Content-Type":"application/json"},
-    body:JSON.stringify({app_id:app.appId,include_subscription_ids:[permit.destination],idempotency_key:permit.idempotencyKey,
+    body:JSON.stringify({app_id:app.appId,include_subscription_ids:destinations,idempotency_key:permit.idempotencyKey,
      headings:{en:"MonitorIA",pt:"MonitorIA"},contents:{en:kind.label,pt:kind.label},url:app.origin+"/avisos/e/"+permit.receiptId})});
    const data=await smallJson(r);
    if(r.ok && typeof data.id==="string" && /^[0-9a-f-]{36}$/i.test(data.id))return {outcome:"accepted",receipt:data.id};
