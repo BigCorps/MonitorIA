@@ -2,9 +2,7 @@ name: Build MonitorIA Agent
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "agent-v*"
+  # No automatic build on agent-v* tags: historical 1.0.2 workflows only.
 
 permissions:
   contents: write
