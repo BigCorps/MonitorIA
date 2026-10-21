@@ -5,8 +5,8 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '60s';
 
-ALTER TABLE public.aviso_rules DROP CONSTRAINT aviso_paid_budget;
-ALTER TABLE public.aviso_rules DROP CONSTRAINT aviso_rules_daily_limit_check;
+ALTER TABLE public.aviso_rules DROP CONSTRAINT IF EXISTS aviso_paid_budget;
+ALTER TABLE public.aviso_rules DROP CONSTRAINT IF EXISTS aviso_rules_daily_limit_check;
 ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_rules_daily_limit_check
   CHECK (daily_limit >= 0);
 
@@ -18,11 +18,12 @@ BEGIN
   SELECT pg_get_functiondef('public.aviso_enqueue(uuid,uuid,uuid)'::regprocedure) INTO src;
   begin_at:=strpos(src,' day_start:=date_trunc(');
   end_at:=strpos(src,' insert into public.aviso_dispatches(');
-  IF begin_at=0 OR end_at<=begin_at OR strpos(src,'private.aviso_is_internal_unmetered')=0
+  IF begin_at=0 OR end_at<=begin_at 
     OR strpos(src,'recipient_not_authorized')=0 OR strpos(src,'consent_missing')=0
     OR strpos(src,'evidence_unavailable')=0 THEN
     RAISE EXCEPTION 'aviso_enqueue_current_contract_unexpected';
   END IF;
+  IF strpos(src,'private.aviso_is_internal_unmetered')>0 THEN
   src:=substr(src,1,begin_at-1) || $queue$
  day_start:=date_trunc('day',clock_timestamp() at time zone 'America/Sao_Paulo')
    at time zone 'America/Sao_Paulo';
@@ -45,6 +46,13 @@ BEGIN
  ) then raise exception 'cooldown_active'; end if;
 $queue$ || substr(src,end_at);
   EXECUTE src;
+  ELSE
+    IF strpos(src,'if r.daily_limit>0 and ct>=r.daily_limit')=0
+      OR strpos(src,'organization_daily_limit')>0
+      OR strpos(src,'rule_monthly_limit')>0 THEN
+      RAISE EXCEPTION 'enqueue_unrecognized_already_migrated_source';
+    END IF;
+  END IF;
 END $migrate_enqueue$;
 
 -- Dispatch recheck must use precisely the same per-rule gate. Financial
@@ -99,15 +107,24 @@ DECLARE src text; needle text;
 BEGIN
   needle:=' JOIN private.aviso_pilot_allowlist pilot ON pilot.organization_id=s.organization_id AND pilot.enabled=true';
   SELECT pg_get_functiondef('private.aviso_materialize_openings(integer)'::regprocedure) INTO src;
-  IF strpos(src,needle)=0 THEN RAISE EXCEPTION 'opening_pilot_gate_drift'; END IF;
-  EXECUTE replace(src,needle,'');
+  IF strpos(src,needle)>0 THEN
+    EXECUTE replace(src,needle,'');
+  ELSIF strpos(src,'JOIN private.aviso_pilot_allowlist pilot')>0 THEN
+    RAISE EXCEPTION 'opening_pilot_gate_drift';
+  END IF;
   SELECT pg_get_functiondef('private.aviso_materialize_closings(integer)'::regprocedure) INTO src;
-  IF strpos(src,needle)=0 THEN RAISE EXCEPTION 'closing_pilot_gate_drift'; END IF;
-  EXECUTE replace(src,needle,'');
+  IF strpos(src,needle)>0 THEN
+    EXECUTE replace(src,needle,'');
+  ELSIF strpos(src,'JOIN private.aviso_pilot_allowlist pilot')>0 THEN
+    RAISE EXCEPTION 'closing_pilot_gate_drift';
+  END IF;
   SELECT pg_get_functiondef('private.aviso_materialize_probable_children(integer)'::regprocedure) INTO src;
   needle:=' JOIN private.aviso_pilot_allowlist pilot ON pilot.organization_id=e.organization_id AND pilot.enabled';
-  IF strpos(src,needle)=0 THEN RAISE EXCEPTION 'child_pilot_gate_drift'; END IF;
-  EXECUTE replace(src,needle,'');
+  IF strpos(src,needle)>0 THEN
+    EXECUTE replace(src,needle,'');
+  ELSIF strpos(src,'JOIN private.aviso_pilot_allowlist pilot')>0 THEN
+    RAISE EXCEPTION 'child_pilot_gate_drift';
+  END IF;
 END $open_events$;
 
 -- The global_daily_limit column and legacy organization limits are retained

@@ -5,7 +5,7 @@ const s=readFileSync("supabase/migrations/20261021110000_aviso_commercial_genera
 test("GA removes every pilot/global/org/monthly cap yet preserves real credits and consent",()=>{
   assert.match(s,/DROP TRIGGER IF EXISTS aviso_pilot_rule_gate/);
   assert.match(s,/DROP TRIGGER IF EXISTS aviso_pilot_dispatch_guard/);
-  assert.match(s,/DROP CONSTRAINT aviso_paid_budget/);
+  assert.match(s,/DROP CONSTRAINT IF EXISTS aviso_paid_budget/);
   assert.match(s,/CHECK \(daily_limit >= 0\)/);
   assert.match(s,/if r.daily_limit>0 and ct>=r.daily_limit/);
   assert.match(s,/IF r\.daily_limit=0 THEN RETURN true/);
