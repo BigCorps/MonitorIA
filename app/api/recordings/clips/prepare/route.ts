@@ -32,7 +32,7 @@ export async function POST() {
       ok: false,
       error: "recording_clip_not_available",
       message:
-        "O vídeo original já está com você. O MonitorIA apresenta os acontecimentos e o período em que ocorreram.",
+        "O vídeo original já está com você. A MonitorIA apresenta os acontecimentos e o período em que ocorreram.",
     },
     { status: 410 },
   );

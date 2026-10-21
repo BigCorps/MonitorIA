@@ -1,7 +1,7 @@
 import type { AnalysisPlanCode } from "@/src/lib/analysis-plans";
 
 /**
- * Política de clipes de evidência do MonitorIA 1.0.2.
+ * Política de clipes de evidência da MonitorIA 1.0.2.
  *
  * O vídeo é uma prova visual do acontecimento, não uma gravação forense nem
  * um DVR em nuvem. A fonte preferida é o substream H.264 leve. Quando o
@@ -12,7 +12,7 @@ import type { AnalysisPlanCode } from "@/src/lib/analysis-plans";
  * áudio. Assim uma câmera mal configurada não multiplica silenciosamente o
  * consumo de Storage.
  *
- * O FFmpeg oficial distribuído pelo MonitorIA permanece LGPL e inclui
+ * O FFmpeg oficial distribuído pela MonitorIA permanece LGPL e inclui
  * libopenh264; a política não depende de libx264/libx265 GPL.
  */
 

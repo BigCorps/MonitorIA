@@ -49,7 +49,7 @@ export async function POST(request: Request, context: RouteContext) {
   form.set(
     "user_guidance",
     body.userGuidance ||
-      "Fonte de gravação local. Analise como uma câmera fixa do MonitorIA.",
+      "Fonte de gravação local. Analise como uma câmera fixa da MonitorIA.",
   );
 
   const state = await analyzeCameraProfileAction(
