@@ -25,14 +25,17 @@ test("apresentação assistida esconde o token da landing e do Clarity", async (
   assert.match(landing, /VipAssistedClosing/);
 });
 
-test("landing assistida substitui formulário por começo guiado e VIP fica noindex", async () => {
+test("landing assistida mantém acesso seguro; VIP público indexável só em produção", async () => {
   const [landing, closing] = await Promise.all([
     read("app/vip/landing/page.tsx"),
     read("src/components/vip-landing/assisted-closing.tsx"),
   ]);
 
-  assert.match(landing, /index:\s*false/);
-  assert.match(landing, /follow:\s*false/);
+  assert.match(landing, /index: process\.env\.VERCEL_ENV === "production"/);
+  assert.match(landing, /follow: process\.env\.VERCEL_ENV === "production"/);
+  const layout = await read("app/vip/layout.tsx");
+  assert.match(layout, /index:\s*false/);
+  assert.match(layout, /follow:\s*false/);
   assert.match(landing, /assisted\s*&&/);
   assert.match(closing, /Está pronto\? Vamos começar/);
   assert.match(closing, /Estou pronto\. Vamos começar/);
