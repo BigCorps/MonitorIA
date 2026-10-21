@@ -9,7 +9,9 @@
 - **Segurança:** Windows 24/7 com Authenticode/timestamp + verificação de instalação; Linux x64/ARM64 com instalação/upgrade/reinício `systemd` e preservação do estado; SHA-256 de todos os quatro arquivos; `SHA256SUMS.txt` assinado Ed25519, `RELEASE-PUBLIC-KEY.pem` com fingerprint ancorado.
 - **Rollback:** tag `agent-v1.0.4` e seus arquivos preservados. Não apagar.
 - **Microsoft Store:** já existe blob versionado e submissão ao Partner Center iniciada; não atualizar o Blob/Store no pacote 24/7.
-- **Downloads do site:** *pendentes de confirmação de URLs públicas no Vercel Blob*. O repositório GitHub é privado; links da release podem exigir login. **Não prometer 1.0.5 como download público até que se faça QA anônimo dos URLs do Blob.**
+- **Downloads do site:** atualização preparada em branch isolada, **sem merge na `main` nem alteração de produção Vercel**. Windows e Linux permanecem no GitHub Releases, sem Blob. A Store mantém seu Blob exclusivo já submetido à Microsoft.
+- **Versão recomendada/publicada:** promoção exige duas flags coerentes e os três URLs exatos de `agent-v1.0.5`. Se faltar um URL ou as versões divergirem, o download falha fechado; o conjunto anterior 1.0.4 continua suportado.
+- **Repositório privado:** a API autenticada confirma assets/hashes, mas não comprova que um cliente sem login possa baixar. Verificar acesso anônimo antes da promoção pública; se bloqueado, informar antes de distribuir.
 
 ## SHA-256 dos instaladores oficiais
 
@@ -20,15 +22,20 @@
 | Linux x64 | `monitoria-agent-linux-x64.tar.gz` | `d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6` |
 | Linux ARM64 | `monitoria-agent-linux-arm64.tar.gz` | `c188c711d4d9a61c27ee6427204f5758bb5619c42dc4c4dc42f48371fb948d61` |
 
-## Checklist para colocar no site
+## Checklist de publicação — executar somente após autorização do usuário
 
-1. Baixar os **três** arquivos 24/7/Linux da release usando login BigCorps, sem renomear os arquivos durante verificação.
-2. Validar SHA-256 local (Windows `Get-FileHash -Algorithm SHA256`; Linux `sha256sum`).
-3. Enviar a um Blob HTTPS **público e versionado 1.0.5**. Não sobrescrever arquivos 1.0.4 ou o instalador Microsoft Store submetido.
-4. Conferir download **anônimo** pelo Blob, SHA-256 remoto igual ao original, nomes e tamanhos plausíveis.
-5. Só depois configurar os links públicos do Windows/Linux no dashboard e a versão recomendada `1.0.5`. Manter rollback 1.0.4 e flags reversíveis.
-6. Não repetir os builds nativos só para fazer upload ao Blob. A compilação foi concluída, assinalada e publicada.
+1. Confirmar `agent-v1.0.5` e SHA256 dos três binários Windows 24/7, Linux x64, Linux ARM64 sem recompilar ou enviar para o Blob.
+2. Testar os três URLs em ambiente anônimo **sem login GitHub**. O repositório é privado. Se o download exigir autenticação, interromper a liberação pública e informar o bloqueio.
+3. Aguardar o outro agente encerrar o trabalho na `main`; atualizar/revisar a branch e repetir validações antes do merge.
+4. Depois da autorização explícita de merge, conferir deploy e promover **juntas** as cinco variáveis Vercel Production:
+   - `AGENT_RECOMMENDED_VERSION=1.0.5`
+   - `AGENT_DOWNLOAD_PUBLISHED_VERSION=1.0.5`
+   - `AGENT_WINDOWS_DOWNLOAD_URL=https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.5/MonitorIA-Setup.exe`
+   - `AGENT_LINUX_X64_DOWNLOAD_URL=https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.5/monitoria-agent-linux-x64.tar.gz`
+   - `AGENT_LINUX_ARM64_DOWNLOAD_URL=https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.5/monitoria-agent-linux-arm64.tar.gz`
+5. Validar rotas públicas `/api/download-agent/windows`, `/api/download-agent/linux-x64`, `/api/download-agent/linux-arm64` e as rotas autenticadas `/api/installer/{platform}` com HTTPS 307. Dashboard deve anunciar exatamente a versão baixada.
+6. Rollback: restaurar os cinco valores antigos para 1.0.4 e redeploy anterior, preservando `agent-v1.0.4`; não alterar a submissão da Microsoft Store nem a instalação dos clientes.
 
-### Status de homologação
+### Estado de homologação
 
-Os testes automatizados e o piloto Windows com câmeras reais estão aprovados; **não afirmar QA de campo com câmeras reais no Linux** sem teste específico. O GitHub Release não garante por si só que clientes anônimos consigam acessar um repositório privado. A atualização pública permanece pendente dos Blobs.
+Windows 1.0.5 passou pelo piloto real, os testes Linux x64/ARM64 automatizados foram aprovados. **Não afirmar QA de campo com câmeras Linux sem teste real.** A liberação do site está pendente de autorização, verificação final da `main` e teste anônimo dos links do GitHub Releases.

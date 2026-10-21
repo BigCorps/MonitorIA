@@ -46,7 +46,7 @@ export type InstallerWorkspace = {
  * Atualize este único valor quando uma nova versão direta for publicada.
  * Windows 24/7, Linux e o fallback de versão recomendada usam a mesma fonte.
  */
-export const CURRENT_AGENT_VERSION = "1.0.4";
+export const CURRENT_AGENT_VERSION = "1.0.5";
 
 /**
  * Downloads diretos usam a URL versionada da release.
@@ -88,48 +88,58 @@ const PLATFORM_LABELS: Record<InstallerPlatform, string> = {
   "linux-arm64": "Linux · ARM64",
 };
 
-const V104_DOWNLOAD_ENV: Record<InstallerPlatform, string> = {
+const INSTALLER_DOWNLOAD_ENV: Record<InstallerPlatform, string> = {
   windows: "AGENT_WINDOWS_DOWNLOAD_URL",
   "linux-x64": "AGENT_LINUX_X64_DOWNLOAD_URL",
   "linux-arm64": "AGENT_LINUX_ARM64_DOWNLOAD_URL",
 };
+const INSTALLER_FILENAMES: Record<InstallerPlatform, string> = {
+  windows: "MonitorIA-Setup.exe",
+  "linux-x64": "monitoria-agent-linux-x64.tar.gz",
+  "linux-arm64": "monitoria-agent-linux-arm64.tar.gz",
+};
+const INSTALLER_PLATFORMS: readonly InstallerPlatform[] = ["windows", "linux-x64", "linux-arm64"];
 
 /**
- * A rota pública só pode migrar quando TODOS os três artefatos estiverem
- * publicados e o operador habilitar explicitamente a versão 1.0.4.
- * Uma URL inválida faz o download falhar fechado, nunca cair em um pacote
- * 1.0.3 enquanto o painel anuncia 1.0.4.
+ * Rollout requires both flags and all three exact GitHub Releases paths to
+ * match. The existing production 1.0.4 settings remain valid when this code
+ * ships; 1.0.5 is selected only when all settings are promoted together.
+ * Fail closed on partial/invalid production configuration.
  */
-function v104DownloadGateEnabled() {
-  return process.env.AGENT_RECOMMENDED_VERSION?.trim() === "1.0.4" &&
-    process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION?.trim() === "1.0.4";
+function publishedInstallerVersion(): "1.0.4" | "1.0.5" | null {
+  const recommended = process.env.AGENT_RECOMMENDED_VERSION?.trim();
+  const published = process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION?.trim();
+  if (recommended !== published ||
+      (published !== "1.0.4" && published !== "1.0.5")) return null;
+  return published;
 }
 
-function publishedV104Url(platform: InstallerPlatform): string | null {
-  const raw = process.env[V104_DOWNLOAD_ENV[platform]]?.trim();
+function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.0.5"): string | null {
+  const raw = process.env[INSTALLER_DOWNLOAD_ENV[platform]]?.trim();
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    const filename = {
-      windows: "MonitorIA-Setup.exe",
-      "linux-x64": "monitoria-agent-linux-x64.tar.gz",
-      "linux-arm64": "monitoria-agent-linux-arm64.tar.gz",
-    }[platform];
-    if (url.origin !== "https://github.com" ||
-        url.pathname !== `/BigCorps/MonitorIA/releases/download/agent-v1.0.4/${filename}` ||
-        url.username || url.password || url.search || url.hash) return null;
+    const pathname = "/BigCorps/MonitorIA/releases/download/agent-v" +
+      version + "/" + INSTALLER_FILENAMES[platform];
+    if (url.protocol !== "https:" || url.origin !== "https://github.com" ||
+        url.pathname !== pathname || url.username || url.password ||
+        url.search || url.hash) return null;
     return url.toString();
   } catch {
     return null;
   }
 }
 
-export function installerUrlFor(platform: InstallerPlatform) {
-  if (!v104DownloadGateEnabled()) return DEFAULT_INSTALLER_URLS[platform];
-  const urls = (["windows", "linux-x64", "linux-arm64"] as const)
-    .map((candidate) => publishedV104Url(candidate));
-  if (urls.some((url) => !url)) return "";
-  return publishedV104Url(platform) ?? "";
+export function installerUrlFor(platform: InstallerPlatform): string {
+  const recommended = process.env.AGENT_RECOMMENDED_VERSION?.trim();
+  const published = process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION?.trim();
+  // Local development only: no release flags configured. Production already
+  // has both settings; never fall back to a different version when partial.
+  if (!recommended && !published) return DEFAULT_INSTALLER_URLS[platform];
+  const version = publishedInstallerVersion();
+  if (!version) return "";
+  if (INSTALLER_PLATFORMS.some((p) => !validatedReleaseUrl(p, version))) return "";
+  return validatedReleaseUrl(platform, version) ?? "";
 }
 
 export function publicStoreUrl() {
