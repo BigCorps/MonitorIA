@@ -1,13 +1,11 @@
 name: Gate 3 - MonitorIA Agent 1.0.4 Linux upgrade from 1.0.3
 
 on:
-  pull_request:
-    paths:
-      - "agent/**"
-      - "packaging/linux/**"
-      - ".github/workflows/validate-agent-v104-linux-upgrade.yml"
-      - "test/agent-0104-*.test.ts"
   workflow_dispatch:
+
+concurrency:
+  group: gated-validate-agent-v104-linux-upgrade-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

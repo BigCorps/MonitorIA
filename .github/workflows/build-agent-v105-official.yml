@@ -1,10 +1,8 @@
 name: Build MonitorIA Agent 1.0.5 official packages (signed)
 
+# Official multi-platform releases are explicitly approved and never build
+# automatically from a routine CI/docs/Agent commit.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-agent-v105-official.yml'
   workflow_dispatch:
     inputs:
       candidate:

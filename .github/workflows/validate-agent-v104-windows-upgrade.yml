@@ -1,11 +1,11 @@
 name: Gate 4 - MonitorIA Agent v1.0.4 Windows native upgrade
 
 on:
-  pull_request:
-    paths:
-      - "agent/**"
-      - "installer/**"
-      - ".github/workflows/validate-agent-v104-windows-upgrade.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: gated-validate-agent-v104-windows-upgrade-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

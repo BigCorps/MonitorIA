@@ -6,13 +6,9 @@ on:
       - "src/lib/agent-installation-proof.ts"
       - "test/agent-0104-*.test.ts"
       - ".github/workflows/validate-agent-v104-security.yml"
-  push:
-    branches:
-      - "feature/agent-v104-hardening"
-    paths:
-      - "src/lib/agent-installation-proof.ts"
-      - "test/agent-0104-*.test.ts"
-      - ".github/workflows/validate-agent-v104-security.yml"
+concurrency:
+  group: agent-security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
