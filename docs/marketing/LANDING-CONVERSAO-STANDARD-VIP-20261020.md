@@ -5,7 +5,8 @@
 - Revisão exclusiva de landings, copy, SEO e testes. Identidades Standard e VIP preservadas.
 - Hero Standard com slogan canônico, proposta direta, CTAs Testar grátis e Ver como funciona.
 - Hero VIP com proposta de escala, Solicitar demonstração e Conhecer os planos. Venda assistida, convites, proposta e noindex mantidos.
-- Demonstração conceitual logo após o hero, sem resultados ou imagens inventados. Substituir por demonstração real autorizada, se aprovada.
+- Standard: seção com oito diferenciais imediatamente após o hero (duas colunas no desktop, uma no mobile). Primeiro card apresenta ChatGPT, Claude e outros assistentes compatíveis, condicionado à integração habilitada e autorizada. VIP não muda.
+- Demonstração conceitual depois dos diferenciais no Standard e logo após o hero no VIP, sem resultados ou imagens inventados. Substituir por demonstração real autorizada, se aprovada.
 - Standard: duas modalidades de trial (24h/1 câmera e 60min/até 6), sem cartão; 7 dias de exploração.
 - **Conforme confirmação expressa do responsável (20/10/2026)**, comunicar pagamento via Pix ou cartão de crédito no checkout BigCorps com InfinitePay (handle $bigcorps). **Sem recorrência automática no cartão**. O checkout financeiro e suas flags não foram alterados.
 - **Avisos inteligentes disponíveis**: WhatsApp e Push, condicionados a regras, habilitação, consentimento e limites. Sem prometer ativação automática/universal.

@@ -4,6 +4,7 @@ import { Hero, LandingFooter, LandingHeader } from "@/src/components/landing/her
 import { HowItWorks, Problem, Sectors, Understands } from "@/src/components/landing/story";
 import { SalesProof } from "@/src/components/landing/sales-proof";
 import { SearchDemonstration } from "@/src/components/landing/search-demonstration";
+import { StandardAdvantages } from "@/src/components/landing/advantages";
 import { Assistant, Closing, Faq, Plans, Trial } from "@/src/components/landing/commerce";
 import { appConfig } from "@/src/lib/app-config";
 import { createPageMetadata } from "@/src/lib/seo";
@@ -40,6 +41,7 @@ export default function HomePage() {
 
       <LandingHeader />
       <Hero />
+      <StandardAdvantages />
       <SearchDemonstration experience="standard" />
       <Problem />
       <SalesProof experience="standard" />
