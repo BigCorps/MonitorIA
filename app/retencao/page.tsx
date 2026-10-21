@@ -10,7 +10,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 export const metadata = createPageMetadata({
   title: "Política de retenção e exclusão",
   description:
-    "Critérios de retenção, expurgo e exclusão segura de dados no MonitorIA.cam.",
+    "Critérios de retenção, expurgo e exclusão segura de dados na MonitorIA.cam.",
   path: "/retencao",
 });
 
@@ -52,7 +52,7 @@ export default function RetencaoPage() {
           <p>
             Vídeos curtos preservados como evidência usam atualmente {" "}
             <strong>30 dias</strong> como referência padrão. O vídeo integral do
-            DVR continua fora da nuvem do MonitorIA e pode ter retenção diferente,
+            DVR continua fora da nuvem da MonitorIA e pode ter retenção diferente,
             definida no equipamento do cliente.
           </p>
 

@@ -12,7 +12,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 export const metadata = createPageMetadata({
   title: "Excluir conta e dados",
   description:
-    "Como solicitar a exclusão da sua conta e dos seus dados no MonitorIA.cam, o que é apagado, o que pode ser mantido e como acompanhar o pedido.",
+    "Como solicitar a exclusão da sua conta e dos seus dados na MonitorIA.cam, o que é apagado, o que pode ser mantido e como acompanhar o pedido.",
   path: "/excluir-conta",
 });
 
@@ -20,7 +20,7 @@ export default function ExcluirContaPage() {
   return (
     <MarketingPage
       eyebrow="Exclusão de conta e dados"
-      title="Como excluir sua conta e seus dados do MonitorIA."
+      title="Como excluir sua conta e seus dados da MonitorIA."
       lead={`O ${appConfig.productName} é fornecido por ${appConfig.legal.legalName}. Você pode pedir a exclusão da sua conta e dos seus dados a qualquer momento, sem precisar justificar.`}
     >
       <ContentSection label="Pelo painel" title="Como pedir, passo a passo.">
@@ -88,8 +88,8 @@ export default function ExcluirContaPage() {
 
           <Note>
             A gravação contínua das câmeras fica no DVR, NVR ou computador do
-            cliente. Ela não é apagada por uma solicitação ao MonitorIA porque não
-            está armazenada na nuvem do MonitorIA.
+            cliente. Ela não é apagada por uma solicitação à MonitorIA porque não
+            está armazenada na nuvem da MonitorIA.
           </Note>
         </Prose>
       </ContentSection>

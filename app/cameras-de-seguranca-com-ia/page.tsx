@@ -13,20 +13,20 @@ export default function CamerasComIaPage() {
     <MarketingPage
       eyebrow="Câmeras de segurança com IA"
       title="Transforme o sistema atual sem substituir toda a infraestrutura."
-      lead="Muitas empresas já possuem câmeras suficientes para registrar a rotina, mas continuam dependentes de busca manual no DVR. O MonitorIA.cam adiciona organização e pesquisa sobre esse material."
+      lead="Muitas empresas já possuem câmeras suficientes para registrar a rotina, mas continuam dependentes de busca manual no DVR. A MonitorIA.cam adiciona organização e pesquisa sobre esse material."
     >
       <ContentSection label="Requisitos" title="O que normalmente é necessário para começar.">
         <InfoList>
           <InfoListItem title="Câmera ou DVR acessível na rede local">O equipamento precisa oferecer um fluxo que possa ser acessado pelo computador do Agent, normalmente via RTSP.</InfoListItem>
           <InfoListItem title="Computador Windows ligado">O Agent local precisa permanecer em execução para observar os fluxos e enviar acontecimentos relevantes.</InfoListItem>
-          <InfoListItem title="Acesso à internet para saída">O computador envia chamadas HTTPS para o MonitorIA.cam. Não é necessário abrir a rede da empresa para conexões externas de entrada.</InfoListItem>
+          <InfoListItem title="Acesso à internet para saída">O computador envia chamadas HTTPS para a MonitorIA.cam. Não é necessário abrir a rede da empresa para conexões externas de entrada.</InfoListItem>
           <InfoListItem title="Enquadramento adequado">A qualidade da análise depende de a câmera mostrar claramente a área, sem excesso de distância, contraluz ou obstrução.</InfoListItem>
         </InfoList>
       </ContentSection>
 
       <ContentSection label="Diferença" title="Não é um novo DVR nem uma nuvem de gravação contínua.">
         <Prose>
-          <p>O DVR continua responsável pela gravação original. O MonitorIA.cam cria uma camada complementar: detecta acontecimentos, guarda descrições e permite localizar o horário que deve ser assistido.</p>
+          <p>O DVR continua responsável pela gravação original. A MonitorIA.cam cria uma camada complementar: detecta acontecimentos, guarda descrições e permite localizar o horário que deve ser assistido.</p>
           <p>Essa separação reduz a necessidade de transferir todo o vídeo e permite manter a infraestrutura de gravação que já funciona na empresa.</p>
         </Prose>
       </ContentSection>

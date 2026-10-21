@@ -26,7 +26,7 @@ export default function AvisoMonitoramentoPage() {
           <h2>Seus direitos</h2>
           <p>Para informações sobre acesso, retenção, compartilhamento ou exercício de direitos, procure o contato acima. O responsável pelo local define as finalidades e atende solicitações sobre as imagens captadas.</p>
 
-          <h2>Limites do MonitorIA.cam</h2>
+          <h2>Limites da MonitorIA.cam</h2>
           <p>A versão atual não usa reconhecimento facial, embedding biométrico, identificação civil automática nem leitura avançada de placas.</p>
 
           <Note>Imprima esta página pelo navegador e substitua os campos em branco pelos dados do controlador. O aviso deve ficar visível antes da entrada na área monitorada e ser adaptado à operação e à orientação jurídica do cliente.</Note>
