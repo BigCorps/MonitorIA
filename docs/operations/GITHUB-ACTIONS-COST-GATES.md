@@ -41,3 +41,13 @@ Workflow dedicado `.github/workflows/build-agent-v105-store-direct-blob.yml`.
 - [ ] Testes/checks do escopo e artefatos assinados validados
 - [ ] Retenção curta, sem publicação automática não autorizada
 - [ ] Registrar release, hash, Blob, aprovação Store e plano de rollback
+
+## Distribuição oficial Agent 1.0.5 sem artifacts — Windows 24/7 e Linux
+
+- Workflow `.github/workflows/build-agent-v105-direct-release.yml`: um único disparo ao integrar o próprio arquivo na `main`. Futuras execuções somente manuais (`workflow_dispatch`).
+- Gate obrigatório `contract` antes de qualquer pacote. Windows 24/7 tem Authenticode/timestamp e os mesmos testes de separação da Store; Linux x64 e ARM64 usam os mesmos testes de instalação, reinicialização, preservação de dados e `systemd`.
+- Os três pacotes são verificados e enviados diretamente para a prerelease transitória `agent-stage-v1.0.5`, **sem `actions/upload-artifact`**.
+- A publicação final faz download dessa prerelease + Store assinada em `store-prep-v1.0.5` com SHA-256 fixado `bd63a27427ec2ac87601a931ab2f89ca29481af0a0badc16fd1bcecca62d9e6c`; compara o SHA-256 de cada arquivo com o digest entregue pela API do GitHub; assina `SHA256SUMS.txt` com Ed25519 e verifica a fingerprint ancorada. Somente então cria a release oficial `agent-v1.0.5`.
+- Antes da tag final, os gatilhos `agent-v*` dos workflows legados 1.0.2 (`build-agent.yml` e `build-agent-linux.yml`) precisam estar desativados, para impedir novas compilações antigas e consumo duplicado.
+- **Não altere as URLs e a versão recomendada da landing até confirmar a release oficial com 4 arquivos + SHA256SUMS, e validar se os links são públicos para clientes sem login GitHub.** Se o repositório privado bloquear download anônimo, publicar em Vercel Blob com URL HTTPS exclusiva 1.0.5 e alterar o roteamento com gate/rollback.
+- A instalação da Store já submetida à Microsoft utiliza Blob próprio e **não é substituída por esse workflow**. A release anterior 1.0.4 fica intacta para rollback.
