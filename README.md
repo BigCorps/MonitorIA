@@ -1,8 +1,8 @@
 # MonitorIA.cam
 
-**Sua câmera vê, o MonitorIA lembra!**
+**Sua câmera vê, a MonitorIA lembra!**
 
-O MonitorIA transforma câmeras já instaladas em uma memória visual pesquisável. A gravação contínua permanece no ambiente do cliente; o sistema organiza acontecimentos, horários e evidências para que seja possível encontrar o que importa sem rebobinar horas de vídeo.
+A MonitorIA transforma câmeras já instaladas em uma memória visual pesquisável. A gravação contínua permanece no ambiente do cliente; o sistema organiza acontecimentos, horários e evidências para que seja possível encontrar o que importa sem rebobinar horas de vídeo.
 
 ## Estado atual
 
@@ -19,7 +19,7 @@ Para continuidade de trabalho, leia nesta ordem:
 2. [`README-CONTINUIDADE.md`](./README-CONTINUIDADE.md)
 3. [`docs/PRODUCT-CONTRACT.md`](./docs/PRODUCT-CONTRACT.md)
 
-## O que o MonitorIA faz
+## O que a MonitorIA faz
 
 - organiza acontecimentos captados por câmeras;
 - preserva horário, descrição e evidências selecionadas;
@@ -29,7 +29,7 @@ Para continuidade de trabalho, leia nesta ordem:
 - preserva vídeo do acontecimento quando o contrato técnico permite;
 - mantém a gravação contínua no DVR/NVR/equipamento local.
 
-O MonitorIA não substitui DVR/NVR, alarmes, vigilância humana ou procedimentos profissionais de segurança.
+A MonitorIA não substitui DVR/NVR, alarmes, vigilância humana ou procedimentos profissionais de segurança.
 
 ## Standard e VIP
 

@@ -1,6 +1,6 @@
 # TWA — do repositório ao AAB na Play Store
 
-Guia completo para gerar o app Android do MonitorIA com Bubblewrap.
+Guia completo para gerar o app Android da MonitorIA com Bubblewrap.
 
 Você já tem conta de empresa e 4 apps publicados, então pulei a parte de criar
 conta e de taxa de registro. O que está aqui é o específico deste app.
@@ -33,7 +33,7 @@ continuam no manifest com `purpose: "any"` — os dois papéis coexistem.
 
 | Campo | Antes | Agora |
 |---|---|---|
-| `name` | `MonitorIA.cam — Sua câmera vê, o MonitorIA lembra!` | `MonitorIA.cam` |
+| `name` | `MonitorIA.cam — Sua câmera vê, a MonitorIA lembra!` | `MonitorIA.cam` |
 | `short_name` | `MonitorIA.cam` | `MonitorIA` |
 | `id` | ausente | `/` |
 | `orientation`, `lang`, `categories`, `description` | ausentes | preenchidos |
