@@ -1,5 +1,6 @@
 import { readdir, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
+import { v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -7,6 +8,51 @@ const EVENT_RESERVE_BYTES = 2 * GB;
 const MIN_FREE_RESERVE_BYTES = 4 * GB;
 const DEFAULT_VIDEO_CAP_BYTES = 8 * GB;
 const MIN_VIDEO_BUDGET_BYTES = 512 * MB;
+// Do not let already-pinned evidence monopolize the soft video budget
+// and erase the live source ring before a new incident can create its clip.
+const LIVE_TIMELINE_GUARD_MS = 8 * 60_000;
+const LIVE_TIMELINE_FREE_FLOOR = 6 * GB;
+
+export function shouldPreserveLiveTimelineV104(input: {
+  kind: "timeline" | "evidence";
+  modifiedAtMs: number;
+  nowMs: number;
+  filesystemFreeBytes: number;
+  emergencyPrune: boolean;
+}) {
+  return v104RtspContinuityEnabled() &&
+    !input.emergencyPrune &&
+    input.kind === "timeline" &&
+    Number.isFinite(input.filesystemFreeBytes) &&
+    input.filesystemFreeBytes >= LIVE_TIMELINE_FREE_FLOOR &&
+    input.modifiedAtMs >= input.nowMs - LIVE_TIMELINE_GUARD_MS;
+}
+
+/**
+ * Windows FFmpeg may still hold an MPEG-TS file when global pruning reaches
+ * it. Bun/Windows reports EBUSY (occasionally EPERM or EACCES). Defer this
+ * file and retry on the next cycle instead of crashing the Agent service.
+ *
+ * The frozen 1.0.3 entrypoint retains its original error behavior.
+ */
+export async function removeVideoFileWithoutCrashingV104(
+  filePath: string,
+  remove: typeof rm = rm,
+): Promise<boolean> {
+  try {
+    await remove(filePath, { force: true });
+    return true;
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+    if (v104RtspContinuityEnabled() &&
+      (code === "EBUSY" || code === "EPERM" || code === "EACCES")) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 const runtimeProtectedPaths = new Map<string, number>();
 
@@ -171,14 +217,18 @@ export class GlobalVideoDiskBudget {
     return this.pruning;
   }
 
-  private async removeFile(file: VideoDiskFile) {
-    await rm(file.path, { force: true });
+  private async removeFile(file: VideoDiskFile): Promise<boolean> {
+    const removed = await removeVideoFileWithoutCrashingV104(file.path);
+    // Locked files remain on disk and remain counted in the budget.
+    // Never claim to have recovered space that Windows did not release.
+    if (!removed) return false;
     if (file.kind === "evidence") this.evidenceEvictionsTotal += 1;
     else this.timelineEvictionsTotal += 1;
     if (file.persistentPinning) this.persistentPinningEvictionsTotal += 1;
     if (file.kind === "evidence" && file.path.toLowerCase().endsWith(".mp4")) {
-      await rm(`${file.path}.json`, { force: true });
+      await removeVideoFileWithoutCrashingV104(`${file.path}.json`);
     }
+    return true;
   }
 
   private async doPrune(
@@ -189,6 +239,8 @@ export class GlobalVideoDiskBudget {
   ) {
     const files = await walkFiles(this.dataRoot);
     const limits = await this.limits();
+    const pruneNowMs = Date.now();
+    const emergencyPrune = !Number.isFinite(timelineKeepAfterMs);
     const perCamera = new Map<string, number>();
     for (const f of files) perCamera.set(f.cameraId, (perCamera.get(f.cameraId) ?? 0) + f.bytes);
 
@@ -209,7 +261,7 @@ export class GlobalVideoDiskBudget {
       });
 
     for (const file of expired) {
-      await this.removeFile(file);
+      if (!(await this.removeFile(file))) continue;
       total -= file.bytes;
       perCamera.set(file.cameraId, Math.max(0, (perCamera.get(file.cameraId) ?? 0) - file.bytes));
     }
@@ -232,6 +284,13 @@ export class GlobalVideoDiskBudget {
     const remaining = files
       .filter((file) =>
         !file.protected &&
+        !shouldPreserveLiveTimelineV104({
+          kind: file.kind,
+          modifiedAtMs: file.mtimeMs,
+          nowMs: pruneNowMs,
+          filesystemFreeBytes: limits.filesystemFree,
+          emergencyPrune,
+        }) &&
         (!file.persistentPinning || allowPersistentPinningEviction) &&
         !expired.some((x) => x.path === file.path) &&
         (allowEvidencePressureEviction || file.kind === "timeline")
@@ -258,7 +317,7 @@ export class GlobalVideoDiskBudget {
       if (index < 0) index = remaining.findIndex((f) => f.kind === preferredKind);
       const [file] = index >= 0 ? remaining.splice(index, 1) : remaining.splice(0, 1);
       if (!file) break;
-      await this.removeFile(file);
+      if (!(await this.removeFile(file))) continue;
       total -= file.bytes;
       perCamera.set(file.cameraId, Math.max(0, (perCamera.get(file.cameraId) ?? 0) - file.bytes));
     }
