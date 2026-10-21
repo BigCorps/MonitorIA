@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { StorageLoading } from "./storage-loading";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -30,7 +32,41 @@ export default async function StoragePage() {
 
   if (!organization) redirect("/onboarding");
 
-  const cameras = await getOrganizationRetentionUsage(organization.id);
+  return (
+    <main className="dashboard-shell">
+      <DashboardSidebar
+        organizationName={organization.name}
+        userEmail={user.email}
+        active="storage"
+      />
+
+      <section className={`dashboard-content ${styles.content}`}>
+        <header className={styles.header}>
+          <div>
+            <span className="dashboard-eyebrow">
+              DADOS · {organization.name.toUpperCase()}
+            </span>
+            <h1>Dados armazenados</h1>
+            <p>
+              Veja o que fica disponível no histórico e por quanto tempo as
+              imagens e registros de cada fonte visual são mantidos.
+            </p>
+          </div>
+
+        </header>
+
+        <DashboardSectionTabs group="settings" />
+
+        <Suspense fallback={<StorageLoading />}>
+          <StorageDetails organizationId={organization.id} />
+        </Suspense>
+      </section>
+    </main>
+  );
+}
+
+async function StorageDetails({ organizationId }: { organizationId: string }) {
+  const cameras = await getOrganizationRetentionUsage(organizationId);
   const totals = cameras.reduce(
     (result, camera) => ({
       events: result.events + camera.retainedEvents,
@@ -52,35 +88,11 @@ export default async function StoragePage() {
     ? Math.max(...cameras.map((camera) => camera.metadataRetentionDays))
     : 365;
 
-  return (
-    <main className="dashboard-shell">
-      <DashboardSidebar
-        organizationName={organization.name}
-        userEmail={user.email}
-        active="storage"
-      />
-
-      <section className={`dashboard-content ${styles.content}`}>
-        <header className="dashboard-header">
-          <div>
-            <span className="dashboard-eyebrow">
-              DADOS · {organization.name.toUpperCase()}
-            </span>
-            <h1>Dados armazenados</h1>
-            <p>
-              Veja o que fica disponível no histórico e por quanto tempo as
-              imagens e registros de cada fonte visual são mantidos.
-            </p>
-          </div>
-
-          <div className={styles.headerFact}>
-            <span>Histórico pesquisável</span>
-            <strong>até {longestHistoryDays} dias</strong>
-          </div>
-        </header>
-
-        <DashboardSectionTabs group="settings" />
-
+  return <>
+    <div className={styles.headerFact}>
+      <span>Histórico pesquisável</span>
+      <strong>até {longestHistoryDays} dias</strong>
+    </div>
         <section className={styles.summaryGrid} aria-label="Resumo dos dados armazenados">
           <article>
             <span>Acontecimentos salvos</span>
@@ -224,7 +236,5 @@ export default async function StoragePage() {
             </div>
           )}
         </section>
-      </section>
-    </main>
-  );
+  </>;
 }

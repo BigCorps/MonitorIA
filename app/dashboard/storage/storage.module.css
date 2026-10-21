@@ -1,13 +1,14 @@
 .content {
   display: grid;
   gap: 24px;
+  align-content: start;
 }
 
 .headerFact {
   min-width: 190px;
   padding: 18px 20px;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
+  border: 1px solid #e0e7ef;
+  border-radius: 16px;
   background: #ffffff;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.06);
 }
@@ -18,7 +19,7 @@
 }
 
 .headerFact span {
-  color: #64748b;
+  color: #74839a;
   font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -27,7 +28,7 @@
 
 .headerFact strong {
   margin-top: 6px;
-  color: #0f172a;
+  color: #17243a;
   font-size: 1.45rem;
 }
 
@@ -67,8 +68,8 @@
 .summaryGrid article,
 .explanation,
 .cameraSection {
-  border: 1px solid #e2e8f0;
-  border-radius: 20px;
+  border: 1px solid #e0e7ef;
+  border-radius: 16px;
   background: #ffffff;
   box-shadow: 0 12px 34px rgba(15, 23, 42, 0.05);
 }
@@ -84,19 +85,19 @@
 }
 
 .summaryGrid span {
-  color: #64748b;
+  color: #74839a;
   font-size: 0.82rem;
   font-weight: 700;
 }
 
 .summaryGrid strong {
   margin: 8px 0 4px;
-  color: #0f172a;
+  color: #17243a;
   font-size: 1.75rem;
 }
 
 .summaryGrid small {
-  color: #94a3b8;
+  color: #8a99ad;
 }
 
 .explanation {
@@ -109,7 +110,7 @@
 
 .explanation span,
 .sectionHeading span {
-  color: #2563eb;
+  color: #20b99b;
   font-size: 0.74rem;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -118,12 +119,12 @@
 .explanation h2,
 .sectionHeading h2 {
   margin: 4px 0 0;
-  color: #0f172a;
+  color: #17243a;
 }
 
 .explanation p {
   margin: 0;
-  color: #475569;
+  color: #60748d;
   line-height: 1.65;
 }
 
@@ -133,8 +134,8 @@
   justify-content: center;
   padding: 11px 16px;
   border-radius: 12px;
-  color: #ffffff;
-  background: #2563eb;
+  color: #061712;
+  background: linear-gradient(135deg, #61e8ce, #3fd0b3);
   font-weight: 700;
   text-decoration: none;
 }
@@ -157,8 +158,8 @@
   min-width: 42px;
   height: 42px;
   border-radius: 14px;
-  color: #1d4ed8;
-  background: #eff6ff;
+  color: #116f5d;
+  background: #effbf8;
 }
 
 .cameraGrid {
@@ -170,13 +171,13 @@
 
 .cameraCard {
   padding: 20px;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
+  border: 1px solid #e0e7ef;
+  border-radius: 16px;
   background: #f8fafc;
 }
 
 .cameraHeader span {
-  color: #2563eb;
+  color: #20b99b;
   font-size: 0.76rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -184,12 +185,12 @@
 
 .cameraHeader h3 {
   margin: 4px 0 0;
-  color: #0f172a;
+  color: #17243a;
   font-size: 1.2rem;
 }
 
 .cameraHeader > strong {
-  color: #0f172a;
+  color: #17243a;
   font-size: 1.08rem;
 }
 
@@ -209,7 +210,7 @@
 .assetRows div,
 .storageBreakdown div {
   padding: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e0e7ef;
   border-radius: 13px;
   background: #ffffff;
 }
@@ -217,7 +218,7 @@
 .policyGrid dt,
 .assetRows span,
 .storageBreakdown span {
-  color: #64748b;
+  color: #74839a;
   font-size: 0.76rem;
   font-weight: 700;
 }
@@ -227,7 +228,7 @@
 .storageBreakdown strong {
   display: block;
   margin: 4px 0 0;
-  color: #0f172a;
+  color: #17243a;
   font-weight: 800;
 }
 
@@ -246,8 +247,8 @@
   gap: 16px;
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid #e2e8f0;
-  color: #64748b;
+  border-top: 1px solid #e0e7ef;
+  color: #74839a;
   font-size: 0.78rem;
 }
 
@@ -263,7 +264,7 @@
 
 .emptyState p {
   margin: 0 0 8px;
-  color: #64748b;
+  color: #74839a;
 }
 
 @media (max-width: 1080px) {
@@ -293,3 +294,13 @@
     flex-direction: column;
   }
 }
+
+.header { display: flex; justify-content: space-between; gap: 24px; }
+.header h1 { margin: 9px 0 8px; color: #142033; font-size: 31px; line-height: 1.08; letter-spacing: -0.04em; }
+.header p { max-width: 660px; margin: 0; color: #74839a; font-size: 13px; line-height: 1.7; }
+.loading { display: flex; align-items: center; gap: 16px; padding: 25px; border: 1px solid #e0e7ef; border-radius: 16px; background: #ffffff; color: #17243a; }
+.loading p { margin: 6px 0 0; color: #74839a; font-size: 13px; line-height: 1.6; }
+.spinner { flex: 0 0 auto; width: 26px; height: 26px; border: 3px solid #dfe6ee; border-top-color: #20b99b; border-radius: 50%; animation: storageSpin 0.8s linear infinite; }
+@keyframes storageSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media (max-width: 720px) { .header h1 { font-size: 25px; } .cameraGrid { grid-template-columns: 1fr; } }

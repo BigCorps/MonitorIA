@@ -13,7 +13,7 @@ import { savePreferences,savePrivacy,prepareReports,installationAction } from ".
 import { Submit,Download,Print } from "./buttons";
 import styles from "./service.module.css";
 export const dynamic="force-dynamic";
-export const metadata={title:"Entregas e acompanhamento",robots:{index:false,follow:false}};
+export const metadata={title:"Acompanhamento | MonitorIA",robots:{index:false,follow:false}};
 const date=(s:unknown)=>typeof s==="string"&&Number.isFinite(Date.parse(s))?new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"}).format(new Date(s)):"Não verificado";
 const messages:Record<string,string>={saved:"Dados salvos. Os envios dependem da autorização do WhatsApp e da disponibilidade de cada entrega.",phone:"Confirme primeiro seu telefone em Avisos. Depois autorize aqui os lembretes desejados.",privacy:"Preencha todos os campos do kit antes de gerar os materiais.",report:"Não foi possível atualizar o relatório agora. Seus dados foram preservados; tente novamente.",error:"Não foi possível salvar agora. Tente novamente.",checklist:"Confira os materiais e confirme o checklist antes de concluir.",unavailable:"Esta função está em preparação."};
 export default async function Page({searchParams}:{searchParams:Promise<{result?:string;report?:string}>}){
@@ -36,7 +36,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
  const titles:Record<string,string>={activation:"Check-up e materiais de ativação",first_week:"Resumo da primeira semana",payment_5_days:"Lembrete antes do vencimento",payment_today:"Lembrete no vencimento"};
  const states:Record<string,string>={pending:"Aguardando envio",sending:"Confirmação pendente · não reenviar",accepted:"Aceito pelo WhatsApp",unknown:"Resultado incerto · requer conferência",rejected:"Recusado pelo WhatsApp",cancelled:"Cancelado"};
  return <main className="dashboard-shell"><DashboardSidebar organizationName={org.name} userEmail={user.email} active="profile"/><section className={`dashboard-content ${styles.content}`}>
- <header><span className="dashboard-eyebrow">ACOMPANHAMENTO · {org.name}</span><h1>Entregas e acompanhamento</h1><p>Materiais da instalação, primeira semana e lembretes de pagamento.</p></header><DashboardSectionTabs group="settings"/>
+ <header><span className="dashboard-eyebrow">ACOMPANHAMENTO · {org.name}</span><h1>Acompanhamento</h1><p>Materiais da instalação, primeira semana e lembretes de pagamento.</p></header><DashboardSectionTabs group="settings"/>
  {query.result&&messages[query.result]&&<p role="status">{messages[query.result]}</p>}
  {!enabled||error?<article><h2>Acompanhamento em preparação</h2><p>{error?"Não foi possível consultar seus materiais agora. Tente novamente em instantes.":"Os materiais estarão disponíveis após a liberação deste recurso."}</p></article>:<>
  <article><h2>Receber pelo WhatsApp</h2><p>Escolha o que deseja receber no seu telefone confirmado em <Link href="/dashboard/avisos">Avisos</Link>. Essas mensagens não consomem seus créditos de Avisos. Você pode desativá-las aqui.</p>
