@@ -29,7 +29,7 @@ Documentos removidos ou commits antigos explicam como chegamos até aqui, mas n�
 
 ## 3. Agent congelado
 
-O Core 1.0.3 é a fundação de compatibilidade; **a distribuição Agent 1.0.5** foi aprovada, com pacote Windows piloto validado e release oficial sendo preparada. A versão exata publicada deve ser conferida em GitHub Releases, não presumida.
+O Core 1.0.3 permanece a fundação de compatibilidade. **O Agent 1.0.5 foi publicado oficialmente** na tag `agent-v1.0.5` (Windows 24/7 assinado, Store assinada, Linux x64 e ARM64), com manifesto de SHA-256 assinado Ed25519. Fonte: `docs/releases/MONITORIA-1.0.5-DISTRIBUTION.md`. A recomendação pública no painel permanece controlada por gate próprio até verificar URLs acessíveis sem autenticação.
 
 **Não alterar `agent/**`, instaladores, hosts nativos, FFmpeg local ou workflows de release do Agent** em tarefas web/backend/comerciais. Manter correções do Agent em branches e validar a versão atual antes de distribuir. A atualização dos instaladores exige gate e autorização de publicação.
 
