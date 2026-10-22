@@ -65,6 +65,14 @@ corrija as variáveis `TWA_PACKAGE_NAME` e
 testar a ausência da barra. O código do backend já atende o mesmo caminho
 em ambos os hostnames, mas isso não substitui a validação HTTP real.
 
+## Compatibilidade mínima Android e erro de compilação
+
+A versão atual do Bubblewrap pode resolver `com.google.androidbrowserhelper:androidbrowserhelper:2.7.4`, que exige **API 24**. O projeto agora define `minSdkVersion 24` em dois arquivos:
+- `twa/twa-manifest.json` (fonte de configuração Bubblewrap)
+- `twa/app/build.gradle` (projeto Gradle atual)
+
+Se aparecer `uses-sdk:minSdkVersion 21 cannot be smaller than version 24`, atualize a `main`, inspecione `git status --short` e confira os dois `minSdkVersion` antes de repetir `bubblewrap build`. Evite `tools:overrideLibrary`, que não corrige APIs ausentes nas versões antigas do Android. Android 7.0 (API 24) passa a ser o mínimo suportado. Nunca altere o `packageId` ou a keystore. O build local pode ter modificado arquivos rastreados; preserve suas alterações antes de sincronizar.
+
 ## 4. Gerar AAB sem regenerar o projeto Android
 
 ```bash
