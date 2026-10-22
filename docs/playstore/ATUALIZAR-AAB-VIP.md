@@ -28,7 +28,22 @@ conferir a origem. Não faça `bubblewrap init` nem `bubblewrap update`:
 esse projeto Android já existe e a regeneração pode substituir os ajustes
 multi-origem. Não crie uma keystore nova.
 
-## 2. Conferir pré-requisitos e chave de upload
+## 2. Conferir pré-requisitos, keystore e alias
+
+O arquivo original de upload conferido via `keytool -list` contém exatamente
+uma `PrivateKeyEntry` com alias `android`, não `monitoria`.
+O `twa-manifest.json` usa esse alias. **Não recrie nem renomeie a chave**.
+A fingerprint SHA-256 da keystore local deve ser comparada ao certificado
+de **upload** na Play Console antes do envio; o certificado de assinatura
+do app instalado na Play pode ser diferente.
+
+Se o `bubblewrap build` falhar em `apksigner` com
+`entry "monitoria" does not contain a key`, confira a presença de
+`"alias": "android"` no `twa/twa-manifest.json` após sincronizar
+a `main`. Não publique senhas em logs: o CLI pode incluí-las na
+linha de comando do apksigner quando ocorre uma falha.
+
+
 
 ```bash
 java -version

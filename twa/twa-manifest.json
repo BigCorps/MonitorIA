@@ -18,7 +18,7 @@
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "/workspaces/MonitorIA/twa/android.keystore",
-    "alias": "monitoria"
+    "alias": "android"
   },
   "appVersionName": "1.0.1",
   "appVersionCode": 4,
