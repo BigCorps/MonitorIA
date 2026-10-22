@@ -24,9 +24,8 @@ twa/*.apk
 twa/.gradle/
 twa/build/
 twa/app/build/
-twa/gradle/
-twa/gradlew
-twa/gradlew.bat
+# Versionar o Gradle Wrapper para novos Codespaces (NÃO inclui keystore)
+# twa/gradle/wrapper/gradle-wrapper.jar, gradlew e gradlew.bat são oficiais
 twa/store_icon.png
 twa/*.keystore.md5
 

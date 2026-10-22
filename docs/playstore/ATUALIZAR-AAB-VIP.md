@@ -56,6 +56,32 @@ sozinha** o modo TWA sem barra: isso depende dos Digital Asset Links do
 APK instalado e de ambos os domínios. Se a barra continuar, diagnosticar
 essa validação antes de publicar produção.
 
+## Gradle Wrapper persistente — Codespace novo
+
+Antes, o `.gitignore` excluía `twa/gradlew` e `twa/gradle/`.
+Um Codespace recém-criado, portanto, falhava com
+`/bin/sh: 1: ./gradlew: not found` ao usar `bubblewrap build`.
+
+Agora o Gradle Wrapper oficial 8.11.1 está versionado em `twa/`.
+A JAR é a disponibilizada pelo Gradle 8.11.1, com SHA-256 oficial
+`2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046`.
+A distribuição também utiliza checksum SHA-256 oficial.
+
+No Codespace, depois de `git pull --ff-only origin main`, execute:
+
+```bash
+cd /workspaces/MonitorIA/twa
+ls -lh gradlew gradle/wrapper/gradle-wrapper.jar
+sha256sum gradle/wrapper/gradle-wrapper.jar
+node scripts/validate-twa.mjs
+bubblewrap build
+```
+
+**Não** é necessário `bubblewrap init`, `bubblewrap update` ou
+`gradle wrapper`. Não altere `twa-manifest.json`, a versão 1.0.3
+(código 6), a chave ou os filtros de domínio. O Wrapper baixa Gradle
+8.11.1 automaticamente no primeiro uso. Não faça commit da keystore.
+
 ## 1. Codespace: atualizar a main
 
 ```bash

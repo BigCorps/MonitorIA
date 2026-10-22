@@ -21,6 +21,9 @@ const trustedXml = read("app/src/main/res/values/trusted_origins.xml");
 const checksum = read("manifest-checksum.txt").trim();
 const currentHash = createHash("sha1").update(raw, "utf8").digest("hex");
 
+check(fs.existsSync(path.join(root, "gradlew")), "Gradle Wrapper gradlew ausente");
+check(fs.existsSync(path.join(root, "gradle/wrapper/gradle-wrapper.jar")), "Gradle Wrapper JAR ausente");
+
 check(checksum === currentHash, "Manifest checksum não confere: Bubblewrap pode regenerar e destruir o filtro correto.");
 check(twa.packageId === "cam.monitoria.twa", "packageId precisa permanecer cam.monitoria.twa");
 check(twa.host === "monitoria.cam", "host principal incorreto");
