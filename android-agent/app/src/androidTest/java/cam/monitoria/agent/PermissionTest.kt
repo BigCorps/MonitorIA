@@ -21,9 +21,11 @@ class PermissionTest {
         try {
             instrumentation.runOnMainSync {context.startActivity(android.content.Intent(context,MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))}
             Thread.sleep(300)
-            instrumentation.runOnMainSync {context.startForegroundService(android.content.Intent(context,CameraService::class.java))}
-            Thread.sleep(1500)
+            // Queue two starts before callbacks: exercise reuse/pending start IDs, not just creation.
+            instrumentation.runOnMainSync {repeat(2){context.startForegroundService(android.content.Intent(context,CameraService::class.java))}}
+            Thread.sleep(6000)
             assertEquals(0,calls.get())
+            assertFalse(context.getSystemService(android.app.ActivityManager::class.java).getRunningServices(Int.MAX_VALUE).any {it.service.className==CameraService::class.java.name})
             assertFalse(context.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE).getBoolean("requested",false))
         }finally{CameraService.testTransport=null;context.stopService(android.content.Intent(context,CameraService::class.java))}
     }
