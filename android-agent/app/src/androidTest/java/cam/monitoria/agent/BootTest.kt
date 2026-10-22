@@ -11,11 +11,17 @@ import org.junit.Assert.*
 class BootTest {
     @Test fun rebootPreservesQueueAndRequestsExplicitResume(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val vaultBefore=Vault(context)
+        val before=vaultBefore.read().getInt("syntheticPreRebootCount")
+        val after=android.provider.Settings.Global.getInt(context.contentResolver,android.provider.Settings.Global.BOOT_COUNT)
+        assertTrue("The OS must confirm an actual reboot",after>before)
+        // A genuine user launch must also recover UI state if Android deferred BOOT_COMPLETED.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {context.startActivity(android.content.Intent(context,MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))}
         val prefs=context.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE)
         val deadline=android.os.SystemClock.elapsedRealtime()+10_000
-        while(prefs.getString("state",null)!="Equipamento reiniciado. Abra o MonitorIA para retomar." && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(200)
+        while(prefs.getString("state",null)!=BootState.MESSAGE && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(200)
         assertFalse(prefs.getBoolean("requested",false))
-        assertEquals("Equipamento reiniciado. Abra o MonitorIA para retomar.",prefs.getString("state",null))
+        assertEquals(BootState.MESSAGE,prefs.getString("state",null))
         val vault=Vault(context);assertTrue(vault.read().getBoolean("syntheticUpgradeMarker"))
         OfflineQueue(context,vault).use {assertTrue(it.count()>0)}
         val notifications=context.getSystemService(android.app.NotificationManager::class.java).activeNotifications

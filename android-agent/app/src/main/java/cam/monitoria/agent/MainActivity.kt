@@ -24,7 +24,7 @@ class MainActivity:Activity(){
     private lateinit var vault:Vault;private lateinit var layout:LinearLayout;private lateinit var status:TextView
     private val ui=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor()
     private var alive=false
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);BootState.refresh(this);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         layout=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)};setContentView(ScrollView(this).apply {addView(layout)})
         try {vault=Vault(this);vault.read()}catch(_:Exception){text("Não foi possível recuperar a identidade protegida. Piloto bloqueado. Solicite ao responsável reparo do vínculo; não remova evidências pendentes.");return}
         text("MonitorIA • Piloto privado SK210",22f);text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")

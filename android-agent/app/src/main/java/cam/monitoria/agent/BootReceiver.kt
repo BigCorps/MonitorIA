@@ -13,8 +13,7 @@ import android.content.pm.PackageManager
 class BootReceiver:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
         if(intent.action!=Intent.ACTION_BOOT_COMPLETED)return
-        val prefs=context.getSharedPreferences("ui",Context.MODE_PRIVATE)
-        prefs.edit().putString("state","Equipamento reiniciado. Abra o MonitorIA para retomar.").putBoolean("requested",false).apply()
+        if(!BootState.refresh(context,broadcast=true))return // A late broadcast cannot overwrite an already resumed session.
         if(context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
         val manager=context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(android.app.NotificationChannel(CameraService.CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))

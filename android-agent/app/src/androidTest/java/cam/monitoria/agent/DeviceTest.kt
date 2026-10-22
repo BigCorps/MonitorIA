@@ -53,6 +53,11 @@ class DeviceTest {
         assertTrue(received.await(10,java.util.concurrent.TimeUnit.SECONDS))
         val manager=context.getSystemService(android.app.NotificationManager::class.java)
         assertTrue(manager.activeNotifications.any {it.id==CameraService.ID && it.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0})
+        // A deferred callback for an already observed boot must not clear a resumed FGS.
+        BootState.refresh(context)
+        BootReceiver().onReceive(context,android.content.Intent(android.content.Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(context.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE).getBoolean("requested",false))
+        assertTrue(manager.activeNotifications.any {it.id==CameraService.ID && it.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0})
         instrumentation.uiAutomation.executeShellCommand("input keyevent 223").close();Thread.sleep(1000)
         assertTrue(manager.activeNotifications.any {it.id==CameraService.ID})
         instrumentation.uiAutomation.executeShellCommand("input keyevent 224").close()
