@@ -6,13 +6,55 @@ em `twa/twa-manifest.json`, no Android Manifest, em
 `twa/app/src/main/res/values/trusted_origins.xml` e nos
 `assetStatements` de `twa/app/src/main/res/values/strings.xml`.
 
-**Versão preparada no repositório:** Android `1.0.1`, `versionCode 4`,
+**Versão preparada no repositório:** Android `1.0.3`, `versionCode 6`,
 pacote **`cam.monitoria.twa`**. Não confundir com a versão do Agent de
 Windows/Linux. Antes de enviar à Play, confirme na Play Console o maior
-`versionCode` **já usado em todas as faixas**; ele precisa ser inferior a 4.
-Se for 4 ou maior, ajuste `appVersionCode` no `twa/twa-manifest.json`
+`versionCode` **já usado em todas as faixas**; ele precisa ser inferior a 6.
+Se for 6 ou maior, ajuste `appVersionCode` no `twa/twa-manifest.json`
 e `versionCode` no `twa/app/build.gradle` para um inteiro maior
 e mantenha as versões sincronizadas.
+
+## Correção 1.0.3: App Link VIP inválido (após 1.0.2)
+
+A Play Console da versão 5 (1.0.2) mostrou **três** domínios:
+`monitoria.cam` e `vip.monitoria.cam` verificados, mais
+`https://vip.monitoria.cam` como **host Android** inválido. O template
+atual do Bubblewrap usa a URL inteira de `additionalTrustedOrigins` também
+em `android:host`, onde só cabe `vip.monitoria.cam`. Essa é uma questão
+de **Android App Links**; não substituir a URL com protocolo no array
+`additionalTrustedOrigins`, porque a TWA exige origem completa para navegação.
+
+A versão 6 (1.0.3) adiciona no projeto Android um filtro VIP correto,
+mantém metadados TWA multi-origem e sincroniza o SHA-1 de
+`manifest-checksum.txt` ao `twa-manifest.json`. Isso evita que
+`bubblewrap build` regenere automaticamente o projeto e reintroduza
+um filtro com URL no hostname. **NÃO use `bubblewrap update` nem
+`bubblewrap init`** nesta release.
+
+No Codespace, após preservar eventuais mudanças locais, atualizar a main e
+conferir a keystore original, execute:
+
+```bash
+cd /workspaces/MonitorIA/twa
+node scripts/validate-twa.mjs
+rm -f app-release-bundle.aab app-release-signed.apk
+bubblewrap build
+node scripts/validate-twa.mjs
+keytool -printcert -jarfile app-release-bundle.aab | grep SHA1
+```
+
+A fingerprint SHA-1 da keystore de **upload** precisa ser
+`0C:20:EC:19:39:CF:19:6F:42:92:6D:E7:44:D0:05:7A:13:3F:9E:7C`.
+O Google Play distribui o app com seu certificado de **app signing**,
+potencialmente diferente. Validar os `assetlinks.json` de **ambas** as origens
+contra essa assinatura distribuída pela Play, não apenas a chave de upload.
+
+Depois, enviar o AAB ao **teste interno** e verificar no próprio Android
+que não há barra de URL ao abrir Standard, entrar no VIP e retornar.
+A remoção do domínio malformado corrige o aviso da Play, mas **não prova
+sozinha** o modo TWA sem barra: isso depende dos Digital Asset Links do
+APK instalado e de ambos os domínios. Se a barra continuar, diagnosticar
+essa validação antes de publicar produção.
 
 ## 1. Codespace: atualizar a main
 

@@ -156,9 +156,16 @@
                 />
             </intent-filter>
 
-            
+            <!-- Android App Link usa hostname sem protocolo.
+                 A origem TWA adicional conserva https:// em trusted_origins.xml. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                    android:host="vip.monitoria.cam" />
+            </intent-filter>
 
-            
         </activity>
 
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
