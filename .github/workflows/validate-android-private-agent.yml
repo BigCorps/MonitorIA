@@ -21,10 +21,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.sign_release) || (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved')) && 'android-private-signing' || format('android-private-validation-{0}', github.head_ref || github.ref) }}
-  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.sign_release) && !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved') }}
+  group: ${{ (github.event.action == 'labeled' && github.event.label.name != 'android-private-signing-approved') && format('android-private-ignored-label-{0}', github.run_id) || (((github.event_name == 'workflow_dispatch' && inputs.sign_release) || (github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved')) && 'android-private-signing' || format('android-private-validation-{0}', github.head_ref || github.ref)) }}
+  cancel-in-progress: ${{ github.event.action != 'labeled' && !(github.event_name == 'workflow_dispatch' && inputs.sign_release) }}
 jobs:
   validate:
+    if: github.event.action != 'labeled' || github.event.label.name == 'android-private-signing-approved'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
