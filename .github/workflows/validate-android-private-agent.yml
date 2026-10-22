@@ -21,8 +21,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-private-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.sign_release) || (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved')) && 'android-private-signing' || format('android-private-validation-{0}', github.head_ref || github.ref) }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.sign_release) && !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved') }}
 jobs:
   validate:
     runs-on: ubuntu-24.04
@@ -46,6 +46,7 @@ jobs:
         run: |
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:testDebugUnitTest :app:licenseInventory
           python3 tools/license-audit.py
+          python3 tools/test-private-release.py
       - name: PostgreSQL 17.6 isolated authorization and replay
         run: python3 android-agent/tools/test-postgres.py
       - name: Enable KVM for isolated Android emulator
@@ -60,18 +61,23 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
+          disk-size: 2048M
+          emulator-boot-timeout: 180
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048
           script: bash android-agent/tools/instrumented.sh
-      - name: Private validation artifacts only
-        if: always() && github.event.repository.private == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-validation-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            android-agent/app/build/reports/
-            android-agent/app/build/test-results/
-          retention-days: 14
+      - name: Validation summary without artifact storage
+        if: always()
+        run: |
+          python3 - <<'PYTHON'
+          import glob, os, xml.etree.ElementTree as E
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              out.write('## Android private validation\n')
+              for path in glob.glob('android-agent/app/build/test-results/**/TEST-*.xml', recursive=True):
+                  root=E.parse(path).getroot()
+                  out.write(f"{root.get('name')}: tests={root.get('tests')}, failures={root.get('failures')}, errors={root.get('errors')}\n")
+              out.write('Instrumented and PostgreSQL results remain in job logs. No artifact storage used.\n')
+          PYTHON
   signed-private-apk:
     if: >-
       github.event.repository.private == true &&
@@ -81,8 +87,24 @@ jobs:
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     environment: android-private-signing
     steps:
+      - name: Check persistent signing bindings before SDK setup
+        env:
+          SIGNING_STORE_B64: ${{ secrets.MONITORIA_ANDROID_SIGNING_STORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.MONITORIA_ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MONITORIA_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MONITORIA_ANDROID_KEY_PASSWORD }}
+          CERT_SHA256: ${{ vars.MONITORIA_ANDROID_CERT_SHA256 }}
+        run: |
+          python3 - <<'PYTHON'
+          import os,re
+          missing=[name for name in ("SIGNING_STORE_B64","STORE_PASSWORD","KEY_ALIAS","KEY_PASSWORD","CERT_SHA256") if not os.environ.get(name)]
+          if missing: raise SystemExit("Missing persistent signing bindings: "+", ".join(missing))
+          if not re.fullmatch(r"[a-fA-F0-9]{64}",os.environ["CERT_SHA256"].replace(":", "").strip()): raise SystemExit("Invalid certificate fingerprint configuration")
+          PYTHON
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -114,15 +136,11 @@ jobs:
         run: |
           ./gradlew --no-daemon :app:assembleRelease
           python3 tools/verify-release.py app/build/outputs/apk/release/app-release.apk
-      - name: Restricted authenticated download
-        uses: actions/upload-artifact@v4
-        with:
-          name: monitoria-private-agent-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            android-agent/app/build/outputs/apk/release/app-release.apk
-            android-agent/app/build/outputs/apk/release/VERIFIED-RELEASE.json
-          if-no-files-found: error
-          retention-days: 14
+      - name: Restricted private draft release without Actions artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 android-agent/tools/private-release.py android-agent/app/build/outputs/apk/release/app-release.apk
       - name: Remove signing material
         if: always()
         run: python3 -c 'import os,pathlib; pathlib.Path(os.environ["RUNNER_TEMP"],"monitoria-private.jks").unlink(missing_ok=True)'

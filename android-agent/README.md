@@ -84,3 +84,9 @@ Licenças: 21 componentes de release inventariados nos POMs/parents e LICENSE/NO
 6. Rollback: Pausar; revogar autorização/chave/token no backend por procedimento autorizado, preservar/exportar apenas evidências permitidas por processo institucional. **Não** desinstalar/limpar dados com fila pendente. Voltar ao desktop exige pareamento próprio, nunca fingir identidade Windows.
 
 Nenhum passo operacional acima foi executado em produção nesta implementação.
+
+## Continuação operacional —22/10/2026
+
+Repositório confirmado privado. A rodada39823718907 falhou antes da instrumentação por disco do runner insuficiente (5,3GB disponíveis versus7,3GB necessários pelo AVD padrão) e cota ActionsArtifacts esgotada; não indica falha de teste do aplicativo. AVD passa a usar disco2GB e boot timeout180s. Esse tamanho de disco é exclusivo do teste, não benchmark do SK210.
+
+Relatórios ficam no log/resumo, sem upload-artifact. O APK verificado vai para uma **draft release privada** com tag `android-private-<versionCode>-<sourceCommit>`, sem tag `agent-v*`, sem publicação pública, sem sobrescrever assets; bytes baixados são conferidos novamente porSHA256. O job tem contents:write somente para esse destino, confere private:true antes de criar release e mantém assinatura persistente obrigatória. Não apaga artifacts existentes nem altera billing. Builds assinados não são cancelados automaticamente por pushes seguintes; execução continua manual e restrita à branch/autorização. O snapshot de evidências finais fica na PR#88.

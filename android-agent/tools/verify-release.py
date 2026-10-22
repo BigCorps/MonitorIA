@@ -16,6 +16,6 @@ if not re.search(r'Verified using v2 scheme.*: true',certificate):raise SystemEx
 badging=execute(tools/'aapt','dump','badging',apk)
 package=re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'",badging)
 if not package or package.group(1)!='cam.monitoria.agent.privatepilot' or 'application-debuggable' in badging:raise SystemExit('Wrong package or debuggable build')
-report={'sourceCommit':execute('git','rev-parse','HEAD').strip(),'package':package.group(1),'versionCode':int(package.group(2)),'versionName':package.group(3),'certificateSha256':expected,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'distribution':'private GitHub authenticated artifact only','physicalSK210Validated':False}
+report={'sourceCommit':execute('git','rev-parse','HEAD').strip(),'package':package.group(1),'versionCode':int(package.group(2)),'versionName':package.group(3),'certificateSha256':expected,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'distribution':'private GitHub authenticated draft release only','physicalSK210Validated':False}
 (apk.parent/'VERIFIED-RELEASE.json').write_text(json.dumps(report,indent=2)+'\n')
 print(json.dumps(report,indent=2))
