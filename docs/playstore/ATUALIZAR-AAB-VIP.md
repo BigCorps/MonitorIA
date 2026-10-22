@@ -30,17 +30,19 @@ multi-origem. Não crie uma keystore nova.
 
 ## 2. Conferir pré-requisitos, keystore e alias
 
-O arquivo original de upload conferido via `keytool -list` contém exatamente
-uma `PrivateKeyEntry` com alias `android`, não `monitoria`.
-O `twa-manifest.json` usa esse alias. **Não recrie nem renomeie a chave**.
+A keystore correta da MonitorIA foi conferida via `keytool -list` e contém
+uma `PrivateKeyEntry` com alias `monitoria`. O SHA-1 conferido corresponde
+à impressão digital de upload exigida pela Play Console:
+`0C:20:EC:19:39:CF:19:6F:42:92:6D:E7:44:D0:05:7A:13:3F:9E:7C`.
+O `twa-manifest.json` usa o alias `monitoria`. **Não recrie nem renomeie a chave**.
 A fingerprint SHA-256 da keystore local deve ser comparada ao certificado
 de **upload** na Play Console antes do envio; o certificado de assinatura
 do app instalado na Play pode ser diferente.
 
-Se o `bubblewrap build` falhar em `apksigner` com
-`entry "monitoria" does not contain a key`, confira a presença de
-`"alias": "android"` no `twa/twa-manifest.json` após sincronizar
-a `main`. Não publique senhas em logs: o CLI pode incluí-las na
+Se o `bubblewrap build` falhar em `apksigner` com erro de alias,
+confira a presença de `"alias": "monitoria"` no
+`twa/twa-manifest.json` após sincronizar a `main` e verifique o
+`PrivateKeyEntry` da keystore instalada. Não publique senhas em logs: o CLI pode incluí-las na
 linha de comando do apksigner quando ocorre uma falha.
 
 
