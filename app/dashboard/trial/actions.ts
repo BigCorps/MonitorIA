@@ -177,7 +177,7 @@ export async function refreshTrialAction() {
 
 export async function startTrialAction() {
   const {organization,user}=await commercialContext();
-  await linkVerifiedMarketingLead(organization.id,{id:user.id,email:user.email,email_confirmed_at:user.email_confirmed_at});
+  await linkVerifiedMarketingLead(organization.id,{id:user.id,email:user.email});
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(
     "start_monitoria_trial",

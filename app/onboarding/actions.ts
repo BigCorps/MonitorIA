@@ -206,7 +206,7 @@ export async function createWorkspace(
   // Link only a verified owner's confirmed email to the preceding marketing lead.
   // Failure never prevents workspace creation.
   await linkVerifiedMarketingLead(organization.id,{
-    id:user.id,email:user.email,email_confirmed_at:user.email_confirmed_at
+    id:user.id,email:user.email
   });
   revalidatePath("/dashboard");
   redirect(

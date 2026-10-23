@@ -4,7 +4,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 type VerifiedAccount = {
   id: string;
   email?: string | null;
-  email_confirmed_at?: string | null;
+  // The API never trusts user_metadata for email verification.
 };
 
 /** Only the authenticated, email-verified owner can associate a lead with a new company.
@@ -13,11 +13,17 @@ type VerifiedAccount = {
  */
 export async function linkVerifiedMarketingLead(organizationId: string, account: VerifiedAccount) {
   const email = account.email?.trim().toLowerCase();
-  if (!email || !account.email_confirmed_at) return { linked: false, reason: "unverified" };
+  if (!email) return { linked: false, reason: "no_email" };
   if (process.env.VERCEL_ENV !== "production" && process.env.VERCEL_ENV !== "preview")
     return { linked: false, reason: "not_deployed" };
   try {
     const admin = createAdminClient();
+    // JWT claims returned by requireAuthenticatedUser omit verification metadata.
+    // Confirm directly against Supabase Auth before matching any CRM record.
+    const {data: verified,error:authError}=await admin.auth.admin.getUserById(account.id);
+    if(authError || !verified.user?.email_confirmed_at ||
+       verified.user.email?.trim().toLowerCase()!==email)
+      return {linked:false,reason:"unverified"};
     const { data: org, error: orgError } = await admin.from("organizations")
       .select("created_by").eq("id", organizationId).maybeSingle();
     if (orgError || org?.created_by !== account.id) return { linked: false, reason: "not_owner" };
@@ -32,12 +38,15 @@ export async function linkVerifiedMarketingLead(organizationId: string, account:
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     const useVip = Boolean(vip && (!standard || Date.parse(vip.created_at)>Date.parse(standard.created_at)));
     if (!standard && !vip) return { linked: false, reason: "no_matching_lead" };
-    const row = useVip ? {
-      organization_id: organizationId, source: "vip", vip_lead_id: vip!.id,
-      measurement_consent: vip?.acquisition?.measurementConsent === true,
+    const row:{
+      organization_id:string;source:"vip"|"standard";
+      lead_id:string|null;vip_lead_id:string|null;measurement_consent:boolean;
+    } = useVip ? {
+      organization_id:organizationId,source:"vip",lead_id:null,vip_lead_id:vip!.id,
+      measurement_consent:vip?.acquisition?.measurementConsent===true,
     } : {
-      organization_id: organizationId, source: "standard", lead_id: standard!.id,
-      measurement_consent: standard?.measurement_consent === true,
+      organization_id:organizationId,source:"standard",lead_id:standard!.id,vip_lead_id:null,
+      measurement_consent:standard?.measurement_consent===true,
     };
     const { error } = await admin.from("marketing_attribution_links").upsert(row,
       { onConflict: "organization_id", ignoreDuplicates: true });
