@@ -14,6 +14,7 @@ const schema=z.object({
  whatsapp:z.string().trim().min(10).max(40).regex(/^[+\d()\s-]+$/),
  contactConsent:z.literal(true),
  marketingOptin:z.boolean(),
+ measurementConsent:z.boolean().optional().default(false),
  website:z.string().max(200).optional().default(""),
  startedAt:z.number().int().positive(),
  acquisition:z.object({
@@ -21,6 +22,8 @@ const schema=z.object({
   utm_medium:z.string().max(120).optional(),
   utm_campaign:z.string().max(160).optional(),
   utm_content:z.string().max(160).optional(),
+  fbp:z.string().max(250).optional(),
+  fbc:z.string().max(250).optional(),
   referrer:z.string().max(500).optional(),
  }).strict(),
 }).strict();
@@ -72,6 +75,12 @@ export async function POST(request:Request){
 
   const payload={
    submission_id:input.submissionId,sales_operator_id:operator?.id||null,
+   landing_session_id:input.submissionId,
+   measurement_consent:input.measurementConsent,
+   fbp:input.measurementConsent && /^fb\.1\.\d+\.[\w-]+$/.test(input.acquisition.fbp||"")
+     ? input.acquisition.fbp : null,
+   fbc:input.measurementConsent && /^fb\.1\.\d+\.[\w-]+$/.test(input.acquisition.fbc||"")
+     ? input.acquisition.fbc : null,
    lead_name:input.leadName,company_name:input.companyName,
    lead_email:input.email,whatsapp:input.whatsapp,
    answers:input.answers,grade:result.grade,next_action:result.next,compatibility:result.compatibility,
@@ -105,7 +114,11 @@ export async function POST(request:Request){
   });
   if(!deliveries.seller.ok)console.error("qualification_seller_email",deliveries.seller.error);
   if(!deliveries.lead.ok)console.error("qualification_lead_confirmation",deliveries.lead.error);
-  return NextResponse.json({ok:true,preview:false,saved:true,leadId:data.id,result});
+  const response=NextResponse.json({ok:true,preview:false,saved:true,leadId:data.id,result});
+  response.cookies.set("monitoria_qualification_session",input.submissionId,{
+   httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:60*60*24*30,
+  });
+  return response;
  } catch(error){
   console.error("qualification_submit_error",error instanceof Error?error.name:"unknown");
   return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente ou fale no WhatsApp."},{status:503});
