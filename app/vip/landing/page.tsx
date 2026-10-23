@@ -17,6 +17,7 @@ import {
   VipClosing,
   VipFaq,
   VipPlans,
+  VipPartnerships,
   VipTrial,
 } from "@/src/components/vip-landing/commerce";
 import { AssistedJourneyTracker } from "@/src/components/vip-landing/assisted-journey";
@@ -135,6 +136,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
       <VipUnderstands />
       <VipAssistant />
       <VipPlans plans={plans} />
+      <VipPartnerships />
       <VipTrial />
       <VipFaq />
       {assisted && invite && alias ? (
