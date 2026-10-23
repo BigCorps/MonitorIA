@@ -29,6 +29,7 @@ function crmConfigured(){
 function metaConfigured(){
  return process.env.MONITORIA_META_CAPI_ENABLED==="true" &&
   Boolean(process.env.META_CAPI_ACCESS_TOKEN && process.env.META_CAPI_PIXEL_ID &&
+   process.env.META_CAPI_PIXEL_ID===(process.env.NEXT_PUBLIC_META_PIXEL_ID||"2531880573994524") &&
    /^v\d{1,2}\.\d{1,2}$/.test(process.env.META_GRAPH_API_VERSION||""));
 }
 export function marketingIntegrationStatus(){
@@ -86,6 +87,15 @@ async function saleDetail(admin:ReturnType<typeof createAdminClient>,row:Entry){
 async function deliverCrm(admin:ReturnType<typeof createAdminClient>,row:Entry){
  const lead=await leadFromEvent(admin,row);
  const invoice=await saleDetail(admin,row);
+ let organizationContact:{name:string;email:string|null;company:string;whatsapp:null}|null=null;
+ if(!lead && row.organization_id){
+  const [{data:org},{data:profile}]=await Promise.all([
+   admin.from("organizations").select("name").eq("id",row.organization_id).maybeSingle(),
+   admin.from("organization_profiles").select("contact_email").eq("organization_id",row.organization_id).maybeSingle(),
+  ]);
+  if(org)organizationContact={name:String(org.name),email:profile?.contact_email||null,
+   company:String(org.name),whatsapp:null};
+ }
  // Revenue is never inferred from leads, trials, pending invoices or projections.
  const gross= row.event_name==="Purchase" && invoice?.status==="paid" ?
   invoice.total_cents : null;
@@ -96,7 +106,7 @@ async function deliverCrm(admin:ReturnType<typeof createAdminClient>,row:Entry){
   source_reference:{kind:row.source_kind,id:row.source_id},
   organization_id:row.organization_id,
   attribution:lead?{source:lead.source,details:lead.extra}: {source:"unattributed"},
-  contact:lead?{name:lead.name,email:lead.email,whatsapp:lead.phone,company:lead.company}:null,
+  contact:lead?{name:lead.name,email:lead.email,whatsapp:lead.phone,company:lead.company}:organizationContact,
   financial:{invoice:invoice?{id:invoice.id,number:invoice.invoice_number,status:invoice.status,
     currency:invoice.currency,amount_cents:invoice.total_cents,paid_at:invoice.paid_at,
     service_period_start:invoice.service_period_start,service_period_end:invoice.service_period_end,
