@@ -1,8 +1,8 @@
 # MonitorIA — GrowX, Meta CAPI e CRM: entrega técnica pendente de ativação
-Data: 23/10/2026 | Branch: feature/growx-capi-crm-vip-20261023
+Data: 23/10/2026 | Origem: feature/growx-capi-crm-vip-20261023 | Destino: main (publicação autorizada)
 
 ## Estados e limites
-- **Main / produção:** não alteradas por esta branch.
+- **Produção:** as quatro migrações GrowX foram aplicadas e verificadas em 23/10/2026. Publicação do código na `main` foi autorizada.
 - **Pré-qualificação:** lead somente após insert confirmado; submission_id é idempotente, com cookie HttpOnly para continuidade da jornada. Preview não grava.
 - **VIP:** novos interesses reseller e white_label preservam project_kind=other para compatibilidade dos Projetos. Ambos avaliados caso a caso, sem mínimos de câmeras/preços/comissões prometidos. Preview sem persistência/e-mails.
 - **Eventos comerciais internos:** triggers geram Lead, CompleteRegistration, StartTrial, InvoiceIssued, Purchase e InvoiceCancelled, com IDs estáveis, a partir da gravação dos estados; eventos já existentes antes da migração não são reconstruídos automaticamente.
@@ -11,7 +11,7 @@ Data: 23/10/2026 | Branch: feature/growx-capi-crm-vip-20261023
 - **CRM:** growx_crm sempre nasce em status disabled. Não há integração externa, gatilho de envio ou acesso do fornecedor habilitado. A outbox mantém idempotência, erros e IDs externos.
 - **Segurança:** tabelas comerciais RLS sem políticas públicas; acesso apenas por service_role; tokens apenas no servidor. Nada de dados pessoais nos logs do worker.
 
-## Variáveis no servidor (não criar até aprovação)
+## Variáveis no servidor (ativar somente após aprovação de credenciais da GrowX)
 - `MONITORIA_META_CAPI_ENABLED=true` habilita o envio. Default ausente/desativado.
 - `META_CAPI_ACCESS_TOKEN` token privado com escopo mínimo e acesso à fonte de dados.
 - `META_CAPI_PIXEL_ID` Pixel ID aprovado pela GrowX, **igual** ao do `NEXT_PUBLIC_META_PIXEL_ID`; hoje existe fallback no código browser e é necessário validar o Pixel efetivamente usado.
@@ -29,7 +29,7 @@ Data: 23/10/2026 | Branch: feature/growx-capi-crm-vip-20261023
 5. Confirmar webhook/invoice paid real para Pix e cartão, sem Purchase por visualização ou por invoice apenas aberta.
 6. Inspecionar lista de 4 leads VIP existentes; não alterar os leads/pedidos já registrados.
 7. Testar formulário VIP com revenda, white_label e projeto 10+ câmeras, mobile e sem e-mails/DB no Preview.
-8. **Não aplicar migrations nem alterar Vercel Production sem consentimento do proprietário.**
+8. Migrações e publicação na `main` autorizadas pelo proprietário em 23/10/2026. Não habilitar integrações externas sem credenciais e mapeamento do fornecedor.
 
 ## CRM a ser confirmado pela GrowX
 Pedir plataforma e endpoint, autenticação, eventos e campos, política de retentativa, como vincular criação/atualização e critérios escritos de qualificação. Depois criar adaptador que leia os eventos na outbox em status disabled, mapeie cada entidade com `marketing_crm_external_ids`, reclassifique pendências aprovadas e envie somente a dados/endpoint confirmados, garantindo entrega comercial em até dois dias úteis.
@@ -52,4 +52,15 @@ from public.marketing_commercial_events group by event_name order by event_name;
 ```
 
 ## Atribuição de projetos VIP
-A migração `20261023173000_growx_vip_project_links.sql` usa a referência `vip_lead_requests.project_id` junto a `vip_projects.organization_id` para criar vínculo forte com a organização ao efetivar a associação. Nenhuma correspondência por e-mail ou câmera mínima é utilizada para inferir esse vínculo.
+A migração `20261023161538_growx_vip_project_links.sql` usa a referência `vip_lead_requests.project_id` junto a `vip_projects.organization_id` para criar vínculo forte com a organização ao efetivar a associação. Nenhuma correspondência por e-mail ou câmera mínima é utilizada para inferir esse vínculo.
+
+## Histórico de migrações aplicado ao Supabase em produção (23/10/2026)
+- `20261023161529_growx_commercial_attribution.sql`
+- `20261023161532_growx_verified_attribution.sql`
+- `20261023161535_growx_crm_external_ids.sql`
+- `20261023161538_growx_vip_project_links.sql`
+
+Os nomes acima coincidem com `supabase_migrations.schema_migrations`. Teste de inserção na outbox `growx_crm` desativada e de bloqueio de envio à Meta sem consentimento foi executado com rollback, sem criar registros permanentes.
+
+## Preparação de conexão com o CRM
+A implementação deixa persistidos eventos, referências de lead/organização/fatura, IDs externos, consentimento, estados `disabled` e `pending`, tentativas e chaves idempotentes. **Não há adaptador HTTP do CRM ou envio para a GrowX** sem identificação oficial da plataforma, endpoint, autenticação e regras de campos. O encaixe definitivo deverá implementar o transporte e reconciliar os critérios contratuais informados; não ativar a fila retroativamente sem escopo de dados aprovado.
