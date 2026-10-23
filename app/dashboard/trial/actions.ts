@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { createClient } from "@/src/lib/supabase/server";
+import {linkVerifiedMarketingLead} from "@/src/lib/marketing-attribution";
 
 const SelectionSchema = z.object({
   cameraId: z.string().uuid(),
@@ -175,7 +176,8 @@ export async function refreshTrialAction() {
 }
 
 export async function startTrialAction() {
-  const { organization } = await commercialContext();
+  const {organization,user}=await commercialContext();
+  await linkVerifiedMarketingLead(organization.id,{id:user.id,email:user.email});
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(
     "start_monitoria_trial",
@@ -209,7 +211,10 @@ export async function startTrialAction() {
 
   // O marcador só existe quando a RPC realmente iniciou um novo trial. Uma
   // repetição idempotente não deve gerar outra conversão de mídia.
-  if (!duplicate) destination.set("conversion", "trial_started");
+  if (!duplicate){
+    destination.set("conversion", "trial_started");
+    if(typeof result.trialId==="string")destination.set("trial_id",result.trialId);
+  }
 
   redirect(`/dashboard?${destination.toString()}`);
 }

@@ -382,6 +382,7 @@ export function VipClosing({
                 aria-hidden="true"
               />
               <input type="hidden" name="started_at" value={String(startedAt)} />
+              <input type="hidden" name="measurement_consent" defaultValue="false" />
               <input
                 type="hidden"
                 name="utm_source"

@@ -19,10 +19,11 @@ const schema = z.object({
   utm_campaign: z.string().trim().max(160).optional(),
   utm_content: z.string().trim().max(160).optional(),
   referrer: z.string().trim().max(500).optional(),
+  measurement_consent:z.enum(["true","false"]).default("false"),
 });
 
-function successRedirect(): never {
-  redirect("/?contato=enviado#contato");
+function successRedirect(id?:string): never {
+  redirect("/?contato=enviado"+(id?"&lead_id="+encodeURIComponent(id):"")+"#contato");
 }
 
 function errorRedirect(message: string): never {
@@ -61,6 +62,7 @@ export async function requestVipContactAction(formData: FormData) {
     utm_campaign: text(formData.get("utm_campaign")) || undefined,
     utm_content: text(formData.get("utm_content")) || undefined,
     referrer: text(formData.get("referrer")) || undefined,
+    measurement_consent:text(formData.get("measurement_consent"))||"false",
   });
 
   if (!parsed.success) {
@@ -93,6 +95,7 @@ export async function requestVipContactAction(formData: FormData) {
     utmContent: input.utm_content ?? null,
     referrer: input.referrer ?? null,
     landingVersion: "gate6-v1",
+    measurementConsent:input.measurement_consent==="true",
   };
 
   const { data: existing, error: lookupError } = await admin
@@ -185,7 +188,7 @@ export async function requestVipContactAction(formData: FormData) {
     }
 
     await notifySavedLead(String(existing.id));
-    successRedirect();
+    successRedirect(String(existing.id));
   }
 
   const { data: inserted, error } = await admin
@@ -214,7 +217,7 @@ export async function requestVipContactAction(formData: FormData) {
         .update(payload)
         .eq("id", String(concurrent.id));
       await notifySavedLead(String(concurrent.id));
-      successRedirect();
+      successRedirect(String(concurrent.id));
     }
   }
 
@@ -224,5 +227,5 @@ export async function requestVipContactAction(formData: FormData) {
   }
 
   await notifySavedLead(String(inserted.id));
-  successRedirect();
+  successRedirect(String(inserted.id));
 }

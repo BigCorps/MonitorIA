@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {questions,classifyLead,qualificationMessage,type Answers,type AnswerKey} from "@/src/lib/marketing-qualification";
-import {trackEvent,trackEventOnce} from "@/src/lib/analytics";
+import {trackEvent,trackEventOnce,ANALYTICS_CONSENT_STORAGE_KEY} from "@/src/lib/analytics";
 import {measureMetaAdsLeadOnce} from "@/src/lib/meta-ads";
 import styles from "./compatibility.module.css";
 import {appConfig} from "@/src/lib/app-config";
@@ -42,10 +42,14 @@ export function QualificationQuiz(){
    if(!submissionId.current)submissionId.current=crypto.randomUUID();
    const acquisition=Object.fromEntries(["utm_source","utm_medium","utm_campaign","utm_content"]
     .map(key=>[key,(new URLSearchParams(window.location.search).get(key)||"").slice(0,160)]));
+   const analyticsGranted=localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY)==="granted";
+   const cookieValue=(key:string)=>document.cookie.split("; ").find(s=>s.startsWith(key+"="))?.slice(key.length+1)||"";
    const response=await fetch("/api/compatibilidade",{
     method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({submissionId:submissionId.current,answers, ...lead,
-     contactConsent:consent,marketingOptin:marketing,website,startedAt:startedAt.current,
+     contactConsent:consent,marketingOptin:marketing,measurementConsent:analyticsGranted,
+     fbp:analyticsGranted?cookieValue("_fbp"):undefined,fbc:analyticsGranted?cookieValue("_fbc"):undefined,
+     website,startedAt:startedAt.current,
      acquisition:{...acquisition,referrer:document.referrer.slice(0,500)}}),
    });
    const data=await response.json();
