@@ -14,7 +14,8 @@ type VerifiedAccount = {
 export async function linkVerifiedMarketingLead(organizationId: string, account: VerifiedAccount) {
   const email = account.email?.trim().toLowerCase();
   if (!email) return { linked: false, reason: "no_email" };
-  if (process.env.VERCEL_ENV !== "production" && process.env.VERCEL_ENV !== "preview")
+  // Preview always shares the live DB: never mutate attribution from Preview.
+  if (process.env.VERCEL_ENV !== "production")
     return { linked: false, reason: "not_deployed" };
   try {
     const admin = createAdminClient();
