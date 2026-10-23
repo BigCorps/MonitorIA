@@ -193,7 +193,20 @@ export function VipPlans({
   );
 }
 
-export function VipPartnerships() {
+export function VipPartnerships({
+  query,
+}: {
+  query: Record<string, string | string[] | undefined>;
+}) {
+  const partnerHref = (interest: string) => {
+    const params = new URLSearchParams();
+    for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ref"]) {
+      const value = first(query[key]);
+      if (value) params.set(key, value.slice(0, 500));
+    }
+    params.set("interesse", interest);
+    return `?${params.toString()}#contato`;
+  };
   return (
     <section className={`${styles.section} ${styles.sectionDeep} ${vip.vipSection}`} id="parcerias">
       <div className={styles.container}>
@@ -218,7 +231,7 @@ export function VipPartnerships() {
               Avaliamos modelos de parceria conforme sua operação comercial.
             </p>
             <a className={`${styles.btn} ${vip.planButton}`}
-              href="?interesse=revenda#contato" data-vip-event="partner_reseller">
+              href={partnerHref("revenda")} data-vip-event="partner_reseller">
               Consultar parceria de revenda
             </a>
           </article>
@@ -230,7 +243,7 @@ export function VipPartnerships() {
               com a identidade da sua empresa, mediante avaliação técnica e comercial.
             </p>
             <a className={`${styles.btn} ${vip.planButton}`}
-              href="?interesse=white_label#contato" data-vip-event="partner_white_label">
+              href={partnerHref("white_label")} data-vip-event="partner_white_label">
               Consultar White Label
             </a>
           </article>

@@ -1,5 +1,6 @@
-import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 "use server";
+
+import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";

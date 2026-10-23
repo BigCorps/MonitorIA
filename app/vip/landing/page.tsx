@@ -136,7 +136,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
       <VipUnderstands />
       <VipAssistant />
       <VipPlans plans={plans} />
-      <VipPartnerships />
+      <VipPartnerships query={query} />
       <VipTrial />
       <VipFaq />
       {assisted && invite && alias ? (

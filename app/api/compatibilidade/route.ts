@@ -5,6 +5,14 @@ import {isValidAnswers,classifyLead} from "@/src/lib/marketing-qualification";
 import {notifyQualificationLead} from "@/src/lib/marketing-lead-notification";
 
 export const runtime="nodejs";
+
+function persistedResponse(leadId: string, result: ReturnType<typeof classifyLead>, submissionId: string) {
+ const response = NextResponse.json({ok:true,preview:false,saved:true,leadId,result});
+ response.cookies.set("monitoria_qualification_session",submissionId,{
+  httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:60*60*24*30,
+ });
+ return response;
+}
 const schema=z.object({
  submissionId:z.string().uuid(),
  answers:z.unknown().refine(isValidAnswers,"Respostas inválidas"),
@@ -70,7 +78,7 @@ export async function POST(request:Request){
   }
   if(existing){
    const savedResult=isValidAnswers(existing.answers)?classifyLead(existing.answers):result;
-   return NextResponse.json({ok:true,preview:false,saved:true,leadId:existing.id,result:savedResult});
+   return persistedResponse(String(existing.id),savedResult,input.submissionId);
   }
 
   const payload={
@@ -97,7 +105,7 @@ export async function POST(request:Request){
     .select("id,answers").eq("submission_id",input.submissionId).maybeSingle();
    if(duplicate){
     const savedResult=isValidAnswers(duplicate.answers)?classifyLead(duplicate.answers):result;
-    return NextResponse.json({ok:true,preview:false,saved:true,leadId:duplicate.id,result:savedResult});
+    return persistedResponse(String(duplicate.id),savedResult,input.submissionId);
    }
   }
   if(error||!data?.id){
@@ -114,11 +122,7 @@ export async function POST(request:Request){
   });
   if(!deliveries.seller.ok)console.error("qualification_seller_email",deliveries.seller.error);
   if(!deliveries.lead.ok)console.error("qualification_lead_confirmation",deliveries.lead.error);
-  const response=NextResponse.json({ok:true,preview:false,saved:true,leadId:data.id,result});
-  response.cookies.set("monitoria_qualification_session",input.submissionId,{
-   httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:60*60*24*30,
-  });
-  return response;
+  return persistedResponse(String(data.id),result,input.submissionId);
  } catch(error){
   console.error("qualification_submit_error",error instanceof Error?error.name:"unknown");
   return NextResponse.json({error:"Não conseguimos registrar agora. Tente novamente ou fale no WhatsApp."},{status:503});
