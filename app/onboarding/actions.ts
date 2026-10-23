@@ -7,6 +7,7 @@ import {
   slugify,
 } from "@/src/lib/auth";
 import { createClient } from "@/src/lib/supabase/server";
+import {linkVerifiedMarketingLead} from "@/src/lib/marketing-attribution";
 import {
   getCurrentOrganization,
 } from "@/src/lib/dashboard-data";
@@ -202,6 +203,11 @@ export async function createWorkspace(
     );
   }
 
+  // Link only a verified owner's confirmed email to the preceding marketing lead.
+  // Failure never prevents workspace creation.
+  await linkVerifiedMarketingLead(organization.id,{
+    id:user.id,email:user.email,email_confirmed_at:user.email_confirmed_at
+  });
   revalidatePath("/dashboard");
   redirect(
     "/dashboard?message=" +

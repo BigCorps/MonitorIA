@@ -60,6 +60,10 @@
     {
       "path": "/api/cron/customer-service",
       "schedule": "0 13-21 * * *"
+    },
+    {
+      "path": "/api/cron/marketing-conversions",
+      "schedule": "9 * * * *"
     }
   ]
 }
