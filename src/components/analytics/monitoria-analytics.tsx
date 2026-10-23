@@ -16,6 +16,7 @@ import {
   initializeMetaAdsPixel,
   measureMetaAdsBeginCheckoutOnce,
   measureMetaAdsCompleteRegistrationOnce,
+  measureMetaAdsLeadOnce,
   measureMetaAdsPurchaseOnce,
   measureMetaAdsTrialStartedOnce,
 } from '@/src/lib/meta-ads';
@@ -69,14 +70,10 @@ function inspectState() {
   const vipLanding = host === 'vip.monitoria.cam' && url.pathname === '/';
 
   if (vipLanding && url.searchParams.get('contato') === 'enviado') {
-    if (
-      trackEventOnce('vip:lead:submitted', 'vip_lead_submit', {
-        product: 'monitoria_vip',
-        source: 'vip_landing',
-      })
-    ) {
-      clarityEvent('vip_lead_submit');
-    }
+    const savedLeadId=url.searchParams.get('lead_id');
+    if(trackEventOnce('vip:lead:submitted:'+savedLeadId,'vip_lead_submit',{
+     product:'monitoria_vip',source:'vip_landing'}))clarityEvent('vip_lead_submit');
+    if(savedLeadId && /^[0-9a-f-]{36}$/i.test(savedLeadId))measureMetaAdsLeadOnce(savedLeadId,'vip');
   }
 
   const trialStarted =
@@ -99,7 +96,7 @@ function inspectState() {
       trial_type: 'self_service_24h',
     });
     measureOpenAiAdsTrialStartedOnce();
-    measureMetaAdsTrialStartedOnce();
+    measureMetaAdsTrialStartedOnce(url.searchParams.get('trial_id'));
   }
 
   const invoiceId = url.searchParams.get('invoice');
@@ -146,10 +143,15 @@ export function MonitoriaAnalytics() {
 
     loadGtm();
 
-    if (host !== 'vip.monitoria.cam') {
-      initializeOpenAiAdsPixel();
-      initializeMetaAdsPixel();
-    }
+    if(host!=='vip.monitoria.cam')initializeOpenAiAdsPixel();
+    initializeMetaAdsPixel();
+    const consentSubmit=(event:Event)=>{
+     const form=event.target;
+     if(!(form instanceof HTMLFormElement))return;
+     const field=form.querySelector<HTMLInputElement>('input[name="measurement_consent"]');
+     if(field)field.value=localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY)==='granted'?'true':'false';
+    };
+    document.addEventListener('submit',consentSubmit,true);
 
     const clickHandler = (event: MouseEvent) => {
       const target =
@@ -211,6 +213,7 @@ export function MonitoriaAnalytics() {
     return () => {
       document.removeEventListener('click', clickHandler, true);
       observer.disconnect();
+      document.removeEventListener('submit',consentSubmit,true);
     };
   }, []);
 

@@ -14,6 +14,8 @@ const schema=z.object({
  whatsapp:z.string().trim().min(10).max(40).regex(/^[+\d()\s-]+$/),
  contactConsent:z.literal(true),
  marketingOptin:z.boolean(),
+ measurementConsent:z.boolean(),
+ fbp:z.string().max(255).optional(),fbc:z.string().max(255).optional(),
  website:z.string().max(200).optional().default(""),
  startedAt:z.number().int().positive(),
  acquisition:z.object({
@@ -76,6 +78,9 @@ export async function POST(request:Request){
    lead_email:input.email,whatsapp:input.whatsapp,
    answers:input.answers,grade:result.grade,next_action:result.next,compatibility:result.compatibility,
    contact_consent:true,marketing_optin:input.marketingOptin,
+   measurement_consent:input.measurementConsent,
+   fbp:input.measurementConsent?input.fbp||null:null,
+   fbc:input.measurementConsent?input.fbc||null:null,
    utm_source:input.acquisition.utm_source||null,utm_medium:input.acquisition.utm_medium||null,
    utm_campaign:input.acquisition.utm_campaign||null,utm_content:input.acquisition.utm_content||null,
    referrer:input.acquisition.referrer||null,

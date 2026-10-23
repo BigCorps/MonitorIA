@@ -106,7 +106,7 @@ export function applyMetaAdsConsent(granted: boolean) {
   return initializeMetaAdsPixel();
 }
 
-function measureOnce(eventKey: string, eventName: string, params?: Record<string, unknown>) {
+function measureOnce(eventKey: string, eventName: string, params?: Record<string, unknown>, eventId?: string) {
   if (!analyticsConsentGranted() || !initializeMetaAdsPixel()) return false;
 
   const storageKey = `${META_STORAGE_PREFIX}${eventKey}`;
@@ -122,7 +122,8 @@ function measureOnce(eventKey: string, eventName: string, params?: Record<string
   if (!fbq) return false;
 
   measuredEvents.add(eventKey);
-  fbq('track', eventName, params || {});
+  if(eventId)fbq('track',eventName,params||{},{eventID:eventId});
+  else fbq('track',eventName,params||{});
 
   try {
     localStorage.setItem(storageKey, '1');
@@ -133,11 +134,10 @@ function measureOnce(eventKey: string, eventName: string, params?: Record<string
   return true;
 }
 
-export function measureMetaAdsTrialStartedOnce() {
-  return measureOnce('trial_started:self_service_24h', 'StartTrial', {
-    content_name: 'MonitorIA - teste gratis 24h',
-    content_category: 'monitoria',
-  });
+export function measureMetaAdsTrialStartedOnce(trialId?:string|null) {
+  return measureOnce(trialId?'trial:'+trialId:'trial_started:self_service_24h','StartTrial',{
+    content_name:'MonitorIA - teste gratis 24h',content_category:'monitoria'
+  },trialId?'trial:'+trialId:undefined);
 }
 
 /**
@@ -168,12 +168,13 @@ export function measureMetaAdsPurchaseOnce(invoiceId: string, value?: number | n
     content_category: 'monitoria',
     currency: 'BRL',
     value: value ?? undefined,
-  });
+  },'purchase:'+invoiceId);
 }
 
 /** Lead de pré-qualificação: apenas depois da gravação confirmada no servidor. */
-export function measureMetaAdsLeadOnce(leadId:string){
- return measureOnce("qualification:"+leadId,"Lead",{
+export function measureMetaAdsLeadOnce(leadId:string,source:"standard"|"vip"="standard"){
+ const id=source==="vip"?"lead:vip_lead:"+leadId:"lead:standard_lead:"+leadId;
+ return measureOnce("qualification:"+id,"Lead",{
   content_name:"MonitorIA - compatibilidade",content_category:"monitoria",status:true,
- });
+ },id);
 }
