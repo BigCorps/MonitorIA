@@ -678,3 +678,7 @@
   }
 }
 .vipHeroTitle > strong { display: block; }
+
+/* Dois modelos comerciais em consulta, sem preços ou comissões fixas. */
+.partnershipGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 760px) { .partnershipGrid { grid-template-columns: 1fr; } }
