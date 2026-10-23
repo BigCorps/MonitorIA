@@ -26,6 +26,11 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
   const now = new Date().toISOString();
+  // Recuperação de execuções interrompidas após dez minutos, sem fila infinita.
+  await admin.from("marketing_delivery_outbox")
+    .update({ status: "pending", claimed_at: null, updated_at: now })
+    .eq("destination", "meta").eq("status", "processing")
+    .lt("claimed_at", new Date(Date.now() - 10 * 60000).toISOString());
   const { data: due, error } = await admin.from("marketing_delivery_outbox")
     .select("id,commercial_event_id,attempts")
     .eq("destination", "meta")

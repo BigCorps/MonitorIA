@@ -106,7 +106,7 @@ export function applyMetaAdsConsent(granted: boolean) {
   return initializeMetaAdsPixel();
 }
 
-function measureOnce(eventKey: string, eventName: string, params?: Record<string, unknown>) {
+function measureOnce(eventKey: string, eventName: string, params?: Record<string, unknown>, eventId?: string) {
   if (!analyticsConsentGranted() || !initializeMetaAdsPixel()) return false;
 
   const storageKey = `${META_STORAGE_PREFIX}${eventKey}`;
@@ -122,7 +122,7 @@ function measureOnce(eventKey: string, eventName: string, params?: Record<string
   if (!fbq) return false;
 
   measuredEvents.add(eventKey);
-  fbq('track', eventName, params || {});
+  fbq('track', eventName, params || {}, ...(eventId ? [{ eventID: eventId }] : []));
 
   try {
     localStorage.setItem(storageKey, '1');
@@ -133,11 +133,13 @@ function measureOnce(eventKey: string, eventName: string, params?: Record<string
   return true;
 }
 
-export function measureMetaAdsTrialStartedOnce() {
-  return measureOnce('trial_started:self_service_24h', 'StartTrial', {
+export function measureMetaAdsTrialStartedOnce(trialId?: string) {
+  const id = trialId && /^[0-9a-f-]{36}$/i.test(trialId)
+    ? `trial:${trialId}:StartTrial` : undefined;
+  return measureOnce(id || 'trial_started:self_service_24h', 'StartTrial', {
     content_name: 'MonitorIA - teste gratis 24h',
     content_category: 'monitoria',
-  });
+  }, id);
 }
 
 /**
@@ -145,12 +147,14 @@ export function measureMetaAdsTrialStartedOnce() {
  * instalar o agente e conectar a câmera, então tem volume suficiente para a
  * Meta aprender. É o evento recomendado para otimizar a campanha.
  */
-export function measureMetaAdsCompleteRegistrationOnce() {
-  return measureOnce('signup:completed', 'CompleteRegistration', {
+export function measureMetaAdsCompleteRegistrationOnce(organizationId?: string) {
+  const id = organizationId && /^[0-9a-f-]{36}$/i.test(organizationId)
+    ? `organization:${organizationId}:CompleteRegistration` : undefined;
+  return measureOnce(id || 'signup:completed', 'CompleteRegistration', {
     content_name: 'MonitorIA - cadastro',
     content_category: 'monitoria',
     status: true,
-  });
+  }, id);
 }
 
 export function measureMetaAdsBeginCheckoutOnce(invoiceId: string, value?: number | null) {
@@ -159,7 +163,7 @@ export function measureMetaAdsBeginCheckoutOnce(invoiceId: string, value?: numbe
     content_category: 'monitoria',
     currency: 'BRL',
     value: value ?? undefined,
-  });
+  }, `invoice:${invoiceId}:InitiateCheckout`);
 }
 
 export function measureMetaAdsPurchaseOnce(invoiceId: string, value?: number | null) {
@@ -168,12 +172,12 @@ export function measureMetaAdsPurchaseOnce(invoiceId: string, value?: number | n
     content_category: 'monitoria',
     currency: 'BRL',
     value: value ?? undefined,
-  });
+  }, `invoice:${invoiceId}:Purchase`);
 }
 
 /** Lead de pré-qualificação: apenas depois da gravação confirmada no servidor. */
 export function measureMetaAdsLeadOnce(leadId:string){
  return measureOnce("qualification:"+leadId,"Lead",{
   content_name:"MonitorIA - compatibilidade",content_category:"monitoria",status:true,
- });
+ }, "qualification:"+leadId+":Lead");
 }

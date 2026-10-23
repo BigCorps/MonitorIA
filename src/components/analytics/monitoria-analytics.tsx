@@ -79,18 +79,18 @@ function inspectState() {
     }
   }
 
-  const trialStarted =
-    url.searchParams.get('conversion') === 'trial_started' ||
-    text.includes(
-      'Teste iniciado. A MonitorIA já pode começar a receber e analisar as imagens.',
-    );
+  // Somente o sucesso explícito do backend autoriza evento de teste.
+  const trialStarted = url.searchParams.get('conversion') === 'trial_started';
+  const conversionId = url.searchParams.get('conversion_id') || '';
+  const trialId = /^trial:([0-9a-f-]{36}):StartTrial$/i.exec(conversionId)?.[1];
+  const organizationId = /^organization:([0-9a-f-]{36}):CompleteRegistration$/i.exec(conversionId)?.[1];
 
   if (url.searchParams.get('conversion') === 'signup_completed') {
     trackEventOnce('signup:completed', 'sign_up', {
       product: 'monitoria',
       method: 'guided_onboarding',
     });
-    measureMetaAdsCompleteRegistrationOnce();
+    measureMetaAdsCompleteRegistrationOnce(organizationId);
   }
 
   if (trialStarted) {
@@ -99,7 +99,7 @@ function inspectState() {
       trial_type: 'self_service_24h',
     });
     measureOpenAiAdsTrialStartedOnce();
-    measureMetaAdsTrialStartedOnce();
+    measureMetaAdsTrialStartedOnce(trialId);
   }
 
   const invoiceId = url.searchParams.get('invoice');

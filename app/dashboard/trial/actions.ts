@@ -1,3 +1,4 @@
+import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 "use server";
 
 import { revalidatePath } from "next/cache";
@@ -175,7 +176,9 @@ export async function refreshTrialAction() {
 }
 
 export async function startTrialAction() {
-  const { organization } = await commercialContext();
+  const { user, organization } = await commercialContext();
+  // Liga a origem comercial apenas com e-mail autenticado e já verificado.
+  await linkVerifiedQualification(user, organization.id);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(
     "start_monitoria_trial",
@@ -209,7 +212,12 @@ export async function startTrialAction() {
 
   // O marcador só existe quando a RPC realmente iniciou um novo trial. Uma
   // repetição idempotente não deve gerar outra conversão de mídia.
-  if (!duplicate) destination.set("conversion", "trial_started");
+  if (!duplicate) {
+    destination.set("conversion", "trial_started");
+    if (typeof result.trialId === "string") {
+      destination.set("conversion_id", `trial:${result.trialId}:StartTrial`);
+    }
+  }
 
   redirect(`/dashboard?${destination.toString()}`);
 }

@@ -1,3 +1,4 @@
+import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 "use server";
 
 import { redirect } from "next/navigation";
@@ -202,13 +203,15 @@ export async function createWorkspace(
     );
   }
 
+  await linkVerifiedQualification(user, organization.id);
   revalidatePath("/dashboard");
   redirect(
     "/dashboard?message=" +
       encodeURIComponent(
         "Local salvo. Agora conecte o computador da loja.",
       ) +
-      "&conversion=signup_completed",
+      "&conversion=signup_completed&conversion_id=" +
+      encodeURIComponent(`organization:${organization.id}:CompleteRegistration`),
   );
 }
 
@@ -278,12 +281,14 @@ export async function createFirstSite(
     );
   }
 
+  await linkVerifiedQualification(user, organization.id);
   revalidatePath("/dashboard");
   redirect(
     "/dashboard?message=" +
       encodeURIComponent(
         "Local salvo. Agora conecte o computador da loja.",
       ) +
-      "&conversion=signup_completed",
+      "&conversion=signup_completed&conversion_id=" +
+      encodeURIComponent(`organization:${organization.id}:CompleteRegistration`),
   );
 }
