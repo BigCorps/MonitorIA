@@ -7,7 +7,7 @@ Data: 23/10/2026 | Branch: feature/growx-capi-crm-vip-20261023
 - **VIP:** novos interesses reseller e white_label preservam project_kind=other para compatibilidade dos Projetos. Ambos avaliados caso a caso, sem mínimos de câmeras/preços/comissões prometidos. Preview sem persistência/e-mails.
 - **Eventos comerciais internos:** triggers geram Lead, CompleteRegistration, StartTrial, InvoiceIssued, Purchase e InvoiceCancelled, com IDs estáveis, a partir da gravação dos estados; eventos já existentes antes da migração não são reconstruídos automaticamente.
 - **Pixel:** eventos browser recebem eventID que coincide com os IDs de evento de banco. A apresentação atual de Purchase no browser ainda precisa de validação; a captura confiável é a confirmação de fatura paga no banco.
-- **CAPI:** só processa eventos com consentimento de medição, lead de qualificação com e-mail verificado/identificadores elegíveis e credenciais ativas. A Meta deduplica o par Pixel/CAPI pelo nome do evento e event_id.
+- **CAPI:** só processa eventos com consentimento de medição, lead de qualificação com identificadores elegíveis (o e-mail do lead não é verificado nessa etapa; para eventos posteriores, o vínculo com a organização exige e-mail autenticado e verificado) e credenciais ativas. A Meta deduplica o par Pixel/CAPI pelo nome do evento e event_id.
 - **CRM:** growx_crm sempre nasce em status disabled. Não há integração externa, gatilho de envio ou acesso do fornecedor habilitado. A outbox mantém idempotência, erros e IDs externos.
 - **Segurança:** tabelas comerciais RLS sem políticas públicas; acesso apenas por service_role; tokens apenas no servidor. Nada de dados pessoais nos logs do worker.
 
@@ -50,3 +50,6 @@ from public.marketing_commercial_events group by event_name order by event_name;
 -- O cálculo contratual deve conciliar billing_invoices/vip_contracts e estornos;
 -- jamais somar diretamente InvoiceIssued + Purchase.
 ```
+
+## Atribuição de projetos VIP
+A migração `20261023173000_growx_vip_project_links.sql` usa a referência `vip_lead_requests.project_id` junto a `vip_projects.organization_id` para criar vínculo forte com a organização ao efetivar a associação. Nenhuma correspondência por e-mail ou câmera mínima é utilizada para inferir esse vínculo.

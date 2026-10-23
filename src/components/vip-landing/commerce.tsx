@@ -397,21 +397,32 @@ export function VipClosing({
           </p>
 
           <h2 className={styles.h2}>
-            Suas câmeras já veem a operação. Faça a informação trabalhar por
-            você.
+            {partnership
+              ? "Vamos avaliar uma parceria com a sua empresa."
+              : "Suas câmeras já veem a operação. Faça a informação trabalhar por você."}
           </h2>
 
           <p className={styles.lede}>
-            Conte quantas câmeras existem e o que você precisa enxergar melhor.
-            O especialista usa esse contexto para avaliar o Projeto e preparar
-            um piloto que realmente responda à sua operação.
+            {partnership
+              ? "Conte sobre sua operação comercial e o interesse em Revenda ou White Label. Nossa equipe analisa cada proposta individualmente, sem compromisso de contratação."
+              : "Conte quantas câmeras existem e o que você precisa enxergar melhor. O especialista usa esse contexto para avaliar o Projeto e preparar um piloto que realmente responda à sua operação."}
           </p>
 
           <div className={vip.contactProof}>
-            <span>A partir de 10 câmeras</span>
-            <span>Piloto real de 60 minutos</span>
-            <span>Até 6 câmeras no teste</span>
-            <span>Sem cartão no piloto</span>
+            {partnership ? (
+              <>
+                <span>Análise individual</span>
+                <span>Modelo sob consulta</span>
+                <span>Escopo técnico e comercial avaliado</span>
+              </>
+            ) : (
+              <>
+                <span>A partir de 10 câmeras</span>
+                <span>Piloto real de 60 minutos</span>
+                <span>Até 6 câmeras no teste</span>
+                <span>Sem cartão no piloto</span>
+              </>
+            )}
           </div>
         </div>
 
