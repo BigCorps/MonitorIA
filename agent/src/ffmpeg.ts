@@ -220,7 +220,7 @@ export async function captureFrame(
     "-hide_banner",
     "-loglevel",
     "error",
-    ...ffmpegRtspTransportArgs(),
+    ...ffmpegRtspTransportArgs(rtspUrl),
     "-i",
     rtspUrl,
     "-map",
