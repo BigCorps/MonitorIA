@@ -921,7 +921,8 @@ function answerRoutine(message: string, data: Record<string, unknown>) {
 
 function answerOperatingHours(data: Record<string, unknown>, message: string) {
   const hours = objectValue(data.operatingHours);
-  const sessions = arrayValue(hours.sessions).map(objectValue);
+  const canonical = arrayValue(hours.canonicalDailyEvidence).map(objectValue);
+  const sessions = canonical.length ? canonical : arrayValue(hours.sessions).map(objectValue);
   if (!sessions.length) {
     return {
       answer: "Não há uma sessão de abertura/fechamento com evidência suficiente no período consultado.",

@@ -582,6 +582,15 @@ function coverageCaution(coverage: Record<string, unknown> | null) {
   return null;
 }
 
+function hasConfirmedClosing(payload: Record<string, unknown>): boolean {
+  // The live Supabase RPC marks canonicalDailyEvidence as authoritative.
+  // Legacy sessions may correspond to a different camera or older observation.
+  const canonical = arrayValue(payload.canonicalDailyEvidence).map(objectValue);
+  const sessions = arrayValue(payload.sessions).map(objectValue);
+  const authoritative = canonical.length ? canonical : sessions;
+  return authoritative.some(row => Boolean(row.closedAt ?? row.closed_at));
+}
+
 function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>, confirmedClosing: boolean | null = null) {
   if (op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "") {
     const coverage = stringValue(objectValue(payload.coverage).dataState);
@@ -595,7 +604,7 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
       return "Não foi possível confirmar a quantidade de movimentos após o fechamento com os registros disponíveis.";
     }
     if (count === 0) {
-      if (confirmedClosing === false) {
+      if (confirmedClosing !== true) {
         return "Não foi possível confirmar movimento após o fechamento porque não há um fechamento registrado com evidência suficiente nesse período.";
       }
       return coverage === "PARTIAL_COVERAGE"
@@ -769,8 +778,7 @@ export function ensureAfterClosingConclusion(input: {
   const data = objectValue(input.retrievedData);
   const results = objectValue(data.operationResults);
   const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
-  const sessions = hoursOp ? arrayValue(objectValue(results[hoursOp.id]).sessions).map(objectValue) : [];
-  const confirmed = hoursOp ? sessions.some(row => Boolean(row.closedAt ?? row.closed_at)) : null;
+  const confirmed = hoursOp ? hasConfirmedClosing(objectValue(results[hoursOp.id])) : null;
   const conclusion = customOperationAnswer(afterOp, objectValue(results[afterOp.id]), confirmed);
   if (!conclusion) return input.answer;
   // Only the conclusion is mandatory; no sampled descriptions are duplicated.
@@ -866,9 +874,7 @@ export function answerDeterministicallyV2(input: {
   const closingSearch = input.plan.operations.find(op =>
     op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
   const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
-  const closingSessions = hoursOp ? arrayValue(objectValue(operationResults[hoursOp.id]).sessions).map(objectValue) : [];
-  const confirmedClosing = hoursOp ? closingSessions.some(row =>
-    Boolean(row.closedAt ?? row.closed_at)) : null;
+  const confirmedClosing = hoursOp ? hasConfirmedClosing(objectValue(operationResults[hoursOp.id])) : null;
   for (const op of input.plan.operations) {
     if (closingSearch && op.kind === "routine_deviation" && op.afterConfirmedClosing === true) continue;
     const payload = objectValue(operationResults[op.id]);

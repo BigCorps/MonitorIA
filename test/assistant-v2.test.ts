@@ -426,3 +426,29 @@ test("narrativa VIP conserva a conclusão explícita da busca após fechamento",
   assert.match(result, /A loja abriu às 8h/);
   assert.equal(ensureAfterClosingConclusion({ answer: result, plan: query, retrievedData: data }), result);
 });
+
+
+test("evidência canônica diária vence sessão legada ao confirmar fechamento", () => {
+  const message = "Houve movimento após o fechamento ontem?";
+  const query = plan(message).plan;
+  const search = query.operations.find(op => op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  const hours = query.operations.find(op => op.kind === "operating_hours");
+  assert.ok(search && hours);
+  const base = {
+    plan: query,
+    retrievedData: { operationResults: {
+      [search.id]: { total: 0, totalIsExact: true, events: [], coverage: { dataState: "VALID_DATA" } },
+      [hours.id]: { canonicalDailyEvidence: [{ closedAt: null }], sessions: [{ closedAt: "2026-09-30T18:00:00-03:00" }] },
+    } },
+  };
+  const unconfirmed = ensureAfterClosingConclusion({ answer: "A loja abriu cedo.", ...base });
+  assert.match(unconfirmed, /Não foi possível confirmar movimento após o fechamento/i);
+  const verified = ensureAfterClosingConclusion({
+    ...base, answer: "A loja abriu cedo.",
+    retrievedData: { operationResults: {
+      [search.id]: { total: 0, totalIsExact: true, events: [], coverage: { dataState: "VALID_DATA" } },
+      [hours.id]: { canonicalDailyEvidence: [{ closedAt: "2026-09-30T18:05:00-03:00" }], sessions: [] },
+    } },
+  });
+  assert.match(verified, /Não identifiquei movimento registrado após o fechamento/i);
+});
