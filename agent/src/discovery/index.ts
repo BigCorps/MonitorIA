@@ -746,6 +746,51 @@ export async function discoverDeviceStreams(options: {
   return result;
 }
 
+/**
+ * User-assisted fallback when firmware discovery does not find the stream.
+ * No URL from the server is persisted until local FFprobe AND FFmpeg decode
+ * a genuine, non-black video frame. Credentials stay in local Agent memory.
+ */
+export async function discoverManualRtspStream(options:{
+  manualRtspUrl:string;
+  credentials:Credentials;
+  tools?:Tools;
+  log?:(message:string)=>void;
+}):Promise<DiscoveryResult> {
+  const source=new URL(options.manualRtspUrl);
+  const tools=options.tools??await resolveTools();
+  // The caller already checks RFC1918, but enforce again at the Agent boundary.
+  if(source.protocol!=="rtsp:" || source.username || source.password ||
+     source.hash || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(source.hostname)) {
+    throw new Error("Endereço RTSP manual deve pertencer à rede privada.");
+  }
+  const encoded=new URL(source.toString());
+  encoded.username=options.credentials.username;
+  encoded.password=options.credentials.password;
+  const rtspUrl=encoded.toString();
+  const device:DiscoveredDevice={
+    id:`manual:${source.hostname}:${source.port || "554"}${source.pathname}${source.search}`,
+    host:source.hostname,
+    source:"manual",serviceUrls:[],scopes:[],vendorHint:null,
+    nameHint:"Câmera informada manualmente",hardwareHint:null,
+    discoveredAt:new Date().toISOString(),
+  };
+  const validation=await validateStream({...tools,rtspUrl,credentials:options.credentials,
+    ...(options.log ? {log:options.log} : {})});
+  return {
+    device,information:null,vendor:null,onvifSupported:false,
+    streams:[{
+      rtspUrl,displayPath:displayPath(rtspUrl),
+      port:Number(source.port || 554),stream:"main",level:"runtime_validated",
+      profileToken:null,channel:1,sourceKey:null,validation,
+    }],
+    failure:validation.success?null:{
+      code:validation.errorCode??"no_image",
+      message:validation.errorMessage??"Não foi possível decodificar a imagem da câmera.",
+    },
+  };
+}
+
 export async function discoverDevices(options?: {
   log?: (message: string) => void;
   skipScan?: boolean;
