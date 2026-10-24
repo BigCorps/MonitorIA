@@ -356,6 +356,14 @@ export function planDeterministicallyV2(input: {
     }));
   }
 
+  const asksAfterClosing = /\b(depois|apos|após)\b.*\b(fechamento|fechar|expediente)\b/.test(n);
+  if (asksAfterClosing) {
+    // An event tagged after confirmed closing is not the same as a deviation.
+    ops.push(operation("after_closing_activity", "search_events", "exists", "events", legacy, {
+      query: "", afterConfirmedClosing: true, subject: "Movimento após o fechamento",
+    }));
+    ops.push(operation("closing_context", "operating_hours", "summary", "none", legacy));
+  }
   if (/\b(depois|apos|após)\b.*\b(fechamento|fechar|expediente)\b|\b(fora do padrao|fora do normal|desvio|anomali|mais tarde|mais cedo)\b/.test(n)) {
     ops.push(operation("routine", "routine_deviation", aggregationFromText(n), "routine", legacy, {
       afterConfirmedClosing: /\b(depois|apos|após).*\b(fechamento|expediente)\b/.test(n) ? true : null,
@@ -453,7 +461,7 @@ export function planDeterministicallyV2(input: {
     // absent constraints. Never merge two periods into an arbitrary global one.
     // Global search/age subjects span clauses and could silently broaden them.
     // Rebuild searches from each original clause, preserving quoted phrases.
-    operations = operations.filter(op => op.kind !== "search_events" && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
+    operations = operations.filter(op => !(op.kind === "search_events" && !(op.afterConfirmedClosing === true && op.query === "")) && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
     for (const rawClause of clauses) {
       const operationCount = operations.length;
       const clause = normalize(rawClause);
@@ -466,7 +474,7 @@ export function planDeterministicallyV2(input: {
         fromDate: explicitPeriod ? clauseBase.fromDate : legacy.fromDate,
         toDate: explicitPeriod ? clauseBase.toDate : legacy.toDate };
       const hard = { zoneId: zone.item?.id ?? null,
-        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(n) ? true : null };
+        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(clause) ? true : null };
       if (/\b(houve|teve|mostre|encontre|busque|procure|pesquise)\b.*\b(entregas?|encomendas?|pacotes?)\b/.test(clauseAgeText)) {
         const deliverySubject=explicitLexicalSubject(rawClause.replace(/^(?:houve|teve)\b/i,"Mostre"),input.directory);
         if (!deliverySubject) throw new Error("assistant_scope_invalid");
@@ -501,7 +509,7 @@ export function planDeterministicallyV2(input: {
       }
     }
     if (operations.some(op => op.subject === "Entregas" || op.subject === "Acontecimentos importantes")) {
-      operations = operations.filter(op => !(op.kind === "search_events" && op.query === legacy.query && !op.apparentAgeGroup));
+      operations = operations.filter(op => !(op.kind === "search_events" && op.afterConfirmedClosing !== true && op.query === legacy.query && !op.apparentAgeGroup));
     }
     operations = uniqueOperations(operations);
   }
@@ -574,7 +582,43 @@ function coverageCaution(coverage: Record<string, unknown> | null) {
   return null;
 }
 
-function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>) {
+function hasConfirmedClosing(payload: Record<string, unknown>): boolean {
+  // The live Supabase RPC marks canonicalDailyEvidence as authoritative.
+  // Legacy sessions may correspond to a different camera or older observation.
+  const canonical = arrayValue(payload.canonicalDailyEvidence).map(objectValue);
+  const sessions = arrayValue(payload.sessions).map(objectValue);
+  const authoritative = canonical.length ? canonical : sessions;
+  return authoritative.some(row => Boolean(row.closedAt ?? row.closed_at));
+}
+
+function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>, confirmedClosing: boolean | null = null) {
+  if (op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "") {
+    const coverage = stringValue(objectValue(payload.coverage).dataState);
+    if (coverage === "NO_COVERAGE" || coverage === "FEATURE_DISABLED") {
+      return "Não foi possível verificar se houve movimento após o fechamento, pois não há cobertura suficiente nesse período.";
+    }
+    const exact = payload.totalIsExact !== false;
+    const rawCount = payload.total ?? payload.totalFound;
+    const count = typeof rawCount === "number" && Number.isFinite(rawCount) ? rawCount : null;
+    if (!exact || count === null) {
+      return "Não foi possível confirmar a quantidade de movimentos após o fechamento com os registros disponíveis.";
+    }
+    if (count === 0) {
+      if (confirmedClosing !== true) {
+        return "Não foi possível confirmar movimento após o fechamento porque não há um fechamento registrado com evidência suficiente nesse período.";
+      }
+      return coverage === "PARTIAL_COVERAGE"
+        ? "Não identifiquei movimento registrado após o fechamento nos intervalos com dados disponíveis; a cobertura foi parcial."
+        : "Não identifiquei movimento registrado após o fechamento no período consultado.";
+    }
+    const examples = arrayValue(payload.events).map(objectValue).slice(0, 3).map(row => {
+      const at = formatTime(row.startedAt ?? row.started_at);
+      const title = stringValue(row.headline ?? row.summary);
+      return [at ? "às " + at : "", title].filter(Boolean).join(": ");
+    }).filter(Boolean);
+    return `Identifiquei ${count} ${count === 1 ? "acontecimento registrado" : "acontecimentos registrados"} após o fechamento.` +
+      (examples.length ? " Exemplos: " + examples.join("; ") + "." : "");
+  }
   if (op.kind === "period_summary" && op.metric === "customers") {
     const activity = objectValue(payload.customerActivity);
     const appearances = activity.customerAppearances;
@@ -718,6 +762,31 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
   return null;
 }
 
+/**
+ * Preserva o resultado factual de movimento após fechamento mesmo quando a
+ * narrativa VIP é reescrita. Reutiliza exatamente a mesma regra determinística
+ * das respostas Standard; nunca transforma falta de dados em um "não houve".
+ */
+export function ensureAfterClosingConclusion(input: {
+  answer: string;
+  plan: AssistantPlanV2;
+  retrievedData: unknown;
+}) {
+  const afterOp = input.plan.operations.find(op =>
+    op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  if (!afterOp) return input.answer;
+  const data = objectValue(input.retrievedData);
+  const results = objectValue(data.operationResults);
+  const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
+  const confirmed = hoursOp ? hasConfirmedClosing(objectValue(results[hoursOp.id])) : null;
+  const conclusion = customOperationAnswer(afterOp, objectValue(results[afterOp.id]), confirmed);
+  if (!conclusion) return input.answer;
+  // Only the conclusion is mandatory; no sampled descriptions are duplicated.
+  const statement = conclusion.split(" Exemplos:")[0];
+  if (input.answer.includes(statement)) return input.answer;
+  return [statement, input.answer].filter(Boolean).join("\n\n").slice(0, 5000);
+}
+
 function legacyPayload(op: AssistantOperation, payload: Record<string, unknown>) {
   switch (op.kind) {
     case "period_summary": return { summary: payload.summary ?? payload, calibratedActivity: payload.calibratedActivity ?? {} };
@@ -802,13 +871,18 @@ export function answerDeterministicallyV2(input: {
   const cautions = new Set<string>();
   const evidence = new Set<string>();
 
+  const closingSearch = input.plan.operations.find(op =>
+    op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
+  const confirmedClosing = hoursOp ? hasConfirmedClosing(objectValue(operationResults[hoursOp.id])) : null;
   for (const op of input.plan.operations) {
+    if (closingSearch && op.kind === "routine_deviation" && op.afterConfirmedClosing === true) continue;
     const payload = objectValue(operationResults[op.id]);
     const scopedAnswer = (text: string) => input.plan.operations.length > 1 && op.fromDate && op.toDate
       ? `${op.fromDate === op.toDate ? op.fromDate : `${op.fromDate} a ${op.toDate}`}: ${text}` : text;
     const scopedCaution = coverageCaution(objectValue(payload.coverage));
     if (scopedCaution) cautions.add(scopedCaution);
-    const custom = customOperationAnswer(op, payload);
+    const custom = customOperationAnswer(op, payload, confirmedClosing);
     if (custom) {
       parts.push(scopedAnswer(custom));
       if (payload.retrievalFallback === "semantic_timeout" || payload.retrievalFallback === "provider_unavailable") {
@@ -846,6 +920,9 @@ export function answerDeterministicallyV2(input: {
     for (const id of answer.evidenceEventIds) evidence.add(id);
   }
 
+  if (closingSearch) {
+    cautions.add("A conclusão se limita aos registros analisados e à cobertura das câmeras; ausência de registros não comprova ausência de atividade.");
+  }
   const coverage = coverageCaution(objectValue(data.coverage));
   if (coverage) cautions.add(coverage);
   const allowed = new Set(input.allowedEvidenceIds);

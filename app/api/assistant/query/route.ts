@@ -13,6 +13,7 @@ import { ZERO_ASSISTANT_USAGE } from "@/src/assistant/deterministic";
 import { recoverEmptySearch, shouldRecoverEmptySearch } from "@/src/assistant/zero-result-recovery";
 import { searchEvents } from "@/src/lib/event-search-data";
 import { buildAssistantChart } from "@/src/assistant/chart";
+import { ensureAfterClosingConclusion } from "@/src/assistant/deterministic-v2";
 import { AssistantPlanV2Schema, type AssistantDirectoryV2, type AssistantHistoryItemV2, type AssistantPlanV2 } from "@/src/assistant/v2-contracts";
 import { executeAssistantPlanV2 } from "@/src/assistant/executor-v2";
 import { getAuthenticatedUser } from "@/src/lib/auth";
@@ -573,6 +574,9 @@ export async function POST(request: Request) {
       signal: executionSignal,
     });
 
+    answered.answer.answer = ensureAfterClosingConclusion({
+      answer: answered.answer.answer, plan, retrievedData: localizedData,
+    });
     const mcpRecommended = assistantMaySuggestMcp(body.message);
     let evidenceIds = answered.answer.evidenceEventIds.filter((id) => executed.candidateEvidenceIds.includes(id));
     if (!evidenceIds.length) evidenceIds = executed.candidateEvidenceIds.slice(0, 4);
@@ -592,7 +596,17 @@ export async function POST(request: Request) {
     } else if (summaryOperation) {
       chartData = { summary: objectValue(operationResults[summaryOperation.id]).summary };
     }
-    const chart = buildAssistantChart({ plan: plan.legacyPlan, retrievedData: chartData, fromDate, toDate });
+    const chartPlan = summaryOperation && !compareOperation && plan.legacyPlan.wantsChart
+      ? { ...plan.legacyPlan, intent: "period_summary" as const }
+      : plan.legacyPlan;
+    let chart = buildAssistantChart({ plan: chartPlan, retrievedData: chartData, fromDate, toDate });
+    if (chart && plan.plannerNotes.includes("chart:general_activity")) {
+      chart = { ...chart, note: [chart.note, "Este gráfico mostra o movimento geral do período, não somente o movimento após o fechamento."].filter(Boolean).join(" ") };
+    }
+    if (plan.legacyPlan.wantsChart && !chart) {
+      answered.answer.answer = [answered.answer.answer,
+        "Não foi possível gerar o gráfico solicitado: faltam registros consolidados por horário nesse período."].join("\n\n");
+    }
     const combinedUsage = addAssistantUsage(addAssistantUsage(planned.usage, answered.usage), recoveryUsage);
     const cost = estimateVisionCostBreakdown(answered.model, combinedUsage);
     const hybridMetrics = objectValue(executed.retrievedData).hybridTelemetry;
