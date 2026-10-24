@@ -22,6 +22,7 @@ type PendingDiscovery = {
   username: string;
   password: string;
   cameraCountHint: number;
+  manualRtspUrl?: string;
 };
 
 /**
@@ -107,6 +108,7 @@ async function claimDiscoveryRequest(
         id: String((claimed as { id: string }).id),
         username: credentials.username,
         password: credentials.password,
+        ...(credentials.manualRtspUrl ? { manualRtspUrl: credentials.manualRtspUrl } : {}),
         cameraCountHint: Number(
           (claimed as { camera_count_hint: number }).camera_count_hint ?? 4,
         ),
