@@ -412,7 +412,7 @@ export function DiscoveryPanel({
                     </option>)}
                   </select>
                 </label>
-              )}
+              ) : null}
               <input type="hidden" name="cameraCount" value="1"/>
               <label className={styles.field}>
                 <span>Endereço de vídeo RTSP</span>
