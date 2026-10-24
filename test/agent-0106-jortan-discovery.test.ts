@@ -88,3 +88,10 @@ test("Installer 1.0.6 closes a running old tray before replacing signed files",(
  assert.match(installer,/#if AppVersion == "1\.0\.6"\s*#ifndef StoreBuild\s*CloseApplications=force\s*RestartApplications=no/);
 
 });
+
+test("failed ONVIF profile URIs cannot hide a failed real-video validation",()=>{
+ const discovery=readFileSync("agent/src/discovery/index.ts","utf8");
+ assert.match(discovery,/!result\.streams\.some\(\(entry\) => entry\.validation\.success\)/);
+ assert.match(discovery,/const reason = lastFailure \?\? lastOnvifFailure/);
+ assert.match(discovery,/message:\s*reason\?\.errorMessage/);
+});
