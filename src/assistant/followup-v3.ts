@@ -31,9 +31,39 @@ export function conversationalPlan(input: {
   const n = normalize(input.message);
   const detail = detailFollowup(input.message);
   const cameraQuestion = /^(?:e )?(?:na|no|nessa|naquela|essa|aquela) (?:camera\b.*|entrada$)/.test(n);
-  if (!detail && !cameraQuestion) return null;
+  const chartOnly = /^(?:(?:pode )?(?:gere|gerar|mostre|mostrar|faca|fazer|quero|crie|criar) )?(?:(?:um|o) )?(?:grafico|visualizacao)(?: (?:de|em))?(?: (?:linhas?|barras?|colunas?))?(?: (?:da|do|dos|das) (?:resposta|resultado|periodo|dados)(?: anterior)?)?$/.test(n);
+  if (!detail && !cameraQuestion && !chartOnly) return null;
   const prior = previousAssistantContext(input.history);
-  if (!prior) throw new AssistantClarificationError("Faça uma pesquisa primeiro para que eu possa detalhar a resposta ou retomar a câmera.");
+  if (!prior) throw new AssistantClarificationError("Faça uma pesquisa primeiro para que eu possa detalhar a resposta, gerar um gráfico ou retomar a câmera.");
+  if (chartOnly) {
+    const previous = prior.plan;
+    const summaries = previous.operations.filter(op => op.kind === "period_summary" || op.kind === "compare_periods");
+    const base = previous.operations[0];
+    const operations = summaries.length ? summaries : [{
+      ...base, id: "chart_summary", kind: "period_summary" as const,
+      aggregation: "summary" as const, metric: "events" as const,
+      subject: null, query: null, zoneId: null, visualEntityId: null,
+      processId: null, fromCameraId: null, toCameraId: null,
+      eventTypes: [], apparentAgeGroup: null, afterConfirmedClosing: null,
+    }];
+    const comparison = operations.some(op => op.kind === "compare_periods");
+    const notes = [...previous.plannerNotes.filter(note => !note.startsWith("conversation:")),
+      "structured_context_reused", "conversation:chart",
+      ...(!summaries.length && previous.operations.some(op => op.afterConfirmedClosing === true)
+        ? ["chart:general_activity"] : [])];
+    return AssistantPlanV2Schema.parse({
+      ...previous,
+      legacyPlan: {
+        ...previous.legacyPlan,
+        intent: comparison ? "compare_periods" : "period_summary",
+        wantsChart: true,
+        chartType: /\blinhas?\b/.test(n) ? "line" : "bar",
+        chartMetric: "events_by_hour",
+      },
+      operations,
+      plannerNotes: [...new Set(notes)].slice(0, 8),
+    });
+  }
   let target: string | null = null;
   if (cameraQuestion) {
     const named = input.directory.cameras.filter(camera => {

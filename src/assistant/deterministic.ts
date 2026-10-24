@@ -574,7 +574,7 @@ function buildQuery(normalized: string, intent: IntentCode, directory: Assistant
 }
 
 function chartPreferences(normalized: string): Pick<AssistantPlan, "wantsChart" | "chartType" | "chartMetric"> {
-  const wantsChart = /\b(grafico|gr[aá]fico|visualizacao|visualiza[cç][aã]o|linha|barras?|chart)\b/.test(normalized);
+  const wantsChart = /\b(grafico|gr[aá]fico|visualizacao|visualiza[cç][aã]o|linhas?|barras?|chart)\b/.test(normalized);
   if (!wantsChart) return { wantsChart: false, chartType: null, chartMetric: null };
 
   let chartMetric: AssistantPlan["chartMetric"] = "summary_metrics";
@@ -584,7 +584,7 @@ function chartPreferences(normalized: string): Pick<AssistantPlan, "wantsChart" 
 
   return {
     wantsChart: true,
-    chartType: /\b(linha|evolucao|evolu[cç][aã]o|hora|horario|hor[aá]rio)\b/.test(normalized) ? "line" : "bar",
+    chartType: /\b(linhas?|evolucao|evolu[cç][aã]o|hora|horario|hor[aá]rio)\b/.test(normalized) ? "line" : "bar",
     chartMetric,
   };
 }

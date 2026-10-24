@@ -27,6 +27,7 @@ test("decompõe pergunta composta em várias operações", () => {
   assert.ok(kinds.includes("period_summary:count:customers"));
   assert.ok(kinds.includes("period_summary:rank:events"));
   assert.ok(kinds.some((value) => value.startsWith("routine_deviation:")));
+  assert.ok(result.plan.operations.some(op => op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === ""));
   assert.equal(result.plan.legacyPlan.fromDate, "2026-09-30");
 });
 
@@ -359,4 +360,52 @@ test("every explicit compound search executes, including alternate verbs and qua
 
 test("qualified compound attention fails closed instead of dropping its subject", () => {
   assert.throws(()=>plan("Mostre acontecimentos importantes com piano e depois busque violão"),/assistant_scope_invalid/);
+});
+
+test("responde explicitamente quando não houve movimento registrado após fechamento confirmado", () => {
+  const message = "Houve movimento após o fechamento ontem?";
+  const query = plan(message).plan;
+  const search = query.operations.find(op => op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  const hours = query.operations.find(op => op.kind === "operating_hours");
+  assert.ok(search && hours);
+  const answer = answerDeterministicallyV2({
+    message, plan: query, allowedEvidenceIds: [],
+    retrievedData: { coverage: { dataState: "VALID_DATA" }, operationResults: {
+      [search.id]: { total: 0, events: [], totalIsExact: true, coverage: { dataState: "VALID_DATA" } },
+      [hours.id]: { sessions: [{ closedAt: "2026-09-30T18:00:00-03:00", closingPrecision: "confirmed" }] },
+      ...Object.fromEntries(query.operations.filter(op => op.kind === "routine_deviation").map(op => [op.id, { deviations: [] }])),
+    } },
+  });
+  assert.match(answer.answer, /não identifiquei movimento registrado após o fechamento/i);
+  assert.doesNotMatch(answer.answer, /não há desvio registrado/i);
+  assert.match(answer.caution ?? "", /ausência de registros não comprova/i);
+});
+
+test("sem fechamento confirmado não confunde falta de registro com falta de movimento", () => {
+  const message = "Houve movimento depois do fechamento?";
+  const query = plan(message).plan;
+  const search = query.operations.find(op => op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  const hours = query.operations.find(op => op.kind === "operating_hours");
+  assert.ok(search && hours);
+  const answer = answerDeterministicallyV2({
+    message, plan: query, allowedEvidenceIds: [],
+    retrievedData: { coverage: { dataState: "VALID_DATA" }, operationResults: {
+      [search.id]: { total: 0, events: [], totalIsExact: true, coverage: { dataState: "VALID_DATA" } },
+      [hours.id]: { sessions: [] },
+    } },
+  });
+  assert.match(answer.answer, /não foi possível confirmar movimento após o fechamento/i);
+});
+
+test("clique em gerar gráfico de linhas recupera período da conversa", () => {
+  const previous = plan("Quantos eventos tivemos ontem?").plan;
+  const next = plan("Gerar um gráfico de linhas", [
+    { role: "user", content: "Quantos eventos tivemos ontem?" },
+    { role: "assistant", content: "Eventos", plan: previous },
+  ]);
+  assert.equal(next.plan.legacyPlan.wantsChart, true);
+  assert.equal(next.plan.legacyPlan.chartType, "line");
+  assert.equal(next.plan.legacyPlan.fromDate, previous.legacyPlan.fromDate);
+  assert.ok(next.plan.operations.some(op => op.kind === "period_summary"));
+  assert.ok(next.plan.plannerNotes.includes("conversation:chart"));
 });

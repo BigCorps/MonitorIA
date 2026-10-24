@@ -592,7 +592,17 @@ export async function POST(request: Request) {
     } else if (summaryOperation) {
       chartData = { summary: objectValue(operationResults[summaryOperation.id]).summary };
     }
-    const chart = buildAssistantChart({ plan: plan.legacyPlan, retrievedData: chartData, fromDate, toDate });
+    const chartPlan = summaryOperation && !compareOperation && plan.legacyPlan.wantsChart
+      ? { ...plan.legacyPlan, intent: "period_summary" as const }
+      : plan.legacyPlan;
+    let chart = buildAssistantChart({ plan: chartPlan, retrievedData: chartData, fromDate, toDate });
+    if (chart && plan.plannerNotes.includes("chart:general_activity")) {
+      chart = { ...chart, note: [chart.note, "Este gráfico mostra o movimento geral do período, não somente o movimento após o fechamento."].filter(Boolean).join(" ") };
+    }
+    if (plan.legacyPlan.wantsChart && !chart) {
+      answered.answer.answer = [answered.answer.answer,
+        "Não foi possível gerar o gráfico solicitado: faltam registros consolidados por horário nesse período."].join("\n\n");
+    }
     const combinedUsage = addAssistantUsage(addAssistantUsage(planned.usage, answered.usage), recoveryUsage);
     const cost = estimateVisionCostBreakdown(answered.model, combinedUsage);
     const hybridMetrics = objectValue(executed.retrievedData).hybridTelemetry;
