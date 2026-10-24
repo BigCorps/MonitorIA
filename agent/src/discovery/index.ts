@@ -728,13 +728,17 @@ export async function discoverDeviceStreams(options: {
     }
   }
 
-  if (result.streams.length === 0) {
+  // ONVIF can return profile URIs even when every FFprobe/frame validation
+  // failed. Their presence must NOT suppress the actionable failure reason.
+  if (!result.streams.some((entry) => entry.validation.success)) {
+    const lastOnvifFailure = [...result.streams]
+      .reverse()
+      .find((entry) => !entry.validation.success)?.validation;
+    const reason = lastFailure ?? lastOnvifFailure;
     result.failure = {
-      code:
-        lastFailure?.errorCode ??
-        "no_stream",
+      code: reason?.errorCode ?? "no_stream",
       message:
-        lastFailure?.errorMessage ??
+        reason?.errorMessage ??
         "A câmera foi encontrada, mas não conseguimos abrir o vídeo.",
     };
   }
