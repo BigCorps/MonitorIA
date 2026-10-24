@@ -65,7 +65,7 @@ export function calculateCameraHealthMetrics(frame: Uint8Array): Omit<CameraHeal
 }
 
 export async function captureCameraHealthSample(options: { ffmpegPath: string; rtspUrl: string; source?: "periodic" | "startup"; timeoutMs?: number; }): Promise<CameraHealthSample> {
-  const args = ["-hide_banner","-loglevel","error",...ffmpegRtspTransportArgs(),"-i",options.rtspUrl,"-map","0:v:0","-an","-frames:v","1","-vf",`scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,format=gray`,"-pix_fmt","gray","-f","rawvideo","pipe:1"];
+  const args = ["-hide_banner","-loglevel","error",...ffmpegRtspTransportArgs(options.rtspUrl),"-i",options.rtspUrl,"-map","0:v:0","-an","-frames:v","1","-vf",`scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,format=gray`,"-pix_fmt","gray","-f","rawvideo","pipe:1"];
   return new Promise((resolve, reject) => {
     const child = spawn(options.ffmpegPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const chunks: Buffer[] = []; let stderr = ""; let settled = false;
