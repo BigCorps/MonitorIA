@@ -96,6 +96,7 @@ function fallbackServiceUrls(host: string) {
     `http://${host}:8080/onvif/device_service`,
     `http://${host}:8000/onvif/device_service`,
     `http://${host}:2020/onvif/device_service`,
+    `http://${host}:5000/onvif/device_service`,
   ];
 }
 
