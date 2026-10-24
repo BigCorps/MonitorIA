@@ -403,7 +403,7 @@ export function DiscoveryPanel({
               A senha fica protegida e não aparece no endereço.
             </p>
             <form action={formAction} className={styles.manualForm}>
-              {onlyAgent ? <input type="hidden" name="agent_id" value={onlyAgent.id} /> : (
+              {onlyAgent ? <input type="hidden" name="agent_id" value={onlyAgent.id} /> : agents.length > 1 ? (
                 <label className={styles.field}>
                   <span>Local / computador</span>
                   <select name="agent_id" defaultValue={agents[0]?.id ?? ""} required>
