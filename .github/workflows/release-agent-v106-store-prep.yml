@@ -1,12 +1,15 @@
-name: MonitorIA 1.0.6 Store signed → separate GitHub prerelease for manual Blob upload
+name: MonitorIA Store 1.0.6 signed installer artifact
 
 # One-time trigger only when this exact workflow file is first merged to main.
 # Subsequent executions are manual; changing docs and agent sources never builds Store.
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-agent-v106-store-prep.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: store-v106-direct-release
@@ -580,31 +583,22 @@ jobs:
           Copy-Item rc-windows-manifest.json rc-windows-247\MANIFEST-RC.json
           Copy-Item rc-windows-manifest.json rc-windows-store\MANIFEST-RC.json
 
-      - name: Publish signed Store installer for manual Blob upload (not Agent release)
+      - name: Verify final signed Store EXE and checksum
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $tag = "store-prep-v1.0.6"
-          $setup = (Resolve-Path "rc-windows-store/MonitorIA-Store-Setup.exe").Path
-          $signature = Get-AuthenticodeSignature $setup
-          if ($signature.Status -ne "Valid" -or -not $signature.TimeStamperCertificate) {
-            throw "Instalador Store sem Authenticode valido + timestamp."
+          $setup = 'rc-windows-store/MonitorIA-Store-Setup.exe'
+          if (!(Test-Path $setup)) { throw "Signed Store setup missing" }
+          $sig = Get-AuthenticodeSignature $setup
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) {
+            throw "Microsoft Store package failed Authenticode/timestamp gate"
           }
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-          # Never use agent-v* tag here: legacy Windows/Linux workflows trigger on it.
-          $null = & gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
-          if ($LASTEXITCODE -eq 0) { throw "Tag store-prep-v1.0.6 ja existe. Publicacao imutavel: nao sobrescrever." }
-          "$hash  MonitorIA-Store-Setup.exe" | Out-File -Encoding ascii store.sha256
-          & gh release create $tag $setup store.sha256 `
-            --repo $env:GITHUB_REPOSITORY `
-            --target $env:GITHUB_SHA `
-            --title "MonitorIA Agent 1.0.6 — Microsoft Store (preparacao)" `
-            --prerelease `
-            --notes "Pacote Store Win32, per-user, assinado com timestamp. Nao usar como Agent Windows 24/7. URL HTTPS publica da Vercel Blob ainda deve ser fornecida ao Partner Center. Esta tag nao substitui a release oficial do Agent."
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar GitHub Release de preparo da Store." }
-          "### Microsoft Store 1.0.6" >> $env:GITHUB_STEP_SUMMARY
-          "GitHub prerelease: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$tag" >> $env:GITHUB_STEP_SUMMARY
-          "SHA256: $hash" >> $env:GITHUB_STEP_SUMMARY
-
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          "$hash  MonitorIA-Store-Setup.exe" | Set-Content -Encoding ascii rc-windows-store/SHA256SUMS.txt
+          Write-Host "Assinado Store 1.0.6 SHA-256: $hash"
+      - name: Upload signed Store 1.0.6 for manual Vercel Blob upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonitorIA-Store-1.0.6-ASSINADO
+          path: rc-windows-store/
+          if-no-files-found: error
+          retention-days: 14
