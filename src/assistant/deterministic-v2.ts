@@ -461,7 +461,7 @@ export function planDeterministicallyV2(input: {
     // absent constraints. Never merge two periods into an arbitrary global one.
     // Global search/age subjects span clauses and could silently broaden them.
     // Rebuild searches from each original clause, preserving quoted phrases.
-    operations = operations.filter(op => op.kind !== "search_events" && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
+    operations = operations.filter(op => !(op.kind === "search_events" && !(op.afterConfirmedClosing === true && op.query === "")) && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
     for (const rawClause of clauses) {
       const operationCount = operations.length;
       const clause = normalize(rawClause);
@@ -474,7 +474,7 @@ export function planDeterministicallyV2(input: {
         fromDate: explicitPeriod ? clauseBase.fromDate : legacy.fromDate,
         toDate: explicitPeriod ? clauseBase.toDate : legacy.toDate };
       const hard = { zoneId: zone.item?.id ?? null,
-        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(n) ? true : null };
+        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(clause) ? true : null };
       if (/\b(houve|teve|mostre|encontre|busque|procure|pesquise)\b.*\b(entregas?|encomendas?|pacotes?)\b/.test(clauseAgeText)) {
         const deliverySubject=explicitLexicalSubject(rawClause.replace(/^(?:houve|teve)\b/i,"Mostre"),input.directory);
         if (!deliverySubject) throw new Error("assistant_scope_invalid");
@@ -509,7 +509,7 @@ export function planDeterministicallyV2(input: {
       }
     }
     if (operations.some(op => op.subject === "Entregas" || op.subject === "Acontecimentos importantes")) {
-      operations = operations.filter(op => !(op.kind === "search_events" && op.query === legacy.query && !op.apparentAgeGroup));
+      operations = operations.filter(op => !(op.kind === "search_events" && op.afterConfirmedClosing !== true && op.query === legacy.query && !op.apparentAgeGroup));
     }
     operations = uniqueOperations(operations);
   }
