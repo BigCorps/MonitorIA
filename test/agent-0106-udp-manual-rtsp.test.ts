@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { parseManualRtspUrl } from "../src/lib/manual-rtsp-url.js";
-import { ffmpegRtspTransportArgs } from "../agent/src/v106/rtsp-transport.js";
+import { ffmpegRtspTransportArgs, rtspTransportOrder, rememberRtspTransport } from "../agent/src/v106/rtsp-transport.js";
 import { enableV104RuntimeVersion, enableV105RuntimeVersion, enableV106RuntimeVersion } from "../agent/src/v104/signer-state.js";
 import { discoverManualRtspStream } from "../agent/src/discovery/index.js";
 
@@ -28,7 +28,14 @@ test("RTSP transport fallback is 1.0.6-only and preserves previous agents",()=>{
  enableV105RuntimeVersion();
  assert.deepEqual(ffmpegRtspTransportArgs(),["-rtsp_transport","tcp"]);
  enableV106RuntimeVersion();
- assert.deepEqual(ffmpegRtspTransportArgs(),["-rtsp_transport","tcp+udp","-rtsp_flags","prefer_tcp"]);
+ assert.deepEqual(ffmpegRtspTransportArgs("rtsp://192.168.0.15:554/onvif1"),["-rtsp_transport","udp"]);
+ assert.deepEqual(rtspTransportOrder("rtsp://192.168.0.15:554/onvif1"),["udp","tcp"]);
+ assert.deepEqual(rtspTransportOrder("rtsp://192.168.0.55:554/stream1"),["tcp","udp"]);
+ const other="rtsp://192.168.0.56:554/main";
+ rememberRtspTransport(other,"udp");
+ assert.deepEqual(ffmpegRtspTransportArgs(other),["-rtsp_transport","udp"]);
+ assert.deepEqual(ffmpegRtspTransportArgs("rtsp://192.168.0.15:554/onvif1","tcp"),["-rtsp_transport","tcp"]);
+
 });
 test("All six FFmpeg entrypoints use the shared RTSP fallback",()=>{
  for(const f of [
@@ -37,7 +44,7 @@ test("All six FFmpeg entrypoints use the shared RTSP fallback",()=>{
    "agent/src/health-metrics.ts",
  ]){
   const src=readFileSync(f,"utf8");
-  assert.match(src,/ffmpegRtspTransportArgs\(\)/,f);
+  assert.match(src,/ffmpegRtspTransportArgs\(/,f);
  }
 });
 test("Manual input preserves server-side account scoping and encrypted ephemeral credentials",()=>{
@@ -64,4 +71,15 @@ test("Manual URL never persists unless FFmpeg validates decoded non-black video"
  const service=readFileSync("agent/src/service.ts","utf8");
  assert.match(service,/for \(const stream of entry\.streams\) \{\s*if \(!stream\.validation\.success\) continue/);
  assert.match(service,/this\.vault\.seal\(chosen\.rtspUrl\)/);
+});
+
+test("RTSP 1.0.6 must negotiate UDP in a new process, not tcp+udp and prefer_tcp",()=>{
+ const logic=readFileSync("agent/src/v106/rtsp-transport.ts","utf8");
+ const validation=readFileSync("agent/src/discovery/validate.ts","utf8");
+ assert.doesNotMatch(logic,/"-rtsp_transport",\s*"tcp\+udp"/);
+ assert.match(validation,/for \(const transport of rtspTransportOrder\(options\.rtspUrl\)\)/);
+ assert.match(validation,/validateStreamOnce\(options, transport\)/);
+ assert.match(validation,/rememberRtspTransport\(options\.rtspUrl, transport\)/);
+ assert.match(validation,/probeStream\(options\.ffprobePath, options\.rtspUrl, transport\)/);
+ assert.match(validation,/decodeSampleFrame\(options\.ffmpegPath, options\.rtspUrl, transport\)/);
 });
