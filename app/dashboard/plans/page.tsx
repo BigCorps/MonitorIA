@@ -130,7 +130,7 @@ export default async function PlansPage({
         {trialCameraIds.length ? (
           <div className={styles.successNotice}>
             Demonstração carregada: selecionamos automaticamente
-            as câmeras testadas no plano Detalhada. Revise antes
+            as câmeras testadas no plano Detalhado. Revise antes
             de preparar a cobrança.
           </div>
         ) : null}

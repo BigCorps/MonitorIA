@@ -21,9 +21,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const planLabels: Record<string, string> = {
-  basic: "Essencial",
-  standard: "Atenta",
-  intensive: "Detalhada",
+  basic: "Econômico",
+  standard: "Equilibrado",
+  intensive: "Detalhado",
 };
 
 const pairingLabels: Record<string, string> = {

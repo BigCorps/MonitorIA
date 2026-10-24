@@ -6,21 +6,21 @@ import {
   selectLongTermFrameLabels,
 } from "../src/retention/policy";
 
-test("Essencial preserva preferencialmente o pico", () => {
+test("Econômico preserva preferencialmente o pico", () => {
   assert.deepEqual(
     selectLongTermFrameLabels("basic", ["start", "peak", "end"]),
     ["peak"],
   );
 });
 
-test("Atenta preserva início e pico", () => {
+test("Equilibrado preserva início e pico", () => {
   assert.deepEqual(
     selectLongTermFrameLabels("standard", ["end", "peak", "start"]),
     ["start", "peak"],
   );
 });
 
-test("Detalhada preserva início, pico e fim", () => {
+test("Detalhado preserva início, pico e fim", () => {
   assert.deepEqual(
     selectLongTermFrameLabels("intensive", ["extra", "end", "peak", "start"]),
     ["start", "peak", "end"],

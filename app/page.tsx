@@ -1,3 +1,4 @@
+import { FunctioningGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import { ClarityScript } from "@/src/components/analytics/clarity";
 import { MonitoriaStructuredData } from "@/src/components/seo/monitoria-structured-data";
 import { Hero, LandingFooter, LandingHeader } from "@/src/components/landing/hero";
@@ -50,6 +51,7 @@ export default function HomePage() {
       <Understands />
       <Assistant />
       <Plans />
+      <FunctioningGuarantee />
       <Trial />
       <Faq />
       <Closing />

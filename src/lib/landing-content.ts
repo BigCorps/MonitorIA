@@ -92,7 +92,7 @@ export const landingPlans = [
     code: "basic",
     /** Etiqueta de posicionamento. Não repete o nome do plano. */
     badge: "Mais simples",
-    name: "Essencial",
+    name: "Econômico",
     price: "39,90",
     summary: "Para a câmera que só precisa ficar registrada.",
     history: "1 ano",
@@ -103,7 +103,7 @@ export const landingPlans = [
   {
     code: "standard",
     badge: "Mais escolhida",
-    name: "Atenta",
+    name: "Equilibrado",
     price: "79,90",
     summary: "Para atendimento, estoque e áreas de circulação.",
     history: "1 ano",
@@ -114,7 +114,7 @@ export const landingPlans = [
   {
     code: "intensive",
     badge: "Máximo detalhe",
-    name: "Detalhada",
+    name: "Detalhado",
     price: "149,90",
     summary: "Para caixa, entrada e cofre.",
     history: "1 ano",
@@ -149,10 +149,10 @@ export const discountTiers = [
 /** §3.4 — exemplo de fatura, reproduzido literalmente do plano. */
 export const invoiceExample = {
   lines: [
-    { label: "Detalhada", value: "R$ 149,90" },
-    { label: "Atenta", value: "R$ 79,90" },
-    { label: "Essencial · 5%", value: "R$ 37,90" },
-    { label: "Essencial · 5%", value: "R$ 37,90" },
+    { label: "Detalhado", value: "R$ 149,90" },
+    { label: "Equilibrado", value: "R$ 79,90" },
+    { label: "Econômico · 5%", value: "R$ 37,90" },
+    { label: "Econômico · 5%", value: "R$ 37,90" },
   ],
   subtotal: "R$ 309,60",
   discount: "R$ 4,00",
@@ -255,7 +255,7 @@ export const sectors = [
   },
   {
     value: "3 imagens",
-    label: "de cada acontecimento no plano Detalhada: começo, meio e fim",
+    label: "de cada acontecimento no plano Detalhado: começo, meio e fim",
     sector: "Postos e oficinas",
     media: "sector-forecourt",
   },

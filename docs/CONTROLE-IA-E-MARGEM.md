@@ -4,9 +4,9 @@
 
 | Plano | Preço de referência | Teto total de COGS |
 |---|---:|---:|
-| Essencial | R$ 39,90 | R$ 15,00 |
-| Atenta | R$ 79,90 | R$ 28,00 |
-| Detalhada | R$ 149,90 | R$ 65,00 |
+| Econômico | R$ 39,90 | R$ 15,00 |
+| Equilibrado | R$ 79,90 | R$ 28,00 |
+| Detalhado | R$ 149,90 | R$ 65,00 |
 
 O teto é de COGS total. O painel mede, nesta fase, principalmente a parcela conhecida de IA. Storage, egress, pagamento, impostos, suporte e outros custos devem ser adicionados em fases operacionais posteriores.
 

@@ -48,7 +48,7 @@ export function VipStructuredData({
           category: "SubscriptionService",
           availability: "https://schema.org/InStock",
           url: `${vipConfig.url}/#planos`,
-          description: `${plan.includedCameras} câmeras incluídas em modo Intensive. Excedentes a R$ ${(plan.excessCameraMonthlyCents / 100).toFixed(2)} por câmera/mês.`,
+          description: `${plan.includedCameras} câmeras incluídas em modo Detalhado. Excedentes a R$ ${(plan.excessCameraMonthlyCents / 100).toFixed(2)} por câmera/mês.`,
         })),
       },
       {

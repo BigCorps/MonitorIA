@@ -62,8 +62,8 @@ export function visionReasoningEffortForModel(
 }
 
 /**
- * Projeto VIP, e não o plano Intensive isoladamente, decide o track.
- * Assim um cliente padrão no plano Detalhada continua no modelo padrão.
+ * Projeto VIP, e não o plano Detalhado isoladamente, decide o track.
+ * Assim um cliente padrão no plano Detalhado continua no modelo padrão.
  */
 export async function resolveOrganizationAiTrack(
   supabase: any,

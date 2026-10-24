@@ -62,7 +62,7 @@ export function CameraSetupForm({ sites }: Props) {
       <div className="camera-security-note">
         <strong>O plano será escolhido depois do cadastro.</strong>
         <p>
-          Em Planos, você poderá combinar Essencial, Atenta e Detalhada e ver o
+          Em Planos, você poderá combinar Econômico, Equilibrado e Detalhado e ver o
           desconto progressivo antes de gerar a cobrança.
         </p>
       </div>

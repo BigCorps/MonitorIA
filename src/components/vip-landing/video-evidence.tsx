@@ -31,7 +31,7 @@ export function VipVideoEvidence() {
             No VIP, o acontecimento não termina em uma descrição.
           </h2>
           <p className={styles.lede}>
-            Todas as câmeras VIP trabalham em modo Intensive. Além do registro
+            Todas as câmeras VIP trabalham em modo Detalhado. Além do registro
             pesquisável, a MonitorIA preserva as imagens principais e, quando o
             vídeo do acontecimento está disponível, guarda também o trecho para
             você assistir ou baixar depois.

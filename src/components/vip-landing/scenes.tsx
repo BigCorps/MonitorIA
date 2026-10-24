@@ -325,7 +325,7 @@ export function VipSceneScience() {
   return (
     <svg className={styles.svgScene} viewBox="0 0 800 500" role="img"
       aria-label="Projeto científico analisando uma gravação local em uma linha do tempo e produzindo acontecimentos pesquisáveis.">
-      <Frame title="Projeto científico · gravação local" right="Intensive" />
+      <Frame title="Projeto científico · gravação local" right="Detalhado" />
       <Line x={30} y={82} size={19} fill={C.ink} weight={700} delay={.2}>
         Horas de material viram uma linha do tempo consultável
       </Line>

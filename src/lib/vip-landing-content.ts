@@ -183,7 +183,7 @@ export const vipPlanPositioning: Record<
 export const vipTrialFacts = [
   { value: "60 min", label: "de análise real acompanhada" },
   { value: "Até 6", label: "câmeras reais no piloto" },
-  { value: "Intensive", label: "em todas as câmeras testadas" },
+  { value: "Detalhado", label: "em todas as câmeras testadas" },
   { value: "Sem cartão", label: "a decisão vem depois da prova de valor" },
 ] as const;
 

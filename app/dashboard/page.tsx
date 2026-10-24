@@ -43,9 +43,9 @@ type Props = {
 };
 
 const planLabels: Record<string, string> = {
-  basic: "Essencial",
-  standard: "Atenta",
-  intensive: "Detalhada",
+  basic: "Econômico",
+  standard: "Equilibrado",
+  intensive: "Detalhado",
 };
 
 function greeting(timeZone: string) {

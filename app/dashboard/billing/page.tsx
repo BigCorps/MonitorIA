@@ -1,3 +1,4 @@
+import { PaymentGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import { ServiceTarget } from "@/src/customer-service/target";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -211,7 +212,9 @@ export default async function BillingPage({
                 </footer>
               </section>
 
-              {cardBillingEnabled() && billing.selectedInvoice.status !== "paid" ? (
+              {billing.selectedInvoice.status !== "paid" ? <PaymentGuarantee /> : null}
+
+               {cardBillingEnabled() && billing.selectedInvoice.status !== "paid" ? (
                 <CardPaymentOption invoiceId={billing.selectedInvoice.id}
                   invoiceStatus={billing.selectedInvoice.status}
                   canManage={canManage} />

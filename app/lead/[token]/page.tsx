@@ -98,7 +98,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
         <p>
           Este convite libera uma demonstração real de{" "}
           {durationLabel(invite.durationMinutes)} com até {invite.maxCameras}{" "}
-          câmera(s), usando o modo Detalhada. O relógio só começa quando as
+          câmera(s), usando o modo Detalhado. O relógio só começa quando as
           câmeras escolhidas estiverem prontas e você confirmar o início.
         </p>
         <div className={styles.facts}>
@@ -294,7 +294,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
             <p>
               {vip
                 ? "Ao continuar, você entra no onboarding VIP acompanhado. A instalação, as câmeras, a calibração e o piloto ficam em uma sequência única, e o progresso permanece salvo até a contratação."
-                : `Ao ativar, o painel continua pela configuração guiada. No último passo, o convite libera ${durationLabel(invite.durationMinutes)} de análise no modo Detalhada com até ${invite.maxCameras} câmera(s).`}
+                : `Ao ativar, o painel continua pela configuração guiada. No último passo, o convite libera ${durationLabel(invite.durationMinutes)} de análise no modo Detalhado com até ${invite.maxCameras} câmera(s).`}
             </p>
             <button type="submit" className={styles.primaryButton}>
               {vip ? "Continuar implantação VIP" : "Ativar e começar a configuração"}

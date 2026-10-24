@@ -109,9 +109,9 @@ type Props = {
 };
 
 const PLAN_LABELS: Record<RecordingPlanCode, string> = {
-  basic: "Essencial",
-  standard: "Atenta",
-  intensive: "Detalhada",
+  basic: "Econômico",
+  standard: "Equilibrado",
+  intensive: "Detalhado",
 };
 
 const PLAN_DESCRIPTIONS: Record<RecordingPlanCode, string> = {

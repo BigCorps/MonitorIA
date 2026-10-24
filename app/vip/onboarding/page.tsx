@@ -384,7 +384,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                   <span>PILOTO VIP</span>
                   <h2>Escolha até {Number(trial.max_cameras ?? 6)} câmeras</h2>
                   <p>
-                    Todas serão Intensive. O relógio de 60 minutos só começa
+                    Todas serão Detalhado. O relógio de 60 minutos só começa
                     depois que as câmeras selecionadas estiverem prontas e você
                     confirmar o início na próxima etapa.
                   </p>
@@ -572,7 +572,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
           <footer className={styles.footerNote}>
             <strong>MonitorIA VIP</strong>
             <span>
-              Implantação assistida · todas as câmeras em modo Intensive ·
+              Implantação assistida · todas as câmeras em modo Detalhado ·
               teste de 60 minutos com até 6 câmeras
             </span>
           </footer>

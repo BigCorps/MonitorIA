@@ -109,7 +109,7 @@ test("mudança global uniforme de iluminação não vira acontecimento", () => {
   assert.equal(events, 0);
 });
 
-test("plano Essencial mantém no máximo uma evidência por acontecimento", () => {
+test("plano Econômico mantém no máximo uma evidência por acontecimento", () => {
   const base = new Date("2026-09-19T12:00:00.000Z");
   const detector = new RecordingEventDetector(
     { ...config, planCode: "basic", maximumAnalysisFrames: 1 },

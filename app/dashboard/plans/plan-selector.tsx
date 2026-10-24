@@ -291,7 +291,7 @@ export function PlanSelector({
               }}
             >
               Pré-selecionamos as {trialCameraIds.length} fonte(s) que
-              participaram da demonstração no plano Detalhada. Você pode
+              participaram da demonstração no plano Detalhado. Você pode
               trocar o plano ou incluir outras fontes antes de gerar a cobrança.
             </div>
           ) : (

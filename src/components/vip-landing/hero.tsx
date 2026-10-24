@@ -128,7 +128,7 @@ export function VipHero() {
               <div className={styles.proofItem} key={item.value}>
                 <strong
                   className={
-                    item.value.includes("10") || item.value.includes("Intensive")
+                    item.value.includes("10") || item.value.includes("Detalhado")
                       ? `${styles.mono} ${vip.goldText}`
                       : vip.goldText
                   }

@@ -143,7 +143,7 @@ export default async function NewVipPresentationPage({ searchParams }: Props) {
             <button type="submit">Criar apresentação + Projeto VIP</button>
             <small>
               O pacote continua podendo ser ajustado na proposta. O piloto permanece
-              em 60 minutos, com até 6 câmeras, todas Intensive.
+              em 60 minutos, com até 6 câmeras, todas Detalhado.
             </small>
           </form>
 

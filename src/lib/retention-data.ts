@@ -137,8 +137,8 @@ export function formatStorageBytes(bytes: number) {
 }
 
 export function retentionPlanLabel(planCode: string) {
-  if (planCode === "basic") return "Essencial";
-  if (planCode === "standard") return "Atenta";
-  if (planCode === "intensive") return "Detalhada";
+  if (planCode === "basic") return "Econômico";
+  if (planCode === "standard") return "Equilibrado";
+  if (planCode === "intensive") return "Detalhado";
   return "Sem plano";
 }

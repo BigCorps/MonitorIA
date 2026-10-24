@@ -115,7 +115,7 @@ export function vipNextAction(
       return {
         code: attentionCode,
         title: "Escolher as câmeras do piloto",
-        description: "Selecione até 6 câmeras. Todas serão analisadas no modo Intensive durante a demonstração de 60 minutos.",
+        description: "Selecione até 6 câmeras. Todas serão analisadas no modo Detalhado durante a demonstração de 60 minutos.",
       };
     case "resolve_camera_readiness":
       return {

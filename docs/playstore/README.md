@@ -47,9 +47,9 @@ Não existe mensalidade fixa por conta, empresa ou local. A cobrança é feita p
 
 | Plano | Mensalidade | Histórico pesquisável | Imagens preservadas | Clipe |
 |---|---:|---:|---:|---|
-| Essencial | R$ 39,90/câmera | 365 dias | 1 por acontecimento | — |
-| Atenta | R$ 79,90/câmera | 365 dias | 2 por acontecimento | — |
-| Detalhada | R$ 149,90/câmera | 365 dias | 3 por acontecimento | 15 segundos por 30 dias |
+| Econômico | R$ 39,90/câmera | 365 dias | 1 por acontecimento | — |
+| Equilibrado | R$ 79,90/câmera | 365 dias | 2 por acontecimento | — |
+| Detalhado | R$ 149,90/câmera | 365 dias | 3 por acontecimento | 15 segundos por 30 dias |
 
 A organização recebe:
 

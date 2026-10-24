@@ -12,7 +12,7 @@ import type {
 const plans: CommercialPlan[] = [
   {
     code: "basic",
-    displayName: "Essencial",
+    displayName: "Econômico",
     shortDescription: "",
     amountCents: 3990,
     currency: "BRL",
@@ -30,7 +30,7 @@ const plans: CommercialPlan[] = [
   },
   {
     code: "standard",
-    displayName: "Atenta",
+    displayName: "Equilibrado",
     shortDescription: "",
     amountCents: 7990,
     currency: "BRL",
@@ -48,7 +48,7 @@ const plans: CommercialPlan[] = [
   },
   {
     code: "intensive",
-    displayName: "Detalhada",
+    displayName: "Detalhado",
     shortDescription: "",
     amountCents: 14990,
     currency: "BRL",

@@ -51,7 +51,7 @@ Fonte técnica: `src/ai/model-policy.ts`.
 
 - Standard: `gpt-5-nano`.
 - VIP: `gpt-6-luna` em piloto.
-- Um cliente Standard no plano Detalhada/`intensive` continua em nano.
+- Um cliente Standard no plano Detalhado/`intensive` continua em nano.
 - O vínculo com Projeto VIP, e não o plano `intensive`, seleciona Luna.
 - Vision com Luna usa reasoning `low`; nano mantém `minimal`.
 - Não promover Luna ao Standard sem aprovação explícita após os testes VIP.

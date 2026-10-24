@@ -1,3 +1,4 @@
+import { FunctioningGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { ClarityScript } from "@/src/components/analytics/clarity";
@@ -138,6 +139,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
       <VipPlans plans={plans} />
       <VipPartnerships query={query} />
       <VipTrial />
+      <FunctioningGuarantee vip />
       <VipFaq />
       {assisted && invite && alias ? (
         <VipAssistedClosing

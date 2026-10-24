@@ -138,7 +138,7 @@ export default async function CommercialChoicePage({ searchParams }: Props) {
             <span className={styles.kicker}>TESTE INTENSIVO · SEM VENDEDOR</span>
             <h2>Experimentar até 6 câmeras por 60 minutos</h2>
             <p>
-              Veja várias câmeras em ação ao mesmo tempo, todas no modo Detalhada.
+              Veja várias câmeras em ação ao mesmo tempo, todas no modo Detalhado.
               O relógio só começa após a preparação e sua confirmação.
             </p>
             <ul>

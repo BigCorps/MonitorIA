@@ -71,7 +71,7 @@ function createStructuredData() {
       offers: [
         {
           "@type": "Offer",
-          name: "Câmera Essencial",
+          name: "Modo Econômico",
           price: "39.90",
           priceCurrency: "BRL",
           category: "SubscriptionService",
@@ -82,7 +82,7 @@ function createStructuredData() {
         },
         {
           "@type": "Offer",
-          name: "Câmera Atenta",
+          name: "Modo Equilibrado",
           price: "79.90",
           priceCurrency: "BRL",
           category: "SubscriptionService",
@@ -93,7 +93,7 @@ function createStructuredData() {
         },
         {
           "@type": "Offer",
-          name: "Câmera Detalhada",
+          name: "Modo Detalhado",
           price: "149.90",
           priceCurrency: "BRL",
           category: "SubscriptionService",

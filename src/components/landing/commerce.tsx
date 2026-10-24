@@ -43,8 +43,8 @@ export function Plans() {
               key={plan.code}
               data-featured={plan.code === "standard"}
             >
-              {/* Antes este selo repetia o nome do plano ("Câmera Atenta" com
-                  "Atenta" logo abaixo). Agora carrega o posicionamento. */}
+              {/* Antes este selo repetia o nome do plano ("Modo Equilibrado" com
+                  "Equilibrado" logo abaixo). Agora carrega o posicionamento. */}
               <span className={styles.planCode}>{plan.badge}</span>
               <h3 className={styles.planName}>{plan.name}</h3>
               <p className={styles.planPrice}>
