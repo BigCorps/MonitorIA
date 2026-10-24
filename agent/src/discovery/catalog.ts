@@ -13,6 +13,34 @@ import { VALIDATION_PRIORITY, type Credentials, type RtspCandidate } from "./typ
  * Não promova nada para esse nível sem o aparelho na mão.
  */
 
+/**
+ * Yoosee / Jortan / OEM: /onvif1 e /onvif2 são caminhos RTSP (NÃO
+ * endpoints SOAP ONVIF). A câmera Jortan de homologação respondeu no VLC
+ * em /onvif1, mas a imagem ainda precisa ser decodificada pelo Agent.
+ * Portanto não confundir o teste manual com compatibilidade homologada.
+ */
+const YOOSEE_JORTAN: RtspCandidate[] = [
+  {
+    vendor: "yoosee",
+    deviceType: "camera",
+    stream: "main",
+    pathTemplate: "/onvif1",
+    defaultPort: 554,
+    validationLevel: "heuristic_candidate",
+    testedModels: [],
+    notes: "Jortan/Yoosee OEM: validar quadro real antes de conectar.",
+  },
+  {
+    vendor: "yoosee",
+    deviceType: "camera",
+    stream: "sub",
+    pathTemplate: "/onvif2",
+    defaultPort: 554,
+    validationLevel: "heuristic_candidate",
+    testedModels: [],
+  },
+];
+
 const NOVADIGITAL: RtspCandidate[] = [
   {
     vendor: "novadigital",
@@ -197,6 +225,8 @@ const HANWHA: RtspCandidate[] = [
  * como compatibilidade confirmada.
  */
 const GENERIC: RtspCandidate[] = [
+  "/onvif1",
+  "/onvif2",
   "/stream0",
   "/stream1",
   "/stream2",
@@ -218,6 +248,7 @@ const GENERIC: RtspCandidate[] = [
 }));
 
 export const RTSP_CATALOG: RtspCandidate[] = [
+  ...YOOSEE_JORTAN,
   ...NOVADIGITAL,
   ...HIKVISION,
   ...DAHUA,
@@ -232,6 +263,7 @@ export const RTSP_CATALOG: RtspCandidate[] = [
 export const RTSP_PORTS = [554, 8554, 10554, 88, 8080] as const;
 
 const VENDOR_ALIASES: Array<[RegExp, string]> = [
+  [/yoosee|jortan|yyp2p|gwell/i, "yoosee"],
   [/hikvision|hiwatch/i, "hikvision"],
   [/dahua|intelbras|imou|amcrest|lorex/i, "dahua"],
   [/axis/i, "axis"],
