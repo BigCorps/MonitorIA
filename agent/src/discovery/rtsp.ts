@@ -266,7 +266,7 @@ export function describeStatusMessage(status: number) {
   if (status === 200) return "Stream disponível.";
   if (status === 401) return "Usuário ou senha da câmera incorretos.";
   if (status === 403) return "O usuário informado não tem permissão para ver o vídeo.";
-  if (status === 404) return "Esse caminho de stream não existe neste aparelho.";
+  if (status === 400) return "A câmera não aceitou este endereço de vídeo. Verifique as opções de conexão.";\n  if (status === 404) return "Esse caminho de stream não existe neste aparelho.";
   if (status === 453) return "A câmera atingiu o limite de conexões simultâneas.";
   if (status === 454) return "A sessão RTSP não foi encontrada.";
   if (status === 551) return "O aparelho recusou uma opção da requisição.";
