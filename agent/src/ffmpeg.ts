@@ -8,6 +8,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import type { CapturedFrame } from "./types.js";
+import { ffmpegRtspTransportArgs } from "./v106/rtsp-transport.js";
 import { bundledBinary } from "./discovery/binaries.js";
 
 async function runExecutable(
@@ -219,8 +220,7 @@ export async function captureFrame(
     "-hide_banner",
     "-loglevel",
     "error",
-    "-rtsp_transport",
-    "tcp",
+    ...ffmpegRtspTransportArgs(rtspUrl),
     "-i",
     rtspUrl,
     "-map",

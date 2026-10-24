@@ -46,6 +46,7 @@ export function discoveryKeyConfigured() {
 export type DiscoveryCredentials = {
   username: string;
   password: string;
+  manualRtspUrl?: string;
 };
 
 export function sealCredentials(value: DiscoveryCredentials) {
@@ -56,6 +57,7 @@ export function sealCredentials(value: DiscoveryCredentials) {
     JSON.stringify({
       username: String(value.username ?? ""),
       password: String(value.password ?? ""),
+      ...(value.manualRtspUrl ? { manualRtspUrl: value.manualRtspUrl } : {}),
     }),
     "utf8",
   );
@@ -94,6 +96,7 @@ export function openCredentials(
     return {
       username: typeof parsed.username === "string" ? parsed.username : "",
       password: typeof parsed.password === "string" ? parsed.password : "",
+      ...(typeof parsed.manualRtspUrl === "string" ? {manualRtspUrl: parsed.manualRtspUrl} : {}),
     };
   } catch {
     return null;

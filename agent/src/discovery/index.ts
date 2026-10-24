@@ -30,6 +30,9 @@ import type {
 } from "./types.js";
 
 const MAX_TIMEOUTS_PER_PORT = 2;
+/** One wrong profile may reject credentials while the next opens successfully.
+ * Stop after two auth refusals per RTSP port to avoid account lockouts. */
+const MAX_AUTH_REJECTIONS_PER_PORT = 2;
 
 /**
  * Quantos canais consecutivos podem devolver a MESMA imagem antes de
@@ -96,6 +99,7 @@ function fallbackServiceUrls(host: string) {
     `http://${host}:8080/onvif/device_service`,
     `http://${host}:8000/onvif/device_service`,
     `http://${host}:2020/onvif/device_service`,
+    `http://${host}:5000/onvif/device_service`,
   ];
 }
 
@@ -470,6 +474,8 @@ export async function discoverDeviceStreams(options: {
     new Set<number>();
   const timeoutsByPort =
     new Map<number, number>();
+  const authRejectionsByPort =
+    new Map<number, number>();
 
   const provar = async (
     candidate: (typeof candidates)[number],
@@ -534,13 +540,21 @@ export async function discoverDeviceStreams(options: {
         validation.rtspStatus === 401 ||
         validation.rtspStatus === 403
       ) {
-        result.failure = {
-          code: "unauthorized",
-          message:
-            validation.errorMessage ??
-            "Usuário ou senha da câmera incorretos.",
-        };
-        return result;
+        const rejected=(authRejectionsByPort.get(port) ?? 0)+1;
+        authRejectionsByPort.set(port,rejected);
+        if (rejected>=MAX_AUTH_REJECTIONS_PER_PORT) {
+          result.failure = {
+            code: "unauthorized",
+            message:
+              validation.errorMessage ??
+              "A câmera recusou as credenciais ou o perfil de vídeo.",
+          };
+          return result;
+        }
+        // Firmware OEM may reject /onvif2 while accepting /onvif1.
+        // A single refusal is NOT enough to classify the account as invalid.
+        lastFailure=validation;
+        continue;
       }
 
       if (
@@ -714,18 +728,67 @@ export async function discoverDeviceStreams(options: {
     }
   }
 
-  if (result.streams.length === 0) {
+  // ONVIF can return profile URIs even when every FFprobe/frame validation
+  // failed. Their presence must NOT suppress the actionable failure reason.
+  if (!result.streams.some((entry) => entry.validation.success)) {
+    const lastOnvifFailure = [...result.streams]
+      .reverse()
+      .find((entry) => !entry.validation.success)?.validation;
+    const reason = lastFailure ?? lastOnvifFailure;
     result.failure = {
-      code:
-        lastFailure?.errorCode ??
-        "no_stream",
+      code: reason?.errorCode ?? "no_stream",
       message:
-        lastFailure?.errorMessage ??
+        reason?.errorMessage ??
         "A câmera foi encontrada, mas não conseguimos abrir o vídeo.",
     };
   }
 
   return result;
+}
+
+/**
+ * User-assisted fallback when firmware discovery does not find the stream.
+ * No URL from the server is persisted until local FFprobe AND FFmpeg decode
+ * a genuine, non-black video frame. Credentials stay in local Agent memory.
+ */
+export async function discoverManualRtspStream(options:{
+  manualRtspUrl:string;
+  credentials:Credentials;
+  tools?:Tools;
+  log?:(message:string)=>void;
+}):Promise<DiscoveryResult> {
+  const source=new URL(options.manualRtspUrl);
+  const tools=options.tools??await resolveTools();
+  // The caller already checks RFC1918, but enforce again at the Agent boundary.
+  if(source.protocol!=="rtsp:" || source.username || source.password ||
+     source.hash || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(source.hostname)) {
+    throw new Error("Endereço RTSP manual deve pertencer à rede privada.");
+  }
+  const encoded=new URL(source.toString());
+  encoded.username=options.credentials.username;
+  encoded.password=options.credentials.password;
+  const rtspUrl=encoded.toString();
+  const device:DiscoveredDevice={
+    id:`manual:${source.hostname}:${source.port || "554"}${source.pathname}${source.search}`,
+    host:source.hostname,
+    source:"manual",serviceUrls:[],scopes:[],vendorHint:null,
+    nameHint:"Câmera informada manualmente",hardwareHint:null,
+    discoveredAt:new Date().toISOString(),
+  };
+  const validation=await validateStream({...tools,rtspUrl,credentials:options.credentials,
+    ...(options.log ? {log:options.log} : {})});
+  return {
+    device,information:null,vendor:null,onvifSupported:false,
+    streams:[{
+      rtspUrl,displayPath:displayPath(rtspUrl),
+      port:Number(source.port || 554),stream:"main",level:"runtime_validated",
+      profileToken:null,channel:1,sourceKey:null,validation,
+    }],
+    failure:validation.success?null:{
+      code:validation.errorCode??"no_image",
+      message:validation.errorMessage??"Não foi possível decodificar a imagem da câmera.",
+    },
+  };
 }
 
 export async function discoverDevices(options?: {

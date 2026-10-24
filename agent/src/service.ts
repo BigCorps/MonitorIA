@@ -44,6 +44,7 @@ import { resolveFfprobe } from "./discovery/binaries.js";
 import {
   compatibilityRecordFrom,
   discoverDeviceStreams,
+  discoverManualRtspStream,
   discoverDevices,
   rankStreams,
   type DiscoveryResult,
@@ -1443,6 +1444,7 @@ export class AgentService {
         {
           username: request.username,
           password: request.password,
+          ...(request.manualRtspUrl ? { manualRtspUrl: request.manualRtspUrl } : {}),
           channels,
         },
         report,
@@ -1609,6 +1611,18 @@ export class AgentService {
       );
     }
 
+    // The manual path is delivered encrypted and never copied to a public
+    // route. Reject non-LAN addresses again even if the server is misused.
+    const rawManual=typeof payload.manualRtspUrl==="string"?payload.manualRtspUrl:null;
+    let manual:URL|null=null;
+    if(rawManual){
+      try {manual=new URL(rawManual);}catch{throw new IpcError("bad_request","Endereço RTSP inválido.");}
+      if(!manual || manual.protocol!=="rtsp:" || manual.username || manual.password ||
+         manual.hash || !privateIpv4(manual.hostname) || rawManual.length>512){
+        throw new IpcError("bad_request","Informe RTSP de câmera na rede local, sem senha na URL.");
+      }
+    }
+
     this.discoveryRunningAt = new Date().toISOString();
 
     try {
@@ -1623,14 +1637,16 @@ export class AgentService {
         message: "Procurando câmeras na rede da loja.",
       });
 
-      const devices = await discoverDevices({
+      const devices = manual ? [] : await discoverDevices({
         log: (message) => this.logger.info(message),
         ...(requestedHosts.length > 0
           ? { hosts: requestedHosts }
           : {}),
       });
 
-      this.logger.info(`Descoberta encontrou ${devices.length} aparelho(s).`);
+      this.logger.info(manual
+        ? "Endereço RTSP manual recebido. Validando quadro real na rede local."
+        : `Descoberta encontrou ${devices.length} aparelho(s).`);
 
       await onProgress?.({
         step: "testing",
@@ -1645,18 +1661,19 @@ export class AgentService {
       // Um aparelho inválido não pode impedir a validação da câmera correta.
       // Quatro workers limitam o uso de FFmpeg sem voltar ao processamento
       // sequencial que levou quase cinco minutos na primeira conta real.
-      const results = await mapWithConcurrency(
-        devices,
-        4,
-        (device) =>
-          discoverDeviceStreams({
-            device,
-            credentials,
-            channels: channels.length > 0 ? channels : [1],
-            tools: { ffmpegPath, ffprobePath },
-            log: (message) => this.logger.info(message),
-          }),
-      );
+      const results = manual
+        ? [await discoverManualRtspStream({
+            manualRtspUrl: manual.toString(), credentials,
+            tools:{ffmpegPath,ffprobePath},
+            log:(message)=>this.logger.info(message),
+          })]
+        : await mapWithConcurrency(
+            devices,4,(device)=>discoverDeviceStreams({
+              device,credentials,channels:channels.length>0?channels:[1],
+              tools:{ffmpegPath,ffprobePath},
+              log:(message)=>this.logger.info(message),
+            }),
+          );
 
       this.discovery = results;
 

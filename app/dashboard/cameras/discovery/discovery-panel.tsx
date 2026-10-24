@@ -275,6 +275,7 @@ export function DiscoveryPanel({
     ["completed", "failed", "expired", "canceled"].includes(status.status);
 
   const surfaceClass = onboarding ? styles.embedded : "";
+  const onlyAgent = agents.length === 1 ? agents[0] : null;
 
   if (!hasAgent) {
     return (
@@ -392,6 +393,51 @@ export function DiscoveryPanel({
 
         <DiscoveryReviewPanel status={status} onboarding={onboarding} />
 
+        {totalConnected === 0 || missing > 0 ? (
+          <details className={styles.help}>
+            <summary>Conectar pelo endereço RTSP (sem precisar do VLC)</summary>
+            <p className={styles.hint}>
+              Se sua câmera apareceu sem imagem, informe o endereço local de
+              vídeo indicado pelo fabricante. A MonitorIA testará TCP e UDP
+              e somente salvará se conseguir decodificar uma imagem real.
+              A senha fica protegida e não aparece no endereço.
+            </p>
+            <form action={formAction} className={styles.manualForm}>
+              {onlyAgent ? <input type="hidden" name="agent_id" value={onlyAgent.id} /> : agents.length > 1 ? (
+                <label className={styles.field}>
+                  <span>Local / computador</span>
+                  <select name="agent_id" defaultValue={agents[0]?.id ?? ""} required>
+                    {agents.map((agent)=><option key={agent.id} value={agent.id}>
+                      {agent.siteName} — {agent.name}
+                    </option>)}
+                  </select>
+                </label>
+              ) : null}
+              <input type="hidden" name="cameraCount" value="1"/>
+              <label className={styles.field}>
+                <span>Endereço de vídeo RTSP</span>
+                <input type="text" name="manualRtspUrl"
+                  
+                  placeholder="rtsp://192.168.1.50:554/onvif1"
+                  autoComplete="off" spellCheck={false} required/>
+                <small>Use IP da rede local, porta e caminho. Não coloque usuário ou senha neste campo.</small>
+              </label>
+              <label className={styles.field}>
+                <span>Usuário da câmera</span>
+                <input type="text" name="username" defaultValue="admin" required autoComplete="off"/>
+              </label>
+              <label className={styles.field}>
+                <span>Senha RTSP da câmera</span>
+                <input type="password" name="password" autoComplete="off"/>
+              </label>
+              {state.status === "error" ? <p className={styles.failure}>{state.message}</p> : null}
+              <button type="submit" className={styles.primary} disabled={pending}>
+                {pending ? "Testando…" : "Testar imagem e conectar"}
+              </button>
+            </form>
+          </details>
+        ) : null}
+
         {missing > 0 || totalConnected === 0 ? (
           <DiscoveryHelp partial={partial} />
         ) : null}
@@ -445,8 +491,6 @@ export function DiscoveryPanel({
       </div>
     );
   }
-
-  const onlyAgent = agents.length === 1 ? agents[0] : null;
 
   return (
     <form action={formAction} className={`${styles.form} ${surfaceClass}`}>
@@ -524,6 +568,17 @@ export function DiscoveryPanel({
           <small>Uma busca usa um conjunto de usuário e senha.</small>
         </label>
       </div>
+
+      <details className={styles.help}>
+        <summary>Já conhece o endereço RTSP? Informar manualmente</summary>
+        <label className={styles.field}>
+          <span>Endereço RTSP (opcional)</span>
+          <input type="text" name="manualRtspUrl"
+            placeholder="rtsp://192.168.1.50:554/onvif1"
+            autoComplete="off" spellCheck={false}/>
+          <small>Quando informado, testa somente este vídeo; usuário e senha ficam nos campos acima.</small>
+        </label>
+      </details>
 
       {state.status === "error" ? (
         <p className={styles.failure}>{state.message}</p>

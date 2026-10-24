@@ -93,6 +93,7 @@ export type DiscoveryRequest = {
   username: string;
   password: string;
   cameraCountHint: number;
+  manualRtspUrl?: string;
 };
 
 export type ConfigResponse = {

@@ -7,9 +7,9 @@ const keys = [
   "AGENT_WINDOWS_DOWNLOAD_URL", "AGENT_LINUX_X64_DOWNLOAD_URL",
   "AGENT_LINUX_ARM64_DOWNLOAD_URL",
 ] as const;
-type Version = "1.0.4" | "1.0.5";
+type Version = "1.0.4" | "1.0.5" | "1.0.6";
 function urls(version: Version) {
-  const repo = version === "1.0.5" ? "MonitorIA-Downloads" : "MonitorIA";
+  const repo = version === "1.0.5" || version === "1.0.6" ? "MonitorIA-Downloads" : "MonitorIA";
   const base = "https://github.com/BigCorps/" + repo + "/releases/download/agent-v" + version + "/";
   return { windows: base + "MonitorIA-Setup.exe",
     "linux-x64": base + "monitoria-agent-linux-x64.tar.gz",
@@ -25,13 +25,15 @@ function apply(version: Version) {
 test("rollout supports 1.0.4 and promotes exactly 1.0.5 when all five settings match", () => {
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
-    assert.equal(CURRENT_AGENT_VERSION, "1.0.5");
+    assert.equal(CURRENT_AGENT_VERSION, "1.0.6");
     for (const key of keys) delete process.env[key];
     assert.equal(installerUrlFor("windows"), DEFAULT_INSTALLER_URLS.windows);
     assert.equal(installerUrlFor("linux-x64"), DEFAULT_INSTALLER_URLS["linux-x64"]);
     apply("1.0.4");
     assert.equal(installerUrlFor("windows"), urls("1.0.4").windows);
     assert.equal(installerUrlFor("linux-arm64"), urls("1.0.4")["linux-arm64"]);
+    apply("1.0.6");
+    assert.equal(installerUrlFor("windows"), urls("1.0.6").windows);
     apply("1.0.5");
     assert.equal(installerUrlFor("windows"), urls("1.0.5").windows);
     assert.equal(installerUrlFor("linux-x64"), urls("1.0.5")["linux-x64"]);

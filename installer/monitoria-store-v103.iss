@@ -14,7 +14,7 @@
   #define AppVersion "1.0.3"
 #endif
 
-#if AppVersion == "1.0.4" || AppVersion == "1.0.5"
+#if AppVersion == "1.0.4" || AppVersion == "1.0.5" || AppVersion == "1.0.6"
   #define PreserveExplicitStartupChoice
 #endif
 

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { sanitizeFfmpegError } from "../ffmpeg.js";
+import { ffmpegRtspTransportArgs, rememberRtspTransport, rtspTransportOrder, type RtspTransport } from "../v106/rtsp-transport.js";
 import { frameFingerprint } from "./frame-fingerprint.js";
 import { describeStatusMessage, describeStream, RtspError } from "./rtsp.js";
 import type { Credentials, StreamValidationResult } from "./types.js";
@@ -106,14 +107,13 @@ type ProbeStream = {
   bit_rate?: unknown;
 };
 
-async function probeStream(ffprobePath: string, rtspUrl: string) {
+async function probeStream(ffprobePath: string, rtspUrl: string, transport: RtspTransport) {
   const result = await run(
     ffprobePath,
     [
       "-v",
       "error",
-      "-rtsp_transport",
-      "tcp",
+      ...ffmpegRtspTransportArgs(rtspUrl, transport),
       "-rw_timeout",
       "10000000",
       "-print_format",
@@ -139,13 +139,12 @@ async function probeStream(ffprobePath: string, rtspUrl: string) {
   return video;
 }
 
-export function frameDecodeArguments(rtspUrl: string) {
+export function frameDecodeArguments(rtspUrl: string, transport?: RtspTransport) {
   return [
     "-hide_banner",
     "-loglevel",
     "error",
-    "-rtsp_transport",
-    "tcp",
+    ...ffmpegRtspTransportArgs(rtspUrl, transport),
     "-i",
     rtspUrl,
     "-frames:v",
@@ -160,10 +159,10 @@ export function frameDecodeArguments(rtspUrl: string) {
   ];
 }
 
-async function decodeSampleFrame(ffmpegPath: string, rtspUrl: string) {
+async function decodeSampleFrame(ffmpegPath: string, rtspUrl: string, transport: RtspTransport) {
   const result = await run(
     ffmpegPath,
-    frameDecodeArguments(rtspUrl),
+    frameDecodeArguments(rtspUrl, transport),
     FRAME_TIMEOUT_MS,
   );
 
@@ -192,13 +191,13 @@ async function decodeSampleFrame(ffmpegPath: string, rtspUrl: string) {
   };
 }
 
-export async function validateStream(options: {
+async function validateStreamOnce(options: {
   ffmpegPath: string;
   ffprobePath: string;
   rtspUrl: string;
   credentials: Credentials;
   log?: (message: string) => void;
-}): Promise<StreamValidationResult> {
+}, transport: RtspTransport): Promise<StreamValidationResult> {
   const startedAt = Date.now();
   const log = options.log ?? (() => undefined);
 
@@ -211,7 +210,7 @@ export async function validateStream(options: {
   let video;
 
   try {
-    video = await probeStream(options.ffprobePath, options.rtspUrl);
+    video = await probeStream(options.ffprobePath, options.rtspUrl, transport);
   } catch (probeError) {
     const detalhe = probeError instanceof Error ? probeError.message : "falha desconhecida";
     log(`ffprobe recusou o stream: ${detalhe}`);
@@ -252,7 +251,7 @@ export async function validateStream(options: {
   }
 
   try {
-    const sample = await decodeSampleFrame(options.ffmpegPath, options.rtspUrl);
+    const sample = await decodeSampleFrame(options.ffmpegPath, options.rtspUrl, transport);
     result.firstFrameDecoded = true;
     result.blackFrameDetected = sample.meanLuma < BLACK_LUMA_THRESHOLD;
     result.frameFingerprint = sample.fingerprint;
@@ -281,4 +280,35 @@ export async function validateStream(options: {
   );
 
   return result;
+}
+
+/**
+ * Never send tcp+udp as a single mask to problematic ONVIF firmware.
+ * Probe AND decode with one explicitly chosen transport; if either fails,
+ * retry with a fresh FFmpeg process using the other protocol.
+ */
+export async function validateStream(options: {
+  ffmpegPath: string;
+  ffprobePath: string;
+  rtspUrl: string;
+  credentials: Credentials;
+  log?: (message: string) => void;
+}): Promise<StreamValidationResult> {
+  let last: StreamValidationResult | null = null;
+  for (const transport of rtspTransportOrder(options.rtspUrl)) {
+    const result = await validateStreamOnce(options, transport);
+    if (result.success) {
+      rememberRtspTransport(options.rtspUrl, transport);
+      return result;
+    }
+    last = result;
+    options.log?.(`Vídeo ainda indisponível usando ${transport.toUpperCase()}; tentando o próximo transporte, se permitido.`);
+  }
+  return last ?? {
+    success: false,
+    firstFrameDecoded: false,
+    blackFrameDetected: false,
+    errorCode: "no_stream",
+    errorMessage: "Não foi possível validar o vídeo da câmera.",
+  };
 }
