@@ -46,7 +46,7 @@ export type InstallerWorkspace = {
  * Atualize este único valor quando uma nova versão direta for publicada.
  * Windows 24/7, Linux e o fallback de versão recomendada usam a mesma fonte.
  */
-export const CURRENT_AGENT_VERSION = "1.0.5";
+export const CURRENT_AGENT_VERSION = "1.0.6";
 
 /**
  * Downloads diretos usam a URL versionada da release.
@@ -106,20 +106,20 @@ const INSTALLER_PLATFORMS: readonly InstallerPlatform[] = ["windows", "linux-x64
  * ships; 1.0.5 is selected only when all settings are promoted together.
  * Fail closed on partial/invalid production configuration.
  */
-function publishedInstallerVersion(): "1.0.4" | "1.0.5" | null {
+function publishedInstallerVersion(): "1.0.4" | "1.0.5" | "1.0.6" | null {
   const recommended = process.env.AGENT_RECOMMENDED_VERSION?.trim();
   const published = process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION?.trim();
   if (recommended !== published ||
-      (published !== "1.0.4" && published !== "1.0.5")) return null;
+      (published !== "1.0.4" && published !== "1.0.5" && published !== "1.0.6")) return null;
   return published;
 }
 
-function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.0.5"): string | null {
+function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.0.5" | "1.0.6"): string | null {
   const raw = process.env[INSTALLER_DOWNLOAD_ENV[platform]]?.trim();
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    const releaseRepo = version === "1.0.5" ? "MonitorIA-Downloads" : "MonitorIA";
+    const releaseRepo = version === "1.0.5" || version === "1.0.6" ? "MonitorIA-Downloads" : "MonitorIA";
     const pathname = "/BigCorps/" + releaseRepo + "/releases/download/agent-v" +
       version + "/" + INSTALLER_FILENAMES[platform];
     if (url.protocol !== "https:" || url.origin !== "https://github.com" ||
