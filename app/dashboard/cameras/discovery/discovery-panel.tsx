@@ -417,7 +417,7 @@ export function DiscoveryPanel({
               <label className={styles.field}>
                 <span>Endereço de vídeo RTSP</span>
                 <input type="text" name="manualRtspUrl"
-                  defaultValue="rtsp://192.168.0.15:554/onvif1"
+                  
                   placeholder="rtsp://192.168.1.50:554/onvif1"
                   autoComplete="off" spellCheck={false} required/>
                 <small>Use IP da rede local, porta e caminho. Não coloque usuário ou senha neste campo.</small>
