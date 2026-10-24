@@ -33,7 +33,7 @@ test("primeiro acesso mostra opções de instalação junto do código", async (
 });
 
 test("download oficial usa release versionada atual", () => {
-  assert.equal(CURRENT_AGENT_VERSION, "1.0.5");
+  assert.equal(CURRENT_AGENT_VERSION, "1.0.6");
   assert.equal(installerUrlFor("windows"), DEFAULT_INSTALLER_URLS.windows);
   assert.match(installerUrlFor("windows"), new RegExp(`/releases/download/agent-v${CURRENT_AGENT_VERSION}/MonitorIA-Setup\\.exe$`));
   assert.match(installerUrlFor("linux-x64"), new RegExp(`/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-x64\\.tar\\.gz$`));
