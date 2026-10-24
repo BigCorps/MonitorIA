@@ -56,6 +56,17 @@ SignedUninstaller=yes
 WizardStyle=modern
 SetupIconFile=monitoria.ico
 
+; Windows 24/7 Agent 1.0.6 updates its own tray executable.
+; Restart Manager should force-close locked MonitorIA files during upgrade,
+; but must not relaunch the OLD tray because [Run] already launches it after.
+; Do not change Store packaging or prior version behavior.
+#if AppVersion == "1.0.6"
+#ifndef StoreBuild
+CloseApplications=force
+RestartApplications=no
+#endif
+#endif
+
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
