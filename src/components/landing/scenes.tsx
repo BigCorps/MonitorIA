@@ -235,7 +235,7 @@ export function SceneHero() {
         <Bracket x0={322} y0={172} x1={370} y1={256} />
       </g>
       <g className={styles.sIn} style={d(2.5)}>
-        <rect x="286" y="146" width="138" height="20" rx="5" fill={C.mint} />
+        <rect x="286" y="146" width="205" height="20" rx="5" fill={C.mint} />
         <text x="295" y="160" fill="#03120e" fontSize="10.5" fontWeight="800" fontFamily={FONT}>
           14:22 Cliente aguardando
         </text>
