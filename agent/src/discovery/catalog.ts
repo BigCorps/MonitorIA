@@ -310,13 +310,22 @@ export function candidatesFor(options: {
     return candidate.deviceType === deviceType || candidate.deviceType === "camera";
   });
 
-  return matches.sort((a, b) => {
+  const ordered = matches.sort((a, b) => {
     const byLevel =
       VALIDATION_PRIORITY[a.validationLevel] - VALIDATION_PRIORITY[b.validationLevel];
     if (byLevel !== 0) return byLevel;
 
     if (a.stream !== b.stream) return a.stream === "sub" ? -1 : 1;
     return 0;
+  });
+  // Named OEM profiles can overlap generic fallbacks. Never re-try the same
+  // port/path with credentials just because both catalogs know that path.
+  const tried = new Set<string>();
+  return ordered.filter((candidate) => {
+    const key = `${candidate.defaultPort}:${candidate.pathTemplate}`;
+    if (tried.has(key)) return false;
+    tried.add(key);
+    return true;
   });
 }
 
