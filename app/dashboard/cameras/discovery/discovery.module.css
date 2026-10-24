@@ -526,3 +526,8 @@
 @media (prefers-reduced-motion: reduce) {
   .miniSpinner { animation-duration: 2.4s; }
 }
+
+/* Optional RTSP fallback uses the current discovery action, without another page. */
+.manualForm{display:grid;gap:12px;max-width:560px;padding:12px 0 0;margin:0}
+.manualForm .field{width:100%}
+.manualForm input,.manualForm select{max-width:100%;width:100%;box-sizing:border-box}
