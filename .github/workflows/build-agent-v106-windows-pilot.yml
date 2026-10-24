@@ -1,12 +1,7 @@
 name: Build MonitorIA Agent 1.0.6 Windows PILOT (signed, no release)
 
 on:
-  pull_request:
-    paths:
-      - "agent/**"
-      - "installer/**"
-      - "test/agent-0106-jortan-discovery.test.ts"
-      - ".github/workflows/build-agent-v106-windows-pilot.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
