@@ -3,9 +3,6 @@ name: MonitorIA 1.0.6 Store signed → separate GitHub prerelease for manual Blo
 # One-time trigger only when this exact workflow file is first merged to main.
 # Subsequent executions are manual; changing docs and agent sources never builds Store.
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/release-agent-v106-store-prep.yml"
   workflow_dispatch:
 
 permissions:
