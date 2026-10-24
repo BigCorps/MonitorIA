@@ -239,7 +239,7 @@ export class CameraTimeline {
     // segmentos H.264/H.265 originais para a timeline. Não existe filtro fps:
     // o throttle é pelo relógio local, corrigindo repetição/congelamento da 1.0.1.
     const args = [
-      "-hide_banner", "-loglevel", "warning", ...ffmpegRtspTransportArgs(), "-i", this.options.rtspUrl,
+      "-hide_banner", "-loglevel", "warning", ...ffmpegRtspTransportArgs(this.options.rtspUrl), "-i", this.options.rtspUrl,
       "-map", "0:v:0", "-an",
       "-vf", `scale=${MOTION_WIDTH}:${MOTION_HEIGHT}:force_original_aspect_ratio=decrease,pad=${MOTION_WIDTH}:${MOTION_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,format=gray`,
       "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
