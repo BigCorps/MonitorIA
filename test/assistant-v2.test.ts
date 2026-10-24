@@ -4,6 +4,7 @@ import { recoverEmptySearch, sanitizeRecoveryTerms, shouldRecoverEmptySearch } f
 import {
   answerDeterministicallyV2,
   planDeterministicallyV2,
+  ensureAfterClosingConclusion,
 } from "../src/assistant/deterministic-v2";
 
 const directory = {
@@ -408,4 +409,20 @@ test("clique em gerar gráfico de linhas recupera período da conversa", () => {
   assert.equal(next.plan.legacyPlan.fromDate, previous.legacyPlan.fromDate);
   assert.ok(next.plan.operations.some(op => op.kind === "period_summary"));
   assert.ok(next.plan.plannerNotes.includes("conversation:chart"));
+});
+
+test("narrativa VIP conserva a conclusão explícita da busca após fechamento", () => {
+  const message = "Houve movimento após o fechamento ontem?";
+  const query = plan(message).plan;
+  const search = query.operations.find(op => op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  const hours = query.operations.find(op => op.kind === "operating_hours");
+  assert.ok(search && hours);
+  const data = { operationResults: {
+    [search.id]: { total: 0, totalIsExact: true, events: [], coverage: { dataState: "VALID_DATA" } },
+    [hours.id]: { sessions: [{ closedAt: "2026-09-30T18:00:00-03:00" }] },
+  } };
+  const result = ensureAfterClosingConclusion({ answer: "A loja abriu às 8h e fechou às 18h.", plan: query, retrievedData: data });
+  assert.match(result, /^Não identifiquei movimento registrado após o fechamento/i);
+  assert.match(result, /A loja abriu às 8h/);
+  assert.equal(ensureAfterClosingConclusion({ answer: result, plan: query, retrievedData: data }), result);
 });

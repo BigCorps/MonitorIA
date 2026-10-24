@@ -598,14 +598,16 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
       if (confirmedClosing === false) {
         return "Não foi possível confirmar movimento após o fechamento porque não há um fechamento registrado com evidência suficiente nesse período.";
       }
-      return "Não identifiquei movimento registrado após o fechamento no período consultado.";
+      return coverage === "PARTIAL_COVERAGE"
+        ? "Não identifiquei movimento registrado após o fechamento nos intervalos com dados disponíveis; a cobertura foi parcial."
+        : "Não identifiquei movimento registrado após o fechamento no período consultado.";
     }
     const examples = arrayValue(payload.events).map(objectValue).slice(0, 3).map(row => {
       const at = formatTime(row.startedAt ?? row.started_at);
       const title = stringValue(row.headline ?? row.summary);
       return [at ? "às " + at : "", title].filter(Boolean).join(": ");
     }).filter(Boolean);
-    return "Identifiquei " + count + " acontecimento(s) registrado(s) após o fechamento." +
+    return `Identifiquei ${count} ${count === 1 ? "acontecimento registrado" : "acontecimentos registrados"} após o fechamento.` +
       (examples.length ? " Exemplos: " + examples.join("; ") + "." : "");
   }
   if (op.kind === "period_summary" && op.metric === "customers") {
@@ -749,6 +751,32 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
   }
 
   return null;
+}
+
+/**
+ * Preserva o resultado factual de movimento após fechamento mesmo quando a
+ * narrativa VIP é reescrita. Reutiliza exatamente a mesma regra determinística
+ * das respostas Standard; nunca transforma falta de dados em um "não houve".
+ */
+export function ensureAfterClosingConclusion(input: {
+  answer: string;
+  plan: AssistantPlanV2;
+  retrievedData: unknown;
+}) {
+  const afterOp = input.plan.operations.find(op =>
+    op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  if (!afterOp) return input.answer;
+  const data = objectValue(input.retrievedData);
+  const results = objectValue(data.operationResults);
+  const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
+  const sessions = hoursOp ? arrayValue(objectValue(results[hoursOp.id]).sessions).map(objectValue) : [];
+  const confirmed = hoursOp ? sessions.some(row => Boolean(row.closedAt ?? row.closed_at)) : null;
+  const conclusion = customOperationAnswer(afterOp, objectValue(results[afterOp.id]), confirmed);
+  if (!conclusion) return input.answer;
+  // Only the conclusion is mandatory; no sampled descriptions are duplicated.
+  const statement = conclusion.split(" Exemplos:")[0];
+  if (input.answer.includes(statement)) return input.answer;
+  return [statement, input.answer].filter(Boolean).join("\n\n").slice(0, 5000);
 }
 
 function legacyPayload(op: AssistantOperation, payload: Record<string, unknown>) {
