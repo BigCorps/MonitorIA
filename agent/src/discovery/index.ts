@@ -30,6 +30,9 @@ import type {
 } from "./types.js";
 
 const MAX_TIMEOUTS_PER_PORT = 2;
+/** One wrong profile may reject credentials while the next opens successfully.
+ * Stop after two auth refusals per RTSP port to avoid account lockouts. */
+const MAX_AUTH_REJECTIONS_PER_PORT = 2;
 
 /**
  * Quantos canais consecutivos podem devolver a MESMA imagem antes de
@@ -471,6 +474,8 @@ export async function discoverDeviceStreams(options: {
     new Set<number>();
   const timeoutsByPort =
     new Map<number, number>();
+  const authRejectionsByPort =
+    new Map<number, number>();
 
   const provar = async (
     candidate: (typeof candidates)[number],
@@ -535,13 +540,21 @@ export async function discoverDeviceStreams(options: {
         validation.rtspStatus === 401 ||
         validation.rtspStatus === 403
       ) {
-        result.failure = {
-          code: "unauthorized",
-          message:
-            validation.errorMessage ??
-            "Usuário ou senha da câmera incorretos.",
-        };
-        return result;
+        const rejected=(authRejectionsByPort.get(port) ?? 0)+1;
+        authRejectionsByPort.set(port,rejected);
+        if (rejected>=MAX_AUTH_REJECTIONS_PER_PORT) {
+          result.failure = {
+            code: "unauthorized",
+            message:
+              validation.errorMessage ??
+              "A câmera recusou as credenciais ou o perfil de vídeo.",
+          };
+          return result;
+        }
+        // Firmware OEM may reject /onvif2 while accepting /onvif1.
+        // A single refusal is NOT enough to classify the account as invalid.
+        lastFailure=validation;
+        continue;
       }
 
       if (
