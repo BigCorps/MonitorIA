@@ -138,7 +138,7 @@ var
 begin
   Result := '';
 
-#if AppVersion == "1.0.5"
+#if AppVersion == "1.0.5" || AppVersion == "1.0.6"
   TrayClosed := False;
   { Antes de substituir o executavel do tray, encerra-lo. Parar apenas o
     WinSW nao encerra o companion que roda na sessao do usuario. Foi isso que
