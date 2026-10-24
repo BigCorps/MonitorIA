@@ -532,7 +532,7 @@ export function startMotionSampler(options: {
     "-hide_banner",
     "-loglevel",
     "error",
-    ...ffmpegRtspTransportArgs(),
+    ...ffmpegRtspTransportArgs(options.rtspUrl),
     "-i",
     options.rtspUrl,
     "-map",
