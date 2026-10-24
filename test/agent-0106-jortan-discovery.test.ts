@@ -22,6 +22,11 @@ test("unknown cameras receive the ONVIF-named RTSP paths before generic fallback
  assert.ok(paths.indexOf("/onvif2")>=0);
  assert.ok(paths.indexOf("/onvif1")<paths.indexOf("/stream0"));
  assert.ok(paths.indexOf("/onvif2")<paths.indexOf("/stream0"));
+ assert.equal(paths.filter(path=>path==="/onvif1").length,1);
+ assert.equal(paths.filter(path=>path==="/onvif2").length,1);
+ const vendorPaths=candidatesFor({vendor:"Jortan"}).map(c=>c.pathTemplate);
+ assert.equal(vendorPaths.filter(path=>path==="/onvif1").length,1);
+ assert.equal(vendorPaths.filter(path=>path==="/onvif2").length,1);
 });
 test("RTSP credentials stay local, encoded, and never reach compatibility records",()=>{
  const candidate=candidatesFor({vendor:"Jortan"}).find(c=>c.pathTemplate==="/onvif1");
@@ -61,4 +66,12 @@ test("ONVIF fallback includes port 5000 but never confuses it with RTSP",()=>{
  assert.match(entry,/Autoteste MonitorIA Agent v1\.0\.6 aprovado/);
  assert.match(entry,/installV103Runtime\(\)/);
  assert.match(entry,/installV104Runtime\(\)/);
+});
+
+test("one 401 from alternate profile cannot abort discovery before /onvif1",()=>{
+ const discovery=readFileSync("agent/src/discovery/index.ts","utf8");
+ assert.match(discovery,/MAX_AUTH_REJECTIONS_PER_PORT = 2/);
+ assert.match(discovery,/authRejectionsByPort/);
+ assert.match(discovery,/if \(rejected>=MAX_AUTH_REJECTIONS_PER_PORT\)/);
+ assert.match(discovery,/lastFailure=validation;\s*continue;/);
 });
