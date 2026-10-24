@@ -85,4 +85,6 @@ test("Installer 1.0.6 closes a running old tray before replacing signed files",(
  assert.ok(prepare>0&&close>prepare&&stop>close,
    "the running tray must be closed before the service and file replacement");
  assert.match(installer,/Seus dados e cameras nao foram alterados/);
+ assert.match(installer,/#if AppVersion == "1\.0\.6"\s*#ifndef StoreBuild\s*CloseApplications=force\s*RestartApplications=no/);
+
 });
