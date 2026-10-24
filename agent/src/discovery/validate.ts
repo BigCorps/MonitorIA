@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { sanitizeFfmpegError } from "../ffmpeg.js";
+import { ffmpegRtspTransportArgs } from "../v106/rtsp-transport.js";
 import { frameFingerprint } from "./frame-fingerprint.js";
 import { describeStatusMessage, describeStream, RtspError } from "./rtsp.js";
 import type { Credentials, StreamValidationResult } from "./types.js";
@@ -112,8 +113,7 @@ async function probeStream(ffprobePath: string, rtspUrl: string) {
     [
       "-v",
       "error",
-      "-rtsp_transport",
-      "tcp",
+      ...ffmpegRtspTransportArgs(),
       "-rw_timeout",
       "10000000",
       "-print_format",
@@ -144,8 +144,7 @@ export function frameDecodeArguments(rtspUrl: string) {
     "-hide_banner",
     "-loglevel",
     "error",
-    "-rtsp_transport",
-    "tcp",
+    ...ffmpegRtspTransportArgs(),
     "-i",
     rtspUrl,
     "-frames:v",
