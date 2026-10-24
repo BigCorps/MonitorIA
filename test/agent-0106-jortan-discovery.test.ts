@@ -75,3 +75,14 @@ test("one 401 from alternate profile cannot abort discovery before /onvif1",()=>
  assert.match(discovery,/if \(rejected>=MAX_AUTH_REJECTIONS_PER_PORT\)/);
  assert.match(discovery,/lastFailure=validation;\s*continue;/);
 });
+
+test("Installer 1.0.6 closes a running old tray before replacing signed files",()=>{
+ const installer=readFileSync("installer/monitoria.iss","utf8");
+ assert.match(installer,/#if AppVersion == "1\.0\.5" \|\| AppVersion == "1\.0\.6"/);
+ const prepare=installer.indexOf("function PrepareToInstall");
+ const close=installer.indexOf("'/F /IM monitoria-tray.exe'",prepare);
+ const stop=installer.indexOf("'stop MonitorIAAgent'",prepare);
+ assert.ok(prepare>0&&close>prepare&&stop>close,
+   "the running tray must be closed before the service and file replacement");
+ assert.match(installer,/Seus dados e cameras nao foram alterados/);
+});
