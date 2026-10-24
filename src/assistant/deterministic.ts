@@ -303,6 +303,12 @@ function resolvePeriod(
     };
   }
 
+  // "Ontem e hoje" is a two-day chart window, not yesterday only.
+  if (!/\b(compare|comparar|comparacao|versus)\b/.test(normalized)
+    && /\bontem\b.*\bhoje\b|\bhoje\b.*\bontem\b/.test(normalized)) {
+    return { fromDate: addDays(currentDate, -1), toDate: currentDate,
+      compareFromDate: null, compareToDate: null, confidence: 1 };
+  }
   if (/\banteontem\b/.test(normalized)) {
     const value = addDays(currentDate, -2);
     return { fromDate: value, toDate: value, compareFromDate: null, compareToDate: null, confidence: 1 };

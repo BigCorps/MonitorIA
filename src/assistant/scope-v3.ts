@@ -1,5 +1,12 @@
 import { AssistantPlanV2Schema, type AssistantDirectoryV2, type AssistantPlanV2 } from "./v2-contracts";
 
+/** Explicit organization-wide language is allowed to override a previously
+ * selected camera/site picker, but only within the authenticated organization. */
+export function requestsAllCameras(message: string) {
+  const n = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /\b(?:qualquer(?: uma das)?|todas? as|cada uma das)\s+cameras?\b/.test(n);
+}
+
 /** Never turn an unknown/incompatible hard filter into an unfiltered search. */
 export function sanitizeAssistantScope(plan: AssistantPlanV2, directory: AssistantDirectoryV2,
   selectedCameraId: string | null, selectedSiteId: string | null): AssistantPlanV2 {

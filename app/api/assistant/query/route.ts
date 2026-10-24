@@ -4,7 +4,7 @@ import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
 import { evidenceMatches } from "@/src/assistant/evidence-presentation-v3";
-import { sanitizeAssistantScope } from "@/src/assistant/scope-v3";
+import { sanitizeAssistantScope, requestsAllCameras } from "@/src/assistant/scope-v3";
 import { assistantMaySuggestMcp } from "@/src/assistant/mcp-guidance";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -250,13 +250,19 @@ export async function POST(request: Request) {
   const [sites, cameras] = await Promise.all([getOrganizationSites(organization.id), getOrganizationCameras(organization.id)]);
   const allowedSiteIds = new Set(sites.map((x) => x.id));
   const allowedCameraIds = new Set(cameras.map((x) => x.id));
-  const selectedSiteId = body.siteId && allowedSiteIds.has(body.siteId) ? body.siteId : null;
+  let selectedSiteId = body.siteId && allowedSiteIds.has(body.siteId) ? body.siteId : null;
   const selectedCamera = body.cameraId && allowedCameraIds.has(body.cameraId) ? cameras.find((x) => x.id === body.cameraId) ?? null : null;
   if ((body.siteId && !allowedSiteIds.has(body.siteId)) || (body.cameraId && !selectedCamera) ||
     (selectedCamera && selectedSiteId && selectedCamera.siteId !== selectedSiteId)) {
     return NextResponse.json({ ok: false, error: "invalid_scope" }, { status: 400 });
   }
-  const selectedCameraId = selectedCamera?.id ?? null;
+  let selectedCameraId = selectedCamera?.id ?? null;
+  // An explicit "em qualquer câmera" request searches all authorized cameras;
+  // a stale picker choice must not silently narrow it.
+  if (requestsAllCameras(body.message)) {
+    selectedSiteId = null;
+    selectedCameraId = null;
+  }
   const timeZone = siteTimezone(sites, selectedSiteId);
   const currentDate = currentDateInZone(timeZone);
 

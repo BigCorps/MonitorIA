@@ -269,6 +269,7 @@ export function planDeterministicallyV2(input: {
     history: input.history.map(({ role, content }) => ({ role, content })),
   });
   const n = normalize(structuralMessage);
+  const asksAfterClosing = /\b(depois|apos)\b.*\b(fechamento|fechar|expediente)\b/.test(n);
   let legacy = base.plan;
   const lexicalSubject = explicitLexicalSubject(input.message, input.directory);
   if (lexicalSubject) {
@@ -278,7 +279,10 @@ export function planDeterministicallyV2(input: {
   const ops: AssistantOperation[] = [];
 
   const entity = bestNamedMatch(n, input.directory.visualEntities);
-  const process = bestNamedMatch(n, input.directory.processes);
+  // "Após o fechamento" describes a time constraint, not a named closing procedure.
+  // A generic process called "Fechamento" must not silently restrict this query.
+  const process = asksAfterClosing ? { item: null, ambiguous: false }
+    : bestNamedMatch(n, input.directory.processes);
   const ageIntentText = normalize(input.message.replace(/"[^"]*"/g, ""));
   const apparentAgeGroup: AssistantOperation["apparentAgeGroup"] =
     /\b(criancas?|crianca|bebes?|bebe|infantil|infancia)\b/.test(ageIntentText)
@@ -356,7 +360,6 @@ export function planDeterministicallyV2(input: {
     }));
   }
 
-  const asksAfterClosing = /\b(depois|apos|após)\b.*\b(fechamento|fechar|expediente)\b/.test(n);
   if (asksAfterClosing) {
     // An event tagged after confirmed closing is not the same as a deviation.
     ops.push(operation("after_closing_activity", "search_events", "exists", "events", legacy, {
@@ -364,10 +367,11 @@ export function planDeterministicallyV2(input: {
     }));
     ops.push(operation("closing_context", "operating_hours", "summary", "none", legacy));
   }
-  if (/\b(depois|apos|após)\b.*\b(fechamento|fechar|expediente)\b|\b(fora do padrao|fora do normal|desvio|anomali|mais tarde|mais cedo)\b/.test(n)) {
-    ops.push(operation("routine", "routine_deviation", aggregationFromText(n), "routine", legacy, {
-      afterConfirmedClosing: /\b(depois|apos|após).*\b(fechamento|expediente)\b/.test(n) ? true : null,
-    }));
+  // After-closing activity is answered by the exact structured search, not by
+  // routine_deviation. The latter cannot accept afterConfirmedClosing and used
+  // to make the entire natural-language question fail scope validation.
+  if (/\b(fora do padrao|fora do normal|desvio|anomali|mais tarde|mais cedo)\b/.test(n)) {
+    ops.push(operation("routine", "routine_deviation", aggregationFromText(n), "routine", legacy));
   }
 
   if (/\b(abriu|abertura|fechou|fechamento|horario de funcionamento|horário de funcionamento)\b/.test(n) && !/\bdepois|apos|após\b/.test(n)) {
@@ -452,6 +456,22 @@ export function planDeterministicallyV2(input: {
     }));
   }
 
+  // A graph always needs aggregated observations over the requested interval.
+  // Closing/opening context is not a time series, even if it was the last answer.
+  if (legacy.wantsChart && /\b(grafico|visualizacao)\b/.test(n) && legacy.intent !== "compare_periods") {
+    legacy = AssistantPlanSchema.parse({ ...legacy,
+      intent: "period_summary", chartMetric: "events_by_hour" });
+    if (!ops.some(op => op.kind === "period_summary" && op.metric === "events")) {
+      ops.push(operation("chart_period", "period_summary", "summary", "events", legacy));
+    }
+    // When charting is the only request, don't answer an unrelated closing-hours
+    // question simply because its vocabulary appeared in the chart prompt.
+    if (/^(?:pode\s+)?(?:gere|gerar|mostre|mostrar|faca|fazer|crie|criar|quero)\b.*\bgrafico\b/.test(n)) {
+      for (let i = ops.length - 1; i >= 0; i--) {
+        if (ops[i].kind === "operating_hours" || ops[i].kind === "routine_deviation") ops.splice(i, 1);
+      }
+    }
+  }
   let operations = uniqueOperations(ops);
   // Each requested subject has its own retrieval text. Never reuse all clauses
   // as an AND query for every operation in the same HTTP request.
@@ -550,7 +570,9 @@ export function planDeterministicallyV2(input: {
   }
 
   const ambiguous = zone.ambiguous || entity.ambiguous || process.ambiguous;
-  const understood = !ambiguous && (base.understood || operations.length > 1 || Boolean(zone.item || entity.item || process.item));
+  const understood = !ambiguous && (base.understood || operations.length > 1 ||
+    (legacy.wantsChart && operations.some(op => op.kind === "period_summary")) ||
+    Boolean(zone.item || entity.item || process.item));
   const confidence = Math.max(0.1, Math.min(0.99, ambiguous ? 0.35 : operations.length > 1 ? Math.max(base.confidence, 0.86) : base.confidence));
 
   return {

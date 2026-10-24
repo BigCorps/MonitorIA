@@ -34,10 +34,19 @@ export function conversationalPlan(input: {
   const chartOnly = /^(?:(?:pode )?(?:gere|gerar|mostre|mostrar|faca|fazer|quero|crie|criar) )?(?:(?:um|o) )?(?:grafico|visualizacao)(?: (?:de|em))?(?: (?:linhas?|barras?|colunas?))?(?: (?:da|do|dos|das) (?:resposta|resultado|periodo|dados)(?: anterior)?)?$/.test(n);
   if (!detail && !cameraQuestion && !chartOnly) return null;
   const prior = previousAssistantContext(input.history);
-  if (!prior) throw new AssistantClarificationError("Faça uma pesquisa primeiro para que eu possa detalhar a resposta, gerar um gráfico ou retomar a câmera.");
+  // A new thread can request "gerar gráfico" directly: use the current period
+  // rather than demanding an unrelated previous question.
+  if (!prior && chartOnly) return null;
+  if (!prior) throw new AssistantClarificationError("Faça uma pesquisa primeiro para que eu possa detalhar a resposta ou retomar a câmera.");
   if (chartOnly) {
     const previous = prior.plan;
-    const summaries = previous.operations.filter(op => op.kind === "period_summary" || op.kind === "compare_periods");
+    const summaries = previous.operations
+      .filter(op => op.kind === "period_summary" || op.kind === "compare_periods")
+      .map(op => ({ ...op, metric: "events" as const,
+        aggregation: op.kind === "compare_periods" ? "compare" as const : "summary" as const,
+        afterConfirmedClosing: null }));
+    // An earlier people-only summary has no hourly histogram. The chart must
+    // execute a fresh event summary rather than reuse the previous answer type.
     const base = previous.operations[0];
     const operations = summaries.length ? summaries : [{
       ...base, id: "chart_summary", kind: "period_summary" as const,

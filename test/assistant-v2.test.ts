@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { recoverEmptySearch, sanitizeRecoveryTerms, shouldRecoverEmptySearch } from "../src/assistant/zero-result-recovery";
+import { requestsAllCameras, sanitizeAssistantScope } from "../src/assistant/scope-v3";
+import { buildAssistantChart } from "../src/assistant/chart";
 import {
   answerDeterministicallyV2,
   planDeterministicallyV2,
@@ -27,7 +29,7 @@ test("decompõe pergunta composta em várias operações", () => {
   const kinds = result.plan.operations.map((op) => `${op.kind}:${op.aggregation}:${op.metric}`);
   assert.ok(kinds.includes("period_summary:count:customers"));
   assert.ok(kinds.includes("period_summary:rank:events"));
-  assert.ok(kinds.some((value) => value.startsWith("routine_deviation:")));
+  assert.ok(!kinds.some((value) => value.startsWith("routine_deviation:")));
   assert.ok(result.plan.operations.some(op => op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === ""));
   assert.equal(result.plan.legacyPlan.fromDate, "2026-09-30");
 });
@@ -451,4 +453,53 @@ test("evidência canônica diária vence sessão legada ao confirmar fechamento"
     } },
   });
   assert.match(verified, /Não identifiquei movimento registrado após o fechamento/i);
+});
+
+test("consulta natural após o fechamento em qualquer câmera passa validação sem filtros incompatíveis", () => {
+  const message = "Houve movimento após o fechamento ontem em qualquer câmera?";
+  assert.equal(requestsAllCameras(message), true);
+  assert.equal(requestsAllCameras("A câmera Entrada ficou offline?"), false);
+  const result = plan(message).plan;
+  const authorized = sanitizeAssistantScope(result, directory, null, null);
+  assert.equal(authorized.legacyPlan.fromDate, "2026-09-30");
+  assert.equal(authorized.legacyPlan.cameraId, null);
+  assert.ok(authorized.operations.some(op => op.kind === "search_events"
+    && op.afterConfirmedClosing === true && op.query === ""));
+  assert.ok(!authorized.operations.some(op => op.kind !== "search_events"
+    && op.afterConfirmedClosing !== null));
+});
+
+test("gráfico solicitado depois de pergunta sobre fechamento consulta movimento horário do período", () => {
+  const previous = plan("O comércio foi aberto e fechado na hora certa?").plan;
+  const result = plan("Gerar um gráfico de linhas", [
+    { role: "user", content: "O comércio foi aberto e fechado na hora certa?" },
+    { role: "assistant", content: "Abertura e fechamento", plan: previous },
+  ]).plan;
+  assert.equal(result.legacyPlan.chartType, "line");
+  assert.equal(result.legacyPlan.chartMetric, "events_by_hour");
+  assert.ok(result.operations.every(op => op.kind === "period_summary"));
+  const summary = result.operations[0];
+  assert.equal(summary.metric, "events");
+  const chart = buildAssistantChart({
+    plan: result.legacyPlan,
+    retrievedData: { summary: { byHour: [{ hour: 9, events: 5 }, { hour: 18, events: 2 }] } },
+    fromDate: "2026-09-30", toDate: "2026-09-30",
+  });
+  assert.equal(chart?.title, "Movimento por hora");
+  assert.deepEqual(chart?.series[0].values, [5, 2]);
+});
+
+test("pedido de gráfico sem conversa anterior usa dados do intervalo em vez de exigir filtros", () => {
+  const result = plan("Gerar um gráfico de linhas").plan;
+  assert.equal(result.legacyPlan.intent, "period_summary");
+  assert.equal(result.legacyPlan.chartMetric, "events_by_hour");
+  assert.ok(result.operations.some(op => op.kind === "period_summary" && op.metric === "events"));
+});
+
+test("gráfico de ontem e hoje usa os dois dias como intervalo", () => {
+  const result = plan("Gere um gráfico de linhas do movimento por hora de ontem e hoje").plan;
+  assert.equal(result.legacyPlan.fromDate, "2026-09-30");
+  assert.equal(result.legacyPlan.toDate, "2026-10-01");
+  assert.ok(result.operations.some(op => op.kind === "period_summary" && op.metric === "events"));
+  assert.equal(result.legacyPlan.chartType, "line");
 });
