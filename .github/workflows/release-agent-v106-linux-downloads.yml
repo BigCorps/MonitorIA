@@ -1,8 +1,7 @@
 name: MonitorIA 1.0.6 Linux and public Downloads
 on:
-  pull_request:
-    paths: [".github/workflows/release-agent-v106-linux-downloads.yml"]
   workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:
