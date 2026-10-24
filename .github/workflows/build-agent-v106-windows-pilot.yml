@@ -39,7 +39,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "npm ci falhou" }
           npx tsc --noEmit -p agent/tsconfig.json
           if ($LASTEXITCODE -ne 0) { throw "TS Agent falhou" }
-          node --import tsx --test test/agent-0105-pilot.test.ts test/agent-0106-jortan-discovery.test.ts test/agent-0104-video-rtsp-reliability.test.ts
+          node --import tsx --test test/agent-0105-pilot.test.ts test/agent-0106-jortan-discovery.test.ts test/agent-0106-udp-manual-rtsp.test.ts test/agent-0104-video-rtsp-reliability.test.ts
           if ($LASTEXITCODE -ne 0) { throw "Regressoes da 1.0.6 falharam" }
 
       - name: Fetch and authenticate production Agent 1.0.5 (upgrade baseline)
@@ -179,6 +179,10 @@ jobs:
           if (!(Test-Path dist\MonitorIA-Setup.exe)) { throw "Arquivo final nao existe" }
           $sig = Get-AuthenticodeSignature dist\MonitorIA-Setup.exe
           if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "Instalador piloto 1.0.6 sem Authenticode valido" }
+          $originalSigner = (Get-AuthenticodeSignature old-setup.exe).SignerCertificate.Subject
+          if ($sig.SignerCertificate.Subject -ne $originalSigner) { throw "Setup 1.0.6 nao foi assinado pelo mesmo publicador da 1.0.5" }
+          $coreSigner = (Get-AuthenticodeSignature agent\dist\monitoria-agent.exe).SignerCertificate.Subject
+          if ($coreSigner -ne $originalSigner) { throw "Core 1.0.6 nao foi assinado pelo mesmo publicador da 1.0.5" }
 
       - name: Upgrade genuine signed 1.0.5 to signed 1.0.6 and preserve local files
         shell: pwsh
