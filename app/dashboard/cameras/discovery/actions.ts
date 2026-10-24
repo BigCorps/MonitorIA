@@ -13,6 +13,7 @@ import {
   sealCredentials,
 } from "@/src/lib/discovery-crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { parseManualRtspUrl } from "@/src/lib/manual-rtsp-url";
 
 export type DiscoveryStartState = {
   status: "idle" | "started" | "error";
@@ -68,6 +69,9 @@ export async function startDiscoveryAction(
   const password = String(formData.get("password") ?? "");
   const cameraCount = Number(formData.get("cameraCount") ?? 4);
   const requestedAgentId = String(formData.get("agent_id") ?? "").trim();
+  const rawManualRtspUrl=String(formData.get("manualRtspUrl") ?? "").trim();
+  const manualRtspUrl=rawManualRtspUrl ? parseManualRtspUrl(rawManualRtspUrl) : null;
+  if (rawManualRtspUrl && !manualRtspUrl) return {status:"error",message:"Informe um endereço RTSP válido de câmera na rede local, sem usuário nem senha na URL."};
 
   if (!username) {
     return {
@@ -163,7 +167,7 @@ export async function startDiscoveryAction(
       requested_by: user.id,
       camera_count_hint: Math.round(cameraCount),
       username,
-      credentials_sealed: sealCredentials({ username, password }),
+      credentials_sealed: sealCredentials({ username, password, ...(manualRtspUrl ? {manualRtspUrl} : {}) }),
       progress_message: "Aguardando o Agent deste local receber o pedido.",
     })
     .select("id")
