@@ -21,7 +21,7 @@ Sem a seleção explícita, o comportamento anterior é preservado.
 
 API: `https://api.deepinfra.com/v1/openai/chat/completions`.
 Imagens continuam privadas (URLs assinadas ou base64); nunca publicar evidências.
-Saída JSON com esquema estrito e validação local. Não há fallback silencioso
+Saída json_object com esquema explícito no prompt e validação local estrita. Não há fallback silencioso
 para OpenAI: falhas seguem a fila/recovery atual. Não há retry oculto no SDK.
 O teste real com chave é necessário para confirmar suporte do modelo ao esquema,
 qualidade das imagens e latência; mocks não comprovam inferência real.
@@ -55,3 +55,6 @@ A ativação 4B exige validação real; não confundir sucesso da demo com suces
 
 4B: mínimo de 6000 tokens de saída para acomodar o contrato estruturado;
 JSON compacto solicitado. Falhas registram somente motivo/totais, sem conteúdo.
+
+Após truncamento confirmado em 6000 tokens com json_schema, testar json_object
+com contrato completo no prompt. Saídas inválidas continuam rejeitadas localmente.

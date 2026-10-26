@@ -39,16 +39,17 @@ export class DeepInfraVisionProvider implements VisionProvider {
   ) {
     const started = performance.now();
     // Keep instructions in the user message for Gemma's chat template.
-    // A strict schema plus local validation preserves our event contract.
+    // JSON mode avoids constrained-schema generation loops observed in the 4B pilot.
+    // The complete schema is supplied in the prompt and enforced locally.
     const response = await this.client.chat.completions.create({
       model: VIP_GEMMA_MODEL,
       temperature: 0,
       max_tokens: maxTokens,
-      response_format: zodResponseFormat(schema, schemaName),
+      response_format: { type: "json_object" },
       messages: [{
         role: "user",
         content: [
-          { type: "text", text: `${text}\n\nResponda somente com o objeto JSON compacto, sem indentação. Seja conciso nos textos e não repita observações equivalentes.` },
+          { type: "text", text: `${text}\n\nEsquema JSON obrigatório da resposta:\n${JSON.stringify(zodResponseFormat(schema, schemaName).json_schema.schema)}\n\nResponda somente com o objeto JSON compacto, sem indentação. Seja conciso nos textos e não repita observações equivalentes.` },
           ...imageUrls.map((url) => ({ type: "image_url" as const, image_url: { url } })),
         ],
       }],

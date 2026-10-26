@@ -68,7 +68,7 @@ test("DeepInfra uses Chat Completions, schema and image input; returns provider 
     assert.equal(url, "https://api.deepinfra.com/v1/openai/chat/completions");
     assert.equal(headers.get("authorization"), "Bearer test-only-key");
     assert.equal(body.model, VIP_GEMMA_MODEL);
-    assert.equal(body.response_format.type, "json_schema");
+    assert.equal(body.response_format.type, "json_object");
     assert.equal(body.messages[0].content[1].type, "image_url");
     assert.equal(body.reasoning, undefined);
     assert.equal(body.store, undefined);
@@ -96,7 +96,7 @@ test("DeepInfra validates the initial camera profile using the same image contra
     privacyNotes: ["Não identificar pessoas"], imageQuality: { overall: "good", lighting: "Uniforme", visibility: "Porta visível", limitations: [] }, confidence: 0.8,
   };
   const provider = new DeepInfraVisionProvider({ client: client(profile, "stop", (body) => {
-    assert.equal(body.response_format.json_schema.name, "monitoria_camera_profile_draft");
+    assert.match(body.messages[0].content[0].text, /Esquema JSON obrigatório/);
     assert.equal(body.messages[0].content[1].image_url.url, "data:image/jpeg;base64,aW1hZ2U=");
   }) });
   const result = await provider.analyzeCameraProfile({ organizationId: input().organizationId, cameraId: input().profile.cameraId,
