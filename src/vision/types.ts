@@ -105,7 +105,7 @@ export interface VisionAnalysisAttempt
 }
 
 export interface VisionCallFailure {
-  provider: "deepinfra";
+  provider: "deepinfra" | "openai";
   model: string;
   role: "primary" | "verifier";
   requestId: string;
@@ -117,6 +117,7 @@ export interface VisionCallFailure {
 }
 
 export interface VisionPlanOutcome {
+  recoveryFallback?: boolean;
   failedVerification?: VisionCallFailure;
   final: VisionAnalysisResult;
   attempts: VisionAnalysisAttempt[];

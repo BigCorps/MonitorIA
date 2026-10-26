@@ -1,7 +1,7 @@
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "./deepinfra-provider";
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { resolveOrganizationAiTrack } from "@/src/ai/model-policy";
+import { resolveOrganizationAiTrack, configuredMonitoriaModel, VIP_LING_MODEL } from "@/src/ai/model-policy";
 import {
   AnalyzedEventSchema,
   type AnalyzedEvent,
@@ -97,12 +97,14 @@ export async function runVisionModel(
     maxOutputTokens: number;
     role: VisionAnalysisAttempt["role"];
     route?: VisionRouteCode;
+    recoveryFallback?: boolean;
   },
 ): Promise<VisionAnalysisAttempt> {
   const provider = createVisionProvider({
     model: options.model,
     detail: options.detail,
     maxOutputTokens: options.maxOutputTokens,
+    ...(options.recoveryFallback ? { requestTimeoutMs: 120_000, retryIncomplete: false } : {}),
   });
 
   const result = await provider.analyzeEvent(input);
@@ -117,6 +119,7 @@ export async function analyzeEventThroughGateway(
   input: AnalyzeEventInput,
   planCode: AnalysisPlanCode,
   options?: {
+    recoverDeepInfraFailure?: boolean;
     allowVerification?: (
       decision: VisionRoutingDecision,
     ) => Promise<boolean>;
@@ -127,11 +130,18 @@ export async function analyzeEventThroughGateway(
     createAdminClient(),
     input.organizationId,
   );
-  const execution = resolveVisionRouteExecution(
+  let execution = resolveVisionRouteExecution(
     planCode,
     preflight.selectedRoute,
     track,
   );
+
+  const recoveryFallback = Boolean(options?.recoverDeepInfraFailure && track === "vip" && execution.model === VIP_LING_MODEL);
+  if (recoveryFallback) {
+    const fallbackModel = configuredMonitoriaModel("vip");
+    execution = { ...execution, model: fallbackModel,
+      verifierModel: null };
+  }
 
   if (execution.route === "deterministic") {
     const event = deterministicEvent(preflight.deterministicDisposition);
@@ -186,6 +196,7 @@ export async function analyzeEventThroughGateway(
     maxOutputTokens: execution.maxOutputTokens,
     role: "primary",
     route: execution.route,
+    recoveryFallback,
   });
 
   const postflight = assessPostflightComplexity(
@@ -291,6 +302,7 @@ export async function analyzeEventThroughGateway(
       maxOutputTokens: Math.max(execution.maxOutputTokens, 3600),
       role: "verifier",
       route: "strong",
+      recoveryFallback,
     });
 
     } catch (error) {
@@ -300,7 +312,7 @@ export async function analyzeEventThroughGateway(
         reviewReasons: [...new Set([...primary.event.reviewReasons, "verification_provider_failed"])],
       });
       return { final: primary, attempts, escalated: false, verified: false, routing: verificationDecision,
-        failedVerification: describeDeepInfraFailure(error) };
+        failedVerification: describeDeepInfraFailure(error), recoveryFallback };
     }
 
     attempts.push(verifier);
@@ -313,14 +325,21 @@ export async function analyzeEventThroughGateway(
         execution.verifierModel !== execution.model,
       verified: true,
       routing: verificationDecision,
+      recoveryFallback,
     };
   }
 
+  if (recoveryFallback && verificationDecision.verificationRequested) {
+    primary.event = AnalyzedEventSchema.parse({ ...primary.event, requiresReview: true,
+      reviewReasons: [...new Set([...primary.event.reviewReasons, "recovery_primary_without_verification"])],
+    });
+  }
   return {
     final: primary,
     attempts,
     escalated: false,
     verified: false,
+    recoveryFallback,
     routing: {
       ...verificationDecision,
       verificationLimitedByPlan:

@@ -232,3 +232,56 @@ test("missing provider usage or response id remains an unknown-cost failure", as
     });
   }
 });
+
+test("durable fallback uses Luna once on VIP and never changes Standard", async () => {
+  const { analyzeEventThroughGateway } = await import("../src/vision/inference-gateway");
+  const previousFetch = globalThis.fetch;
+  const names = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "MONITORIA_VIP_VISION_MODEL"] as const;
+  const previous = names.map(name => process.env[name]);
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only-service-key";
+  process.env.OPENAI_API_KEY = "test-only-key";
+  process.env.MONITORIA_VIP_VISION_MODEL = VIP_LING_MODEL;
+  try {
+    for (const vip of [true, false]) {
+      let calls = 0;
+      globalThis.fetch = async (url, init) => {
+        if (String(url).includes("supabase.co")) return new Response(JSON.stringify(vip ? { id: "vip-project" } : null), { status: 200, headers: { "content-type": "application/json" } });
+        calls++;
+        assert.equal(String(url), "https://api.openai.com/v1/responses");
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.model, vip ? "gpt-6-luna" : "gpt-5-nano");
+        return new Response(JSON.stringify({ id: "resp_fallback", object: "response", created_at: 1, status: "completed",
+          output: [{ id: "msg_test", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", annotations: [], text: JSON.stringify(event) }] }],
+          usage: { input_tokens: 1000, output_tokens: 200, total_tokens: 1200 } }), { status: 200, headers: { "content-type": "application/json" } });
+      };
+      const outcome = await analyzeEventThroughGateway(input(), "intensive", { recoverDeepInfraFailure: true });
+      assert.equal(calls, 1);
+      assert.equal(outcome.final.model, vip ? "gpt-6-luna" : "gpt-5-nano");
+      assert.equal(outcome.recoveryFallback, vip);
+      assert.equal(outcome.final.usage.inputTokens, 1000);
+    }
+  } finally {
+    globalThis.fetch = previousFetch;
+    names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
+  }
+});
+
+test("incomplete paid recovery records usage without another automatic call", async () => {
+  const { OpenAIVisionProvider, VisionRecoveryError } = await import("../src/vision/openai-provider");
+  let calls = 0;
+  const mock = new OpenAI({ apiKey: "test-only-key", maxRetries: 0, fetch: async () => {
+    calls++;
+    return new Response(JSON.stringify({ id: "resp_incomplete", object: "response", status: "incomplete", incomplete_details: { reason: "max_output_tokens" },
+      output: [], usage: { input_tokens: 1000, output_tokens: 4000, total_tokens: 5000 } }), { status: 200, headers: { "content-type": "application/json" } });
+  } });
+  const provider = new OpenAIVisionProvider({ client: mock, model: "gpt-6-luna", requestTimeoutMs: 120000, retryIncomplete: false });
+  await assert.rejects(provider.analyzeEvent(input()), (error: unknown) => {
+    assert.ok(error instanceof VisionRecoveryError);
+    assert.equal(error.failure.responseId, "resp_incomplete");
+    assert.equal(error.failure.usage?.outputTokens, 4000);
+    assert.equal(error.failure.provider, "openai");
+    return true;
+  });
+  assert.equal(calls, 1);
+});

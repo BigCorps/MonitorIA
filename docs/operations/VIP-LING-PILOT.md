@@ -49,3 +49,19 @@ metadata.cost_unknown=true e requires_provider_reconciliation=true. Contar
 essas linhas separadamente: SUM(estimated_cost_usd) é apenas custo conhecido,
 nunca custo total conciliado. Falhas com usage continuam por response_id.
 A ausência de cobrança retornada exige conciliação com a conta DeepInfra.
+
+## Recuperação pelo Luna
+
+Autorização ampliada em26/10: priorizar funcionamento e medir custos reais.
+Primeira tentativa VIP continua Ling. Se uma tentativa anterior terminou em
+falha DeepInfra (inclui timeout legado), a próxima tentativa durável usa a
+política OpenAI VIP existente (Luna). Não faz Ling+Luna na mesma execução.
+Checkpoint existente sempre é reutilizado antes de decidir nova inferência.
+Modelo/provider e recovery_fallback=true ficam no ledger final, e as falhas
+DeepInfra anteriores continuam separadas. Não atribuir custo Luna ao Ling.
+Esse modo de recuperação usa uma primária de até120s, sem retries SDK,
+retry de truncamento ou segunda chamada verificadora. Se a verificação seria
+necessária, marca requiresReview e recovery_primary_without_verification.
+Falhas Luna mantêm o fallback nos próximos retries e registram uso conhecido
+ou custo desconhecido. Standard não ganha esse fallback.
+Luna pode aumentar o custo; comparar economia efetiva incluindo recuperação.

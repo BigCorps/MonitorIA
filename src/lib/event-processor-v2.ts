@@ -1,3 +1,4 @@
+import { VisionRecoveryError } from "@/src/vision/openai-provider";
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
@@ -98,7 +99,7 @@ async function recordAuxiliaryUsage(
     .eq("analysis_job_id", input.analysisJobId)
     .contains("metadata", { response_id: input.attempt.responseId });
   if (lookupError) {
-    if (input.attempt.provider === "deepinfra") throw new Error("deepinfra_usage_lookup_failed");
+    if ((input.attempt.provider === "deepinfra" || input.purpose === "vision_failed_response")) throw new Error("deepinfra_usage_lookup_failed");
     console.error("Falha ao verificar uso auxiliar existente:", lookupError.message);
   } else if ((existingCount ?? 0) > 0) {
     return;
@@ -129,12 +130,12 @@ async function recordAuxiliaryUsage(
     }),
   });
   if (error) {
-    if (input.attempt.provider === "deepinfra") throw new Error("deepinfra_usage_write_failed");
+    if ((input.attempt.provider === "deepinfra" || input.purpose === "vision_failed_response")) throw new Error("deepinfra_usage_write_failed");
     console.error("Falha ao registrar chamada auxiliar:", error.message);
   }
 }
 
-async function recordDeepInfraFailure(supabase: any, context: {
+async function recordVisionFailure(supabase: any, context: {
   organizationId: string; cameraId: string; analysisJobId: string; planCode: string;
 }, failure: VisionCallFailure) {
   if (failure.usage && failure.responseId) {
@@ -244,7 +245,7 @@ export async function processMonitoriaEventCore(
 
   const { data: ingestion, error: ingestionError } = await supabase
     .from("event_ingestions")
-    .select("id,organization_id,camera_id,source_agent_id,analysis_job_id,agent_event_id,capture_session_id,started_at,ended_at,local_metrics,analysis_context,prepared_analysis,prepared_analysis_meta,ai_completed_at,status,expected_frame_count,attempt_count")
+    .select("id,organization_id,camera_id,source_agent_id,analysis_job_id,agent_event_id,capture_session_id,started_at,ended_at,local_metrics,analysis_context,prepared_analysis,prepared_analysis_meta,ai_completed_at,status,expected_frame_count,attempt_count,last_error")
     .eq("id", ingestionId)
     .eq("processing_lease_token", leaseToken)
     .maybeSingle();
@@ -253,6 +254,7 @@ export async function processMonitoriaEventCore(
   const organizationId = String(ingestion.organization_id);
   const cameraId = String(ingestion.camera_id);
   const agentId = ingestion.source_agent_id ? String(ingestion.source_agent_id) : null;
+  let recoveryFallbackSelected = false;
 
   try {
     // Se a transação de conclusão já foi commitada e a Function caiu antes de
@@ -339,6 +341,7 @@ export async function processMonitoriaEventCore(
                 plan_code: context.planCode,
                 model_chain: modelChain,
                 recovered_after_commit: true,
+                recovery_fallback: preparedOutcome?.recoveryFallback ?? false,
               }),
             })
               .eq("analysis_job_id", analysisJobId)
@@ -525,7 +528,12 @@ export async function processMonitoriaEventCore(
         })),
       };
 
+      recoveryFallbackSelected = Number(ingestion.attempt_count ?? 1) > 1 &&
+        /deepinfra_|Request timed out\.|vip_recovery_/i.test(String(ingestion.last_error ?? ""));
       outcome = await analyzeEventForPlan(visionInput, planCode, {
+        // First attempt uses Ling. A durable retry uses the existing VIP OpenAI
+        // route, rather than paying repeatedly for a stalled DeepInfra request.
+        recoverDeepInfraFailure: recoveryFallbackSelected,
         allowVerification: async () => {
           const { data, error } = await supabase.rpc(
             "reserve_monitoria_analysis_verification",
@@ -620,7 +628,7 @@ export async function processMonitoriaEventCore(
 
     // The primary and failure descriptor are durable before auxiliary accounting.
     // If accounting fails, recovery reuses this result without another model call.
-    if (outcome.failedVerification) await recordDeepInfraFailure(supabase,
+    if (outcome.failedVerification) await recordVisionFailure(supabase,
       { organizationId, cameraId, analysisJobId, planCode }, outcome.failedVerification);
 
     for (const attempt of uniqueAttempts) {
@@ -683,6 +691,7 @@ export async function processMonitoriaEventCore(
             plan_code: planCode,
             analysis_mode: visionPlan.mode,
             escalated: outcome.escalated,
+            recovery_fallback: outcome.recoveryFallback ?? false,
             prompt_cache_key: cacheKey,
             cost_breakdown: finalCost,
             model_chain: modelChain,
@@ -846,8 +855,10 @@ export async function processMonitoriaEventCore(
       vehicleContinuity,
     };
   } catch (error) {
+    if (error instanceof VisionRecoveryError) await recordVisionFailure(supabase,
+      { organizationId, cameraId, analysisJobId, planCode: String(ingestion.analysis_context?.planCode ?? "intensive") }, error.failure);
     if (error instanceof DeepInfraResponseError || error instanceof DeepInfraRequestError) {
-      await recordDeepInfraFailure(supabase, { organizationId, cameraId, analysisJobId,
+      await recordVisionFailure(supabase, { organizationId, cameraId, analysisJobId,
         planCode: String(ingestion.analysis_context?.planCode ?? "intensive") }, describeDeepInfraFailure(error));
     }
     const message = sanitizePostgresText(
