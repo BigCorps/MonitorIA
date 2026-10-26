@@ -5,7 +5,7 @@ import type {
 } from "./types";
 import type { VisionRouteCode } from "./complexity-router";
 import {
-  configuredMonitoriaVisionModel,
+  configuredMonitoriaModel,
   monitoriaTrackForModel,
   type MonitoriaAiTrack,
 } from "@/src/ai/model-policy";
@@ -34,7 +34,7 @@ function routeModel(
   value: string | undefined,
   track: MonitoriaAiTrack,
 ) {
-  return configuredMonitoriaVisionModel(track, value);
+  return configuredMonitoriaModel(track, value);
 }
 
 function positiveInteger(value: string | undefined, fallback: number) {
@@ -190,8 +190,9 @@ export function resolveVisionRouteExecution(
 }
 
 export function otherValidationModel(model: string) {
-  // O A/B legado não cruza tracks; respeita o modelo de visão VIP selecionado.
-  return configuredMonitoriaVisionModel(
+  // O A/B legado não cruza tracks. Durante o piloto, VIP continua em Luna
+  // e o produto padrão continua em nano.
+  return configuredMonitoriaModel(
     monitoriaTrackForModel(model),
     process.env.VISION_MODEL_ECONOMIC,
   );

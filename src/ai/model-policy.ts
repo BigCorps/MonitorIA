@@ -2,18 +2,6 @@ export type MonitoriaAiTrack = "standard" | "vip";
 
 export const STANDARD_OPENAI_MODEL = "gpt-5-nano";
 export const VIP_OPENAI_MODEL = "gpt-6-luna";
-export const VIP_GEMMA_MODEL = "google/gemma-3-4b-it";
-
-/** Image-only pilot. Text/Pesquisa IA continues using configuredMonitoriaModel. */
-export function configuredMonitoriaVisionModel(
-  track: MonitoriaAiTrack,
-  legacyCandidate?: string | null,
-) {
-  if (track === "vip" && process.env.MONITORIA_VIP_VISION_MODEL?.trim() === VIP_GEMMA_MODEL) {
-    return VIP_GEMMA_MODEL;
-  }
-  return configuredMonitoriaModel(track, legacyCandidate);
-}
 
 function supportedModel(value: string) {
   return (
@@ -62,7 +50,7 @@ export function configuredMonitoriaModel(
 }
 
 export function monitoriaTrackForModel(model: string): MonitoriaAiTrack {
-  return model === VIP_GEMMA_MODEL || model === "gpt-6-luna" || model.startsWith("gpt-6-luna-")
+  return model === "gpt-6-luna" || model.startsWith("gpt-6-luna-")
     ? "vip"
     : "standard";
 }
