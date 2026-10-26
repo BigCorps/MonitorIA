@@ -69,3 +69,28 @@ Luna pode aumentar o custo; comparar economia efetiva incluindo recuperação.
 A recuperação Luna reserva pelo menos8192 tokens de saída: o teto econômico
 de2400 truncou respostas reais em20s. Esse é um teto, não consumo cobrado
 antecipadamente; usage efetivo e falhas pagas permanecem contabilizados.
+
+## Cache e diagnóstico por streaming — 26/10
+
+Tarifa normal mantida: sem Priority, GPU dedicada ou retenção paga de cache.
+VISION_AB_TEST_ENABLED=false desliga as chamadas experimentais legadas; a flag
+MONITORIA_DEEPINFRA_EVAL_RUN continua disabled. Sem testes pagos em postbuild.
+
+Ling agora recebe instruções/perfil estável em mensagem system e evento,
+roteamento e imagens em mensagem user. A chave prompt_cache_key é um hash do
+escopo organização/câmera/versão e prefixo; mudanças de evento não mudam a chave,
+mas mudanças de perfil ou instruções mudam. routingDecision deixa o prefixo
+estável e permanece integralmente no contexto variável. Não reduz quadros,
+campos do contrato, recursos de análise ou qualidade das imagens.
+
+Respostas usam streaming+include_usage; JSON só é aceito completo, finish=stop,
+com usage e validação do contrato. AbortController limita o corpo inteiro180s
+(primária)/90s(verificação), inclusive depois dos headers. SDK pode encerrar
+iterador silenciosamente no abort, por isso há checagem explícita ao final.
+Usage recebido antes de interrupção permanece contabilizado como custo conhecido.
+
+provider_timings no ledger e model_chain registra streamed, timeToFirstTokenMs
+e receivedCharacters, sem armazenar texto parcial. Em timeout, esses campos
+permitem separar falta de início da resposta de geração lenta. Não inferir
+cache hit pelo envio da chave: só cachedInputTokens prova o uso e a economia.
+Comparar custo por acontecimento concluído, incluindo falhas e recuperação Luna.

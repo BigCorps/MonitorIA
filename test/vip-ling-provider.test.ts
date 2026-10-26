@@ -28,16 +28,29 @@ function input(): AnalyzeEventInput {
     localMetrics: { peakMotionPercent: 10, meanMotionPercent: 5, durationSeconds: 60 },
   };
 }
+function lingStreamResponse(response: any) {
+  const text = response.choices?.[0]?.message.content ?? "";
+  const base = { id: response.id, object: "chat.completion.chunk", created: 1, model: VIP_LING_MODEL };
+  const chunks = [
+    { ...base, choices: [{ index: 0, delta: { content: text.slice(0, 20) }, finish_reason: null }] },
+    { ...base, choices: [{ index: 0, delta: { content: text.slice(20) }, finish_reason: response.choices?.[0]?.finish_reason ?? null }] },
+    { ...base, choices: [], ...(response.usage ? { usage: response.usage } : {}) },
+  ];
+  return new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n", {
+    status: 200, headers: { "content-type": "text/event-stream" },
+  });
+}
+
 function client(payload: unknown, finish = "stop", inspect?: (body: any, url: string, headers: Headers) => void) {
   return new OpenAI({
     apiKey: "test-only-key", baseURL: "https://api.deepinfra.com/v1/openai", maxRetries: 0,
     fetch: async (url, init) => {
       inspect?.(JSON.parse(String(init?.body)), String(url), new Headers(init?.headers));
-      return new Response(JSON.stringify({
+      return lingStreamResponse({
         id: "ling-test-response", object: "chat.completion", created: 1, model: VIP_LING_MODEL,
         choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: finish }],
         usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 },
-      }), { status: 200, headers: { "content-type": "application/json" } });
+      });
     },
   });
 }
@@ -69,7 +82,7 @@ test("DeepInfra uses Chat Completions, schema and image input; returns provider 
     assert.equal(headers.get("authorization"), "Bearer test-only-key");
     assert.equal(body.model, VIP_LING_MODEL);
     assert.equal(body.response_format.type, "json_schema");
-    assert.equal(body.messages[0].content[1].type, "image_url");
+    assert.equal(body.messages[1].content[1].type, "image_url");
     assert.equal(body.reasoning_effort, "none");
     assert.equal(body.reasoning, undefined);
     assert.equal(body.store, undefined);
@@ -98,7 +111,7 @@ test("DeepInfra validates the initial camera profile using the same image contra
   };
   const provider = new DeepInfraVisionProvider({ client: client(profile, "stop", (body) => {
     assert.equal(body.response_format.json_schema.name, "monitoria_camera_profile_draft");
-    assert.equal(body.messages[0].content[1].image_url.url, "data:image/jpeg;base64,aW1hZ2U=");
+    assert.equal(body.messages[1].content[1].image_url.url, "data:image/jpeg;base64,aW1hZ2U=");
   }) });
   const result = await provider.analyzeCameraProfile({ organizationId: input().organizationId, cameraId: input().profile.cameraId,
     cameraName: "Entrada", cameraDescription: "Loja", siteName: "Loja", timezone: "America/Sao_Paulo", capturedAt: input().startedAt,
@@ -190,8 +203,8 @@ test("failed Ling verification retains completed primary and records the failure
     if (String(url).includes("supabase.co")) return new Response(JSON.stringify({ id: "vip-project" }), { status: 200, headers: { "content-type": "application/json" } });
     calls++;
     if (calls === 2) return new Response(JSON.stringify({ error: { message: "unavailable" } }), { status: 503 });
-    return new Response(JSON.stringify({ id: "primary-paid-response", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 } }), { status: 200, headers: { "content-type": "application/json" } });
+    return lingStreamResponse({ id: "primary-paid-response", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 } });
   };
   try {
     const outcome = await analyzeEventThroughGateway(sample, "intensive");
@@ -219,7 +232,7 @@ test("missing provider usage or response id remains an unknown-cost failure", as
         const response: any = { id: "test-response", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
           usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 } };
         delete response[missing];
-        return new Response(JSON.stringify(response), { status: 200, headers: { "content-type": "application/json" } });
+        return lingStreamResponse(response);
       },
     });
     await assert.rejects(new DeepInfraVisionProvider({ client: mock }).analyzeEvent(input()), (error: unknown) => {
@@ -285,4 +298,91 @@ test("incomplete paid recovery records usage without another automatic call", as
     return true;
   });
   assert.equal(calls, 1);
+});
+
+test("Ling reuses a stable cache prefix across events while keeping variable evidence separate", async () => {
+  const requests: any[] = [];
+  const provider = new DeepInfraVisionProvider({ client: client(event, "stop", body => requests.push(body)) });
+  const first = input();
+  const { assessPreflightComplexity } = await import("../src/vision/complexity-router");
+  const second = { ...input(), eventId: "88888888-8888-4888-8888-888888888888", startedAt: "2026-10-26T10:05:00Z",
+    routingDecision: { ...assessPreflightComplexity(first, "intensive"), preflightScore: 88 } };
+  await provider.analyzeEvent(first);
+  await provider.analyzeEvent(second);
+  assert.equal(requests[0].messages[0].role, "system");
+  assert.equal(requests[0].messages[0].content, requests[1].messages[0].content);
+  assert.equal(requests[0].prompt_cache_key, requests[1].prompt_cache_key);
+  assert.notEqual(requests[0].messages[1].content[0].text, requests[1].messages[1].content[0].text);
+  assert.ok(!requests[0].messages[0].content.includes(first.eventId));
+  assert.equal(requests[0].stream, true);
+  assert.equal(requests[0].stream_options.include_usage, true);
+  assert.equal(requests[0].service_tier, undefined);
+  assert.equal(requests[0].prompt_cache_options, undefined);
+  await provider.analyzeEvent({ ...second, organizationId: "99999999-9999-4999-8999-999999999999" });
+  assert.notEqual(requests[1].prompt_cache_key, requests[2].prompt_cache_key);
+  await provider.analyzeEvent({ ...second, profile: { ...second.profile, profileVersion: 2 } });
+  assert.notEqual(requests[1].prompt_cache_key, requests[3].prompt_cache_key);
+});
+
+test("streamed cache usage and timing survive the final usage-only chunk", async () => {
+  const mock = new OpenAI({ apiKey: "test-only-key", baseURL: "https://api.deepinfra.com/v1/openai", maxRetries: 0,
+    fetch: async () => lingStreamResponse({ id: "cache-response", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 800 }, completion_tokens: 200, total_tokens: 1200 } }),
+  });
+  const result = await new DeepInfraVisionProvider({ client: mock }).analyzeEvent(input());
+  assert.equal(result.usage.cachedInputTokens, 800);
+  assert.equal(result.timings?.streamed, true);
+  assert.equal(result.timings?.receivedCharacters, JSON.stringify(event).length);
+  assert.notEqual(result.timings?.timeToFirstTokenMs, null);
+});
+
+test("interrupted stream preserves known paid usage and never exposes partial content", async () => {
+  const { DeepInfraResponseError } = await import("../src/vision/deepinfra-provider");
+  const base = { id: "paid-interrupted", object: "chat.completion.chunk", created: 1, model: VIP_LING_MODEL };
+  const chunks = [
+    { ...base, choices: [{ index: 0, delta: { content: "private partial content" }, finish_reason: null }] },
+    { ...base, choices: [], usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 } },
+    { error: { message: "private provider error" } },
+  ];
+  const mock = new OpenAI({ apiKey: "test-only-key", baseURL: "https://api.deepinfra.com/v1/openai", maxRetries: 0,
+    fetch: async () => new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join(""), { status: 200, headers: { "content-type": "text/event-stream" } }),
+  });
+  await assert.rejects(new DeepInfraVisionProvider({ client: mock }).analyzeEvent(input()), (error: unknown) => {
+    assert.ok(error instanceof DeepInfraResponseError);
+    assert.equal(error.paidCall.usage.outputTokens, 200);
+    assert.equal(error.paidCall.responseId, "paid-interrupted");
+    assert.equal(error.paidCall.timings?.receivedCharacters, 23);
+    assert.ok(!JSON.stringify(error).includes("private"));
+    return true;
+  });
+});
+
+test("a stalled stream is aborted at the total deadline after response headers", { timeout: 5000 }, async (t) => {
+  const { DeepInfraRequestError, DEEPINFRA_PRIMARY_TIMEOUT_MS } = await import("../src/vision/deepinfra-provider");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let ready!: () => void;
+  const responseReady = new Promise<void>(resolve => { ready = resolve; });
+  let aborted = false;
+  const mock = new OpenAI({ apiKey: "test-only-key", baseURL: "https://api.deepinfra.com/v1/openai", maxRetries: 0,
+    fetch: async (_url, init) => {
+      const body = new ReadableStream<Uint8Array>({ start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"id":"stalled","choices":[{"index":0,"delta":{"content":"{"},"finish_reason":null}]}\n\n'));
+        init?.signal?.addEventListener("abort", () => { aborted = true; controller.error(new DOMException("aborted", "AbortError")); }, { once: true });
+      } });
+      ready();
+      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  const pending = new DeepInfraVisionProvider({ client: mock }).analyzeEvent(input());
+  const checked = assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof DeepInfraRequestError);
+    assert.equal(error.message, "deepinfra_request_timeout");
+    assert.ok((error.timings?.receivedCharacters ?? 0) > 0);
+    return true;
+  });
+  await responseReady;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  t.mock.timers.tick(DEEPINFRA_PRIMARY_TIMEOUT_MS);
+  await checked;
+  assert.equal(aborted, true);
 });

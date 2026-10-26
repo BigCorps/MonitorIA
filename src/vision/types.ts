@@ -89,7 +89,14 @@ export interface VisionUsage {
   totalTokens: number;
 }
 
+export interface VisionProviderTimings {
+  timeToFirstTokenMs: number | null;
+  receivedCharacters: number;
+  streamed: boolean;
+}
+
 export interface VisionAnalysisResult {
+  timings?: VisionProviderTimings;
   event: AnalyzedEvent;
   provider: string;
   model: string;
@@ -105,6 +112,7 @@ export interface VisionAnalysisAttempt
 }
 
 export interface VisionCallFailure {
+  timings?: VisionProviderTimings;
   provider: "deepinfra" | "openai";
   model: string;
   role: "primary" | "verifier";

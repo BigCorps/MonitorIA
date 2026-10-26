@@ -84,7 +84,7 @@ async function recordAuxiliaryUsage(
     cameraId: string;
     analysisJobId: string;
     planCode: string;
-    attempt: Pick<VisionAnalysisAttempt, "model" | "usage" | "responseId" | "provider" | "role" | "latencyMs">;
+    attempt: Pick<VisionAnalysisAttempt, "model" | "usage" | "responseId" | "provider" | "role" | "latencyMs" | "timings">;
     purpose?: string;
   },
 ) {
@@ -127,6 +127,7 @@ async function recordAuxiliaryUsage(
       response_id: input.attempt.responseId,
       latency_ms: input.attempt.latencyMs,
       cost_breakdown: cost,
+      provider_timings: input.attempt.timings ?? null,
     }),
   });
   if (error) {
@@ -154,7 +155,7 @@ async function recordVisionFailure(supabase: any, context: {
     input_tokens: 0, output_tokens: 0, estimated_cost_usd: null, analysis_plan_code: context.planCode,
     metadata: { purpose: "vision_request_failed", request_id: failure.requestId, role: failure.role,
       latency_ms: failure.latencyMs, http_status: failure.status, error_code: failure.code,
-      cost_unknown: true, requires_provider_reconciliation: true },
+      cost_unknown: true, requires_provider_reconciliation: true, provider_timings: failure.timings ?? null },
   });
   if (saveError) throw new Error("deepinfra_failure_usage_write_failed");
 }
@@ -342,6 +343,7 @@ export async function processMonitoriaEventCore(
                 model_chain: modelChain,
                 recovered_after_commit: true,
                 recovery_fallback: preparedOutcome?.recoveryFallback ?? false,
+                provider_timings: final.timings ?? null,
               }),
             })
               .eq("analysis_job_id", analysisJobId)
@@ -470,6 +472,7 @@ export async function processMonitoriaEventCore(
             model: attempt.model,
             responseId: attempt.responseId,
             latencyMs: attempt.latencyMs,
+        timings: attempt.timings ?? null,
             usage: attempt.usage,
             cost: estimateVisionCostUsd(attempt.model, attempt.usage),
           }));
@@ -591,6 +594,7 @@ export async function processMonitoriaEventCore(
         model: attempt.model,
         responseId: attempt.responseId,
         latencyMs: attempt.latencyMs,
+        timings: attempt.timings ?? null,
         usage: attempt.usage,
         cost: estimateVisionCostUsd(attempt.model, attempt.usage),
       }));
@@ -694,6 +698,7 @@ export async function processMonitoriaEventCore(
             analysis_mode: visionPlan.mode,
             escalated: outcome.escalated,
             recovery_fallback: outcome.recoveryFallback ?? false,
+            provider_timings: finalAnalysis.timings ?? null,
             prompt_cache_key: cacheKey,
             cost_breakdown: finalCost,
             model_chain: modelChain,
