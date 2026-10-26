@@ -36,3 +36,16 @@ classificar JSON inválido como erro de percepção visual.
 Fontes: https://deepinfra.com/inclusionAI/Ling-3.0-flash-VL
 https://deepinfra.com/google/gemma-3-4b-it
 https://docs.deepinfra.com/chat/reasoning
+
+## Verificação NVIDIA autorizada em 26/10
+
+Run `nvidia-image-check-20261026` na mesma flag, com claim privado próprio.
+Modelo exato `nvidia/NVIDIA-Nemotron-3.5-Lightning`, .06 entrada/.03 cache/.16 saída.
+A documentação NVIDIA diz text-only; não assumir leitura de imagem por uma
+resposta genérica da demo. Primeiro enviar até dois PNGs RGB gerados no servidor,
+com cor, forma e quantidade aleatórias. A resposta correta não aparece no prompt.
+Rejeição HTTP interrompe no primeiro erro. Só comparar quatro amostras reais se
+ambos os desafios forem respondidos corretamente. Até seis chamadas, sem retry.
+Comparação com Ling usa os mesmos acontecimentos já medidos, sem repetir sua cobrança.
+Resultados de probe em usage_events com purpose isolated_image_input_probe;
+resultados de câmera com purpose isolated_vision_evaluation. Não altera monitoramento.

@@ -5,9 +5,12 @@ import { createAdminClient } from "../src/lib/supabase/admin";
 import { CameraProfileSchema } from "../src/contracts/camera-profile";
 import { sanitizePostgresJson } from "../src/lib/postgres-safe-json";
 import { EVALUATION_MODELS, evaluateDeepInfra } from "../src/vision/deepinfra-evaluation";
+import { LIGHTNING_MODEL, newImageChallenge, probeLightning } from "../src/vision/deepinfra-image-probe";
 import type { AnalyzeEventInput } from "../src/vision/types";
 
-const RUN = "camera-cost006-20261026";
+const NVIDIA_RUN = "nvidia-image-check-20261026";
+const NVIDIA = process.env.MONITORIA_DEEPINFRA_EVAL_RUN === NVIDIA_RUN;
+const RUN = NVIDIA ? NVIDIA_RUN : "camera-cost006-20261026";
 const ORG = "acb1f441-24f7-4abb-93ba-54eaa062fb74";
 const CAMERAS = new Set(["721c4dfc-4ffa-4808-b053-b97e1a1bfe08", "670a9cab-39d9-490f-8a3f-8c4c6906f78e"]);
 const SAMPLES = ["3b85ea9d-c5c8-44b8-a5b8-1a17de1e96f2", "4560d0b4-55ee-4318-8cff-e18bfd646620", "28c655d7-4198-4171-a086-828a8dcf28cb", "4389311a-aa7a-464b-9fb2-74afa3bcf638"];
@@ -25,6 +28,25 @@ async function run() {
     throw new Error("evaluation_claim_failed");
   }
   const client = new OpenAI({ apiKey: process.env.DEEPINFRA_API_KEY, baseURL: "https://api.deepinfra.com/v1/openai", timeout: 120_000, maxRetries: 0 });
+  if (NVIDIA) {
+    let passed = true;
+    let previousChallenge = "";
+    for (let n = 0; n < 2; n++) {
+      let challenge = newImageChallenge();
+      while (JSON.stringify(challenge) === previousChallenge) challenge = newImageChallenge();
+      previousChallenge = JSON.stringify(challenge);
+      const probe = await probeLightning(client, challenge);
+      const { error: saveError } = await db.from("usage_events").insert(sanitizePostgresJson({ organization_id: ORG, provider: "deepinfra", model: LIGHTNING_MODEL.id,
+        input_tokens: probe.inputTokens, output_tokens: probe.outputTokens, cached_input_tokens: probe.cachedInputTokens, estimated_cost_usd: probe.estimatedCostUsd,
+        pricing: { inputUsdPer1M: 0.06, cachedInputUsdPer1M: 0.03, outputUsdPer1M: 0.16 },
+        metadata: { purpose: "isolated_image_input_probe", run: RUN, probeIndex: n, evaluation: probe, costUnknown: probe.costUnknown, isMonitoringEvent: false } }));
+      if (saveError) throw new Error("evaluation_probe_save_failed");
+      console.log(JSON.stringify({ evaluation: RUN, probe: n, passed: probe.passed, status: probe.status }));
+      passed = passed && probe.passed;
+      if (probe.status === "request_error") break;
+    }
+    if (!passed) { console.log("[deepinfra-eval] image capability not demonstrated; no camera calls"); return; }
+  }
   for (const ingestionId of SAMPLES) {
     const { data: row, error } = await db.from("event_ingestions").select("id,camera_id,agent_event_id,started_at,ended_at,local_metrics,analysis_context,analysis_job_id,expected_frame_count")
       .eq("organization_id", ORG).eq("id", ingestionId).eq("status", "completed").single();
@@ -47,7 +69,7 @@ async function run() {
     const input: AnalyzeEventInput = { organizationId: ORG, eventId: row.agent_event_id, startedAt: row.started_at, endedAt: row.ended_at, profile, frames, localMetrics: row.local_metrics, planCode: "intensive", analysisMode: "balanced",
       recentOperationalContext: (previous ?? []).reverse().map(e => ({ startedAt: e.started_at, endedAt: e.ended_at, headline: e.headline ?? "", primaryEventType: e.primary_event_type, summary: String(e.summary ?? "").slice(0, 320) })) };
     // Sequential paid calls; exactly eight maximum, no fallback or retry.
-    for (const model of EVALUATION_MODELS) {
+    for (const model of (NVIDIA ? [LIGHTNING_MODEL] : EVALUATION_MODELS)) {
       const result = await evaluateDeepInfra(client, model, input);
       const { error: saveError } = await db.from("usage_events").insert(sanitizePostgresJson({ organization_id: ORG, camera_id: row.camera_id, provider: "deepinfra", model: model.id,
         input_tokens: result.inputTokens, output_tokens: result.outputTokens, cached_input_tokens: result.cachedInputTokens,
