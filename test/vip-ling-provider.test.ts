@@ -251,6 +251,7 @@ test("durable fallback uses Luna once on VIP and never changes Standard", async 
         assert.equal(String(url), "https://api.openai.com/v1/responses");
         const body = JSON.parse(String(init?.body));
         assert.equal(body.model, vip ? "gpt-6-luna" : "gpt-5-nano");
+        if (vip) assert.ok(body.max_output_tokens >= 8192);
         return new Response(JSON.stringify({ id: "resp_fallback", object: "response", created_at: 1, status: "completed",
           output: [{ id: "msg_test", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", annotations: [], text: JSON.stringify(event) }] }],
           usage: { input_tokens: 1000, output_tokens: 200, total_tokens: 1200 } }), { status: 200, headers: { "content-type": "application/json" } });

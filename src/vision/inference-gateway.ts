@@ -103,7 +103,7 @@ export async function runVisionModel(
   const provider = createVisionProvider({
     model: options.model,
     detail: options.detail,
-    maxOutputTokens: options.maxOutputTokens,
+    maxOutputTokens: options.recoveryFallback ? Math.max(8192, options.maxOutputTokens) : options.maxOutputTokens,
     ...(options.recoveryFallback ? { requestTimeoutMs: 120_000, retryIncomplete: false } : {}),
   });
 

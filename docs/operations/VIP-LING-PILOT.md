@@ -65,3 +65,7 @@ necessária, marca requiresReview e recovery_primary_without_verification.
 Falhas Luna mantêm o fallback nos próximos retries e registram uso conhecido
 ou custo desconhecido. Standard não ganha esse fallback.
 Luna pode aumentar o custo; comparar economia efetiva incluindo recuperação.
+
+A recuperação Luna reserva pelo menos8192 tokens de saída: o teto econômico
+de2400 truncou respostas reais em20s. Esse é um teto, não consumo cobrado
+antecipadamente; usage efetivo e falhas pagas permanecem contabilizados.
