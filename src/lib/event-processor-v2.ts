@@ -262,7 +262,7 @@ export async function processMonitoriaEventCore(
     // idempotentes que podem ter ficado depois do commit.
     const { data: committedJob } = await supabase
       .from("analysis_jobs")
-      .select("status")
+      .select("status,last_error")
       .eq("id", analysisJobId)
       .maybeSingle();
     if (committedJob?.status === "completed") {
@@ -528,8 +528,10 @@ export async function processMonitoriaEventCore(
         })),
       };
 
+      // Claim clears event_ingestions.last_error. analysis_jobs retains the
+      // previous provider failure until successful completion.
       recoveryFallbackSelected = Number(ingestion.attempt_count ?? 1) > 1 &&
-        /deepinfra_|Request timed out\.|vip_recovery_/i.test(String(ingestion.last_error ?? ""));
+        /deepinfra_|Request timed out\.|vip_recovery_/i.test(String(committedJob?.last_error ?? ""));
       outcome = await analyzeEventForPlan(visionInput, planCode, {
         // First attempt uses Ling. A durable retry uses the existing VIP OpenAI
         // route, rather than paying repeatedly for a stalled DeepInfra request.
