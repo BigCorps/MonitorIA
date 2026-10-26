@@ -57,6 +57,11 @@ Fonte técnica: `src/ai/model-policy.ts`.
 - Não promover Luna ao Standard sem aprovação explícita após os testes VIP.
 - Pesquisa IA continua determinística sempre que possível; OpenAI é fallback quando necessário.
 
+Piloto de imagens VIP autorizado em 26/10/2026: `MONITORIA_VIP_VISION_MODEL=google/gemma-3-4b-it`
+seleciona DeepInfra somente na visão VIP. A chave é `DEEPINFRA_API_KEY` (Secret
+server-only na Vercel). Standard e Pesquisa IA mantêm a política acima.
+Operação e reversão: `docs/operations/VIP-GEMMA-PILOT.md`.
+
 ## 6. Supabase e Vercel
 
 Acesso de inspeção pode ser usado para diagnóstico.
