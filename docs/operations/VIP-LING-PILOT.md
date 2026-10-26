@@ -1,96 +1,95 @@
-# Piloto Ling nas imagens VIP — 26/10/2026
+# Piloto Ling nas imagens VIP — estado em 26/10/2026
 
-Autorizado pelo responsável para dados reais por alguns dias. Seletor Production:
-MONITORIA_VIP_VISION_MODEL=inclusionAI/Ling-3.0-flash-VL; chave DEEPINFRA_API_KEY.
+Autorizado pelo responsável para dados reais. Seletor Production:
+`MONITORIA_VIP_VISION_MODEL=inclusionAI/Ling-3.0-flash-VL`;
+credencial existente `DEEPINFRA_API_KEY`.
 Somente visão VIP (inclui perfil inicial). Standard permanece Nano; Pesquisa IA
-permanece na política OpenAI existente. Não altera Agent, retenção, captura,
-planos, verificação seletiva ou quantidade de quadros. Sem fallback silencioso.
+permanece na política OpenAI existente. Nenhuma mudança de Agent, captura,
+retenção, qualidade das imagens, planos ou seleção de quadros nesta entrega.
 
-Ling usa Chat Completions DeepInfra, strict json_schema, reasoning_effort none,
-120s/call e sem retry no SDK. Duas chamadas cabem nas rotas existentes de300s.
-Saída entre6000 e8192 tokens máximos; quantidade efetiva é medida, não esse teto.
-Preços Standard USD/M: .06 entrada, .012 entrada em cache, .18 saída.
-Não comparar somente preço de entrada: contabilizar saída, verificações e falhas.
+## Contrato e preço
 
-Regras específicas corrigem os problemas da avaliação isolada: negações não são
-acontecimentos, pessoa ainda visível não saiu, pessoa movendo não é objeto movido,
-veículo não é pessoa e atributos escondidos ficam unknown. Observações que começam
-com negação/ausência são removidas deterministicamente e a análise pede revisão.
-Isso não comprova precisão: comparar descrições e evidências reais durante o piloto.
+Ling usa Chat Completions DeepInfra com JSON schema estrito, reasoning_effort none,
+180s na primária / 90s no verificador, sem retries SDK. AbortController limita
+inclusive a leitura do stream; o iterador é checado após abort silencioso.
+Saída máxima entre 6000 e 8192 tokens. Só usage efetivo é contabilizado.
+Tarifa normal USD/M: .06 entrada, .012 entrada em cache, .18 saída.
+Sem Priority, GPU dedicada ou retenção paga de cache.
 
-Chamadas pagas que retornam JSON inválido/truncado carregam usage para o processor,
-registrado como vision_failed_response e deduplicado por response_id. Timeout sem
-usage continua exigindo conciliação na DeepInfra. Se um verificador falhar após
-uma primária paga ainda sem checkpoint, pode faltar essa primária no ledger;
-conferir também a cobrança do fornecedor, não presumir margem mensal segura.
+Regras Ling eliminam negações explícitas como eventos e marcam revisão. Isso
+não comprova qualidade visual; conferir evidências, direção, oclusões e avisos.
+JSON só é aceito completo, finish=stop, usage e contrato válidos.
+Uma verificação que falha preserva a primária: verified=false,
+requiresReview=true, verification_provider_failed. A falha é salva no checkpoint
+antes da contabilidade auxiliar para evitar nova inferência em retry de banco.
 
-Comparar custo por1000acontecimentos/câmera, tokens, verificações, latência,
-falhas, entradas/saídas falsas, abertura/fechamento e alertas. Os testes isolados
-anteriores ficaram separados (isolated_vision_evaluation). Não há A/B contínuo.
-A flag MONITORIA_DEEPINFRA_EVAL_RUN permanece disabled: sem novos testes automáticos.
+## Cache e diagnóstico
 
-Reversão: remover o seletor de visão VIP e publicar novo deploy; retorna Luna.
-Chaves OpenAI e DeepInfra não precisam ser removidas para reverter.
+Instruções/perfil estável em system; evento, roteamento e imagens em user.
+Chave hash de organização/câmera/versão/prefixo. Não contém credenciais.
+Só cachedInputTokens comprova cache hit; a chave enviada não comprova economia.
+Cache pode expirar entre períodos sem movimento.
 
-## Recuperação e medição — 26/10
+provider_timings no ledger/model_chain registra streamed, timeToFirstChunkMs,
+timeToFirstTokenMs (primeiro conteúdo da resposta), receivedCharacters e
+receivedReasoningCharacters. Nunca guarda texto parcial/raciocínio privado.
+Raciocínio recebido apesar de none será visível em contadores e usage.
+Telemetria ausente em registros antigos não significa ausência de primeiro token.
 
-A chamada principal agora aguarda180s e a verificação90s (máximo270s de
-inferência por acontecimento, dentro das rotas300s). O recovery só inicia
-novos recibos nos primeiros15s da execução; os demais ficam para a próxima
-invocação. Isso não descarta acontecimentos nem limita câmeras.
+## Recuperação durável e pausa compartilhada
 
-Falha da verificação DeepInfra preserva a primária, com verified=false,
-requiresReview=true e reviewReasons=verification_provider_failed. Nenhuma
-segunda IA é chamada silenciosamente. O checkpoint guarda também a falha
-antes da contabilidade auxiliar; retry de persistência reutiliza a primária.
+Retry após falha DeepInfra usa a política VIP OpenAI (Luna), sem repetir Ling.
+O claim limpa event_ingestions.last_error; ler analysis_jobs.last_error.
+Checkpoint existente é reutilizado antes de qualquer nova decisão/inferência.
+Recovery só começa novos recibos nos primeiros 15s da Function de 300s.
 
-Falhas sem usage/id têm request_id local e estimated_cost_usd=NULL,
-metadata.cost_unknown=true e requires_provider_reconciliation=true. Contar
-essas linhas separadamente: SUM(estimated_cost_usd) é apenas custo conhecido,
-nunca custo total conciliado. Falhas com usage continuam por response_id.
-A ausência de cobrança retornada exige conciliação com a conta DeepInfra.
+Novas chamadas generativas VIP Ling consultam um circuito em Postgres, por
+organização. Três falhas primárias consecutivas dentro de cinco minutos pausam
+Ling por dois minutos. Eventos nesse período usam Luna; não são descartados.
+Depois, somente um evento testa Ling (lease 210s); os demais usam Luna enquanto
+a prova está em andamento. Sucesso reabre o tráfego normal; falha renova a pausa.
+Probe expirada recebe mais dois minutos de pausa; gerações invalidam resultados
+atrasados. Permits consumidos uma vez tornam settlement idempotente.
+Falhas de verificador não acionam esse circuito de primárias.
+Chamadas já em andamento ao abrir o circuito não são canceladas.
 
-## Recuperação pelo Luna
+RPCs têm prazo de 3s. Se o controle estiver indisponível, mantém-se o caminho
+anterior com Ling/retry durável; indisponibilidade do controle fica registrada.
+Falha ao registrar saúde não transforma uma inferência válida em nova chamada.
+Circuito não é consultado por Standard, rotas determinísticas, retries Luna,
+checkpoints já pagos ou perfil inicial. Tabelas privadas/RLS; RPCs service_role.
 
-Autorização ampliada em26/10: priorizar funcionamento e medir custos reais.
-Primeira tentativa VIP continua Ling. Se uma tentativa anterior terminou em
-falha DeepInfra (inclui timeout legado), a próxima tentativa durável usa a
-política OpenAI VIP existente (Luna). Não faz Ling+Luna na mesma execução.
-Checkpoint existente sempre é reutilizado antes de decidir nova inferência.
-Modelo/provider e recovery_fallback=true ficam no ledger final, e as falhas
-DeepInfra anteriores continuam separadas. Não atribuir custo Luna ao Ling.
-Esse modo de recuperação usa uma primária de até120s, sem retries SDK,
-retry de truncamento ou segunda chamada verificadora. Se a verificação seria
-necessária, marca requiresReview e recovery_primary_without_verification.
-Falhas Luna mantêm o fallback nos próximos retries e registram uso conhecido
-ou custo desconhecido. Standard não ganha esse fallback.
-Luna pode aumentar o custo; comparar economia efetiva incluindo recuperação.
+Luna recupera com uma primária de até 120s, saída máxima ao menos 8192,
+sem retry de truncamento ou verificador. Se verificação seria necessária, marca
+requiresReview e recovery_primary_without_verification. Não alegar equivalência
+de qualidade sem revisar esses casos. Modelo/provider reais ficam registrados.
+Metadata: recovery_fallback, recovery_reason (previous_provider_failure,
+provider_cooldown, provider_probe_inflight) e provider_circuit. Checkpoints e
+reparo pós-commit preservam esses campos. Pausa não equivale a economia garantida:
+medir quantas chamadas foram ao Luna e o custo completo, inclusive falhas.
 
-A recuperação Luna reserva pelo menos8192 tokens de saída: o teto econômico
-de2400 truncou respostas reais em20s. Esse é um teto, não consumo cobrado
-antecipadamente; usage efetivo e falhas pagas permanecem contabilizados.
+## Medição e testes de 27/10
 
-## Cache e diagnóstico por streaming — 26/10
+`VISION_AB_TEST_ENABLED=false`; `MONITORIA_DEEPINFRA_EVAL_RUN=disabled`.
+Sem A/B contínuo nem avaliação paga em postbuild. Reutilizar a avaliação isolada
+existente quando houver um candidato concreto; não instalar outro gateway.
 
-Tarifa normal mantida: sem Priority, GPU dedicada ou retenção paga de cache.
-VISION_AB_TEST_ENABLED=false desliga as chamadas experimentais legadas; a flag
-MONITORIA_DEEPINFRA_EVAL_RUN continua disabled. Sem testes pagos em postbuild.
+Relatório read-only: `docs/operations/sql/vip-ling-live-validation.sql`.
+Coorte iniciada às 09:00 de São Paulo (12:00Z), com todas as tentativas associadas
+a cada job; separar câmeras/providers/recuperação. Custo por 1000 jobs concluídos
+inclui falhas conhecidas e mostra pendências/ausência de ledger. SUM é custo
+conhecido; timeout sem usage/id custa NULL e exige conciliação DeepInfra.
+Não contar falhas desconhecidas como grátis nem comparar eventos diferentes
+como se fossem um benchmark pareado. Qualidade: `VIP-VISION-QUALITY-GATE.md`.
 
-Ling agora recebe instruções/perfil estável em mensagem system e evento,
-roteamento e imagens em mensagem user. A chave prompt_cache_key é um hash do
-escopo organização/câmera/versão e prefixo; mudanças de evento não mudam a chave,
-mas mudanças de perfil ou instruções mudam. routingDecision deixa o prefixo
-estável e permanece integralmente no contexto variável. Não reduz quadros,
-campos do contrato, recursos de análise ou qualidade das imagens.
+Validação desta entrega: testes TS/HTTP mock (sem chamadas pagas), TypeScript,
+`test/sql/ling-circuit.sql` em transação com rollback, teste de duas sessões
+para probe única e permissões restritas. Fixtures privadas limpas antes do deploy.
+Ainda não valida estabilidade ou economia de tráfego real amanhã.
 
-Respostas usam streaming+include_usage; JSON só é aceito completo, finish=stop,
-com usage e validação do contrato. AbortController limita o corpo inteiro180s
-(primária)/90s(verificação), inclusive depois dos headers. SDK pode encerrar
-iterador silenciosamente no abort, por isso há checagem explícita ao final.
-Usage recebido antes de interrupção permanece contabilizado como custo conhecido.
+## Reversão
 
-provider_timings no ledger e model_chain registra streamed, timeToFirstTokenMs
-e receivedCharacters, sem armazenar texto parcial. Em timeout, esses campos
-permitem separar falta de início da resposta de geração lenta. Não inferir
-cache hit pelo envio da chave: só cachedInputTokens prova o uso e a economia.
-Comparar custo por acontecimento concluído, incluindo falhas e recuperação Luna.
+Circuito apenas: `MONITORIA_LING_CIRCUIT_ENABLED=false` + novo deploy.
+Piloto todo: remover seletor de visão VIP + deploy para voltar à política Luna.
+Migration 20261026225705 é aditiva; não apagar/reaplicar nem remover histórico.
+Não remover chaves ou reprocessar acontecimentos para reverter.

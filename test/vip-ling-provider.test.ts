@@ -200,6 +200,8 @@ test("failed Ling verification retains completed primary and records the failure
     stateDefinitions: [{ state: "open", description: "Aberta" }, { state: "closed", description: "Fechada" }],
     primaryOperationalMarker: true, minConfidence: 0.8, reliability: "high" }];
   globalThis.fetch = async (url) => {
+    if (String(url).includes("/rpc/acquire_monitoria_ling_permit")) return new Response(JSON.stringify({ allowed: true, decision: "closed", permit_id: "test-permit" }), { headers: { "content-type": "application/json" } });
+    if (String(url).includes("/rpc/settle_monitoria_ling_permit")) return new Response("true", { headers: { "content-type": "application/json" } });
     if (String(url).includes("supabase.co")) return new Response(JSON.stringify({ id: "vip-project" }), { status: 200, headers: { "content-type": "application/json" } });
     calls++;
     if (calls === 2) return new Response(JSON.stringify({ error: { message: "unavailable" } }), { status: 503 });
@@ -385,4 +387,96 @@ test("a stalled stream is aborted at the total deadline after response headers",
   t.mock.timers.tick(DEEPINFRA_PRIMARY_TIMEOUT_MS);
   await checked;
   assert.equal(aborted, true);
+});
+
+// Exercise the actual gateway and HTTP adapters, without paid provider calls.
+for (const scenario of ["cooldown", "probe_inflight", "probe_success", "probe_failure", "unavailable", "settle_unavailable", "standard", "deterministic"] as const) {
+  test(`shared Ling circuit gateway: ${scenario}`, async () => {
+    const { analyzeEventThroughGateway } = await import("../src/vision/inference-gateway");
+    const names = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "DEEPINFRA_API_KEY", "MONITORIA_VIP_VISION_MODEL", "MONITORIA_LING_CIRCUIT_ENABLED"] as const;
+    const previous = names.map(name => process.env[name]);
+    const previousFetch = globalThis.fetch;
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-only-key",
+      OPENAI_API_KEY: "test-only-key", DEEPINFRA_API_KEY: "test-only-key", MONITORIA_VIP_VISION_MODEL: VIP_LING_MODEL, MONITORIA_LING_CIRCUIT_ENABLED: "true" });
+    const denied = scenario === "cooldown" || scenario === "probe_inflight";
+    let acquires = 0, lingCalls = 0, openaiCalls = 0;
+    const settlements: boolean[] = [];
+    globalThis.fetch = async (url, init) => {
+      const path = String(url);
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+      if (path.includes("/rpc/acquire_monitoria_ling_permit")) {
+        acquires++;
+        assert.equal(JSON.parse(String(init?.body)).p_organization_id, input().organizationId);
+        if (scenario === "unavailable") return json({ message: "unavailable" }, 503);
+        return json({ allowed: !denied, decision: denied ? scenario : "probe", permit_id: denied ? null : "00000000-0000-4000-8000-000000000001" });
+      }
+      if (path.includes("/rpc/settle_monitoria_ling_permit")) {
+        settlements.push(JSON.parse(String(init?.body)).p_success);
+        if (scenario === "settle_unavailable") return json({ message: "unavailable" }, 503);
+        return json(true);
+      }
+      if (path.includes("supabase.co")) return json(scenario === "standard" ? null : { id: "vip-project" });
+      if (path.includes("deepinfra.com")) {
+        lingCalls++;
+        if (scenario === "probe_failure") return json({ error: { message: "overloaded" } }, 503);
+        return lingStreamResponse({ id: "ling-circuit-result", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 } });
+      }
+      openaiCalls++;
+      assert.equal(path, "https://api.openai.com/v1/responses");
+      return json({ id: "resp_circuit", object: "response", status: "completed", output: [{ id: "msg_test", type: "message", role: "assistant", status: "completed",
+        content: [{ type: "output_text", annotations: [], text: JSON.stringify(event) }] }], usage: { input_tokens: 1000, output_tokens: 200, total_tokens: 1200 } });
+    };
+    try {
+      const sample = input();
+      if (scenario === "deterministic") {
+        sample.profile.intelligence.complexityRoutingEnabled = true;
+        sample.localMetrics = { peakMotionPercent: 0, meanMotionPercent: 0, durationSeconds: 1, deterministicDisposition: "ignore" };
+      }
+      if (scenario === "probe_failure") {
+        await assert.rejects(analyzeEventThroughGateway(sample, "intensive", { allowVerification: async () => false }), /deepinfra_request_failed/);
+        assert.deepEqual(settlements, [false]);
+        assert.equal(lingCalls, 1);
+        assert.equal(openaiCalls, 0);
+      } else {
+        const result = await analyzeEventThroughGateway(sample, "intensive", { allowVerification: async () => false });
+        if (denied) {
+          assert.equal(result.final.model, "gpt-6-luna");
+          assert.equal(result.recoveryFallback, true);
+          assert.equal(result.recoveryReason, `provider_${scenario}`);
+          assert.equal(result.providerCircuit, scenario);
+          assert.equal(lingCalls, 0);
+          assert.equal(openaiCalls, 1);
+          assert.deepEqual(settlements, []);
+        } else if (scenario === "standard" || scenario === "deterministic") {
+          assert.equal(acquires, 0);
+          assert.equal(lingCalls, 0);
+          assert.equal(result.final.model, scenario === "standard" ? "gpt-5-nano" : "deterministic-v1");
+        } else {
+          assert.equal(lingCalls, 1);
+          assert.equal(openaiCalls, 0);
+          assert.deepEqual(settlements, scenario === "unavailable" ? [] : [true]);
+          assert.equal(result.providerCircuit, scenario === "unavailable" ? "unavailable" : "probe");
+        }
+      }
+    } finally {
+      globalThis.fetch = previousFetch;
+      names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
+    }
+  });
+}
+
+test("reasoning stream is counted without storing private reasoning or mistaking it for answer text", async () => {
+  const chunks = [
+    { id: "reasoning-result", choices: [{ index: 0, delta: { reasoning_content: "private reasoning" }, finish_reason: null }] },
+    { id: "reasoning-result", choices: [{ index: 0, delta: { content: JSON.stringify(event) }, finish_reason: "stop" }] },
+    { id: "reasoning-result", choices: [], usage: { prompt_tokens: 1000, completion_tokens: 220, total_tokens: 1220, completion_tokens_details: { reasoning_tokens: 20 } } },
+  ];
+  const mock = new OpenAI({ apiKey: "test-only-key", maxRetries: 0, fetch: async () => new Response(chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } }) });
+  const result = await new DeepInfraVisionProvider({ client: mock }).analyzeEvent(input());
+  assert.equal(result.timings?.receivedReasoningCharacters, 17);
+  assert.equal(result.timings?.receivedCharacters, JSON.stringify(event).length);
+  assert.equal(result.usage.reasoningTokens, 20);
+  assert.ok(result.timings?.timeToFirstChunkMs !== null);
+  assert.ok(!JSON.stringify(result).includes("private reasoning"));
 });

@@ -69,7 +69,8 @@ export class DeepInfraVisionProvider implements VisionProvider {
     cacheScope = schemaName,
   ) {
     const started = performance.now();
-    const timings: VisionProviderTimings = { timeToFirstTokenMs: null, receivedCharacters: 0, streamed: true };
+    const timings: VisionProviderTimings = { timeToFirstChunkMs: null, timeToFirstTokenMs: null,
+      receivedCharacters: 0, receivedReasoningCharacters: 0, streamed: true };
     const timeoutMs = role === "verifier" ? DEEPINFRA_VERIFIER_TIMEOUT_MS : DEEPINFRA_PRIMARY_TIMEOUT_MS;
     const controller = new AbortController();
     // SDK timeout alone need not bound the body of a stream after headers arrive.
@@ -93,9 +94,13 @@ export class DeepInfraVisionProvider implements VisionProvider {
         let content = "";
         let finishReason: string | null = null;
         for await (const chunk of stream) {
+          if (timings.timeToFirstChunkMs === null) timings.timeToFirstChunkMs = Math.round(performance.now() - started);
           if (chunk.id) streamId = chunk.id;
           if (chunk.usage) streamUsage = chunk.usage;
           const choice = chunk.choices[0];
+          const extra = choice?.delta as (Record<string, unknown> | undefined);
+          const reasoning = extra?.reasoning_content ?? extra?.reasoning;
+          if (typeof reasoning === "string") timings.receivedReasoningCharacters! += reasoning.length;
           const delta = choice?.delta.content;
           if (delta) {
             if (timings.timeToFirstTokenMs === null) timings.timeToFirstTokenMs = Math.round(performance.now() - started);

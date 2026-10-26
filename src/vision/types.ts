@@ -90,6 +90,8 @@ export interface VisionUsage {
 }
 
 export interface VisionProviderTimings {
+  timeToFirstChunkMs?: number | null;
+  receivedReasoningCharacters?: number;
   timeToFirstTokenMs: number | null;
   receivedCharacters: number;
   streamed: boolean;
@@ -126,6 +128,8 @@ export interface VisionCallFailure {
 
 export interface VisionPlanOutcome {
   recoveryFallback?: boolean;
+  recoveryReason?: "previous_provider_failure" | "provider_cooldown" | "provider_probe_inflight";
+  providerCircuit?: import("./ling-circuit").LingCircuitDecision;
   failedVerification?: VisionCallFailure;
   final: VisionAnalysisResult;
   attempts: VisionAnalysisAttempt[];

@@ -8,6 +8,7 @@ import {
 } from "@/src/contracts/analyzed-event";
 import type { AnalysisPlanCode } from "@/src/lib/analysis-plans";
 import { createVisionProvider } from "./create-provider";
+import { acquireLingCircuit, settleLingCircuit, type LingCircuitPermit } from "./ling-circuit";
 import {
   assessPostflightComplexity,
   assessPreflightComplexity,
@@ -126,8 +127,9 @@ export async function analyzeEventThroughGateway(
   },
 ): Promise<VisionPlanOutcome> {
   const preflight = assessPreflightComplexity(input, planCode);
+  const admin = createAdminClient();
   const track = await resolveOrganizationAiTrack(
-    createAdminClient(),
+    admin,
     input.organizationId,
   );
   let execution = resolveVisionRouteExecution(
@@ -136,7 +138,8 @@ export async function analyzeEventThroughGateway(
     track,
   );
 
-  const recoveryFallback = Boolean(options?.recoverDeepInfraFailure && track === "vip" && execution.model === VIP_LING_MODEL);
+  let recoveryFallback = Boolean(options?.recoverDeepInfraFailure && track === "vip" && execution.model === VIP_LING_MODEL);
+  let recoveryReason: VisionPlanOutcome["recoveryReason"] = recoveryFallback ? "previous_provider_failure" : undefined;
   if (recoveryFallback) {
     const fallbackModel = configuredMonitoriaModel("vip");
     execution = { ...execution, model: fallbackModel,
@@ -179,6 +182,20 @@ export async function analyzeEventThroughGateway(
     throw new Error("Rota generativa sem modelo configurado.");
   }
 
+  // Only VIP Ling generative events acquire a permit. Deterministic events,
+  // Standard, prepared checkpoints and durable Luna retries never do.
+  let circuitPermit: LingCircuitPermit | null = null;
+  if (track === "vip" && execution.model === VIP_LING_MODEL && !recoveryFallback) {
+    circuitPermit = await acquireLingCircuit(admin, input.organizationId);
+    if (!circuitPermit.allowed) {
+      recoveryFallback = true;
+      recoveryReason = circuitPermit.decision === "probe_inflight" ? "provider_probe_inflight" : "provider_cooldown";
+      execution = { ...execution, model: configuredMonitoriaModel("vip"), verifierModel: null };
+    }
+  }
+  const recoveryMetadata = { recoveryFallback, recoveryReason, providerCircuit: circuitPermit?.decision };
+  if (!execution.model) throw new Error("Rota generativa sem modelo configurado.");
+
   const routedInput: AnalyzeEventInput = {
     ...input,
     analysisMode: execution.mode,
@@ -190,14 +207,23 @@ export async function analyzeEventThroughGateway(
     routingDecision: preflight,
   };
 
-  const primary = await runVisionModel(routedInput, {
+  let primary: VisionAnalysisAttempt;
+  try {
+    primary = await runVisionModel(routedInput, {
     model: execution.model,
     detail: execution.detail,
     maxOutputTokens: execution.maxOutputTokens,
     role: "primary",
     route: execution.route,
     recoveryFallback,
-  });
+    });
+  } catch (error) {
+    if (circuitPermit?.allowed) await settleLingCircuit(admin, input.organizationId, circuitPermit, false);
+    throw error;
+  }
+  // Resolve health immediately after primary inference, before verification or
+  // persistence. A database/post-processing failure is not a provider failure.
+  if (circuitPermit?.allowed) await settleLingCircuit(admin, input.organizationId, circuitPermit, true);
 
   const postflight = assessPostflightComplexity(
     primary.event,
@@ -312,7 +338,7 @@ export async function analyzeEventThroughGateway(
         reviewReasons: [...new Set([...primary.event.reviewReasons, "verification_provider_failed"])],
       });
       return { final: primary, attempts, escalated: false, verified: false, routing: verificationDecision,
-        failedVerification: describeDeepInfraFailure(error), recoveryFallback };
+        failedVerification: describeDeepInfraFailure(error), ...recoveryMetadata };
     }
 
     attempts.push(verifier);
@@ -325,7 +351,7 @@ export async function analyzeEventThroughGateway(
         execution.verifierModel !== execution.model,
       verified: true,
       routing: verificationDecision,
-      recoveryFallback,
+      ...recoveryMetadata,
     };
   }
 
@@ -339,7 +365,7 @@ export async function analyzeEventThroughGateway(
     attempts,
     escalated: false,
     verified: false,
-    recoveryFallback,
+    ...recoveryMetadata,
     routing: {
       ...verificationDecision,
       verificationLimitedByPlan:

@@ -343,6 +343,8 @@ export async function processMonitoriaEventCore(
                 model_chain: modelChain,
                 recovered_after_commit: true,
                 recovery_fallback: preparedOutcome?.recoveryFallback ?? false,
+                recovery_reason: preparedOutcome?.recoveryReason ?? null,
+                provider_circuit: preparedOutcome?.providerCircuit ?? null,
                 provider_timings: final.timings ?? null,
               }),
             })
@@ -698,6 +700,8 @@ export async function processMonitoriaEventCore(
             analysis_mode: visionPlan.mode,
             escalated: outcome.escalated,
             recovery_fallback: outcome.recoveryFallback ?? false,
+            recovery_reason: outcome.recoveryReason ?? null,
+            provider_circuit: outcome.providerCircuit ?? null,
             provider_timings: finalAnalysis.timings ?? null,
             prompt_cache_key: cacheKey,
             cost_breakdown: finalCost,
