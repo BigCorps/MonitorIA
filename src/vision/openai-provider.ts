@@ -1,13 +1,15 @@
 import OpenAI from "openai";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import {
-  configuredMonitoriaModel,
+  configuredMonitoriaVisionModel,
   normalizeMonitoriaModel,
   resolveOrganizationAiTrack,
   STANDARD_OPENAI_MODEL,
   visionReasoningEffortForModel,
+  VIP_LING_MODEL,
 } from "@/src/ai/model-policy";
 import { zodTextFormat } from "openai/helpers/zod";
+import { DeepInfraVisionProvider } from "./deepinfra-provider";
 import {
   AnalyzedEventSchema,
   AnalyzedEventTransportSchema,
@@ -222,12 +224,15 @@ export class OpenAIVisionProvider implements VisionProvider {
       createAdminClient(),
       input.organizationId,
     );
-    const model = configuredMonitoriaModel(
+    const model = configuredMonitoriaVisionModel(
       track,
       process.env.VISION_PROFILE_MODEL ??
         process.env.VISION_MODEL ??
         this.model,
     );
+    if (model === VIP_LING_MODEL) {
+      return new DeepInfraVisionProvider().analyzeCameraProfile(input);
+    }
     const started = performance.now();
     const requestProfile = (maxOutputTokens: number) =>
       this.client.responses.parse({

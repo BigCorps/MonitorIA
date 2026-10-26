@@ -57,6 +57,10 @@ Fonte técnica: `src/ai/model-policy.ts`.
 - Não promover Luna ao Standard sem aprovação explícita após os testes VIP.
 - Pesquisa IA continua determinística sempre que possível; OpenAI é fallback quando necessário.
 
+Piloto de imagens VIP autorizado em 26/10/2026: `MONITORIA_VIP_VISION_MODEL=inclusionAI/Ling-3.0-flash-VL`
+seleciona Ling via DeepInfra somente nas imagens VIP, incluindo perfil inicial.
+Standard e Pesquisa IA mantêm a política acima. Regras e reversão: `docs/operations/VIP-LING-PILOT.md`.
+
 ## 6. Supabase e Vercel
 
 Acesso de inspeção pode ser usado para diagnóstico.

@@ -1,3 +1,4 @@
+import { DeepInfraResponseError } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
 import { normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
@@ -82,7 +83,8 @@ async function recordAuxiliaryUsage(
     cameraId: string;
     analysisJobId: string;
     planCode: string;
-    attempt: VisionAnalysisAttempt;
+    attempt: Pick<VisionAnalysisAttempt, "model" | "usage" | "responseId" | "provider" | "role" | "latencyMs">;
+    purpose?: string;
   },
 ) {
   const cost = estimateVisionCostBreakdown(input.attempt.model, input.attempt.usage);
@@ -115,10 +117,10 @@ async function recordAuxiliaryUsage(
     estimated_cost_usd: cost.totalCostUsd,
     pricing: cost.rates,
     metadata: sanitizePostgresJson({
-      purpose:
+      purpose: input.purpose ?? (
         input.attempt.role === "ab_candidate"
           ? "vision_ab_candidate"
-          : "vision_escalation_primary",
+          : "vision_escalation_primary"),
       role: input.attempt.role,
       response_id: input.attempt.responseId,
       latency_ms: input.attempt.latencyMs,
@@ -642,7 +644,8 @@ export async function processMonitoriaEventCore(
             model_chain: modelChain,
           }),
         })
-        .eq("analysis_job_id", analysisJobId),
+        .eq("analysis_job_id", analysisJobId)
+        .contains("metadata", { response_id: finalAnalysis.responseId }),
     ]);
 
     for (const attempt of uniqueAttempts) {
@@ -809,6 +812,11 @@ export async function processMonitoriaEventCore(
       vehicleContinuity,
     };
   } catch (error) {
+    if (error instanceof DeepInfraResponseError) {
+      await recordAuxiliaryUsage(supabase, { organizationId, cameraId, analysisJobId,
+        planCode: String(ingestion.analysis_context?.planCode ?? "intensive"),
+        attempt: error.paidCall, purpose: "vision_failed_response" });
+    }
     const message = sanitizePostgresText(
       error instanceof Error ? error.message : String(error),
     ).slice(0, 1600);
