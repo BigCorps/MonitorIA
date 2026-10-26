@@ -1,5 +1,4 @@
 import type { VisionUsage } from "./types";
-import { VIP_GEMMA_MODEL } from "@/src/ai/model-policy";
 
 export type VisionCostBreakdown = {
   model: string;
@@ -25,10 +24,6 @@ function finiteRate(value: string | undefined, fallback: number) {
 }
 
 function ratesForModel(model: string) {
-  if (model === VIP_GEMMA_MODEL) {
-    // Standard DeepInfra tier. No unverified prompt-cache discount.
-    return { inputUsdPer1M: 0.05, cachedInputUsdPer1M: 0.05, outputUsdPer1M: 0.15 };
-  }
   const isLuna = model === "gpt-6-luna" || model.startsWith("gpt-6-luna-");
   const isNano = model === "gpt-5-nano" || model.startsWith("gpt-5-nano-");
 
