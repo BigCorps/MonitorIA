@@ -52,3 +52,6 @@ e https://docs.deepinfra.com/chat/structured-outputs.
 O piloto 12B falhou em 26/10 por timeout de 60 e 120 segundos e foi revertido.
 O responsável confirmou resposta visual do 4B na demo e autorizou seu teste.
 A ativação 4B exige validação real; não confundir sucesso da demo com sucesso da API.
+
+4B: mínimo de 6000 tokens de saída para acomodar o contrato estruturado;
+JSON compacto solicitado. Falhas registram somente motivo/totais, sem conteúdo.

@@ -27,7 +27,7 @@ export class DeepInfraVisionProvider implements VisionProvider {
     });
     const requested = Number(options.maxOutputTokens ?? 4000);
     this.maxTokens = Number.isFinite(requested) && requested > 0
-      ? Math.min(8192, Math.floor(requested)) : 4000;
+      ? Math.min(8192, Math.max(6000, Math.floor(requested))) : 6000;
   }
 
   private async request(
@@ -48,14 +48,14 @@ export class DeepInfraVisionProvider implements VisionProvider {
       messages: [{
         role: "user",
         content: [
-          { type: "text", text },
+          { type: "text", text: `${text}\n\nResponda somente com o objeto JSON compacto, sem indentação. Seja conciso nos textos e não repita observações equivalentes.` },
           ...imageUrls.map((url) => ({ type: "image_url" as const, image_url: { url } })),
         ],
       }],
     });
     const choice = response.choices[0];
     if (!response.id || !choice?.message.content || choice.finish_reason !== "stop") {
-      throw new Error("deepinfra_incomplete_structured_response");
+      throw new Error(`deepinfra_incomplete_structured_response:finish=${choice?.finish_reason ?? "missing"};tokens=${response.usage?.completion_tokens ?? 0};id=${Boolean(response.id)};content=${Boolean(choice?.message.content)}`);
     }
     let payload: unknown;
     try {
