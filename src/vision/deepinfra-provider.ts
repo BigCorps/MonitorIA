@@ -22,7 +22,7 @@ export class DeepInfraVisionProvider implements VisionProvider {
     this.client = options.client ?? new OpenAI({
       apiKey,
       baseURL: "https://api.deepinfra.com/v1/openai",
-      timeout: 60_000,
+      timeout: 120_000,
       maxRetries: 0,
     });
     const requested = Number(options.maxOutputTokens ?? 4000);
