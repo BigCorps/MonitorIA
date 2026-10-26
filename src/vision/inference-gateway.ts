@@ -1,3 +1,4 @@
+import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "./deepinfra-provider";
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { resolveOrganizationAiTrack } from "@/src/ai/model-policy";
@@ -282,13 +283,25 @@ export async function analyzeEventThroughGateway(
       verificationCandidate: primary.event,
     };
 
-    const verifier = await runVisionModel(verifierInput, {
+    let verifier: VisionAnalysisAttempt;
+    try {
+      verifier = await runVisionModel(verifierInput, {
       model: execution.verifierModel,
       detail: "high",
       maxOutputTokens: Math.max(execution.maxOutputTokens, 3600),
       role: "verifier",
       route: "strong",
     });
+
+    } catch (error) {
+      if (!(error instanceof DeepInfraRequestError || error instanceof DeepInfraResponseError)) throw error;
+      // A completed primary is usable, but never label it as verified.
+      primary.event = AnalyzedEventSchema.parse({ ...primary.event, requiresReview: true,
+        reviewReasons: [...new Set([...primary.event.reviewReasons, "verification_provider_failed"])],
+      });
+      return { final: primary, attempts, escalated: false, verified: false, routing: verificationDecision,
+        failedVerification: describeDeepInfraFailure(error) };
+    }
 
     attempts.push(verifier);
 

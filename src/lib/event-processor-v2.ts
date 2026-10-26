@@ -1,4 +1,4 @@
-import { DeepInfraResponseError } from "@/src/vision/deepinfra-provider";
+import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
 import { normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
@@ -13,7 +13,7 @@ import {
 } from "@/src/vision/cost";
 import { analyzeEventForPlan, runVisionModel } from "@/src/vision/plan-runner";
 import { getVisionPlan, otherValidationModel } from "@/src/vision/plans";
-import type { AnalyzeEventInput, VisionAnalysisAttempt, VisionPlanOutcome } from "@/src/vision/types";
+import type { AnalyzeEventInput, VisionAnalysisAttempt, VisionPlanOutcome, VisionCallFailure } from "@/src/vision/types";
 import type { FrozenEventAnalysisContext } from "@/src/lib/event-ingestion-context";
 
 export type ProcessSource = "after" | "recovery";
@@ -98,6 +98,7 @@ async function recordAuxiliaryUsage(
     .eq("analysis_job_id", input.analysisJobId)
     .contains("metadata", { response_id: input.attempt.responseId });
   if (lookupError) {
+    if (input.attempt.provider === "deepinfra") throw new Error("deepinfra_usage_lookup_failed");
     console.error("Falha ao verificar uso auxiliar existente:", lookupError.message);
   } else if ((existingCount ?? 0) > 0) {
     return;
@@ -127,7 +128,34 @@ async function recordAuxiliaryUsage(
       cost_breakdown: cost,
     }),
   });
-  if (error) console.error("Falha ao registrar chamada auxiliar:", error.message);
+  if (error) {
+    if (input.attempt.provider === "deepinfra") throw new Error("deepinfra_usage_write_failed");
+    console.error("Falha ao registrar chamada auxiliar:", error.message);
+  }
+}
+
+async function recordDeepInfraFailure(supabase: any, context: {
+  organizationId: string; cameraId: string; analysisJobId: string; planCode: string;
+}, failure: VisionCallFailure) {
+  if (failure.usage && failure.responseId) {
+    await recordAuxiliaryUsage(supabase, { ...context, attempt: { ...failure, usage: failure.usage,
+      responseId: failure.responseId }, purpose: "vision_failed_response" });
+    return;
+  }
+  const { count, error: lookupError } = await supabase.from("usage_events").select("id", { count: "exact", head: true })
+    .eq("analysis_job_id", context.analysisJobId).contains("metadata", { request_id: failure.requestId });
+  if (lookupError) throw new Error("deepinfra_failure_usage_lookup_failed");
+  if ((count ?? 0) > 0) return;
+  // No usage returned: NULL cost means unknown, never a free request.
+  const { error: saveError } = await supabase.from("usage_events").insert({
+    organization_id: context.organizationId, camera_id: context.cameraId,
+    analysis_job_id: context.analysisJobId, provider: failure.provider, model: failure.model,
+    input_tokens: 0, output_tokens: 0, estimated_cost_usd: null, analysis_plan_code: context.planCode,
+    metadata: { purpose: "vision_request_failed", request_id: failure.requestId, role: failure.role,
+      latency_ms: failure.latencyMs, http_status: failure.status, error_code: failure.code,
+      cost_unknown: true, requires_provider_reconciliation: true },
+  });
+  if (saveError) throw new Error("deepinfra_failure_usage_write_failed");
 }
 
 function processingRetryDelayMs(attemptCount: unknown) {
@@ -590,6 +618,22 @@ export async function processMonitoriaEventCore(
       }
     }
 
+    // The primary and failure descriptor are durable before auxiliary accounting.
+    // If accounting fails, recovery reuses this result without another model call.
+    if (outcome.failedVerification) await recordDeepInfraFailure(supabase,
+      { organizationId, cameraId, analysisJobId, planCode }, outcome.failedVerification);
+
+    for (const attempt of uniqueAttempts) {
+      if (attempt.responseId === finalAnalysis.responseId) continue;
+      await recordAuxiliaryUsage(supabase, {
+        organizationId,
+        cameraId,
+        analysisJobId,
+        planCode,
+        attempt,
+      });
+    }
+
     const { data: completed, error: completionError } = await supabase.rpc(
       "complete_agent_analysis_job",
       {
@@ -648,16 +692,6 @@ export async function processMonitoriaEventCore(
         .contains("metadata", { response_id: finalAnalysis.responseId }),
     ]);
 
-    for (const attempt of uniqueAttempts) {
-      if (attempt.responseId === finalAnalysis.responseId) continue;
-      await recordAuxiliaryUsage(supabase, {
-        organizationId,
-        cameraId,
-        analysisJobId,
-        planCode,
-        attempt,
-      });
-    }
 
     const nano = uniqueAttempts.find((attempt) => attempt.model.includes("nano"));
     const mini = uniqueAttempts.find((attempt) => attempt.model.includes("mini"));
@@ -812,10 +846,9 @@ export async function processMonitoriaEventCore(
       vehicleContinuity,
     };
   } catch (error) {
-    if (error instanceof DeepInfraResponseError) {
-      await recordAuxiliaryUsage(supabase, { organizationId, cameraId, analysisJobId,
-        planCode: String(ingestion.analysis_context?.planCode ?? "intensive"),
-        attempt: error.paidCall, purpose: "vision_failed_response" });
+    if (error instanceof DeepInfraResponseError || error instanceof DeepInfraRequestError) {
+      await recordDeepInfraFailure(supabase, { organizationId, cameraId, analysisJobId,
+        planCode: String(ingestion.analysis_context?.planCode ?? "intensive") }, describeDeepInfraFailure(error));
     }
     const message = sanitizePostgresText(
       error instanceof Error ? error.message : String(error),

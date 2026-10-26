@@ -62,7 +62,9 @@ export async function GET(request: NextRequest) {
   const concurrency = Math.min(configuredConcurrency, Math.max(1, candidates.length));
 
   async function worker() {
-    while (cursor < candidates.length) {
+    // One event can spend 270s in inference. Leave time for DB finalization;
+    // unstarted receipts remain durable for the next cron invocation.
+    while (cursor < candidates.length && Date.now() - now.getTime() < 15_000) {
       const index = cursor++;
       const row = candidates[index];
       if (!row) continue;

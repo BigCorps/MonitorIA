@@ -154,3 +154,81 @@ test("absence guard preserves an observed action with a negative modifier", asyn
   assert.equal(result.observations.length, 1);
   assert.equal(result.requiresReview, false);
 });
+
+test("DeepInfra transport failure exposes only safe accounting identifiers", async () => {
+  const failing = new OpenAI({ apiKey: "test-only-key", baseURL: "https://api.deepinfra.com/v1/openai", maxRetries: 0,
+    fetch: async () => new Response(JSON.stringify({ error: { message: "private provider message" } }), { status: 503 }),
+  });
+  const { DeepInfraRequestError } = await import("../src/vision/deepinfra-provider");
+  await assert.rejects(new DeepInfraVisionProvider({ client: failing }).analyzeEvent(input()), (error: unknown) => {
+    assert.ok(error instanceof DeepInfraRequestError);
+    assert.equal(error.status, 503);
+    assert.equal(error.role, "primary");
+    assert.match(error.requestId, /^[a-f0-9-]{36}$/);
+    assert.equal(error.message, "deepinfra_request_failed");
+    assert.ok(!JSON.stringify(error).includes("private provider message"));
+    return true;
+  });
+});
+
+test("failed Ling verification retains completed primary and records the failure once", async () => {
+  const { analyzeEventThroughGateway } = await import("../src/vision/inference-gateway");
+  const previousFetch = globalThis.fetch;
+  const names = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "DEEPINFRA_API_KEY", "MONITORIA_VIP_VISION_MODEL"] as const;
+  const previous = names.map(name => process.env[name]);
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only-service-key";
+  process.env.DEEPINFRA_API_KEY = "test-only-key";
+  process.env.MONITORIA_VIP_VISION_MODEL = VIP_LING_MODEL;
+  let calls = 0;
+  const sample = input();
+  sample.profile.visualEntities = [{ id: "77777777-7777-4777-8777-777777777777", name: "Porta", type: "access_barrier",
+    polygon: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }],
+    stateDefinitions: [{ state: "open", description: "Aberta" }, { state: "closed", description: "Fechada" }],
+    primaryOperationalMarker: true, minConfidence: 0.8, reliability: "high" }];
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("supabase.co")) return new Response(JSON.stringify({ id: "vip-project" }), { status: 200, headers: { "content-type": "application/json" } });
+    calls++;
+    if (calls === 2) return new Response(JSON.stringify({ error: { message: "unavailable" } }), { status: 503 });
+    return new Response(JSON.stringify({ id: "primary-paid-response", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const outcome = await analyzeEventThroughGateway(sample, "intensive");
+    assert.equal(calls, 2);
+    assert.equal(outcome.failedVerification?.role, "verifier");
+    assert.equal(outcome.failedVerification?.usage, null);
+    assert.ok(JSON.parse(JSON.stringify(outcome)).failedVerification.requestId);
+    assert.equal(outcome.final.responseId, "primary-paid-response");
+    assert.equal(outcome.attempts.length, 1);
+    assert.equal(outcome.verified, false);
+    assert.equal(outcome.final.event.requiresReview, true);
+    assert.ok(outcome.final.event.reviewReasons.includes("verification_provider_failed"));
+    assert.equal(outcome.final.usage.outputTokens, 200);
+  } finally {
+    globalThis.fetch = previousFetch;
+    names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
+  }
+});
+
+test("missing provider usage or response id remains an unknown-cost failure", async () => {
+  const { DeepInfraRequestError, describeDeepInfraFailure } = await import("../src/vision/deepinfra-provider");
+  for (const missing of ["usage", "id"]) {
+    const mock = new OpenAI({ apiKey: "test-only-key", baseURL: "https://api.deepinfra.com/v1/openai", maxRetries: 0,
+      fetch: async () => {
+        const response: any = { id: "test-response", choices: [{ message: { content: JSON.stringify(event) }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 } };
+        delete response[missing];
+        return new Response(JSON.stringify(response), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    await assert.rejects(new DeepInfraVisionProvider({ client: mock }).analyzeEvent(input()), (error: unknown) => {
+      assert.ok(error instanceof DeepInfraRequestError);
+      const descriptor = JSON.parse(JSON.stringify(describeDeepInfraFailure(error)));
+      assert.equal(descriptor.usage, null);
+      assert.equal(descriptor.responseId, null);
+      assert.ok(descriptor.requestId);
+      return true;
+    });
+  }
+});

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { normalizeLingEvent, LING_EVENT_RULES } from "./ling-event-rules";
@@ -10,12 +11,33 @@ import { buildVisionEventContext, buildVisionInstructions, buildVisionStableCont
 import { childSafetyClassificationEnabled, normalizeChildSafetyOutput } from "./child-safety";
 import { buildCameraProfileContext, buildCameraProfileInstructions } from "./profile-prompt";
 import type { OpenAIVisionProviderOptions } from "./openai-provider";
-import type { AnalyzeCameraProfileInput, AnalyzeEventInput, CameraProfileAnalysisResult, VisionAnalysisResult, VisionProvider, VisionUsage } from "./types";
+import type { AnalyzeCameraProfileInput, AnalyzeEventInput, CameraProfileAnalysisResult, VisionAnalysisResult, VisionProvider, VisionUsage, VisionCallFailure } from "./types";
 
 type PaidDeepInfraCall = { provider: string; model: string; responseId: string; latencyMs: number; usage: VisionUsage; role: "primary" | "verifier" };
 export class DeepInfraResponseError extends Error {
   constructor(message: string, readonly paidCall: PaidDeepInfraCall) { super(message); this.name = "DeepInfraResponseError"; }
 }
+
+export class DeepInfraRequestError extends Error {
+  readonly requestId = randomUUID();
+  constructor(readonly latencyMs: number, readonly role: "primary" | "verifier", readonly status: number | null, timeout: boolean) {
+    super(timeout ? "deepinfra_request_timeout" : "deepinfra_request_failed");
+    this.name = "DeepInfraRequestError";
+  }
+}
+
+export function describeDeepInfraFailure(error: DeepInfraRequestError | DeepInfraResponseError): VisionCallFailure {
+  if (error instanceof DeepInfraResponseError) return {
+    ...error.paidCall, provider: "deepinfra", requestId: error.paidCall.responseId,
+    code: error.message, status: null,
+  };
+  return { provider: "deepinfra", model: VIP_LING_MODEL, role: error.role,
+    requestId: error.requestId, responseId: null, usage: null, latencyMs: error.latencyMs,
+    status: error.status, code: error.message };
+}
+
+export const DEEPINFRA_PRIMARY_TIMEOUT_MS = 180_000;
+export const DEEPINFRA_VERIFIER_TIMEOUT_MS = 90_000;
 
 /** DeepInfra image pilot; no global OpenAI endpoint or key is changed. */
 export class DeepInfraVisionProvider implements VisionProvider {
@@ -28,7 +50,7 @@ export class DeepInfraVisionProvider implements VisionProvider {
     this.client = options.client ?? new OpenAI({
       apiKey,
       baseURL: "https://api.deepinfra.com/v1/openai",
-      timeout: 120_000,
+      timeout: DEEPINFRA_PRIMARY_TIMEOUT_MS,
       maxRetries: 0,
     });
     const requested = Number(options.maxOutputTokens ?? 4000);
@@ -59,6 +81,10 @@ export class DeepInfraVisionProvider implements VisionProvider {
           ...imageUrls.map((url) => ({ type: "image_url" as const, image_url: { url } })),
         ],
       }],
+    }, { timeout: role === "verifier" ? DEEPINFRA_VERIFIER_TIMEOUT_MS : DEEPINFRA_PRIMARY_TIMEOUT_MS }).catch((error: unknown) => {
+      throw new DeepInfraRequestError(Math.round(performance.now() - started), role,
+        error instanceof OpenAI.APIError ? error.status ?? null : null,
+        error instanceof OpenAI.APIConnectionTimeoutError);
     });
     const usage: VisionUsage | null = response.usage ? {
       inputTokens: response.usage.prompt_tokens, cachedInputTokens: response.usage.prompt_tokens_details?.cached_tokens ?? 0,
@@ -67,7 +93,7 @@ export class DeepInfraVisionProvider implements VisionProvider {
     } : null;
     const fail = (message: string) => usage && response.id
       ? new DeepInfraResponseError(message, { provider: "deepinfra", model: VIP_LING_MODEL, responseId: response.id, latencyMs: Math.round(performance.now() - started), usage, role })
-      : new Error(message);
+      : new DeepInfraRequestError(Math.round(performance.now() - started), role, null, false);
     const choice = response.choices[0];
     if (!response.id || !choice?.message.content || choice.finish_reason !== "stop") {
       throw fail(`deepinfra_incomplete_structured_response:finish=${choice?.finish_reason ?? "missing"};tokens=${response.usage?.completion_tokens ?? 0};id=${Boolean(response.id)};content=${Boolean(choice?.message.content)}`);
@@ -79,7 +105,7 @@ export class DeepInfraVisionProvider implements VisionProvider {
       // Never include images, model output or secrets in errors/logs.
       throw fail("deepinfra_invalid_structured_response");
     }
-    if (!response.usage) throw new Error("deepinfra_usage_missing");
+    if (!response.usage) throw new DeepInfraRequestError(Math.round(performance.now() - started), role, null, false);
     return {
       payload,
       provider: "deepinfra",

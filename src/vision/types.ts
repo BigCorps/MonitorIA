@@ -104,7 +104,20 @@ export interface VisionAnalysisAttempt
   route?: VisionRouteCode;
 }
 
+export interface VisionCallFailure {
+  provider: "deepinfra";
+  model: string;
+  role: "primary" | "verifier";
+  requestId: string;
+  responseId: string | null;
+  usage: VisionUsage | null;
+  latencyMs: number;
+  status: number | null;
+  code: string;
+}
+
 export interface VisionPlanOutcome {
+  failedVerification?: VisionCallFailure;
   final: VisionAnalysisResult;
   attempts: VisionAnalysisAttempt[];
   escalated: boolean;

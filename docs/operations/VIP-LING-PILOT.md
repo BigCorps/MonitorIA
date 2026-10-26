@@ -31,3 +31,21 @@ A flag MONITORIA_DEEPINFRA_EVAL_RUN permanece disabled: sem novos testes automá
 
 Reversão: remover o seletor de visão VIP e publicar novo deploy; retorna Luna.
 Chaves OpenAI e DeepInfra não precisam ser removidas para reverter.
+
+## Recuperação e medição — 26/10
+
+A chamada principal agora aguarda180s e a verificação90s (máximo270s de
+inferência por acontecimento, dentro das rotas300s). O recovery só inicia
+novos recibos nos primeiros15s da execução; os demais ficam para a próxima
+invocação. Isso não descarta acontecimentos nem limita câmeras.
+
+Falha da verificação DeepInfra preserva a primária, com verified=false,
+requiresReview=true e reviewReasons=verification_provider_failed. Nenhuma
+segunda IA é chamada silenciosamente. O checkpoint guarda também a falha
+antes da contabilidade auxiliar; retry de persistência reutiliza a primária.
+
+Falhas sem usage/id têm request_id local e estimated_cost_usd=NULL,
+metadata.cost_unknown=true e requires_provider_reconciliation=true. Contar
+essas linhas separadamente: SUM(estimated_cost_usd) é apenas custo conhecido,
+nunca custo total conciliado. Falhas com usage continuam por response_id.
+A ausência de cobrança retornada exige conciliação com a conta DeepInfra.
