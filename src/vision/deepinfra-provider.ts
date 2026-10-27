@@ -185,7 +185,8 @@ export class DeepInfraVisionProvider implements VisionProvider {
       `${input.organizationId}:${input.profile.cameraId}:${input.profile.profileVersion}`,
     );
     try {
-      return { ...result, event: normalizeLingEvent(normalizeChildSafetyOutput(sanitizePostgresJson(payload), childSafetyEnabled)) };
+      return { ...result, event: normalizeLingEvent(normalizeChildSafetyOutput(sanitizePostgresJson(payload), childSafetyEnabled), input.frames,
+        input.profile.visualEntities.filter((entity) => entity.primaryOperationalMarker && entity.type === "access_barrier").map((entity) => entity.id)) };
     } catch {
       throw new DeepInfraResponseError("deepinfra_invalid_event_response", { ...result, role: input.verificationCandidate ? "verifier" : "primary" });
     }

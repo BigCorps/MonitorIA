@@ -196,10 +196,16 @@ export async function analyzeEventThroughGateway(
   const recoveryMetadata = { recoveryFallback, recoveryReason, providerCircuit: circuitPermit?.decision };
   if (!execution.model) throw new Error("Rota generativa sem modelo configurado.");
 
+  // A configured operational marker needs temporal evidence even on the
+  // economic Ling route. Select endpoints from frames actually available.
+  const needsMarkerSequence = execution.model === VIP_LING_MODEL && execution.route === "economic" &&
+    input.profile.visualEntities.some((entity) => entity.primaryOperationalMarker && entity.type === "access_barrier");
+  const markerFrames = needsMarkerSequence ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)) : [];
   const routedInput: AnalyzeEventInput = {
     ...input,
     analysisMode: execution.mode,
-    frames: selectFrames(
+    frames: markerFrames.length >= 2 ? markerFrames.filter((frame) =>
+      frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
       input,
       execution.route,
       execution.maximumFrames,
