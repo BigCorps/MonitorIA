@@ -10,6 +10,7 @@ async function setup(){
   create table public.cameras(id uuid primary key,organization_id uuid);
   create table public.operational_sessions(id uuid primary key,organization_id uuid,camera_id uuid,ended_at timestamptz);`);
   await db.exec(readFileSync("supabase/migrations/20261027190220_pdv_visual_queue_off.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261027194524_pdv_visual_retry_off.sql","utf8"));
   await db.query("insert into organizations values ($1),($2)",[org,other]);
   await db.query("insert into cameras values($1,$2)",[camera,org]);
   await db.query("insert into operational_sessions values($1,$2,$3,now())",[session,org,camera]);
@@ -49,5 +50,16 @@ test("desabilitar gate impede conclusão e tentativas são limitadas por sessão
   for(let i=0;i<2;i++){await db.query("update pdv_visual_jobs set leased_until=now()-interval '1 second' where id=$1",[id]);assert.ok(await claim(db));}
   await db.query("update pdv_visual_jobs set leased_until=now()-interval '1 second' where id=$1",[id]);assert.equal(await claim(db),null);
   assert.ok(await enqueue(db,org,2));assert.equal(await claim(db),null);
+ }finally{await db.close();}
+});
+
+test("retry usa fencing e backoff sem consumir nova tentativa imediatamente",async()=>{
+ const db=await setup();try{
+  await db.query("update pdv_visual_pilot_gates set enabled=true where organization_id=$1",[org]);
+  const id=await enqueue(db);const a=await claim(db);assert.ok(a);
+  const retry=async(t:string)=>(await db.query<{ok:boolean}>("select pdv_visual_retry($1,$2,$3) ok",[org,id,t])).rows[0]!.ok;
+  assert.equal(await retry(other),false);assert.equal(await retry(a.token),true);assert.equal(await claim(db),null);
+  await db.query("update pdv_visual_jobs set retry_after=now()-interval '1 second' where id=$1",[id]);
+  const b=await claim(db);assert.ok(b);assert.notEqual(a.token,b.token);assert.equal(await retry(a.token),false);
  }finally{await db.close();}
 });

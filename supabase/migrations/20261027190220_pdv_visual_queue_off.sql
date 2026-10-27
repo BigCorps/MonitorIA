@@ -63,11 +63,12 @@ end $fn$;
 create function public.pdv_visual_claim(p_org uuid,p_lease_seconds integer)
 returns table(job_id uuid,token uuid,session_id uuid,camera_id uuid,input_digest text,deadline timestamptz)
 language plpgsql security invoker set search_path='' as $fn$
-declare selected uuid; now_at timestamptz:=clock_timestamp();
+declare selected uuid; now_at timestamptz;
 begin
   if p_org is null or p_lease_seconds is null or p_lease_seconds not between 30 and 300 then return; end if;
   perform 1 from public.pdv_visual_pilot_gates where organization_id=p_org and enabled for update;
   if not found then return; end if;
+  now_at:=clock_timestamp();
   update public.pdv_visual_jobs j set state='exhausted',lease_token=null,leased_until=null,updated_at=now_at
    where j.organization_id=p_org and j.state in ('pending','leased') and (j.deadline<=now_at or (j.state='leased' and j.leased_until<=now_at and j.attempts>=3));
   update public.pdv_visual_jobs j set state='pending',lease_token=null,leased_until=null,updated_at=now_at

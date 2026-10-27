@@ -14,6 +14,11 @@ export function makeVisualQueue(rpc:VisualQueueRpc,organizationId:string){
     return result.data;
   }
   return {
+    async retry(jobId:string,token:string):Promise<boolean>{
+      if(!safeId(jobId)||!safeId(token))throw new Error("pdv_visual_result_invalid");
+      const data=await call("pdv_visual_retry",{p_job:jobId,p_token:token});
+      if(typeof data!=="boolean")throw new Error("pdv_visual_queue_response_invalid");return data;
+    },
     async enqueue(input:{sessionId:string;cameraId:string;revision:number;inputDigest:string;deadline:string}):Promise<string|null>{
       if(!safeId(input.sessionId)||!safeId(input.cameraId)||!Number.isInteger(input.revision)||input.revision<1||input.revision>1000||
          !/^[a-f0-9]{64}$/.test(input.inputDigest)||!iso(input.deadline))throw new Error("pdv_visual_job_invalid");

@@ -1,5 +1,6 @@
+import {sanitizeVisualResult} from "./visual-result";
 import {createHash} from "node:crypto";
-import {pilotManifestSchema} from "./pilot-manifest";
+import {visualJobSpecSchema,visualJobSpecDigest,hydrateVisualJobSpec} from "./visual-job-spec";
 import {makeVisualQueue,type VisualQueueRpc,type VisualJob,type VisualFinishReason} from "./visual-queue";
 
 /** O resolvedor é confiável, server-side e deve revalidar consentimento,
@@ -9,7 +10,8 @@ export type VisualWorkerDependencies=Readonly<{
   rpc:VisualQueueRpc;
   organizationId:string;
   enabled:boolean;
-  resolveAuthorized:(job:VisualJob)=>Promise<unknown|null>;
+  resolveAuthorized:(job:VisualJob)=>Promise<{spec:unknown;localEvidence:readonly {assetId:string;sha256:string;filePath:string}[]}|null>;
+  /** Must await complete process-group shutdown before rejecting. */
   process:(manifest:unknown,deadline:string)=>Promise<unknown>;
 }>;
 export type VisualWorkerOutcome=Readonly<{status:"off"|"idle"|"recorded"|"lease_lost"|"unavailable"}>;
@@ -39,17 +41,20 @@ export async function runVisualWorkerOnce(deps:VisualWorkerDependencies):Promise
   if(!job)return {status:"idle"};
   let reason:VisualFinishReason="processing_failed";
   try{
-    const raw=await deps.resolveAuthorized(job);
-    const parsed=pilotManifestSchema.safeParse(raw);
+    // Falha operacional agenda retry com fencing; o limite persistente
+    // de tentativas permite recuperação sem marcar a sessão como concluída.
+    let raw:Awaited<ReturnType<VisualWorkerDependencies["resolveAuthorized"]>>;
+    try{raw=await deps.resolveAuthorized(job);}catch{try{await queue.retry(job.jobId,job.token);}catch{}return {status:"unavailable"};}
+    const parsed=visualJobSpecSchema.safeParse(raw?.spec);
     if(!parsed.success||parsed.data.organizationId!==deps.organizationId||parsed.data.sessionId!==job.sessionId||
-       parsed.data.cameraId!==job.cameraId||Date.parse(parsed.data.deadline)!==Date.parse(job.deadline)||visualManifestDigest(parsed.data)!==job.inputDigest)
+       parsed.data.cameraId!==job.cameraId||visualJobSpecDigest(parsed.data)!==job.inputDigest)
       throw new Error("pdv_visual_manifest_rejected");
+    const manifest=hydrateVisualJobSpec(parsed.data,raw!.localEvidence,job.deadline);
     if(Date.parse(job.deadline)<=Date.now())reason="deadline";
     else {
-      const value=await deps.process(parsed.data,job.deadline);
-      if(!value||typeof value!=="object")throw new Error("pdv_visual_output_invalid");
-      const result=value as {status?:unknown;reason?:unknown};
-      if(result.status!=="inconclusive"||typeof result.reason!=="string")throw new Error("pdv_visual_output_invalid");
+      let value:unknown;
+      try{value=await deps.process(manifest,job.deadline);}catch{try{await queue.retry(job.jobId,job.token);}catch{}return {status:"unavailable"};}
+      const result=sanitizeVisualResult(value,{...parsed.data,evidenceIds:parsed.data.clips.map(c=>c.assetId)});
       reason=reasons.has(result.reason as VisualFinishReason)?result.reason as VisualFinishReason:"processing_failed";
     }
   }catch{/* Não registrar dados privados, caminhos ou erros do fornecedor. */}
