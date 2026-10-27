@@ -549,3 +549,35 @@ test("unsupported barrier narrative is suppressed without corrupting unrelated v
   assert.equal(missing.requiresReview, true);
   assert.equal(missing.headline, "Estado da abertura precisa de revisão");
 });
+
+test("Ling child triage excludes staff, staff/ignore zones and occluded people while preserving eligible children", async () => {
+  const { normalizeLingAgeScope } = await import("../src/vision/ling-event-rules");
+  const { EmptyPersonAppearance } = await import("../src/contracts/person-memory");
+  const profile = input().profile;
+  profile.monitoringGoals.push("PROINF_CHILD_ADULT_CLASSIFICATION");
+  const publicId = "77777777-7777-4777-8777-777777777777", staffId = "88888888-8888-4888-8888-888888888888", ignoreId = "99999999-9999-4999-8999-999999999999";
+  const polygon = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }];
+  profile.zones = [{ id: publicId, name: "Clientes", type: "service", personRoleHint: "customer", description: "Público", polygon },
+    { id: staffId, name: "Balcão interno", type: "service", personRoleHint: "staff", description: "Trabalho", polygon },
+    { id: ignoreId, name: "Ignorar", type: "ignore", personRoleHint: "none", description: "Exclusão", polygon }];
+  const person = { localTrackId: "P1", role: "customer", roleConfidence: 0.8, upperClothingColor: "gray", lowerClothingColor: "unknown", accessories: [], carrying: [], zoneIds: [publicId], appearance: { ...EmptyPersonAppearance, visibility: "clear" }, confidence: 0.8, apparentAgeGroup: "child", apparentAgeGroupConfidence: 0.7 };
+  for (const override of [{ role: "staff" }, { zoneIds: [staffId] }, { zoneIds: [ignoreId] }, { zoneIds: [] }, { appearance: { ...person.appearance, visibility: "partial" } }]) {
+    const result = normalizeLingAgeScope({ ...event, summary: "Uma criança observa a entrada.", tags: ["probable_child"], people: [{ ...person, ...override }] }, profile);
+    assert.equal(result.people[0].apparentAgeGroup, "unknown");
+    assert.equal(result.people[0].apparentAgeGroupConfidence, 0);
+    assert.ok(!result.tags.includes("probable_child"));
+    assert.ok(!result.summary.includes("criança"));
+  }
+  const valid = normalizeLingAgeScope({ ...event, summary: "Uma criança na área pública.", people: [person] }, profile);
+  assert.equal(valid.people[0].apparentAgeGroup, "child");
+  assert.ok(valid.tags.includes("probable_child"));
+  assert.equal(valid.requiresReview, true);
+  const mixed = normalizeLingAgeScope({ ...event, summary: "Criança no público e criança atrás do balcão.", people: [person, { ...person, localTrackId: "P2", role: "staff", zoneIds: [staffId] }] }, profile);
+  assert.ok(mixed.tags.includes("probable_child"));
+  assert.equal(mixed.people[1].apparentAgeGroup, "unknown");
+  assert.ok(!mixed.summary.includes("criança"));
+  profile.zones.push({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Restrita", type: "restricted", personRoleHint: "none", description: "Restrita", polygon });
+  assert.equal(normalizeLingAgeScope({ ...event, people: [{ ...person, zoneIds: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] }] }, profile).people[0].apparentAgeGroup, "unknown");
+  profile.monitoringGoals = [];
+  assert.equal(normalizeLingAgeScope({ ...event, people: [person] }, profile).people[0].apparentAgeGroup, "unknown");
+});

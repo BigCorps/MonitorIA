@@ -1,8 +1,41 @@
 import { AnalyzedEventSchema, type AnalyzedEvent } from "../contracts/analyzed-event";
 import type { EventFrame } from "./types";
+import type { CameraProfile } from "../contracts/camera-profile";
+import { childSafetyClassificationEnabled } from "./child-safety";
+
+/** Age triage is not staff monitoring and cannot rely on an occluded silhouette. */
+export function normalizeLingAgeScope(value: unknown, profile: CameraProfile): AnalyzedEvent {
+  const event = AnalyzedEventSchema.parse(value);
+  const enabled = childSafetyClassificationEnabled(profile);
+  const excluded = new Set(profile.zones.filter((zone) => zone.personRoleHint === "staff" || zone.type === "ignore" || zone.type === "restricted").map((zone) => zone.id));
+  const eligible = new Set(profile.zones.filter((zone) => !excluded.has(zone.id)).map((zone) => zone.id));
+  const people = event.people.map((person) => {
+    const inScope = enabled && person.role !== "staff" && !person.zoneIds.some((id) => excluded.has(id)) &&
+      person.zoneIds.some((id) => eligible.has(id)) && person.appearance.visibility === "clear";
+    return inScope ? person : { ...person, apparentAgeGroup: "unknown" as const, apparentAgeGroupConfidence: 0 };
+  });
+  const child = people.some((person) => person.apparentAgeGroup === "child" && person.apparentAgeGroupConfidence >= 0.6);
+  const adult = people.some((person) => person.apparentAgeGroup === "adult" && person.apparentAgeGroupConfidence >= 0.6);
+  const rejectedChild = event.people.some((person, index) => person.apparentAgeGroup === "child" && people[index].apparentAgeGroup === "unknown");
+  const tags = event.tags.filter((tag) => tag !== "probable_child" && tag !== "adult_present");
+  if (child) tags.push("probable_child");
+  if (adult) tags.push("adult_present");
+  // Descriptive prose must not keep a child claim rejected in structured data.
+  const neutral = (text: string) => child && !rejectedChild ? text : text.replace(/\bcrianças\b/giu, "pessoas").replace(/\bcriança\b/giu, "pessoa");
+  return AnalyzedEventSchema.parse({ ...event, people, tags,
+    headline: neutral(event.headline), summary: neutral(event.summary),
+    observations: event.observations.map((item) => ({ ...item, description: neutral(item.description) })),
+    sessionSignals: event.sessionSignals.map((item) => ({ ...item, description: neutral(item.description) })),
+    entityRelations: event.entityRelations.map((item) => ({ ...item, description: neutral(item.description) })),
+    requiresReview: event.requiresReview || child || rejectedChild,
+    reviewReasons: [...new Set([...event.reviewReasons.filter((reason) => child || reason !== "child_age_group_requires_human_review"), ...(child ? ["child_age_group_requires_human_review"] : []), ...(rejectedChild ? ["child_classification_outside_scope_or_uncertain"] : [])])],
+  });
+}
 
 export const LING_EVENT_RULES = [
   "Regras obrigatórias para acontecimentos e categorias:",
+  "Classificação etária: somente quando habilitada, para pessoas claramente visíveis em zonas de público. Funcionários e pessoas nas zonas de trabalho atrás do balcão ou zonas ignore usam apparentAgeGroup=unknown e confiança 0. Determine o lado do balcão pela geometria, nunca pela altura aparente.",
+  "Pessoa sentada, corpo encoberto por balcão, sem escala corporal ou com aparência adolescente/ambígua usa unknown. child não significa menor de 18 anos. Não use criança no título, resumo, tags ou observações para pessoa excluída ou incerta.",
   "observations contém SOMENTE ações/presenças efetivamente observadas. Nunca crie observações para negar ações: 'ninguém entrou', 'nenhum veículo' e 'nenhum objeto removido' não são acontecimentos; omita essas entradas.",
   "Uma pessoa sentada, parcialmente encoberta ou ainda visível no último quadro NÃO saiu. Use person_exited somente quando a saída estiver visivelmente confirmada; em dúvida use person_present e requiresReview.",
   "person_entered exige entrada de pessoa observável. Pessoa já presente não entrou; carro/moto não são pessoas. Veículo estacionado usa vehicle_present, nunca person_entered.",

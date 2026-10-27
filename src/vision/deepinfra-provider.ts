@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
-import { normalizeLingEvent, LING_EVENT_RULES } from "./ling-event-rules";
+import { normalizeLingEvent, normalizeLingAgeScope, LING_EVENT_RULES } from "./ling-event-rules";
 import type { ZodTypeAny } from "zod";
 import { VIP_LING_MODEL } from "@/src/ai/model-policy";
 import { AnalyzedEventTransportSchema } from "../contracts/analyzed-event";
@@ -185,7 +185,7 @@ export class DeepInfraVisionProvider implements VisionProvider {
       `${input.organizationId}:${input.profile.cameraId}:${input.profile.profileVersion}`,
     );
     try {
-      return { ...result, event: normalizeLingEvent(normalizeChildSafetyOutput(sanitizePostgresJson(payload), childSafetyEnabled), input.frames,
+      return { ...result, event: normalizeLingEvent(normalizeLingAgeScope(normalizeChildSafetyOutput(sanitizePostgresJson(payload), childSafetyEnabled), input.profile), input.frames,
         input.profile.visualEntities.filter((entity) => entity.primaryOperationalMarker && entity.type === "access_barrier").map((entity) => entity.id)) };
     } catch {
       throw new DeepInfraResponseError("deepinfra_invalid_event_response", { ...result, role: input.verificationCandidate ? "verifier" : "primary" });
