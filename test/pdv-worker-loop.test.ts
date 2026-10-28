@@ -20,3 +20,11 @@ test("launcher validates status, suppresses private stderr, waits child close an
  await assert.rejects(()=>launchWorkerIteration(process.execPath,["-e","process.kill(process.pid,'SIGKILL')"],1000),WorkerTerminationUncertain);
  await assert.rejects(()=>launchWorkerIteration(process.execPath,["-e","process.exit(1)"],1000),WorkerTerminationUncertain);
 });
+
+test("discovery termina antes da reserva do worker e falha interrompe o ciclo",async()=>{
+ const {discoverThenProcess}=await import("../scripts/pdv/run-worker-loop");
+ const order:string[]=[];const signal=new AbortController().signal;
+ assert.equal(await discoverThenProcess(async()=>{order.push("discover");return "recorded";},async()=>{order.push("process");return "idle";},signal),"idle");
+ assert.deepEqual(order,["discover","process"]);
+ assert.equal(await discoverThenProcess(async()=>"unavailable",async()=>{throw new Error("must not run");},signal),"unavailable");
+});

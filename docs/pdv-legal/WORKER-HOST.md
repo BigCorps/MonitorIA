@@ -72,3 +72,21 @@ WantedBy=multi-user.target
 O serviço encerra todo o cgroup ao parar, inclusive subprocessos que criaram outro grupo de processo. A parada pelo systemd é deliberadamente limitada a dois segundos; pode interromper o trabalho em andamento, que será recuperado pelo lease. Isso é diferente do SIGTERM enviado apenas ao loop pelo operador, que espera a iteração atual. Código 2 exige verificação e reinício manual. Não habilitar `RestartForceExitStatus=2`.
 
 No host de homologação, provocar timeout, encerramento por sinal e falha do processo principal; verificar `systemctl show -p MainPID -p ControlGroup -p Result` e que o cgroup foi esvaziado antes de reiniciar. Também conferir que nenhum outro host está rodando o mesmo piloto enquanto essa proteção não tiver sido validada. O timeout de 145s do launcher mais o teardown de 2s foi escolhido para caber na reserva de 150s, mas **não substitui teste de cgroup, relógio e scheduling no hardware real nem comprova segurança multihost**. Se esse envelope não for garantido, manter uma única máquina piloto autorizada e desabilitar retomada automática até resolver o supervisor.
+
+## Origem dos horários: limite atual do piloto
+
+A conclusão de clipes do Agent atual informa duração, hash e estado, mas não
+informa um timestamp absoluto comprovado do primeiro quadro. A descoberta usa
+somente `pdv_visual_evidence_timings` aprovados e vinculados ao hash exato do
+arquivo. Não copia `clip_starts_at` da solicitação para preencher essa tabela.
+Uma calibração de câmera não aprova automaticamente todos os clipes seguintes.
+
+Assim, o piloto pode processar automaticamente os materiais já verificados,
+mas a aprovação temporal de novos clipes ainda exige medição autorizada.
+Eliminar essa intervenção requer validar uma fonte temporal confiável no
+protocolo de evidências, potencialmente uma evolução separada do Agent. Não
+houve alteração em `agent/**`, instaladores ou releases nesta implementação.
+Antes de propor qualquer publicação nativa, medir o comportamento dos clipes
+reais e preparar uma mudança compatível, com testes de relógios, reinício,
+segmentos faltantes, remux/transcodificação e atraso da API. Não declarar
+monitoramento contínuo por compra com base apenas em clipes de acontecimentos.

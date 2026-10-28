@@ -32,6 +32,13 @@ const pause=(ms:number,signal:AbortSignal)=>new Promise<void>(resolve=>{
  const finish=()=>{clearTimeout(timer);signal.removeEventListener("abort",finish);resolve();};
  const timer=setTimeout(finish,ms);signal.addEventListener("abort",finish,{once:true});
 });
+/** Discovery finishes before a worker can acquire a lease. No overlap. */
+export async function discoverThenProcess(discover:()=>Promise<IterationStatus>,process:()=>Promise<IterationStatus>,signal:AbortSignal):Promise<IterationStatus>{
+ const found=await discover();
+ if(signal.aborted||found==="off")return "off";
+ if(found==="unavailable")return "unavailable";
+ return process();
+}
 export async function runVisualWorkerLoop(input:{enabled:boolean;signal:AbortSignal;maxIterations?:number;once:()=>Promise<IterationStatus>;wait?:(ms:number,signal:AbortSignal)=>Promise<void>}){
  if(!input.enabled)return {status:"off" as const,iterations:0};
  const max=input.maxIterations??10000;
@@ -55,7 +62,9 @@ async function main(){
  const controller=new AbortController();
  const stop=()=>controller.abort();process.once("SIGTERM",stop);process.once("SIGINT",stop);
  try{
-  const result=await runVisualWorkerLoop({enabled,signal:controller.signal,once:()=>launchWorkerIteration(process.execPath,["--import","tsx",resolve("scripts/pdv/visual-worker.ts")])});
+  const result=await runVisualWorkerLoop({enabled,signal:controller.signal,once:()=>discoverThenProcess(
+    ()=>launchWorkerIteration(process.execPath,["--import","tsx",resolve("scripts/pdv/discover-jobs.ts")],25000),
+    ()=>launchWorkerIteration(process.execPath,["--import","tsx",resolve("scripts/pdv/visual-worker.ts")]),controller.signal)});
   process.stdout.write(JSON.stringify(result)+"\n");if(result.status==="halted")process.exitCode=2;
  }finally{process.removeListener("SIGTERM",stop);process.removeListener("SIGINT",stop);}
 }
