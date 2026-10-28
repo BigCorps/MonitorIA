@@ -15,3 +15,8 @@ test("measured source cadence may authorize sparse sampling without hiding its c
  assert.equal(result.status,"submitted");
  const parsed=JSON.parse(c.body);assert.equal(parsed.sequence.coverage.maximumGapMs,4750);assert.equal(parsed.sequence.coverage.sessionComplete,false);
 });
+test("capability expiring during sampling is retryable rather than a terminal video gap",async()=>{
+ const c=deps(),sample=c.d.sample!;let now=time;
+ const result=await uploadPdvSequence(input,{...c.d,nowMs:()=>now,sample:async(...args)=>{const s=await sample(...args);now=time+60000;return s;}});
+ assert.equal(result.status,"denied");assert.equal(c.calls,0);
+});

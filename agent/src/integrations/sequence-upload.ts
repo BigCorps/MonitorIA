@@ -37,7 +37,7 @@ export async function uploadPdvSequence(input:SequenceUploadInput,deps:SequenceU
   // Coverage still declares the larger selected-image gap to the backend.
   const measuredSource=(sampled as unknown as {sourceMaximumGapMs?:unknown}).sourceMaximumGapMs;
   const sourceGap=typeof measuredSource==="number"&&Number.isFinite(measuredSource)&&measuredSource>0?measuredSource:gap;
-  const permission=check(sourceGap);if(!permission.allowed)return {status:"inconclusive" as const,reason:"sampling_or_authorization" as const};
+  const permission=check(sourceGap);if(!permission.allowed)return permission.reason==="source_incompatible"?{status:"inconclusive" as const,reason:"sampling_or_authorization" as const}:{status:"denied" as const};
   const sequence={version:1,...input.expected,terminalId:permission.assignment.terminalId,sessionId:input.sessionId,startedAt:input.startedAt,endedAt:input.endedAt,
    clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},
    frames:sampled.frames.map(({evidenceId,sequence,offsetMs})=>({evidenceId,sequence,offsetMs}))};

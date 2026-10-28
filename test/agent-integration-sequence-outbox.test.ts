@@ -55,3 +55,12 @@ test("failed copy is cleaned, crashed staging is recovered and stale assignment 
   now+=300001;assert.equal((await queue.drain({enabled:true,apiBaseUrl:"https://monitoria.cam",agentToken:"secret",assignmentFor:()=>assignment(start)})).status,"denied");assert.equal(calls,0);
  }finally{await rm(f.root,{recursive:true,force:true});}
 });
+test("authorization lost during sampling retains durable clip for fresh capability retry",async()=>{
+ const f=await fixture();let now=start,calls=0;
+ const queue=new PdvSequenceOutbox(f.directory,{now:()=>now,upload:async()=>{calls++;return calls===1?{status:"denied"}:{status:"submitted"};}});
+ try{await queue.enqueue({enabled:true,authenticatedAssignment:assignment(now),expected,sessionId:id,startedAt:new Date(start).toISOString(),endedAt:new Date(start+1000).toISOString(),filePath:f.media,sha256:f.sha256});
+  const context=()=>({enabled:true,apiBaseUrl:"https://monitoria.cam",agentToken:"secret",assignmentFor:()=>assignment(now)});
+  assert.equal((await queue.drain(context())).status,"denied");await access(path.join(f.directory,id,"clip.mp4"));
+  now+=30000;assert.equal((await queue.drain(context())).status,"submitted");assert.equal(calls,2);
+ }finally{await rm(f.root,{recursive:true,force:true});}
+});

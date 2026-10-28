@@ -1,5 +1,8 @@
 import os from "node:os";
 import { PdvSequenceOutbox } from "../integrations/sequence-outbox.js";
+import { PdvActivityCaptureManager } from "../integrations/activity-capture.js";
+import { pdvCaptureMode } from "../integrations/capture-mode.js";
+import { activeTimeline } from "./timeline.js";
 import { integrationClipInspection } from "../integrations/clip-inspection.js";
 import path from "node:path";
 import { rm } from "node:fs/promises";
@@ -38,7 +41,7 @@ let installed = false;
 type V102Service = any;
 
 async function pdvOutbox(service:V102Service):Promise<PdvSequenceOutbox>{
-  return service.__pdvSequenceOutboxPromise ??= resolveConfigDirectory().then(directory=>new PdvSequenceOutbox(path.join(directory,"pdv-temporal-outbox")));
+  return service.__pdvSequenceOutboxPromise ??= resolveConfigDirectory().then(directory=>new PdvSequenceOutbox(path.join(directory,"pdv-temporal-outbox"))).catch(error=>{delete service.__pdvSequenceOutboxPromise;throw error;});
 }
 async function tickPdvOutbox(service:V102Service){
   if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED!=="true"||service.__pdvOutboxBusy||service.shuttingDown||service.unauthorized||!service.config||!service.token||!service.cameras?.length)return;
@@ -48,6 +51,17 @@ async function tickPdvOutbox(service:V102Service){
       assignmentFor:cameraId=>service.cameras.find((camera:any)=>camera.id===cameraId)?.integrationCaptureAssignment});
   }catch{/* Optional PDV failures never interrupt ordinary monitoring. */}
   finally{service.__pdvOutboxBusy=false;}
+}
+async function tickPdvActivity(service:V102Service){
+  if(service.__pdvActivityBusy)return;
+  const enabled=()=>pdvCaptureMode(process.env)==="activity"&&!service.shuttingDown&&!service.unauthorized;
+  if(!enabled()){service.__pdvActivityCapture?.stop();return;}
+  service.__pdvActivityBusy=true;
+  try{
+    const manager:PdvActivityCaptureManager=service.__pdvActivityCapture??=new PdvActivityCaptureManager({enabled,cameraFor:id=>service.cameras?.find((c:any)=>c.id===id),sourceFor:id=>activeTimeline(id),outbox:()=>pdvOutbox(service)});
+    await manager.sync(service.cameras??[]);await manager.drain();
+  }catch{/* Optional capture cannot stop ordinary monitoring. */}
+  finally{service.__pdvActivityBusy=false;}
 }
 
 function classify(error: unknown): "retry" | "reject" | "unauthorized" {
@@ -440,7 +454,7 @@ async function processClip(service: V102Service, request: any) {
     });
     // Optional PDV path; never widens the ordinary event/image contract.
     const assignment=integrationCamera?.integrationCaptureAssignment;
-    if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED === "true" && assignment){
+    if(pdvCaptureMode(process.env)==="common_clip" && assignment){
       try{
         await (await pdvOutbox(service)).enqueue({enabled:true,authenticatedAssignment:assignment,
           expected:{organizationId:assignment.organizationId,cameraId:request.cameraId,zoneId:assignment.zoneId,branchId:assignment.branchId,terminalId:assignment.terminalId},
@@ -852,6 +866,10 @@ export function installV102Runtime() {
     if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED === "true"){
       const pdvTimer=setInterval(()=>void tickPdvOutbox(this),15000);
       this.timers.push(pdvTimer);void tickPdvOutbox(this);
+      if(process.env.MONITORIA_PDV_ACTIVITY_ENABLED === "true"){
+        const activityTimer=setInterval(()=>void tickPdvActivity(this),5000);
+        this.timers.push(activityTimer);void tickPdvActivity(this);
+      }
     }
     this.logger.info(`Runtime escalável MonitorIA ${AGENT_V102_VERSION} ativado.`);
     return result;
@@ -868,7 +886,7 @@ export function installV102Runtime() {
     const original = proto[method];
     proto[method] = async function(this: V102Service, ...args: any[]) {
       const payload = await original.apply(this, args);
-      return { ...payload, version: AGENT_V102_VERSION, runtimeArchitecture: "1.0.2" };
+      return { ...payload, version: AGENT_V102_VERSION, runtimeArchitecture: "1.0.2",...(this.__pdvActivityCapture?{pdvActivity:this.__pdvActivityCapture.snapshot()}:{}) };
     };
   }
 }
