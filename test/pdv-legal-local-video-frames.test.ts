@@ -23,3 +23,13 @@ test("recusa caminho relativo e data sem fuso",async()=>{
   await assert.rejects(()=>withLocalVideoFrames({filePath:"relative.mp4",clipStartedAt:"2026-10-27T12:00:00Z",sampleEveryMs:250,consume:async()=>null}),/input_invalid/);
   await assert.rejects(()=>withLocalVideoFrames({filePath:"/tmp/video.mp4",clipStartedAt:"2026-10-27T12:00:00",sampleEveryMs:250,consume:async()=>null}),/input_invalid/);
 });
+
+test("PTS inicial diferente de zero não desloca o horário verificado do primeiro quadro",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"pdv-pts-"));
+ try{
+  const video=join(dir,"offset.mp4");
+  execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc=size=64x64:rate=4:duration=2","-c:v","mpeg4","-output_ts_offset","5",video]);
+  const timestamps=await withLocalVideoFrames({filePath:video,clipStartedAt:"2026-10-27T12:00:00Z",sampleEveryMs:250,consume:async frames=>frames.map(f=>f.timestamp)});
+  assert.equal(timestamps[0],"2026-10-27T12:00:00.000Z");assert.equal(timestamps[7],"2026-10-27T12:00:01.750Z");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

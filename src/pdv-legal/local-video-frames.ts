@@ -48,11 +48,13 @@ export async function withLocalVideoFrames<T>(input:Readonly<{
       {timeout:120000,maxBuffer:128*1024});
     const frames:LocalVideoFrame[]=[];
     let totalBytes=0;
+    // clipStartedAt é o instante verificado do primeiro quadro, não o PTS 0.
+    const firstPts=timestamps[0]!;
     for(let i=0;i<indices.length;i++){
       const jpeg=await readFile(join(dir,String(i+1).padStart(6,"0")+".jpg"));
       totalBytes+=jpeg.length;
       if(jpeg.length>1024*1024||totalBytes>64*1024*1024)throw new Error("pdv_video_frame_size_invalid");
-      frames.push({timestamp:new Date(start+Math.round(timestamps[indices[i]!]!*1000)).toISOString(),jpeg});
+      frames.push({timestamp:new Date(start+Math.round((timestamps[indices[i]!]!-firstPts)*1000)).toISOString(),jpeg});
     }
     return await input.consume(frames);
   }finally{await rm(dir,{recursive:true,force:true});}
