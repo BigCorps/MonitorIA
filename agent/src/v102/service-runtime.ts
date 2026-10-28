@@ -1,4 +1,5 @@
 import os from "node:os";
+import { PdvSequenceOutbox } from "../integrations/sequence-outbox.js";
 import { integrationClipInspection } from "../integrations/clip-inspection.js";
 import path from "node:path";
 import { rm } from "node:fs/promises";
@@ -35,6 +36,19 @@ const proto = AgentService.prototype as any;
 let installed = false;
 
 type V102Service = any;
+
+async function pdvOutbox(service:V102Service):Promise<PdvSequenceOutbox>{
+  return service.__pdvSequenceOutboxPromise ??= resolveConfigDirectory().then(directory=>new PdvSequenceOutbox(path.join(directory,"pdv-temporal-outbox")));
+}
+async function tickPdvOutbox(service:V102Service){
+  if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED!=="true"||service.__pdvOutboxBusy||service.shuttingDown||service.unauthorized||!service.config||!service.token||!service.cameras?.length)return;
+  service.__pdvOutboxBusy=true;
+  try{
+    await (await pdvOutbox(service)).drain({enabled:true,apiBaseUrl:service.config.apiBaseUrl,agentToken:service.token,
+      assignmentFor:cameraId=>service.cameras.find((camera:any)=>camera.id===cameraId)?.integrationCaptureAssignment});
+  }catch{/* Optional PDV failures never interrupt ordinary monitoring. */}
+  finally{service.__pdvOutboxBusy=false;}
+}
 
 function classify(error: unknown): "retry" | "reject" | "unauthorized" {
   if (!(error instanceof ApiError)) return "retry";
@@ -424,6 +438,16 @@ async function processClip(service: V102Service, request: any) {
         errorMessage: null,
       }),
     });
+    // Optional PDV path; never widens the ordinary event/image contract.
+    const assignment=integrationCamera?.integrationCaptureAssignment;
+    if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED === "true" && assignment){
+      try{
+        await (await pdvOutbox(service)).enqueue({enabled:true,authenticatedAssignment:assignment,
+          expected:{organizationId:assignment.organizationId,cameraId:request.cameraId,zoneId:assignment.zoneId,branchId:assignment.branchId,terminalId:assignment.terminalId},
+          sessionId:request.requestId,startedAt:request.clipStartsAt,endedAt:request.clipEndsAt,filePath:built.path,sha256:uploaded.contentSha256});
+      }catch{/* The ordinary completion above must never be changed by PDV disk failure. */}
+      void tickPdvOutbox(service);
+    }
     service.__v102ClipsSentTotal = Number(service.__v102ClipsSentTotal ?? 0) + 1;
     if (request.agentEventId) {
       await buffer.removePreservedClip(String(request.agentEventId)).catch(() => undefined);
@@ -825,6 +849,10 @@ export function installV102Runtime() {
     const timer = setInterval(() => void tickClipsV102.call(this), 5_000);
     this.timers.push(timer);
     void tickClipsV102.call(this);
+    if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED === "true"){
+      const pdvTimer=setInterval(()=>void tickPdvOutbox(this),15000);
+      this.timers.push(pdvTimer);void tickPdvOutbox(this);
+    }
     this.logger.info(`Runtime escalável MonitorIA ${AGENT_V102_VERSION} ativado.`);
     return result;
   };

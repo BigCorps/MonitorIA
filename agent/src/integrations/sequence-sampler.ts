@@ -37,7 +37,8 @@ export async function samplePdvSequence(filePath:string,maxFrames=64){
    frames.push({evidenceId,sequence:i,offsetMs:Math.round(pts[indices[i]!]!-pts[0]!),imageBase64:jpeg.toString("base64"),byteSize:jpeg.length});
   }
   let maximumGapMs=0;for(let i=1;i<frames.length;i++)maximumGapMs=Math.max(maximumGapMs,frames[i]!.offsetMs-frames[i-1]!.offsetMs);
-  return {mediaSha256,frames,maximumGapMs,byteSize:bytes,coverageClaim:"sampled_not_complete" as const};
+  let sourceMaximumGapMs=0;for(let i=1;i<pts.length;i++)sourceMaximumGapMs=Math.max(sourceMaximumGapMs,Math.ceil(pts[i]!-pts[i-1]!));
+  return {mediaSha256,frames,maximumGapMs,sourceMaximumGapMs,byteSize:bytes,coverageClaim:"sampled_not_complete" as const};
  }catch{throw new Error("pdv_sequence_sampling_failed");}
  finally{if(dir)await rm(dir,{recursive:true,force:true});}
 }
