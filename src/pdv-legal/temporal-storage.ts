@@ -7,6 +7,11 @@ const uuid=z.string().uuid(),digestSchema=z.string().regex(/^[a-f0-9]{64}$/);
 const usage=z.object({status:z.enum(["known","unknown"]),provider:z.literal("deepinfra"),model:z.string().min(1).max(120),responseId:z.string().max(200).nullable(),inputTokens:z.number().int().nonnegative().nullable(),cachedInputTokens:z.number().int().nonnegative().nullable(),outputTokens:z.number().int().nonnegative().nullable(),latencyMs:z.number().nonnegative().max(120000),providerCalls:z.union([z.literal(0),z.literal(1)]),estimatedCostUsd:z.number().nonnegative().nullable()}).strict();
 const visualSchema=z.object({version:z.literal(1),digest:digestSchema,sequence:pdvTemporalSequenceSchema,zoneContext:temporalZoneContextSchema,analysis:z.object({status:z.enum(["completed","inconclusive"]),result:pdvTemporalObservationSchema.nullable(),reason:z.enum(["incomplete_response","invalid_response","invalid_citations","timeout","provider_failed"]).nullable(),usage}).strict()}).strict();
 const frameSchema=z.object({evidenceId:uuid,sha256:digestSchema,storagePath:z.string().min(1).max(250),byteSize:z.number().int().min(8).max(262144)}).strict();
+export function parseStoredTemporalVisual(raw:unknown):StoredTemporalVisual{
+ const value=visualSchema.parse(raw),a=value.analysis;
+ if(a.status==="completed"?a.result===null||a.reason!==null:a.result!==null||a.reason===null)throw new Error("pdv_temporal_storage_response_invalid");
+ return value as StoredTemporalVisual;
+}
 export type TemporalStoredFrame=z.infer<typeof frameSchema>;
 /** Internal storage. Server must authorize integration/camera/zone and every
  * frame before register; this adapter never accepts browser URLs or images. */

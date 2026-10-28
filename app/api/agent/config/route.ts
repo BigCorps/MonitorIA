@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { loadIntegrationAssignments } from "@/src/pdv-legal/integration-assignment";
+import { loadIntegrationCaptureZones } from "@/src/pdv-legal/integration-capture-zones";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { openCredentials } from "@/src/lib/discovery-crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -479,6 +480,7 @@ export async function GET(request: NextRequest) {
   });
 
   const integrationAssignments=await loadIntegrationAssignments(supabase,agent.organizationId,cameras.map(camera=>camera.id));
+  const integrationZones=await loadIntegrationCaptureZones(supabase,agent.organizationId,integrationAssignments);
   const discovery = await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
@@ -486,7 +488,7 @@ export async function GET(request: NextRequest) {
       ok: true,
       configVersion: 4,
       agent: { id: agent.id, name: agent.name },
-      cameras: cameras.map(camera=>integrationAssignments[camera.id]?{...camera,integrationCaptureAssignment:integrationAssignments[camera.id]}:camera),
+      cameras: cameras.map(camera=>integrationAssignments[camera.id]?{...camera,integrationCaptureAssignment:integrationAssignments[camera.id],...(integrationZones[camera.id]?{integrationCaptureZone:integrationZones[camera.id]}:{})}:camera),
       discovery: discovery.pending,
       pollSeconds: discovery.active ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
       serverTime: new Date().toISOString(),
