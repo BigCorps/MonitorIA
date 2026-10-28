@@ -92,3 +92,36 @@ Um primeiro ensaio isolado sob carga concorrente levou 4.000 ms de wall time e 3
 Validação: suíte PDV em Node 22: 129 testes, 128 passaram e um teste ONNX opt-in foi marcado skipped na execução padrão. O opt-in executado separadamente passou nos dois testes, incluindo extração real de MP4 sintético e inferência real ONNX. Sete testes Python passaram, incluindo concorrência de quatro processos, fencing após reinício, prazo/orçamento, rejeição de campo extra antes de persistir, recuperação de manifesto legado inválido e timeout de grupo. TypeScript e `git diff --check` passaram. Revisão independente aplicada, com correções de autorização/erros e operação local. Não houve build, QA autenticado em câmera real nem teste de produção.
 
 As páginas de documentação atuais do Supabase retornaram HTTP 403 pela política de rede do ambiente; foram preservados os padrões existentes do repositório e nenhuma mudança de SDK/schema/permissões foi introduzida. As consultas novas foram exercitadas com clientes simulados; a confirmação contra o banco real segue pendente.
+
+## Integração persistente preparada (não ativada)
+
+A fila PostgreSQL é separada do spool SQLite local. As migrations preparatórias
+`20261027190220`, `20261027194524` e `20261028010751` não foram aplicadas por esta
+implementação. A última armazena especificações imutáveis e resultados com métricas;
+RLS/privilégios são exclusivos do serviço. `makeVisualStorage.enqueueSpec` recebe
+somente especificação validada, sem caminhos locais ou prazo volátil no digest.
+Ela exige confirmação confiável do início real de cada clipe; o export manual
+com horários solicitados não fornece essa confirmação.
+
+Um executor Linux pode chamar explicitamente:
+
+```bash
+node --import tsx scripts/pdv/visual-worker.ts
+```
+
+A entrada sai sem I/O quando `PDV_VISUAL_WORKER_ENABLED` não é `true`. Quando ligada
+em ambiente autorizado, usa a organização piloto, inventário de terminais, chave
+privilegiada server-side e `PDV_VISUAL_MODEL_PATH`. Revalida sessão, vínculo, zona,
+perfil, direitos, capítulo, retenção e hash; baixa somente evidência privada do
+Storage configurado; remove os arquivos temporários depois do processamento.
+O processador é supervisionado e o resultado é persistido apenas com reserva
+válida. O painel consulta resultados persistidos somente após autorizar a sessão
+e o conjunto exato de evidências. Resultado continua experimental/inconclusivo.
+
+Este comando é uma execução única. **Não há host provisionado, agendamento
+contínuo ou produtor automático de especificações verificadas implementado.**
+Não colocar chave de serviço no computador do cliente. A execução deve ficar em
+host BigCorps controlado. Não ativar com base apenas na conexão do computador:
+calibração, cobertura real, autorização, modelo e termos dos pesos continuam
+pendentes. Os testes com adaptadores simulados não equivalem a download real,
+QA autenticado, desempenho do host ou homologação da câmera.

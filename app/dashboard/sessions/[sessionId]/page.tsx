@@ -20,6 +20,7 @@ import { MonitoringAnalysisDetails } from "../../monitoring-analysis-details";
 import styles from "../sessions.module.css";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
+import { loadStoredVisualResult } from "@/src/pdv-legal/visual-dashboard";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,7 @@ export default async function SessionDetailPage({
 
   if (!session) notFound();
   const pdv=await loadPdvSessionEvidence(organization.id,sessionId);
+  const visualResult=pdv?await loadStoredVisualResult(organization.id,sessionId):null;
 
   return (
     <main className="dashboard-shell">
@@ -85,7 +87,7 @@ export default async function SessionDetailPage({
         <DashboardSectionTabs group="monitoring" />
         {pdv ? <PdvSessionEvidence organizationId={organization.id} sessionId={sessionId}
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
-          reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
+          storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
 
         <section className={styles.summaryCard}>
           <div className={styles.summaryGrid}>
