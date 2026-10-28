@@ -278,7 +278,8 @@ export async function analyzeEventThroughGateway(
     );
 
   const operationalMarkerVerificationRequired =
-    missingOperationalMarkerIds.length > 0;
+    missingOperationalMarkerIds.length > 0 || (primary.model === VIP_LING_MODEL &&
+      primaryOperationalMarkerIds.length > 0 && primary.event.reviewReasons.includes("single_frame_transition_unconfirmed"));
 
   const verificationDecision: VisionRoutingDecision =
     operationalMarkerVerificationRequired
@@ -355,7 +356,7 @@ export async function analyzeEventThroughGateway(
       escalated:
         execution.route !== "strong" ||
         execution.verifierModel !== execution.model,
-      verified: true,
+      verified: !verifier.event.reviewReasons.includes("single_frame_transition_unconfirmed"),
       routing: verificationDecision,
       ...recoveryMetadata,
     };

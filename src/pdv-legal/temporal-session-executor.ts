@@ -3,9 +3,10 @@ import {pdvTemporalSequenceSchema,assessPdvTemporalObservation,type PdvTemporalS
 import type {analyzePdvTemporalSequence} from "../vision/pdv-temporal-provider";
 import {compareCheckout,type CheckoutComparison} from "./reconciliation";
 import type {PdvLegalSale} from "./contract";
+import {sameTemporalZone,type TemporalZoneContext} from "./temporal-zone";
 
 export type TemporalProviderAnalysis=Awaited<ReturnType<typeof analyzePdvTemporalSequence>>;
-export type StoredTemporalVisual=Readonly<{version:1;digest:string;sequence:PdvTemporalSequence;analysis:TemporalProviderAnalysis}>;
+export type StoredTemporalVisual=Readonly<{version:1;digest:string;sequence:PdvTemporalSequence;analysis:TemporalProviderAnalysis;zoneContext?:TemporalZoneContext}>;
 export type TemporalSessionLease=Readonly<{token:string;deadline:string}>;
 export type TemporalSessionStorage=Readonly<{
  /** Implementations MUST serialize claim by org/session/digest, consume a durable
@@ -24,6 +25,9 @@ export type TemporalSessionDependencies=Readonly<{
  resolveFrames:(sequence:PdvTemporalSequence,signal:AbortSignal)=>Promise<readonly {evidenceId:string;dataUrl:string}[]>;
  analyze:typeof analyzePdvTemporalSequence;
  now?:()=>number;
+ /** Required by current-stack runtime. Optional only for provider-independent
+  * deterministic tests/legacy diagnostic callers, never current storage. */
+ zoneContext?:TemporalZoneContext;
 }>;
 function canonical(v:unknown):string{if(v===null||typeof v!=="object")return JSON.stringify(v);if(Array.isArray(v))return `[${v.map(canonical).join(",")}]`;const o=v as Record<string,unknown>;return `{${Object.keys(o).sort().map(k=>`${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;}
 /** Calibration can improve later without paying for the same relative sequence
@@ -45,7 +49,7 @@ export async function processPdvTemporalSession(raw:unknown,deps:TemporalSession
  try{
   if(!await deps.authorize(sequence))return {status:"denied"};
   const existing=await deps.storage.loadVisual(sequence,digest);
-  if(existing){if(existing.digest!==digest||temporalVisualDigest(existing.sequence)!==digest)throw new Error();return {status:"reused",visual:existing};}
+  if(existing){if(existing.digest!==digest||temporalVisualDigest(existing.sequence)!==digest||deps.zoneContext&&!sameTemporalZone(existing.zoneContext,deps.zoneContext))throw new Error();return {status:"reused",visual:existing};}
   lease=await deps.storage.claim(sequence,digest);if(!lease)return {status:"busy"};
   const expires=Date.parse(lease.deadline);
   if(!lease.token||!/(?:Z|[+-]\d{2}:\d{2})$/i.test(lease.deadline)||!Number.isFinite(expires)||expires<=now())return {status:"lease_lost"};
@@ -61,7 +65,7 @@ export async function processPdvTemporalSession(raw:unknown,deps:TemporalSession
   if(expires-now()<1000)throw new Error();
   paidAttempt=true;
   const analysis=await deps.analyze(sequence,images,{timeoutMs:Math.min(60000,expires-now()-250)});
-  const visual:StoredTemporalVisual={version:1,digest,sequence,analysis};
+  const visual:StoredTemporalVisual={version:1,digest,sequence,analysis,...(deps.zoneContext?{zoneContext:deps.zoneContext}:{})};
   if(expires<=now())return {status:"lease_lost"};
   return await deps.storage.commitVisual(sequence,digest,lease,visual)?{status:"stored",visual}:{status:"lease_lost"};
  }catch{

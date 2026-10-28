@@ -31,3 +31,11 @@ test("assignment expires with entitlement and revoked or inactive context has no
  f.rows.camera_profiles=null;assert.deepEqual(await loadIntegrationAssignments(f.admin,org,[camera],{env:f.env,nowMs:now}),{});
  f.rows.camera_profiles={id:profile};f.rows.pdv_visual_pilot_gates={enabled:false};assert.deepEqual(await loadIntegrationAssignments(f.admin,org,[camera],{env:f.env,nowMs:now}),{});
 });
+
+test("relative PDV capture needs integration authorization but not absolute clock calibration",async()=>{
+ const f=fixture();f.rows.pdv_temporal_gates={enabled:true};f.rows.pdv_visual_calibrations=[];
+ const r=await loadIntegrationAssignments(f.admin,org,[camera],{env:{...f.env,PDV_INTEGRATION_AGENT_ENABLED:"false",PDV_TEMPORAL_API_ENABLED:"true"},nowMs:now});
+ assert.equal(r[camera]?.integrationId,id);assert.equal(r[camera]?.consentReference,id);
+ assert.ok(!f.calls.some(c=>c.table==="pdv_visual_calibrations"));
+ f.rows.pdv_temporal_gates={enabled:false};assert.deepEqual(await loadIntegrationAssignments(f.admin,org,[camera],{env:{...f.env,PDV_TEMPORAL_API_ENABLED:"true"},nowMs:now}),{});
+});

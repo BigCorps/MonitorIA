@@ -44,6 +44,7 @@ export const LING_EVENT_RULES = [
   "Considere todos os veículos visíveis, incluindo moto e carro simultâneos. Não infira mudança de porta por ausência de movimento; use a entidade e a área configuradas e só confirme estados com evidência visual suficiente.",
   "Um acesso ou piso não é uma barreira. Só diga que o portão ou porta fechou quando a própria barreira visível bloquear a passagem; pessoas, veículos, sombras e ausência de movimento não são fechamento.",
   "transitionVisible e persistenceVisible exigem no mínimo dois quadros distintos enviados nesta chamada; estado anterior do contexto não é quadro. Em um único quadro ambos são false, não descreva ação de abrir/fechar ou passagem de tempo.",
+  "Para cada marcador, compare explicitamente os quadros inicial e final. Cite em frameLabels todos os quadros usados: start e end para transição, e ao menos dois com o mesmo estado final para persistência. Histórico recente nunca prova o estado anterior. Se o antes só veio do histórico, previousVisibleState=null e transitionVisible=false. Preserve open/closed como fotografia atual quando claramente visível, mesmo sem transição; não confunda fotografia com abertura/fechamento da loja.",
   "Mantenha observações curtas, com tipo coerente com a descrição, tempo correto e sem duplicatas. Incertezas devem constar em requiresReview/reviewReasons.",
 ].join("\n");
 
@@ -65,15 +66,23 @@ export function normalizeLingEvent(value: unknown, frames?: EventFrame[], marker
     return new Set(cited.map((frame) => frame.capturedAt)).size >= 2 && new Set(cited.map((frame) => frame.imageUrl)).size >= 2;
   };
   const narrativeGuard = unsupportedNarrative && (distinctFrames < 2 || event.stateObservations.some((state) => markerIds.includes(state.entityId) && !hasTemporalLabels(state)));
+  const inferredPrevious = (state: AnalyzedEvent["stateObservations"][number]) => state.limitations.some((text) =>
+    /(?:estado anterior|previous state|transition|transição|mudança).*(?:contexto|hist[oó]rico|recent|inferid|inferred|not.*observ|não.*observ)/iu.test(text) ||
+    /(?:contexto|hist[oó]rico|recent).*(?:estado anterior|previous state|transição|transition)/iu.test(text));
   const unsupported = (state: AnalyzedEvent["stateObservations"][number]) =>
     ((state.transitionVisible || state.persistenceVisible || state.observedState === "opening" || state.observedState === "closing") && !hasTemporalLabels(state)) ||
+    ((state.transitionVisible || state.previousVisibleState !== null) && inferredPrevious(state)) ||
     (narrativeGuard && markerIds.includes(state.entityId));
   const invalidTransition = narrativeGuard || event.stateObservations.some(unsupported);
   const stateObservations = invalidTransition ? event.stateObservations.map((state) => !unsupported(state) ? state : ({ ...state,
-    observedState: "unknown" as const, previousVisibleState: null, transitionVisible: false, persistenceVisible: false,
-    description: "Estado não confirmado: evidência temporal insuficiente.",
-    frameLabels: frames?.[0] ? [frames[0].label] : state.frameLabels,
-    limitations: ["A mudança exige pelo menos duas imagens temporais identificadas."],
+    observedState: state.visibility === "clear" && ["open", "closed", "partially_open"].includes(state.observedState) ? state.observedState : "unknown" as const,
+    previousVisibleState: null, transitionVisible: false,
+    persistenceVisible: state.persistenceVisible && hasTemporalLabels(state),
+    description: state.visibility === "clear" && ["open", "closed", "partially_open"].includes(state.observedState)
+      ? `Fotografia visual atual: ${state.observedState}. Transição não confirmada.` : "Estado não confirmado: evidência temporal insuficiente.",
+    frameLabels: state.frameLabels.filter((label) => !sentLabels || sentLabels.has(label)).length
+      ? state.frameLabels.filter((label) => !sentLabels || sentLabels.has(label)) : frames?.[0] ? [frames[0].label] : state.frameLabels,
+    limitations: [...state.limitations, "Transição não confirmada pelas imagens citadas."].slice(-5),
   })) : event.stateObservations;
   // Avoid publishing the unsupported change as a factual headline or scene observation.
   const safeObservations = invalidTransition ? observations.filter((item) => !(item.type === "scene_change" && temporalClaim.test(item.description))) : observations;

@@ -488,7 +488,7 @@ test("Ling cannot confirm a transition from one actual frame", async () => {
     entityId: "77777777-7777-4777-8777-777777777777", observedState: "closed", previousVisibleState: "open",
     transitionVisible: true, persistenceVisible: false, description: "Portão fechou", frameLabels: ["peak"], visibility: "clear", confidence: 0.95, limitations: [] }] };
   const guarded = normalizeLingEvent(fake, sample.frames);
-  assert.equal(guarded.stateObservations[0].observedState, "unknown");
+  assert.equal(guarded.stateObservations[0].observedState, "closed");
   assert.equal(guarded.stateObservations[0].transitionVisible, false);
   assert.equal(guarded.stateObservations[0].previousVisibleState, null);
   assert.equal(guarded.requiresReview, true);
@@ -499,9 +499,9 @@ test("Ling cannot confirm a transition from one actual frame", async () => {
   assert.equal(valid.stateObservations[0].observedState, "closed");
   assert.equal(valid.stateObservations[0].transitionVisible, true);
   const citedDuplicates = [distinct[0], { ...distinct[0], label: "peak" as const }, { ...sample.frames[0], label: "end" as const }];
-  assert.equal(normalizeLingEvent({ ...fake, stateObservations: [{ ...fake.stateObservations[0], frameLabels: ["start", "peak"] }] }, citedDuplicates).stateObservations[0].observedState, "unknown");
+  assert.equal(normalizeLingEvent({ ...fake, stateObservations: [{ ...fake.stateObservations[0], frameLabels: ["start", "peak"] }] }, citedDuplicates).stateObservations[0].transitionVisible, false);
   const duplicate = [{ ...sample.frames[0], label: "start" as const, capturedAt: "2026-10-26T10:00:00Z" }, sample.frames[0]];
-  assert.equal(normalizeLingEvent(fake, duplicate).stateObservations[0].observedState, "unknown");
+  assert.equal(normalizeLingEvent(fake, duplicate).stateObservations[0].transitionVisible, false);
 });
 
 test("VIP Ling economic route preserves peak with temporal endpoints for access marker", async () => {
@@ -542,7 +542,7 @@ test("unsupported barrier narrative is suppressed without corrupting unrelated v
     description: "Estado visível", frameLabels: ["peak"], visibility: "clear", confidence: 0.9, limitations: [] };
   const misleading = { ...event, headline: "Fechamento do portão", summary: "O portão fechou.", stateObservations: [{ ...state, entityId: id1 }, { ...state, entityId: id2 }] };
   const guarded = normalizeLingEvent(misleading, frame, [id1]);
-  assert.equal(guarded.stateObservations[0].observedState, "unknown");
+  assert.equal(guarded.stateObservations[0].observedState, "closed");
   assert.equal(guarded.stateObservations[1].observedState, "closed");
   assert.equal(guarded.headline, "Estado da abertura precisa de revisão");
   const missing = normalizeLingEvent({ ...misleading, stateObservations: [] }, frame, [id1]);
@@ -580,4 +580,50 @@ test("Ling child triage excludes staff, staff/ignore zones and occluded people w
   assert.equal(normalizeLingAgeScope({ ...event, people: [{ ...person, zoneIds: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] }] }, profile).people[0].apparentAgeGroup, "unknown");
   profile.monitoringGoals = [];
   assert.equal(normalizeLingAgeScope({ ...event, people: [person] }, profile).people[0].apparentAgeGroup, "unknown");
+});
+
+test("Ling rejects history-inferred opening while preserving current static state", async () => {
+  const { normalizeLingEvent } = await import("../src/vision/ling-event-rules");
+  const frames = [input().frames[0], { ...input().frames[0], label: "end" as const, capturedAt: "2026-10-26T10:01:00Z", imageUrl: "data:image/jpeg;base64,ZW5k" }];
+  const state = { entityId: "77777777-7777-4777-8777-777777777777", observedState: "open", previousVisibleState: "closed", transitionVisible: true,
+    persistenceVisible: false, description: "Abertura aberta, permitindo passagem.", frameLabels: ["peak", "end"], visibility: "clear", confidence: 0.95,
+    limitations: ["Estado anterior 'closed' baseado em contexto operacional recente; não diretamente observado nos quadros atuais."] };
+  const result = normalizeLingEvent({ ...event, stateObservations: [state] }, frames, [state.entityId]);
+  assert.equal(result.stateObservations[0].observedState, "open");
+  assert.equal(result.stateObservations[0].previousVisibleState, null);
+  const snapshot = normalizeLingEvent({ ...event, stateObservations: [{ ...state, transitionVisible: false }] }, frames, [state.entityId]);
+  assert.equal(snapshot.stateObservations[0].previousVisibleState, null);
+  assert.equal(snapshot.stateObservations[0].observedState, "open");
+  assert.equal(result.stateObservations[0].transitionVisible, false);
+  assert.equal(result.requiresReview, true);
+  const dynamic = normalizeLingEvent({ ...event, stateObservations: [{ ...state, observedState: "closing", frameLabels: ["peak"] }] }, [frames[0]], [state.entityId]);
+  assert.equal(dynamic.stateObservations[0].observedState, "unknown");
+});
+
+test("guarded Ling marker receives one selective verification even when marker is present", async () => {
+  const { analyzeEventThroughGateway } = await import("../src/vision/inference-gateway");
+  const names = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "DEEPINFRA_API_KEY", "MONITORIA_VIP_VISION_MODEL"] as const;
+  const previous = names.map(name => process.env[name]); const oldFetch = globalThis.fetch;
+  Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-only-key", DEEPINFRA_API_KEY: "test-only-key", MONITORIA_VIP_VISION_MODEL: VIP_LING_MODEL });
+  const sample = input(); const id = "77777777-7777-4777-8777-777777777777";
+  sample.profile.visualEntities = [{ id, name: "Porta", type: "access_barrier", polygon: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }], stateDefinitions: [{ state: "open", description: "Aberta" }, { state: "closed", description: "Fechada" }], primaryOperationalMarker: true, minConfidence: 0.8, reliability: "medium" }];
+  sample.frames = [{ ...sample.frames[0], label: "start", imageUrl: "data:image/jpeg;base64,c3RhcnQ=" }, { ...sample.frames[0], label: "end", capturedAt: "2026-10-26T10:01:00Z" }];
+  let calls = 0, reservations = 0;
+  globalThis.fetch = async (url) => {
+    const path = String(url); const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } });
+    if (path.includes("/rpc/acquire")) return json({ allowed: true, decision: "closed", permit_id: "permit" });
+    if (path.includes("/rpc/settle")) return json(true);
+    if (path.includes("supabase.co")) return json({ id: "vip-project" });
+    calls++;
+    const state = { entityId: id, observedState: "closed", previousVisibleState: "open", transitionVisible: true, persistenceVisible: false, description: "Porta fechada.", frameLabels: calls === 1 ? ["end"] : ["start", "end"], visibility: "clear", confidence: 0.95, limitations: [] };
+    return lingStreamResponse({ id: `verification-${calls}`, choices: [{ message: { content: JSON.stringify({ ...event, stateObservations: [state] }) }, finish_reason: "stop" }], usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 } });
+  };
+  try {
+    const result = await analyzeEventThroughGateway(sample, "intensive", { allowVerification: async () => { reservations++; return true; } });
+    assert.equal(calls, 2); assert.equal(reservations, 1);
+    assert.equal(result.attempts[0].event.stateObservations[0].observedState, "closed");
+    assert.equal(result.attempts[0].event.stateObservations[0].transitionVisible, false);
+    assert.equal(result.final.event.stateObservations[0].transitionVisible, true);
+    assert.equal(result.verified, true);
+  } finally { globalThis.fetch = oldFetch; names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; }); }
 });

@@ -15,12 +15,13 @@ function polygon(value:unknown):string|null{
  * This grants a short capture capability, never certifies media timestamps. */
 export async function loadIntegrationAssignments(admin:Pick<SupabaseClient,"from">,organizationId:string,cameraIds:readonly string[],options?:{env?:Readonly<Record<string,string|undefined>>;nowMs?:number}):Promise<Record<string,IntegrationCaptureAssignment>>{
  const env=options?.env??process.env,now=options?.nowMs??Date.now();
- if(env.PDV_INTEGRATION_AGENT_ENABLED!=="true"||env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId||!uuid.test(organizationId)||!Number.isFinite(now)||cameraIds.length<1||cameraIds.length>32||cameraIds.some(id=>!uuid.test(id))||new Set(cameraIds).size!==cameraIds.length)return {};
+ const relativeMode=env.PDV_TEMPORAL_API_ENABLED==="true";
+ if((!relativeMode&&env.PDV_INTEGRATION_AGENT_ENABLED!=="true")||env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId||!uuid.test(organizationId)||!Number.isFinite(now)||cameraIds.length<1||cameraIds.length>32||cameraIds.some(id=>!uuid.test(id))||new Set(cameraIds).size!==cameraIds.length)return {};
  const signal=AbortSignal.timeout(5000),q=(table:string)=>admin.from(table);
  try{
   const [connection,gate,bindings]=await Promise.all([
    q("pdv_legal_connections").select("id,status").eq("organization_id",organizationId).abortSignal(signal).maybeSingle(),
-   q("pdv_visual_pilot_gates").select("enabled").eq("organization_id",organizationId).abortSignal(signal).maybeSingle(),
+   q(relativeMode?"pdv_temporal_gates":"pdv_visual_pilot_gates").select("enabled").eq("organization_id",organizationId).abortSignal(signal).maybeSingle(),
    q("pdv_legal_camera_bindings").select("camera_id,zone_id,branch_code,terminal_id,status").eq("organization_id",organizationId).eq("status","draft").limit(101).abortSignal(signal),
   ]);
   if(connection.error||gate.error||bindings.error||!connection.data||!uuid.test(String(connection.data.id))||connection.data.status!=="paused"||gate.data?.enabled!==true||!bindings.data?.length||bindings.data.length>100)return {};
@@ -32,11 +33,19 @@ export async function loadIntegrationAssignments(admin:Pick<SupabaseClient,"from
     q("cameras").select("id,pairing_status,operational_access_enabled").eq("organization_id",organizationId).eq("id",cameraId).abortSignal(signal).maybeSingle(),
     q("camera_entitlements").select("monitoring_allowed,clip_enabled,capture_ends_at").eq("organization_id",organizationId).eq("camera_id",cameraId).abortSignal(signal).maybeSingle(),
     q("camera_zones").select("camera_profile_id,polygon").eq("organization_id",organizationId).eq("id",zoneId).abortSignal(signal).maybeSingle(),
-    q("pdv_visual_calibrations").select("id,profile_id,zone_polygon,measured_at,clock_offset_seconds,uncertainty_ms,approval_reference").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("zone_id",zoneId).eq("branch_code",branchId).eq("terminal_id",terminalId).eq("approved",true).is("revoked_at",null).order("measured_at",{ascending:false}).limit(2).abortSignal(signal),
+    relativeMode?Promise.resolve({data:[],error:null}):q("pdv_visual_calibrations").select("id,profile_id,zone_polygon,measured_at,clock_offset_seconds,uncertainty_ms,approval_reference").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("zone_id",zoneId).eq("branch_code",branchId).eq("terminal_id",terminalId).eq("approved",true).is("revoked_at",null).order("measured_at",{ascending:false}).limit(2).abortSignal(signal),
    ]);
-   if(camera.error||rights.error||zone.error||calibrations.error||camera.data?.pairing_status!=="paired"||camera.data?.operational_access_enabled!==true||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||!zone.data||!calibrations.data?.length)continue;
+   if(camera.error||rights.error||zone.error||calibrations.error||camera.data?.pairing_status!=="paired"||camera.data?.operational_access_enabled!==true||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||!zone.data||(!relativeMode&&!calibrations.data?.length))continue;
    const entitlementEnd=rights.data.capture_ends_at===null?Infinity:Date.parse(String(rights.data.capture_ends_at));
    if(!(entitlementEnd>now))continue;
+   if(relativeMode){
+    if(!polygon(zone.data.polygon))continue;
+    const profile=await q("camera_profiles").select("id").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("id",zone.data.camera_profile_id).eq("is_active",true).abortSignal(signal).maybeSingle();
+    if(profile.error||!profile.data)continue;
+    const expires=Math.min(now+300000,entitlementEnd);
+    out[cameraId]={contractVersion:1,integrationId:String(connection.data.id),organizationId,cameraId,zoneId,branchId,terminalId,enabled:true,validFrom:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString(),capabilities:["pdv_temporal_v1"],consentReference:String(connection.data.id),maxGapMs:500};
+    continue;
+   }
    if(calibrations.data.length>1&&calibrations.data[0]!.measured_at===calibrations.data[1]!.measured_at)continue;
    const cal=calibrations.data[0]!,measured=Date.parse(String(cal.measured_at)),zoneShape=polygon(zone.data.polygon);
    if(!uuid.test(String(cal.id))||!uuid.test(String(cal.profile_id))||cal.profile_id!==zone.data.camera_profile_id||!zoneShape||zoneShape!==polygon(cal.zone_polygon)||!Number.isFinite(measured)||measured>now||now-measured>=86400000||typeof cal.clock_offset_seconds!=="number"||!Number.isFinite(cal.clock_offset_seconds)||Math.abs(cal.clock_offset_seconds)>86400||typeof cal.uncertainty_ms!=="number"||!Number.isFinite(cal.uncertainty_ms)||cal.uncertainty_ms<0||cal.uncertainty_ms>1000||typeof cal.approval_reference!=="string"||!/^[A-Za-z0-9:_-]{1,120}$/.test(cal.approval_reference))continue;
