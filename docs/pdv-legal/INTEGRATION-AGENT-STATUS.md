@@ -18,10 +18,10 @@ solicitação não são aceitos como âncoras. A avaliação não autentica a me
 
 ## Integração ainda não implementada
 
-O runtime atual não produz essa proveniência nem recebe a atribuição temporal.
-Os módulos não estão ligados à captura ou ao upload. Não há novo executável
-nem instalador do Agent para integrações. Nove testes de contrato sintéticos
-passaram; eles não demonstram captura temporal real.
+A inspeção opcional agora está ligada ao envio, conforme a atualização abaixo.
+O runtime ainda não produz uma âncora temporal absoluta medida. Não há novo
+executável nem instalador do Agent para integrações. Os testes de contrato
+sintéticos não demonstram captura temporal absoluta real.
 
 Para continuar: implementar obtenção da âncora medida e registro de PTS no
 pipeline de captura, mapear o recorte/remux/transcodificação para o PTS de origem,
@@ -34,3 +34,23 @@ versionado para servidor com validação tenant/mídia, testes de restart/GOP/
 frames faltantes/mudança de relógio e validação real Windows/Linux. Preservar
 entrada e comportamento do Agent comum. Compilações/releases seguem gates
 manuais de custo/assinatura e autorização de publicação separada.
+
+## Inspeção experimental ligada ao envio (rodada seguinte)
+
+A conclusão de clipe em `v102/service-runtime.ts` chama a inspeção somente com
+`MONITORIA_INTEGRATIONS_EXPERIMENTAL=true` e atribuição autenticada válida.
+`capture-recorder.ts` inspeciona PTS reais de uma cópia privada vinculada ao
+hash. `clip-inspection.ts` envia proveniência sem âncora (não verificada), quando
+couber no limite do protocolo. Falha/ausência de capacidade omite o campo sem
+interromper o upload comum. Não há novo gravador RTSP nem nova fonte absoluta
+de tempo. A inspeção de mídia já capturada não substitui essa fonte.
+
+No servidor, a branch web estende a conclusão de forma opcional e armazena
+somente `reported_unverified`. O helper de validação requer âncora autorizada
+no servidor; ainda não existe armazenamento/fornecedor dessa âncora PTS/UTC.
+Nenhuma declaração enviada pelo Agent é aprovada automaticamente. Persistência
+de candidatos permanece `approved=false` e não altera aprovações existentes.
+
+Assim, etapas nativas e servidor avançaram, mas a captura temporal absoluta
+contínua NÃO foi concluída. Não publicar instaladores ou declarar pronto para
+Dreams Food a partir destes testes sintéticos.

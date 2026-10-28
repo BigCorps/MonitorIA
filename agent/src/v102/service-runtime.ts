@@ -1,4 +1,5 @@
 import os from "node:os";
+import { integrationClipInspection } from "../integrations/clip-inspection.js";
 import path from "node:path";
 import { rm } from "node:fs/promises";
 import { AgentService, DEFAULT_API_URL, hasUsablePairing } from "../service.js";
@@ -400,10 +401,13 @@ async function processClip(service: V102Service, request: any) {
     builtFromPreservedEvidence = Boolean(built);
     if (!built) built = await buffer.buildClip(request);
     const uploaded = await uploadClipToSignedUrl(request.signedUrl, built.path);
+    const integrationCamera=service.cameras.find((camera: any)=>camera.id===request.cameraId);
+    const timingProvenance=await integrationClipInspection({enabled:process.env.MONITORIA_INTEGRATIONS_EXPERIMENTAL === "true",assignment:integrationCamera?.integrationCaptureAssignment,cameraId:request.cameraId,filePath:built.path,runId:request.requestId,mediaSha256:uploaded.contentSha256});
     await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
       body: JSON.stringify({
         status: "ready",
+        ...(timingProvenance?{timingProvenance}:{}),
         assetId: request.assetId,
         claimToken: request.claimToken,
         byteSize: uploaded.byteSize,
