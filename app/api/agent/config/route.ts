@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { loadIntegrationAssignments } from "@/src/pdv-legal/integration-assignment";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { openCredentials } from "@/src/lib/discovery-crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -477,6 +478,7 @@ export async function GET(request: NextRequest) {
     };
   });
 
+  const integrationAssignments=await loadIntegrationAssignments(supabase,agent.organizationId,cameras.map(camera=>camera.id));
   const discovery = await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
@@ -484,7 +486,7 @@ export async function GET(request: NextRequest) {
       ok: true,
       configVersion: 4,
       agent: { id: agent.id, name: agent.name },
-      cameras,
+      cameras: cameras.map(camera=>integrationAssignments[camera.id]?{...camera,integrationCaptureAssignment:integrationAssignments[camera.id]}:camera),
       discovery: discovery.pending,
       pollSeconds: discovery.active ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
       serverTime: new Date().toISOString(),
