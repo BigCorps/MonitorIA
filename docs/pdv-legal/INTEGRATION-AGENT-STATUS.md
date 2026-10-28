@@ -54,3 +54,19 @@ de candidatos permanece `approved=false` e não altera aprovações existentes.
 Assim, etapas nativas e servidor avançaram, mas a captura temporal absoluta
 contínua NÃO foi concluída. Não publicar instaladores ou declarar pronto para
 Dreams Food a partir destes testes sintéticos.
+
+## Decodificação RTCP preparada
+
+`rtcp-clock.ts` interpreta relatórios SR do RFC3550 §6.4.1 e calcula a relação
+entre o contador RTP e o relógio reportado, com validação de SSRC, limites de
+extrapolação, pacotes truncados, padding e era NTP. Os testes usam pacotes
+sintéticos. Isso não instala um receptor RTSP/RTCP, não altera a conexão FFmpeg
+e ainda não está ligado à captura real.
+
+Um Sender Report pode conter uptime, zero ou um relógio impreciso. O campo se
+chama `reportedUtc`; não é uma âncora aprovada. Faltam captura do RTCP da mesma
+sessão autorizada, verificação da fonte do relógio da câmera e relação entre
+esse domínio RTP e o PTS do arquivo produzido. Uma conexão RTSP separada não
+pode ser usada para presumir o mesmo SSRC/offset da conexão FFmpeg.
+
+Referência primária: https://www.rfc-editor.org/rfc/rfc3550 (seções4 e6.4.1).
