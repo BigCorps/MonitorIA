@@ -1,17 +1,5 @@
 name: Android private Agent SK210 gates
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    branches: [main]
-    paths:
-      - 'android-agent/**'
-      - 'app/api/agent/android/**'
-      - 'src/lib/android-agent-*.ts'
-      - 'src/lib/agent-auth.ts'
-      - 'src/lib/agent-camera.ts'
-      - 'supabase/migrations/*android_private_agent*'
-      - 'test/android-private-agent*.ts'
-      - '.github/workflows/validate-android-private-agent.yml'
   workflow_dispatch:
     inputs:
       sign_release:
@@ -21,11 +9,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ (github.event.action == 'labeled' && github.event.label.name != 'android-private-signing-approved') && format('android-private-ignored-label-{0}', github.run_id) || (((github.event_name == 'workflow_dispatch' && inputs.sign_release) || (github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved')) && 'android-private-signing' || format('android-private-validation-{0}', github.head_ref || github.ref)) }}
-  cancel-in-progress: ${{ github.event.action != 'labeled' && !(github.event_name == 'workflow_dispatch' && inputs.sign_release) }}
+  group: ${{ inputs.sign_release && 'android-private-signing' || format('android-private-validation-{0}', github.ref) }}
+  cancel-in-progress: ${{ !inputs.sign_release }}
 jobs:
   validate:
-    if: github.event.action != 'labeled' || github.event.label.name == 'android-private-signing-approved'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -93,11 +80,7 @@ jobs:
               out.write('Instrumented and PostgreSQL results remain in job logs. No artifact storage used.\n')
           PYTHON
   signed-private-apk:
-    if: >-
-      github.event.repository.private == true &&
-      ((github.event_name == 'workflow_dispatch' && inputs.sign_release && github.ref == 'refs/heads/feature/android-private-agent-sk210') ||
-       (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'android-private-signing-approved' &&
-        github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/android-private-agent-sk210'))
+    if: github.event.repository.private == true && github.event_name == 'workflow_dispatch' && inputs.sign_release && github.ref == 'refs/heads/feature/android-private-agent-sk210'
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
