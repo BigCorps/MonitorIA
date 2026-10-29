@@ -35,6 +35,7 @@ class TransferTest(unittest.TestCase):
         self.assertEqual(list(workflow['on']),['workflow_dispatch'])
         self.assertIn("refs/heads/work/pdv-pilot-transfer",workflow['jobs']['transfer']['if'])
         self.assertEqual(workflow['permissions'],{'contents':'read','actions':'read'})
+        self.assertEqual(workflow['jobs']['transfer']['permissions'],{'contents':'write','actions':'read'})
         for forbidden in ['actions/upload-artifact','actions/cache','npm ci','setup-bun','esigner-codesign']:
             self.assertNotIn(forbidden,text)
     def test_draft_only_code_and_clean_public_readme(self):

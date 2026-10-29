@@ -26,6 +26,11 @@ concurrency:
 jobs:
   transfer:
     if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/work/pdv-pilot-transfer'
+    # GitHub draft release listings require push access, even for read-only HTTP calls.
+    # This ephemeral job token never writes to the private repository.
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
