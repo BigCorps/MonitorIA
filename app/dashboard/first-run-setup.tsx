@@ -1,3 +1,4 @@
+import { IntegrationInstallerBanner } from "./integration-installer-banner";
 import Link from "next/link";
 import type {
   SetupCameraSummary,
@@ -185,6 +186,8 @@ export async function FirstRunSetup({
             </p>
           </div>
         </header>
+
+        <IntegrationInstallerBanner />
 
         {message ? <div className="dashboard-message">{message}</div> : null}
 

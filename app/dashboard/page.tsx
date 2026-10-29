@@ -1,3 +1,4 @@
+import { IntegrationInstallerBanner } from "./integration-installer-banner";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -189,6 +190,8 @@ export default async function DashboardPage({ searchParams }: Props) {
             Abrir monitoramento →
           </Link>
         </header>
+
+        <IntegrationInstallerBanner />
 
         {message ? (
           <div

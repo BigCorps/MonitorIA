@@ -10,6 +10,7 @@ import { InstallationKeyRecovery } from "./installation-key-recovery";
 
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { SmartScreenNotice } from "@/src/components/installer/smartscreen-notice";
+import { IntegrationInstallerBanner } from "../integration-installer-banner";
 
 export const metadata = { title: "Instalação" };
 export const dynamic = "force-dynamic";
@@ -86,6 +87,8 @@ export default async function InstallerPage() {
         </header>
 
         <DashboardSectionTabs group="cameras" />
+
+        <IntegrationInstallerBanner />
 
         <div className={styles.metrics}>
           <article>
