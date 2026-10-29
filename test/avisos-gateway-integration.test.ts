@@ -78,3 +78,15 @@ test("in-progress/unknown retain capacity; authenticated definitive rejection ma
   assert.equal(h.stats().settlements,0);assert.equal(h.stats().state,state==="rejected"?"refunded":"manual_review");
  }
 });
+
+test("signed result accepts actual Meta base64-padded wamid and never repeats a POST",async()=>{
+ const wamid="wamid.HBgLNTUxMTk5OTk5OTk5VAgASGBQA==";
+ assert.equal(MonitoriaResultSchema.safeParse({...fixture.resultAccepted,providerMessageId:wamid}).success,true);
+ assert.equal(MonitoriaResultSchema.safeParse({...fixture.resultAccepted,providerMessageId:"wamid.bad?query"}).success,false);
+ const h=harness({lost:true,proof:{providerMessageId:wamid}});
+ const t=createGatewayTransport({approved:true,secret,db:h.db,fetch:h.fetcher,now});
+ const r=await t.send(permit,new AbortController().signal);
+ assert.equal(r.outcome,"reconciled");
+ assert.equal(h.stats().postCount,1);
+ assert.equal(h.stats().settlements,1);
+});
