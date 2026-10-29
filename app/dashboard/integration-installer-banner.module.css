@@ -1,0 +1,35 @@
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 24px;
+  padding: 18px 20px;
+  border: 1px solid #e8c451;
+  border-radius: 14px;
+  background: #fff8df;
+  color: #59430c;
+}
+.banner strong { font-size: .94rem; }
+.banner p { margin: 6px 0 0; font-size: .86rem; line-height: 1.5; }
+.download {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid #715209;
+  border-radius: 9px;
+  background: #715209;
+  color: #fff;
+  font-size: .86rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.download:hover { background: #59430c; }
+.download:focus-visible { outline: 3px solid #2866c7; outline-offset: 3px; }
+@media (max-width: 640px) {
+  .banner { align-items: stretch; flex-direction: column; padding: 16px; }
+  .download { width: 100%; box-sizing: border-box; }
+}
