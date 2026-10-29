@@ -274,6 +274,20 @@ jobs:
           $coreSigner = (Get-AuthenticodeSignature agent\dist\monitoria-agent.exe).SignerCertificate.Subject
           if ($coreSigner -ne $originalSigner) { throw "Core 1.0.6 nao foi assinado pelo mesmo publicador da 1.0.5" }
 
+      - name: Preserve signed candidate privately before upgrade tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $candidate = 'dist\MonitorIA-Setup.exe'
+          $signature = Get-AuthenticodeSignature $candidate
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw "Quarantine candidate lacks valid signature" }
+          $hash = (Get-FileHash $candidate -Algorithm SHA256).Hash.ToLower()
+          "$hash  MonitorIA-Setup.exe" | Set-Content quarantine-SHA256SUMS.txt -Encoding ascii
+          $tag = "pdv-quarantine-$($env:GITHUB_SHA.Substring(0,12))-$env:GITHUB_RUN_ID"
+          gh release create $tag --repo BigCorps/MonitorIA --target $env:GITHUB_SHA --draft --prerelease --title "DO NOT DISTRIBUTE - PDV candidate pending upgrade tests" --notes "Private recovery copy only. Upgrade gates have not yet passed. Source $env:GITHUB_SHA; run $env:GITHUB_RUN_ID; SHA256 $hash" $candidate quarantine-SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw "Cannot preserve signed candidate; stop before destructive runner cleanup" }
+
       - name: Upgrade genuine signed 1.0.5 to signed 1.0.6 and preserve local files
         shell: pwsh
         run: |
@@ -291,12 +305,14 @@ jobs:
           $candidate = (Resolve-Path dist\MonitorIA-Setup.exe).Path
           $p = Start-Process $candidate -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Upgrade 1.0.5 para 1.0.6 falhou: $($p.ExitCode)" }
+          Write-Host "Upgrade installer exit verified: 0"
           $root = $env:BASE_INSTALL_ROOT
           $data = $env:BASE_DATA_ROOT
           $output = & "$root\monitoria-agent.exe" self-test 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0 -or $output -notmatch 'v1\.0\.6 aprovado') { throw "Core instalado difere da 1.0.6: $output" }
           $sentinel = Get-Content (Join-Path $data 'pilot-v106-preservation-check.txt') -Raw
           if ($sentinel -ne 'preserve-agent-local-data') { throw "Upgrade apagou o estado local" }
+          Write-Host "Installed self-test and data preservation verified"
           $service = Get-Service MonitorIAAgent -ErrorAction Stop
           if ($service.Status -ne 'Running') { throw "Servico nao ficou ativo apos upgrade" }
           if (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue) {
@@ -306,17 +322,22 @@ jobs:
           if ($installed.Status -ne 'Valid') { throw "Core instalado perdeu assinatura" }
           $uninstaller = Get-AuthenticodeSignature (Join-Path $root 'unins000.exe')
           if ($uninstaller.Status -ne 'Valid' -or !$uninstaller.TimeStamperCertificate -or $uninstaller.SignerCertificate.Subject -ne (Get-AuthenticodeSignature old-setup.exe).SignerCertificate.Subject) { throw "Uninstaller failed signed-package gate" }
+          Write-Host "Installed service and signatures verified"
           $identity = & "$root\monitoria-agent.exe" pdv-pilot-info | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $identity.variant -ne 'pdv-diagnostic-pilot' -or $identity.experimentalTimingEnabled -or $identity.productionReconciliationReady) { throw "Installed binary is not the diagnostic pilot" }
+          Write-Host "Installed diagnostic identity verified"
           $readiness = $null
           for ($attempt = 0; $attempt -lt 5; $attempt++) {
             $readinessText = & "$root\monitoria-agent.exe" pdv-pilot-readiness
             $readinessExit = $LASTEXITCODE
             $readiness = $readinessText | ConvertFrom-Json
+            Write-Host "Readiness exit=$readinessExit; serviceVariantConfirmed=$($readiness.serviceVariantConfirmed); status=$($readiness.status)"
             if ($readiness.serviceVariantConfirmed -eq $true) { break }
             Start-Sleep -Seconds 1
           }
           if ($readinessExit -notin @(0,2) -or $readiness.serviceVariantConfirmed -ne $true -or $readiness.productionReconciliationReady -or $readiness.endToEndReady) { throw "Installed service variant or honest readiness check failed" }
+          # Readiness returns 2 on this intentionally unpaired runner. All gates above must pass.
+          exit 0
 
       - name: Preserve one signed package as private draft prerelease
         shell: pwsh
