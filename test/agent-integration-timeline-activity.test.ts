@@ -14,5 +14,5 @@ test("optional temporal subscriber reuses one decoder and does not accelerate or
  try{const options={cameraId:id,cameraName:"synthetic",ffmpegPath:executable,rtspUrl:"rtsp://not-contacted.invalid/test",captureIntervalSeconds:1,log:()=>{}};first=await acquireTimeline(options);second=await acquireTimeline(options);assert.equal(first,second);let ordinary=0,temporal=0;
   const done=new Promise<void>((resolve,reject)=>{const deadline=setTimeout(()=>reject(new Error("synthetic decoder deadline")),5000);first!.subscribe(()=>ordinary++);first!.subscribeIntegration(()=>{temporal++;if(temporal>=9){clearTimeout(deadline);resolve();}});});await done;
   assert.equal((await readFile(marker,"utf8")).trim().split("\n").length,1);assert.ok(ordinary>=2&&ordinary<=4);assert.ok(temporal>=ordinary*2);
- }finally{if(second)await releaseTimeline(id,second);if(first)await releaseTimeline(id,first);if(old===undefined)delete process.env.MONITORIA_CONFIG_DIR;else process.env.MONITORIA_CONFIG_DIR=old;await rm(root,{recursive:true,force:true});}
+ }finally{if(second)await releaseTimeline(id,second);if(first)await releaseTimeline(id,first);if(old===undefined)delete process.env.MONITORIA_CONFIG_DIR;else process.env.MONITORIA_CONFIG_DIR=old;await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
