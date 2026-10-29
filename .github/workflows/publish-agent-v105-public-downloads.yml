@@ -7,12 +7,12 @@ on:
       source_run_id:
         description: Successful reviewed private Windows build run
         required: true
-        default: '40867815601'
+        default: '40868863727'
         type: string
       expected_source_sha:
         description: Exact reviewed source commit
         required: true
-        default: 9604c09cfee70d16557467a4b0f382105202f7d3
+        default: b0136683ea9ba6d8fcce61ae5ce585545d3f0937
         type: string
 
 permissions:

@@ -15,8 +15,8 @@ import tempfile
 
 PRIVATE_REPO = 'BigCorps/MonitorIA'
 PUBLIC_REPO = 'BigCorps/MonitorIA-Downloads'
-REVIEWED_SOURCE = '9604c09cfee70d16557467a4b0f382105202f7d3'
-REVIEWED_RUN = '40867815601'
+REVIEWED_SOURCE = 'b0136683ea9ba6d8fcce61ae5ce585545d3f0937'
+REVIEWED_RUN = '40868863727'
 FLAGS = ('productionReconciliationReady', 'defaultChannelUpdated', 'storeBlobUpdated', 'releasePublished')
 README = '''# MonitorIA PDV — piloto diagnóstico Windows 1.0.6
 
