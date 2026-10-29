@@ -26,7 +26,7 @@ test("readiness distinguishes actual service identity and local capture from unr
 });
 test("pilot build is manual-only, source-pinned and does not spend signing costs by default",()=>{
  const source=readFileSync(".github/workflows/build-agent-pdv-diagnostic-pilot.yml","utf8");
- assert.match(source,/on:\n  workflow_dispatch:/);assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run|repository_dispatch):/m);
+ assert.match(source,/on:\r?\n  workflow_dispatch:/);assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run|repository_dispatch):/m);
  assert.match(source,/^  workflow_call:/m);
  assert.match(source,/publish_draft:[\s\S]*?default: false/);assert.match(source,/inputs\.publish_draft && inputs\.acknowledge_actions_costs/);
  assert.match(source,/refs\/heads\/feature\/pdv-integration-agent/);assert.match(source,/EXPECTED_SOURCE_SHA.*GITHUB_SHA/);
@@ -36,7 +36,7 @@ test("pilot build is manual-only, source-pinned and does not spend signing costs
 });
 test("existing registered manual workflow is a branch-only bridge to the same-commit reusable pilot",()=>{
  const source=readFileSync(".github/workflows/build-agent-v106-windows-pilot.yml","utf8");
- assert.match(source,/on:\n  workflow_dispatch:/);assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run|repository_dispatch):/m);
+ assert.match(source,/on:\r?\n  workflow_dispatch:/);assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run|repository_dispatch):/m);
  assert.match(source,/github\.repository == 'BigCorps\/MonitorIA'/);assert.match(source,/github\.event_name == 'workflow_dispatch'/);assert.match(source,/refs\/heads\/feature\/pdv-integration-agent/);
  assert.match(source,/uses: \.\/.github\/workflows\/build-agent-pdv-diagnostic-pilot.yml/);
  assert.match(source,/expected_source_sha: \$\{\{ github.sha \}\}/);assert.match(source,/publish_draft: true/);
