@@ -7,12 +7,21 @@ export async function IntegrationInstallerBanner() {
   return (
     <aside className={styles.banner} aria-labelledby="integration-installer-title">
       <div>
-        <strong id="integration-installer-title">Versão Windows para integrações disponível</strong>
+        <strong id="integration-installer-title">Downloads para integrações</strong>
         <p>Piloto de conferência. A ativação da câmera e do caixa é feita na sua integração.</p>
       </div>
-      <a href="/api/installer/integration/windows" className={styles.download}>
-        Baixar para Windows
-      </a>
+      <div className={styles.actions}>
+        <a href="/api/installer/integration/windows" className={styles.download}>
+          Baixar para Windows
+        </a>
+        <a href="/api/installer/integration/android" className={styles.download}
+          aria-describedby="integration-android-preview">
+          APK para PDV
+        </a>
+        <small id="integration-android-preview" className={styles.preview}>
+          Android 13 ou superior · Prévia. Pareamento e conferência PDV ainda dependem de liberação.
+        </small>
+      </div>
     </aside>
   );
 }
