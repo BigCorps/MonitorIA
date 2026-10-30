@@ -10,7 +10,7 @@ class Preview(unittest.TestCase):
   with zipfile.ZipFile(self.apk,'w') as z:z.writestr('classes.dex',b'synthetic-dex');z.writestr('AndroidManifest.xml',b'synthetic-manifest')
   sdk=self.root/'sdk/build-tools/35.0.0';sdk.mkdir(parents=True);(sdk/'apksigner').touch();(sdk/'zipalign').touch();os.environ['ANDROID_HOME']=str(self.root/'sdk')
   self.report={'sourceCommit':self.sha,'package':p.PACKAGE,'versionCode':1,'versionName':'0.1.0-private','certificateSha256':self.fp,'sha256':p.digest(self.apk),'privateUnapprovedField':'must-not-publish'}
-  self.tests={'ciDriverUnit':34,'jvm':17,'nodeInteropAndAuth':6,'postgres17_6Synthetic':21,'android13Synthetic':22,'releaseLicenses':21}
+  self.tests={'ciDriverUnit':41,'jvm':17,'nodeInteropAndAuth':6,'postgres17_6Synthetic':21,'android13Synthetic':22,'releaseLicenses':21}
  def packaged(self):return p.package(self.apk,self.report,self.tests)
  def test_manifest_whitelist_and_three_assets(self):
   m=self.packaged();self.assertNotIn('privateUnapprovedField',m);self.assertFalse(m['physicalSK210Validated']);self.assertFalse(m['changesProductionConfiguration']);self.assertEqual(len(p.inventory(p.out_dir(),m)),3)
@@ -92,7 +92,7 @@ class Preview(unittest.TestCase):
   (reports/'TEST-Core.xml').write_text('<testsuite tests="17" failures="0" errors="0" skipped="0"/>')
   reports=app/'app/build/reports/instrumented';reports.mkdir(parents=True)
   for name,n in [('permission-denied',1),('device',18),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
-  (p.private_dir()/'preview-driver-tests.log').write_text('Ran 34 tests in 1s\n\nOK\n')
+  (p.private_dir()/'preview-driver-tests.log').write_text('Ran 41 tests in 1s\n\nOK\n')
   (p.private_dir()/'node-interop.log').write_text('# tests 6\n# pass 6\n# fail 0\n# skipped 0\n')
   (p.private_dir()/'postgres.log').write_text('Ran 21 tests in 1s\n\nOK\n')
   (p.private_dir()/'licenses.log').write_text('21 release dependencies inventoried; 0 need license review')
@@ -172,4 +172,37 @@ class Preview(unittest.TestCase):
    else:self.assertNotIn('MONITORIA_ANDROID_STORE_PASSWORD',env)
   with patch.object(p,'APP',app),patch.object(p,'summary',return_value=self.tests),patch.object(p,'run',side_effect=run):p.sign()
   self.assertFalse((p.private_dir()/'persistent-signing.p12').exists());self.assertFalse(any('gradlew' in str(args) or 'keytool' in str(args) for _,args in stages))
+ def test_failed_node_gate_reports_only_counts(self):
+  app=self.reports();(p.private_dir()/'node-interop.log').write_text('# tests 7\n# pass 7\n# fail 0\n# skipped 0\nPRIVATE_TEXT_DO_NOT_PUBLISH')
+  with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
+  data=json.loads((self.root/'android-preview-status.json').read_text());self.assertEqual(data['gate'],'node');self.assertEqual(data['observed'],7);self.assertNotIn('PRIVATE_TEXT',json.dumps(data))
+ def test_failed_license_count_is_visible_without_dependencies(self):
+  app=self.reports();(p.private_dir()/'licenses.log').write_text('22 release dependencies inventoried; 0 need license review\nPRIVATE_MODULE_NAME')
+  with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
+  data=json.loads((self.root/'android-preview-status.json').read_text());self.assertEqual(data['gate'],'licenses');self.assertEqual(data['observed'],22);self.assertNotIn('PRIVATE_MODULE',json.dumps(data))
+ def test_failed_android_count_does_not_publish_test_output(self):
+  app=self.reports();(app/'app/build/reports/instrumented/device.txt').write_text('PRIVATE_ASSERTION\nFAILURES!!!')
+  with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
+  data=json.loads((self.root/'android-preview-status.json').read_text());self.assertEqual(data['gate'],'android_device');self.assertIsNone(data['observed']);self.assertNotIn('PRIVATE_ASSERTION',json.dumps(data))
+ def test_checkpoint_rejects_arbitrary_text(self):
+  for gate,facts in [('secret-token',{}),('sign',{'observed':'PRIVATE_VALUE'}),('sign',{'password':1})]:
+   with self.assertRaises(p.GateError):p.checkpoint(gate,**facts)
+ def test_unknown_error_never_written_to_status(self):
+  p.checkpoint('verify')
+  with patch.object(p,'validate',side_effect=RuntimeError('PRIVATE_FAILURE')),contextlib.redirect_stderr(io.StringIO()):self.assertEqual(p.main(['validate']),1)
+  data=json.loads((self.root/'android-preview-status.json').read_text());self.assertEqual(data,{'gate':'verify','state':'failed'});self.assertNotIn('PRIVATE_FAILURE',json.dumps(data))
+  with contextlib.redirect_stdout(io.StringIO()) as out:p.status()
+  self.assertEqual(json.loads(out.getvalue()),data)
+ def test_untrusted_status_is_replaced_by_safe_unknown(self):
+  target=self.root/'android-preview-status.json';target.write_text('{"gate":"PRIVATE_GATE","password":"PRIVATE_VALUE"}')
+  p.failed_checkpoint();self.assertEqual(json.loads(target.read_text()),{'gate':'unknown','state':'failed'})
+  target.write_text('{"gate":"PRIVATE_GATE","password":"PRIVATE_VALUE"}')
+  with contextlib.redirect_stdout(io.StringIO()) as out:p.status()
+  self.assertEqual(json.loads(out.getvalue()),{'gate':'unknown','state':'unavailable'})
+ def test_signing_substage_is_recorded_without_signing_secret(self):
+  for name in p.SECRETS:os.environ[name]='synthetic-only'
+  os.environ[p.SECRETS[0]]=base64.b64encode(b'not-a-real-keystore').decode()
+  app=self.root/'sign-status';release=app/'app/build/outputs/apk/release';release.mkdir(parents=True);(release/'app-release-unsigned.apk').write_bytes(self.apk.read_bytes())
+  with patch.object(p,'APP',app),patch.object(p,'summary',return_value=self.tests),patch.object(p,'run',side_effect=p.GateError('release-align')),self.assertRaises(p.GateError):p.sign()
+  data=json.loads((self.root/'android-preview-status.json').read_text());self.assertEqual(data['gate'],'zipalign');self.assertNotIn('synthetic-only',json.dumps(data))
 if __name__=='__main__':unittest.main()

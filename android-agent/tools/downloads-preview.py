@@ -22,6 +22,41 @@ PUBLIC_FAILURES={
 }
 class GateError(Exception):pass
 
+PUBLIC_GATES=frozenset(('unknown','source','jvm','android_permission','android_device','android_upgrade_seed','android_upgrade_verify','android_boot','node','postgres','licenses','ci_driver','bindings','sdk','unsigned','key_decode','zipalign','sign','verify','verify_tests','package','complete'))
+PUBLIC_FACTS=frozenset(('observed','expected','passed','failed','skipped'))
+def checkpoint(gate,**facts):
+    if gate not in PUBLIC_GATES or not set(facts)<=PUBLIC_FACTS or not all(v is None or (type(v) is int and 0<=v<=1000000) for v in facts.values()):raise GateError('invalid public diagnostic')
+    folder=os.environ.get('RUNNER_TEMP')
+    if not folder:return
+    target=pathlib.Path(folder)/'android-preview-status.json'
+    # Contains only fixed gate IDs and bounded counts, never child output/error text.
+    data={'gate':gate,'state':'running',**facts}
+    with open(target,'w') as f:os.chmod(target,0o600);json.dump(data,f)
+def failed_checkpoint():
+    folder=os.environ.get('RUNNER_TEMP')
+    if not folder:return
+    target=pathlib.Path(folder)/'android-preview-status.json'
+    try:
+        data=json.loads(target.read_text())
+        require(data.get('gate') in PUBLIC_GATES and set(data)<=PUBLIC_FACTS|{'gate','state'} and all(v is None or (type(v) is int and 0<=v<=1000000) for k,v in data.items() if k in PUBLIC_FACTS),'invalid public diagnostic')
+    except Exception:data={'gate':'unknown'}
+    data['state']='failed'
+    with open(target,'w') as f:os.chmod(target,0o600);json.dump(data,f)
+def status():
+    data={'gate':'unknown','state':'unavailable'}
+    try:
+        path=pathlib.Path(os.environ['RUNNER_TEMP'])/'android-preview-status.json'
+        if path.is_symlink() or path.stat().st_size>4096:raise ValueError()
+        candidate=json.loads(path.read_text())
+        if candidate.get('gate') not in PUBLIC_GATES or candidate.get('state') not in ('running','failed') or not set(candidate)<=PUBLIC_FACTS|{'gate','state'} or not all(v is None or (type(v) is int and 0<=v<=1000000) for k,v in candidate.items() if k in PUBLIC_FACTS):raise ValueError()
+        data=candidate
+    except Exception:pass
+    print(json.dumps(data,sort_keys=True))
+
+def observed_count(text,pattern):
+    match=re.search(pattern,text,re.M)
+    return min(int(match.group(1)),1000000) if match else None
+
 def require(ok,reason):
     if not ok:raise GateError(reason)
 def digest(path):
@@ -99,28 +134,45 @@ def preflight():
 def validate():
     head()
     run('dependencies',['npm','ci'])
-    run('node-interop',['node','--import','tsx','--test','test/android-private-agent.test.ts','test/android-private-agent-http.test.ts'])
+    run('node-interop',['node','--import','tsx','--test','--test-reporter=tap','test/android-private-agent.test.ts','test/android-private-agent-http.test.ts'])
     run('android-gates',['bash','gradlew','--no-daemon',':app:assembleDebug',':app:assembleDebugAndroidTest',':app:assembleRelease',':app:lintDebug',':app:testDebugUnitTest',':app:licenseInventory'],APP)
     run('licenses',['python3','tools/license-audit.py'],APP)
     run('postgres',['python3','android-agent/tools/test-postgres.py'])
 def instrumented():
     head();run('instrumented',['timeout','480','bash','android-agent/tools/instrumented.sh'])
 def summary():
+    checkpoint('jvm',expected=17)
     suites=list((APP/'app/build/test-results/testDebugUnitTest').glob('TEST-*.xml'));require(bool(suites),'JVM reports')
     total=0
     for path in suites:
         r=ET.parse(path).getroot();require(all(int(r.get(k,'0'))==0 for k in ('failures','errors','skipped')),'JVM failures');total+=int(r.get('tests','0'))
+    checkpoint('jvm',observed=total,expected=17)
     require(total==17,'JVM count')
     device=0
     for name,count in [('permission-denied',1),('device',18),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
+        gate={'permission-denied':'android_permission','device':'android_device','upgrade-seed':'android_upgrade_seed','upgrade-verify':'android_upgrade_verify','boot':'android_boot'}[name]
+        checkpoint(gate,expected=count)
         text=(APP/f'app/build/reports/instrumented/{name}.txt').read_text()
+        checkpoint(gate,observed=observed_count(text,r'OK \((\d+) tests?\)'),expected=count)
         require(re.search(rf'OK \({count} tests?\)',text) and not re.search(r'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=',text),'instrumentation report')
         device+=count
-    node=(private_dir()/'node-interop.log').read_text();require(re.search(r'^# tests 6$',node,re.M) and re.search(r'^# pass 6$',node,re.M) and re.search(r'^# fail 0$',node,re.M) and re.search(r'^# skipped 0$',node,re.M),'Node interop report')
-    pg=(private_dir()/'postgres.log').read_text();require(re.search(r'Ran 21 tests',pg) and re.search(r'^OK$',pg,re.M) and 'skipped=' not in pg,'PostgreSQL report')
-    licenses=(private_dir()/'licenses.log').read_text();require('21 release dependencies inventoried; 0 need license review' in licenses,'license report')
-    driver=(private_dir()/'preview-driver-tests.log').read_text();require(re.search(r'Ran 34 tests',driver) and re.search(r'^OK$',driver,re.M) and 'skipped=' not in driver,'CI driver report')
-    return {'ciDriverUnit':34,'jvm':total,'nodeInteropAndAuth':6,'postgres17_6Synthetic':21,'android13Synthetic':device,'releaseLicenses':21}
+    checkpoint('node',expected=6)
+    node=(private_dir()/'node-interop.log').read_text()
+    checkpoint('node',observed=observed_count(node,r'^# tests (\d+)$'),expected=6,passed=observed_count(node,r'^# pass (\d+)$'),failed=observed_count(node,r'^# fail (\d+)$'),skipped=observed_count(node,r'^# skipped (\d+)$'))
+    require(re.search(r'^# tests 6$',node,re.M) and re.search(r'^# pass 6$',node,re.M) and re.search(r'^# fail 0$',node,re.M) and re.search(r'^# skipped 0$',node,re.M),'Node interop report')
+    checkpoint('postgres',expected=21)
+    pg=(private_dir()/'postgres.log').read_text()
+    checkpoint('postgres',observed=observed_count(pg,r'Ran (\d+) tests'),expected=21)
+    require(re.search(r'Ran 21 tests',pg) and re.search(r'^OK$',pg,re.M) and 'skipped=' not in pg,'PostgreSQL report')
+    checkpoint('licenses',expected=21)
+    licenses=(private_dir()/'licenses.log').read_text()
+    checkpoint('licenses',observed=observed_count(licenses,r'(\d+) release dependencies inventoried'),expected=21,failed=observed_count(licenses,r'; (\d+) need license review'))
+    require('21 release dependencies inventoried; 0 need license review' in licenses,'license report')
+    checkpoint('ci_driver',expected=41)
+    driver=(private_dir()/'preview-driver-tests.log').read_text()
+    checkpoint('ci_driver',observed=observed_count(driver,r'Ran (\d+) tests'),expected=41)
+    require(re.search(r'Ran 41 tests',driver) and re.search(r'^OK$',driver,re.M) and 'skipped=' not in driver,'CI driver report')
+    return {'ciDriverUnit':41,'jvm':total,'nodeInteropAndAuth':6,'postgres17_6Synthetic':21,'android13Synthetic':device,'releaseLicenses':21}
 def check_apk_contents(apk):
     with zipfile.ZipFile(apk) as z:
         for name in z.namelist():
@@ -141,13 +193,16 @@ def package(apk,report,tests):
     return manifest
 
 def sign():
-    head();tests=summary();cert();require(all(os.environ.get(k) for k in SECRETS),'persistent signing bindings')
+    checkpoint('source');head();tests=summary();checkpoint('bindings');cert();require(all(os.environ.get(k) for k in SECRETS),'persistent signing bindings')
+    checkpoint('sdk')
     tools=pathlib.Path(os.environ.get('ANDROID_HOME',os.environ.get('ANDROID_SDK_ROOT','')))/'build-tools/35.0.0'
     require((tools/'apksigner').is_file() and (tools/'zipalign').is_file(),'pinned Android signing tools')
+    checkpoint('unsigned')
     unsigned=APP/'app/build/outputs/apk/release/app-release-unsigned.apk'
     require(unsigned.is_file(),'unsigned release from validated build')
     key=private_dir()/'persistent-signing.p12'
     try:
+        checkpoint('key_decode')
         try:encoded=base64.b64decode(os.environ[SECRETS[0]],validate=True)
         except Exception:raise GateError('keystore base64') from None
         with open(key,'xb') as f:os.chmod(key,0o600);f.write(encoded)
@@ -155,14 +210,20 @@ def sign():
         clean=os.environ.copy()
         for name in (*SECRETS,'SOURCE_TOKEN','PUBLIC_TOKEN','GH_TOKEN'):clean.pop(name,None)
         aligned=private_dir()/'aligned.apk'
+        checkpoint('zipalign')
         run('release-align',[str(tools/'zipalign'),'-f','-P','16','4',str(unsigned),str(aligned)],env=clean)
         signer=clean.copy()
         for name in ('MONITORIA_ANDROID_STORE_PASSWORD','MONITORIA_ANDROID_KEY_PASSWORD'):signer[name]=os.environ[name]
         apk=APP/'app/build/outputs/apk/release/app-release.apk'
+        checkpoint('sign')
         run('release-sign',[str(tools/'apksigner'),'sign','--ks',str(key),'--ks-key-alias',os.environ['MONITORIA_ANDROID_KEY_ALIAS'],'--ks-pass','env:MONITORIA_ANDROID_STORE_PASSWORD','--key-pass','env:MONITORIA_ANDROID_KEY_PASSWORD','--v1-signing-enabled','false','--v2-signing-enabled','true','--v3-signing-enabled','true','--out',str(apk),str(aligned)],env=signer)
+        checkpoint('verify')
         run('release-verify',['python3','tools/verify-release.py',str(apk)],APP,clean)
+        checkpoint('verify_tests')
         run('release-verifier-tests',['python3','tools/test-verify-release.py',str(apk)],APP,clean)
+        checkpoint('package')
         package(apk,json.loads((apk.parent/'VERIFIED-RELEASE.json').read_text()),tests)
+        checkpoint('complete')
     finally:key.unlink(missing_ok=True)
 def inventory(folder,manifest):
     require(set(manifest)==MANIFEST_FIELDS,'manifest field allowlist')
@@ -210,9 +271,11 @@ def publish():
 
 def main(argv):
     try:
-        require(len(argv)==1 and argv[0] in ('preflight','validate','instrumented','sign','publish'),'mode')
+        require(len(argv)==1 and argv[0] in ('preflight','validate','instrumented','sign','publish','status'),'mode')
         globals()[argv[0]]()
     except Exception as error:
+        try:failed_checkpoint()
+        except Exception:pass
         reason=PUBLIC_FAILURES.get(str(error),'Android preview gate failed. No automatic retry, key generation or overwrite. Private diagnostics were not published.') if isinstance(error,GateError) else 'Android preview gate failed; private diagnostic details were not published.'
         print(reason,file=sys.stderr)
         if os.environ.get('GITHUB_STEP_SUMMARY'):
