@@ -1,3 +1,4 @@
+import {PdvTemporalPanel} from "./pdv-temporal-panel";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -301,6 +302,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             </form>
           </div>
         </details>
+
+        <PdvTemporalPanel organizationId={organization.id} cameraIds={cameraIds} from={dateOnlyToIso(fromDate,timeZone)} to={dateOnlyToIso(toDate,timeZone)}/>
 
         <EventExportButtons
           total={result.total}

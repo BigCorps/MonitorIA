@@ -40,6 +40,16 @@ class Vault(context: Context) {
     }
     }
     fun update(change:(JSONObject)->Unit):JSONObject = synchronized(LOCK) { val value=read();change(value);write(value);value }
+    fun reservePdvWindow(mono:Long,boot:Int):Boolean=synchronized(LOCK){
+        val current=read();val prior=current.optJSONObject("pdvCadence");val d=PdvCadence.decide(prior,boot,mono)
+        if(prior?.toString()!=d.state.toString()){current.put("pdvCadence",d.state);write(current)}
+        d.allowed
+    }
+    fun reservePdvUpload(mono:Long,boot:Int):Boolean=synchronized(LOCK){
+        val current=read();val prior=current.optJSONObject("pdvTraffic");val d=PdvTraffic.decide(prior,boot,mono)
+        if(prior?.toString()!=d.state.toString()){current.put("pdvTraffic",d.state);write(current)}
+        d.allowed
+    }
     fun securityDescription(): String {
         val info = SecretKeyFactory.getInstance(key.algorithm,"AndroidKeyStore").getKeySpec(key,KeyInfo::class.java) as KeyInfo
         return "Ed25519 em software; cofre AES Keystore nível ${info.securityLevel}"

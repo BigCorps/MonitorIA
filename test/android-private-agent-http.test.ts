@@ -1,3 +1,4 @@
+import {POST as androidPdvUpload} from "../app/api/agent/android/cameras/[cameraId]/pdv/sequences/route";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
@@ -15,6 +16,10 @@ const token="android_"+"x".repeat(64);
 const trace:string[]=[];
 function transport(db:PGlite):typeof fetch {return async (input,init)=>{
   const req=new Request(input,init);const url=new URL(req.url);assert.equal(url.hostname,"127.0.0.1","never contact a real database");
+  if(url.pathname==='/rest/v1/rpc/consume_api_rate_limit_v1'){
+    assert.equal(req.method,'POST');const body=await req.json();assert.ok(['pdv-temporal-ingestion','pdv-temporal-ingestion-org'].includes(body.p_scope));assert.equal(body.p_limit,6);assert.equal(body.p_window_seconds,60);
+    return Response.json({allowed:true,remaining:5,resetAt:new Date(Date.now()+60000).toISOString(),retryAfterSeconds:1});
+  }
   const table=url.pathname.split("/")[3];trace.push(`${req.method} ${table}`);assert.ok(["agents","agent_installation_keys","agent_installation_nonces","android_agent_project_authorizations","cameras","agent_cameras","camera_entitlements","capture_sessions"].includes(table));
   const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
   if(req.method==="POST"){
@@ -58,6 +63,13 @@ test("Android HTTP auth enforces authoritative platform, project, camera, PoP, r
     const started=await cameraSession(post(sessionPath,{action:"start",metadata:{platform:"android",version:"0.1.0-private"}}),{params:Promise.resolve({cameraId:own})});assert.equal(started.status,200,trace.join("\n"));
     const startedBody=await started.json();assert.match(startedBody.sessionId,/^[a-f0-9-]{36}$/);
     assert.equal((await db.query<{n:number}>("SELECT count(*)::int AS n FROM capture_sessions WHERE id=$1 AND agent_id=$2 AND camera_id=$3",[startedBody.sessionId,agentId,own])).rows[0].n,1,"Android must use the server-confirmed capture_session, not an invented local UUID");
+    // Actual thin Android wrapper: auth precedes parse, and a signed body cannot move to a different camera URL.
+    process.env.PDV_TEMPORAL_API_ENABLED='true';
+    const pdvPath=`/api/agent/android/cameras/${other}/pdv/sequences`;
+    assert.equal((await androidPdvUpload(new NextRequest('https://monitoria.cam'+pdvPath,{method:'POST',body:'{'}))).status,401);
+    const pdvContext={captureSessionId:startedBody.sessionId,streamId:agentId,scopeRevision:'a'.repeat(64),windowIndex:0,previousSequenceId:null,monotonicStartMs:0,monotonicEndMs:250,closeReason:'quiet',captureGapReason:null,continuousFromPrevious:false,sourceTiming:{status:'reported_unverified',source:'surface_texture',frames:[own,other].map(evidenceId=>({evidenceId,sha256:'b'.repeat(64),sourcePtsNs:null}))}};
+    const wrongCamera=await androidPdvUpload(post(pdvPath,{sequence:{cameraId:own},images:[{},{}],android:pdvContext}));
+    assert.equal(wrongCamera.status,400,trace.join('\n'));assert.equal((await wrongCamera.json()).error,'invalid_sequence');
     const ended=await cameraSession(post(sessionPath,{action:"end",sessionId:startedBody.sessionId,endedReason:"android_paused"}),{params:Promise.resolve({cameraId:own})});assert.equal(ended.status,200);
     assert.equal((await db.query<{ended_reason:string}>("SELECT ended_reason FROM capture_sessions WHERE id=$1",[startedBody.sessionId])).rows[0].ended_reason,"android_paused");
     assert.equal(await authenticateAgent(request(undefined,false)),null,"bearer without key cannot authenticate");

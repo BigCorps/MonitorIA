@@ -17,7 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Offscreen GPU downsample. No Activity/View required. CPU readback is capped to one 320x180 sample/s. */
-class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFrame:(Long)->Unit,private val onFailure:()->Unit,private val onReady:(Surface)->Unit) {
+class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFrame:(Long)->Unit,private val onFailure:()->Unit,private val onReady:(Surface)->Unit,private val sampleIntervalMs:Long=1000,private val onSampleTimestamp:(Long,Long)->Unit={_,_->},private val shouldSample:(Long)->Boolean={true}) {
     companion object {private val permits=java.util.concurrent.Semaphore(2)}
     private val reserved=permits.tryAcquire().also {check(it){"decoder_slots_busy"}}
     private val closed=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -34,6 +34,7 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
     private var program=0
     private val pixels=ByteBuffer.allocateDirect(320*180*4).order(ByteOrder.nativeOrder())
     init {
+        require(sampleIntervalMs==1000L || sampleIntervalMs==250L)
         handler.post {
             try {initialize();Handler(android.os.Looper.getMainLooper()).post {if(!released)onReady(surface)}}
             catch(_:Exception){onFailure();release()}
@@ -60,7 +61,7 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         texture.setOnFrameAvailableListener({
             if(!released)try {
                 texture.updateTexImage();val now=SystemClock.elapsedRealtime();onRealFrame(now)
-                if(now-lastSample>=1000){lastSample=now;sample(now)}
+                if(now-lastSample>=sampleIntervalMs&&shouldSample(now)){lastSample=now;sample(now)}
             }catch(_:Exception){onFailure()}
         },handler)
     }
@@ -73,7 +74,7 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         val a=GLES20.glGetAttribLocation(program,"a");GLES20.glEnableVertexAttribArray(a);GLES20.glVertexAttribPointer(a,2,GLES20.GL_FLOAT,false,0,vertices)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);pixels.clear();GLES20.glReadPixels(0,0,320,180,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels)
         check(GLES20.glGetError()==GLES20.GL_NO_ERROR)
-        pixels.rewind();val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(pixels);onFrame(bitmap,now)
+        pixels.rewind();val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(pixels);onSampleTimestamp(now,texture.timestamp);onFrame(bitmap,now)
     }
     fun release(){
         released=true

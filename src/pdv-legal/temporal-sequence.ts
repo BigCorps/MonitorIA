@@ -1,0 +1,64 @@
+import {z} from "zod";
+import {countCrossings,type CrossingSample} from "./visual-crossings";
+const uuid=z.string().uuid(),instant=z.string().datetime({offset:true});
+const frame=z.object({evidenceId:uuid,sequence:z.number().int().min(0).max(63),offsetMs:z.number().int().min(0).max(1800000)}).strict();
+/** Evidence identifiers are resolved/authorized server-side. No paths, URLs,
+ * credentials, receipt items or personal identity belong in this contract. */
+export const pdvTemporalSequenceSchema=z.object({
+ version:z.literal(1),organizationId:uuid,cameraId:uuid,sessionId:uuid,zoneId:uuid,
+ branchId:z.string().regex(/^[1-9]\d{0,9}$/),terminalId:z.string().regex(/^[A-Fa-f0-9]{12}$/),
+ startedAt:instant,endedAt:instant,
+ clock:z.object({status:z.enum(["measured","unverified"]),offsetSeconds:z.number().min(-86400).max(86400),uncertaintyMs:z.number().min(0).max(86400000).nullable()}).strict(),
+ coverage:z.object({sessionComplete:z.boolean(),maximumGapMs:z.number().int().min(1).max(1800000)}).strict(),
+ frames:z.array(frame).min(2).max(64),
+}).strict().superRefine((value,ctx)=>{
+ const duration=Date.parse(value.endedAt)-Date.parse(value.startedAt);
+ if(!Number.isFinite(duration)||duration<=0||duration>1800000)ctx.addIssue({code:"custom",message:"session_duration"});
+ if(new Set(value.frames.map(f=>f.evidenceId)).size!==value.frames.length)ctx.addIssue({code:"custom",message:"duplicate_evidence"});
+ let previous=-1,maxGap=0;
+ value.frames.forEach((f,i)=>{
+  if(f.sequence!==i||f.offsetMs<=previous||f.offsetMs>duration)ctx.addIssue({code:"custom",message:"frame_order_or_time"});
+  maxGap=Math.max(maxGap,f.offsetMs-(i?previous:0));previous=f.offsetMs;
+ });
+ maxGap=Math.max(maxGap,duration-previous);
+ if(maxGap>value.coverage.maximumGapMs)ctx.addIssue({code:"custom",message:"coverage_gap_underreported"});
+ if(value.clock.status==="measured"&&value.clock.uncertaintyMs===null)ctx.addIssue({code:"custom",message:"clock_uncertainty_required"});
+});
+export type PdvTemporalSequence=z.infer<typeof pdvTemporalSequenceSchema>;
+const movement=z.object({movement:z.enum(["presented","bagged","returned","occluded"]),evidenceIds:z.array(uuid).min(2).max(8),confidence:z.number().min(0).max(1)}).strict();
+export const pdvTemporalObservationSchema=z.object({
+ version:z.literal(1),sessionActivity:z.enum(["checkout","abandoned","uncertain"]),
+ tracks:z.array(z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),confidence:z.number().min(0).max(1),
+  probableClass:z.enum(["packaged_item","bottle_or_can","produce","other_object","unknown"]).nullable(),movements:z.array(movement).min(1).max(20)}).strict()).max(100),
+ uncertainties:z.array(z.enum(["occlusion","fast_motion","unidentified_object","identity_ambiguous","incomplete_trajectory","insufficient_sequence","camera_angle","lighting","other"])).max(9),
+}).strict();
+export type PdvTemporalObservation=z.infer<typeof pdvTemporalObservationSchema>;
+export type PdvTemporalAssessment=Readonly<{status:"inconclusive";reason:"invalid_observation"|"coverage"|"uncertainty"|"model_not_homologated";diagnosticCount:number|null;samples:readonly CrossingSample[]}>;
+/** Generic model output is diagnostic, never a certified object detector.
+ * Relative tracking is allowed before clock calibration; association to a real
+ * sale remains a separate authorized, clock-aware deterministic operation. */
+export function assessPdvTemporalObservation(rawSequence:unknown,rawObservation:unknown):PdvTemporalAssessment{
+ const sequence=pdvTemporalSequenceSchema.safeParse(rawSequence),observation=pdvTemporalObservationSchema.safeParse(rawObservation);
+ const invalid=():PdvTemporalAssessment=>({status:"inconclusive",reason:"invalid_observation",diagnosticCount:null,samples:[]});
+ if(!sequence.success||!observation.success)return invalid();
+ const s=sequence.data,o=observation.data,byId=new Map(s.frames.map(f=>[f.evidenceId,f]));
+ if(new Set(o.tracks.map(t=>t.trackId)).size!==o.tracks.length||new Set(o.uncertainties).size!==o.uncertainties.length)return invalid();
+ const samples:CrossingSample[]=[];
+ for(const track of o.tracks){
+  let last=-1;
+  for(const [index,m] of track.movements.entries()){
+   const refs=m.evidenceIds.map(id=>byId.get(id));
+   if(refs.some(r=>!r)||new Set(m.evidenceIds).size!==m.evidenceIds.length)return invalid();
+   const frames=refs as PdvTemporalSequence["frames"];
+   if(frames.some((f,i)=>i>0&&f.offsetMs<=frames[i-1]!.offsetMs))return invalid();
+   const when=frames[frames.length-1]!.offsetMs;
+   if(when<=last)return invalid();last=when;
+   samples.push({observationId:`${track.trackId}-${index}`,trackId:track.trackId,movement:m.movement,
+    timestamp:new Date(Date.parse(s.startedAt)+when).toISOString(),confidence:Math.min(track.confidence,m.confidence)});
+  }
+ }
+ if(!s.coverage.sessionComplete||s.coverage.maximumGapMs>500)return {status:"inconclusive",reason:"coverage",diagnosticCount:null,samples};
+ if(o.uncertainties.length||o.sessionActivity!=="checkout"||o.tracks.some(t=>t.probableClass==="other_object"||t.probableClass==="unknown"))return {status:"inconclusive",reason:"uncertainty",diagnosticCount:null,samples};
+ const count=countCrossings({branchId:s.branchId,terminalId:s.terminalId,startedAt:s.startedAt,endedAt:s.endedAt,clockOffsetSeconds:s.clock.offsetSeconds,samples});
+ return {status:"inconclusive",reason:count.status==="counted"?"model_not_homologated":"uncertainty",diagnosticCount:count.status==="counted"?count.visual.observedUnits:null,samples};
+}

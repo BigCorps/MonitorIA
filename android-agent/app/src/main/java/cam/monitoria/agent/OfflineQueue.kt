@@ -6,42 +6,54 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 
 /** Payload includes immutable event/camera/session/timestamps/JPEGs. Transaction commit precedes ACK deletion. */
-class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper(context,"outbox.v1.db",null,2) {
+class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper(context,"outbox.v1.db",null,3) {
     init { setWriteAheadLoggingEnabled(true) }
-    override fun onCreate(db:SQLiteDatabase) { createActive(db); db.execSQL("CREATE TABLE outbox(id TEXT PRIMARY KEY,camera TEXT NOT NULL,created INTEGER NOT NULL,payload BLOB NOT NULL,held INTEGER NOT NULL DEFAULT 0,attempt INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0)") }
-    private fun createActive(db:SQLiteDatabase){db.execSQL("CREATE TABLE IF NOT EXISTS active_outbox(id TEXT PRIMARY KEY,camera TEXT NOT NULL,created INTEGER NOT NULL,payload BLOB NOT NULL)")}
-    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) { if(oldVersion==1&&newVersion==2){createActive(db);db.execSQL("ALTER TABLE outbox ADD COLUMN held INTEGER NOT NULL DEFAULT 0")} else error("explicit_migration_required") }
-    @Synchronized fun checkpoint(id:String,camera:String,payload:ByteArray,now:Long=System.currentTimeMillis()):Boolean {
-        if(payload.size>600_000)return false
+    override fun onCreate(db:SQLiteDatabase) { createActive(db); db.execSQL("CREATE TABLE outbox(id TEXT PRIMARY KEY,camera TEXT NOT NULL,created INTEGER NOT NULL,payload BLOB NOT NULL,kind TEXT NOT NULL DEFAULT 'event',held INTEGER NOT NULL DEFAULT 0,attempt INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0,payload_sha256 TEXT,purged_bytes INTEGER NOT NULL DEFAULT 0,purged_reason TEXT)") }
+    private fun createActive(db:SQLiteDatabase){db.execSQL("CREATE TABLE IF NOT EXISTS active_outbox(id TEXT PRIMARY KEY,camera TEXT NOT NULL,created INTEGER NOT NULL,payload BLOB NOT NULL,kind TEXT NOT NULL DEFAULT 'event')")}
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
+        if(oldVersion<2){createActive(db);db.execSQL("ALTER TABLE outbox ADD COLUMN held INTEGER NOT NULL DEFAULT 0")}
+        if(oldVersion<3){db.execSQL("ALTER TABLE outbox ADD COLUMN kind TEXT NOT NULL DEFAULT 'event'");db.execSQL("ALTER TABLE outbox ADD COLUMN payload_sha256 TEXT");db.execSQL("ALTER TABLE outbox ADD COLUMN purged_bytes INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE outbox ADD COLUMN purged_reason TEXT");
+            val columns=db.rawQuery("PRAGMA table_info(active_outbox)",null).use {c->buildSet {while(c.moveToNext())add(c.getString(1))}}
+            if("kind" !in columns)db.execSQL("ALTER TABLE active_outbox ADD COLUMN kind TEXT NOT NULL DEFAULT 'event'")}
+    }
+    // CursorWindow defaults may be smaller than a valid encrypted temporal request.
+    private fun blobQuery(db:SQLiteDatabase,sql:String,args:Array<String>?):android.database.Cursor = db.rawQuery(sql,args).also {c->if(c is android.database.sqlite.SQLiteCursor)c.window=android.database.CursorWindow("monitoria-bounded-evidence",6L*1024*1024)}
+    private fun limit(kind:String):Int {require(kind=="event"||kind=="pdv");return if(kind=="pdv")PdvCapturePolicy.MAX_REQUEST else 600_000}
+    @Synchronized fun checkpoint(id:String,camera:String,payload:ByteArray,now:Long=System.currentTimeMillis(),kind:String="event"):Boolean {
+        if(payload.size>limit(kind))return false
         val sealed=vault.seal(payload);val db=writableDatabase;db.beginTransaction();var original:Throwable?=null
         try {
+            val existing=blobQuery(db,"SELECT camera,payload,kind FROM outbox WHERE id=?",arrayOf(id)).use {c->if(c.moveToFirst())Triple(c.getString(0),c.getBlob(1),c.getString(2)) else null}
+            if(existing!=null){val same=existing.first==camera&&existing.third==kind&&existing.second.size>=28&&vault.open(existing.second).contentEquals(payload);if(same)db.setTransactionSuccessful();return same}
             val size=db.rawQuery("SELECT (SELECT COALESCE(SUM(length(payload)),0) FROM outbox)+(SELECT COALESCE(SUM(length(payload)),0) FROM active_outbox WHERE id<>?)",arrayOf(id)).use {it.moveToFirst();it.getLong(0)}
             if(size+sealed.size>128L*1024*1024)return false
-            val values=android.content.ContentValues().apply {put("id",id);put("camera",camera);put("created",now);put("payload",sealed)}
+            val values=android.content.ContentValues().apply {put("id",id);put("camera",camera);put("created",now);put("payload",sealed);put("kind",kind)}
             check(db.insertWithOnConflict("active_outbox",null,values,SQLiteDatabase.CONFLICT_REPLACE)>=0){"checkpoint_not_committed"};db.setTransactionSuccessful();return true
         }catch(error:Throwable){original=error;throw error}finally{try{db.endTransaction()}catch(cleanup:Exception){if(original!=null)original.addSuppressed(cleanup)else throw cleanup}}
     }
     @Synchronized fun recover():Boolean {
-        val items=readableDatabase.rawQuery("SELECT id,camera,created,payload FROM active_outbox",null).use {c->buildList {while(c.moveToNext())add(Item(c.getString(0),c.getString(1),c.getLong(2),vault.open(c.getBlob(3)),0))}}
-        for(item in items)if(!enqueue(item.id,item.camera,item.payload,item.created))return false
+        quarantineExpired()
+        val items=blobQuery(readableDatabase,"SELECT id,camera,created,payload,kind FROM active_outbox",null).use {c->buildList {while(c.moveToNext())add(Item(c.getString(0),c.getString(1),c.getLong(2),vault.open(c.getBlob(3)),0,c.getString(4)))}}
+        for(item in items)if(!enqueue(item.id,item.camera,item.payload,item.created,item.kind))return false
         return true
     }
-    data class Item(val id:String,val camera:String,val created:Long,val payload:ByteArray,val attempt:Int)
-    @Synchronized fun enqueue(id:String,camera:String,payload:ByteArray,now:Long = System.currentTimeMillis()): Boolean {
+    data class Item(val id:String,val camera:String,val created:Long,val payload:ByteArray,val attempt:Int,val kind:String="event")
+    @Synchronized fun enqueue(id:String,camera:String,payload:ByteArray,now:Long = System.currentTimeMillis(),kind:String="event"): Boolean {
         val db=writableDatabase; db.beginTransaction(); var original:Throwable?=null
         try {
-            if (db.rawQuery("SELECT 1 FROM outbox WHERE id=?",arrayOf(id)).use { it.moveToFirst() }) { db.setTransactionSuccessful(); return true }
+            val prior=blobQuery(db,"SELECT camera,payload,kind FROM outbox WHERE id=?",arrayOf(id)).use {c->if(c.moveToFirst())Triple(c.getString(0),c.getBlob(1),c.getString(2)) else null}
+            if(prior!=null){if(prior.first!=camera||prior.third!=kind||(prior.second.size<28||!vault.open(prior.second).contentEquals(payload)))return false;db.delete("active_outbox","id=?",arrayOf(id));db.setTransactionSuccessful();return true}
             val size=db.rawQuery("SELECT (SELECT COALESCE(SUM(length(payload)),0) FROM outbox)+(SELECT COALESCE(SUM(length(payload)),0) FROM active_outbox WHERE id<>?)",arrayOf(id)).use { it.moveToFirst();it.getLong(0) }
-            if (payload.size > 600_000 || size+payload.size+28 > 128L*1024*1024) return false
-            val values=android.content.ContentValues().apply { put("id",id); put("camera",camera); put("created",now); put("payload",vault.seal(payload)) }
+            if (payload.size > limit(kind) || size+payload.size+28 > 128L*1024*1024) return false
+            val values=android.content.ContentValues().apply { put("id",id); put("camera",camera); put("created",now); put("payload",vault.seal(payload));put("kind",kind) }
             db.insertOrThrow("outbox",null,values); db.delete("active_outbox","id=?",arrayOf(id)); db.setTransactionSuccessful(); return true
         } catch(error:Throwable){original=error;throw error} finally { try{db.endTransaction()}catch(cleanup:Exception){if(original!=null)original.addSuppressed(cleanup)else throw cleanup} }
     }
-    @Synchronized fun next(now:Long = System.currentTimeMillis()): Item? = readableDatabase.rawQuery("SELECT id,camera,created,payload,attempt FROM outbox WHERE held=0 AND created>=? AND next_attempt<=? ORDER BY created LIMIT 1",arrayOf((now-7L*86400*1000).toString(),now.toString())).use {
-        if (!it.moveToFirst()) null else Item(it.getString(0),it.getString(1),it.getLong(2),vault.open(it.getBlob(3)),it.getInt(4))
+    @Synchronized fun next(now:Long = System.currentTimeMillis(),includePdv:Boolean=true): Item? = blobQuery(readableDatabase,"SELECT id,camera,created,payload,attempt,kind FROM outbox WHERE held=0 AND created>=? AND next_attempt<=? AND (?='1' OR kind<>'pdv') ORDER BY created LIMIT 1",arrayOf((now-7L*86400*1000).toString(),now.toString(),if(includePdv)"1" else "0")).use {
+        if (!it.moveToFirst()) null else Item(it.getString(0),it.getString(1),it.getLong(2),vault.open(it.getBlob(3)),it.getInt(4),it.getString(5))
     }
     @Synchronized fun acknowledge(item:Item,response:JSONObject): Boolean {
-        if (!DeliveryAck.durable(response,item.id,item.camera)) return false
+        if (!(if(item.kind=="pdv")PdvDeliveryAck.durable(response,item) else DeliveryAck.durable(response,item.id,item.camera))) return false
         return writableDatabase.delete("outbox","id=? AND camera=?",arrayOf(item.id,item.camera))==1
     }
     fun retry(item:Item,now:Long=System.currentTimeMillis()) {
@@ -49,7 +61,25 @@ class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper
         writableDatabase.execSQL("UPDATE outbox SET attempt=attempt+1,next_attempt=? WHERE id=?",arrayOf<Any>(now+delay,item.id))
     }
     fun count():Long = readableDatabase.rawQuery("SELECT (SELECT count(*) FROM outbox)+(SELECT count(*) FROM active_outbox)",null).use {it.moveToFirst();it.getLong(0)}
-    fun quarantineExpired(now:Long=System.currentTimeMillis()){writableDatabase.execSQL("UPDATE outbox SET held=1 WHERE created<?",arrayOf(now-7L*86400*1000))}
+    @Synchronized fun quarantineExpired(now:Long=System.currentTimeMillis()){
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            // Purge expired ACTIVE checkpoints before recovery can promote or transmit them.
+            blobQuery(db,"SELECT id,camera,created,payload FROM active_outbox WHERE kind='pdv' AND created<?",arrayOf((now-86400_000).toString())).use {c->while(c.moveToNext()){
+                val id=c.getString(0);val camera=c.getString(1);val created=c.getLong(2);val plain=vault.open(c.getBlob(3))
+                db.execSQL("INSERT OR IGNORE INTO outbox(id,camera,created,payload,kind,held,payload_sha256,purged_bytes,purged_reason) VALUES(?,?,?,x'','pdv',1,?,?,'retention_24h')",arrayOf(id,camera,created,Proof.sha(plain),plain.size));db.delete("active_outbox","id=?",arrayOf(id))
+            }}
+            blobQuery(db,"SELECT id,camera,created,payload FROM outbox WHERE kind='pdv' AND purged_reason IS NULL AND created<?",arrayOf((now-86400_000).toString())).use {c->while(c.moveToNext()){
+                val id=c.getString(0);val plain=vault.open(c.getBlob(3))
+                db.execSQL("UPDATE outbox SET held=1,payload=x'',payload_sha256=?,purged_bytes=?,purged_reason='retention_24h' WHERE id=?",arrayOf(Proof.sha(plain),plain.size,id))
+            }}
+            db.execSQL("UPDATE outbox SET held=1 WHERE created<?",arrayOf(now-7L*86400*1000))
+            db.execSQL("DELETE FROM outbox WHERE kind='pdv' AND purged_reason='retention_24h' AND created<?",arrayOf(now-7L*86400*1000))
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+    fun purgedTemporalCount():Long=readableDatabase.rawQuery("SELECT count(*) FROM outbox WHERE purged_reason='retention_24h'",null).use {it.moveToFirst();it.getLong(0)}
+    fun purgedTemporalBytes():Long=readableDatabase.rawQuery("SELECT coalesce(sum(purged_bytes),0) FROM outbox WHERE purged_reason='retention_24h'",null).use {it.moveToFirst();it.getLong(0)}
     fun heldCount():Long=readableDatabase.rawQuery("SELECT count(*) FROM outbox WHERE held=1",null).use {it.moveToFirst();it.getLong(0)}
     fun oldestAge(now:Long=System.currentTimeMillis()):Long = readableDatabase.rawQuery("SELECT min(created) FROM outbox WHERE held=0",null).use {it.moveToFirst();if(it.isNull(0))0 else now-it.getLong(0)}
 }
@@ -58,4 +88,13 @@ object DeliveryAck {
         value.optString("acceptedAgentEventId")==eventId && value.optString("acceptedCameraId")==cameraId &&
         value.optString("analysisJobId").matches(Regex("[a-fA-F0-9-]{36}")) &&
         ((value.has("pending") && !value.optBoolean("pending")) || (value.optBoolean("pending") && value.optString("ingestionId").matches(Regex("[a-fA-F0-9-]{36}"))))
+}
+
+object PdvDeliveryAck {
+    fun durable(value:JSONObject,item:OfflineQueue.Item):Boolean=runCatching {
+        val original=JSONObject(String(item.payload,Charsets.UTF_8));val seq=original.getJSONObject("sequence");val context=original.getJSONObject("android")
+        value.optBoolean("ok")&&value.optBoolean("durable")&&value.optString("status")=="queued"&&value.optString("sessionId")==item.id&&
+        value.optString("acceptedCameraId")==item.camera&&value.optString("organizationId")==seq.getString("organizationId")&&
+        value.optString("captureSessionId")==context.getString("captureSessionId")&&value.optString("submissionSha256")==Proof.sha(item.payload)
+    }.getOrDefault(false)
 }

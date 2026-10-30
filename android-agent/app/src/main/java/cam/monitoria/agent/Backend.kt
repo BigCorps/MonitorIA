@@ -40,6 +40,8 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val bytes=payload?.toString()?.toByteArray() ?: ByteArray(0)
         return exchange(origin,path,if(payload==null)null else bytes,identity.getString("token"),Proof.header(seed,agent,if(payload==null)"GET" else "POST",origin+path,bytes))
     }
-    override fun upload(item:OfflineQueue.Item):JSONObject = exchange(origin,"/api/agent/android/cameras/${item.camera}/events",item.payload,identity.getString("token"),
-        Proof.header(seed,agent,"POST",origin+"/api/agent/android/cameras/${item.camera}/events",item.payload))
+    override fun upload(item:OfflineQueue.Item):JSONObject {
+        val path=if(item.kind=="pdv")"/api/agent/android/cameras/${item.camera}/pdv/sequences" else "/api/agent/android/cameras/${item.camera}/events"
+        return exchange(origin,path,item.payload,identity.getString("token"),Proof.header(seed,agent,"POST",origin+path,item.payload))
+    }
 }

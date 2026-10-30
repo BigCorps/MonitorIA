@@ -84,6 +84,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
         // UNIQUE(agent_id,nonce) torna a rejeição de replay atômica.
         return !nonceError;
       },
+      androidAuthorization ? {maxBodyBytes:4*1024*1024,maxReadMs:10000} : {},
     );
     if (!allowed) return null;
   }

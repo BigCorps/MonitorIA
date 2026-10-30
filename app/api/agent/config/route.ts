@@ -477,6 +477,12 @@ export async function GET(request: NextRequest) {
     };
   });
 
+  // Separate temporal capture never changes ordinary monitoring profiles or sends POS credentials.
+  if(agent.androidAuthorization && process.env.PDV_TEMPORAL_ANDROID_CAPTURE_ENABLED==='true'){
+    const {androidTemporalConfig}=await import('@/src/pdv-legal/android-temporal');
+    for(const camera of cameras)Object.assign(camera,{pdvTemporal:await androidTemporalConfig(supabase,agent,camera.id)});
+  }
+
   const discovery = agent.androidAuthorization ? { pending: null, active: false } : await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(

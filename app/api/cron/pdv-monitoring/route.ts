@@ -19,6 +19,10 @@ export async function GET(request:NextRequest) {
     return NextResponse.json({status:"off"},{headers:{"Cache-Control":"no-store"}});
   try{
     const result=await runPdvMonitoringCycle();
+    if(process.env.PDV_TEMPORAL_API_ENABLED==='true'){
+      const {runCurrentPdvTemporalCycle}=await import('@/src/pdv-legal/temporal-runtime');await runCurrentPdvTemporalCycle();
+      const {runCurrentPdvTemporalReconciliationCycle}=await import('@/src/pdv-legal/temporal-reconciliation-runtime');await runCurrentPdvTemporalReconciliationCycle();
+    }
     return NextResponse.json({status:result.status},
       {headers:{"Cache-Control":"no-store"}});
   }catch {

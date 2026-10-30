@@ -8,7 +8,7 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
-class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->Boolean,private val checkpoint:(JSONObject)->Boolean) {
+class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->Boolean,private val checkpoint:(JSONObject)->Boolean):CaptureWindow {
     private val detector=FrameDetector()
     private val wallAnchor=System.currentTimeMillis()
     private val monotonicAnchor=android.os.SystemClock.elapsedRealtime()
@@ -30,7 +30,7 @@ class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->B
         var hit=false;var j=poly.length()-1
         for(i in 0 until poly.length()){val a=poly.getJSONObject(i);val b=poly.getJSONObject(j);val ax=a.getDouble("x");val ay=a.getDouble("y");val bx=b.getDouble("x");val by=b.getDouble("y");if((ay>y)!=(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)hit=!hit;j=i};return hit
     }
-    @Synchronized fun sample(bitmap:Bitmap,now:Long) {
+    @Synchronized override fun sample(bitmap:Bitmap,now:Long) {
         try {
             val colors=IntArray(320*180);bitmap.getPixels(colors,0,320,0,0,320,180)
             val gray=ByteArray(colors.size){i-> val c=colors[i];(((c shr 16 and 255)*77+(c shr 8 and 255)*150+(c and 255)*29) shr 8).toByte()}
@@ -59,10 +59,10 @@ class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->B
         return JSONObject().put("eventId",eventId).put("sessionId",session).put("startedAt",first.getString("capturedAt")).put("endedAt",last.getString("capturedAt"))
             .put("localMetrics",JSONObject().put("peakMotionPercent",peakScore).put("meanMotionPercent",if(count==0)peakScore else total/count).put("durationSeconds",((now-began)/1000.0).coerceIn(0.0,900.0)).put("framesObserved",count.coerceAtLeast(1)).put("closeReason",reason)).put("frames",frames)
     }
-    @Synchronized fun close(reason:String,now:Long):Boolean {
+    @Synchronized override fun close(reason:String,now:Long):Boolean {
         if(start==null)return true
         if(!emit(payload(reason,now)))return false
         start=null;peak=null;end=null;eventId=UUID.randomUUID().toString();lastClosed=now;consecutive=0;quiet=0;return true
     }
-    @Synchronized fun discontinuity(now:Long){close("stream_interrupted",now);detector.reset();consecutive=0}
+    @Synchronized override fun discontinuity(now:Long){close("stream_interrupted",now);detector.reset();consecutive=0}
 }

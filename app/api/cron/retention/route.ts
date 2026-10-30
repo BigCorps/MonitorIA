@@ -31,6 +31,9 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
+  if(process.env.PDV_TEMPORAL_RETENTION_ENABLED==='true'){
+    const {cleanupCurrentPdvTemporalFrames}=await import('@/src/pdv-legal/temporal-retention');await cleanupCurrentPdvTemporalFrames(supabase);
+  }
   const now = new Date().toISOString();
   let scanned = 0;
   let storageObjectsDeleted = 0;

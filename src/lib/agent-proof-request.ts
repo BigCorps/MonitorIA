@@ -39,7 +39,7 @@ export async function verifyInstallationHttpRequest(
   request: Request,
   key: RegisteredInstallationKey,
   claimNonce: (agentId: string, nonce: string, timestampMs: number) => Promise<boolean>,
-  options: { nowMs?: number; maxBodyBytes?: number } = {},
+  options: { nowMs?: number; maxBodyBytes?: number; maxReadMs?: number } = {},
 ): Promise<boolean> {
   const proof = decodeInstallationProofHeader(request.headers.get(INSTALLATION_PROOF_HEADER));
   if (!proof || proof.agentId !== key.agentId || proof.keyId !== key.keyId) return false;
@@ -75,12 +75,14 @@ export async function verifyInstallationHttpRequest(
 
   const hash = createHash("sha256");
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const deadline=options.maxReadMs===undefined?null:new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('body_timeout')),options.maxReadMs);});
   try {
     reader = request.clone().body?.getReader();
     let size = 0;
     if (reader) {
       while (true) {
-        const chunk = await reader.read();
+        const chunk = await (deadline?Promise.race([reader.read(),deadline]):reader.read());
         if (chunk.done) break;
         size += chunk.value.byteLength;
         if (size > maxBytes) {
@@ -91,8 +93,10 @@ export async function verifyInstallationHttpRequest(
       }
     }
   } catch {
+    void reader?.cancel().catch(()=>undefined);
     return false;
   } finally {
+    clearTimeout(timer);
     reader?.releaseLock();
   }
   if (hash.digest("hex") !== proof.bodySha256) return false;

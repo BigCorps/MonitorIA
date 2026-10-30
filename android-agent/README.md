@@ -1,6 +1,8 @@
 # MonitorIA — Android privado SK210
 
-Aplicativo nativo independente da TWA. Package `cam.monitoria.agent.privatepilot`, versão `0.1.0-private` / code `1`, Android 13+ (min33, target35, compile36). Não modifica o Agent Windows/Linux. Sem API do PDV, pagamentos, leitor, impressora, PINpad ou provedores de mensagens.
+Aplicativo nativo independente da TWA. Package `cam.monitoria.agent.privatepilot`, versão `0.2.0-private` / code `2`, Android 13+ (min33, target35, compile36). Não modifica o Agent Windows/Linux. Sem API do PDV, pagamentos, leitor, impressora, PINpad ou provedores de mensagens.
+
+**Estado atual:** a prévia anterior `a082403...` já foi assinada com o certificado definitivo provisionado e publicada pelo canal Downloads autorizado. Reutilizar esse certificado para o code2; não investigar/gerar outra chave. O histórico de provisionamento abaixo é referência, não uma pendência atual.
 
 **Não distribuir o APK debug nem o release unsigned.** Assinatura persistente, verificação de certificado e canal privado são gates obrigatórios. O repositório foi descrito como privado, mas a API GitHub consultada em 20/10/2026 retornou `private:false`; o workflow bloqueia upload de qualquer APK nessa situação. Não muda visibilidade do repositório.
 
@@ -33,17 +35,9 @@ São chaves diferentes:
 1. **Identidade por instalação:** Ed25519 em software Bouncy Castle, seed aleatória32bytes, cifrada AES-256-GCM por chave Android Keystore. Nível de segurança da chaveAES é informado por KeyInfo; **não se alega que Ed25519 seja não exportável/StrongBox**. Diagnóstico faz um probe separado de geração/assinatura/verificação Ed25519 no Keystore e remove a chave de teste; isso não muda o modo da identidade. Perda do AES/chave local falha fechado. Backup e transferência de dados desativados; sem exportação de bearer/RTSP/seed. Reparo exige revogar o vínculo antigo e novo pareamento autorizado; não há recuperação bearer-only nem troca de chave silenciosa neste piloto.
 2. **Assinatura do APK:** certificado persistente exclusivo, fora do Git. Não é gerado pela CI. Atualizações exigem mesmo package/certificado; não desinstalar para atualizar enquanto houver fila.
 
-Provisionamento seguro pendente (nenhum valor deve ser enviado no chat): ambiente GitHub `android-private-signing`, limitado à feature branch e com revisão humana, contendo `MONITORIA_ANDROID_SIGNING_STORE_B64`, `MONITORIA_ANDROID_STORE_PASSWORD`, `MONITORIA_ANDROID_KEY_ALIAS`, `MONITORIA_ANDROID_KEY_PASSWORD`; variável pública `MONITORIA_ANDROID_CERT_SHA256`. Reutilizar a chave **exclusiva deste APK**, se já existir. Caso contrário o responsável gera uma chave definitiva em estação segura, guarda cópia de recuperação no cofre institucional e cadastra os bindings. Não reutilizar automaticamente a chave TWA/Play Store.
+O provisionamento de assinatura já foi concluído para a prévia a082/code1. Reutilizar o ambiente seguro e os bindings existentes; nunca solicitar senhas no chat, gerar outra chave ou usar a chave da TWA. O canal Downloads aprovado publica somente APK, manifesto e checksums, sem código-fonte privado ou segredos. Builds debug/unsigned não são distribuíveis.
 
-Exemplo de criação definitiva offline, com senhas pedidas interativamente, nunca em argumentos/logs:
-
-```sh
-keytool -genkeypair -keystore monitoria-private-agent.p12 -storetype PKCS12 \
-  -alias monitoria-private-agent -keyalg RSA -keysize 3072 -validity 10000 \
-  -dname 'CN=MonitorIA Private Android, O=BigCorps'
-```
-
-O canal de download precisa ser comprovadamente privado. Se o repositório permanecer público, a distribuição deste workflow fica bloqueada; definir outro canal privado autorizado ou corrigir a visibilidade por decisão do responsável, sem publicação de release pública. Não anexar APK a issue/PR nem ao site. Artefatos privados Actions, quando habilitados, exigem autenticação/autorização e expiram em14dias.
+A atualização code2 mantém package/certificado e migra SQLite2→3 sem apagar a identidade. Rollback imediato é o gate PDV OFF, preservando APK2/fila/modo comum. Não fazer downgrade para APK1/schema2 ou desinstalar: uma reversão binária exigiria code superior e compatibilidade com schema3.
 
 ## Backend: preparação OFF, não instalação
 
@@ -96,3 +90,7 @@ A rodada39827326820 confirmou que disk-size2GB não reduz a imagem-base userdata
 Após resolver disco, run39829160556 reproduziu ForegroundServiceDidNotStartInTime em permissão negada. O serviço passa a promover cada onStartCommand antes de rejeitar/parar e usa stopSelfResult(startId), preservando requests pendentes. A regressão enfileira2starts, aguarda6s e exige serviço encerrado/zero requests; revisão independente favorável, condicionada ao emulador do SHA final.
 
 Run39830747137 passou permissão negada (incluindo2starts),18device/RTSP e reinstalação; o estado pós-reboot ainda expôs dependência da entrega de BOOT_COMPLETED. A abertura genuína agora confere Settings.Global.BOOT_COUNT (quando disponível) e limpa estado de monitoramento antigo em boot diferente; nunca inicia captura. O instrumentado exige aumento real do contador OS, preservação de cofre/fila e ausência de FGS. BootReceiver continua como aviso best-effort, sujeito a adiamento pelo sistema/MDM; não há broadcast simulado nem promessa de notificação imediata.
+
+## Evolução temporal PDV — 0.2.0/code2
+
+Modo separado autorizado pelo servidor, sem credenciais PDV no dispositivo e sem modificar o modo comum. Captura limitada4fps/48imagens, PTS observado não calibrado, fila/ACK próprios e budget persistente. Não ativa backend ou IA por instalar o APK. [Contrato, validação, retenção e gates operacionais](../docs/pdv-legal/ANDROID-TEMPORAL-PILOT.md). Certificado/package preservados; não desinstalar com evidências pendentes. Homologação física SK210 e instalação das migrations continuam separadas.

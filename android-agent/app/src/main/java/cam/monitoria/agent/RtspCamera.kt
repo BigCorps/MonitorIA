@@ -17,14 +17,14 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true) {
+class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true}) {
     @Volatile var lastFrame=0L;private set
     @Volatile var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
     private var activePlayer:ExoPlayer?=null
     private val surface=FrameSurface(onFrame,{lastFrame=it;framesObserved++},failure,{target->
         activePlayer?.let {player->player.setVideoSurface(target);player.prepare();player.playWhenReady=true}
-    })
+    },sampleIntervalMs,onSampleTimestamp,shouldSample)
     init {
         androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF)
         androidx.media3.common.util.Log.setLogStackTraces(false)
