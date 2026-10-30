@@ -1,5 +1,7 @@
 import { NextRequest,NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import { runCurrentPdvTemporalCycle } from "@/src/pdv-legal/temporal-runtime";
+import { runCurrentPdvTemporalReconciliationCycle } from "@/src/pdv-legal/temporal-reconciliation-runtime";
 import { runPdvMonitoringCycle } from "@/src/pdv-legal/live-worker";
 
 export const runtime="nodejs";
@@ -19,7 +21,9 @@ export async function GET(request:NextRequest) {
     return NextResponse.json({status:"off"},{headers:{"Cache-Control":"no-store"}});
   try{
     const result=await runPdvMonitoringCycle();
-    return NextResponse.json({status:result.status},
+    const temporal=await runCurrentPdvTemporalCycle();
+    const reconciliation=await runCurrentPdvTemporalReconciliationCycle();
+    return NextResponse.json({status:result.status,temporalStatus:temporal.status,reconciliationStatus:reconciliation.status},
       {headers:{"Cache-Control":"no-store"}});
   }catch {
     // Não emitir credenciais, cupons ou o erro bruto do fornecedor nos logs.

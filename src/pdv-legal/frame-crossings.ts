@@ -92,11 +92,12 @@ export function deriveCrossingsFromFrames(input: FrameCrossingSetup): CrossingBu
       const side=oriented<=0.4?"entry":oriented>=0.6?"exit":"none";
       if(side===state.side){if(side!=="none")state.streak++;}else{state.side=side;state.streak=side==="none"?0:1;}
       if(state.streak<2)continue; // nenhum movimento inferido em um único quadro
-      if(side==="entry"&&(state.phase==="new"||state.phase==="returned")){
+      if(side==="entry"&&state.phase==="new"){
         state.phase="presented";
         emit(alias,frame.timestamp,"presented",confidence);
-      }else if(side==="exit"&&(state.phase==="presented"||state.phase==="new")){
+      }else if(side==="exit"&&(state.phase==="presented"||state.phase==="new"||state.phase==="returned")){
         // Se não houve "presented", emitir bagged leva o auditor a inconclusivo.
+        if(state.phase==="returned")emit(alias,frame.timestamp,"presented",confidence);
         state.phase="bagged";
         emit(alias,frame.timestamp,"bagged",confidence);
       }else if(side==="entry"&&state.phase==="bagged"){

@@ -14,6 +14,10 @@ export type MonitoringSchedule = {
 };
 
 export type RemoteCamera = {
+  /** Optional authenticated assignment, validated by the integration capability gate. */
+  integrationCaptureAssignment?: unknown;
+  /** Authorized polygon from the same authenticated configuration response. */
+  integrationCaptureZone?: unknown;
   id: string;
   name: string;
   description: string;

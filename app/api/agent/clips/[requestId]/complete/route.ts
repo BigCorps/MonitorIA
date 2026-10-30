@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { boundedTemporalProvenanceSchema, temporalCompletionMetadata } from "@/src/pdv-legal/temporal-upload";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { MONITORIA_CLIP_MAX_BYTES } from "@/src/clips/policy";
@@ -79,6 +80,7 @@ type RouteContext = {
 const CompletionSchema = z
   .object({
     status: z.enum(["ready", "failed"]),
+    timingProvenance: boundedTemporalProvenanceSchema.optional(),
     assetId: z.string().uuid(),
     claimToken: z
       .string()
@@ -288,11 +290,8 @@ export async function POST(
     atLeast103(agentRow?.version);
 
   const metadata = {
-    ...(clipRequest.metadata &&
-    typeof clipRequest.metadata === "object" &&
-    !Array.isArray(clipRequest.metadata)
-      ? clipRequest.metadata
-      : {}),
+    ...temporalCompletionMetadata(clipRequest.metadata,parsed.data.timingProvenance,parsed.data.contentSha256,
+      process.env.PDV_INTEGRATION_AGENT_ENABLED === "true" && parsed.data.status === "ready"),
     generationMs: parsed.data.generationMs,
     cpuTimeMs: parsed.data.cpuTimeMs,
     segmentsUsed: parsed.data.segmentsUsed,
