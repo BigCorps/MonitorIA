@@ -24,7 +24,7 @@ class Verify(unittest.TestCase):
    for item in src.infolist():dst.writestr(item,src.read(item.filename))
   self.apk=unsigned;self.assertNotEqual(self.verify().returncode,0);self.assertFalse((self.root/'VERIFIED-RELEASE.json').exists())
  def simulated(self,default_scheme='v3',v2=True,v2_cert=None):
-  sdk=self.root/'sdk';tools=sdk/'build-tools/35.0.0';tools.mkdir(parents=True)
+  sdk=self.root/'sdk';tools=sdk/'build-tools/35.0.0';tools.mkdir(parents=True);(tools/'aapt').touch()
   signer=tools/'apksigner';signer.write_text('#!/bin/sh\ncase " $* " in\n *" --min-sdk-version "*)\n  printf "Verified using v2 scheme (APK Signature Scheme v2): '+str(v2).lower()+'\\nSigner #1 certificate SHA-256 digest: '+(v2_cert or self.expected)+'\\nNumber of signers: 1\\n" ;;\n *)\n  printf "Verified using '+default_scheme+' scheme (APK Signature Scheme '+default_scheme+'): true\\nSigner #1 certificate SHA-256 digest: '+self.expected+'\\nNumber of signers: 1\\n" ;;\nesac\n');signer.chmod(0o700)
   env=os.environ.copy();env['ANDROID_HOME']=str(sdk);return env
  def test_v3_only_with_missing_v2_is_rejected(self):
@@ -33,4 +33,14 @@ class Verify(unittest.TestCase):
   r=self.verify(self.simulated(default_scheme='v2'));self.assertNotEqual(r.returncode,0);self.assertIn('APK runtime v3 signature required',r.stdout+r.stderr)
  def test_v2_cannot_use_another_certificate(self):
   r=self.verify(self.simulated(v2_cert='f'*64));self.assertNotEqual(r.returncode,0);self.assertIn('APK v2 cryptographic signature required',r.stdout+r.stderr)
+ def test_newer_build_tools_do_not_override_pinned_verifier(self):
+  real_sdk=pathlib.Path(os.environ.get('ANDROID_HOME') or os.environ['ANDROID_SDK_ROOT']);sdk=self.root/'mixed-sdk';tools=sdk/'build-tools';tools.mkdir(parents=True);(tools/'35.0.0').symlink_to(real_sdk/'build-tools/35.0.0',target_is_directory=True)
+  newer=tools/'37.0.0';newer.mkdir()
+  for name in ('apksigner','aapt'):
+   f=newer/name;f.write_text('#!/bin/sh\necho WRONG_NEWER_SDK_INVOKED >&2\nexit 97\n');f.chmod(0o700)
+  env=os.environ.copy();env['ANDROID_HOME']=str(sdk);r=self.verify(env);self.assertEqual(r.returncode,0,r.stdout+r.stderr);self.assertNotIn('WRONG_NEWER_SDK_INVOKED',r.stdout+r.stderr)
+ def test_missing_pin_never_falls_back_to_newer_tools(self):
+  sdk=self.root/'only-newer';tools=sdk/'build-tools/37.0.0';tools.mkdir(parents=True)
+  for name in ('apksigner','aapt'):(tools/name).touch()
+  env=os.environ.copy();env['ANDROID_HOME']=str(sdk);r=self.verify(env);self.assertNotEqual(r.returncode,0);self.assertIn('Pinned Build Tools 35.0.0 missing',r.stdout+r.stderr)
 if __name__=='__main__':unittest.main()

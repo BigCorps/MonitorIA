@@ -6,8 +6,11 @@ expected=os.environ.get('EXPECTED_CERT_SHA256','').replace(':','').strip().lower
 if not re.fullmatch('[a-f0-9]{64}',expected):raise SystemExit('Persistent certificate fingerprint must be provisioned before release verification')
 sdk=pathlib.Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or '')
 if not sdk.is_dir():raise SystemExit('Android SDK missing')
-builds=sorted((p for p in (sdk/'build-tools').iterdir() if re.fullmatch(r'\d+\.\d+\.\d+',p.name)),key=lambda p:tuple(map(int,p.name.split('.'))))
-tools=builds[-1]
+# The emulator action installs newer Build Tools independently. SDK37 changes
+# apksigner's certificate labels, so never select an ambient 'latest' verifier.
+# Signing and verification share the same reviewed, pinned SDK version.
+tools=sdk/'build-tools/35.0.0'
+if not all((tools/name).is_file() for name in ('apksigner','aapt')):raise SystemExit('Pinned Build Tools 35.0.0 missing; no fallback to another SDK')
 def execute(*args):return subprocess.check_output([str(a) for a in args],text=True,stderr=subprocess.STDOUT)
 certificate=execute(tools/'apksigner','verify','--verbose','--print-certs',apk)
 match=re.search(r'Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]+)',certificate)
