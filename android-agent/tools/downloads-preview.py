@@ -161,6 +161,7 @@ def sign():
         apk=APP/'app/build/outputs/apk/release/app-release.apk'
         run('release-sign',[str(tools/'apksigner'),'sign','--ks',str(key),'--ks-key-alias',os.environ['MONITORIA_ANDROID_KEY_ALIAS'],'--ks-pass','env:MONITORIA_ANDROID_STORE_PASSWORD','--key-pass','env:MONITORIA_ANDROID_KEY_PASSWORD','--v1-signing-enabled','false','--v2-signing-enabled','true','--v3-signing-enabled','true','--out',str(apk),str(aligned)],env=signer)
         run('release-verify',['python3','tools/verify-release.py',str(apk)],APP,clean)
+        run('release-verifier-tests',['python3','tools/test-verify-release.py',str(apk)],APP,clean)
         package(apk,json.loads((apk.parent/'VERIFIED-RELEASE.json').read_text()),tests)
     finally:key.unlink(missing_ok=True)
 def inventory(folder,manifest):
