@@ -1,4 +1,3 @@
-import {PdvTemporalPanel} from "./pdv-temporal-panel";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -28,6 +27,7 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
+import { PdvTemporalPanel } from "./pdv-temporal-panel";
 import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
@@ -303,8 +303,6 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </details>
 
-        <PdvTemporalPanel organizationId={organization.id} cameraIds={cameraIds} from={dateOnlyToIso(fromDate,timeZone)} to={dateOnlyToIso(toDate,timeZone)}/>
-
         <EventExportButtons
           total={result.total}
           filters={{
@@ -340,6 +338,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
+        {page===1 && !eventType && !ageGroup && review==="all" && (!siteId || eligibleCameras.length>0) ? <PdvTemporalPanel organizationId={organization.id} cameraIds={eligibleCameras} from={dateOnlyToIso(fromDate,timeZone)} to={dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone)} /> : null}
         {result.rows.length || pdv.sales.length ? (
           <EventList
             rows={result.rows}

@@ -2,7 +2,7 @@
 
 ## Estado e proveniência
 
-Continuação da PR88, base Android `a0824038897b541f6ffa65ac5ed544c0335ebbb8`, sincronizada com a main `4347ecdcddea5f88da23c5953094f51bcdf36598` **na feature**, sem merge na main. Reuso seletivo de `094be472c5d50acdc2ebfc93fee786f8ba945a62`: ingestão, fila temporal, análise agrupada, conciliação determinística, retenção, evidência privada e cartões. Não foi importada a implementação Windows, FFmpeg, worker Linux/Inference, PDV comercial paralelo ou as migrations de Avisos daquela branch. Main/suporte/Ling atuais foram preservados.
+Continuação da PR88, base Android `a0824038897b541f6ffa65ac5ed544c0335ebbb8`, sincronizada com a main `4347ecdcddea5f88da23c5953094f51bcdf36598` **na feature**, sem merge na main. Reuso seletivo de `094be472c5d50acdc2ebfc93fee786f8ba945a62`: ingestão, fila temporal, análise agrupada, conciliação determinística, retenção, evidência privada e cartões. O lote Android não importou a implementação Windows, FFmpeg, worker Linux/Inference, PDV comercial paralelo ou as migrations de Avisos daquela branch. Posteriormente, a main `cd47b509522a03a13a75ffa03d44261ed32d72b1` (PR113) foi integrada nesta feature, preservando integralmente seu backend e suas implementações Windows sem editá-las. O diretório Android permanece byte a byte igual ao APK Preview de fonte `0713c27d52e071e643c7de8b27e6c210fab58aaf`. Os módulos de calibração temporal herdados da main não constituem produtor de prova homologado nem autorizam ativação. Main/suporte/Ling atuais foram preservados.
 
 APK: mesmo package `cam.monitoria.agent.privatepilot`, versão `0.2.0-private`, versionCode **2**. Mantém identidade Ed25519 por instalação e o contrato PoP v1 sobre método, URL, nonce e SHA dos bytes originais. Nenhuma credencial do PDV é entregue ao aparelho. A assinatura da atualização deve reutilizar exclusivamente o certificado definitivo já provisionado; não gerar outra chave nem desinstalar para atualizar com fila pendente.
 
@@ -40,14 +40,20 @@ No servidor, retenção temporal elimina somente caminhos validados do bucket pr
 
 Históricas existentes na main não foram alteradas. Sem aplicar remotamente:
 
-1. `20261020193837_android_private_agent_authorization_off.sql` (pré-requisito Android já versionado).
-2. `20261027190220_pdv_visual_queue_off.sql` (dependência do catálogo de calibração; nenhum executor Linux é necessário/ativado).
-3. `20261028013121_pdv_visual_calibration_off.sql`.
-4. `20261028134816_pdv_temporal_sessions_off.sql`.
-5. `20261028190243_pdv_temporal_reconciliation_off.sql`.
-6. `20261030180410_android_pdv_temporal_receipts_off.sql` (recibos atômicos, uma câmeraPDV/organização e limites de IA ZERO).
+Ordem versionada e SHA256 (inclui retry/storage herdados da PR113; nenhum arquivo aplicado nesta rodada):
 
-A produção inspecionada pelo responsável permanecePG17.6/214migrations, sem schema Android/temporal. Antes de instalar: backup/restauração, paridade completa, lock_timeout/statement_timeout, janela e rollback aprovados; revisar dependências já aplicadas por versão/hash. Não reaplicar migrations históricas nem aprovar o bundle por suposição.
+| Migration | SHA256 |
+| --- | --- |
+| `20261020193837_android_private_agent_authorization_off.sql` | `ba913100527121799eef07101e3eb03d1080b03d78d9355fbc4600053202a3f1` |
+| `20261027190220_pdv_visual_queue_off.sql` | `98139ae78e136909c641b34966f88a61aa4d435362dba40fe27cd3cc042a9c5a` |
+| `20261027194524_pdv_visual_retry_off.sql` | `922cfad53e9dfd0971691178b683ba4aabb6d093d901f99cb2a817b7dc5eaac8` |
+| `20261028010751_pdv_visual_storage_off.sql` | `da5c87481d2e885fddef26e265280a85e591e4252111679b4f82b5f5b74364a3` |
+| `20261028013121_pdv_visual_calibration_off.sql` | `df4b1357e2cf506739cb02f6f768d30770f80cf84a8aa62cb9cba47ba89b6280` |
+| `20261028134816_pdv_temporal_sessions_off.sql` | `c9dbddc05ed1482e40916244071e34282c3f1201a3effa21fe4a1af8f01ace0e` |
+| `20261028190243_pdv_temporal_reconciliation_off.sql` | `5f16b923d0503259425d40e3bb1e133fc06dd199b62864d9f02049502d541c2b` |
+| `20261030180410_android_pdv_temporal_receipts_off.sql` | `c2c976c02a20d1c540f60245ec195dccd1c182117ca364c470e9c96674b0586f` |
+
+A produção inspecionada pelo responsável permanecePG17.6/214migrations, sem schema Android/temporal. A comparação real cobre metadados selecionados (221 colunas e43 constraints), não paridade integral de roles, extensões, funções e permissões. A suíte local usa schema sintético compatível, sem dados de clientes; não substitui clone fiel. Antes de instalar: backup/restauração, paridade completa, lock_timeout/statement_timeout, janela e rollback aprovados; revisar dependências já aplicadas por versão/hash. Não reaplicar migrations históricas nem aprovar o bundle por suposição.
 
 ## Checkpoint de operação
 
@@ -70,3 +76,11 @@ APK1/code1 não é rollback seguro do APK2/code2: Android bloqueia downgrade de 
 - Microbenchmark local JVM:48samples por janela, JPEG sintético de6bytes, payload máximo16.552bytes, p50 **4,812ms**, p95 **41,425ms**. Mede somente acumulação/serialização/validação neste runtime; **exclui JPEG/GPU/SQLite/rede/energia/SK210**. Não prova4fps úteis, RAM/CPU, latência ponta a ponta nem autonomia no equipamento.
 
 Comandos reproduzíveis: `npm run check`; `node --import tsx --test --test-concurrency=2 test/**/*.test.ts`; `python3 android-agent/tools/test-postgres.py`; `python3 android-agent/tools/test-pdv-postgres.py`; `python3 android-agent/tools/test-downloads-preview.py`; Gradle `assembleDebug assembleDebugAndroidTest assembleRelease lintDebug testDebugUnitTest licenseInventory`. O build web local usa somente placeholders públicos sintéticos, sem segredos reais ou chamadas pagas.
+
+## Sincronização com a PR113 / controle de regressão
+
+A sincronização da main `cd47b509522a03a13a75ffa03d44261ed32d72b1` preserva o subtree `android-agent` da fonte assinada `0713c27d52e071e643c7de8b27e6c210fab58aaf` e o subtree `agent` da main. As resoluções combinam o contrato Windows de assignments/zones apenas para instalações não Android, mantendo o allowlist/lease/ACK Android, TTL de evidências, estados honestos e uma única execução de painel/retenção. Removido somente o arquivo gerado `supabase/.temp/cli-latest`.
+
+Regressão herdada observada no runtime local: `test/agent-integration-source-sequence.test.ts`, caso “SYNTHETIC original TS sampling preserves nonzero run PTS across reset segments and B frames”, falha também isoladamente com FFmpeg `7.1.5-0+deb13u1`: último PTS observado `8960ms`, expectativa `8900±2ms` (primeiro `5000ms`). O código Windows e o teste são byte a byte iguais à main (blobs `80c48273079c03ca6f2d5ef4b19de7a23eccff7f` e `25013db3419d91da5d86aa0a6749410b959d6467`). Não foram modificados nem suas tolerâncias relaxadas. Esta execução não homologa a suíte integral Windows e não autoriza ativação.
+
+Validação pós-sincronização: TypeScript e build web aprovados; Android HTTP/contrato/cenários22/22 e PostgreSQL17.6 original21/21 +temporal17/17 aprovados. A suíte web completa terminou em1471 testes:1468 aprovados,1 falha herdada Windows acima e2 skips (guarda de host com menos de6GiB livres e pipeline ONNX CPU sintético opcional). Logo **a suíte integral não está aprovada**. Os skips não são testes Android omitidos. Nenhum arquivo de `android-agent`, `agent` ou migration existente foi alterado para resolver essa falha. O APK conserva a fonte0713; a sincronização acrescenta somente código principal herdado e integração backend/documentação revisada.

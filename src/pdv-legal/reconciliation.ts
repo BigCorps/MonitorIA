@@ -45,6 +45,7 @@ export function compareCheckout(
     const opened = safeEpoch(sale.openedAt);
     const closed = safeEpoch(sale.receivedAt);
     return Number.isFinite(opened) && Number.isFinite(closed) &&
+      closed >= opened && closed-opened<=30*60_000 &&
       opened <= end + offset * 1000 + 60_000 &&
       closed >= start + offset * 1000 - 60_000;
   });
@@ -54,7 +55,10 @@ export function compareCheckout(
   if (sale.zeroTotalCandidate || sale.reversed || !sale.receivedAt || !sale.paymentRecorded)
     return { status: "inconclusive", reason: "sale_unfinished" };
   // Peso/fracionamento não equivale a número de embalagens; revisão apenas manual.
-  if (!sale.items.every(item => Number.isInteger(item.quantity)))
+  if (!sale.items.length || !sale.items.every(item => Number.isSafeInteger(item.quantity) && item.quantity >= 0) ||
+      !Number.isSafeInteger(sale.registeredUnits) || sale.registeredUnits < 0 ||
+      sale.registeredUnits!==sale.items.reduce((sum,item)=>sum+(item.cancelled?0:item.quantity),0) ||
+      sale.cancelledUnits!==sale.items.reduce((sum,item)=>sum+(item.cancelled?item.quantity:0),0))
     return { status: "inconclusive", reason: "quantity_semantics" };
   const diff = visual.observedUnits - sale.registeredUnits;
   return {

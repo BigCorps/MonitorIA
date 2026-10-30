@@ -25,6 +25,7 @@ const MIN_SEGMENT_BYTES = 188 * 4;
 
 type Segment = { path: string; name: string; bytes: number; modifiedAt: number; startedAt: number };
 export type TimelineRawFrame = { capturedAt: string; bytes: Uint8Array; generation?: number };
+export type IntegrationTimelineFrame = TimelineRawFrame & { generation: number; monotonicMs: number };
 export type TimelineEvidence = {
   source: "rtsp_timeline";
   segmentId: string;
@@ -138,6 +139,10 @@ export class CameraTimeline {
   private readonly subscribers = new Set<(frame: TimelineRawFrame) => void>();
   private readonly errorSubscribers = new Set<(error: Error) => void>();
   private readonly interruptionSubscribers = new Set<() => void>();
+  private readonly integrationSubscribers = new Map<(frame: IntegrationTimelineFrame) => void, number>();
+  private readonly integrationInterruptionSubscribers = new Set<() => void>();
+  private integrationSize: {generation:number;width:number;height:number}|null = null;
+  private integrationSegmentPrefix = "";
 
   constructor(private readonly options: {
     cameraId: string;
@@ -171,6 +176,33 @@ export class CameraTimeline {
   subscribe(callback: (frame: TimelineRawFrame) => void) { this.subscribers.add(callback); return () => this.subscribers.delete(callback); }
   onError(callback: (error: Error) => void) { this.errorSubscribers.add(callback); return () => this.errorSubscribers.delete(callback); }
   onInterrupted(callback: () => void) { this.interruptionSubscribers.add(callback); return () => this.interruptionSubscribers.delete(callback); }
+  /** Separate opt-in consumer of already decoded pixels. Ordinary motion cadence
+   * and the single camera connection remain unchanged. No async callback queue. */
+  subscribeIntegration(callback:(frame:IntegrationTimelineFrame)=>void){this.integrationSubscribers.set(callback,-Infinity);return ()=>this.integrationSubscribers.delete(callback);}
+  onIntegrationInterrupted(callback:()=>void){this.integrationInterruptionSubscribers.add(callback);return ()=>this.integrationInterruptionSubscribers.delete(callback);}
+  async integrationSourceSize(){
+    if(this.integrationSize?.generation===this.generation)return this.integrationSize;
+    const generation=this.generation,segments=(await this.segments()).filter(s=>s.name.startsWith(this.integrationSegmentPrefix));
+    const segment=segments.at(-2);if(!segment)return null;
+    const release=protectVideoFiles([segment.path]);
+    try{const p=await this.probe(segment);if(generation!==this.generation||!p.width||!p.height)return null;
+      return this.integrationSize={generation,width:p.width,height:p.height};
+    }finally{release();}
+  }
+  async buildIntegrationClip(request:TimelineClipRequest){
+    if(!/^[a-f0-9-]{36}$/i.test(request.requestId)||request.eventId!==request.requestId||!Number.isFinite(request.durationSeconds)||request.durationSeconds<=0||request.durationSeconds>200)throw new Error("pdv_capture_invalid");
+    const deadline=Date.now()+30000;let cancelled=false;
+    let timer:NodeJS.Timeout|undefined;
+    const acquisition=acquireEvidenceWorker().then(release=>{if(cancelled){release();throw new Error("pdv_capture_deadline");}return release;});
+    const release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));
+    try{const startMs=Date.parse(request.clipStartsAt),endMs=Date.parse(request.clipEndsAt);
+      const all=await this.waitForSegments(endMs-500),selected=all.filter(segment=>segment.modifiedAt>=startMs-5000&&segment.startedAt<=endMs+5000);
+      return await this.buildClipFromSegments(request,selected,deadline);
+    }catch{
+      await rm(path.join(os.tmpdir(),"MonitorIA","clips",request.requestId),{recursive:true,force:true}).catch(()=>undefined);
+      throw new Error("pdv_capture_failed");
+    }finally{release();}
+  }
 
   async start() {
     if (this.process || this.stopped) return;
@@ -233,6 +265,7 @@ export class CameraTimeline {
   private spawn() {
     if (this.stopped || this.process) return;
     const prefix = `${Date.now()}-%06d.ts`;
+    this.integrationSegmentPrefix=prefix.split("%")[0]!;
     const output = path.join(this.directory, prefix);
 
     // Um único input RTSP produz dois outputs: raw gray para movimento e
@@ -271,6 +304,14 @@ export class CameraTimeline {
         const frame = Buffer.from(this.pending.subarray(0, MOTION_FRAME_BYTES));
         this.pending = this.pending.subarray(MOTION_FRAME_BYTES);
         const sampleAt = Date.now();
+        if(this.integrationSubscribers.size){
+          const monotonicMs=performance.now();
+          for(const [subscriber,last] of this.integrationSubscribers){
+            if(monotonicMs-last<250)continue;
+            this.integrationSubscribers.set(subscriber,monotonicMs);
+            try{subscriber({capturedAt:new Date(sampleAt).toISOString(),bytes:new Uint8Array(frame),generation:this.generation,monotonicMs});}catch{/* Optional consumer never interrupts the camera. */}
+          }
+        }
         const intervalMs = Math.max(200, this.options.captureIntervalSeconds * 1000);
         if (sampleAt - this.lastSampleAt < intervalMs) continue;
         this.lastSampleAt = sampleAt;
@@ -287,6 +328,7 @@ export class CameraTimeline {
     child.once("error", (error) => { this.stderr = error.message; });
     child.once("close", () => {
       if (this.process === child) this.process = null;
+      for(const subscriber of this.integrationInterruptionSubscribers){try{subscriber();}catch{/* isolated */}}
       if (this.stopped) return;
       if (v104RtspContinuityEnabled()) {
         // Close pending motion on the last real frame even if the camera
@@ -448,9 +490,11 @@ const fps = den ? num / den : null;
   private async buildClipFromSegments(
     request: TimelineClipRequest,
     selected: Segment[],
+    deadline?:number,
   ): Promise<TimelineBuiltClip> {
     const started = Date.now();
     const cpuStarted = process.cpuUsage();
+    const timeout=(normal:number)=>{if(deadline===undefined)return normal;const remaining=deadline-Date.now();if(remaining<=0)throw new Error("pdv_capture_deadline");return Math.min(normal,remaining);};
     if (!selected.length) throw new Error("A timeline local não possui segmentos para este acontecimento.");
 
     // A poda global conhece estes paths e os trata como in-flight até FFmpeg
@@ -460,7 +504,7 @@ const fps = den ? num / den : null;
     try {
       const work = path.join(os.tmpdir(), "MonitorIA", "clips", request.requestId);
       await rm(work, { recursive: true, force: true });
-      await mkdir(work, { recursive: true });
+      await mkdir(work, { recursive: true,...(deadline!==undefined?{mode:0o700}:{}) });
       const concatFile = path.join(work, "segments.txt");
       const output = path.join(work, "clip.mp4");
       await writeFile(
@@ -501,7 +545,7 @@ const fps = den ? num / den : null;
           "-map", "0:v:0", "-an", "-c:v", "copy",
           "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
           "-t", String(request.durationSeconds), "-y", output,
-        ], 90_000);
+        ], timeout(90_000));
       } else {
         result = await run(this.options.ffmpegPath, [
           "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
@@ -509,7 +553,7 @@ const fps = den ? num / den : null;
           "-map", "0:v:0", ...transcodeVideoArguments(),
           "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
           "-t", String(request.durationSeconds), "-y", output,
-        ], 5 * 60_000);
+        ], timeout(5 * 60_000));
       }
 
       if (result.code !== 0 && passthrough) {
@@ -520,7 +564,7 @@ const fps = den ? num / den : null;
           "-map", "0:v:0", ...transcodeVideoArguments(),
           "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
           "-t", String(request.durationSeconds), "-y", output,
-        ], 5 * 60_000);
+        ], timeout(5 * 60_000));
       }
 
       if (result.code !== 0) {

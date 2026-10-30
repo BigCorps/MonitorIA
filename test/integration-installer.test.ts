@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   resolveIntegrationWindowsInstaller,
   INTEGRATION_WINDOWS_INSTALLER_URL,
+  INTEGRATION_ANDROID_APK_URL,
   type IntegrationInstallerDependencies,
 } from "../src/lib/integration-installer-policy";
 
@@ -67,4 +68,17 @@ test("download route rechecks scope and never uses query-supplied targets or sha
   const adapter = readFileSync("src/lib/integration-installer.ts", "utf8");
   assert.match(adapter, /\.select\("id,status"\)\.eq\("organization_id", organizationId\)/);
   assert.doesNotMatch(adapter, /credential_ciphertext|authorization_reference/);
+});
+
+
+test("Android preview uses the same server authorization and a pinned APK target", () => {
+  const route = readFileSync("app/api/installer/integration/android/route.ts", "utf8");
+  assert.match(route, /await getIntegrationWindowsInstaller\(\)/);
+  assert.match(route, /result.status === "available"/);
+  assert.match(route, /NextResponse.redirect\(INTEGRATION_ANDROID_APK_URL,/);
+  assert.match(route, /private, no-store/);
+  assert.match(route, /Vary: "Cookie"/);
+  assert.doesNotMatch(route, /searchParams|request\.url|releases\/latest|fetch\(/);
+  assert.equal(INTEGRATION_ANDROID_APK_URL,
+    "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-a0824038897b-41092953132/MonitorIA-Android-Preview-0.1.0-private-a0824038897b.apk");
 });

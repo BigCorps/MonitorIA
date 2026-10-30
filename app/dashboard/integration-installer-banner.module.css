@@ -12,6 +12,14 @@
 }
 .banner strong { font-size: .94rem; }
 .banner p { margin: 6px 0 0; font-size: .86rem; line-height: 1.5; }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 390px;
+}
+.preview { flex-basis: 100%; font-size: .76rem; line-height: 1.4; }
 .download {
   display: inline-flex;
   flex-shrink: 0;
@@ -31,5 +39,6 @@
 .download:focus-visible { outline: 3px solid #2866c7; outline-offset: 3px; }
 @media (max-width: 640px) {
   .banner { align-items: stretch; flex-direction: column; padding: 16px; }
+  .actions { flex: auto; justify-content: stretch; }
   .download { width: 100%; box-sizing: border-box; }
 }

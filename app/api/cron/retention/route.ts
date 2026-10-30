@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cleanupCurrentPdvTemporalFrames } from "@/src/pdv-legal/temporal-retention";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -31,9 +32,6 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
-  if(process.env.PDV_TEMPORAL_RETENTION_ENABLED==='true'){
-    const {cleanupCurrentPdvTemporalFrames}=await import('@/src/pdv-legal/temporal-retention');await cleanupCurrentPdvTemporalFrames(supabase);
-  }
   const now = new Date().toISOString();
   let scanned = 0;
   let storageObjectsDeleted = 0;
@@ -178,8 +176,10 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const pdvTemporalRetention=await cleanupCurrentPdvTemporalFrames(supabase);
   return NextResponse.json({
     ok: true,
+    pdvTemporalRetention,
     scanned,
     storageObjectsDeleted,
     storageRowsMarked,

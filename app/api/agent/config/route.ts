@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { loadIntegrationAssignments } from "@/src/pdv-legal/integration-assignment";
+import { loadIntegrationCaptureZones } from "@/src/pdv-legal/integration-capture-zones";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { openCredentials } from "@/src/lib/discovery-crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -483,6 +485,9 @@ export async function GET(request: NextRequest) {
     for(const camera of cameras)Object.assign(camera,{pdvTemporal:await androidTemporalConfig(supabase,agent,camera.id)});
   }
 
+  // Windows integration assignments are not Android capture authorization.
+  const integrationAssignments = agent.androidAuthorization ? {} : await loadIntegrationAssignments(supabase, agent.organizationId, cameras.map(camera => camera.id));
+  const integrationZones = agent.androidAuthorization ? {} : await loadIntegrationCaptureZones(supabase, agent.organizationId, integrationAssignments);
   const discovery = agent.androidAuthorization ? { pending: null, active: false } : await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
@@ -491,7 +496,7 @@ export async function GET(request: NextRequest) {
       configVersion: 4,
       ...(agent.androidAuthorization ? { maximumCameras: agent.androidAuthorization.maximumCameras } : {}),
       agent: { id: agent.id, name: agent.name },
-      cameras,
+      cameras: cameras.map(camera => integrationAssignments[camera.id] ? {...camera, integrationCaptureAssignment: integrationAssignments[camera.id], ...(integrationZones[camera.id] ? {integrationCaptureZone: integrationZones[camera.id]} : {})} : camera),
       discovery: discovery.pending,
       pollSeconds: discovery.active ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
       serverTime: new Date().toISOString(),
