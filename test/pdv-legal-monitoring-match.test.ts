@@ -31,3 +31,12 @@ test("outra câmera, janela distante ou cupom anômalo não vincula",()=>{
   assert.deepEqual(matchPdvSalesByTime([event("e1","2026-10-19T12:01:00Z")],
     [{...sample,openedAt:"2026-10-19T11:00:00Z"}],true),[]);
 });
+test("datas sem fuso explícito nunca geram hipótese de associação",()=>{
+  const ev=event("e1","2026-10-19T12:01:00Z");
+  assert.deepEqual(matchPdvSalesByTime([ev],[{...sample,openedAt:"2026-10-19T12:00:00"}],true),[]);
+  assert.deepEqual(matchPdvSalesByTime([ev],[{...sample,receivedAt:"2026-10-19T12:02:00"}],true),[]);
+  assert.deepEqual(matchPdvSalesByTime([{...ev,startedAt:"2026-10-19T12:01:00"}],[sample],true),[]);
+  assert.deepEqual(matchPdvSalesByTime([{...ev,endedAt:"2026-10-19T12:01:30"}],[sample],true),[]);
+  assert.deepEqual(matchPdvSalesByTime([ev],[sample,{...sample,key:"s2",openedAt:null}],true),[]);
+  assert.deepEqual(matchPdvSalesByTime([ev,{...ev,id:"e2",startedAt:"2026-10-19T12:01:00"}],[sample],true),[]);
+});

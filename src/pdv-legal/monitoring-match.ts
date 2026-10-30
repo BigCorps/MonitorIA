@@ -10,6 +10,8 @@ const SECOND=1000;
 const MAX_SALE_DURATION=20*60*SECOND;
 const TOLERANCE_BEFORE=60*SECOND;
 const TOLERANCE_AFTER=90*SECOND;
+const epoch=(value:string|null):number =>
+  value && /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? Date.parse(value) : NaN;
 
 /**
  * Não associar nenhuma venda sem calibração de relógios documentada.
@@ -23,14 +25,26 @@ export function matchPdvSalesByTime(
 ):PdvSaleLink[] {
   if(!clockCalibrated)return [];
   const candidates:{eventId:string;saleKey:string}[]=[];
+  // Sem tempo confiável, não é possível excluir que uma venda ou evento da
+  // mesma câmera seja outro candidato à associação aparentemente única.
+  const uncertainCameras=new Set<string>();
   for(const sale of sales){
-    const received=Date.parse(sale.receivedAt);
-    const opened=Date.parse(sale.openedAt??"");
+    if(!Number.isFinite(epoch(sale.openedAt)) || !Number.isFinite(epoch(sale.receivedAt)))
+      uncertainCameras.add(sale.cameraId);
+  }
+  for(const event of events){
+    if(!Number.isFinite(epoch(event.startedAt)) || !Number.isFinite(epoch(event.endedAt)))
+      uncertainCameras.add(event.cameraId);
+  }
+  for(const sale of sales){
+    if(uncertainCameras.has(sale.cameraId))continue;
+    const received=epoch(sale.receivedAt);
+    const opened=epoch(sale.openedAt);
     if(!Number.isFinite(received)||!Number.isFinite(opened)||
        opened>received || received-opened>MAX_SALE_DURATION)continue;
     for(const event of events){
       if(event.cameraId!==sale.cameraId)continue;
-      const start=Date.parse(event.startedAt),end=Date.parse(event.endedAt);
+      const start=epoch(event.startedAt),end=epoch(event.endedAt);
       if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)continue;
       // Pode haver espera entre o início do atendimento e o fechamento.
       if(end>=opened-TOLERANCE_BEFORE && start<=received+TOLERANCE_AFTER)
