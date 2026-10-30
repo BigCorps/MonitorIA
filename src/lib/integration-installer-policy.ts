@@ -4,7 +4,7 @@ export const INTEGRATION_WINDOWS_INSTALLER_URL =
 
 /** Signed Android 13+ preview; pairing and PDV activation remain separately gated. */
 export const INTEGRATION_ANDROID_APK_URL =
-  "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-a0824038897b-41092953132/MonitorIA-Android-Preview-0.1.0-private-a0824038897b.apk";
+  "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-0713c27d52e0-41110925489/MonitorIA-Android-Preview-0.2.0-private-0713c27d52e0.apk";
 
 export type IntegrationInstallerDependencies = {
   getUser(): Promise<{ id: string } | null>;
