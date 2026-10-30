@@ -1,3 +1,4 @@
+import {temporalEvidenceTtl} from "./temporal-evidence-ttl";
 import {createHash} from "node:crypto";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingestion";
@@ -25,7 +26,8 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
    const images=[];let total=0;
    for(const [i,frame] of data.frames.entries()){
     if(signal.aborted||!frame||frame.evidenceId!==s.frames[i]?.evidenceId||typeof frame.sha256!=="string"||!/^[a-f0-9]{64}$/.test(frame.sha256)||frame.storagePath!==`${s.organizationId}/${s.sessionId}/${frame.evidenceId}/${frame.sha256}.jpg`)throw new Error("pdv_temporal_frames_invalid");
-    const signed=await admin.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrl(frame.storagePath,60);
+    const ttl=temporalEvidenceTtl(data.expires_at);if(ttl<1)throw new Error("pdv_temporal_frames_expired");
+    const signed=await admin.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrl(frame.storagePath,ttl);
     if(signed.error||!signed.data)throw new Error("pdv_temporal_storage_unavailable");
     const url=new URL(signed.data.signedUrl);
     if(url.origin!==base.origin||!url.pathname.startsWith(`/storage/v1/object/sign/${PDV_TEMPORAL_BUCKET}/`))throw new Error("pdv_temporal_storage_invalid");

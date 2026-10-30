@@ -22,6 +22,10 @@ test("all Agent API endpoints enforce PoP via central auth, except narrow pairin
     ["pair", /consume_agent_pairing_code/],
     ["installation/enroll", /authenticateAgent\(request\)/],
     ["installation/recover", /verifyInstallationHttpRequest\(/],
+    ["android/pair", /verifyAndroidPairProof\(input\)/],
+    ["android/config", /import \{ GET as sharedConfig \} from "\.\.\/\.\.\/config\/route"/],
+    ["android/cameras/[cameraId]/pdv/sequences", /import \{POST as ingest\} from '@\/app\/api\/agent\/pdv\/sequences\/route'/],
+    ["android/cameras/[cameraId]/events", /import \{ POST as ingest \} from "\.\.\/\.\.\/\.\.\/\.\.\/v2\/cameras\/\[cameraId\]\/events\/route"/],
   ]);
   let checked = 0;
   for (const file of paths) {
@@ -32,6 +36,17 @@ test("all Agent API endpoints enforce PoP via central auth, except narrow pairin
     const exception = exceptions.get(relative);
     if (exception) {
       assert.match(source, exception, `Security exception changed: ${relative}`);
+      if (relative === "android/pair") { assert.match(source, /if \(!androidPilotEnabled\(\)\)/); assert.match(source, /pair_android_private_agent/); }
+      if (relative === "android/config") assert.match(source, /return sharedConfig\(request\)/);
+      if (relative === "android/cameras/[cameraId]/events") assert.match(source, /await ingest\(request, context\)/);
+      if (relative === "android/cameras/[cameraId]/pdv/sequences") {
+        assert.match(source,/return ingest\(request\)/);
+        assert.doesNotMatch(source,/request\.(json|text|arrayBuffer)\(/,"Wrapper must not read an unbounded unauthenticated body");
+        const shared=await readFile(new URL("../app/api/agent/pdv/sequences/route.ts",import.meta.url),"utf8");
+        assert.match(shared,/await authenticateAgent\(request\)/);
+        assert.ok(shared.indexOf("await authenticateAgent(request)")<shared.indexOf("await boundedJson(request)"));
+        assert.match(shared,/pathCamera!==cameraId/);
+      }
       checked += 1;
       continue;
     }

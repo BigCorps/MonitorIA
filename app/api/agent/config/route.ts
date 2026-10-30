@@ -277,7 +277,7 @@ export async function GET(request: NextRequest) {
   const cameraRows = (data ?? []).flatMap((row: any) => {
     const relation = row.camera;
     const camera = Array.isArray(relation) ? relation[0] : relation;
-    return camera ? [camera] : [];
+    return camera && (!agent.androidAuthorization || agent.androidAuthorization.cameraIds.includes(String(camera.id))) ? [camera] : [];
   });
 
   const cameraIds = cameraRows.map((camera: any) => String(camera.id));
@@ -479,16 +479,24 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const integrationAssignments=await loadIntegrationAssignments(supabase,agent.organizationId,cameras.map(camera=>camera.id));
-  const integrationZones=await loadIntegrationCaptureZones(supabase,agent.organizationId,integrationAssignments);
-  const discovery = await claimDiscoveryRequest(supabase, agent.id);
+  // Separate temporal capture never changes ordinary monitoring profiles or sends POS credentials.
+  if(agent.androidAuthorization && process.env.PDV_TEMPORAL_ANDROID_CAPTURE_ENABLED==='true'){
+    const {androidTemporalConfig}=await import('@/src/pdv-legal/android-temporal');
+    for(const camera of cameras)Object.assign(camera,{pdvTemporal:await androidTemporalConfig(supabase,agent,camera.id)});
+  }
+
+  // Windows integration assignments are not Android capture authorization.
+  const integrationAssignments = agent.androidAuthorization ? {} : await loadIntegrationAssignments(supabase, agent.organizationId, cameras.map(camera => camera.id));
+  const integrationZones = agent.androidAuthorization ? {} : await loadIntegrationCaptureZones(supabase, agent.organizationId, integrationAssignments);
+  const discovery = agent.androidAuthorization ? { pending: null, active: false } : await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
     {
       ok: true,
       configVersion: 4,
+      ...(agent.androidAuthorization ? { maximumCameras: agent.androidAuthorization.maximumCameras } : {}),
       agent: { id: agent.id, name: agent.name },
-      cameras: cameras.map(camera=>integrationAssignments[camera.id]?{...camera,integrationCaptureAssignment:integrationAssignments[camera.id],...(integrationZones[camera.id]?{integrationCaptureZone:integrationZones[camera.id]}:{})}:camera),
+      cameras: cameras.map(camera => integrationAssignments[camera.id] ? {...camera, integrationCaptureAssignment: integrationAssignments[camera.id], ...(integrationZones[camera.id] ? {integrationCaptureZone: integrationZones[camera.id]} : {})} : camera),
       discovery: discovery.pending,
       pollSeconds: discovery.active ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
       serverTime: new Date().toISOString(),

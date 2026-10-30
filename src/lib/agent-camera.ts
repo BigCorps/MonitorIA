@@ -39,6 +39,7 @@ export async function authenticateAgentCamera(
 ): Promise<AuthenticatedAgentCamera | null> {
   const agent = await authenticateAgent(request);
   if (!agent) return null;
+  if (agent.androidAuthorization && !agent.androidAuthorization.cameraIds.includes(cameraId)) return null;
 
   const supabase = createAdminClient();
 

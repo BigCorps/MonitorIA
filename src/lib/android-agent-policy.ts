@@ -1,0 +1,17 @@
+/** Android private pilot is independent from desktop rollout/version and OFF by default. */
+export function androidPilotEnabled(value = process.env.MONITORIA_ANDROID_PRIVATE_AGENT_ENABLED): boolean {
+  return value === "true";
+}
+export const ANDROID_AGENT_VERSION = "0.2.0-private";
+export function androidPathAllowed(path: string): boolean {
+  return /^\/api\/agent\/android\/cameras\/[a-f0-9-]{36}\/pdv\/sequences$/i.test(path) || path === "/api/agent/android/config" || path === "/api/agent/heartbeat" ||
+    /^\/api\/agent\/cameras\/[a-f0-9-]{36}\/(session|status)$/i.test(path) ||
+    /^\/api\/agent\/android\/cameras\/[a-f0-9-]{36}\/events$/i.test(path);
+}
+export function validAndroidAuthorization(row: { enabled?: boolean; expires_at?: string; maximum_cameras?: number; camera_ids?: unknown; second_camera_validated_at?: string | null }, now = Date.now()): boolean {
+  const ids = row.camera_ids;
+  return row.enabled === true && Number.isFinite(Date.parse(row.expires_at ?? "")) && Date.parse(row.expires_at!) > now &&
+    (row.maximum_cameras === 1 || (row.maximum_cameras === 2 && Boolean(row.second_camera_validated_at))) &&
+    Array.isArray(ids) && ids.length >= 1 && ids.length <= row.maximum_cameras && new Set(ids).size === ids.length &&
+    ids.every(id => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id));
+}

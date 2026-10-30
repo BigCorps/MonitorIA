@@ -1,7 +1,9 @@
 import {loadCurrentTemporalCards} from "@/src/pdv-legal/current-temporal-dashboard";
 const movementLabels={presented:"Apresentação provável",bagged:"Saída ou embalagem provável",returned:"Devolução provável",occluded:"Objeto ocultado"};
 export async function PdvTemporalPanel(props:{organizationId:string;cameraIds:readonly string[];from:string|null;to:string|null}){
- const cards=await loadCurrentTemporalCards(props);if(!cards.length)return null;
+ if(process.env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==props.organizationId)return null;
+ const cards=await loadCurrentTemporalCards(props);
+ if(!cards.length)return <section className="dashboard-panel"><h2>Conferência do caixa · piloto</h2><p>{process.env.PDV_TEMPORAL_API_ENABLED!=="true"?"Conferência temporal inativa. A configuração e a autorização do piloto ainda precisam ser concluídas.":"Nenhuma sequência autorizada disponível neste período. Verifique a autorização e a cobertura do piloto."}</p><p>Estar conectado não comprova que a conferência esteja ativa. Uma sequência parcial não representa a compra inteira.</p></section>;
  return <section className="dashboard-panel"><h2>Conferência do caixa · piloto</h2>
  {cards.map(card=><article key={card.sessionId}><h3>Caixa {card.terminalId}</h3>
  <p>{card.state==="done"?"Conferência visual experimental concluída — revisão necessária.":card.state==="exhausted"?"Conferência inconclusiva por falha de processamento.":"Conferência em andamento."}</p>
