@@ -2,6 +2,10 @@
 export const INTEGRATION_WINDOWS_INSTALLER_URL =
   "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/pdv-pilot-b0136683ea9b-40868863727/MonitorIA-PDV-Pilot-1.0.6-b0136683ea9b.exe";
 
+/** Signed Android 13+ preview; pairing and PDV activation remain separately gated. */
+export const INTEGRATION_ANDROID_APK_URL =
+  "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-a0824038897b-41092953132/MonitorIA-Android-Preview-0.1.0-private-a0824038897b.apk";
+
 export type IntegrationInstallerDependencies = {
   getUser(): Promise<{ id: string } | null>;
   getOrganization(userId: string): Promise<{ id: string } | null>;
