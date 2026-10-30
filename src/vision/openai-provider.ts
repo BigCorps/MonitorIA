@@ -1,13 +1,16 @@
+import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import {
-  configuredMonitoriaModel,
+  configuredMonitoriaVisionModel,
   normalizeMonitoriaModel,
   resolveOrganizationAiTrack,
   STANDARD_OPENAI_MODEL,
   visionReasoningEffortForModel,
+  VIP_LING_MODEL,
 } from "@/src/ai/model-policy";
 import { zodTextFormat } from "openai/helpers/zod";
+import { DeepInfraVisionProvider } from "./deepinfra-provider";
 import {
   AnalyzedEventSchema,
   AnalyzedEventTransportSchema,
@@ -35,7 +38,12 @@ import type {
   VisionImageDetail,
   VisionProvider,
   VisionUsage,
+  VisionCallFailure,
 } from "./types";
+
+export class VisionRecoveryError extends Error {
+  constructor(readonly failure: VisionCallFailure) { super(failure.code); this.name = "VisionRecoveryError"; }
+}
 
 export interface OpenAIVisionProviderOptions {
   apiKey?: string;
@@ -46,6 +54,8 @@ export interface OpenAIVisionProviderOptions {
   profileMaxOutputTokens?: number;
   store?: boolean;
   client?: OpenAI;
+  requestTimeoutMs?: number;
+  retryIncomplete?: boolean;
 }
 
 function envBoolean(value: string | undefined, fallback: boolean): boolean {
@@ -97,13 +107,18 @@ export class OpenAIVisionProvider implements VisionProvider {
   private readonly maxOutputTokens: number;
   private readonly profileMaxOutputTokens: number;
   private readonly store: boolean;
+  private readonly retryIncomplete: boolean;
+  private readonly recoveryMode: boolean;
 
   constructor(options: OpenAIVisionProviderOptions = {}) {
     this.client = options.client ?? new OpenAI({
       apiKey: options.apiKey ?? process.env.OPENAI_API_KEY,
+      ...(options.requestTimeoutMs ? { timeout: options.requestTimeoutMs, maxRetries: 0 } : {}),
     });
     // O caller pode escolher Luna explicitamente para o track VIP.
     // Configurações legadas mini continuam caindo no padrão nano.
+    this.retryIncomplete = options.retryIncomplete ?? true;
+    this.recoveryMode = Boolean(options.requestTimeoutMs && options.retryIncomplete === false);
     this.model = normalizeMonitoriaModel(
       options.model ?? process.env.VISION_MODEL,
       STANDARD_OPENAI_MODEL,
@@ -173,12 +188,19 @@ export class OpenAIVisionProvider implements VisionProvider {
             "monitoria_analyzed_event",
           ),
         },
+      }).catch((error: unknown) => {
+        if (!this.recoveryMode) throw error;
+        throw new VisionRecoveryError({ provider: "openai", model: this.model, role: "primary",
+          requestId: randomUUID(), responseId: null, usage: null,
+          latencyMs: Math.round(performance.now() - started),
+          status: error instanceof OpenAI.APIError ? error.status ?? null : null,
+          code: error instanceof OpenAI.APIConnectionTimeoutError ? "vip_recovery_timeout" : "vip_recovery_request_failed" });
       });
 
     let response = await requestEvent(this.maxOutputTokens);
     let combinedUsage = responseUsage(response.usage);
     if (
-      !response.output_parsed &&
+      this.retryIncomplete && !response.output_parsed &&
       response.status === "incomplete" &&
       response.incomplete_details?.reason === "max_output_tokens"
     ) {
@@ -193,20 +215,28 @@ export class OpenAIVisionProvider implements VisionProvider {
 
     const latencyMs = Math.round(performance.now() - started);
     if (!response.output_parsed) {
+      if (this.recoveryMode) throw new VisionRecoveryError({ provider: "openai", model: this.model,
+        role: "primary", requestId: response.id || randomUUID(), responseId: response.id || null,
+        usage: response.usage ? combinedUsage : null, latencyMs, status: null, code: "vip_recovery_incomplete_response" });
       const reason = response.incomplete_details?.reason ?? "não informado";
       throw new Error(
         `A OpenAI não retornou evento estruturado. Status: ${response.status}. Motivo: ${reason}.`,
       );
     }
 
-    const sanitized = sanitizePostgresJson(response.output_parsed);
-    const childSafetyNormalized = normalizeChildSafetyOutput(
-      sanitized,
-      childSafetyEnabled,
-    );
+    let event;
+    try {
+      const sanitized = sanitizePostgresJson(response.output_parsed);
+      event = AnalyzedEventSchema.parse(normalizeChildSafetyOutput(sanitized, childSafetyEnabled));
+    } catch (error) {
+      if (!this.recoveryMode) throw error;
+      throw new VisionRecoveryError({ provider: "openai", model: this.model, role: "primary",
+        requestId: response.id || randomUUID(), responseId: response.id || null,
+        usage: response.usage ? combinedUsage : null, latencyMs, status: null, code: "vip_recovery_invalid_response" });
+    }
 
     return {
-      event: AnalyzedEventSchema.parse(childSafetyNormalized),
+      event,
       provider: "openai",
       model: this.model,
       responseId: response.id,
@@ -222,12 +252,15 @@ export class OpenAIVisionProvider implements VisionProvider {
       createAdminClient(),
       input.organizationId,
     );
-    const model = configuredMonitoriaModel(
+    const model = configuredMonitoriaVisionModel(
       track,
       process.env.VISION_PROFILE_MODEL ??
         process.env.VISION_MODEL ??
         this.model,
     );
+    if (model === VIP_LING_MODEL) {
+      return new DeepInfraVisionProvider().analyzeCameraProfile(input);
+    }
     const started = performance.now();
     const requestProfile = (maxOutputTokens: number) =>
       this.client.responses.parse({
@@ -264,7 +297,7 @@ export class OpenAIVisionProvider implements VisionProvider {
     let response = await requestProfile(this.profileMaxOutputTokens);
     let combinedUsage = responseUsage(response.usage);
     if (
-      !response.output_parsed &&
+      this.retryIncomplete && !response.output_parsed &&
       response.status === "incomplete" &&
       response.incomplete_details?.reason === "max_output_tokens"
     ) {

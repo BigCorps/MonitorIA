@@ -4,7 +4,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Contato",
-  description: "Fale com a equipe do MonitorIA.cam para avaliar câmeras, DVR, instalação, quantidade de locais e objetivos de monitoramento.",
+  description: "Fale com a equipe da MonitorIA.cam para avaliar câmeras, DVR, instalação, quantidade de locais e objetivos de monitoramento.",
   path: "/contato",
 });
 
@@ -17,10 +17,10 @@ export default function ContatoPage() {
     >
       <ContentSection label="Atendimento" title="Conversa inicial pelo WhatsApp.">
         <Prose>
-          <p>O primeiro contato serve para entender a estrutura atual e verificar se o MonitorIA.cam se encaixa no objetivo da empresa.</p>
+          <p>O primeiro contato serve para entender a estrutura atual e verificar se a MonitorIA.cam se encaixa no objetivo da empresa.</p>
           <p>
             <a href={appConfig.whatsappUrl} target="_blank" rel="noopener noreferrer">
-              Abrir conversa com a equipe do MonitorIA.cam
+              Abrir conversa com a equipe da MonitorIA.cam
             </a>
           </p>
         </Prose>

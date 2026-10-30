@@ -42,9 +42,9 @@ export function readinessReasonLabel(
     active_profile_required:
       "Falta aprovar o perfil inteligente desta câmera.",
     agent_camera_not_enabled:
-      "A câmera ainda não está ativa no MonitorIA Agent.",
+      "A câmera ainda não está ativa na MonitorIA Agent.",
     agent_offline:
-      "O MonitorIA Agent deste computador está offline. Abra-o novamente.",
+      "A MonitorIA Agent deste computador está offline. Abra-o novamente.",
     agent_heartbeat_stale:
       "O Agent parou de enviar sinal recente. Abra-o novamente e atualize.",
     readiness_unavailable:

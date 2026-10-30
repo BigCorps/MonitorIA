@@ -41,7 +41,7 @@ export async function createVipAssistedPresentationAction(formData: FormData) {
   });
 
   if (!parsed.success) {
-    go("error", "Revise os dados. O MonitorIA VIP começa a partir de 10 câmeras.");
+    go("error", "Revise os dados. A MonitorIA VIP começa a partir de 10 câmeras.");
   }
 
   const input = parsed.data;

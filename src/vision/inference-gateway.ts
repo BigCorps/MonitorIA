@@ -1,12 +1,14 @@
+import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "./deepinfra-provider";
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { resolveOrganizationAiTrack } from "@/src/ai/model-policy";
+import { resolveOrganizationAiTrack, configuredMonitoriaModel, VIP_LING_MODEL } from "@/src/ai/model-policy";
 import {
   AnalyzedEventSchema,
   type AnalyzedEvent,
 } from "@/src/contracts/analyzed-event";
 import type { AnalysisPlanCode } from "@/src/lib/analysis-plans";
 import { createVisionProvider } from "./create-provider";
+import { acquireLingCircuit, settleLingCircuit, type LingCircuitPermit } from "./ling-circuit";
 import {
   assessPostflightComplexity,
   assessPreflightComplexity,
@@ -96,12 +98,14 @@ export async function runVisionModel(
     maxOutputTokens: number;
     role: VisionAnalysisAttempt["role"];
     route?: VisionRouteCode;
+    recoveryFallback?: boolean;
   },
 ): Promise<VisionAnalysisAttempt> {
   const provider = createVisionProvider({
     model: options.model,
     detail: options.detail,
-    maxOutputTokens: options.maxOutputTokens,
+    maxOutputTokens: options.recoveryFallback ? Math.max(8192, options.maxOutputTokens) : options.maxOutputTokens,
+    ...(options.recoveryFallback ? { requestTimeoutMs: 120_000, retryIncomplete: false } : {}),
   });
 
   const result = await provider.analyzeEvent(input);
@@ -116,21 +120,31 @@ export async function analyzeEventThroughGateway(
   input: AnalyzeEventInput,
   planCode: AnalysisPlanCode,
   options?: {
+    recoverDeepInfraFailure?: boolean;
     allowVerification?: (
       decision: VisionRoutingDecision,
     ) => Promise<boolean>;
   },
 ): Promise<VisionPlanOutcome> {
   const preflight = assessPreflightComplexity(input, planCode);
+  const admin = createAdminClient();
   const track = await resolveOrganizationAiTrack(
-    createAdminClient(),
+    admin,
     input.organizationId,
   );
-  const execution = resolveVisionRouteExecution(
+  let execution = resolveVisionRouteExecution(
     planCode,
     preflight.selectedRoute,
     track,
   );
+
+  let recoveryFallback = Boolean(options?.recoverDeepInfraFailure && track === "vip" && execution.model === VIP_LING_MODEL);
+  let recoveryReason: VisionPlanOutcome["recoveryReason"] = recoveryFallback ? "previous_provider_failure" : undefined;
+  if (recoveryFallback) {
+    const fallbackModel = configuredMonitoriaModel("vip");
+    execution = { ...execution, model: fallbackModel,
+      verifierModel: null };
+  }
 
   if (execution.route === "deterministic") {
     const event = deterministicEvent(preflight.deterministicDisposition);
@@ -168,10 +182,30 @@ export async function analyzeEventThroughGateway(
     throw new Error("Rota generativa sem modelo configurado.");
   }
 
+  // Only VIP Ling generative events acquire a permit. Deterministic events,
+  // Standard, prepared checkpoints and durable Luna retries never do.
+  let circuitPermit: LingCircuitPermit | null = null;
+  if (track === "vip" && execution.model === VIP_LING_MODEL && !recoveryFallback) {
+    circuitPermit = await acquireLingCircuit(admin, input.organizationId);
+    if (!circuitPermit.allowed) {
+      recoveryFallback = true;
+      recoveryReason = circuitPermit.decision === "probe_inflight" ? "provider_probe_inflight" : "provider_cooldown";
+      execution = { ...execution, model: configuredMonitoriaModel("vip"), verifierModel: null };
+    }
+  }
+  const recoveryMetadata = { recoveryFallback, recoveryReason, providerCircuit: circuitPermit?.decision };
+  if (!execution.model) throw new Error("Rota generativa sem modelo configurado.");
+
+  // A configured operational marker needs temporal evidence even on the
+  // economic Ling route. Select endpoints from frames actually available.
+  const needsMarkerSequence = execution.model === VIP_LING_MODEL && execution.route === "economic" &&
+    input.profile.visualEntities.some((entity) => entity.primaryOperationalMarker && entity.type === "access_barrier");
+  const markerFrames = needsMarkerSequence ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)) : [];
   const routedInput: AnalyzeEventInput = {
     ...input,
     analysisMode: execution.mode,
-    frames: selectFrames(
+    frames: markerFrames.length >= 2 ? markerFrames.filter((frame) =>
+      frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
       input,
       execution.route,
       execution.maximumFrames,
@@ -179,13 +213,23 @@ export async function analyzeEventThroughGateway(
     routingDecision: preflight,
   };
 
-  const primary = await runVisionModel(routedInput, {
+  let primary: VisionAnalysisAttempt;
+  try {
+    primary = await runVisionModel(routedInput, {
     model: execution.model,
     detail: execution.detail,
     maxOutputTokens: execution.maxOutputTokens,
     role: "primary",
     route: execution.route,
-  });
+    recoveryFallback,
+    });
+  } catch (error) {
+    if (circuitPermit?.allowed) await settleLingCircuit(admin, input.organizationId, circuitPermit, false);
+    throw error;
+  }
+  // Resolve health immediately after primary inference, before verification or
+  // persistence. A database/post-processing failure is not a provider failure.
+  if (circuitPermit?.allowed) await settleLingCircuit(admin, input.organizationId, circuitPermit, true);
 
   const postflight = assessPostflightComplexity(
     primary.event,
@@ -234,7 +278,8 @@ export async function analyzeEventThroughGateway(
     );
 
   const operationalMarkerVerificationRequired =
-    missingOperationalMarkerIds.length > 0;
+    missingOperationalMarkerIds.length > 0 || (primary.model === VIP_LING_MODEL &&
+      primaryOperationalMarkerIds.length > 0 && primary.event.reviewReasons.includes("single_frame_transition_unconfirmed"));
 
   const verificationDecision: VisionRoutingDecision =
     operationalMarkerVerificationRequired
@@ -282,13 +327,26 @@ export async function analyzeEventThroughGateway(
       verificationCandidate: primary.event,
     };
 
-    const verifier = await runVisionModel(verifierInput, {
+    let verifier: VisionAnalysisAttempt;
+    try {
+      verifier = await runVisionModel(verifierInput, {
       model: execution.verifierModel,
       detail: "high",
       maxOutputTokens: Math.max(execution.maxOutputTokens, 3600),
       role: "verifier",
       route: "strong",
+      recoveryFallback,
     });
+
+    } catch (error) {
+      if (!(error instanceof DeepInfraRequestError || error instanceof DeepInfraResponseError)) throw error;
+      // A completed primary is usable, but never label it as verified.
+      primary.event = AnalyzedEventSchema.parse({ ...primary.event, requiresReview: true,
+        reviewReasons: [...new Set([...primary.event.reviewReasons, "verification_provider_failed"])],
+      });
+      return { final: primary, attempts, escalated: false, verified: false, routing: verificationDecision,
+        failedVerification: describeDeepInfraFailure(error), ...recoveryMetadata };
+    }
 
     attempts.push(verifier);
 
@@ -298,16 +356,23 @@ export async function analyzeEventThroughGateway(
       escalated:
         execution.route !== "strong" ||
         execution.verifierModel !== execution.model,
-      verified: true,
+      verified: !verifier.event.reviewReasons.includes("single_frame_transition_unconfirmed"),
       routing: verificationDecision,
+      ...recoveryMetadata,
     };
   }
 
+  if (recoveryFallback && verificationDecision.verificationRequested) {
+    primary.event = AnalyzedEventSchema.parse({ ...primary.event, requiresReview: true,
+      reviewReasons: [...new Set([...primary.event.reviewReasons, "recovery_primary_without_verification"])],
+    });
+  }
   return {
     final: primary,
     attempts,
     escalated: false,
     verified: false,
+    ...recoveryMetadata,
     routing: {
       ...verificationDecision,
       verificationLimitedByPlan:

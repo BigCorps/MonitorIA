@@ -39,7 +39,7 @@ export function TrialResultsView({ result, viewer }: Props) {
         <div>
           <span>{finished ? "RESULTADO DA DEMONSTRAÇÃO" : "RESULTADO PARCIAL"}</span>
           <h1>
-            O que o MonitorIA encontrou em {durationLabel(result.durationMinutes)}
+            O que a MonitorIA encontrou em {durationLabel(result.durationMinutes)}
           </h1>
           <p>
             {finished
@@ -66,7 +66,7 @@ export function TrialResultsView({ result, viewer }: Props) {
       <section className={styles.metrics}>
         <div><span>CÂMERAS</span><strong>{result.cameraCount}</strong><small>Analisadas no mesmo período.</small></div>
         <div><span>ACONTECIMENTOS</span><strong>{result.eventCount}</strong><small>Registros consolidados pela IA.</small></div>
-        <div><span>VÍDEOS PRONTOS</span><strong>{result.clipCount}</strong><small>Vídeos preservados pelo modo Detalhada.</small></div>
+        <div><span>VÍDEOS PRONTOS</span><strong>{result.clipCount}</strong><small>Vídeos preservados pelo modo Detalhado.</small></div>
         <div><span>CONTINUIDADES</span><strong>{result.continuationCount}</strong><small>Eventos reconhecidos como sequência.</small></div>
         <div><span>REVISÃO</span><strong>{result.reviewCount}</strong><small>Itens sinalizados para conferência humana.</small></div>
       </section>
@@ -170,7 +170,7 @@ export function TrialResultsView({ result, viewer }: Props) {
             <h2>Continue com as mesmas câmeras da demonstração</h2>
             <p>
               A configuração permanece salva. Ao continuar, as câmeras que participaram
-              do teste serão pré-selecionadas no plano Detalhada, com vídeo completo.
+              do teste serão pré-selecionadas no plano Detalhado, com vídeo completo.
               Você ainda poderá trocar o plano, remover ou adicionar câmeras antes do Pix.
             </p>
           </div>

@@ -613,6 +613,19 @@ async function tickHeartbeatV103(
           0,
         );
 
+    const rtspFrameHealthByCamera = rtspContinuityV104
+      ? Object.fromEntries(this.cameras
+          .filter((camera: any) => camera.monitoringEnabled)
+          .map((camera: any) => {
+            const health = activeTimeline(camera.id)?.frameHealth();
+            return [camera.id, {
+              receivingFrames: health?.receivingFrames ?? false,
+              lastFrameAt: health?.lastFrameAt ?? null,
+              reconnects: health?.reconnects ?? 0,
+            }];
+          }))
+      : null;
+
     const videoRuntime = runtimes.find(
       (runtime: any) =>
         runtime.clipBuffer?.diskStats,
@@ -712,6 +725,9 @@ async function tickHeartbeatV103(
           ...(rtspContinuityV104 ? {
             rtspCamerasReceivingFrames: active,
             rtspCamerasWithoutFrames: Math.max(0, expectedActive - active),
+            rtspFrameHealthByCamera,
+            // os.uptime() is Windows boot uptime, not this Agent process.
+            agentProcessUptimeSeconds: Math.round(process.uptime()),
           } : {}),
 
           eventsSentTotal: eventsTotal,

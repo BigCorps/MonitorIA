@@ -1,5 +1,7 @@
 "use server";
 
+import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -40,7 +42,7 @@ function trialErrorMessage(message: string) {
     return "Esta instalação do Agent já foi utilizada em outro teste gratuito.";
   }
   if (normalized.includes("device_trial_already_used")) {
-    return "Este computador já utilizou um teste gratuito do MonitorIA.";
+    return "Este computador já utilizou um teste gratuito da MonitorIA.";
   }
   if (normalized.includes("camera_trial_already_used")) {
     return "Esta câmera já participou de outro teste gratuito.";
@@ -175,7 +177,9 @@ export async function refreshTrialAction() {
 }
 
 export async function startTrialAction() {
-  const { organization } = await commercialContext();
+  const { user, organization } = await commercialContext();
+  // Liga a origem comercial apenas com e-mail autenticado e já verificado.
+  await linkVerifiedQualification(user, organization.id);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(
     "start_monitoria_trial",
@@ -204,12 +208,17 @@ export async function startTrialAction() {
   const destination = new URLSearchParams({
     message: duplicate
       ? "Seu teste gratuito já estava em andamento."
-      : "Teste iniciado. O MonitorIA já pode começar a receber e analisar as imagens.",
+      : "Teste iniciado. A MonitorIA já pode começar a receber e analisar as imagens.",
   });
 
   // O marcador só existe quando a RPC realmente iniciou um novo trial. Uma
   // repetição idempotente não deve gerar outra conversão de mídia.
-  if (!duplicate) destination.set("conversion", "trial_started");
+  if (!duplicate) {
+    destination.set("conversion", "trial_started");
+    if (typeof result.trialId === "string") {
+      destination.set("conversion_id", `trial:${result.trialId}:StartTrial`);
+    }
+  }
 
   redirect(`/dashboard?${destination.toString()}`);
 }

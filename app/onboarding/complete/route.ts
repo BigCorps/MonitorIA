@@ -1,3 +1,4 @@
+import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 import {
   NextResponse,
   type NextRequest,
@@ -69,10 +70,11 @@ export async function GET(
   }
 
   try {
-    await completeGuidedOnboarding(
+    const completed = await completeGuidedOnboarding(
       user,
       intake,
     );
+    await linkVerifiedQualification(user, completed.organizationId);
     await clearPendingOnboarding();
 
     return NextResponse.redirect(
@@ -81,7 +83,8 @@ export async function GET(
           encodeURIComponent(
             "Cadastro concluído. Vamos conectar o computador da loja.",
           ) +
-          "&conversion=signup_completed",
+          "&conversion=signup_completed&conversion_id=" +
+          encodeURIComponent(`organization:${completed.organizationId}:CompleteRegistration`),
       ),
     );
   } catch (error) {

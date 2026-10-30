@@ -1,4 +1,5 @@
 import type { VisionUsage } from "./types";
+import { VIP_LING_MODEL } from "@/src/ai/model-policy";
 
 export type VisionCostBreakdown = {
   model: string;
@@ -24,6 +25,10 @@ function finiteRate(value: string | undefined, fallback: number) {
 }
 
 function ratesForModel(model: string) {
+  if (model === VIP_LING_MODEL) {
+    // Published Standard rates; discount applies only to reported cached tokens.
+    return { inputUsdPer1M: 0.06, cachedInputUsdPer1M: 0.012, outputUsdPer1M: 0.18 };
+  }
   const isLuna = model === "gpt-6-luna" || model.startsWith("gpt-6-luna-");
   const isNano = model === "gpt-5-nano" || model.startsWith("gpt-5-nano-");
 

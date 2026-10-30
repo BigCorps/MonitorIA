@@ -4,6 +4,7 @@ import { SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/
 
 import Link from "next/link";
 import { assistantErrorMessage } from "@/src/assistant/client-errors";
+import { AssistantMcpOffer } from "./assistant-mcp-offer";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -794,6 +795,7 @@ export function AssistantChat({
                         ))}
                       </div>
                     ) : null}
+                    {item.role === "assistant" ? <AssistantMcpOffer suggested={item.mcpRecommended} /> : null}
                   </div>
                 </article>
               );

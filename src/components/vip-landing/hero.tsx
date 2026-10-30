@@ -27,7 +27,7 @@ export function VipLandingHeader() {
     <header className={`${styles.header} ${styles.container}`}>
       <VipBrand />
 
-      <nav className={styles.nav} aria-label="Navegação MonitorIA VIP">
+      <nav className={styles.nav} aria-label="Navegaçãa MonitorIA VIP">
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
         <Link href="#planos">Pacotes</Link>
@@ -106,14 +106,14 @@ export function VipHero() {
             href="#contato"
             data-vip-event="hero_contact"
           >
-            Solicitar avaliação VIP
+            Solicitar demonstração
           </a>
           <a
             className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
-            href="#como-funciona"
-            data-vip-event="hero_how_it_works"
+            href="#planos"
+            data-vip-event="hero_plans"
           >
-            Ver como funciona
+            Conhecer os planos
           </a>
         </div>
 
@@ -128,7 +128,7 @@ export function VipHero() {
               <div className={styles.proofItem} key={item.value}>
                 <strong
                   className={
-                    item.value.includes("10") || item.value.includes("Intensive")
+                    item.value.includes("10") || item.value.includes("Detalhado")
                       ? `${styles.mono} ${vip.goldText}`
                       : vip.goldText
                   }

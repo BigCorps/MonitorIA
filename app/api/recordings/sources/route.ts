@@ -198,7 +198,7 @@ export async function POST(request: Request) {
       site_id: body.siteId,
       name: body.name,
       description:
-        "Fonte do MonitorIA alimentada por gravações selecionadas no dispositivo.",
+        "Fonte da MonitorIA alimentada por gravações selecionadas no dispositivo.",
       source_kind: "local_recording",
       status: "pending",
       analysis_plan_code: effectivePlan,

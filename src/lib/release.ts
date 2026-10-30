@@ -6,7 +6,7 @@ export const releaseManifest = {
 } as const;
 
 /**
- * O MonitorIA 1.0.3 é a versão final atualmente publicada.
+ * A MonitorIA 1.0.3 é a versão final atualmente publicada.
  * O bloqueio de "liberação gradual" foi removido do produto.
  */
 export function generalSignupEnabled() {

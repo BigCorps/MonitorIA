@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const s=readFileSync("supabase/migrations/20261021110000_aviso_commercial_general_availability.sql","utf8");
+test("GA removes every pilot/global/org/monthly cap yet preserves real credits and consent",()=>{
+  assert.match(s,/DROP TRIGGER IF EXISTS aviso_pilot_rule_gate/);
+  assert.match(s,/DROP TRIGGER IF EXISTS aviso_pilot_dispatch_guard/);
+  assert.match(s,/DROP CONSTRAINT IF EXISTS aviso_paid_budget/);
+  assert.match(s,/CHECK \(daily_limit >= 0\)/);
+  assert.match(s,/if r.daily_limit>0 and ct>=r.daily_limit/);
+  assert.match(s,/IF r\.daily_limit=0 THEN RETURN true/);
+  assert.match(s,/private\.aviso_budget_time\(id,created_at\)/);
+  assert.match(s,/raise exception 'cooldown_active'/);
+  assert.match(s,/recipient_not_authorized/);
+  assert.match(s,/consent_missing/);
+  assert.match(s,/evidence_unavailable/);
+  assert.match(s,/private\.aviso_materialize_openings/);
+  assert.match(s,/private\.aviso_materialize_closings/);
+  assert.match(s,/private\.aviso_materialize_probable_children/);
+  assert.doesNotMatch(s,/UPDATE public\.assistant_credit/);
+  assert.doesNotMatch(s,/UPDATE private\.aviso_runtime/);
+  assert.doesNotMatch(s,/DELETE FROM public\.aviso_dispatches/);
+});

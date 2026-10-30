@@ -13,12 +13,13 @@ test("catalog uses real alert codes and source kinds, without invented event int
   assert.equal(AVISO_KINDS.find(a=>a.code==="restricted_access")?.source,"intelligent");
   assert.equal(AVISO_KINDS.find(a=>a.code==="camera_offline")?.source,"operational");
 });
-test("one channel only, push free, paid channels with spending limit",()=>{
+test("one channel only, push free, paid sends use purchased credits and allow no daily cap",()=>{
   const valid={name:"Acesso à entrada",alertCode:"restricted_access",cameraId:"all",channel:"push",cooldownMinutes:30,dailyLimit:3,monthlyCreditLimit:0};
   assert.ok(AvisoRuleInput.safeParse(valid).success);
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",monthlyCreditLimit:10}).success);
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"whatsapp",monthlyCreditLimit:10}).success);
-  for (const bad of [{...valid,channel:["sms","whatsapp"]},{...valid,channel:"sms"},{...valid,monthlyCreditLimit:12},{...valid,dailyLimit:0},{...valid,alertCode:"face_identification"}])
+  assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",dailyLimit:0,cooldownMinutes:0,monthlyCreditLimit:0}).success);
+  for (const bad of [{...valid,channel:["sms","whatsapp"]},{...valid,monthlyCreditLimit:12},{...valid,dailyLimit:-1},{...valid,alertCode:"face_identification"}])
     assert.ok(!AvisoRuleInput.safeParse(bad).success);
 });
 test("matching is tenant, camera, source and exact code isolated",()=>{
@@ -40,7 +41,11 @@ test("schema is fail-closed: writes only drafts, dispatch never granted to brows
  const a=read("app/dashboard/avisos/actions.ts");
  assert.match(a,/MONITORIA_AVISOS_RULE_CONFIG_ENABLED !== "true"/);
  assert.match(a,/requirePushActor\(\)/);
- assert.match(a,/status:"draft" as const/);
+ assert.match(a,/aviso_create_and_activate_self/);
+ const create=read("supabase/migrations/20261021210000_aviso_create_and_activate_self.sql");
+ assert.match(create,/INSERT INTO public\.aviso_rules/);
+ assert.match(create,/status='active'/);
+ assert.match(create,/private\.aviso_self_rule_actor/);
  const d=read("src/avisos/push-config.ts");
  assert.match(d,/AVISOS_DELIVERY_ENABLED = false/);
 });
@@ -103,7 +108,7 @@ test("organization budget is zero by default, editable only with MFA and owner/a
  assert.match(actions,/saveAvisoLimitsAction/);
  assert.match(actions,/await authorizedEditor\(\)/);
  assert.match(actions,/organization_id:actor\.organizationId/);
- assert.match(page,/Orçamento mensal dos avisos/);
+ assert.doesNotMatch(page,/Orçamento mensal dos avisos/);
 });
 
 test("paid budget cannot be moved between organizations",()=>{
@@ -118,12 +123,11 @@ test("inline action feedback, explicit deletion confirmation and paid-credit def
  const page=read("app/dashboard/avisos/page.tsx");
  assert.match(client,/useActionState/);
  assert.match(client,/window\.confirm/);
- assert.match(client,/target\.name!=="channel"/);
- assert.match(client,/creditInput\.value="1"/);
+ assert.doesNotMatch(client,/creditInput\.value="1"/);
  assert.match(actions,/saveAvisoRuleFeedbackAction/);
  assert.match(actions,/saveAvisoLimitsFeedbackAction/);
  assert.match(page,/AvisosActionForm kind="rule"/);
- assert.match(page,/AvisosActionForm kind="limits"/);
+ assert.doesNotMatch(page,/AvisosActionForm kind="limits"/);
  assert.match(page,/styles\.avisosScope/);
 });
 

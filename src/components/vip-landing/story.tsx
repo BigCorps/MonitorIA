@@ -42,7 +42,7 @@ export function VipSectors() {
             melhor — não em assistir mais.
           </h2>
           <p className={styles.lede}>
-            O MonitorIA VIP foi desenhado para quem precisa transformar volume
+            A MonitorIA VIP foi desenhado para quem precisa transformar volume
             de vídeo em contexto para decidir, investigar e acompanhar.
           </p>
         </div>
@@ -243,9 +243,8 @@ export function VipUnderstands() {
             Não é só histórico. É contexto operacional pesquisável.
           </h2>
           <p className={styles.lede}>
-            O MonitorIA VIP conecta o que aconteceu, onde aconteceu e em que
-            condições a câmera estava — para responder perguntas que uma lista
-            de gravações não responde.
+            Consulte acontecimentos por câmera, local e período, com informações
+            de saúde e continuidade provável quando disponíveis no Projeto.
           </p>
         </div>
 

@@ -17,8 +17,10 @@ test("deriva o discovery OAuth para issuer com caminho", () => {
 test("DCR ausente é erro de conexão automática", () => {
   const checks = evaluateMcpDiagnostics({
     canonicalMcpUrl: "https://www.monitoria.cam/mcp",
-    endpointStatus: 401,
-    endpointLocation: null,
+    initializeStatus: 200,
+    toolsListStatus: 200,
+    toolCount: 17,
+    protectedCallStatus: 401,
     wwwAuthenticate:
       'Bearer resource_metadata="https://www.monitoria.cam/.well-known/oauth-protected-resource/mcp"',
     protectedResourceStatus: 200,
@@ -44,8 +46,10 @@ test("DCR ausente é erro de conexão automática", () => {
 test("configuração OAuth completa fica sem erros", () => {
   const checks = evaluateMcpDiagnostics({
     canonicalMcpUrl: "https://www.monitoria.cam/mcp",
-    endpointStatus: 401,
-    endpointLocation: null,
+    initializeStatus: 200,
+    toolsListStatus: 200,
+    toolCount: 17,
+    protectedCallStatus: 401,
     wwwAuthenticate:
       'Bearer resource_metadata="https://www.monitoria.cam/.well-known/oauth-protected-resource/mcp"',
     protectedResourceStatus: 200,

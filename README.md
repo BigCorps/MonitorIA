@@ -1,8 +1,8 @@
 # MonitorIA.cam
 
-**Sua câmera vê, o MonitorIA lembra!**
+**Sua câmera vê, a MonitorIA lembra!**
 
-O MonitorIA transforma câmeras já instaladas em uma memória visual pesquisável. A gravação contínua permanece no ambiente do cliente; o sistema organiza acontecimentos, horários e evidências para que seja possível encontrar o que importa sem rebobinar horas de vídeo.
+A MonitorIA transforma câmeras já instaladas em uma memória visual pesquisável. A gravação contínua permanece no ambiente do cliente; o sistema organiza acontecimentos, horários e evidências para que seja possível encontrar o que importa sem rebobinar horas de vídeo.
 
 ## Estado atual
 
@@ -19,7 +19,7 @@ Para continuidade de trabalho, leia nesta ordem:
 2. [`README-CONTINUIDADE.md`](./README-CONTINUIDADE.md)
 3. [`docs/PRODUCT-CONTRACT.md`](./docs/PRODUCT-CONTRACT.md)
 
-## O que o MonitorIA faz
+## O que a MonitorIA faz
 
 - organiza acontecimentos captados por câmeras;
 - preserva horário, descrição e evidências selecionadas;
@@ -29,11 +29,11 @@ Para continuidade de trabalho, leia nesta ordem:
 - preserva vídeo do acontecimento quando o contrato técnico permite;
 - mantém a gravação contínua no DVR/NVR/equipamento local.
 
-O MonitorIA não substitui DVR/NVR, alarmes, vigilância humana ou procedimentos profissionais de segurança.
+A MonitorIA não substitui DVR/NVR, alarmes, vigilância humana ou procedimentos profissionais de segurança.
 
 ## Standard e VIP
 
-O Standard usa os planos técnicos Essencial, Atenta e Detalhada.
+O Standard usa os planos técnicos Econômico, Equilibrado e Detalhado.
 
 O VIP usa Projetos e pacotes comerciais próprios, mas todas as câmeras VIP recebem tecnicamente o plano `intensive`. O VIP é apresentado por vendedores a leads selecionados e possui fluxo assistido de implantação, piloto, resultado e proposta.
 
@@ -104,3 +104,5 @@ Backlog da próxima atualização local:
 ---
 
 Desenvolvido pela **BigCorps Tecnologia**.
+
+Garantia de funcionamento: teste prévio nas próprias câmeras e correção prioritária do que foi validado em condições equivalentes. Contratos mensais sem fidelidade; VIP anual mantém as condições contratadas. Detalhes em `docs/PRODUCT-CONTRACT.md`.

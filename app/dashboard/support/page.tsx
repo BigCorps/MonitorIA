@@ -14,14 +14,14 @@ const liveHelpItems = [
   {
     title: "Uma câmera parou de enviar imagens",
     description:
-      "Veja se a câmera está online e confira quando o MonitorIA recebeu a última imagem.",
+      "Veja se a câmera está online e confira quando a MonitorIA recebeu a última imagem.",
     href: "/dashboard/camera-health",
     action: "Ver funcionamento",
   },
   {
-    title: "O computador do MonitorIA está sem comunicação",
+    title: "O computador da MonitorIA está sem comunicação",
     description:
-      "Confira a instalação no computador responsável por conectar suas câmeras ao MonitorIA.",
+      "Confira a instalação no computador responsável por conectar suas câmeras à MonitorIA.",
     href: "/dashboard/installer",
     action: "Ver instalação",
   },
@@ -144,7 +144,7 @@ export default async function SupportPage() {
           <div className={styles.linkCards}>
             <Link href="/ajuda">
               <strong>Central de ajuda</strong>
-              <span>Guias de instalação, conexão e uso do MonitorIA.</span>
+              <span>Guias de instalação, conexão e uso da MonitorIA.</span>
             </Link>
             <Link href="/status">
               <strong>Status dos serviços</strong>
@@ -163,7 +163,7 @@ export default async function SupportPage() {
             <h2>Informações para diagnóstico</h2>
             <p>
               Se nossa equipe solicitar, você pode baixar um arquivo com
-              informações do funcionamento do MonitorIA. Ele não inclui senhas
+              informações do funcionamento da MonitorIA. Ele não inclui senhas
               das câmeras, imagens, vídeos ou dados de pagamento.
             </p>
           </div>

@@ -102,7 +102,7 @@ export default function Image() {
         >
           <span>10+ câmeras</span>
           <span>•</span>
-          <span>Intensive</span>
+          <span>Detalhado</span>
           <span>•</span>
           <span>Pesquisa IA</span>
           <span>•</span>

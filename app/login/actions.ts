@@ -212,7 +212,7 @@ export async function loginWithPassword(
       isEmailNotConfirmed(error)
     ) {
       authError(
-        "Seu e-mail ainda precisa ser confirmado. Abra a mensagem do MonitorIA e use o link de confirmação.",
+        "Seu e-mail ainda precisa ser confirmado. Abra a mensagem da MonitorIA e use o link de confirmação.",
         next,
       );
     }

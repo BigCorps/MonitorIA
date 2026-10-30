@@ -65,7 +65,8 @@ const INTENT_RULES: IntentRule[] = [
     patterns: [
       /\bcamer\w*\b.*\b(offline|problema|falh|escura|baixa luz|luminos|emba[cç]ad|desfoc|sem foco|obstru|movid|enquadr|congelad|sa[uú]de|drift)\b/,
       /\b(offline|escura|emba[cç]ad|desfoc|obstru[ií]d|imagem ruim|baixa luminosidade)\b/,
-      /\bquais? camer\w*\b.*\bproblema\b/,
+      /\bquais? camer\w*\b.*\b(?:problemas?|falhas?|desconex(?:ao|oes)|desconectad\w*|offline)\b/,
+      /\b(?:camer\w*|imagem)\b.*\b(?:problemas?|falhas?|desconectad\w*|offline|instabilidade|indisponivel)\b/,
     ],
   },
   {
@@ -302,6 +303,12 @@ function resolvePeriod(
     };
   }
 
+  // "Ontem e hoje" is a two-day chart window, not yesterday only.
+  if (!/\b(compare|comparar|comparacao|versus)\b/.test(normalized)
+    && /\bontem\b.*\bhoje\b|\bhoje\b.*\bontem\b/.test(normalized)) {
+    return { fromDate: addDays(currentDate, -1), toDate: currentDate,
+      compareFromDate: null, compareToDate: null, confidence: 1 };
+  }
   if (/\banteontem\b/.test(normalized)) {
     const value = addDays(currentDate, -2);
     return { fromDate: value, toDate: value, compareFromDate: null, compareToDate: null, confidence: 1 };
@@ -573,7 +580,7 @@ function buildQuery(normalized: string, intent: IntentCode, directory: Assistant
 }
 
 function chartPreferences(normalized: string): Pick<AssistantPlan, "wantsChart" | "chartType" | "chartMetric"> {
-  const wantsChart = /\b(grafico|gr[aá]fico|visualizacao|visualiza[cç][aã]o|linha|barras?|chart)\b/.test(normalized);
+  const wantsChart = /\b(grafico|gr[aá]fico|visualizacao|visualiza[cç][aã]o|linhas?|barras?|chart)\b/.test(normalized);
   if (!wantsChart) return { wantsChart: false, chartType: null, chartMetric: null };
 
   let chartMetric: AssistantPlan["chartMetric"] = "summary_metrics";
@@ -583,7 +590,7 @@ function chartPreferences(normalized: string): Pick<AssistantPlan, "wantsChart" 
 
   return {
     wantsChart: true,
-    chartType: /\b(linha|evolucao|evolu[cç][aã]o|hora|horario|hor[aá]rio)\b/.test(normalized) ? "line" : "bar",
+    chartType: /\b(linhas?|evolucao|evolu[cç][aã]o|hora|horario|hor[aá]rio)\b/.test(normalized) ? "line" : "bar",
     chartMetric,
   };
 }
@@ -920,7 +927,8 @@ function answerRoutine(message: string, data: Record<string, unknown>) {
 
 function answerOperatingHours(data: Record<string, unknown>, message: string) {
   const hours = objectValue(data.operatingHours);
-  const sessions = arrayValue(hours.sessions).map(objectValue);
+  const canonical = arrayValue(hours.canonicalDailyEvidence).map(objectValue);
+  const sessions = canonical.length ? canonical : arrayValue(hours.sessions).map(objectValue);
   if (!sessions.length) {
     return {
       answer: "Não há uma sessão de abertura/fechamento com evidência suficiente no período consultado.",

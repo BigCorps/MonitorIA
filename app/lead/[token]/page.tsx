@@ -14,7 +14,7 @@ import {
 } from "./actions";
 import styles from "./lead.module.css";
 
-export const metadata = { title: "Demonstração MonitorIA" };
+export const metadata = { title: "Demonstraçãa MonitorIA" };
 export const dynamic = "force-dynamic";
 
 type Props = {
@@ -98,7 +98,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
         <p>
           Este convite libera uma demonstração real de{" "}
           {durationLabel(invite.durationMinutes)} com até {invite.maxCameras}{" "}
-          câmera(s), usando o modo Detalhada. O relógio só começa quando as
+          câmera(s), usando o modo Detalhado. O relógio só começa quando as
           câmeras escolhidas estiverem prontas e você confirmar o início.
         </p>
         <div className={styles.facts}>
@@ -122,7 +122,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
           <div>
             <span className={styles.eyebrow}>SEU CONVITE</span>
             <h2>
-              {invite.companyName ?? invite.leadName ?? "Demonstração MonitorIA"}
+              {invite.companyName ?? invite.leadName ?? "Demonstraçãa MonitorIA"}
             </h2>
           </div>
           <span className={unavailable ? styles.badgeOff : styles.badgeOn}>
@@ -147,7 +147,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
               <span className={styles.step}>JÁ TENHO CONTA</span>
               <h3>Entre com a mesma forma que já usava</h3>
               <p className={styles.helper}>
-                Se você já entrou no MonitorIA alguma vez, não crie outra conta.
+                Se você já entrou na MonitorIA alguma vez, não crie outra conta.
                 Use Google, senha, passkey ou link por e-mail conforme o método
                 que sua conta aceita.
               </p>
@@ -294,7 +294,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
             <p>
               {vip
                 ? "Ao continuar, você entra no onboarding VIP acompanhado. A instalação, as câmeras, a calibração e o piloto ficam em uma sequência única, e o progresso permanece salvo até a contratação."
-                : `Ao ativar, o painel continua pela configuração guiada. No último passo, o convite libera ${durationLabel(invite.durationMinutes)} de análise no modo Detalhada com até ${invite.maxCameras} câmera(s).`}
+                : `Ao ativar, o painel continua pela configuração guiada. No último passo, o convite libera ${durationLabel(invite.durationMinutes)} de análise no modo Detalhado com até ${invite.maxCameras} câmera(s).`}
             </p>
             <button type="submit" className={styles.primaryButton}>
               {vip ? "Continuar implantação VIP" : "Ativar e começar a configuração"}

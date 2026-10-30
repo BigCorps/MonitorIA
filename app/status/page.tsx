@@ -5,7 +5,7 @@ import styles from "./status.module.css";
 
 export const metadata = createPageMetadata({
   title: "Status dos serviços",
-  description: "Estado operacional público dos componentes do MonitorIA.cam.",
+  description: "Estado operacional público dos componentes da MonitorIA.cam.",
   path: "/status",
 });
 export const dynamic = "force-dynamic";

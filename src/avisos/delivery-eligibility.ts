@@ -80,7 +80,7 @@ export function evaluateAviso(
     return {eligible:false,reason:"already_recorded"};
   // Limits apply to the WHOLE rule, not once for each recipient.
   const active=sameRule.filter(p=>BUDGET_STATUSES.has(p.status));
-  if(active.filter(p=>localKey(p.createdAt,"day")===currentDay).length>=rule.dailyLimit)
+  if(rule.dailyLimit>0 && active.filter(p=>localKey(p.createdAt,"day")===currentDay).length>=rule.dailyLimit)
     return {eligible:false,reason:"daily_limit_reached"};
   if(active.some(p=>{
     const ms=Date.parse(p.createdAt);
@@ -90,18 +90,5 @@ export function evaluateAviso(
   if(!ctx.balanceEnforced)return {eligible:false,reason:"commercial_gate_off"};
   if(!Number.isSafeInteger(ctx.availableCredits)||ctx.availableCredits<1)
     return {eligible:false,reason:"credit_balance_insufficient"};
-  if(!Number.isSafeInteger(ctx.monthlyCreditsReservedOrUsed)||
-    ctx.monthlyCreditsReservedOrUsed<0 ||
-    ctx.monthlyCreditsReservedOrUsed>=rule.monthlyCreditLimit)
-    return {eligible:false,reason:"monthly_limit_reached"};
-  if(!Number.isSafeInteger(ctx.organizationMonthlyCreditCapRemaining)||
-    ctx.organizationMonthlyCreditCapRemaining<1)
-    return {eligible:false,reason:"organization_limit_reached"};
-  if(!Number.isSafeInteger(ctx.organizationDailyPaidMessageCap) ||
-     !Number.isSafeInteger(ctx.organizationDailyPaidMessagesReservedOrUsed) ||
-     ctx.organizationDailyPaidMessageCap<1 ||
-     ctx.organizationDailyPaidMessagesReservedOrUsed<0 ||
-     ctx.organizationDailyPaidMessagesReservedOrUsed>=ctx.organizationDailyPaidMessageCap)
-     return {eligible:false,reason:"organization_daily_limit_reached"};
   return {eligible:true,reason:"eligible_for_future_reservation",cost:1};
 }

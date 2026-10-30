@@ -109,7 +109,7 @@ test("mudança global uniforme de iluminação não vira acontecimento", () => {
   assert.equal(events, 0);
 });
 
-test("plano Essencial mantém no máximo uma evidência por acontecimento", () => {
+test("plano Econômico mantém no máximo uma evidência por acontecimento", () => {
   const base = new Date("2026-09-19T12:00:00.000Z");
   const detector = new RecordingEventDetector(
     { ...config, planCode: "basic", maximumAnalysisFrames: 1 },
@@ -346,7 +346,7 @@ rc3Test(
   () => {
     rc3Assert.match(
       recordingsPageUi,
-      /Teste o MonitorIA com uma gravação/,
+      /Teste a MonitorIA com uma gravação/,
     );
 
     rc3Assert.match(
@@ -448,7 +448,7 @@ rc3Test(
 
     rc3Assert.match(
       recordingsClientUi,
-      /O MonitorIA reconheceu o local desta gravação/,
+      /A MonitorIA reconheceu o local desta gravação/,
     );
   },
 );

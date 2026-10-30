@@ -1126,7 +1126,7 @@ export function CameraProfilePanel({
                     <p>
                       Selecione uma zona na imagem ou abaixo.
                       Dê um nome simples e explique o que ocorre
-                      ali. O MonitorIA usa essa explicação nas
+                      ali. A MonitorIA usa essa explicação nas
                       análises.
                     </p>
                   </div>

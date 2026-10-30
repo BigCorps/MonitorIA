@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { requirePushActor } from "@/src/avisos/push-auth";
 import { PushAccessError } from "@/src/avisos/push-server";
 import { parseDashboardContext } from "@/src/lib/dashboard-origin";
+import { getEventDetail } from "@/src/lib/event-search-data";
+import styles from "./evidence-receipt.module.css";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false, noarchive: true } };
@@ -51,9 +53,56 @@ export default async function AvisoEvidencePage({ params }: { params: Promise<{ 
   const selected = await supabase.rpc("aviso_select_organization", { p_organization: actor.organizationId });
   if (selected.error) throw Error("Não foi possível selecionar a empresa deste aviso.");
   if(events.length===1) redirect("/dashboard/events/"+events[0]);
-  return <main className="dashboard-content"><h1>Evidências do aviso</h1>
-    {events.length ? events.map(event=><p key={event}><Link href={"/dashboard/events/"+event}>Abrir acontecimento autorizado</Link></p>) : <p>Este aviso informa uma condição operacional, sem imagem associada.</p>}
-    <Link href="/dashboard/avisos">Voltar aos avisos</Link>
+
+  // Com vários acontecimentos, o recibo NÃO pode apresentar links idênticos
+  // sem contexto. Reusar a leitura RLS do detalhe, escopada à organização já
+  // autorizada pela RPC, sem expor evidências/imagens em rota pública.
+  const authorizedEvents = await Promise.all(events.slice(0, 24).map(
+    (eventId: string) => getEventDetail(actor.organizationId, eventId)
+  ));
+  const visibleEvents = authorizedEvents.filter(
+    (event): event is NonNullable<typeof event> => event !== null
+  );
+  const isVip = context?.variant === "vip";
+  const formatTime = (date: string, timeZone: string) => {
+    try {
+      return new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "short", timeStyle: "short",
+        timeZone: timeZone || "America/Sao_Paulo",
+      }).format(new Date(date));
+    } catch {
+      return new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
+      }).format(new Date(date));
+    }
+  };
+
+  return <main className={styles.page} data-variant={isVip ? "vip" : "standard"}>
+    <div className={styles.container}>
+      <div className={styles.overline}>MONITORIA · AVISOS</div>
+      <h1>Evidências do aviso</h1>
+      <p className={styles.intro}>
+        {visibleEvents.length > 0
+          ? `Este aviso reúne ${visibleEvents.length} acontecimentos. Selecione um para ver a gravação e as evidências disponíveis.`
+          : "Nenhuma evidência está disponível para consulta neste momento."}
+      </p>
+      {visibleEvents.length > 0 ? <ol className={styles.list}>
+        {visibleEvents.map((event, index) => <li key={event.id} className={styles.card}>
+          <div className={styles.counter}>ACONTECIMENTO {index + 1}</div>
+          <h2>{event.headline || "Acontecimento registrado"}</h2>
+          <div className={styles.details}>
+            <span><strong>Câmera:</strong> {event.cameraName || "Não informada"}</span>
+            <span><strong>Horário:</strong> {formatTime(event.startedAt, event.timezone)}</span>
+          </div>
+          {event.summary && <p className={styles.summary}>{event.summary}</p>}
+          <Link className={styles.primaryLink} href={"/dashboard/events/" + event.id}>
+            Ver acontecimento e evidências <span aria-hidden="true">→</span>
+          </Link>
+        </li>)}
+      </ol> : null}
+      {events.length > 24 ? <p className={styles.note}>Este aviso reúne outros acontecimentos. Consulte o histórico no painel para visualizá-los.</p> : null}
+      <Link className={styles.backLink} href="/dashboard/avisos">← Voltar aos avisos</Link>
+    </div>
   </main>;
 }
 

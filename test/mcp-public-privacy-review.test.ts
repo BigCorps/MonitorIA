@@ -65,5 +65,5 @@ test("termos MCP não contêm mais aviso interno de revisão jurídica", () => {
   );
   assert.match(terms, /Somente leitura/);
   assert.match(terms, /Dados restritos e credenciais/);
-  assert.match(terms, /Política de Privacidade do MonitorIA MCP/);
+  assert.match(terms, /Política de Privacidade da MonitorIA MCP/);
 });

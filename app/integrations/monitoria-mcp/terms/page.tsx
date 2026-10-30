@@ -27,14 +27,14 @@ export default function Page() {
         }}
       >
         <Link href="/integrations/monitoria-mcp">← MonitorIA MCP</Link>
-        <h1>Termos de uso do MonitorIA MCP</h1>
+        <h1>Termos de uso da MonitorIA MCP</h1>
         <p>
           <strong>Última atualização: 30 de setembro de 2026.</strong>
         </p>
         <p>
           Estes termos regulam o uso do conector MonitorIA MCP fornecido por{" "}
           {appConfig.legal.legalName}. Eles complementam os{" "}
-          <Link href="/termos">Termos de Uso gerais</Link> do MonitorIA.
+          <Link href="/termos">Termos de Uso gerais</Link> da MonitorIA.
         </p>
 
         <section style={sectionStyle}>
@@ -49,7 +49,7 @@ export default function Page() {
         <section style={sectionStyle}>
           <h2>2. Somente leitura</h2>
           <p>
-            O conjunto público do MonitorIA MCP é somente leitura. Ele não apaga
+            O conjunto público da MonitorIA MCP é somente leitura. Ele não apaga
             acontecimentos, não altera configurações e não controla câmeras.
             Ações futuras que alterem estado externo, se vierem a existir, deverão
             ser apresentadas e autorizadas separadamente.
@@ -75,7 +75,7 @@ export default function Page() {
             como apoio à consulta e revisão humana, e não como prova conclusiva.
           </p>
           <p>
-            O MonitorIA MCP não deve ser usado para reconhecimento facial,
+            A MonitorIA MCP não deve ser usado para reconhecimento facial,
             perseguição, discriminação, acusação de conduta criminosa sem
             evidências independentes ou decisão automática de alto impacto sobre
             uma pessoa.
@@ -129,7 +129,7 @@ export default function Page() {
             As categorias de dados tratados, finalidades, destinatários,
             retenção e controles do usuário estão detalhados na{" "}
             <Link href="/integrations/monitoria-mcp/privacy">
-              Política de Privacidade do MonitorIA MCP
+              Política de Privacidade da MonitorIA MCP
             </Link>.
           </p>
         </section>

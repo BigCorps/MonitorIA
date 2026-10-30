@@ -2,6 +2,18 @@ export type MonitoriaAiTrack = "standard" | "vip";
 
 export const STANDARD_OPENAI_MODEL = "gpt-5-nano";
 export const VIP_OPENAI_MODEL = "gpt-6-luna";
+export const VIP_LING_MODEL = "inclusionAI/Ling-3.0-flash-VL";
+
+/** Image-only pilot. Text/Pesquisa IA continues using configuredMonitoriaModel. */
+export function configuredMonitoriaVisionModel(
+  track: MonitoriaAiTrack,
+  legacyCandidate?: string | null,
+) {
+  if (track === "vip" && process.env.MONITORIA_VIP_VISION_MODEL?.trim() === VIP_LING_MODEL) {
+    return VIP_LING_MODEL;
+  }
+  return configuredMonitoriaModel(track, legacyCandidate);
+}
 
 function supportedModel(value: string) {
   return (
@@ -50,7 +62,7 @@ export function configuredMonitoriaModel(
 }
 
 export function monitoriaTrackForModel(model: string): MonitoriaAiTrack {
-  return model === "gpt-6-luna" || model.startsWith("gpt-6-luna-")
+  return model === VIP_LING_MODEL || model === "gpt-6-luna" || model.startsWith("gpt-6-luna-")
     ? "vip"
     : "standard";
 }
@@ -62,8 +74,8 @@ export function visionReasoningEffortForModel(
 }
 
 /**
- * Projeto VIP, e não o plano Intensive isoladamente, decide o track.
- * Assim um cliente padrão no plano Detalhada continua no modelo padrão.
+ * Projeto VIP, e não o plano Detalhado isoladamente, decide o track.
+ * Assim um cliente padrão no plano Detalhado continua no modelo padrão.
  */
 export async function resolveOrganizationAiTrack(
   supabase: any,

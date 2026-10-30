@@ -12,7 +12,8 @@ const schema = z.object({
   company_name: z.string().trim().min(2).max(160),
   phone: z.string().trim().min(8).max(40),
   project_kind: z.enum(VIP_PROJECT_KINDS),
-  expected_camera_count: z.coerce.number().int().min(10).max(100000),
+  commercial_interest: z.enum(["vip_project", "reseller", "white_label"]),
+  expected_camera_count: z.coerce.number().int().min(0).max(100000),
   objective: z.string().trim().max(2000).optional(),
   utm_source: z.string().trim().max(120).optional(),
   utm_medium: z.string().trim().max(120).optional(),
@@ -21,8 +22,10 @@ const schema = z.object({
   referrer: z.string().trim().max(500).optional(),
 });
 
-function successRedirect(): never {
-  redirect("/?contato=enviado#contato");
+function successRedirect(interest = "vip_project", preview = false): never {
+  const kind = interest === "reseller" ? "revenda" : interest === "white_label"
+    ? "white_label" : "projeto";
+  redirect(`/?contato=${preview ? "preview" : "enviado"}&interesse=${kind}#contato`);
 }
 
 function errorRedirect(message: string): never {
@@ -53,8 +56,11 @@ export async function requestVipContactAction(formData: FormData) {
     lead_email: text(formData.get("lead_email")),
     company_name: text(formData.get("company_name")),
     phone: text(formData.get("phone")),
-    project_kind: text(formData.get("project_kind")),
-    expected_camera_count: formData.get("expected_camera_count"),
+    project_kind: ["reseller", "white_label"].includes(text(formData.get("commercial_interest")))
+      ? "other" : text(formData.get("project_kind")),
+    commercial_interest: text(formData.get("commercial_interest")) || "vip_project",
+    expected_camera_count: ["reseller", "white_label"].includes(text(formData.get("commercial_interest")))
+      ? 0 : formData.get("expected_camera_count"),
     objective: text(formData.get("objective")) || undefined,
     utm_source: text(formData.get("utm_source")) || undefined,
     utm_medium: text(formData.get("utm_medium")) || undefined,
@@ -63,13 +69,16 @@ export async function requestVipContactAction(formData: FormData) {
     referrer: text(formData.get("referrer")) || undefined,
   });
 
-  if (!parsed.success) {
+  if (!parsed.success || (parsed.data.commercial_interest === "vip_project"
+    && parsed.data.expected_camera_count < 10)) {
     errorRedirect(
-      "Revise seus dados. O MonitorIA VIP começa a partir de 10 câmeras.",
+      "Revise seus dados. A MonitorIA VIP começa a partir de 10 câmeras.",
     );
   }
 
   const input = parsed.data;
+  // Previews não devem gravar na base de produção nem enviar e-mails de teste.
+  if (process.env.VERCEL_ENV !== "production") successRedirect(input.commercial_interest, true);
   const admin = createAdminClient();
 
   const { data: operator, error: operatorError } = await admin
@@ -99,6 +108,7 @@ export async function requestVipContactAction(formData: FormData) {
     .from("vip_lead_requests")
     .select("id,sales_operator_id,status")
     .ilike("lead_email", input.lead_email)
+    .eq("commercial_interest", input.commercial_interest)
     .in("status", ["new", "contacted", "qualified"])
     .order("created_at", { ascending: false })
     .limit(1)
@@ -119,6 +129,7 @@ export async function requestVipContactAction(formData: FormData) {
     company_name: input.company_name,
     phone: input.phone,
     project_kind: input.project_kind,
+    commercial_interest: input.commercial_interest,
     expected_camera_count: input.expected_camera_count,
     objective: input.objective ?? null,
     source: "vip_landing",
@@ -159,6 +170,7 @@ export async function requestVipContactAction(formData: FormData) {
       companyName: input.company_name,
       phone: input.phone,
       projectKind: input.project_kind,
+      commercialInterest: input.commercial_interest,
       expectedCameraCount: input.expected_camera_count,
       objective: input.objective ?? null,
       sellerName: sellerName || null,
@@ -185,7 +197,7 @@ export async function requestVipContactAction(formData: FormData) {
     }
 
     await notifySavedLead(String(existing.id));
-    successRedirect();
+    successRedirect(input.commercial_interest);
   }
 
   const { data: inserted, error } = await admin
@@ -203,6 +215,7 @@ export async function requestVipContactAction(formData: FormData) {
       .from("vip_lead_requests")
       .select("id")
       .ilike("lead_email", input.lead_email)
+      .eq("commercial_interest", input.commercial_interest)
       .in("status", ["new", "contacted", "qualified"])
       .order("created_at", { ascending: false })
       .limit(1)
@@ -214,7 +227,7 @@ export async function requestVipContactAction(formData: FormData) {
         .update(payload)
         .eq("id", String(concurrent.id));
       await notifySavedLead(String(concurrent.id));
-      successRedirect();
+      successRedirect(input.commercial_interest);
     }
   }
 
@@ -224,5 +237,5 @@ export async function requestVipContactAction(formData: FormData) {
   }
 
   await notifySavedLead(String(inserted.id));
-  successRedirect();
+  successRedirect(input.commercial_interest);
 }

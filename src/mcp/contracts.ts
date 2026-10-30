@@ -5,7 +5,7 @@ const IsoSchema = z.string().datetime({ offset: true });
 
 export const OrganizationScopeSchema = z.object({
   organization_id: UuidSchema.optional().describe(
-    "Organização MonitorIA. Pode ser omitida quando o usuário autorizou apenas uma organização.",
+    "Organizaçãa MonitorIA. Pode ser omitida quando o usuário autorizou apenas uma organização.",
   ),
 });
 

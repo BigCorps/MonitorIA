@@ -42,7 +42,7 @@ export function VipAssistant() {
           </h2>
           <p className={styles.lede}>
             Em vez de escolher uma câmera e começar a procurar, comece pela
-            dúvida. O MonitorIA cruza o contexto estruturado do Projeto e
+            dúvida. A MonitorIA cruza o contexto estruturado do Projeto e
             devolve horários, resumo e evidências para você continuar a
             investigação.
           </p>
@@ -107,9 +107,10 @@ export function VipPlans({
             cada câmera em uma assinatura separada.
           </h2>
           <p className={styles.lede}>
-            Todas as câmeras VIP trabalham no nível técnico Intensive. O pacote
+            Todas as câmeras VIP trabalham no modo Detalhado. O pacote
             define a capacidade incluída e o valor de cada câmera excedente.
           </p>
+          <p className={styles.scaleNote}>Após proposta e aceite, pague por Pix ou cartão de crédito. Sem cobrança automática no cartão.</p>
         </div>
 
         <div className={`${styles.planGrid} ${styles.stagger}`}>
@@ -169,7 +170,7 @@ export function VipPlans({
         </div>
 
         <div className={`${styles.includes} ${styles.reveal} ${vip.includes}`}>
-          <p className={styles.tableCaption}>Incluído no MonitorIA VIP</p>
+          <p className={styles.tableCaption}>Incluído na MonitorIA VIP</p>
           <ul className={`${styles.includesList} ${vip.includesList}`}>
             <li>Pesquisa IA com contexto do Projeto</li>
             <li>Inteligência entre câmeras</li>
@@ -192,6 +193,70 @@ export function VipPlans({
   );
 }
 
+export function VipPartnerships({
+  query,
+}: {
+  query: Record<string, string | string[] | undefined>;
+}) {
+  const partnerHref = (interest: string) => {
+    const params = new URLSearchParams();
+    for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ref"]) {
+      const value = first(query[key]);
+      if (value) params.set(key, value.slice(0, 500));
+    }
+    params.set("interesse", interest);
+    return `?${params.toString()}#contato`;
+  };
+  return (
+    <section className={`${styles.section} ${styles.sectionDeep} ${vip.vipSection}`} id="parcerias">
+      <div className={styles.container}>
+        <div className={`${styles.sectionHead} ${styles.wipe}`}>
+          <p className={`${styles.eyebrow} ${vip.eyebrow}`}>
+            <span className={styles.eyebrowTime}>—</span>
+            <span>Parcerias empresariais</span>
+          </p>
+          <h2 className={styles.h2}>Leve a inteligência da MonitorIA para seus clientes</h2>
+          <p className={styles.lede}>
+            Além de projetos empresariais, a MonitorIA também avalia parcerias
+            comerciais para revenda e operações White Label, conforme o perfil
+            e as necessidades de cada empresa.
+          </p>
+        </div>
+        <div className={`${styles.planGrid} ${vip.partnershipGrid}`}>
+          <article className={`${styles.planCard} ${vip.planCard}`}>
+            <span className={`${styles.planCode} ${vip.planCode}`}>Parceria comercial</span>
+            <h3 className={styles.planName}>Revenda</h3>
+            <p className={styles.planSummary}>
+              Amplie seu portfólio oferecendo as soluções da MonitorIA aos seus clientes.
+              Avaliamos modelos de parceria conforme sua operação comercial.
+            </p>
+            <a className={`${styles.btn} ${vip.planButton}`}
+              href={partnerHref("revenda")} data-vip-event="partner_reseller">
+              Consultar parceria de revenda
+            </a>
+          </article>
+          <article className={`${styles.planCard} ${vip.planCard}`}>
+            <span className={`${styles.planCode} ${vip.planCode}`}>Identidade comercial</span>
+            <h3 className={styles.planName}>White Label</h3>
+            <p className={styles.planSummary}>
+              Conheça as possibilidades de disponibilizar a tecnologia da MonitorIA
+              com a identidade da sua empresa, mediante avaliação técnica e comercial.
+            </p>
+            <a className={`${styles.btn} ${vip.planButton}`}
+              href={partnerHref("white_label")} data-vip-event="partner_white_label">
+              Consultar White Label
+            </a>
+          </article>
+        </div>
+        <p className={`${styles.scaleNote} ${vip.planNote}`}>
+          Cada proposta é analisada individualmente. Condições, disponibilidade
+          e escopo são definidos durante a avaliação comercial.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 export function VipTrial() {
   return (
     <section
@@ -207,7 +272,7 @@ export function VipTrial() {
               <span>Piloto acompanhado</span>
             </p>
             <h2 className={styles.h2}>
-              Veja o MonitorIA VIP trabalhando na sua própria operação antes
+              Veja a MonitorIA VIP trabalhando na sua própria operação antes
               de decidir.
             </h2>
             <p className={styles.lede}>
@@ -313,6 +378,11 @@ export function VipClosing({
   const failed = first(query.contato) === "erro";
   const errorMessage = first(query.mensagem);
   const startedAt = Date.now();
+  const requestedInterest = first(query.interesse);
+  const interest = requestedInterest === "revenda" ? "reseller" :
+    requestedInterest === "white_label" ? "white_label" : "vip_project";
+  const partnership = interest !== "vip_project";
+  const preview = first(query.contato) === "preview";
 
   return (
     <section
@@ -327,34 +397,47 @@ export function VipClosing({
           </p>
 
           <h2 className={styles.h2}>
-            Suas câmeras já veem a operação. Faça a informação trabalhar por
-            você.
+            {partnership
+              ? "Vamos avaliar uma parceria com a sua empresa."
+              : "Suas câmeras já veem a operação. Faça a informação trabalhar por você."}
           </h2>
 
           <p className={styles.lede}>
-            Conte quantas câmeras existem e o que você precisa enxergar melhor.
-            O especialista usa esse contexto para avaliar o Projeto e preparar
-            um piloto que realmente responda à sua operação.
+            {partnership
+              ? "Conte sobre sua operação comercial e o interesse em Revenda ou White Label. Nossa equipe analisa cada proposta individualmente, sem compromisso de contratação."
+              : "Conte quantas câmeras existem e o que você precisa enxergar melhor. O especialista usa esse contexto para avaliar o Projeto e preparar um piloto que realmente responda à sua operação."}
           </p>
 
           <div className={vip.contactProof}>
-            <span>A partir de 10 câmeras</span>
-            <span>Piloto real de 60 minutos</span>
-            <span>Até 6 câmeras no teste</span>
-            <span>Sem cartão no piloto</span>
+            {partnership ? (
+              <>
+                <span>Análise individual</span>
+                <span>Modelo sob consulta</span>
+                <span>Escopo técnico e comercial avaliado</span>
+              </>
+            ) : (
+              <>
+                <span>A partir de 10 câmeras</span>
+                <span>Piloto real de 60 minutos</span>
+                <span>Até 6 câmeras no teste</span>
+                <span>Sem cartão no piloto</span>
+              </>
+            )}
           </div>
         </div>
 
         <div className={vip.formShell}>
-          {sent ? (
+          {sent || preview ? (
             <div className={vip.formSuccess}>
               <p className={styles.tableCaption}>INTERESSE REGISTRADO</p>
               <h3 className={styles.h3}>
-                Seu Projeto entrou na fila VIP.
+                {preview ? "Pré-visualização: formulário validado, sem envio." : partnership
+                  ? "Recebemos sua consulta de parceria."
+                  : "Seu Projeto entrou na fila VIP."}
               </h3>
               <p>
-                O especialista recebe o contexto que você informou e pode
-                continuar a conversa sem pedir tudo novamente.
+                {preview ? "O Preview não registra contatos nem dispara e-mails reais." :
+                  "Um especialista da MonitorIA receberá as informações para avaliar o próximo passo."}
               </p>
               <a
                 className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
@@ -407,6 +490,7 @@ export function VipClosing({
                 value={first(query.ref) ?? ""}
               />
 
+              <input type="hidden" name="commercial_interest" value={interest} />
               <div className={vip.formGrid}>
                 <label>
                   <span>Seu nome</span>
@@ -448,7 +532,7 @@ export function VipClosing({
                     required
                   />
                 </label>
-                <label>
+                {!partnership ? <label>
                   <span>Tipo de projeto</span>
                   <select name="project_kind" defaultValue="enterprise">
                     <option value="enterprise">Grande empresa</option>
@@ -458,8 +542,8 @@ export function VipClosing({
                     <option value="scientific">Projeto científico</option>
                     <option value="other">Outro projeto especial</option>
                   </select>
-                </label>
-                <label>
+                </label> : null}
+                {!partnership ? <label>
                   <span>Quantidade aproximada de câmeras</span>
                   <input
                     name="expected_camera_count"
@@ -469,11 +553,11 @@ export function VipClosing({
                     defaultValue={10}
                     required
                   />
-                </label>
+                </label> : null}
               </div>
 
               <label>
-                <span>O que você precisa enxergar ou investigar melhor?</span>
+                <span>{partnership ? "Conte sobre sua empresa e o modelo de parceria desejado" : "O que você precisa enxergar ou investigar melhor?"}</span>
                 <textarea
                   name="objective"
                   rows={5}
@@ -487,7 +571,7 @@ export function VipClosing({
                 className={vip.goldButton}
                 data-vip-event="lead_submit"
               >
-                Solicitar avaliação do especialista
+                {partnership ? "Enviar consulta de parceria" : "Solicitar avaliação do especialista"}
               </button>
 
               <small>

@@ -1,3 +1,4 @@
+import { PaymentGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatBrl } from "@/src/billing/pricing";
@@ -209,7 +210,8 @@ export default async function VipClosingPage({ searchParams }: Props) {
                 </div>
               ) : billing.invoice ? (
                 <>
-                  {cardBillingEnabled() ? (
+                  <PaymentGuarantee billingCycle={contract.billingCycle} />
+                   {cardBillingEnabled() ? (
                     <CardPaymentOption invoiceId={billing.invoice.id}
                       invoiceStatus={billing.invoice.status}
                       canManage={canManage} vip />
@@ -234,7 +236,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
           <section className={styles.hero}>
             <div>
               <span>PROVA DE VALOR · DADOS REAIS DO PILOTO</span>
-              <h2>O que o MonitorIA conseguiu estruturar em 60 minutos</h2>
+              <h2>O que a MonitorIA conseguiu estruturar em 60 minutos</h2>
               <p>
                 Este resumo usa somente o que foi registrado nas câmeras
                 selecionadas. Itens marcados para revisão continuam exigindo
@@ -319,10 +321,10 @@ export default async function VipClosingPage({ searchParams }: Props) {
           ) : null}
 
           {!contract && ["trial_completed", "proposal"].includes(project.status) ? (
-            <section className={styles.plansPanel} aria-label="Planos e contratação do MonitorIA VIP">
+            <section className={styles.plansPanel} aria-label="Planos e contratação da MonitorIA VIP">
               <div className={styles.plansHeading}>
                 <span>ETAPA 7 · ESCOLHA SEU PLANO</span>
-                <h1>Seu teste terminou. Escolha o MonitorIA VIP ideal para sua operação.</h1>
+                <h1>Seu teste terminou. Escolha a MonitorIA VIP ideal para sua operação.</h1>
                 <p>O piloto está salvo. Escolha um dos planos oficiais e a periodicidade; a cobrança Pix aparece aqui mesmo, sem esperar uma proposta do vendedor.</p>
                 <small>Quantidade prevista: <strong>{project.expectedCameraCount} câmeras</strong>. Os valores são calculados pelo servidor com o catálogo oficial.</small>
               </div>
@@ -343,7 +345,8 @@ export default async function VipClosingPage({ searchParams }: Props) {
                         <span>MENSAL</span>
                         <strong>{formatBrl(monthlyTotal)}<small>/mês</small></strong>
                         {monthly.excessCameras > 0 ? <small>Inclui {formatBrl(monthly.excessMonthlyTotalCents)}/mês pelos excedentes.</small> : <small>Sem excedentes na quantidade prevista.</small>}
-                        <form action={chooseVipPlanAction}>
+                        <PaymentGuarantee />
+                         <form action={chooseVipPlanAction}>
                           <input type="hidden" name="plan_code" value={item.code} />
                           <input type="hidden" name="billing_cycle" value="monthly" />
                           <button type="submit" disabled={!canManage}>Contratar mensal</button>
@@ -355,7 +358,8 @@ export default async function VipClosingPage({ searchParams }: Props) {
                         <small>{annual.excessCameras > 0
                           ? `Base anual + 1º mês de ${annual.excessCameras} excedente(s); excedentes seguintes cobrados mensalmente.`
                           : "Base anual pré-paga. Sem excedentes na quantidade prevista."}</small>
-                        <form action={chooseVipPlanAction}>
+                        <PaymentGuarantee billingCycle="annual" />
+                         <form action={chooseVipPlanAction}>
                           <input type="hidden" name="plan_code" value={item.code} />
                           <input type="hidden" name="billing_cycle" value="annual" />
                           <button type="submit" disabled={!canManage}>Contratar anual</button>
@@ -366,7 +370,7 @@ export default async function VipClosingPage({ searchParams }: Props) {
                 })}
               </div>
               {!canManage ? <p className={styles.permissionNote}>Peça ao proprietário ou administrador da organização para concluir a contratação.</p> : null}
-              <p className={styles.plansFootnote}>Todos os planos VIP usam análise Intensive. A contratação preserva as câmeras e os perfis configurados no piloto. Nenhuma cobrança é gerada antes da sua escolha.</p>
+              <p className={styles.plansFootnote}>Todos os pacotes VIP utilizam o modo Detalhado. A contratação preserva as câmeras e os perfis configurados no piloto. Nenhuma cobrança é gerada antes da sua escolha.</p>
             </section>
           ) : null}
 

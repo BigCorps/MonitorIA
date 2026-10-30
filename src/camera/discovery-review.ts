@@ -375,7 +375,7 @@ export function buildDiscoveryReview(input: {
           key: `device:${device.host}:duplicate`,
           kind: "possible_duplicate",
           title: device.name || strong.camera.name,
-          detail: `Pode ser a mesma câmera de “${strong.camera.name}” em ${strong.camera.siteName}. O MonitorIA não apagou nem substituiu nenhum registro.`,
+          detail: `Pode ser a mesma câmera de “${strong.camera.name}” em ${strong.camera.siteName}. A MonitorIA não apagou nem substituiu nenhum registro.`,
           quantity: 1,
           cameraId: strong.camera.id,
           siteId: strong.camera.siteId,

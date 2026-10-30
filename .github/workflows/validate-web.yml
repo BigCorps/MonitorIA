@@ -2,8 +2,26 @@ name: Validate Web App
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "agent/**"
+      - "installer/**"
+      - "packaging/**"
+      - "docs/**"
+      - "*.md"
+      - "test/agent-010*.test.ts"
+      - ".github/workflows/validate-agent-*.yml"
+      - ".github/workflows/build-agent-*.yml"
   push:
     branches: [main]
+    paths-ignore:
+      - "agent/**"
+      - "installer/**"
+      - "packaging/**"
+      - "docs/**"
+      - "*.md"
+      - "test/agent-010*.test.ts"
+      - ".github/workflows/validate-agent-*.yml"
+      - ".github/workflows/build-agent-*.yml"
   workflow_dispatch:
 permissions:
   contents: read

@@ -4,7 +4,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Termos de uso",
-  description: "Termos de uso do MonitorIA.cam sobre contratação, instalação, limites da análise visual, responsabilidades, disponibilidade e propriedade intelectual.",
+  description: "Termos de uso da MonitorIA.cam sobre contratação, instalação, limites da análise visual, responsabilidades, disponibilidade e propriedade intelectual.",
   path: "/termos",
 });
 
@@ -12,19 +12,19 @@ export default function TermosPage() {
   return (
     <MarketingPage
       eyebrow="Termos de uso"
-      title="Condições gerais para utilização do MonitorIA.cam."
+      title="Condições gerais para utilização da MonitorIA.cam."
       lead="Última atualização: 7 de agosto de 2026. Ao contratar ou utilizar o serviço, a organização declara ter lido e aceito estes termos e as condições comerciais aplicáveis."
     >
       <ContentSection label="Termos" title="Regras gerais do serviço.">
         <Prose>
           <h2>1. Identificação do fornecedor</h2>
-          <p>O MonitorIA.cam é fornecido por {appConfig.legal.legalName}, nome fantasia {appConfig.legal.tradeName}, CNPJ {appConfig.legal.taxId}, com endereço em {appConfig.legal.address}. O representante legal é {appConfig.legal.legalRepresentative.name}, {appConfig.legal.legalRepresentative.role}. O contato institucional é <a href={`mailto:${appConfig.legal.legalEmail}`}>{appConfig.legal.legalEmail}</a> ou <a href={appConfig.legal.institutionalPhoneHref}>{appConfig.legal.institutionalPhone}</a>.</p>
+          <p>A MonitorIA.cam é fornecido por {appConfig.legal.legalName}, nome fantasia {appConfig.legal.tradeName}, CNPJ {appConfig.legal.taxId}, com endereço em {appConfig.legal.address}. O representante legal é {appConfig.legal.legalRepresentative.name}, {appConfig.legal.legalRepresentative.role}. O contato institucional é <a href={`mailto:${appConfig.legal.legalEmail}`}>{appConfig.legal.legalEmail}</a> ou <a href={appConfig.legal.institutionalPhoneHref}>{appConfig.legal.institutionalPhone}</a>.</p>
 
           <h2>2. Serviço</h2>
-          <p>O MonitorIA.cam oferece uma camada de análise e pesquisa sobre câmeras compatíveis. O serviço pode incluir Agent local, painel, análise visual, armazenamento de metadados, relatórios e assistente.</p>
+          <p>A MonitorIA.cam oferece uma camada de análise e pesquisa sobre câmeras compatíveis. O serviço pode incluir Agent local, painel, análise visual, armazenamento de metadados, relatórios e assistente.</p>
 
           <h2>3. Não substituição da segurança</h2>
-          <p>O MonitorIA.cam não substitui DVR, NVR, alarmes, vigilância humana, controle de acesso, procedimentos de emergência ou avaliação profissional de segurança.</p>
+          <p>A MonitorIA.cam não substitui DVR, NVR, alarmes, vigilância humana, controle de acesso, procedimentos de emergência ou avaliação profissional de segurança.</p>
 
           <h2>4. Limites da inteligência artificial</h2>
           <p>Resultados podem conter omissões, erros ou interpretações incompletas. Iluminação, enquadramento, resolução, obstruções, movimento e qualidade do equipamento afetam a análise. Decisões relevantes devem considerar a gravação original e outras evidências.</p>
@@ -45,7 +45,7 @@ export default function TermosPage() {
           <p>Buscamos manter o serviço disponível, mas podem ocorrer manutenções, falhas de internet, indisponibilidade de fornecedores, incompatibilidades de equipamento ou interrupções fora do nosso controle.</p>
 
           <h2>10. Propriedade intelectual</h2>
-          <p>O software, marca, interface, documentação, modelos de dados e componentes do MonitorIA.cam pertencem à BigCorps ou a seus licenciadores. O cliente mantém os direitos sobre os dados e conteúdos que legitimamente fornece.</p>
+          <p>O software, marca, interface, documentação, modelos de dados e componentes da MonitorIA.cam pertencem à BigCorps ou a seus licenciadores. O cliente mantém os direitos sobre os dados e conteúdos que legitimamente fornece.</p>
 
           <h2>11. Suspensão e encerramento</h2>
           <p>O acesso pode ser suspenso por inadimplência, risco de segurança, abuso, violação destes termos ou exigência legal. O tratamento dos dados após encerramento seguirá a política de privacidade e as condições contratadas.</p>

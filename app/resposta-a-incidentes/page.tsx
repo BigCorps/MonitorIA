@@ -5,7 +5,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Resposta a incidentes",
-  description: "Processo de comunicação e resposta a incidentes de segurança do MonitorIA.cam.",
+  description: "Processo de comunicação e resposta a incidentes de segurança da MonitorIA.cam.",
   path: "/resposta-a-incidentes",
 });
 

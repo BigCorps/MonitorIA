@@ -56,6 +56,17 @@ SignedUninstaller=yes
 WizardStyle=modern
 SetupIconFile=monitoria.ico
 
+; Windows 24/7 Agent 1.0.6 updates its own tray executable.
+; Restart Manager should force-close locked MonitorIA files during upgrade,
+; but must not relaunch the OLD tray because [Run] already launches it after.
+; Do not change Store packaging or prior version behavior.
+#if AppVersion == "1.0.6"
+#ifndef StoreBuild
+CloseApplications=force
+RestartApplications=no
+#endif
+#endif
+
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
@@ -134,8 +145,50 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
   Tentativa: Integer;
+  TrayClosed: Boolean;
 begin
   Result := '';
+
+#if AppVersion == "1.0.5" || AppVersion == "1.0.6"
+  TrayClosed := False;
+  { Antes de substituir o executavel do tray, encerra-lo. Parar apenas o
+    WinSW nao encerra o companion que roda na sessao do usuario. Foi isso que
+    causou DeleteFile codigo 5 no piloto real Windows. A instalacao aborta
+    ANTES da troca de arquivos se o tray continuar bloqueado. }
+  for Tentativa := 1 to 8 do
+  begin
+    Exec(
+      ExpandConstant('{sys}\taskkill.exe'),
+      '/F /IM monitoria-tray.exe',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    );
+    Sleep(500);
+
+    if Exec(
+      ExpandConstant('{cmd}'),
+      '/C tasklist /FI "IMAGENAME eq monitoria-tray.exe" /NH | findstr /I /C:"monitoria-tray.exe" >NUL',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    ) and (ResultCode <> 0) then
+    begin
+      TrayClosed := True;
+      Break;
+    end;
+  end;
+
+  if not TrayClosed then
+  begin
+    Result := 'O MonitorIA ainda esta aberto na area de notificacao. ' +
+      'Feche o MonitorIA no Gerenciador de Tarefas e tente novamente. ' +
+      'Seus dados e cameras nao foram alterados.';
+    Exit;
+  end;
+#endif
 
   if not ServicoInstalado() then
     Exit;

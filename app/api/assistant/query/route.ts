@@ -4,7 +4,8 @@ import { assistantErrorMessage } from "@/src/assistant/client-errors";
 import { AssistantScopedSearchUnavailableError, SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 import { assistantQueryMetrics } from "@/src/assistant/telemetry-v3";
 import { evidenceMatches } from "@/src/assistant/evidence-presentation-v3";
-import { sanitizeAssistantScope } from "@/src/assistant/scope-v3";
+import { sanitizeAssistantScope, requestsAllCameras } from "@/src/assistant/scope-v3";
+import { assistantMaySuggestMcp } from "@/src/assistant/mcp-guidance";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { addAssistantUsage, answerAssistantQuery, planAssistantQuery, suggestEmptySearchTerms } from "@/src/assistant/openai";
@@ -12,6 +13,7 @@ import { ZERO_ASSISTANT_USAGE } from "@/src/assistant/deterministic";
 import { recoverEmptySearch, shouldRecoverEmptySearch } from "@/src/assistant/zero-result-recovery";
 import { searchEvents } from "@/src/lib/event-search-data";
 import { buildAssistantChart } from "@/src/assistant/chart";
+import { ensureAfterClosingConclusion } from "@/src/assistant/deterministic-v2";
 import { AssistantPlanV2Schema, type AssistantDirectoryV2, type AssistantHistoryItemV2, type AssistantPlanV2 } from "@/src/assistant/v2-contracts";
 import { executeAssistantPlanV2 } from "@/src/assistant/executor-v2";
 import { getAuthenticatedUser } from "@/src/lib/auth";
@@ -91,6 +93,7 @@ async function earliestAvailableDate(input: {
     .select("started_at")
     .eq("organization_id", input.organizationId)
     .is("deleted_at", null)
+    .gt("expires_at", new Date().toISOString())
     .order("started_at", { ascending: true })
     .limit(1);
 
@@ -247,13 +250,19 @@ export async function POST(request: Request) {
   const [sites, cameras] = await Promise.all([getOrganizationSites(organization.id), getOrganizationCameras(organization.id)]);
   const allowedSiteIds = new Set(sites.map((x) => x.id));
   const allowedCameraIds = new Set(cameras.map((x) => x.id));
-  const selectedSiteId = body.siteId && allowedSiteIds.has(body.siteId) ? body.siteId : null;
+  let selectedSiteId = body.siteId && allowedSiteIds.has(body.siteId) ? body.siteId : null;
   const selectedCamera = body.cameraId && allowedCameraIds.has(body.cameraId) ? cameras.find((x) => x.id === body.cameraId) ?? null : null;
   if ((body.siteId && !allowedSiteIds.has(body.siteId)) || (body.cameraId && !selectedCamera) ||
     (selectedCamera && selectedSiteId && selectedCamera.siteId !== selectedSiteId)) {
     return NextResponse.json({ ok: false, error: "invalid_scope" }, { status: 400 });
   }
-  const selectedCameraId = selectedCamera?.id ?? null;
+  let selectedCameraId = selectedCamera?.id ?? null;
+  // An explicit "em qualquer câmera" request searches all authorized cameras;
+  // a stale picker choice must not silently narrow it.
+  if (requestsAllCameras(body.message)) {
+    selectedSiteId = null;
+    selectedCameraId = null;
+  }
   const timeZone = siteTimezone(sites, selectedSiteId);
   const currentDate = currentDateInZone(timeZone);
 
@@ -571,6 +580,10 @@ export async function POST(request: Request) {
       signal: executionSignal,
     });
 
+    answered.answer.answer = ensureAfterClosingConclusion({
+      answer: answered.answer.answer, plan, retrievedData: localizedData,
+    });
+    const mcpRecommended = assistantMaySuggestMcp(body.message);
     let evidenceIds = answered.answer.evidenceEventIds.filter((id) => executed.candidateEvidenceIds.includes(id));
     if (!evidenceIds.length) evidenceIds = executed.candidateEvidenceIds.slice(0, 4);
     const clock = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: effectiveTimeZone });
@@ -589,7 +602,17 @@ export async function POST(request: Request) {
     } else if (summaryOperation) {
       chartData = { summary: objectValue(operationResults[summaryOperation.id]).summary };
     }
-    const chart = buildAssistantChart({ plan: plan.legacyPlan, retrievedData: chartData, fromDate, toDate });
+    const chartPlan = summaryOperation && !compareOperation && plan.legacyPlan.wantsChart
+      ? { ...plan.legacyPlan, intent: "period_summary" as const }
+      : plan.legacyPlan;
+    let chart = buildAssistantChart({ plan: chartPlan, retrievedData: chartData, fromDate, toDate });
+    if (chart && plan.plannerNotes.includes("chart:general_activity")) {
+      chart = { ...chart, note: [chart.note, "Este gráfico mostra o movimento geral do período, não somente o movimento após o fechamento."].filter(Boolean).join(" ") };
+    }
+    if (plan.legacyPlan.wantsChart && !chart) {
+      answered.answer.answer = [answered.answer.answer,
+        "Não foi possível gerar o gráfico solicitado: faltam registros consolidados por horário nesse período."].join("\n\n");
+    }
     const combinedUsage = addAssistantUsage(addAssistantUsage(planned.usage, answered.usage), recoveryUsage);
     const cost = estimateVisionCostBreakdown(answered.model, combinedUsage);
     const hybridMetrics = objectValue(executed.retrievedData).hybridTelemetry;
@@ -610,6 +633,7 @@ export async function POST(request: Request) {
       periodLabel: displayPeriodLabel,
       caution: answered.answer.caution,
       suggestions: answered.answer.suggestions,
+      mcpRecommended,
       chart,
       plannerSource: planned.source,
       localConfidence: planned.localConfidence,
@@ -651,7 +675,7 @@ export async function POST(request: Request) {
       ok: true,
       threadId: activeThreadId,
       userMessage: { id: String(userMessage.id), role: "user", content: body.message, createdAt: String(userMessage.created_at), evidenceEventIds: [], periodLabel: null, caution: null, suggestions: [], chart: null },
-      assistantMessage: { id: String(assistantMessage.id), role: "assistant", content: answered.answer.answer, createdAt: String(assistantMessage.created_at), evidenceEventIds: evidenceIds, periodLabel: displayPeriodLabel, caution: answered.answer.caution, suggestions: answered.answer.suggestions, chart, evidenceMatches: storedPlan.evidenceMatches },
+      assistantMessage: { id: String(assistantMessage.id), role: "assistant", content: answered.answer.answer, createdAt: String(assistantMessage.created_at), evidenceEventIds: evidenceIds, periodLabel: displayPeriodLabel, caution: answered.answer.caution, suggestions: answered.answer.suggestions, mcpRecommended, chart, evidenceMatches: storedPlan.evidenceMatches },
       evidence,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

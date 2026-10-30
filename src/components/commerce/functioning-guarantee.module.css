@@ -1,0 +1,21 @@
+.landing {
+  width: min(1120px, calc(100% - 40px));
+  margin: 52px auto;
+  border: 1px solid rgba(94, 226, 199, .38);
+  border-radius: 22px;
+  background: linear-gradient(115deg, rgba(19, 47, 60, .98), rgba(8, 23, 37, .98));
+  color: #edf7f7;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, .14);
+}
+.inner { padding: clamp(22px, 4vw, 44px); max-width: 970px; }
+.kicker { font-size: 11px; font-weight: 750; letter-spacing: .12em; color: #7ee6cd; }
+.landing h2 { margin: 15px 0 16px; font-size: clamp(24px, 3.2vw, 39px); line-height: 1.13; letter-spacing: -.025em; }
+.landing p { margin: 0 0 15px; font-size: clamp(14px, 1.6vw, 16px); line-height: 1.75; color: #d2e0e5; }
+.landing .terms { margin: 20px 0 0; color: #95f0d5; font-weight: 700; }
+.vip { border-color: rgba(220, 180, 77, .38); background: linear-gradient(115deg, #17150d, #08090b); }
+.vip .kicker, .vip .terms { color: #edce83; }
+.vip p { color: #e0d9cc; }
+.payment { border-radius: 14px; padding: 16px 19px; background: #eff9f5; border: 1px solid #a8dbc7; color: #154f40; margin: 14px 0 20px; }
+.payment strong { display: block; font-size: 14px; line-height: 1.35; }
+.payment p { font-size: 13px; line-height: 1.6; margin: 6px 0 0; }
+@media (max-width: 640px) { .landing { margin: 28px auto; } .inner { padding: 24px 20px; } }

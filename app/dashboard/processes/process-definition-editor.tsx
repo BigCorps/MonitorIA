@@ -161,7 +161,7 @@ export function ProcessDefinitionEditor({
           <div>
             <strong>Descreva as etapas em linguagem simples</strong>
             <p>
-              Uma etapa por linha. O MonitorIA sugere o tipo de observação;
+              Uma etapa por linha. A MonitorIA sugere o tipo de observação;
               você revisa antes de salvar.
             </p>
           </div>
@@ -274,7 +274,7 @@ export function ProcessDefinitionEditor({
               <strong>Etapas acompanhadas</strong>
               <p>
                 “Obrigatória” significa que a ausência de confirmação poderá
-                aparecer como atenção. O MonitorIA nunca assume que algo não
+                aparecer como atenção. A MonitorIA nunca assume que algo não
                 aconteceu só porque a câmera não viu.
               </p>
             </div>

@@ -1274,8 +1274,8 @@
   }
 }
 
-/* Pesquisa IA Standard: valor comercial em primeiro plano; detalhes de franquia
-   discretos. Não interfere no cartão de capacidade da landing VIP. */
+/* Pesquisa IA Standard: benefícios em primeiro plano. Detalhes de franquia
+   permanecem nos planos e FAQ, sem se confundir com integrações MCP. */
 .assistantFollowup { margin-top: 14px; }
 .assistantValueHeadline {
   margin: 4px 0 0;
@@ -1286,10 +1286,10 @@
   letter-spacing: -0.04em;
   overflow-wrap: break-word;
 }
-.assistantQuotaNote {
-  margin: 18px 0 0;
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--ink-3);
+/* Standard mostra três argumentos comerciais em vez de quatro.
+   O VIP mantém os quatro indicadores e sua identidade original. */
+@media (min-width: 1060px) {
+  .standardHero .heroProof {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
-.assistantQuotaNote strong { color: var(--ink-2); font-weight: 700; }

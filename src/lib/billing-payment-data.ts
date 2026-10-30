@@ -54,18 +54,24 @@ export async function getBillingDashboardData(
   }
 
   const invoices = (invoiceRows ?? []).map(invoiceRow);
+  // A requested reminder invoice must not fall back to an unrelated invoice.
+  if(requestedInvoiceId&&!invoices.some(i=>i.id===requestedInvoiceId)){
+    const exact=await supabase.from("billing_invoices").select("id,invoice_number,status,subtotal_cents,discount_cents,total_cents,service_period_start,service_period_end,due_at,paid_at,created_at").eq("organization_id",organizationId).eq("id",requestedInvoiceId).maybeSingle();
+    if(exact.error)throw Error("billing_invoice_unavailable");
+    if(exact.data)invoices.unshift(invoiceRow(exact.data));
+  }
   const requested = requestedInvoiceId
     ? invoices.find((invoice) => invoice.id === requestedInvoiceId)
     : null;
   const selectedInvoice =
     requested ??
-    invoices.find((invoice) =>
+    (requestedInvoiceId?null:invoices.find((invoice) =>
       ["pending_payment", "open", "draft"].includes(
         invoice.status,
       ),
     ) ??
     invoices[0] ??
-    null;
+    null);
 
   if (!selectedInvoice) {
     return {

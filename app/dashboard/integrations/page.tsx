@@ -6,6 +6,7 @@ import { DashboardSidebar } from "../dashboard-sidebar";
 import { IntegrationRequestForm } from "./integration-request-form";
 import styles from "./integration-request.module.css";
 import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
+import { IntegrationInstallerBanner } from "../integration-installer-banner";
 
 export const metadata = { title: "Integrações" };
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function IntegrationsPage() {
         <header className="dashboard-header">
           <div>
             <span className="dashboard-eyebrow">INTEGRAÇÕES</span>
-            <h1>Conecte o MonitorIA à sua operação</h1>
+            <h1>Conecte a MonitorIA à sua operação</h1>
             <p>
               Use assistentes de IA que sua equipe já conhece ou solicite uma
               avaliação para cruzar as câmeras com PDVs, delivery, ERPs e
@@ -36,6 +37,7 @@ export default async function IntegrationsPage() {
           </div>
         </header>
 
+        <IntegrationInstallerBanner />
         <PdvLegalPilotCard organizationId={organization.id} userId={user.id} canManage={["owner", "admin"].includes(organization.role)} />
 
         <section className={styles.integrationHub}>
@@ -74,7 +76,7 @@ export default async function IntegrationsPage() {
             <span>PREVENÇÃO DE PERDAS · EM EXPANSÃO</span>
             <h2>O que aconteceu × o que foi registrado</h2>
             <p>
-              O MonitorIA pode evoluir a análise das câmeras cruzando
+              A MonitorIA pode evoluir a análise das câmeras cruzando
               acontecimentos visuais com vendas, pedidos, cancelamentos e outros
               registros do sistema que sua empresa já utiliza — sem exigir a
               troca do PDV.

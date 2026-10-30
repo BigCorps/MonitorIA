@@ -81,11 +81,11 @@ export function AssistantBalanceCard({
           <strong>
             {hasActiveMcpConnection
               ? "Você já possui uma conexão ativa via MCP"
-              : "Use o MonitorIA na IA de sua preferência"}
+              : "Use a MonitorIA na IA de sua preferência"}
           </strong>
           {!hasActiveMcpConnection ? (
             <p>
-              Conecte o MonitorIA ao seu aplicativo de IA preferido e consulte
+              Conecte a MonitorIA ao seu aplicativo de IA preferido e consulte
               por lá as informações da sua organização.
             </p>
           ) : null}

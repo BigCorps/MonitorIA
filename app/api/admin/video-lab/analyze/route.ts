@@ -138,7 +138,7 @@ export async function POST(request: Request) {
     profileVersion: 1,
     environmentDescription: text(
       body.environmentDescription,
-      "Gravação de teste enviada pelo laboratório interno do MonitorIA.",
+      "Gravação de teste enviada pelo laboratório interno da MonitorIA.",
       1200,
     ),
     monitoringGoals: [

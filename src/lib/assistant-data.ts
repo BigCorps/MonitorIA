@@ -33,6 +33,7 @@ export type AssistantMessageView = {
   suggestions: string[];
   chart: AssistantChartSpec | null;
   evidenceMatches?: Record<string, EvidenceMatch>;
+  mcpRecommended?: boolean;
   createdAt: string;
 };
 
@@ -131,6 +132,7 @@ export async function getAssistantWorkspace(
         content: String(message.content),
         evidenceEventIds: stringArray(message.evidence_event_ids),
         evidenceMatches: parseEvidenceMatches(plan.evidenceMatches),
+        mcpRecommended: plan.mcpRecommended === true,
         periodLabel: plan.periodLabel
           ? String(plan.periodLabel)
           : null,

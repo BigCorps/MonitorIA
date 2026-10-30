@@ -4,7 +4,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Central de ajuda",
-  description: "Guias de conexão, diagnóstico e suporte do MonitorIA.cam para câmeras, DVR e NVR.",
+  description: "Guias de conexão, diagnóstico e suporte da MonitorIA.cam para câmeras, DVR e NVR.",
   path: "/ajuda",
 });
 

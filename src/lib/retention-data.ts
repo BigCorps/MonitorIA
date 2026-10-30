@@ -23,7 +23,6 @@ export type CameraRetentionUsage = {
   nextTemporaryExpiry: string | null;
   oldestRetainedAt: string | null;
   newestRetainedAt: string | null;
-  eventsWithKeyframeMismatch: number;
 };
 
 function numberValue(value: unknown) {
@@ -41,11 +40,7 @@ export async function getOrganizationRetentionUsage(
   const supabase = await createClient();
 
   const [usageResult, cameraResult] = await Promise.all([
-    supabase
-      .from("camera_retention_usage")
-      .select("*")
-      .eq("organization_id", organizationId)
-      .order("camera_name", { ascending: true }),
+    supabase.rpc("dashboard_storage_usage", { p_organization_id: organizationId }),
     supabase
       .from("cameras")
       .select("id,source_kind,site:sites(timezone)")
@@ -54,7 +49,7 @@ export async function getOrganizationRetentionUsage(
 
   if (usageResult.error) {
     console.error("Falha ao carregar retenção:", usageResult.error.message);
-    return [];
+    throw new Error("storage_usage_unavailable");
   }
 
   if (cameraResult.error) {
@@ -62,6 +57,7 @@ export async function getOrganizationRetentionUsage(
       "Falha ao carregar fuso horário das câmeras:",
       cameraResult.error.message,
     );
+    throw new Error("storage_usage_unavailable");
   }
 
   const timezoneByCamera = new Map<string, string>();
@@ -85,7 +81,9 @@ export async function getOrganizationRetentionUsage(
     );
   }
 
-  return (usageResult.data ?? []).map((row: any) => ({
+  if (!Array.isArray(usageResult.data)) throw new Error("storage_usage_unavailable");
+
+  return usageResult.data.map((row: any) => ({
     cameraId: String(row.camera_id),
     cameraName: String(row.camera_name),
     sourceKind:
@@ -120,9 +118,6 @@ export async function getOrganizationRetentionUsage(
     newestRetainedAt: row.newest_retained_at
       ? String(row.newest_retained_at)
       : null,
-    eventsWithKeyframeMismatch: numberValue(
-      row.events_with_keyframe_mismatch,
-    ),
   }));
 }
 
@@ -142,8 +137,8 @@ export function formatStorageBytes(bytes: number) {
 }
 
 export function retentionPlanLabel(planCode: string) {
-  if (planCode === "basic") return "Essencial";
-  if (planCode === "standard") return "Atenta";
-  if (planCode === "intensive") return "Detalhada";
+  if (planCode === "basic") return "Econômico";
+  if (planCode === "standard") return "Equilibrado";
+  if (planCode === "intensive") return "Detalhado";
   return "Sem plano";
 }

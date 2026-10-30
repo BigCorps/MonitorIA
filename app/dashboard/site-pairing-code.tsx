@@ -76,7 +76,7 @@ export function SitePairingCode() {
             </button>
           </div>
           <p>
-            {`Digite este código no MonitorIA instalado em ${state.siteName ?? selectedSite?.name ?? "este Local"}. Este computador ficará responsável pelas câmeras deste Local. O código vale 15 minutos.`}
+            {`Digite este código na MonitorIA instalado em ${state.siteName ?? selectedSite?.name ?? "este Local"}. Este computador ficará responsável pelas câmeras deste Local. O código vale 15 minutos.`}
           </p>
         </div>
 

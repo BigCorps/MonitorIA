@@ -34,7 +34,7 @@ const COPY: Record<Experience, Copy> = {
     resultTitle: "Você não precisa assistir a tudo.",
     resultText: "Precisa encontrar o momento que importa quando a pergunta aparece.",
     beforeTitle: "Só câmera + DVR",
-    afterTitle: "Com o MonitorIA",
+    afterTitle: "Com a MonitorIA",
     before: [
       "A câmera grava horas continuamente.",
       "Quando algo acontece, alguém precisa estimar o dia e procurar o trecho.",

@@ -89,7 +89,16 @@ export interface VisionUsage {
   totalTokens: number;
 }
 
+export interface VisionProviderTimings {
+  timeToFirstChunkMs?: number | null;
+  receivedReasoningCharacters?: number;
+  timeToFirstTokenMs: number | null;
+  receivedCharacters: number;
+  streamed: boolean;
+}
+
 export interface VisionAnalysisResult {
+  timings?: VisionProviderTimings;
   event: AnalyzedEvent;
   provider: string;
   model: string;
@@ -104,7 +113,24 @@ export interface VisionAnalysisAttempt
   route?: VisionRouteCode;
 }
 
+export interface VisionCallFailure {
+  timings?: VisionProviderTimings;
+  provider: "deepinfra" | "openai";
+  model: string;
+  role: "primary" | "verifier";
+  requestId: string;
+  responseId: string | null;
+  usage: VisionUsage | null;
+  latencyMs: number;
+  status: number | null;
+  code: string;
+}
+
 export interface VisionPlanOutcome {
+  recoveryFallback?: boolean;
+  recoveryReason?: "previous_provider_failure" | "provider_cooldown" | "provider_probe_inflight";
+  providerCircuit?: import("./ling-circuit").LingCircuitDecision;
+  failedVerification?: VisionCallFailure;
   final: VisionAnalysisResult;
   attempts: VisionAnalysisAttempt[];
   escalated: boolean;

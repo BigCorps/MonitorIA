@@ -100,7 +100,7 @@ export default async function OperationalProfilesPage({
             </span>
             <h1>Padrões da operação</h1>
             <p>
-              O MonitorIA aprende horários, áreas e atividades recorrentes da
+              A MonitorIA aprende horários, áreas e atividades recorrentes da
               equipe. As revisões feitas aqui ajudam as próximas análises, sem
               reconhecimento facial.
             </p>
@@ -114,7 +114,7 @@ export default async function OperationalProfilesPage({
           <div>
             <strong>Como o aprendizado funciona</strong>
             <p>
-              O MonitorIA observa recorrências e só mostra uma sugestão quando
+              A MonitorIA observa recorrências e só mostra uma sugestão quando
               há sinal suficiente. Confirmações e correções humanas são usadas
               nas análises seguintes. Mudanças em um padrão aprovado nunca são
               aplicadas automaticamente: o administrador precisa aprovar.
@@ -179,7 +179,7 @@ export default async function OperationalProfilesPage({
           <div className={styles.sectionHeader}>
             <div>
               <span>PADRÕES APROVADOS</span>
-              <h2>O que o MonitorIA já conhece</h2>
+              <h2>O que a MonitorIA já conhece</h2>
             </div>
             <small>{overview.profiles.length} padrões</small>
           </div>
@@ -352,7 +352,7 @@ export default async function OperationalProfilesPage({
                               defaultValue={profile.minSimilarity}
                             />
                             <small>
-                              Quanto maior, mais conservador o MonitorIA fica ao
+                              Quanto maior, mais conservador a MonitorIA fica ao
                               relacionar uma nova observação a este padrão.
                             </small>
                           </label>
@@ -412,7 +412,7 @@ export default async function OperationalProfilesPage({
                       </header>
 
                       <p>
-                        O MonitorIA observou uma recorrência em dias e contextos
+                        A MonitorIA observou uma recorrência em dias e contextos
                         suficientes para pedir sua confirmação.
                       </p>
 
@@ -523,7 +523,7 @@ export default async function OperationalProfilesPage({
               </div>
 
               <p className={styles.sectionHelp}>
-                Quando uma ocorrência fica parecida com mais de uma hipótese, o
+                Quando uma ocorrência fica parecida com mais de uma hipótese, a
                 MonitorIA pede confirmação em vez de assumir.
               </p>
 
@@ -542,7 +542,7 @@ export default async function OperationalProfilesPage({
                       <p>
                         {decision.staffProfileLabel
                           ? `O padrão mais provável é “${decision.staffProfileLabel}”.`
-                          : "O MonitorIA não encontrou um padrão aprovado com segurança suficiente."}
+                          : "A MonitorIA não encontrou um padrão aprovado com segurança suficiente."}
                       </p>
 
                       <Link href={`/dashboard/events/${decision.eventId}`}>
@@ -665,7 +665,7 @@ export default async function OperationalProfilesPage({
               </div>
 
               <p className={styles.sectionHelp}>
-                O MonitorIA pode perceber que horários, áreas ou atividades
+                A MonitorIA pode perceber que horários, áreas ou atividades
                 mudaram. Ele sugere a atualização, mas só altera o padrão após
                 sua aprovação.
               </p>

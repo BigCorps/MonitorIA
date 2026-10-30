@@ -33,7 +33,8 @@ test("landing padrão vende a dor antes de apresentar setores", async () => {
   assert.match(hero, /appConfig\.sloganParts\.first/);
   assert.match(hero, /appConfig\.sloganParts\.second/);
   assert.doesNotMatch(hero, /Você já tem câmeras\.|Encontre o que elas viram\./);
-  assert.match(hero, /Testar nas minhas câmeras/);
+  assert.match(hero, /Testar grátis/);
+  assert.match(page, /<SearchDemonstration experience="standard" \/>/);
 });
 
 test("VIP preserva hero premium e antecipa dor + prova antes dos setores", async () => {
@@ -47,8 +48,9 @@ test("VIP preserva hero premium e antecipa dor + prova antes dos setores", async
   assert.match(page, /<VipSectors \/>/);
   assert.ok(page.indexOf("<VipProblem />") < page.indexOf("<VipSectors />"));
   assert.ok(page.indexOf("<SalesProof experience=\"vip\" />") < page.indexOf("<VipSectors />"));
-  assert.match(content, /Grandes operações com/);
-  assert.match(content, /titleSecond: "memória pesquisável\."/);
+  assert.match(content, /Dezenas de câmeras/);
+  assert.match(content, /titleSecond: "Uma operação pesquisável\."/);
+  assert.match(page, /<SearchDemonstration experience="vip" \/>/);
 });
 
 test("prova comercial não inventa ROI nem economia", async () => {
@@ -80,7 +82,7 @@ test("somente landings: atalho VIP dourado ao lado de Entrar no Standard", async
   ]);
   assert.match(hero, /href="\/dashboard"[\s\S]*?Entrar[\s\S]*?href=\{vipConfig\.url\}/);
   assert.match(hero, /className=\{playStoreStyles\.vipShortcut\}/);
-  assert.match(hero, /Conhecer o MonitorIA VIP/);
+  assert.match(hero, /Conhecer a MonitorIA VIP/);
   assert.match(vipConfig, /url: "https:\/\/vip\.monitoria\.cam"/);
   assert.match(css, /\.vipShortcut\s*\{[\s\S]*?width: 52px;[\s\S]*?height: 52px;/);
   assert.match(css, /\.vipShortcut\s*\{[\s\S]*?linear-gradient/);
@@ -108,13 +110,12 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
     read("src/lib/app-config.ts"),
   ]);
   assert.match(config, /first: "Sua câmera vê,"/);
-  assert.match(config, /second: "o MonitorIA lembra!"/);
+  assert.match(config, /second: "a MonitorIA lembra!"/);
   assert.match(hero, /<span className=\{styles\.heroSlogan\}>\{appConfig\.sloganParts\.first\}<\/span>/);
   assert.match(hero, /\{appConfig\.sloganParts\.second\}/);
-  assert.match(hero, /Em vez de rebobinar horas de DVR/);
-  assert.match(hero, /às evidências e ao trecho que importa\./);
-  assert.match(hero, /Teste em tempo real e configure tudo sozinho em cerca de 10 minutos/);
-  assert.equal((hero.match(/configure tudo sozinho em cerca de 10 minutos/g) ?? []).length, 1);
+  assert.match(hero, /Suas câmeras já gravam/);
+  assert.match(hero, /Encontre acontecimentos com IA/);
+  assert.doesNotMatch(hero, /em cerca de 10 minutos/);
   assert.match(hero, /styles\.standardHero/);
   assert.match(css, /\.standardHero \.heroGrid\s*\{\s*grid-template-columns: minmax\(0, 0\.728fr\) minmax\(0, 1\.272fr\);/);
   assert.equal((1.272 / 2) / (1.06 / 2), 1.2);
@@ -122,7 +123,7 @@ test("hero Standard usa o slogan canônico e dá 20% mais largura à animação 
   assert.doesNotMatch(vipHero, /styles\.standardHero/);
 });
 
-test("hero Standard e VIP exibem dois CTAs largos e quatro benefícios distribuídos no desktop", async () => {
+test("hero Standard e VIP preservam dois CTAs largos e benefícios legíveis no desktop", async () => {
   const [standard, vip, layout] = await Promise.all([
     read("src/components/landing/hero.tsx"),
     read("src/components/vip-landing/hero.tsx"),
@@ -137,16 +138,16 @@ test("hero Standard e VIP exibem dois CTAs largos e quatro benefícios distribu�
     assert.ok(hero.indexOf("styles.heroActions") < hero.indexOf("styles.heroMedia"));
     assert.ok(hero.indexOf("styles.heroMedia") < hero.indexOf("styles.heroProof"));
   }
-  assert.equal((standard.match(/className=\{styles\.proofItem\}/g) || []).length, 4);
+  assert.equal((standard.match(/className=\{styles\.proofItem\}/g) || []).length, 3);
   assert.match(vip, /vipProof\.map/);
   assert.match(layout, /@media \(min-width: 1060px\)\s*\{\s*\.heroAlignedGrid/);
   assert.match(layout, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(layout, /\.heroAlignedGrid > \.heroProof[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(layout, /\.heroAlignedGrid > \.heroMedia[\s\S]*?align-self: start;/);
   assert.match(standard, /cta=\{heroPrimaryCta\}/);
-  assert.match(standard, /cta=\{accountCta\}/);
+  assert.match(standard, /cta=\{heroSecondaryCta\}/);
   assert.match(vip, /href="#contato"/);
-  assert.match(vip, /href="#como-funciona"/);
+  assert.match(vip, /href="#planos"/);
 });
 
 test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda direita", async () => {
@@ -166,9 +167,9 @@ test("Standard e VIP: CTAs 100% mobile e painel alinhado ao início e borda dire
   assert.match(css, /\.heroAlignedGrid > \.heroActions > a\s*\{\s*display: flex;\s*width: 100%;/);
   assert.match(css, /\.heroAlignedGrid > \.heroActions\s*\{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(std, /cta=\{heroPrimaryCta\}/);
-  assert.match(std, /cta=\{accountCta\}/);
+  assert.match(std, /cta=\{heroSecondaryCta\}/);
   assert.match(vip, /data-vip-event="hero_contact"/);
-  assert.match(vip, /data-vip-event="hero_how_it_works"/);
+  assert.match(vip, /data-vip-event="hero_plans"/);
 });
 
 test("no mobile ambas as landings apresentam título, animação, CTAs e só depois os textos", async () => {
@@ -186,9 +187,9 @@ test("no mobile ambas as landings apresentam título, animação, CTAs e só dep
     assert.equal((hero.match(/styles\.heroIntro/g) || []).length, 1);
     assert.equal((hero.match(/styles\.heroDetails/g) || []).length, 1);
   }
-  assert.match(standard, /Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT/);
-  assert.match(standard, /Se precisar de ajuda, basta chamar o suporte em tempo real/);
-  assert.match(standard, /R\$ 39,90\*/);
+  assert.match(standard, /Suas câmeras já gravam/);
+  assert.match(standard, /compatibility\.short/);
+  assert.match(standard, /A partir de R\$ 39,90/);
   assert.match(css, /@media \(max-width: 1059px\)[\s\S]*?\.heroAlignedGrid > \.heroCopy\s*\{\s*display: contents;/);
   const rows: Array<[string, number]> = [
     [".heroIntro", 1], [".heroMedia", 2], [".heroActions", 3],
@@ -204,7 +205,7 @@ test("no mobile ambas as landings apresentam título, animação, CTAs e só dep
   assert.match(css, /\.heroAlignedGrid > \.heroActions[\s\S]*?grid-template-columns: minmax\(0, 1fr\);/);
 });
 
-test("Standard vende benefícios concretos da Pesquisa IA e mantém a franquia com transparência", async () => {
+test("Standard separa limites da Pesquisa IA das integrações MCP", async () => {
   const [commerce, content, css, vipCommerce] = await Promise.all([
     read("src/components/landing/commerce.tsx"),
     read("src/lib/landing-content.ts"),
@@ -212,12 +213,14 @@ test("Standard vende benefícios concretos da Pesquisa IA e mantém a franquia c
     read("src/components/vip-landing/commerce.tsx"),
   ]);
   const assistantSection = commerce.split("export function Assistant() {")[1]?.split("export function Trial()")[0] ?? "";
-  assert.match(assistantSection, /Aconteceu\? Pergunte ao MonitorIA\./);
+  assert.match(assistantSection, /Aconteceu\? Pergunte à MonitorIA\./);
   assert.match(assistantSection, /Em vez de assistir horas de gravação/);
-  assert.match(assistantSection, /O MonitorIA pesquisa os acontecimentos disponíveis/);
+  assert.match(assistantSection, /A MonitorIA pesquisa os acontecimentos disponíveis/);
   assert.match(assistantSection, /Encontre o momento certo\./);
-  assert.match(assistantSection, /90 perguntas incluídas por mês, por empresa/);
-  assert.match(assistantSection, /Sem cobrança automática por perguntas extras/);
+  assert.doesNotMatch(assistantSection, /90 perguntas incluídas por mês, por empresa/);
+  assert.doesNotMatch(assistantSection, /Sem cobrança automática por perguntas extras/);
+  assert.match(content, /90 perguntas ao Assistente por mês/);
+  assert.match(content, /O que acontece se eu passar das 90 perguntas do Assistente/);
   assert.match(assistantSection, /integration\.items\.map/);
   assert.match(assistantSection, /assistantExamples\.map/);
   assert.doesNotMatch(assistantSection, /className=\{\x60?\$?\{?styles\.quotaNumber/);
@@ -226,7 +229,7 @@ test("Standard vende benefícios concretos da Pesquisa IA e mantém a franquia c
   assert.match(content, /Use também no ChatGPT e no Claude/);
   assert.match(content, /Abrir acontecimentos, pesquisar por texto, aplicar filtros, ver gráficos, exportar/);
   assert.match(css, /\.assistantValueHeadline\s*\{/);
-  assert.match(css, /\.assistantQuotaNote\s*\{/);
+  assert.doesNotMatch(css, /\.assistantQuotaNote\s*\{/);
   assert.match(vipCommerce, /MOTOR MÁXIMO 2\.0/);
   assert.match(vipCommerce, /O Projeto inteiro/);
 });

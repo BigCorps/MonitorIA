@@ -1,6 +1,7 @@
 "use client";
 
 import { assistantErrorMessage } from "@/src/assistant/client-errors";
+import { AssistantMcpOffer } from "@/app/dashboard/search/assistant-mcp-offer";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { vipDisplayText } from "./vip-display-text";
@@ -10,6 +11,7 @@ type Message = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  mcpRecommended?: boolean;
 };
 
 type QueryResponse = {
@@ -106,7 +108,7 @@ export function VipAssistantPanel({
           <p>
             {trialFinished
               ? "A captura terminou, mas a inteligência continua consultando os dados já registrados durante o período de exploração."
-              : "Use linguagem natural enquanto o piloto acontece. As respostas usam os dados reais que o MonitorIA está estruturando."}
+              : "Use linguagem natural enquanto o piloto acontece. As respostas usam os dados reais que a MonitorIA está estruturando."}
           </p>
         </div>
         <strong>{remaining} {remaining === 1 ? "pergunta disponível" : "perguntas disponíveis"}</strong>
@@ -127,6 +129,7 @@ export function VipAssistantPanel({
             <article key={item.id} data-role={item.role}>
               <span>{item.role === "assistant" ? "MonitorIA" : "Você"}</span>
               <p>{vipDisplayText(item.content)}</p>
+              {item.role === "assistant" ? <AssistantMcpOffer suggested={item.mcpRecommended} dark /> : null}
             </article>
           ))}
           {pending ? <div className={styles.vipAssistantThinking}>Consultando os dados do piloto…</div> : null}

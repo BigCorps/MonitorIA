@@ -96,7 +96,7 @@ export default async function CommercialChoicePage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">PRIMEIRO ACESSO · PASSO 4</span>
             <h1>Como deseja começar?</h1>
             <p>
-              O MonitorIA ainda não está fazendo análises. Escolha uma das duas
+              A MonitorIA ainda não está fazendo análises. Escolha uma das duas
               opções abaixo para liberar o monitoramento.
             </p>
           </div>
@@ -138,7 +138,7 @@ export default async function CommercialChoicePage({ searchParams }: Props) {
             <span className={styles.kicker}>TESTE INTENSIVO · SEM VENDEDOR</span>
             <h2>Experimentar até 6 câmeras por 60 minutos</h2>
             <p>
-              Veja várias câmeras em ação ao mesmo tempo, todas no modo Detalhada.
+              Veja várias câmeras em ação ao mesmo tempo, todas no modo Detalhado.
               O relógio só começa após a preparação e sua confirmação.
             </p>
             <ul>

@@ -14,7 +14,7 @@ function loginErrorMessage(error: unknown): string {
   const normalized = (code + " " + message).toLowerCase();
 
   if (/email_not_confirmed|email not confirmed/.test(normalized)) {
-    return "Seu e-mail ainda precisa ser confirmado. Confira a mensagem do MonitorIA.";
+    return "Seu e-mail ainda precisa ser confirmado. Confira a mensagem da MonitorIA.";
   }
   if (/auth_method_disabled|method disabled/.test(normalized)) {
     return "Esta forma de entrar não está liberada para a sua conta. Use outra opção.";

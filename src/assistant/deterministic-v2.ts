@@ -143,7 +143,7 @@ function explicitLexicalSubject(message: string, directory: AssistantDirectoryV2
 
 function metricFromText(n: string): AssistantOperation["metric"] {
   if (/\bpessoas?\b/.test(n)) return "people";
-  if (/\b(clientes?|atendimentos? de clientes?)\b/.test(n)) return "customers";
+  if (/\b(clientes?|atendimentos?|visitas?)\b/.test(n)) return "customers";
   if (/\b(funcionarios?|funcionarios|equipe|staff)\b/.test(n)) return "staff";
   if (/\b(entregas?|pacotes?|entregadores?)\b/.test(n)) return "deliveries";
   if (/\b(veiculos?|carros?|motos?|caminhoes?)\b/.test(n)) return "vehicles";
@@ -269,6 +269,7 @@ export function planDeterministicallyV2(input: {
     history: input.history.map(({ role, content }) => ({ role, content })),
   });
   const n = normalize(structuralMessage);
+  const asksAfterClosing = /\b(depois|apos)\b.*\b(fechamento|fechar|expediente)\b/.test(n);
   let legacy = base.plan;
   const lexicalSubject = explicitLexicalSubject(input.message, input.directory);
   if (lexicalSubject) {
@@ -278,7 +279,10 @@ export function planDeterministicallyV2(input: {
   const ops: AssistantOperation[] = [];
 
   const entity = bestNamedMatch(n, input.directory.visualEntities);
-  const process = bestNamedMatch(n, input.directory.processes);
+  // "Após o fechamento" describes a time constraint, not a named closing procedure.
+  // A generic process called "Fechamento" must not silently restrict this query.
+  const process = asksAfterClosing ? { item: null, ambiguous: false }
+    : bestNamedMatch(n, input.directory.processes);
   const ageIntentText = normalize(input.message.replace(/"[^"]*"/g, ""));
   const apparentAgeGroup: AssistantOperation["apparentAgeGroup"] =
     /\b(criancas?|crianca|bebes?|bebe|infantil|infancia)\b/.test(ageIntentText)
@@ -291,7 +295,7 @@ export function planDeterministicallyV2(input: {
     : bestNamedMatch(n, input.directory.zones);
   const mentionsAdolescent = /\badolescentes?\b/.test(ageIntentText);
   const availablePeriod =
-    /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro)\b/.test(
+    /\b(todos os dias existentes|todos os registros existentes|todo o periodo disponivel|periodo completo|desde o primeiro registro|desde que (?:instalei|instalamos|ativei|conectei) (?:o |a )?(?:agent|agente|cameras?)|desde a instalacao (?:do |das? )?(?:agent|agente|cameras?)|desde que o agente esta funcionando)\b/.test(
       n,
     );
 
@@ -337,8 +341,12 @@ export function planDeterministicallyV2(input: {
     ops.push(operation("attention", "attention_summary", "summary", "attention", legacy));
   }
 
-  if (/\b(camer\w*|imagem)\b.*\b(offline|escura|luminos|desfoc|embacad|obstru|movid|enquadr|congelad|saude|problema)\b|\b(offline|baixa luminosidade|desfocada|obstruida)\b/.test(n)) {
-    const history = explicitHistorical(n, input.currentDate, legacy);
+  if (/\b(camer\w*|imagem)\b.*\b(offline|escura|luminos|desfoc|embacad|obstru|movid|enquadr|congelad|saude|problemas?|falhas?|desconectad\w*|instabilidade)\b|\b(offline|baixa luminosidade|desfocada|obstruida)\b/.test(n)) {
+    // A pergunta "quais câmeras tiveram problemas?" consulta incidentes no período,
+    // não o estado ao vivo; "estão com problemas?" continua sendo estado atual.
+    const pastIssue = /\b(tiveram|apresentaram|ficaram|estiveram|deram)\b/.test(n)
+      && /\b(problemas?|falhas?|offline|desconectad\w*)\b/.test(n);
+    const history = pastIssue || explicitHistorical(n, input.currentDate, legacy);
     ops.push(operation("health", history ? "camera_health_history" : "camera_health_current", aggregationFromText(n), "camera_health", legacy));
   }
 
@@ -352,10 +360,18 @@ export function planDeterministicallyV2(input: {
     }));
   }
 
-  if (/\b(depois|apos|após)\b.*\b(fechamento|fechar|expediente)\b|\b(fora do padrao|fora do normal|desvio|anomali|mais tarde|mais cedo)\b/.test(n)) {
-    ops.push(operation("routine", "routine_deviation", aggregationFromText(n), "routine", legacy, {
-      afterConfirmedClosing: /\b(depois|apos|após).*\b(fechamento|expediente)\b/.test(n) ? true : null,
+  if (asksAfterClosing) {
+    // An event tagged after confirmed closing is not the same as a deviation.
+    ops.push(operation("after_closing_activity", "search_events", "exists", "events", legacy, {
+      query: "", afterConfirmedClosing: true, subject: "Movimento após o fechamento",
     }));
+    ops.push(operation("closing_context", "operating_hours", "summary", "none", legacy));
+  }
+  // After-closing activity is answered by the exact structured search, not by
+  // routine_deviation. The latter cannot accept afterConfirmedClosing and used
+  // to make the entire natural-language question fail scope validation.
+  if (/\b(fora do padrao|fora do normal|desvio|anomali|mais tarde|mais cedo)\b/.test(n)) {
+    ops.push(operation("routine", "routine_deviation", aggregationFromText(n), "routine", legacy));
   }
 
   if (/\b(abriu|abertura|fechou|fechamento|horario de funcionamento|horário de funcionamento)\b/.test(n) && !/\bdepois|apos|após\b/.test(n)) {
@@ -440,6 +456,22 @@ export function planDeterministicallyV2(input: {
     }));
   }
 
+  // A graph always needs aggregated observations over the requested interval.
+  // Closing/opening context is not a time series, even if it was the last answer.
+  if (legacy.wantsChart && /\b(grafico|visualizacao)\b/.test(n) && legacy.intent !== "compare_periods") {
+    legacy = AssistantPlanSchema.parse({ ...legacy,
+      intent: "period_summary", chartMetric: "events_by_hour" });
+    if (!ops.some(op => op.kind === "period_summary" && op.metric === "events")) {
+      ops.push(operation("chart_period", "period_summary", "summary", "events", legacy));
+    }
+    // When charting is the only request, don't answer an unrelated closing-hours
+    // question simply because its vocabulary appeared in the chart prompt.
+    if (/^(?:pode\s+)?(?:gere|gerar|mostre|mostrar|faca|fazer|crie|criar|quero)\b.*\bgrafico\b/.test(n)) {
+      for (let i = ops.length - 1; i >= 0; i--) {
+        if (ops[i].kind === "operating_hours" || ops[i].kind === "routine_deviation") ops.splice(i, 1);
+      }
+    }
+  }
   let operations = uniqueOperations(ops);
   // Each requested subject has its own retrieval text. Never reuse all clauses
   // as an AND query for every operation in the same HTTP request.
@@ -449,7 +481,7 @@ export function planDeterministicallyV2(input: {
     // absent constraints. Never merge two periods into an arbitrary global one.
     // Global search/age subjects span clauses and could silently broaden them.
     // Rebuild searches from each original clause, preserving quoted phrases.
-    operations = operations.filter(op => op.kind !== "search_events" && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
+    operations = operations.filter(op => !(op.kind === "search_events" && !(op.afterConfirmedClosing === true && op.query === "")) && !(op.kind === "interactions" && clauses.some(raw => /\b(?:houve|teve|mostre|encontre)\b.*\bentregas?\b/.test(normalize(raw.replace(/"[^"]*"/g, ""))))));
     for (const rawClause of clauses) {
       const operationCount = operations.length;
       const clause = normalize(rawClause);
@@ -462,7 +494,7 @@ export function planDeterministicallyV2(input: {
         fromDate: explicitPeriod ? clauseBase.fromDate : legacy.fromDate,
         toDate: explicitPeriod ? clauseBase.toDate : legacy.toDate };
       const hard = { zoneId: zone.item?.id ?? null,
-        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(n) ? true : null };
+        afterConfirmedClosing: /\b(depois|apos).*\b(fechamento|expediente)\b/.test(clause) ? true : null };
       if (/\b(houve|teve|mostre|encontre|busque|procure|pesquise)\b.*\b(entregas?|encomendas?|pacotes?)\b/.test(clauseAgeText)) {
         const deliverySubject=explicitLexicalSubject(rawClause.replace(/^(?:houve|teve)\b/i,"Mostre"),input.directory);
         if (!deliverySubject) throw new Error("assistant_scope_invalid");
@@ -497,7 +529,7 @@ export function planDeterministicallyV2(input: {
       }
     }
     if (operations.some(op => op.subject === "Entregas" || op.subject === "Acontecimentos importantes")) {
-      operations = operations.filter(op => !(op.kind === "search_events" && op.query === legacy.query && !op.apparentAgeGroup));
+      operations = operations.filter(op => !(op.kind === "search_events" && op.afterConfirmedClosing !== true && op.query === legacy.query && !op.apparentAgeGroup));
     }
     operations = uniqueOperations(operations);
   }
@@ -538,7 +570,9 @@ export function planDeterministicallyV2(input: {
   }
 
   const ambiguous = zone.ambiguous || entity.ambiguous || process.ambiguous;
-  const understood = !ambiguous && (base.understood || operations.length > 1 || Boolean(zone.item || entity.item || process.item));
+  const understood = !ambiguous && (base.understood || operations.length > 1 ||
+    (legacy.wantsChart && operations.some(op => op.kind === "period_summary")) ||
+    Boolean(zone.item || entity.item || process.item));
   const confidence = Math.max(0.1, Math.min(0.99, ambiguous ? 0.35 : operations.length > 1 ? Math.max(base.confidence, 0.86) : base.confidence));
 
   return {
@@ -570,10 +604,109 @@ function coverageCaution(coverage: Record<string, unknown> | null) {
   return null;
 }
 
-function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>) {
+function hasConfirmedClosing(payload: Record<string, unknown>): boolean {
+  // The live Supabase RPC marks canonicalDailyEvidence as authoritative.
+  // Legacy sessions may correspond to a different camera or older observation.
+  const canonical = arrayValue(payload.canonicalDailyEvidence).map(objectValue);
+  const sessions = arrayValue(payload.sessions).map(objectValue);
+  const authoritative = canonical.length ? canonical : sessions;
+  return authoritative.some(row => Boolean(row.closedAt ?? row.closed_at));
+}
+
+function customOperationAnswer(op: AssistantOperation, payload: Record<string, unknown>, confirmedClosing: boolean | null = null) {
+  if (op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "") {
+    const coverage = stringValue(objectValue(payload.coverage).dataState);
+    if (coverage === "NO_COVERAGE" || coverage === "FEATURE_DISABLED") {
+      return "Não foi possível verificar se houve movimento após o fechamento, pois não há cobertura suficiente nesse período.";
+    }
+    const exact = payload.totalIsExact !== false;
+    const rawCount = payload.total ?? payload.totalFound;
+    const count = typeof rawCount === "number" && Number.isFinite(rawCount) ? rawCount : null;
+    if (!exact || count === null) {
+      return "Não foi possível confirmar a quantidade de movimentos após o fechamento com os registros disponíveis.";
+    }
+    if (count === 0) {
+      if (confirmedClosing !== true) {
+        return "Não foi possível confirmar movimento após o fechamento porque não há um fechamento registrado com evidência suficiente nesse período.";
+      }
+      return coverage === "PARTIAL_COVERAGE"
+        ? "Não identifiquei movimento registrado após o fechamento nos intervalos com dados disponíveis; a cobertura foi parcial."
+        : "Não identifiquei movimento registrado após o fechamento no período consultado.";
+    }
+    const examples = arrayValue(payload.events).map(objectValue).slice(0, 3).map(row => {
+      const at = formatTime(row.startedAt ?? row.started_at);
+      const title = stringValue(row.headline ?? row.summary);
+      return [at ? "às " + at : "", title].filter(Boolean).join(": ");
+    }).filter(Boolean);
+    return `Identifiquei ${count} ${count === 1 ? "acontecimento registrado" : "acontecimentos registrados"} após o fechamento.` +
+      (examples.length ? " Exemplos: " + examples.join("; ") + "." : "");
+  }
+  if (op.kind === "period_summary" && op.metric === "customers") {
+    const activity = objectValue(payload.customerActivity);
+    const appearances = activity.customerAppearances;
+    const events = activity.eventsWithCustomers;
+    if (typeof appearances !== "number" || typeof events !== "number")
+      return "Não foi possível confirmar o número de aparições classificadas como clientes; isso não significa zero clientes.";
+    return `Encontrei ${appearances} apariç${appearances === 1 ? "ão" : "ões"} visuais de clientes prováveis em ${events} acontecimento${events === 1 ? "" : "s"} no período. A mesma pessoa pode aparecer mais de uma vez; não representa pessoas únicas nem atendimentos concluídos.`;
+  }
+  if (op.kind === "compare_periods" && op.metric === "customers") {
+    const before = objectValue(objectValue(payload.periodB).customerActivity);
+    const after = objectValue(objectValue(payload.periodA).customerActivity);
+    if (typeof before.customerAppearances !== "number" || typeof after.customerAppearances !== "number")
+      return "Não foi possível comparar aparições classificadas como clientes com segurança.";
+    const delta = after.customerAppearances - before.customerAppearances;
+    return `Foram registradas ${after.customerAppearances} aparições visuais de clientes prováveis neste período e ${before.customerAppearances} no período anterior (diferença: ${delta >= 0 ? "+" : ""}${delta}). A contagem representa aparições, não pessoas únicas.`;
+  }
+  // This RPC returns exact totals and a bounded sample of 20 sessions.
+  // Count customer_service, not the full activity mix or sample length.
+  if (op.kind === "interactions") {
+    const byType = objectValue(payload.byType);
+    const totalSessions = typeof payload.totalSessions === "number" ? payload.totalSessions : null;
+    const customerSessions = typeof byType.customer_service === "number" ? byType.customer_service : null;
+    const deliverySessions = typeof byType.delivery_or_pickup === "number" ? byType.delivery_or_pickup : null;
+    const count = op.metric === "customers" ? customerSessions
+      : op.metric === "deliveries" ? deliverySessions : totalSessions;
+    if (count === null) return "Não consegui confirmar a contagem consolidada desse tipo de atividade; isso não significa zero atendimentos.";
+    const label = op.metric === "customers" ? "atendimentos de clientes"
+      : op.metric === "deliveries" ? "entregas/retiradas consolidadas"
+      : "sessões operacionais";
+    const details = arrayValue(payload.sessions).map(objectValue)
+      .filter(row => op.metric === "customers" ? row.session_type === "customer_service"
+        : op.metric === "deliveries" ? row.session_type === "delivery_or_pickup" : true)
+      .slice(0, 3).map(row => stringValue(row.summary)).filter(Boolean);
+    return `Foram consolidados ${count} ${label} no período consultado.${details.length ? ` Exemplos: ${details.join(" ")}` : ""} ${op.metric === "customers" ? "É uma contagem de sessões com evidência visual, não de vendas nem de pessoas únicas." : ""}`.trim();
+  }
   if (op.kind === "period_summary" && op.metric === "people") {
     if (payload.available === false || typeof payload.totalAppearances !== "number") return "A contagem de aparições de pessoas ainda não está disponível neste recorte. Isso não significa zero pessoas.";
     return `Foram registradas ${numberValue(payload.totalAppearances)} aparições de pessoas em ${numberValue(payload.totalEvents)} acontecimentos. São observações registradas, não pessoas únicas; a mesma pessoa pode aparecer mais de uma vez.`;
+  }
+  // Structured visual age classification must precede the generic
+  // semantic-top-k message; "returnedCount" is not a verified exact total.
+  if (op.kind === "search_events" && op.apparentAgeGroup) {
+    const events = arrayValue(payload.events).map(objectValue);
+    const exact = payload.totalIsExact !== false;
+    const raw = exact ? payload.total ?? payload.totalFound : payload.returnedCount ?? events.length;
+    const count = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    const age = op.apparentAgeGroup === "child" ? "provável criança" : "provável adulto";
+    if (payload.recoveryMatchType === "text_only") {
+      const sample = events.slice(0, 3).map(event =>
+        `${stringValue(event.cameraName) || "Câmera"}: ${stringValue(event.headline) || stringValue(event.summary) || "Registro"}.`
+      ).join(" ");
+      return `A busca visual não encontrou classificação confirmada de ${age} neste período. Encontrei ${count ?? events.length} menção textual compatível${(count ?? events.length) === 1 ? "" : "s"}, sem confirmação de faixa etária. ${sample}`.trim();
+    }
+    if (count === null) return `Não foi possível confirmar a contagem visual de ${age} no período.`;
+    if (count === 0) return `Não encontrei eventos com classificação visual de ${age} nos filtros consultados.`;
+    const details = events.slice(0, 4).map(event => {
+      const name = stringValue(event.cameraName) || "Câmera";
+      const headline = stringValue(event.headline) || stringValue(event.summary) || "Acontecimento";
+      const at = formatTime(event.startedAt);
+      return `${name}: ${headline}${at ? `, às ${at}` : ""}.`;
+    }).join(" ");
+    const qualifier = payload.ageOnlyFallback === true
+      ? " A classificação visual foi encontrada no período e nas câmeras autorizadas, mas não foi possível confirmar o detalhe adicional do local ou objeto mencionado na pergunta."
+      : "";
+    const precision = exact ? "" : " Esses são registros selecionados; não representam uma contagem total.";
+    return `Encontrei ${count} ${exact ? "evento" : "registro"}${count === 1 ? "" : "s"} com classificação visual de ${age}.${precision}${qualifier} ${details}`.trim();
   }
   if (op.kind === "search_events" && payload.totalIsExact === false) {
     const events = arrayValue(payload.events).map(objectValue);
@@ -582,38 +715,6 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
       `${stringValue(event.cameraName) || "Câmera"}: ${stringValue(event.headline) || "Acontecimento"}${formatTime(event.startedAt) ? `, às ${formatTime(event.startedAt)}` : ""}.`).join(" ");
     return `Selecionei ${events.length} registro(s) compatível(is) para consulta; esta seleção não é uma contagem total. A semelhança de palavras ou significado não confirma uma detecção visual. ${details}`;
   }
-  if (op.kind === "search_events" && op.apparentAgeGroup) {
-    const total = numberValue(payload.total ?? payload.totalFound);
-    const events = arrayValue(payload.events).map(objectValue);
-    const label =
-      op.apparentAgeGroup === "child"
-        ? "provável criança"
-        : "provável adulto";
-
-    if (!total) {
-      return `Não encontrei eventos com classificação visual de ${label} no período consultado.`;
-    }
-
-    const details = events
-      .slice(0, 4)
-      .map((event) => {
-        const camera = stringValue(event.cameraName) || "Câmera";
-        const headline =
-          stringValue(event.headline) ||
-          stringValue(event.summary) ||
-          "Acontecimento";
-        const at = formatTime(event.startedAt);
-        return `${camera}: ${headline}${at ? `, às ${at}` : ""}.`;
-      })
-      .join(" ");
-
-    if (payload.recoveryMatchType === "text_only") {
-      return "Não encontrei eventos com classificação visual de " + label +
-        " neste período. Há " + total + " registro(s) com menção textual compatível, sem confirmação de faixa etária. " + details;
-    }
-    return `Encontrei ${total} evento${total === 1 ? "" : "s"} com pelo menos uma classificação visual de ${label}. ${details}`.trim();
-  }
-
   if (op.kind === "camera_health_history") {
     const summary = objectValue(payload.summary);
     const incidents = arrayValue(payload.incidents).map(objectValue);
@@ -683,6 +784,31 @@ function customOperationAnswer(op: AssistantOperation, payload: Record<string, u
   return null;
 }
 
+/**
+ * Preserva o resultado factual de movimento após fechamento mesmo quando a
+ * narrativa VIP é reescrita. Reutiliza exatamente a mesma regra determinística
+ * das respostas Standard; nunca transforma falta de dados em um "não houve".
+ */
+export function ensureAfterClosingConclusion(input: {
+  answer: string;
+  plan: AssistantPlanV2;
+  retrievedData: unknown;
+}) {
+  const afterOp = input.plan.operations.find(op =>
+    op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  if (!afterOp) return input.answer;
+  const data = objectValue(input.retrievedData);
+  const results = objectValue(data.operationResults);
+  const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
+  const confirmed = hoursOp ? hasConfirmedClosing(objectValue(results[hoursOp.id])) : null;
+  const conclusion = customOperationAnswer(afterOp, objectValue(results[afterOp.id]), confirmed);
+  if (!conclusion) return input.answer;
+  // Only the conclusion is mandatory; no sampled descriptions are duplicated.
+  const statement = conclusion.split(" Exemplos:")[0];
+  if (input.answer.includes(statement)) return input.answer;
+  return [statement, input.answer].filter(Boolean).join("\n\n").slice(0, 5000);
+}
+
 function legacyPayload(op: AssistantOperation, payload: Record<string, unknown>) {
   switch (op.kind) {
     case "period_summary": return { summary: payload.summary ?? payload, calibratedActivity: payload.calibratedActivity ?? {} };
@@ -748,7 +874,7 @@ export function answerDeterministicallyV2(input: {
   ) {
     return AssistantAnswerSchema.parse({
       answer:
-        "O MonitorIA não possui uma classe visual separada para adolescentes nesta versão. Posso pesquisar por provável criança ou provável adulto, sempre como triagem visual ampla e probabilística.",
+        "A MonitorIA não possui uma classe visual separada para adolescentes nesta versão. Posso pesquisar por provável criança ou provável adulto, sempre como triagem visual ampla e probabilística.",
       caution:
         "A classificação visual não determina idade exata, maioridade legal ou identidade.",
       evidenceEventIds: [],
@@ -767,13 +893,18 @@ export function answerDeterministicallyV2(input: {
   const cautions = new Set<string>();
   const evidence = new Set<string>();
 
+  const closingSearch = input.plan.operations.find(op =>
+    op.kind === "search_events" && op.afterConfirmedClosing === true && op.query === "");
+  const hoursOp = input.plan.operations.find(op => op.kind === "operating_hours");
+  const confirmedClosing = hoursOp ? hasConfirmedClosing(objectValue(operationResults[hoursOp.id])) : null;
   for (const op of input.plan.operations) {
+    if (closingSearch && op.kind === "routine_deviation" && op.afterConfirmedClosing === true) continue;
     const payload = objectValue(operationResults[op.id]);
     const scopedAnswer = (text: string) => input.plan.operations.length > 1 && op.fromDate && op.toDate
       ? `${op.fromDate === op.toDate ? op.fromDate : `${op.fromDate} a ${op.toDate}`}: ${text}` : text;
     const scopedCaution = coverageCaution(objectValue(payload.coverage));
     if (scopedCaution) cautions.add(scopedCaution);
-    const custom = customOperationAnswer(op, payload);
+    const custom = customOperationAnswer(op, payload, confirmedClosing);
     if (custom) {
       parts.push(scopedAnswer(custom));
       if (payload.retrievalFallback === "semantic_timeout" || payload.retrievalFallback === "provider_unavailable") {
@@ -811,6 +942,9 @@ export function answerDeterministicallyV2(input: {
     for (const id of answer.evidenceEventIds) evidence.add(id);
   }
 
+  if (closingSearch) {
+    cautions.add("A conclusão se limita aos registros analisados e à cobertura das câmeras; ausência de registros não comprova ausência de atividade.");
+  }
   const coverage = coverageCaution(objectValue(data.coverage));
   if (coverage) cautions.add(coverage);
   const allowed = new Set(input.allowedEvidenceIds);

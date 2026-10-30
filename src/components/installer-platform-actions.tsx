@@ -144,7 +144,7 @@ export function InstallerPlatformActions({ compact = false }: Props) {
         <div className={styles.mobileCard}>
           <strong>Você está no celular</strong>
           <p>
-            Instale o MonitorIA em um computador que fique ligado e esteja na
+            Instale a MonitorIA em um computador que fique ligado e esteja na
             mesma rede das câmeras, DVR ou NVR. Envie o link abaixo para esse
             computador.
           </p>
@@ -176,7 +176,7 @@ export function InstallerPlatformActions({ compact = false }: Props) {
         <div className={styles.unsupportedCard}>
           <strong>Esta plataforma ainda não é compatível</strong>
           <p>
-            O MonitorIA precisa ficar disponível no computador da loja.
+            A MonitorIA precisa ficar disponível no computador da loja.
             Hoje estão disponíveis Windows e Linux.
           </p>
         </div>
@@ -213,7 +213,7 @@ export function InstallerPlatformActions({ compact = false }: Props) {
               <strong>Microsoft Store</strong>
             </div>
             <p>
-              Para computador de uso normal. O MonitorIA inicia após o login no
+              Para computador de uso normal. A MonitorIA inicia após o login no
               Windows.
             </p>
             <a

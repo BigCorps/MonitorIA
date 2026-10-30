@@ -98,3 +98,15 @@
 .ruleActions form[aria-busy="true"] button { pointer-events:none; cursor:wait; }
 .avisosScope :global(.avisos-form-error) { color:var(--avisos-text); border-left:3px solid #b95d64; padding:8px 12px; }
 @media(max-width:560px) { .ruleActions,.ruleActions form { width:100%; } .ruleActions button { width:100%; min-height:44px; } .ruleHeader { flex-wrap:wrap; } }
+
+/* Advanced controls are hidden until requested by the customer. */
+.ruleSettings{width:100%;flex:1 0 100%}
+.ruleSettings>summary{cursor:pointer;font-size:13px;font-weight:700;min-height:42px;display:flex;align-items:center;color:var(--avisos-text)}
+.ruleSettingsBody{display:flex;align-items:flex-start;flex-direction:column;gap:10px;padding-top:6px}
+.ruleSettingsBody>form{display:flex;flex-wrap:wrap;gap:10px}
+.ruleSettingsBody>details{width:100%}
+
+/* A stable neutral status while native Push verifies the previous session. */
+.statusSpinner{display:inline-block;width:14px;height:14px;border:2px solid var(--dashboard-border,#cad5da);border-top-color:var(--avisos-accent);border-radius:50%;animation:avisosStatusSpin .8s linear infinite;vertical-align:-2px;margin-right:7px}
+@keyframes avisosStatusSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.statusSpinner{animation:none}}

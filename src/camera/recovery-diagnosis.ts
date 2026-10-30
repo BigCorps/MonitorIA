@@ -151,7 +151,7 @@ function failureGuidance(code: string | null): FailureGuidance | null {
     rtsp_unauthorized: {
       title: "A câmera recusou o usuário ou a senha",
       summary:
-        "O computador está comunicando com o MonitorIA, mas esta câmera rejeitou as credenciais de vídeo. Faça uma nova busca com o usuário e a senha corretos.",
+        "O computador está comunicando com a MonitorIA, mas esta câmera rejeitou as credenciais de vídeo. Faça uma nova busca com o usuário e a senha corretos.",
       retryable: false,
       actionKind: "discovery",
     },
@@ -200,7 +200,7 @@ function failureGuidance(code: string | null): FailureGuidance | null {
     rtsp_capture_failed: {
       title: "O vídeo desta câmera não abriu nesta tentativa",
       summary:
-        "O Agent encontrou uma falha de captura sem causa específica. O MonitorIA continuará tentando; se persistir, refaça a descoberta desta câmera.",
+        "O Agent encontrou uma falha de captura sem causa específica. A MonitorIA continuará tentando; se persistir, refaça a descoberta desta câmera.",
       retryable: true,
       actionKind: "discovery",
     },
@@ -420,7 +420,7 @@ export function deriveCameraRecoveryDiagnostic(
       agentProblem ? "agent" : "monitor",
       "attention",
       "Os sinais desta câmera não estão concordando",
-      "O MonitorIA encontrou estados que deveriam acompanhar um ao outro, mas chegaram em combinações diferentes. Nenhum dado será alterado automaticamente para esconder essa divergência.",
+      "A MonitorIA encontrou estados que deveriam acompanhar um ao outro, mas chegaram em combinações diferentes. Nenhum dado será alterado automaticamente para esconder essa divergência.",
       "O painel continuará atualizando os sinais recebidos. Se o Agent voltar a reportar normalmente, a inconsistência desaparece sem intervenção no cadastro.",
       {
         label: agentProblem ? "Ver instalação / reparo" : "Abrir câmera",
@@ -458,7 +458,7 @@ export function deriveCameraRecoveryDiagnostic(
       "critical",
       "O problema está no computador responsável",
       `A câmera continua cadastrada, mas o Agent${telemetry.mappedAgentName ? ` “${telemetry.mappedAgentName}”` : ""} não enviou heartbeat recente.`,
-      "Quando o Agent voltar a autenticar e sincronizar, o MonitorIA retoma a configuração existente sem apagar a câmera.",
+      "Quando o Agent voltar a autenticar e sincronizar, a MonitorIA retoma a configuração existente sem apagar a câmera.",
       { label: "Ver instalação / reparo", href: routeFor(input, experience, "installer") },
       { label: "Abrir câmera", href: routeFor(input, experience, "camera") },
     );
@@ -541,7 +541,7 @@ export function deriveCameraRecoveryDiagnostic(
       "profile",
       "info",
       "Falta aprovar o perfil inteligente",
-      "A câmera já entregou imagem e possui liberação. O MonitorIA ainda precisa do contexto que orienta a análise.",
+      "A câmera já entregou imagem e possui liberação. A MonitorIA ainda precisa do contexto que orienta a análise.",
       null,
       { label: "Concluir perfil", href: routeFor(input, experience, "profile") },
       { label: "Abrir câmera", href: routeFor(input, experience, "camera") },

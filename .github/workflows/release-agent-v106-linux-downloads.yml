@@ -1,0 +1,166 @@
+name: MonitorIA 1.0.6 Linux and public Downloads
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: monitoria-agent-v106-release
+  cancel-in-progress: false
+env:
+  AGENT_VERSION: "1.0.6"
+  WINDOWS_SHA: "2382ef4c4e64239f2c6fda898b8843f12e35784f10f8fd0dfb7f8ea408245dec"
+jobs:
+  linux:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x64, runner: ubuntu-latest, bun_target: bun-linux-x64-baseline, ffmpeg_asset: monitoria-ffmpeg-linux-x64-v1.tar.gz, ffmpeg_sha256: d27ef4e034b31e0ddfeebf16af54742d50455139e57517da15207113665a78f8}
+          - {arch: arm64, runner: ubuntu-24.04-arm, bun_target: bun-linux-aarch64, ffmpeg_asset: monitoria-ffmpeg-linux-arm64-v1.tar.gz, ffmpeg_sha256: c8c1cf0be6ca8f3b913b2733aa817743d9ea8211e36ef81075129f112d72f062}
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm}
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: "1.3.14", no-cache: true}
+      - run: npm ci
+      - name: Typecheck and RTSP regressions
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit -p agent/tsconfig.json
+          node --import tsx --test test/agent-0106-jortan-discovery.test.ts test/agent-0106-udp-manual-rtsp.test.ts
+      - name: Build Linux 1.0.6
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          bun build ./src/index-v106.ts --compile --no-compile-autoload-dotenv \
+            --no-compile-autoload-bunfig --target=${{ matrix.bun_target }} \
+            --outfile ./dist/monitoria-agent
+          chmod +x dist/monitoria-agent
+          ./dist/monitoria-agent self-test | tee ../agent-selftest.txt
+          grep -q 'v1.0.6 aprovado' ../agent-selftest.txt
+      - name: Fetch and verify pinned LGPL FFmpeg
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          set -euo pipefail
+          gh release download agent-deps-v1 --repo BigCorps/MonitorIA --pattern "${{ matrix.ffmpeg_asset }}" --output ffmpeg.tar.gz
+          echo "${{ matrix.ffmpeg_sha256 }}  ffmpeg.tar.gz" | sha256sum --check
+          mkdir -p ffmpeg-tmp
+          tar xzf ffmpeg.tar.gz -C ffmpeg-tmp
+          export LD_LIBRARY_PATH="$PWD/ffmpeg-tmp/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ffmpeg-tmp/ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libopenh264
+          ! ffmpeg-tmp/ffmpeg -hide_banner -buildconf 2>&1 | grep -q -- --enable-gpl
+      - name: Pack upgrade-safe Linux
+        run: |
+          set -euo pipefail
+          OUT="monitoria-agent-linux-${{ matrix.arch }}"
+          mkdir -p "$OUT/lib"
+          cp agent/dist/monitoria-agent "$OUT/"
+          cp ffmpeg-tmp/ffmpeg ffmpeg-tmp/ffprobe "$OUT/"
+          cp -a ffmpeg-tmp/lib/. "$OUT/lib/"
+          cp packaging/linux/monitoria-agent.service "$OUT/"
+          cp packaging/linux/install-v106.sh "$OUT/install.sh"
+          chmod +x "$OUT/install.sh" "$OUT/monitoria-agent" "$OUT/ffmpeg" "$OUT/ffprobe"
+          find ffmpeg-tmp -maxdepth 2 -name 'LICENSE*' -exec cp {} "$OUT/LICENSE.txt" \; || true
+          cat > "$OUT/FFMPEG-ORIGEM.txt" <<EOF
+          FFmpeg LGPL; source: https://github.com/BtbN/FFmpeg-Builds
+          Upstream: https://git.ffmpeg.org/ffmpeg.git
+          Original asset: ${{ matrix.ffmpeg_asset }}
+          SHA256: ${{ matrix.ffmpeg_sha256 }}
+          EOF
+          tar czf "$OUT.tar.gz" "$OUT"
+      - name: Validate Linux service install, restart and preserved local data
+        run: |
+          set -euo pipefail
+          OUT="monitoria-agent-linux-${{ matrix.arch }}"
+          sudo "$OUT/install.sh" </dev/null
+          systemd-analyze verify /etc/systemd/system/monitoria-agent.service
+          systemctl is-active --quiet monitoria-agent.service
+          test "$(stat -c '%a' /var/lib/monitoria)" = "700"
+          sudo -u monitoria sh -c 'printf preserved-v106 > /var/lib/monitoria/upgrade-sentinel'
+          sudo "$OUT/install.sh" </dev/null
+          sudo -u monitoria grep -qx preserved-v106 /var/lib/monitoria/upgrade-sentinel
+          for i in $(seq 1 30); do
+            if sudo -u monitoria /opt/monitoria/monitoria-agent status >/tmp/monitoria-status 2>&1; then break; fi
+            sleep 0.5
+          done
+          grep -q 'MonitorIA Agent v1.0.6' /tmp/monitoria-status
+          sudo systemctl restart monitoria-agent.service
+          systemctl is-active --quiet monitoria-agent.service
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monitoria-v106-linux-${{ matrix.arch }}
+          path: monitoria-agent-linux-${{ matrix.arch }}.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+  publish:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Verify required publisher and signing secrets
+        env:
+          PUBLIC_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          SIGNING_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          test -n "$PUBLIC_TOKEN" && test -n "$SIGNING_KEY" && test -n "$FINGERPRINT"
+      - name: Download successful signed Windows 1.0.6 artifact
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh run download 40130674396 --repo BigCorps/MonitorIA --name MonitorIA-Agent-1.0.6-Windows-PILOTO --dir signed-windows
+          cp signed-windows/MonitorIA-Setup.exe release/
+          echo "$WINDOWS_SHA  release/MonitorIA-Setup.exe" | sha256sum --check
+      - uses: actions/download-artifact@v4
+        with: {pattern: "monitoria-v106-linux-*", path: linux-artifacts, merge-multiple: true}
+      - name: Create signed SHA256 manifest for all three platforms
+        env:
+          SIGNING_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          cp linux-artifacts/monitoria-agent-linux-{x64,arm64}.tar.gz release/
+          test "$(find release -maxdepth 1 -type f | wc -l)" -eq 3
+          (cd release && sha256sum MonitorIA-Setup.exe monitoria-agent-linux-x64.tar.gz monitoria-agent-linux-arm64.tar.gz) > release/SHA256SUMS.txt
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$KEY"
+          openssl pkey -in "$KEY" -pubout -outform DER > public.spki
+          test "$(wc -c < public.spki)" -eq 44
+          test "$(sha256sum public.spki | cut -d' ' -f1)" = "$FINGERPRINT"
+          openssl pkey -in "$KEY" -pubout -out release/RELEASE-PUBLIC-KEY.pem
+          openssl pkeyutl -sign -rawin -inkey "$KEY" -in release/SHA256SUMS.txt -out release/SHA256SUMS.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey release/RELEASE-PUBLIC-KEY.pem -in release/SHA256SUMS.txt -sigfile release/SHA256SUMS.sig
+          cat > release/RELEASE-MANIFEST.json <<EOF
+          {"version":"1.0.6","sourceCommit":"${{ github.event.pull_request.head.sha || github.sha }}","windowsSha256":"$WINDOWS_SHA","channels":["windows","linux-x64","linux-arm64"],"store":"separate"}
+          EOF
+          (cd release && sha256sum --check SHA256SUMS.txt)
+      - name: Publish immutable release in public Downloads repository
+        env: {GH_TOKEN: "${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}"}
+        run: |
+          set -euo pipefail
+          REPO="BigCorps/MonitorIA-Downloads"
+          if gh release view agent-v1.0.6 --repo "$REPO" >/dev/null 2>&1; then
+            echo 'Existing 1.0.6 release; stop to avoid overwriting' >&2
+            exit 1
+          fi
+          cat > notes.txt <<EOF
+          MonitorIA Agent 1.0.6
+          Windows 24/7 signed by the original BigCorps certificate, Linux x64 + ARM64.
+          RTSP separate UDP/TCP connection fallback and optional manual camera connection.
+          SHA256SUMS.txt signed with Ed25519; Store version is separately packaged.
+          EOF
+          gh release create agent-v1.0.6 release/MonitorIA-Setup.exe \
+            release/monitoria-agent-linux-x64.tar.gz release/monitoria-agent-linux-arm64.tar.gz \
+            release/SHA256SUMS.txt release/SHA256SUMS.sig release/RELEASE-PUBLIC-KEY.pem \
+            release/RELEASE-MANIFEST.json \
+            --repo "$REPO" --target main --title 'MonitorIA Agent 1.0.6' --notes-file notes.txt
+          gh api "repos/$REPO/releases/tags/agent-v1.0.6" --jq '.draft == false and (.assets | length) == 7' | grep -qx true

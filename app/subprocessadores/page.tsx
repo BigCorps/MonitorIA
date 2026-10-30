@@ -11,7 +11,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 export const metadata = createPageMetadata({
   title: "Subprocessadores",
   description:
-    "Fornecedores que apoiam a operação do MonitorIA.cam e suas finalidades.",
+    "Fornecedores que apoiam a operação da MonitorIA.cam e suas finalidades.",
   path: "/subprocessadores",
 });
 
@@ -19,14 +19,14 @@ export default function SubprocessadoresPage() {
   return (
     <MarketingPage
       eyebrow="Subprocessadores"
-      title="Fornecedores usados para operar o MonitorIA.cam."
+      title="Fornecedores usados para operar a MonitorIA.cam."
       lead="Lista atualizada em 7 de setembro de 2026. O uso efetivo varia conforme o recurso contratado e a configuração do serviço."
     >
       <ContentSection label="Infraestrutura" title="Serviços essenciais e finalidade.">
         <CardGrid>
           <InfoCard label="BANCO, AUTENTICAÇÃO E STORAGE" title="Supabase">
             PostgreSQL, autenticação, armazenamento das evidências selecionadas e
-            funções de backend. A instância atualmente utilizada pelo MonitorIA
+            funções de backend. A instância atualmente utilizada pela MonitorIA
             opera nos Estados Unidos.
           </InfoCard>
           <InfoCard label="APLICAÇÃO" title="Vercel">

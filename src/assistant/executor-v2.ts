@@ -121,10 +121,45 @@ export async function executeAssistantPlanV2(input: {
           p_camera_id: cameraId,
           p_site_id: siteId,
         });
-        operationResults[op.id] = { summary, calibratedActivity: await calibrated(cameraId, siteId, opFrom, opTo) };
+        operationResults[op.id] = {
+          summary,
+          calibratedActivity: await calibrated(cameraId, siteId, opFrom, opTo),
+          ...(op.metric === "customers"
+            ? { customerActivity: await rpc(supabase, "assistant_customer_appearances_v1", {
+                p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
+                p_camera_id: cameraId, p_site_id: siteId,
+              }) }
+            : {}),
+        };
         break;
       }
       case "search_events": {
+        const lexicalQuery = (op.query ?? plan.legacyPlan.query ?? "").trim();
+        // A camera classification is stored in analyzed_payload; it need not
+        // appear in the event headline. A natural-language full sentence can
+        // therefore yield zero lexical hits even when an age-tagged event exists.
+        // Keep every structured constraint when trying the definitive age RPC.
+        const ageOnlyRetryAllowed = Boolean(op.apparentAgeGroup && lexicalQuery &&
+          !/\\b(?:sem|exceto|contendo|sobre)\\b|["']/i.test(lexicalQuery));
+        const ageOnlyQuery = () => rpc(supabase, "assistant_structured_event_search_v3", {
+          p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
+          p_camera_id: cameraId, p_site_id: siteId,
+          p_zone_id: op.zoneId,
+          p_event_types: op.eventTypes.length ? op.eventTypes : null,
+          p_after_confirmed_closing: op.afterConfirmedClosing,
+          p_requires_review: null,
+          p_apparent_age_group: op.apparentAgeGroup,
+          p_limit: plan.legacyPlan.evidenceLimit,
+        });
+        const withAgeRecovery = async (initial: Record<string, unknown>) => {
+          const events = Array.isArray(initial.events) ? initial.events : [];
+          if (events.length || !ageOnlyRetryAllowed) return initial;
+          const verified = objectValue(await ageOnlyQuery());
+          if (Number(verified.total ?? 0) <= 0) return initial;
+          // The original lexical/location qualifier was not verified. Never
+          // claim that an age-tagged event also matches that extra qualifier.
+          return { ...verified, ageOnlyFallback: true };
+        };
         const hybridResult = hybrid && hybridOperationEligible(op) &&
           !plan.plannerNotes.includes("adolescent:unsupported_separate_class") &&
           !["NO_COVERAGE", "FEATURE_DISABLED"].includes(String(scopeCoverage.dataState))
@@ -132,7 +167,7 @@ export async function executeAssistantPlanV2(input: {
             query: op.query ?? plan.legacyPlan.query ?? "", cameraId, siteId,
             operation: op, limit: plan.legacyPlan.evidenceLimit }) : null;
         if (hybridResult) {
-          operationResults[op.id] = hybridResult.result;
+          operationResults[op.id] = await withAgeRecovery(objectValue(hybridResult.result));
           hybridTelemetry.push(hybridResult.telemetry);
           break;
         }
@@ -146,8 +181,7 @@ export async function executeAssistantPlanV2(input: {
           // an additional subject (e.g. child WITH piano). The pending scoped
           // RPC can run lexical-only without enabling semantic rollout/embeddings.
           // If absent on the old schema, fail explicitly; never drop text/filters.
-          const lexicalQuery = (op.query ?? plan.legacyPlan.query ?? "").trim();
-          operationResults[op.id] = await rpc(
+          operationResults[op.id] = await withAgeRecovery(objectValue(await rpc(
             supabase,
             lexicalQuery ? "assistant_hybrid_event_search_v3" : "assistant_structured_event_search_v3",
             {
@@ -164,7 +198,7 @@ export async function executeAssistantPlanV2(input: {
               p_limit: plan.legacyPlan.evidenceLimit,
               ...(lexicalQuery ? { p_query: lexicalQuery, p_embedding: null, p_semantic_query: null } : {}),
             },
-          );
+          )));
         } else {
           const result = await searchEvents(organizationId, {
             query: (op.query ?? plan.legacyPlan.query) || null,
@@ -195,9 +229,22 @@ export async function executeAssistantPlanV2(input: {
             p_camera_id: cameraId, p_site_id: siteId,
           }),
         ]);
+        let customerActivity: [unknown, unknown] | null = null;
+        if (op.metric === "customers") {
+          customerActivity = await Promise.all([
+            rpc(supabase, "assistant_customer_appearances_v1", {
+              p_organization_id: organizationId, p_from: opFrom, p_to: opTo,
+              p_camera_id: cameraId, p_site_id: siteId,
+            }),
+            rpc(supabase, "assistant_customer_appearances_v1", {
+              p_organization_id: organizationId, p_from: input.compareFromIso, p_to: input.compareToIso,
+              p_camera_id: cameraId, p_site_id: siteId,
+            }),
+          ]);
+        }
         operationResults[op.id] = {
-          periodA: { summary: a },
-          periodB: { summary: b },
+          periodA: { summary: a, ...(customerActivity ? { customerActivity: customerActivity[0] } : {}) },
+          periodB: { summary: b, ...(customerActivity ? { customerActivity: customerActivity[1] } : {}) },
         };
         break;
       }

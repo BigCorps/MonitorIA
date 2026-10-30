@@ -1,3 +1,4 @@
+import { IntegrationInstallerBanner } from "./integration-installer-banner";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -17,6 +18,8 @@ import {
   eventTypeLabel,
 } from "@/src/lib/event-labels";
 import { DashboardSidebar } from "./dashboard-sidebar";
+import { AgentStorageWarning } from "./agent-storage-warning";
+import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
 import styles from "./overview.module.css";
 import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { FirstRunSetup } from "./first-run-setup";
@@ -41,9 +44,9 @@ type Props = {
 };
 
 const planLabels: Record<string, string> = {
-  basic: "Essencial",
-  standard: "Atenta",
-  intensive: "Detalhada",
+  basic: "Econômico",
+  standard: "Equilibrado",
+  intensive: "Detalhado",
 };
 
 function greeting(timeZone: string) {
@@ -78,11 +81,12 @@ export default async function DashboardPage({ searchParams }: Props) {
   if (!sites.length) redirect("/onboarding");
 
   const site = sites[0];
-  const [data, cameras, agent, sourceContext] = await Promise.all([
+  const [data, cameras, agent, sourceContext, diskWarnings] = await Promise.all([
     getDashboardData(organization, site),
     getOrganizationSetupCameras(organization.id),
     getSiteAgentStatus(organization.id),
     getOrganizationSourceContext(organization.id),
+    getAgentDiskWarnings(organization.id),
   ]);
 
   const params = await searchParams;
@@ -187,6 +191,8 @@ export default async function DashboardPage({ searchParams }: Props) {
           </Link>
         </header>
 
+        <IntegrationInstallerBanner />
+
         {message ? (
           <div
             className="dashboard-message"
@@ -207,15 +213,17 @@ export default async function DashboardPage({ searchParams }: Props) {
           </div>
         ) : null}
 
+        <AgentStorageWarning warnings={diskWarnings} />
+
         <section className={styles.aiCard}>
           <div className={styles.aiCopy}>
             <span>PESQUISE DO SEU JEITO</span>
             <h2>
-              Use a Pesquisa IA do MonitorIA ou conecte a IA que sua equipe já utiliza.
+              Use a Pesquisa IA da MonitorIA ou conecte a IA que sua equipe já utiliza.
             </h2>
             <p>
               Pergunte o que aconteceu, compare períodos, encontre evidências e
-              consulte a operação pelo MonitorIA, ChatGPT, Claude ou Cursor.
+              consulte a operação pela MonitorIA, ChatGPT, Claude ou Cursor.
             </p>
 
             <div className={styles.integrationChips}>
@@ -280,7 +288,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               <div className={styles.emptyState}>
                 <strong>Nenhum acontecimento hoje</strong>
                 <p>
-                  Os registros aparecerão aqui quando o MonitorIA detectar algo relevante.
+                  Os registros aparecerão aqui quando a MonitorIA detectar algo relevante.
                 </p>
               </div>
             )}

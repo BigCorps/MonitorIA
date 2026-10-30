@@ -5,7 +5,7 @@ export type SupportErrorEntry = {
 };
 
 export const supportErrorCatalog: SupportErrorEntry[] = [
-  { code: "agent_offline", title: "Agent sem comunicação", action: "Confirme que o computador está ligado e que o serviço MonitorIA Agent está em execução." },
+  { code: "agent_offline", title: "Agent sem comunicação", action: "Confirme que o computador está ligado e que o serviça MonitorIA Agent está em execução." },
   { code: "camera_offline", title: "Câmera sem comunicação", action: "Verifique energia, cabo/rede e se a câmera continua acessível no DVR ou NVR." },
   { code: "queue_accumulated", title: "Fila local acumulada", action: "Mantenha o Agent ligado e verifique a conexão de internet; os itens serão reenviados automaticamente." },
   { code: "analysis_failing", title: "Análise temporariamente indisponível", action: "Aguarde a próxima tentativa automática. Se persistir, exporte o diagnóstico para o suporte." },

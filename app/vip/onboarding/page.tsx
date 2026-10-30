@@ -301,7 +301,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                   <span>INSTALAÇÃO</span>
                   <h2>Conecte o computador que enxerga as câmeras</h2>
                   <p>
-                    Instale o MonitorIA no computador da operação. O relógio dos
+                    Instale a MonitorIA no computador da operação. O relógio dos
                     60 minutos ainda não começa nesta etapa.
                   </p>
                 </div>
@@ -384,7 +384,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                   <span>PILOTO VIP</span>
                   <h2>Escolha até {Number(trial.max_cameras ?? 6)} câmeras</h2>
                   <p>
-                    Todas serão Intensive. O relógio de 60 minutos só começa
+                    Todas serão Detalhado. O relógio de 60 minutos só começa
                     depois que as câmeras selecionadas estiverem prontas e você
                     confirmar o início na próxima etapa.
                   </p>
@@ -465,7 +465,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                       )}
                     </ul>
                     <p>
-                      Para problemas do Agent, abra o MonitorIA no computador da operação.
+                      Para problemas do Agent, abra a MonitorIA no computador da operação.
                       Para câmera offline ou pareamento, confira energia, rede e credenciais e
                       repita a descoberta se necessário. Nenhuma dessas verificações inicia o trial.
                     </p>
@@ -498,7 +498,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                 <div className={styles.liveTrialHeader}>
                   <div>
                     <span>● PILOTO VIP EM ANDAMENTO</span>
-                    <h2>O MonitorIA está analisando sua operação agora.</h2>
+                    <h2>A MonitorIA está analisando sua operação agora.</h2>
                     <p>
                       Cliente e vendedor usam o mesmo relógio. As métricas abaixo
                       são atualizadas automaticamente sem reiniciar a sessão.
@@ -572,7 +572,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
           <footer className={styles.footerNote}>
             <strong>MonitorIA VIP</strong>
             <span>
-              Implantação assistida · todas as câmeras em modo Intensive ·
+              Implantação assistida · todas as câmeras em modo Detalhado ·
               teste de 60 minutos com até 6 câmeras
             </span>
           </footer>

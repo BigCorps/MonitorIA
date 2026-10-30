@@ -77,7 +77,11 @@ test("semantic selections never become exact counts or visual confirmations",()=
   const payload=result(1,[{id:'event',headline:'Texto infantil',cameraName:'Entrada'}]);
   const answer=answerDeterministicallyV2({message:'pacote',plan:{...plan,operations:[op]},retrievedData:{operationResults:{[op.id]:payload},coverage:{dataState:'NO_COVERAGE'}},allowedEvidenceIds:[]});
   assert.match(answer.answer,/não é uma contagem total/);assert.match(answer.answer,/não confirma uma detecção visual/);assert.match(answer.caution ?? '',/cobertura/);
-  assert.equal(shouldRecoverEmptySearch({...plan,operations:[op]}, {retrievedData:{operationResults:{[op.id]:result()}},coverage:{},candidateEvidenceIds:[]}),false);
+  // An empty bounded RAG selection can trigger a second, scoped synonym
+  // retrieval; it must never be treated as an exact zero or relaxed filter.
+  assert.equal(shouldRecoverEmptySearch({...plan,operations:[op]}, {retrievedData:{operationResults:{[op.id]:result()}},coverage:{},candidateEvidenceIds:[]}),true);
+  assert.equal(shouldRecoverEmptySearch({...plan,operations:[op]}, {retrievedData:{operationResults:{[op.id]:result(1,[{id:"event"}])}},coverage:{},candidateEvidenceIds:[]}),false);
+  assert.equal(shouldRecoverEmptySearch({...plan,operations:[op]}, {retrievedData:{operationResults:{[op.id]:result()}},coverage:{dataState:"NO_COVERAGE"},candidateEvidenceIds:[]}),false);
 });
 test("worker OFF performs zero calls, failure retries via lease RPC, invalid vector never written",async()=>{
   let calls=0;const rpc=async()=>{calls++;return {data:[],error:null};};

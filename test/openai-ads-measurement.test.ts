@@ -36,7 +36,7 @@ test("pixel da OpenAI usa configuração pública, consentimento e SDK oficiais"
 });
 
 test("conversão trial_started depende do início real e não envia identificadores", () => {
-  assert.match(trialAction, /if \(!duplicate\) destination\.set\("conversion", "trial_started"\)/);
+  assert.match(trialAction, /if \(!duplicate\)\s*\{\s*destination\.set\("conversion", "trial_started"\)/);
   assert.match(analytics, /measureOpenAiAdsTrialStartedOnce\(\)/);
   assert.match(pixel, /oaiq\('measure', 'trial_started'/);
   assert.match(pixel, /type: 'plan_enrollment'/);

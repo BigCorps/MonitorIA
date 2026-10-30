@@ -11,7 +11,7 @@ O runtime continua sendo protegido por código, testes, catálogo do Supabase e 
 - VIP: MonitorIA VIP.
 - Slogan: importar de `src/lib/app-config.ts`.
 - O vídeo contínuo permanece no equipamento/local do cliente.
-- O MonitorIA organiza acontecimentos e evidências selecionadas; não é gravação contínua em nuvem.
+- A MonitorIA organiza acontecimentos e evidências selecionadas; não é gravação contínua em nuvem.
 
 ## 2. Limites permanentes
 
@@ -19,7 +19,7 @@ O runtime continua sendo protegido por código, testes, catálogo do Supabase e 
 - sem promessa de leitura automática de placas;
 - continuidade de pessoas/veículos é correspondência provável e não biométrica;
 - resultados de IA podem conter erro e devem ser confrontados com a gravação original quando a decisão for relevante;
-- o MonitorIA não substitui DVR/NVR, alarmes, controle de acesso ou vigilância humana.
+- a MonitorIA não substitui DVR/NVR, alarmes, controle de acesso ou vigilância humana.
 
 # 3. Standard
 
@@ -33,9 +33,9 @@ Catálogo verificado em produção em 5/10/2026:
 
 | Plano | Código | Mensal | Histórico | Imagens | Vídeo preservado |
 |---|---|---:|---:|---:|---|
-| Essencial | `basic` | R$ 39,90 | 365 dias | 1 | não |
-| Atenta | `standard` | R$ 79,90 | 365 dias | 2 | não |
-| Detalhada | `intensive` | R$ 149,90 | 365 dias | 3 | sim, até 310 s, retenção 30 dias |
+| Econômico | `basic` | R$ 39,90 | 365 dias | 1 | não |
+| Equilibrado | `standard` | R$ 79,90 | 365 dias | 2 | não |
+| Detalhado | `intensive` | R$ 149,90 | 365 dias | 3 | sim, até 310 s, retenção 30 dias |
 
 A gravação contínua permanece local. O vídeo preservado é evidência do acontecimento, não uma cópia contínua da câmera.
 
@@ -77,7 +77,7 @@ Desconto marginal por posição da câmera:
 
 ## 3.6 Instalação
 
-O cliente instala o programa do MonitorIA e conclui a descoberta/configuração pelo painel. Linguagem técnica de conexão deve permanecer fora da interface comum sempre que houver equivalente simples.
+O cliente instala o programa da MonitorIA e conclui a descoberta/configuração pelo painel. Linguagem técnica de conexão deve permanecer fora da interface comum sempre que houver equivalente simples.
 
 # 4. VIP
 
@@ -116,7 +116,7 @@ Catálogo verificado em produção em 5/10/2026:
 
 ## 4.4 Evidência em vídeo
 
-O modo Intensive preserva o vídeo do acontecimento quando disponível no pipeline, com teto atual de 310 segundos e retenção contratual de 30 dias. O detalhe do acontecimento pode reproduzir e baixar o `preserved_clip`.
+O modo Detalhado preserva o vídeo do acontecimento quando disponível no pipeline, com teto atual de 310 segundos e retenção contratual de 30 dias. O detalhe do acontecimento pode reproduzir e baixar o `preserved_clip`.
 
 ## 4.5 IA VIP
 
@@ -145,3 +145,12 @@ Nunca inferir monitoramento apenas porque a câmera/Agent aparece online. Ausên
 Core atual: 1.0.3.
 
 Nenhum Gate web/backend/comercial deve alterar `agent/**` enquanto o backlog 1.0.4 não for aprovado como lote. O escopo futuro está em `docs/MONITORIA-AGENT-1.0.4-BACKLOG.md`.
+
+# 7. Garantia de funcionamento (24/10/2026)
+
+- A MonitorIA oferece teste real nas câmeras compatíveis antes de contratar: Standard sem cartão, VIP em piloto assistido.
+- Se uma funcionalidade que funcionou durante o teste deixar de funcionar posteriormente **nas mesmas condições de uso**, suporte e correção recebem prioridade, inclusive fora do atendimento regular para ocorrências críticas. Não significa disponibilidade humana permanente ou prazo fixo de resolução.
+- A garantia é de correção do funcionamento observado no teste, não de acerto irrestrito das respostas de IA, recuperação de gravações que não foram capturadas ou compatibilidade com equipamento que foi alterado.
+- Contratações **mensais** não têm fidelidade. A contratação **anual VIP** mantém a vigência e as condições de pagamento aceitas, sem cancelamento mensal implícito.
+- No pagamento a versão resumida acompanha a modalidade escolhida, sem alterar cobrança, preço ou vencimento.
+- Os nomes públicos dos níveis técnicos são **Econômico** (`basic`), **Equilibrado** (`standard`) e **Detalhado** (`intensive`). VIP 10/50/150 são pacotes comerciais e todas as câmeras VIP usam o modo Detalhado. Histórico de faturas e migrações antigas continua imutável.

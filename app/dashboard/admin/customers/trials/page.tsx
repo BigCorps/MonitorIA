@@ -314,7 +314,7 @@ export default async function SalesTrialsAdminPage({ searchParams }: Props) {
                 Duração: <strong>60 minutos</strong>
               </span>
               <span>
-                Modo: <strong>Detalhada</strong>
+                Modo: <strong>Detalhado</strong>
               </span>
             </div>
             <p>
@@ -500,7 +500,7 @@ export default async function SalesTrialsAdminPage({ searchParams }: Props) {
             )}
             <div className={styles.fixedInfo}>
               <span>Duração</span><strong>60 minutos</strong>
-              <span>Modo</span><strong>Detalhada</strong>
+              <span>Modo</span><strong>Detalhado</strong>
             </div>
             <button type="submit">Gerar link de demonstração</button>
           </form>

@@ -11,7 +11,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 export const metadata = createPageMetadata({
   title: "Política de privacidade",
   description:
-    "Política de privacidade do MonitorIA.cam sobre contas, imagens selecionadas, eventos visuais, inteligência operacional, retenção, fornecedores e direitos dos titulares.",
+    "Política de privacidade da MonitorIA.cam sobre contas, imagens selecionadas, eventos visuais, inteligência operacional, retenção, fornecedores e direitos dos titulares.",
   path: "/privacidade",
 });
 
@@ -19,14 +19,14 @@ export default function PrivacidadePage() {
   return (
     <MarketingPage
       eyebrow="Política de privacidade"
-      title="Como o MonitorIA.cam trata dados pessoais e eventos visuais."
-      lead="Última atualização: 7 de setembro de 2026. Esta política descreve o tratamento realizado pela BigCorps no fornecimento do MonitorIA.cam."
+      title="Como a MonitorIA.cam trata dados pessoais e eventos visuais."
+      lead="Última atualização: 7 de setembro de 2026. Esta política descreve o tratamento realizado pela BigCorps no fornecimento da MonitorIA.cam."
     >
       <ContentSection label="Política" title="Informações essenciais sobre o tratamento.">
         <Prose>
           <h2>1. Responsável pelo serviço</h2>
           <p>
-            O MonitorIA.cam é fornecido por {appConfig.legal.legalName}, nome
+            A MonitorIA.cam é fornecido por {appConfig.legal.legalName}, nome
             fantasia {appConfig.legal.tradeName}, inscrita no CNPJ sob nº {" "}
             {appConfig.legal.taxId}, com endereço em {appConfig.legal.address}.
           </p>
@@ -63,7 +63,7 @@ export default function PrivacidadePage() {
           <h2>3. Gravação contínua e credenciais das câmeras</h2>
           <p>
             A gravação contínua permanece integralmente no ambiente local do
-            cliente: DVR, NVR, câmera ou computador onde o MonitorIA está
+            cliente: DVR, NVR, câmera ou computador onde a MonitorIA está
             instalado. Nós não recebemos nem armazenamos essa gravação integral.
           </p>
           <p>
@@ -78,7 +78,7 @@ export default function PrivacidadePage() {
 
           <h2>4. Continuidade e perfis operacionais</h2>
           <p>
-            O MonitorIA não usa reconhecimento facial para identificar uma pessoa
+            A MonitorIA não usa reconhecimento facial para identificar uma pessoa
             pelo nome nem para descobrir sua identidade civil. Quando o cliente
             habilita recursos de memória curta, continuidade ou inteligência de
             equipe, o sistema pode correlacionar acontecimentos de forma
@@ -90,9 +90,10 @@ export default function PrivacidadePage() {
           <p>
             Recursos de continuidade de veículos podem comparar características
             visíveis, como tipo, cor, formato, área e proximidade temporal, dentro
-            de janelas configuradas. Recursos específicos de placa, quando
-            habilitados, devem ser usados pelo cliente de acordo com a finalidade
-            e a base legal aplicáveis.
+            de janelas configuradas. A MonitorIA não realiza leitura automática
+            de placas nem identifica proprietários ou condutores por placas. As
+            correlações visuais entre veículos são estimativas e não confirmam
+            identidade.
           </p>
 
           <h2>5. Finalidades</h2>
@@ -156,7 +157,7 @@ export default function PrivacidadePage() {
 
           <h2>8.1. Conexão com assistentes externos</h2>
           <p>
-            O MonitorIA oferece, como funcionalidade opcional, conexão com
+            A MonitorIA oferece, como funcionalidade opcional, conexão com
             assistentes de terceiros — por exemplo ChatGPT e Claude — por meio do
             protocolo MCP (Model Context Protocol). A conexão só existe depois de
             autorização expressa do usuário e concessão das permissões aplicáveis.
@@ -166,7 +167,7 @@ export default function PrivacidadePage() {
             permitidos da organização, como acontecimentos, descrições, horários e
             indicadores. Os dados consultados passam a ser tratados também pelo
             fornecedor escolhido pelo cliente. A autorização pode ser revogada no
-            painel, encerrando o acesso futuro pelo grant do MonitorIA.
+            painel, encerrando o acesso futuro pelo grant da MonitorIA.
           </p>
 
           <h2>9. Retenção e exclusão</h2>

@@ -41,3 +41,40 @@ test("gateway cannot POST without durable storage even if transport approval is 
  let calls=0;const t=createGatewayTransport({approved:true,secret:"synthetic-only-secret-over-thirty-two-characters",fetch:async()=>{calls++;throw Error("forbidden");}});
  assert.equal((await t.send({...permit,channel:"sms",destination:"5511999999999"},new AbortController().signal)).outcome,"unknown");assert.equal(calls,0);
 });
+
+test("OneSignal Push fans out once to all verified device subscriptions without paid credits",async()=>{
+ const second="22222222-2222-4222-8222-222222222222",third="33333333-3333-4333-8333-333333333333";
+ let calls=0;
+ const provider=createOneSignalTransport({approved:true,keyForApp:()=>"synthetic",fetch:async(_,options)=>{
+  calls++;
+  const payload=JSON.parse(String(options?.body));
+  assert.deepEqual(payload.include_subscription_ids,[id,second,third]);
+  assert.equal(payload.idempotency_key,id);
+  assert.equal(payload.app_id,app);
+  assert.equal("include_aliases" in payload,false);
+  assert.equal("include_phone_numbers" in payload,false);
+  return Response.json({id});
+ }});
+ const outcome=await provider.send({...permit,pushDestinations:[id,second,third]},new AbortController().signal);
+ assert.equal(outcome.outcome,"accepted");
+ assert.equal(calls,1);
+});
+test("OneSignal fail-closed rejects forged, duplicate or excessive subscription fanout",async()=>{
+ let sends=0;
+ const provider=createOneSignalTransport({approved:true,keyForApp:()=>"synthetic",fetch:async()=>{
+  sends++;throw Error("never-send");
+ }});
+ const second="22222222-2222-4222-8222-222222222222";
+ const invalid=[
+  {...permit,pushDestinations:[second]},
+  {...permit,pushDestinations:[id,id]},
+  {...permit,pushDestinations:[id,"not-an-id"]},
+  {...permit,pushDestinations:Array.from({length:2001},()=>id)},
+  {...permit,origin:"https://vip.monitoria.cam",pushDestinations:[id,second]},
+ ];
+ for(const p of invalid){
+  const result=await provider.send(p,new AbortController().signal);
+  assert.equal(result.outcome,"rejected");
+ }
+ assert.equal(sends,0);
+});

@@ -135,6 +135,12 @@ export const dashboardNavigationGroups: Record<
         activePrefixes: ["/dashboard/team/"],
       },
       {
+        id: "entregas",
+        label: "Acompanhamento",
+        href: "/dashboard/entregas",
+        exactPaths: ["/dashboard/entregas"],
+      },
+      {
         id: "plan",
         label: "Plano e cobrança",
         href: "/dashboard/plans",
@@ -157,20 +163,6 @@ export const dashboardNavigationGroups: Record<
         href: "/dashboard/storage",
         exactPaths: ["/dashboard/storage"],
         activePrefixes: ["/dashboard/storage/"],
-      },
-      { id: "avisos", label: "Avisos", href: "/dashboard/avisos", exactPaths: ["/dashboard/avisos"] },
-      {
-        id: "integrations",
-        label: "Integrações",
-        href: "/dashboard/integrations",
-        exactPaths: [
-          "/dashboard/integrations",
-          "/dashboard/profile/mcp-connections",
-        ],
-        activePrefixes: [
-          "/dashboard/integrations/",
-          "/dashboard/profile/mcp-connections/",
-        ],
       },
       {
         id: "support",

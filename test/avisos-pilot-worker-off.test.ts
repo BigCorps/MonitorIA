@@ -26,7 +26,7 @@ test("cron is bounded and refuses all sends unless every independent gate is ope
    "avisoPilotRuntimeAuthorized","MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED",
    "MONITORIA_AVISOS_PROVIDER_PAID_APPROVED","MONITORIA_NOTIFICATIONS_HMAC_SECRET"])
    assert.ok(cron.includes(gate),gate);
- assert.match(cron,/limit:3/);
+ assert.match(cron,/limit:10/);
  assert.match(cron,/createOneSignalTransport/);
  assert.match(cron,/createGatewayTransport/);
  assert.match(cron,/reconcileGatewayBatch/);
@@ -37,7 +37,7 @@ test("rules can be activated only by MFA-checked owner/admin while pilot enabled
  assert.ok(actions.includes('await authorizedEditor()'));
  assert.ok(actions.includes('supabase.rpc("aviso_pilot_customer_ready"'));
  assert.ok(page.includes("workspace.pilotReady"));
- assert.ok(page.includes("Ativar aviso"));
+ assert.ok(page.includes("Concluir ativação"));
  assert.ok(workspace.includes('client.rpc("aviso_pilot_customer_ready"'));
 });
 test("only real accepted recipient receipts display evidence link",()=>{

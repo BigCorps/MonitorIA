@@ -25,13 +25,15 @@ Documentos removidos ou commits antigos explicam como chegamos até aqui, mas n�
 - VIP: `https://vip.monitoria.cam`.
 - Stack web: Next.js 16.3.8, React 19, TypeScript, Node 22.x, Supabase e Vercel.
 - Slogan: importar de `src/lib/app-config.ts`; nunca duplicar texto.
-- O produto é masculino: **o MonitorIA**.
+- Nome e identidade: **a MonitorIA** (feminino) em toda a experiência do cliente.
+- O slogan canônico é **“Sua câmera vê, a MonitorIA lembra!”**, sempre vindo de `src/lib/app-config.ts`.
+- Essa escolha é deliberada e permanente; não restaurar o masculino por inferência gramatical, sem autorização expressa do responsável.
 
 ## 3. Agent congelado
 
-O Core atual é **MonitorIA Agent 1.0.3**.
+O Core 1.0.3 permanece a fundação de compatibilidade. **O Agent 1.0.5 foi publicado oficialmente** na tag `agent-v1.0.5` (Windows 24/7 assinado, Store assinada, Linux x64 e ARM64), com manifesto de SHA-256 assinado Ed25519. Fonte: `docs/releases/MONITORIA-1.0.5-DISTRIBUTION.md`. A recomendação pública no painel permanece controlada por gate próprio até verificar URLs acessíveis sem autenticação.
 
-**Não alterar `agent/**`, installers, hosts nativos, FFmpeg local ou workflows de release do Agent** em Gates web/backend/comerciais. Melhorias de runtime local ficam em `docs/MONITORIA-AGENT-1.0.4-BACKLOG.md` e só entram numa atualização 1.0.4 consolidada.
+**Não alterar `agent/**`, instaladores, hosts nativos, FFmpeg local ou workflows de release do Agent** em tarefas web/backend/comerciais. Manter correções do Agent em branches e validar a versão atual antes de distribuir. A atualização dos instaladores exige gate e autorização de publicação.
 
 Atenção: `agent/package.json` ainda contém superfícies legadas 1.0.2. Não “corrigir” isso isoladamente. O contrato 1.0.3 usa `agent/src/index-v103.ts` e os workflows específicos de 1.0.3.
 
@@ -49,11 +51,15 @@ Fonte técnica: `src/ai/model-policy.ts`.
 
 - Standard: `gpt-5-nano`.
 - VIP: `gpt-6-luna` em piloto.
-- Um cliente Standard no plano Detalhada/`intensive` continua em nano.
+- Um cliente Standard no plano Detalhado/`intensive` continua em nano.
 - O vínculo com Projeto VIP, e não o plano `intensive`, seleciona Luna.
 - Vision com Luna usa reasoning `low`; nano mantém `minimal`.
 - Não promover Luna ao Standard sem aprovação explícita após os testes VIP.
 - Pesquisa IA continua determinística sempre que possível; OpenAI é fallback quando necessário.
+
+Piloto de imagens VIP autorizado em 26/10/2026: `MONITORIA_VIP_VISION_MODEL=inclusionAI/Ling-3.0-flash-VL`
+seleciona Ling via DeepInfra somente nas imagens VIP, incluindo perfil inicial.
+Standard e Pesquisa IA mantêm a política acima. Regras e reversão: `docs/operations/VIP-LING-PILOT.md`.
 
 ## 6. Supabase e Vercel
 
@@ -86,6 +92,14 @@ Evitar na UI comum: `ONVIF`, `RTSP`, `snapshot`, `frame`, `payload`, `token`, `e
 
 DVR e NVR podem aparecer. Mensagem de erro deve explicar o que o cliente pode fazer.
 
+## 8.1. Regra editorial obrigatória — gênero feminino
+
+- Tratar o nome próprio como **a MonitorIA**, **da MonitorIA**, **na MonitorIA**, **pela MonitorIA**, **à MonitorIA** em TODA comunicação voltada ao cliente: landing Standard/VIP, /teste, SEO/metadados, dashboard e onboarding, relatórios, Pesquisa IA, suporte, e-mails e notificações.
+- Manter o feminino mesmo quando se refira ao software ou serviço. Exemplo: “A MonitorIA encontrou...”, “dados da MonitorIA” e “A MonitorIA usa suas câmeras”.
+- “A plataforma MonitorIA”, “a Pesquisa IA” e “a câmera” continuam gramaticalmente femininos; não alterar identificadores técnicos, URLs, IDs, nomes de tabelas, APIs, templates, marcas ou a semântica de termos como “o agente”, “o sistema”, “o conector”.
+- **Exceção de integração aprovada:** o texto fixo do template Meta WhatsApp `monitoria_aviso_operacional_v1` deve continuar idêntico à versão aprovada até que `monitoria_aviso_operacional_v2`, redigida no feminino, esteja aprovada na Meta e configurada ponta a ponta. Não trocar texto nem nome de template já aprovado unilateralmente: isso pode interromper notificações de clientes. Todo novo template será no feminino.
+- Antes de publicar nova copy, executar busca regressiva por `o MonitorIA`, `do MonitorIA`, `no MonitorIA`, `pelo MonitorIA`, `ao MonitorIA` e variantes em maiúsculas/minúsculas, ignorando apenas referências históricas e a exceção de template acima. Adicionar testes quando a frase for central ou disparada por integrações.
+
 ## 9. Entrega e validação
 
 Fluxo oficial da BigCorps:
@@ -94,6 +108,7 @@ Fluxo oficial da BigCorps:
 - Alterações médias/grandes usam branch temporária. Alterações pequenas e seguras só podem ir direto para `main` com autorização explícita. Nunca fazer merge na `main` sem aprovação explícita.
 - Mudanças que exigem validação visual/web, depois de aprovadas, devem ser levadas à branch permanente `staging`, usada para Preview da Vercel. Não usar `staging` desnecessariamente para alterações sem validação visual.
 - GitHub Actions fazem parte da validação; executar somente workflows relevantes. No MonitorIA, não compilar Agent/Windows/Linux/release nativa quando a alteração for somente web, dashboard, CSS, texto, documentação ou configuração de agentes. O Agent 1.0.3 continua congelado.
+- Política anti-desperdício, obrigatório: ler `docs/operations/GITHUB-ACTIONS-COST-GATES.md` antes de editar CI, Agent ou criar workflows. Nunca reativar build Windows/Linux/assinatura em todo push ou PR. Para mudanças exclusivamente web/documentação, não executar gates nativos. Usar `workflow_dispatch` para suítes de upgrade nativo e releases; concorrência cancelável apenas para validação PR, nunca para builds assinados.
 - Executar check/test e build somente conforme o escopo da mudança. Build local pode depender de variáveis disponíveis somente na Vercel; nesse caso usar check/test + GitHub Actions/Vercel do mesmo SHA conforme aplicável. Verificar erros de runtime quando aplicável.
 
 Antes de considerar a implementação concluída, informar: branch, commit, arquivos alterados, testes executados, resultado, limitações/riscos e se está pronto para Preview, teste manual ou merge.

@@ -108,7 +108,7 @@ export function CameraConnectionControl({
             if (
               enabled &&
               !window.confirm(
-                `Desconectar “${cameraName}”? O MonitorIA deixará de coletar novos acontecimentos desta câmera, mas o cadastro e o histórico serão preservados.`,
+                `Desconectar “${cameraName}”? A MonitorIA deixará de coletar novos acontecimentos desta câmera, mas o cadastro e o histórico serão preservados.`,
               )
             ) {
               event.preventDefault();

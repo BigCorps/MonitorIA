@@ -1,3 +1,6 @@
+import { getComputerStorage } from "@/src/lib/computer-storage";
+import { Suspense } from "react";
+import { StorageLoading } from "./storage-loading";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -7,8 +10,7 @@ import {
   getOrganizationRetentionUsage,
   retentionPlanLabel,
 } from "@/src/lib/retention-data";
-import { DashboardSidebar } from "../dashboard-sidebar";
-import { DashboardSectionTabs } from "../dashboard-section-tabs";
+import { StorageShell } from "./storage-shell";
 import styles from "./storage.module.css";
 
 export const metadata = { title: "Dados armazenados | MonitorIA" };
@@ -30,7 +32,23 @@ export default async function StoragePage() {
 
   if (!organization) redirect("/onboarding");
 
-  const cameras = await getOrganizationRetentionUsage(organization.id);
+  return (
+    <StorageShell organizationName={organization.name} userEmail={user.email}>
+        <Suspense fallback={<StorageLoading />}>
+          <ComputerStorage organizationId={organization.id} />
+        </Suspense>
+        <Suspense fallback={<StorageLoading />}>
+          <StorageDetails organizationId={organization.id} />
+        </Suspense>
+    </StorageShell>
+  );
+}
+
+async function StorageDetails({ organizationId }: { organizationId: string }) {
+  let cameras;
+  try { cameras = await getOrganizationRetentionUsage(organizationId); }
+  catch { return <section className={styles.explanation} role="status"><div><h2>Armazenamento na MonitorIA</h2><p>Não foi possível consultar os dados agora. Seus arquivos continuam preservados. Recarregue a página para tentar novamente.</p><a href="/dashboard/storage">Tentar novamente</a></div></section>; }
+
   const totals = cameras.reduce(
     (result, camera) => ({
       events: result.events + camera.retainedEvents,
@@ -50,37 +68,13 @@ export default async function StoragePage() {
 
   const longestHistoryDays = cameras.length
     ? Math.max(...cameras.map((camera) => camera.metadataRetentionDays))
-    : 365;
+    : null;
 
-  return (
-    <main className="dashboard-shell">
-      <DashboardSidebar
-        organizationName={organization.name}
-        userEmail={user.email}
-        active="storage"
-      />
-
-      <section className={`dashboard-content ${styles.content}`}>
-        <header className="dashboard-header">
-          <div>
-            <span className="dashboard-eyebrow">
-              DADOS · {organization.name.toUpperCase()}
-            </span>
-            <h1>Dados armazenados</h1>
-            <p>
-              Veja o que fica disponível no histórico e por quanto tempo as
-              imagens e registros de cada fonte visual são mantidos.
-            </p>
-          </div>
-
-          <div className={styles.headerFact}>
-            <span>Histórico pesquisável</span>
-            <strong>até {longestHistoryDays} dias</strong>
-          </div>
-        </header>
-
-        <DashboardSectionTabs group="settings" />
-
+  return <>
+    <div className={styles.headerFact}>
+      <span>Armazenamento na MonitorIA · histórico pesquisável</span>
+      <strong>{longestHistoryDays === null ? "Consulte o plano de cada câmera" : `até ${longestHistoryDays} dias`}</strong>
+    </div>
         <section className={styles.summaryGrid} aria-label="Resumo dos dados armazenados">
           <article>
             <span>Acontecimentos salvos</span>
@@ -98,9 +92,9 @@ export default async function StoragePage() {
             <small>quando incluídos no plano</small>
           </article>
           <article>
-            <span>Espaço usado</span>
+            <span>Tamanho dos arquivos</span>
             <strong>{formatStorageBytes(totals.bytes)}</strong>
-            <small>imagens e vídeos armazenados</small>
+            <small>arquivos disponíveis na nuvem</small>
           </article>
         </section>
 
@@ -224,7 +218,23 @@ export default async function StoragePage() {
             </div>
           )}
         </section>
-      </section>
-    </main>
-  );
+  </>;
+}
+
+async function ComputerStorage({ organizationId }: { organizationId: string }) {
+  let computers;
+  try { computers = await getComputerStorage(organizationId); }
+  catch { return <section className={styles.cameraSection}><h2>Computadores de monitoramento</h2><p>Não foi possível consultar o espaço livre agora. Tente novamente em instantes.</p></section>; }
+  return <section className={styles.cameraSection} aria-label="Armazenamento dos computadores">
+    <div className={styles.sectionHeading}><div><span>NO SEU COMPUTADOR</span><h2>Espaço livre para o monitoramento</h2></div></div>
+    <p>Esta leitura é do computador que recebe as câmeras. O espaço também é compartilhado com outros programas e arquivos.</p>
+    {!computers.length ? <p>Nenhum computador conectado a esta organização.</p> : <div className={styles.cameraGrid}>{computers.map(c => <article key={c.id} className={styles.cameraCard}>
+      <h3>{c.name.replace(/^Agent\s+/i, "")}</h3>
+      <strong>{c.freeBytes === null ? "Espaço livre não informado" : `${formatStorageBytes(c.freeBytes)} livres`}</strong>
+      <p>Última leitura: {formatDate(c.recordedAt, "America/Sao_Paulo")}{!c.recent ? " · Informação desatualizada ou indisponível. Abra a MonitorIA no computador para atualizar." : ""}</p>
+      {c.warning && <p role="status">{c.warning === "critical" ? "Espaço crítico" : c.warning === "warning" ? "Pouco espaço livre" : "O espaço livre está ficando baixo"}. Libere espaço em outros arquivos para preservar os vídeos. Não apague a pasta da MonitorIA.</p>}
+    </article>)}</div>}
+    <p>Os vídeos mantidos no computador dependem dele estar ligado e conectado. O espaço livre não representa o tamanho dos arquivos da MonitorIA. A capacidade total do disco ainda não é informada.</p>
+    <Link href="/dashboard/installer">Ver computadores conectados</Link>
+  </section>;
 }

@@ -10,6 +10,7 @@ import { InstallationKeyRecovery } from "./installation-key-recovery";
 
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { SmartScreenNotice } from "@/src/components/installer/smartscreen-notice";
+import { IntegrationInstallerBanner } from "../integration-installer-banner";
 
 export const metadata = { title: "Instalação" };
 export const dynamic = "force-dynamic";
@@ -72,9 +73,9 @@ export default async function InstallerPage() {
             <span className="dashboard-eyebrow">
               INSTALAÇÃO · {organization.name.toUpperCase()}
             </span>
-            <h1>Conecte as câmeras ao MonitorIA</h1>
+            <h1>Conecte as câmeras à MonitorIA</h1>
             <p>
-              Escolha como este computador deve manter o MonitorIA ativo.
+              Escolha como este computador deve manter a MonitorIA ativo.
               Windows 24/7, Microsoft Store e Linux usam o mesmo núcleo de
               monitoramento.
             </p>
@@ -86,6 +87,8 @@ export default async function InstallerPage() {
         </header>
 
         <DashboardSectionTabs group="cameras" />
+
+        <IntegrationInstallerBanner />
 
         <div className={styles.metrics}>
           <article>
@@ -124,7 +127,7 @@ export default async function InstallerPage() {
                     <span className={styles.recommendedBadge}>RECOMENDADO 24/7</span>
                     <h3>MonitorIA 24/7</h3>
                   </div>
-                  <span className={styles.choiceTag}>Direto do MonitorIA</span>
+                  <span className={styles.choiceTag}>Direto da MonitorIA</span>
                 </div>
 
                 <p>
@@ -135,8 +138,8 @@ export default async function InstallerPage() {
 
                 <ul>
                   <li>Continua ativo sem usuário conectado.</li>
-                  <li>Ícone do MonitorIA aparece após o login.</li>
-                  <li>Atualizações chegam pelo canal oficial do MonitorIA.</li>
+                  <li>Ícone da MonitorIA aparece após o login.</li>
+                  <li>Atualizações chegam pelo canal oficial da MonitorIA.</li>
                 </ul>
 
                 {windows?.available ? (
@@ -158,7 +161,7 @@ export default async function InstallerPage() {
                 </div>
 
                 <p className={styles.securityFootnote}>
-                  Baixe esta edição somente pelo site ou painel oficial do
+                  Baixe esta edição somente pelo site ou painel oficial da
                   MonitorIA. O Windows ou seu antivírus pode analisar o arquivo;
                   não é necessário desativar a proteção do computador.
                 </p>
@@ -174,13 +177,13 @@ export default async function InstallerPage() {
                 </div>
 
                 <p>
-                  Instalação mais simples para computadores de uso normal. O
+                  Instalação mais simples para computadores de uso normal. A
                   MonitorIA começa depois que o usuário entra no Windows e
                   continua ativo enquanto essa sessão permanecer aberta.
                 </p>
 
                 <ul>
-                  <li>Instalação do MonitorIA sem privilégio administrativo.</li>
+                  <li>Instalação da MonitorIA sem privilégio administrativo.</li>
                   <li>Ícone de status na bandeja do Windows.</li>
                   <li>Atualizações seguem o canal da Microsoft Store.</li>
                 </ul>
@@ -227,7 +230,7 @@ export default async function InstallerPage() {
                   <tbody>
                     <tr>
                       <td>Onde instala</td>
-                      <td>Painel oficial do MonitorIA</td>
+                      <td>Painel oficial da MonitorIA</td>
                       <td>Microsoft Store</td>
                     </tr>
                     <tr>
@@ -252,7 +255,7 @@ export default async function InstallerPage() {
                     </tr>
                     <tr>
                       <td>Atualizações</td>
-                      <td>Canal oficial do MonitorIA</td>
+                      <td>Canal oficial da MonitorIA</td>
                       <td>Microsoft Store</td>
                     </tr>
                     <tr>
@@ -274,7 +277,7 @@ export default async function InstallerPage() {
               <li>
                 <span>1</span>
                 <div>
-                  <strong>Gere o código somente quando o MonitorIA pedir</strong>
+                  <strong>Gere o código somente quando a MonitorIA pedir</strong>
                   <p>
                     Em Câmeras, abra a câmera e gere o código de conexão. Ele
                     vale 15 minutos e só pode ser usado uma vez.
@@ -331,7 +334,7 @@ export default async function InstallerPage() {
                     cd monitoria-agent-linux-x64 &amp;&amp; sudo ./install.sh
                   </code>
                   <p>
-                    Ele configura o MonitorIA para iniciar automaticamente e
+                    Ele configura a MonitorIA para iniciar automaticamente e
                     pede o código de conexão no fim.
                   </p>
                 </div>
@@ -364,7 +367,7 @@ export default async function InstallerPage() {
             <div className={styles.cardHeading}>
               <div>
                 <span>COMPUTADORES CONECTADOS</span>
-                <h2>Computadores do MonitorIA</h2>
+                <h2>Computadores da MonitorIA</h2>
               </div>
             </div>
 

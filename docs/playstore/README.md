@@ -1,8 +1,8 @@
 # MonitorIA.cam
 
-**Sua câmera vê, o MonitorIA lembra!**
+**Sua câmera vê, a MonitorIA lembra!**
 
-O MonitorIA.cam transforma câmeras de segurança comuns em uma memória visual pesquisável. O vídeo contínuo permanece no equipamento do cliente; somente quadros selecionados de acontecimentos são enviados para análise.
+A MonitorIA.cam transforma câmeras de segurança comuns em uma memória visual pesquisável. O vídeo contínuo permanece no equipamento do cliente; somente quadros selecionados de acontecimentos são enviados para análise.
 
 > **Versão atual do repositório:** 0.8.2  
 > **Próximo marco:** v1.0.0 comercial  
@@ -10,7 +10,7 @@ O MonitorIA.cam transforma câmeras de segurança comuns em uma memória visual 
 
 ---
 
-## O que o MonitorIA faz
+## O que a MonitorIA faz
 
 O sistema acompanha câmeras já existentes, identifica acontecimentos e organiza informações como:
 
@@ -29,7 +29,7 @@ O usuário pode pesquisar situações sem assistir horas de gravação e usar o 
 
 ## O que ele não faz
 
-Na v1, o MonitorIA:
+Na v1, a MonitorIA:
 
 - não grava vídeo contínuo em nuvem;
 - não substitui o DVR/NVR;
@@ -47,9 +47,9 @@ Não existe mensalidade fixa por conta, empresa ou local. A cobrança é feita p
 
 | Plano | Mensalidade | Histórico pesquisável | Imagens preservadas | Clipe |
 |---|---:|---:|---:|---|
-| Essencial | R$ 39,90/câmera | 365 dias | 1 por acontecimento | — |
-| Atenta | R$ 79,90/câmera | 365 dias | 2 por acontecimento | — |
-| Detalhada | R$ 149,90/câmera | 365 dias | 3 por acontecimento | 15 segundos por 30 dias |
+| Econômico | R$ 39,90/câmera | 365 dias | 1 por acontecimento | — |
+| Equilibrado | R$ 79,90/câmera | 365 dias | 2 por acontecimento | — |
+| Detalhado | R$ 149,90/câmera | 365 dias | 3 por acontecimento | 15 segundos por 30 dias |
 
 A organização recebe:
 
@@ -366,7 +366,7 @@ Consulte `SEO-GEO-APLICACAO.md` antes de alterações que afetem rotas públicas
 
 # Estrutura de lançamento
 
-O MonitorIA não será divulgado amplamente enquanto os gates abaixo não estiverem aprovados:
+A MonitorIA não será divulgado amplamente enquanto os gates abaixo não estiverem aprovados:
 
 - trial automático;
 - Pix real;
@@ -388,6 +388,6 @@ O detalhamento e os critérios de aceite estão em [`PLANO-DE-PRODUCAO.md`](./PL
 # Identidade
 
 **MonitorIA.cam**  
-**Sua câmera vê, o MonitorIA lembra!**
+**Sua câmera vê, a MonitorIA lembra!**
 
 Desenvolvido pela **BigCorps Tecnologia**.

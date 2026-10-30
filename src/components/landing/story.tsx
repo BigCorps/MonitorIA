@@ -1,7 +1,5 @@
 import {
   problems,
-  retentionNote,
-  retentionScales,
   sectors,
   steps,
   understands,
@@ -62,28 +60,6 @@ export function Problem() {
           ))}
         </div>
 
-        {/* Prova do argumento acima. Reaproveita .includes como moldura e as
-            classes de régua (.scaleRow / .scaleTrack / .scaleMine) que já
-            existiam na seção de retenção. Nenhuma classe nova. */}
-        <div className={`${styles.includes} ${styles.reveal}`}>
-          <p className={styles.tableCaption}>Quanto tempo cada coisa sobrevive</p>
-
-          {retentionScales.map((scale) => (
-            <div className={styles.scaleRow} key={scale.label}>
-              <div className={styles.scaleHead}>
-                <strong>{scale.label}</strong>
-                <span className={styles.mono}>{scale.span}</span>
-              </div>
-              <div
-                className={`${styles.scaleTrack} ${scale.mine ? styles.scaleMine : ""}`}
-              >
-                <i style={{ width: scale.width }} />
-              </div>
-            </div>
-          ))}
-
-          <p className={styles.scaleNote}>{retentionNote}</p>
-        </div>
       </div>
     </section>
   );
@@ -100,8 +76,8 @@ export function HowItWorks() {
           </p>
           <h2 className={styles.h2}>Da instalação à primeira resposta.</h2>
           <p className={styles.lede}>
-            Você instala sozinho, sem taxa e sem visita técnica. O suporte no WhatsApp
-            existe para dúvida, não para você depender dele.
+            Instale o programa em um computador ou servidor compatível, conecte
+            as câmeras e pesquise acontecimentos registrados depois da ativação.
           </p>
         </div>
 
@@ -206,8 +182,8 @@ export function Understands() {
           </p>
           <h2 className={styles.h2}>Ele não só guarda. Ele entende.</h2>
           <p className={styles.lede}>
-            Cada imagem vira informação organizada. O MonitorIA junta os acontecimentos
-            soltos, aprende a rotina da sua operação e avisa quando algo sai do normal.
+            A MonitorIA organiza os acontecimentos registrados e ajuda
+            a pesquisar rotinas, relacionar fatos e acompanhar a saúde das câmeras.
           </p>
         </div>
 

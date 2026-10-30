@@ -1,3 +1,4 @@
+import { ffmpegRtspTransportArgs } from "./v106/rtsp-transport.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { sanitizeFfmpegError } from "./ffmpeg.js";
 import type { NormalizedPoint } from "./types.js";
@@ -531,8 +532,7 @@ export function startMotionSampler(options: {
     "-hide_banner",
     "-loglevel",
     "error",
-    "-rtsp_transport",
-    "tcp",
+    ...ffmpegRtspTransportArgs(options.rtspUrl),
     "-i",
     options.rtspUrl,
     "-map",

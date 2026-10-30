@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolvePaths } from "../paths.js";
 import { sanitizeFfmpegError } from "../ffmpeg.js";
+import { ffmpegRtspTransportArgs } from "../v106/rtsp-transport.js";
 import { resolveFfprobe } from "../discovery/binaries.js";
 import { MOTION_HEIGHT, MOTION_WIDTH } from "../motion.js";
 import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTERVAL_MS } from "../v104/rtsp-continuity.js";
@@ -182,7 +183,12 @@ export class CameraTimeline {
       mkdir(this.directory, { recursive: true }),
       mkdir(this.evidenceRoot, { recursive: true }),
     ]);
-    await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+    try {
+      await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+    } catch (error) {
+      if (!v104RtspContinuityEnabled()) throw error;
+      this.options.log(`Limpeza local de vídeos adiada; a câmera seguirá monitorando: ${error instanceof Error ? error.message : String(error)}`);
+    }
     void this.recoverPreservedEvidence();
     this.spawn();
     if (v104RtspContinuityEnabled()) {
@@ -193,7 +199,14 @@ export class CameraTimeline {
       this.rtspWatchdog.unref?.();
     }
     this.pruneTimer = setInterval(() => {
-      void managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      const cleanup = managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      if (v104RtspContinuityEnabled()) {
+        void cleanup.catch((error) => {
+          this.options.log(`Limpeza local de vídeos adiada; capturas mantidas: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      } else {
+        void cleanup;
+      }
       void this.recoverPreservedEvidence();
     }, 60_000);
   }
@@ -226,7 +239,7 @@ export class CameraTimeline {
     // segmentos H.264/H.265 originais para a timeline. Não existe filtro fps:
     // o throttle é pelo relógio local, corrigindo repetição/congelamento da 1.0.1.
     const args = [
-      "-hide_banner", "-loglevel", "warning", "-rtsp_transport", "tcp", "-i", this.options.rtspUrl,
+      "-hide_banner", "-loglevel", "warning", ...ffmpegRtspTransportArgs(this.options.rtspUrl), "-i", this.options.rtspUrl,
       "-map", "0:v:0", "-an",
       "-vf", `scale=${MOTION_WIDTH}:${MOTION_HEIGHT}:force_original_aspect_ratio=decrease,pad=${MOTION_WIDTH}:${MOTION_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,format=gray`,
       "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",

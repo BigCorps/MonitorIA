@@ -542,9 +542,14 @@
 }
 
 .composer > p {
-  margin: 0 0 7px;
-  color: #b4233d;
-  font-size: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #dbe8e8;
+  border-radius: 10px;
+  background: #f8fbfa;
+  color: #445d60;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .composer > div {

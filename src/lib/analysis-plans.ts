@@ -1,7 +1,7 @@
 export const CAMERA_ANALYSIS_PLANS = {
   basic: {
     code: "basic",
-    label: "Essencial",
+    label: "Econômico",
     description:
       "Um quadro principal e análise compacta para áreas de menor movimento.",
     captureIntervalSeconds: 3,
@@ -15,7 +15,7 @@ export const CAMERA_ANALYSIS_PLANS = {
   },
   standard: {
     code: "standard",
-    label: "Atenta",
+    label: "Equilibrado",
     description:
       "Até três quadros e equilíbrio entre contexto, precisão e custo.",
     captureIntervalSeconds: 1,
@@ -29,7 +29,7 @@ export const CAMERA_ANALYSIS_PLANS = {
   },
   intensive: {
     code: "intensive",
-    label: "Detalhada",
+    label: "Detalhado",
     description:
       "Até quatro quadros para reconstruir acontecimentos rápidos ou críticos.",
     captureIntervalSeconds: 1,

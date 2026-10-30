@@ -51,7 +51,7 @@ export default async function RecordingsPage({ searchParams }: Props) {
             <span className="dashboard-eyebrow">
               GRAVAÇÕES · {organization.name.toUpperCase()}
             </span>
-            <h1>Teste o MonitorIA com uma gravação</h1>
+            <h1>Teste a MonitorIA com uma gravação</h1>
             <p>
               Escolha um vídeo que você já tem e veja os acontecimentos
               importantes organizados em poucos minutos. No teste grátis,

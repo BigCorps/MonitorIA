@@ -10,6 +10,7 @@ type VipLeadNotificationInput = {
   companyName: string;
   phone: string;
   projectKind: string;
+  commercialInterest: "vip_project" | "reseller" | "white_label";
   expectedCameraCount: number;
   objective: string | null;
   sellerName: string | null;
@@ -104,21 +105,26 @@ export async function notifyVipLeadRequest(input: VipLeadNotificationInput) {
   const sellerEmail = input.sellerEmail?.trim().toLowerCase() || null;
   const sellerName = input.sellerName?.trim() || "Especialista VIP";
   const objective = input.objective?.trim() || "Não informado";
+  const interestName = input.commercialInterest === "reseller" ? "Revenda" :
+    input.commercialInterest === "white_label" ? "White Label" : "Projeto VIP";
+  const cameraDescription = input.commercialInterest === "vip_project"
+    ? String(input.expectedCameraCount) : "Não se aplica a consultas de parceria";
   const commercialUrl = `${appConfig.url}/comercial/vip`;
 
   const seller: MailResult = sellerEmail
     ? await sendEmail({
         to: sellerEmail,
-        subject: `[MonitorIA VIP] Novo interesse — ${input.companyName}`,
+        subject: `[MonitorIA VIP] ${interestName} — ${input.companyName}`,
         text: [
-          "Novo interesse recebido pela landing do MonitorIA VIP.",
+          "Novo interesse recebido pela landing da MonitorIA VIP.",
           "",
           `Empresa: ${input.companyName}`,
           `Contato: ${input.leadName}`,
           `E-mail: ${input.leadEmail}`,
           `Telefone: ${input.phone}`,
+          `Interesse: ${interestName}`,
           `Projeto: ${kindLabel(input.projectKind)}`,
-          `Câmeras previstas: ${input.expectedCameraCount}`,
+          `Câmeras previstas: ${cameraDescription}`,
           `Objetivo: ${objective}`,
           "",
           `Abrir carteira VIP: ${commercialUrl}`,
@@ -132,7 +138,8 @@ export async function notifyVipLeadRequest(input: VipLeadNotificationInput) {
             <tr><td style="color:#8f8d86">E-mail</td><td>${escapeHtml(input.leadEmail)}</td></tr>
             <tr><td style="color:#8f8d86">Telefone</td><td>${escapeHtml(input.phone)}</td></tr>
             <tr><td style="color:#8f8d86">Projeto</td><td>${escapeHtml(kindLabel(input.projectKind))}</td></tr>
-            <tr><td style="color:#8f8d86">Câmeras previstas</td><td><strong>${input.expectedCameraCount}</strong></td></tr>
+            <tr><td style="color:#8f8d86">Interesse</td><td><strong>${escapeHtml(interestName)}</strong></td></tr>
+            <tr><td style="color:#8f8d86">Câmeras previstas</td><td><strong>${escapeHtml(cameraDescription)}</strong></td></tr>
           </table>
           <div style="margin-top:18px;padding:14px;border:1px solid rgba(220,180,77,.22);border-radius:10px;background:#11100c">
             <div style="font-size:11px;color:#b98d2c;font-weight:800;letter-spacing:.08em">OBJETIVO</div>
@@ -146,12 +153,12 @@ export async function notifyVipLeadRequest(input: VipLeadNotificationInput) {
 
   const lead = await sendEmail({
     to: input.leadEmail,
-    subject: "Recebemos seu interesse no MonitorIA VIP",
+    subject: "Recebemos seu interesse na MonitorIA VIP",
     text: [
       `Olá, ${input.leadName}.`,
       "",
-      `Recebemos o interesse da ${input.companyName} no MonitorIA VIP.`,
-      `Seu projeto informou aproximadamente ${input.expectedCameraCount} câmeras.`,
+      `Recebemos o interesse da ${input.companyName} na MonitorIA VIP.`,
+      input.commercialInterest === "vip_project" ? `Seu projeto informou aproximadamente ${input.expectedCameraCount} câmeras.` : `Interesse em ${interestName} sob avaliação individual.`,
       "",
       `${sellerName} recebeu seus dados e dará continuidade ao contato.`,
       "",

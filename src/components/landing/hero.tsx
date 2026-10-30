@@ -8,18 +8,8 @@ import { SceneHero } from "./scenes";
 import styles from "./landing.module.css";
 import playStoreStyles from "./play-store.module.css";
 
-const accountCta: Cta = {
-  label: "Acessar minha Conta",
-  href: "/dashboard",
-  external: false,
-};
-
-const heroPrimaryCta: Cta = {
-  ...primaryCta,
-  label: primaryCta.href.startsWith("/login")
-    ? "Testar nas minhas câmeras"
-    : primaryCta.label,
-};
+const heroPrimaryCta: Cta = { ...primaryCta, label: "Testar grátis" };
+const heroSecondaryCta: Cta = { label: "Ver como funciona", href: "#demonstracao", external: false };
 
 const playStoreUrl =
   "https://play.google.com/store/apps/details?id=cam.monitoria.twa";
@@ -46,6 +36,7 @@ export function LandingHeader() {
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
         <Link href="#planos">Planos</Link>
+        <Link href="/teste">Verificar câmeras</Link>
         <Link href="/recursos">Recursos</Link>
         <Link href="#duvidas">Dúvidas</Link>
       </nav>
@@ -55,7 +46,7 @@ export function LandingHeader() {
           href={playStoreUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Baixar o MonitorIA no Google Play"
+          aria-label="Baixar a MonitorIA no Google Play"
         >
           <img
             className={playStoreStyles.storeBadge}
@@ -71,7 +62,7 @@ export function LandingHeader() {
           href={microsoftStoreUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Baixar o MonitorIA na Microsoft Store"
+          aria-label="Baixar a MonitorIA na Microsoft Store"
         >
           <img
             className={playStoreStyles.storeBadge}
@@ -86,7 +77,7 @@ export function LandingHeader() {
           Entrar
         </Link>
         <a className={playStoreStyles.vipShortcut} href={vipConfig.url}
-          aria-label="Conhecer o MonitorIA VIP" title="MonitorIA VIP">
+          aria-label="Conhecer a MonitorIA VIP" title="MonitorIA VIP">
           VIP
         </a>
       </div>
@@ -134,7 +125,7 @@ export function Hero() {
           <div className={styles.heroIntro}>
           <p className={styles.eyebrow}>
             <span className={styles.eyebrowTime}>08:12</span>
-            <span>Algo aconteceu. Você precisa da resposta.</span>
+            <span>Suas câmeras, agora pesquisáveis.</span>
           </p>
 
           <h1 className={styles.h1}>
@@ -145,31 +136,16 @@ export function Hero() {
 
           <div className={styles.heroDetails}>
             <p className={styles.lede}>
-            Em vez de rebobinar horas de DVR, pesquise o que aconteceu e chegue ao horário certo,
-            às evidências e ao trecho que importa. Utilize nossa Pesquisa IA ou conecte via MCP ao ChatGPT, Claude e outras IAs.
-          </p>
-
-          <p
-            className={styles.trialNote}
-            style={{
-              marginTop: "18px",
-              color: "var(--mint)",
-              fontWeight: 700,
-            }}
-          >
-            Teste em tempo real e configure tudo sozinho em cerca de 10 minutos, sem precisar de técnico ou especialista.
-            Se precisar de ajuda, basta chamar o suporte em tempo real.
-          </p>
-
-          <p className={styles.trialNote} style={{ marginTop: "14px" }}>
-            {compatibility.short}
-          </p>
+              <strong>Suas câmeras já gravam. Agora você pode perguntar o que aconteceu.</strong>{" "}
+              Encontre acontecimentos com IA, sem assistir a horas de gravação.
+            </p>
+            <p className={styles.trialNote}>{compatibility.short}</p>
           </div>
         </div>
 
         <div className={`${styles.actions} ${styles.heroActions}`}>
           <CtaLink cta={heroPrimaryCta} variant="primary" />
-          <CtaLink cta={accountCta} variant="ghost" />
+          <CtaLink cta={heroSecondaryCta} variant="ghost" />
         </div>
 
         <MediaSlot className={styles.heroMedia} label="Painel · Entrada principal">
@@ -178,20 +154,16 @@ export function Hero() {
 
         <dl className={`${styles.proof} ${styles.stagger} ${styles.heroProof}`}>
             <div className={styles.proofItem}>
-              <strong className={styles.mono}>R$ 39,90*</strong>
-              <span>Valor acessivel por câmera. Sem mensalidade fixa. *a partir</span>
+              <strong className={styles.mono}>A partir de R$ 39,90</strong>
+              <span>Por câmera ativa, a cada 30 dias. Sem mensalidade fixa.</span>
             </div>
             <div className={styles.proofItem}>
               <strong className={styles.mono}>365 dias</strong>
               <span>Histórico pesquisável e análises em todos os planos.</span>
             </div>
             <div className={styles.proofItem}>
-              <strong>Sem cartão</strong>
-              <span>Pague facilmente com Pix e sem renovação automática.</span>
-            </div>
-            <div className={styles.proofItem}>
-              <strong>Suas câmeras</strong>
-              <span>DVR ou câmera de Aplicativo. Nenhum equipamento novo para comprar.</span>
+              <strong>Teste sem cartão</strong>
+              <span>24 horas com 1 câmera ou 60 minutos com até 6.</span>
             </div>
         </dl>
       </div>

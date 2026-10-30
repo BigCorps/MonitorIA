@@ -1,0 +1,36 @@
+/** Separate pilot download; never replaces the ordinary Windows installer. */
+export const INTEGRATION_WINDOWS_INSTALLER_URL =
+  "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/pdv-pilot-b0136683ea9b-40868863727/MonitorIA-PDV-Pilot-1.0.6-b0136683ea9b.exe";
+
+export type IntegrationInstallerDependencies = {
+  getUser(): Promise<{ id: string } | null>;
+  getOrganization(userId: string): Promise<{ id: string } | null>;
+  hasMembership(userId: string, organizationId: string): Promise<boolean>;
+  getConnection(organizationId: string): Promise<{ id: string; status: string } | null>;
+};
+
+export type IntegrationInstallerResult =
+  | { status: "available"; url: string }
+  | { status: "authentication_required" | "integration_required" | "unavailable" };
+
+export async function resolveIntegrationWindowsInstaller(
+  deps: IntegrationInstallerDependencies,
+): Promise<IntegrationInstallerResult> {
+  try {
+    const user = await deps.getUser();
+    if (!user) return { status: "authentication_required" };
+    const organization = await deps.getOrganization(user.id);
+    if (!organization || !await deps.hasMembership(user.id, organization.id)) {
+      return { status: "integration_required" };
+    }
+    const connection = await deps.getConnection(organization.id);
+    // Paused is a configured connection awaiting activation, not a missing one.
+    if (!connection?.id || !["paused", "active"].includes(connection.status)) {
+      return { status: "integration_required" };
+    }
+    return { status: "available", url: INTEGRATION_WINDOWS_INSTALLER_URL };
+  } catch {
+    // Missing schema, credentials or query failures must not expose the offer.
+    return { status: "unavailable" };
+  }
+}
