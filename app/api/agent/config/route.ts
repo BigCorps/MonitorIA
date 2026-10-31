@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { loadIntegrationAssignments } from "@/src/pdv-legal/integration-assignment";
-import { loadIntegrationCaptureZones } from "@/src/pdv-legal/integration-capture-zones";
+import { loadIntegrationAssignmentGroups } from "@/src/pdv-legal/integration-assignment";
+import { loadIntegrationCaptureSlots } from "@/src/pdv-legal/integration-capture-zones";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { openCredentials } from "@/src/lib/discovery-crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -479,8 +479,8 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const integrationAssignments=await loadIntegrationAssignments(supabase,agent.organizationId,cameras.map(camera=>camera.id));
-  const integrationZones=await loadIntegrationCaptureZones(supabase,agent.organizationId,integrationAssignments);
+  const integrationAssignments=await loadIntegrationAssignmentGroups(supabase,agent.organizationId,cameras.map(camera=>camera.id));
+  const integrationSlots=await loadIntegrationCaptureSlots(supabase,agent.organizationId,integrationAssignments);
   const discovery = await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
@@ -488,7 +488,17 @@ export async function GET(request: NextRequest) {
       ok: true,
       configVersion: 4,
       agent: { id: agent.id, name: agent.name },
-      cameras: cameras.map(camera=>integrationAssignments[camera.id]?{...camera,integrationCaptureAssignment:integrationAssignments[camera.id],...(integrationZones[camera.id]?{integrationCaptureZone:integrationZones[camera.id]}:{})}:camera),
+      cameras: cameras.map(camera=>{
+        const slots=integrationSlots[camera.id]??[];
+        if(!slots.length)return camera;
+        // Older single-zone Agent reads the legacy fields. Multi-zone Agents
+        // must explicitly consume integrationCaptures and run per-zone watchers.
+        return {...camera,integrationCaptures:slots,
+          ...(slots.length===1?{
+            integrationCaptureAssignment:slots[0]!.assignment,
+            integrationCaptureZone:slots[0]!.zone
+          }:{})};
+      }),
       discovery: discovery.pending,
       pollSeconds: discovery.active ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
       serverTime: new Date().toISOString(),
