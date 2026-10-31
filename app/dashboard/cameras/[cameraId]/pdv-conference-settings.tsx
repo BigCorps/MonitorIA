@@ -18,9 +18,14 @@ export async function PdvConferenceSettings(props: {
     .select("id").eq("organization_id", props.organizationId).eq("status","paused").maybeSingle();
   if (error || !connection) return null;
   const branches = getAuthorizedPdvBranches(process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON, props.organizationId);
-  const { data: binding } = await admin.from("pdv_legal_camera_bindings")
-    .select("branch_code,terminal_id,zone_id").eq("organization_id", props.organizationId)
-    .eq("camera_id", props.cameraId).maybeSingle();
+  const [{data:bindings},{data:zoneRows}]=await Promise.all([
+    admin.from("pdv_legal_camera_bindings")
+      .select("branch_code,terminal_id,zone_id").eq("organization_id",props.organizationId)
+      .eq("camera_id",props.cameraId).limit(50),
+    admin.from("camera_zones").select("id,name").eq("organization_id",props.organizationId)
+      .eq("zone_type","service").in("id",props.zones.map(z=>z.id)),
+  ]);
+  const serviceZones=(zoneRows??[]).filter(z=>props.zones.some(p=>p.id===z.id));
   const now=new Date();
   const activity=await loadPdvMonitoringSales({
     organizationId:props.organizationId,selectedCameraIds:[props.cameraId],
@@ -34,16 +39,26 @@ export async function PdvConferenceSettings(props: {
       <span className="status-chip">{activity.connected ? "Acompanhando vendas" : "Aguardando a câmera"}</span>
     </div>
     <p style={{fontSize:12,lineHeight:1.6}}>
-      Escolha o caixa que esta câmera acompanha e a área onde os produtos são apresentados.
+      Associe cada caixa à sua zona de serviço, sem incluir áreas de exclusão.
+      A importação fiscal armazena cupons e quantidades; a validação visual exige
+      sequências temporais, calibração e evidência verificável.
       {activity.connected
-        ? " As vendas desse caixa poderão aparecer junto aos acontecimentos."
-        : " A conferência começará quando a câmera e a conexão estiverem prontas."}
+        ? " Os cupons importados ficam disponíveis mesmo se o vídeo for interrompido."
+        : " A conferência visual permanecerá inconclusiva até a homologação."}
     </p>
-    {!branches.length ? <p>As filiais e os terminais aguardam validação da conexão.</p> : props.zones.length
-      ? <PdvConferenceForm cameraId={props.cameraId} zones={props.zones}
-          branches={branches}
-          branchCode={String(binding?.branch_code??"")} terminalId={String(binding?.terminal_id??"")}
-          zoneId={String(binding?.zone_id??"")}/>
-      : <p>Configure e aprove primeiro uma zona no <Link href="#perfil-inteligente">perfil inteligente da câmera</Link>.</p>}
+    {!branches.length ? <p>As filiais e os terminais aguardam validação da conexão.</p> : serviceZones.length
+      ? <div style={{display:"grid",gap:20}}>
+          {serviceZones.map(zone=>{
+            const binding=bindings?.find(b=>b.zone_id===zone.id);
+            return <div key={zone.id} style={{borderTop:"1px solid #dae1e5",paddingTop:14}}>
+              <h3 style={{fontSize:14,marginBottom:10}}>{zone.name}</h3>
+              <PdvConferenceForm cameraId={props.cameraId} zones={[zone]}
+                branches={branches}
+                branchCode={String(binding?.branch_code??"")} terminalId={String(binding?.terminal_id??"")}
+                zoneId={zone.id}/>
+            </div>;
+          })}
+        </div>
+      : <p>Configure e aprove primeiro uma zona de serviço no <Link href="#perfil-inteligente">perfil inteligente da câmera</Link>.</p>}
   </section>;
 }
