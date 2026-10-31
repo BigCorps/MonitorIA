@@ -29,7 +29,7 @@ PACKAGE="$OUT/monitoria-agent-pdv-linux-x64-1.0.6-${SOURCE:0:12}"
 export LD_LIBRARY_PATH="$PACKAGE/ffmpeg/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export MONITORIA_FFMPEG_PATH="$PACKAGE/ffmpeg/ffmpeg" MONITORIA_FFPROBE_PATH="$PACKAGE/ffmpeg/ffprobe"
 export PATH="$PACKAGE/ffmpeg:$PATH"
-node --import tsx --test --test-concurrency=2 test/agent-integration-*.test.ts test/agent-pdv-pilot-package.test.ts test/agent-pdv-linux-temporal-parity.test.ts test/agent-pdv-linux-rtsp.test.ts
+node --import tsx --test --test-concurrency=2 test/agent-integration-*.test.ts test/agent-pdv-pilot-package.test.ts test/agent-pdv-linux-temporal-parity.test.ts test/agent-pdv-linux-rtsp.test.ts test/agent-pdv-linux-dual-rtsp.test.ts test/agent-linux-multi-zone-capture.test.ts
 python3 "$PACKAGE/install.py" --check
 (cd "$OUT" && sha256sum --check SHA256SUMS.txt)
 printf '\nValidated Linux integration package only. NO installation, publication or activation performed.\n'
