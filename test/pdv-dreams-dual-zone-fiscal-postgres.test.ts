@@ -60,7 +60,7 @@ test("revoked operational access, read budget or ignore zones cannot start fisca
   try{
    await db.query("insert into pdv_legal_camera_bindings(organization_id,camera_id,zone_id,branch_code,terminal_id,status) values($1,$2,$3,'37766',$4,'draft')",[org,cam,zoneR,termR]);
    await db.exec(sqlUpdate);
-   const r=await db.query("select public.pdv_legal_begin_fiscal_sync($1,'37766') started",[org]);
+   const r=await db.query<{started:string|null}>("select public.pdv_legal_begin_fiscal_sync($1,'37766') started",[org]);
    assert.equal(r.rows[0]!.started,null);
   }finally{await db.close();}
  }
