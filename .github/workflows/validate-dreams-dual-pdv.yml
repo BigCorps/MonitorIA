@@ -1,0 +1,38 @@
+name: Validate Dreams dual-PDV fiscal integration
+on:
+  push:
+    branches:
+      - fix/dreams-dual-pdv-fiscal-main
+    paths:
+      - 'src/pdv-legal/**'
+      - 'app/api/agent/config/route.ts'
+      - 'app/api/pdv/temporal/readiness/route.ts'
+      - 'app/dashboard/cameras/**/pdv-conference-*.ts*'
+      - 'supabase/migrations/20261030224000_pdv_dreams_dual_terminal_fiscal_sync.sql'
+      - 'test/pdv-*'
+      - '.github/workflows/validate-dreams-dual-pdv.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts=false
+      - name: Targeted unit and PostgreSQL regressions
+        run: |
+          node --import tsx --test \
+            test/pdv-integration-assignment.test.ts \
+            test/pdv-integration-capture-zones.test.ts \
+            test/pdv-legal-live-sync.test.ts \
+            test/pdv-dreams-dual-zone-fiscal-postgres.test.ts \
+            test/pdv-legal-lease-postgres.test.ts \
+            test/pdv-legal-atomic-batch-postgres.test.ts \
+            test/pdv-legal-storage-postgres.test.ts \
+            test/pdv-temporal-reconciliation.test.ts
