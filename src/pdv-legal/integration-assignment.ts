@@ -13,7 +13,7 @@ function polygon(value:unknown):string|null{
 }
 /** Called only with the organization and camera list from authenticated agent config.
  * This grants a short capture capability, never certifies media timestamps. */
-export async function loadIntegrationAssignments(admin:Pick<SupabaseClient,"from">,organizationId:string,cameraIds:readonly string[],options?:{env?:Readonly<Record<string,string|undefined>>;nowMs?:number}):Promise<Record<string,IntegrationCaptureAssignment>>{
+export async function loadIntegrationAssignmentGroups(admin:Pick<SupabaseClient,"from">,organizationId:string,cameraIds:readonly string[],options?:{env?:Readonly<Record<string,string|undefined>>;nowMs?:number}):Promise<Record<string,IntegrationCaptureAssignment[]>>{
  const env=options?.env??process.env,now=options?.nowMs??Date.now();
  const relativeMode=env.PDV_TEMPORAL_API_ENABLED==="true";
  if((!relativeMode&&env.PDV_INTEGRATION_AGENT_ENABLED!=="true")||env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId||!uuid.test(organizationId)||!Number.isFinite(now)||cameraIds.length<1||cameraIds.length>32||cameraIds.some(id=>!uuid.test(id))||new Set(cameraIds).size!==cameraIds.length)return {};
@@ -25,17 +25,22 @@ export async function loadIntegrationAssignments(admin:Pick<SupabaseClient,"from
    q("pdv_legal_camera_bindings").select("camera_id,zone_id,branch_code,terminal_id,status").eq("organization_id",organizationId).eq("status","draft").limit(101).abortSignal(signal),
   ]);
   if(connection.error||gate.error||bindings.error||!connection.data||!uuid.test(String(connection.data.id))||connection.data.status!=="paused"||gate.data?.enabled!==true||!bindings.data?.length||bindings.data.length>100)return {};
-  const out:Record<string,IntegrationCaptureAssignment>={};
+  const out:Record<string,IntegrationCaptureAssignment[]>={};
   for(const b of bindings.data){
    const cameraId=String(b.camera_id),zoneId=String(b.zone_id),branchId=String(b.branch_code),terminalId=String(b.terminal_id).toUpperCase();
-   if(bindings.data.filter(x=>String(x.camera_id)===cameraId).length!==1||!cameraIds.includes(cameraId)||!uuid.test(zoneId)||!/^[A-F0-9]{12}$/.test(terminalId)||!isAuthorizedPdvTerminal(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,branchId,terminalId)||bindings.data.filter(x=>String(x.branch_code)===branchId&&String(x.terminal_id).toUpperCase()===terminalId).length!==1)continue;
+   const cameraBindings=bindings.data.filter(x=>String(x.camera_id)===cameraId);
+   if(cameraBindings.length>4||
+      cameraBindings.some((x,i)=>cameraBindings.findIndex(y=>String(y.zone_id)===String(x.zone_id))!==i)||
+      !cameraIds.includes(cameraId)||!uuid.test(zoneId)||!/^[A-F0-9]{12}$/.test(terminalId)||
+      !isAuthorizedPdvTerminal(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,branchId,terminalId)||
+      bindings.data.filter(x=>String(x.branch_code)===branchId&&String(x.terminal_id).toUpperCase()===terminalId).length!==1)continue;
    const [camera,rights,zone,calibrations]=await Promise.all([
     q("cameras").select("id,pairing_status,operational_access_enabled").eq("organization_id",organizationId).eq("id",cameraId).abortSignal(signal).maybeSingle(),
     q("camera_entitlements").select("monitoring_allowed,clip_enabled,capture_ends_at").eq("organization_id",organizationId).eq("camera_id",cameraId).abortSignal(signal).maybeSingle(),
-    q("camera_zones").select("camera_profile_id,polygon").eq("organization_id",organizationId).eq("id",zoneId).abortSignal(signal).maybeSingle(),
+    q("camera_zones").select("camera_profile_id,polygon,zone_type").eq("organization_id",organizationId).eq("id",zoneId).abortSignal(signal).maybeSingle(),
     relativeMode?Promise.resolve({data:[],error:null}):q("pdv_visual_calibrations").select("id,profile_id,zone_polygon,measured_at,clock_offset_seconds,uncertainty_ms,approval_reference").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("zone_id",zoneId).eq("branch_code",branchId).eq("terminal_id",terminalId).eq("approved",true).is("revoked_at",null).order("measured_at",{ascending:false}).limit(2).abortSignal(signal),
    ]);
-   if(camera.error||rights.error||zone.error||calibrations.error||camera.data?.pairing_status!=="paired"||camera.data?.operational_access_enabled!==true||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||!zone.data||(!relativeMode&&!calibrations.data?.length))continue;
+   if(camera.error||rights.error||zone.error||calibrations.error||camera.data?.pairing_status!=="paired"||camera.data?.operational_access_enabled!==true||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||!zone.data||zone.data.zone_type!=="service"||(!relativeMode&&!calibrations.data?.length))continue;
    const entitlementEnd=rights.data.capture_ends_at===null?Infinity:Date.parse(String(rights.data.capture_ends_at));
    if(!(entitlementEnd>now))continue;
    if(relativeMode){
@@ -43,7 +48,7 @@ export async function loadIntegrationAssignments(admin:Pick<SupabaseClient,"from
     const profile=await q("camera_profiles").select("id").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("id",zone.data.camera_profile_id).eq("is_active",true).abortSignal(signal).maybeSingle();
     if(profile.error||!profile.data)continue;
     const expires=Math.min(now+300000,entitlementEnd);
-    out[cameraId]={contractVersion:1,integrationId:String(connection.data.id),organizationId,cameraId,zoneId,branchId,terminalId,enabled:true,validFrom:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString(),capabilities:["pdv_temporal_v1"],consentReference:String(connection.data.id),maxGapMs:500};
+    (out[cameraId]??=[]).push({contractVersion:1,integrationId:String(connection.data.id),organizationId,cameraId,zoneId,branchId,terminalId,enabled:true,validFrom:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString(),capabilities:["pdv_temporal_v1"],consentReference:String(connection.data.id),maxGapMs:500});
     continue;
    }
    if(calibrations.data.length>1&&calibrations.data[0]!.measured_at===calibrations.data[1]!.measured_at)continue;
@@ -52,8 +57,22 @@ export async function loadIntegrationAssignments(admin:Pick<SupabaseClient,"from
    const profile=await q("camera_profiles").select("id").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("id",cal.profile_id).eq("is_active",true).abortSignal(signal).maybeSingle();
    if(profile.error||!profile.data)continue;
    const expires=Math.min(now+300000,measured+86400000,entitlementEnd);if(expires<=now)continue;
-   out[cameraId]={contractVersion:1,integrationId:String(connection.data.id),organizationId,cameraId,zoneId,branchId,terminalId,enabled:true,validFrom:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString(),capabilities:["pdv_temporal_v1"],consentReference:String(cal.id),maxGapMs:500};
+   (out[cameraId]??=[]).push({contractVersion:1,integrationId:String(connection.data.id),organizationId,cameraId,zoneId,branchId,terminalId,enabled:true,validFrom:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString(),capabilities:["pdv_temporal_v1"],consentReference:String(cal.id),maxGapMs:500});
   }
   return out;
  }catch{return {};}
+}
+
+/** Compatibility contract for Agents with a single PDV activity watcher.
+ * Multi-zone cameras do NOT receive a misleading singleton capability. */
+export async function loadIntegrationAssignments(
+ admin:Pick<SupabaseClient,"from">,organizationId:string,cameraIds:readonly string[],
+ options?:{env?:Readonly<Record<string,string|undefined>>;nowMs?:number}
+):Promise<Record<string,IntegrationCaptureAssignment>>{
+ const groups=await loadIntegrationAssignmentGroups(admin,organizationId,cameraIds,options);
+ const singleton:Record<string,IntegrationCaptureAssignment>={};
+ for(const [cameraId,assignments] of Object.entries(groups)){
+  if(assignments.length===1)singleton[cameraId]=assignments[0]!;
+ }
+ return singleton;
 }
