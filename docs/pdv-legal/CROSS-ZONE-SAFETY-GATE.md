@@ -37,3 +37,28 @@ PG17.6 nativo isolado:14 testes aprovados, incluindo aplicação integral/repeti
 Sobrecarga: o escritor fiscal legado usa LOOP/INSERT por item (limite3000); portanto AFTER STATEMENT ainda dispara por item nesse caminho. Benchmark nativo sintético de3000 INSERTs individuais e300 sessões retidas com2 quadros:3,385s incluindo docker/psql. Não é p50/p95 nem capacidade de produção, e não cobre JSONs máximos/concorrência/infraestrutura hospedada. Antes de instalar, medir retenção/volume reais em réplica fiel e janela de locks; não presumir custo zero, ausência universal de deadlocks ou que o timeout da API comporta o pior caso. Nenhuma inferência, envio, crédito ou dado real foi usado.
 
 Rollback operacional: manter gates OFF e não chamar RPCs v2 antes da instalação autorizada; após instalação, desligar somente os consumidores/gates mantém schema/histórico preservados. Não remover triggers de invalidação durante escrita fiscal ativa sem uma janela específica e revalidação dos resultados. Rollback de DDL/restauração/locks deve ser ensaiado numa réplica fiel e autorizado separadamente; esta PR não aplica nem aprova a migration em produção.
+
+## Dependências reais identificadas em produção — 30/10/2026 (inspeção sem alterações)
+
+O Supabase `xwejfayeackbrilipgrj`, PostgreSQL 17.6, contém a fila `pdv_temporal_sessions` e as reservas de upload, mas **não** contém as antigas tabelas/funções da fila de análise visual, nem as provas de calibração, nem as projeções de reconciliação. A PR #119 **não pode ser aplicada sozinha**.
+
+A ordem de dependência para um **clone fiel e isolado** (com permissões, políticas, extensões, FKs, Storage, functions e triggers equivalentes, sem copiar dados sensíveis) é:
+
+1. `20261027190220_pdv_visual_queue_off.sql` — cria `pdv_visual_pilot_gates` e `pdv_visual_jobs`.
+2. `20261027194524_pdv_visual_retry_off.sql` — acrescenta reprocessamento/leases da fila visual.
+3. `20261028010751_pdv_visual_storage_off.sql` — cria especificações e resultados visuais.
+4. `20261028013121_pdv_visual_calibration_off.sql` — cria calibrações e provas de timings para arquivos.
+5. `20261028134816_pdv_temporal_sessions_off.sql` — **já instalada em produção com outra versão** (`20261030182204`). Não reaplicar em produção. No clone, garantir apenas sua presença antes do item 6.
+6. `20261028190243_pdv_temporal_reconciliation_off.sql` — cria prova temporal, histórico e colunas de reconciliação, RPCs v1.
+7. `20261031015437_pdv_cross_zone_atomic_context_off.sql` — acrescenta protocolo v2, invalidação fiscal e locks.
+
+As migrações 1–4 e 6 **não constavam aplicadas** no banco em 30/10, embora os arquivos existam no GitHub. Revisar os controles OFF e as dependências de cada arquivo antes de qualquer replay. A migration da PR #119 agora aborta transacionalmente antes de alterar o esquema e identifica nominalmente objetos ausentes; isso não substitui o teste fiel.
+
+O inventário **somente leitura** para conferir a base está em `scripts/pdv/sql/readonly-cross-zone-prerequisites.sql`. Não utilizar `CREATE TABLE IF NOT EXISTS` para esconder drift: preferir reconciliar o histórico real de migrations, as constraints e as políticas. Concluir aplicação, reversão de snapshot e provas de autorização/RLS em clone e atualizar o relatório da PR antes de solicitar autorização de produção. Nenhuma dessas migrations ativa por si só o piloto ou prova quantidade de produtos.
+
+### Bloqueios administrativos independentes do código
+
+- GitHub Actions `Validate Web App` na HEAD `433fe549`: zero milissegundos faturáveis, `runner_id=0`, nenhuma etapa; falha de infraestrutura/conta antes do runner. Inspecionar limites e políticas Actions da organização, não afirmar que houve falha de build.
+- Vercel Preview das PRs #115/#118/#119 está `BLOCKED`: o autor `miriamithiel` precisa estar associado à equipe Vercel do projeto; não contornar o controle com deploy manual de outro usuário.
+- A PR #118 inibe novos avisos `object_removed` sem prova: há pelo menos uma regra ativa desse tipo na produção. Exige decisão explícita de rollout e mensagem ao cliente antes do merge, para não desativar um recurso silenciosamente.
+
