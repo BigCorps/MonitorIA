@@ -1,8 +1,8 @@
 import {NextResponse} from "next/server";
 import {getPdvPilotAdminScope} from "@/src/pdv-legal/pilot-access";
 import {createAdminClient} from "@/src/lib/supabase/admin";
-import {loadIntegrationAssignments} from "@/src/pdv-legal/integration-assignment";
-import {loadIntegrationCaptureZones} from "@/src/pdv-legal/integration-capture-zones";
+import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
+import {loadIntegrationCaptureSlots} from "@/src/pdv-legal/integration-capture-zones";
 import {assessPdvPilotReadiness} from "@/src/pdv-legal/pilot-readiness";
 export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) => NextResponse.json(body, {status, headers: {"Cache-Control": "private, no-store"}});
@@ -19,16 +19,19 @@ export async function GET() {
       db.from("cameras").select("id").eq("organization_id", scope.organizationId).order("id").limit(32).abortSignal(signal),
       db.from("pdv_temporal_sessions").select("created_at").eq("organization_id", scope.organizationId).order("created_at", {ascending: false}).limit(1).abortSignal(signal),
     ]);
-    const assignments = cameras.error ? {} : await loadIntegrationAssignments(db, scope.organizationId, (cameras.data ?? []).map(c => c.id));
-    const zones = await loadIntegrationCaptureZones(db, scope.organizationId, assignments);
+    const assignments = cameras.error ? {} : await loadIntegrationAssignmentGroups(db, scope.organizationId, (cameras.data ?? []).map(c => c.id));
+    const slots = await loadIntegrationCaptureSlots(db, scope.organizationId, assignments);
     const input = {schemaAvailable: !gate.error && !accepted.error,
       privateEvidence: !bucket.error && !!bucket.data && bucket.data.public === false,
       backendEnabled: process.env.PDV_TEMPORAL_API_ENABLED === "true",
       organizationEnabled: !gate.error && gate.data?.enabled === true,
-      authorizedCameras: Object.keys(assignments).filter(id => !!zones[id]).length,
+      authorizedCameras: Object.keys(slots).filter(id => (slots[id]?.length??0)>0).length,
       providerConfigured: !!process.env.DEEPINFRA_API_KEY?.trim(),
       lastAcceptedAt: accepted.error ? null : accepted.data?.[0]?.created_at ?? null};
     const revision = process.env.VERCEL_GIT_COMMIT_SHA;
-    return reply({...assessPdvPilotReadiness(input), deploymentRevision: revision && /^[a-f0-9]{40}$/i.test(revision) ? revision : null});
+    return reply({...assessPdvPilotReadiness(input),
+      authorizedCaptureZones:Object.values(slots).reduce((n,s)=>n+s.length,0),
+      multiZoneLinuxAgentRequired:Object.values(slots).some(s=>s.length>1),
+      deploymentRevision: revision && /^[a-f0-9]{40}$/i.test(revision) ? revision : null});
   } catch { return reply({error: "unavailable"}, 503); }
 }
