@@ -8,19 +8,32 @@ A normalização operacional passa a projetar como `other`, com confiança zero,
 texto inconclusivo e revisão obrigatória:
 
 - claims relevantes com confiança zero;
-- qualquer claim `object_removed`, inclusive em observações, objetos ou tags
-  canônicas, enquanto não existir contrato de evidência verificável aprovado.
+- classificação principal `object_removed`, enquanto não existir contrato de
+  evidência verificável aprovado.
 
-Essa projeção remove claims estruturados residuais, estados, relações, pessoas,
+Essa projeção neutra remove claims estruturados residuais, estados, relações, pessoas,
 veículos, objetos e tags que poderiam alimentar classificação/avisos. Ela
 **interrompe novos avisos automáticos de retirada produzidos por esses eventos**
 até a implementação e aprovação do contrato de evidências. Não desativa regras,
 não apaga avisos antigos e não altera entregas já materializadas.
 
+Claims secundários de retirada em outro evento com confiança positiva são
+removidos seletivamente: mantém-se tipo principal, pessoas, veículos e confiança
+independentes. Observações/objetos de retirada e tags classificadoras são
+excluídos; copy livre contraditória é substituída por apresentação conservadora
+da classificação principal. Exige revisão da sugestão descartada.
+
+Tags contendo `retirada` também são retiradas para impedir o mapeador histórico
+de headlines de promovê-las a uma retirada confirmada. Isso pode remover uma
+tag legítima de contexto, como `retirada_de_pedidos`, mas não apaga pessoas nem
+reclassifica o acontecimento independente. Não há afirmação de reconhecimento
+semântico perfeito desses textos.
+
 `other` continua sendo um acontecimento inconclusivo, visível para revisão. Pode
 continuar em contagens gerais; não deve ser apresentado como retirada confirmada
 nem como ausência de acontecimentos. `no_relevant_change` original permanece
-inalterado. Outros eventos com confiança positiva mantêm a política existente.
+inalterado quando consistente; claims secundários contraditórios de retirada
+são limpos, mantendo `no_relevant_change` e sem criar revisão artificial.
 
 A função não modifica o input bruto. Os originais já presentes em checkpoints
 pagos permanecem conforme retenção existente; não há nova cópia de saída bruta

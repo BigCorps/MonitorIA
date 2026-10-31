@@ -132,11 +132,23 @@ test("claims residuais de retirada não sobrevivem à projeção e não acionam 
       ${predicate}`, [JSON.stringify(event)])).rows[0]!.n;
     assert.equal(await matches(original), 1, "fixture realmente ativa o aviso sem a guarda");
     assert.equal(await matches(projected), 0);
+    const noChangeRaw = {...original, primaryEventType: "no_relevant_change" as const};
+    const noChange = normalizeAnalyzedEventZones(noChangeRaw, new Set<string>());
+    assert.equal(await matches(noChangeRaw), 1, "a tag residual também ativava o predicado");
+    assert.equal(await matches(noChange), 0);
+    assert.equal(noChange.primaryEventType, "no_relevant_change");
+    assert.equal(noChange.requiresReview, false);
+    const independentRaw = {...original, primaryEventType: "person_present" as const};
+    const independent = normalizeAnalyzedEventZones(independentRaw, new Set<string>());
+    assert.equal(await matches(independentRaw), 1);
+    assert.equal(await matches(independent), 0);
+    assert.equal(independent.primaryEventType, "person_present");
+    assert.equal(independent.confidence, 0.99);
     assert.deepEqual(removedCounts, [0, 0]);
   } finally { await db.close(); }
 });
 
-test("retirada em tags, observações ou objetos não contorna o tipo neutro", () => {
+test("retirada secundária é removida sem apagar classificação independente positiva", () => {
   for (const claim of [
     {tags: ["object_removed"]},
     {tags: ["objeto_removido"]},
@@ -145,12 +157,37 @@ test("retirada em tags, observações ou objetos não contorna o tipo neutro", (
     {objects: [{localTrackId: null, label: "caixa", color: null, state: "removed" as const, zoneIds: [], confidence: 0.99}]},
   ]) {
     const result = normalizeAnalyzedEventZones({...eventWith(0.99, "person_present"), ...claim}, new Set<string>());
-    assert.equal(result.primaryEventType, "other");
+    assert.equal(result.primaryEventType, "person_present");
+    assert.equal(result.confidence, 0.99);
     assert.equal(result.requiresReview, true);
     assert.deepEqual(result.observations, []);
     assert.deepEqual(result.objects, []);
-    assert.deepEqual(result.tags, ["unconfirmed_event"]);
+    assert.deepEqual(result.tags, []);
   }
+});
+
+test("no_relevant_change com tag de retirada residual mantém ausência sem criar revisão", () => {
+  const raw = {...eventWith(0, "no_relevant_change"), tags: ["object_removed", "retirada_de_objeto"]};
+  const result = normalizeAnalyzedEventZones(raw, new Set<string>());
+  assert.equal(result.primaryEventType, "no_relevant_change");
+  assert.equal(result.requiresReview, false);
+  assert.deepEqual(result.reviewReasons, []);
+  assert.deepEqual(result.tags, []);
+  assert.deepEqual(raw.tags, ["object_removed", "retirada_de_objeto"]);
+});
+
+test("pessoa positiva e contexto de retirada de pedidos preservam pessoas e tipo, sem alias de aviso", () => {
+  const person = {localTrackId: "p1", role: "customer" as const, roleConfidence: 0.9,
+    upperClothingColor: null, lowerClothingColor: null, accessories: [], carrying: [], zoneIds: [], confidence: 0.9};
+  const raw = {...eventWith(0.9, "person_present"), schemaVersion: "1.1" as const,
+    people: [person], tags: ["retirada_de_pedidos", "cliente"]};
+  const result = normalizeAnalyzedEventZones(raw, new Set<string>());
+  assert.equal(result.primaryEventType, "person_present");
+  assert.equal(result.confidence, 0.9);
+  assert.equal(result.people.length, 1);
+  assert.equal(result.people[0]!.localTrackId, "p1");
+  assert.deepEqual(result.tags, ["cliente"]);
+  assert.deepEqual(raw.people, [person]);
 });
 
 test("evento relevante abaixo de 35% exige revisão", () => {

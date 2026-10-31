@@ -14,6 +14,7 @@ import type {
   VisualStateObservation,
 } from "@/src/contracts/visual-state";
 import { normalizeVisualStateObservations } from "@/src/vision/visual-state";
+import {eventTypeLabel} from "./event-labels";
 
 export const EVENT_REVIEW_CONFIDENCE_THRESHOLD = 0.35;
 export const CHILD_SAFETY_REVIEW_THRESHOLD = 0.6;
@@ -81,8 +82,17 @@ function applyChildSafetyReviewGuard(
 function applyConfidenceReviewGuard(
   event: AnalyzedEvent,
 ): AnalyzedEvent {
+  const removalUnverified = hasUnverifiedRemovalClaim(event);
   if (event.primaryEventType === "no_relevant_change") {
-    return event;
+    if (!removalUnverified) return event;
+    // Contradictory secondary claims cannot promote an absence classification
+    // into an occurrence or a review queue. Preserve that original disposition.
+    return withoutRemovalClaims(event, false);
+  }
+  if (removalUnverified && event.primaryEventType !== "object_removed" && event.confidence > 0) {
+    // An unconfirmed secondary removal must not erase independent people,
+    // vehicles or other primary activity. Keep those claims and their score.
+    return applyConfidenceReviewGuard(withoutRemovalClaims(event, true));
   }
 
   // A paid checkpoint can already contain this safe projection. Do not invent
@@ -99,7 +109,6 @@ function applyConfidenceReviewGuard(
     return event;
   }
 
-  const removalUnverified = hasUnverifiedRemovalClaim(event);
   if (event.confidence >= EVENT_REVIEW_CONFIDENCE_THRESHOLD && !removalUnverified) {
     return event;
   }
@@ -139,6 +148,24 @@ function applyConfidenceReviewGuard(
     ...event,
     requiresReview: true,
     reviewReasons,
+  });
+}
+
+function withoutRemovalClaims(event: AnalyzedEvent, review: boolean): AnalyzedEvent {
+  return AnalyzedEventSchema.parse({
+    ...event,
+    headline: event.primaryEventType === "no_relevant_change"
+      ? "Sem mudança visual confirmada" : eventTypeLabel(event.primaryEventType),
+    summary: event.primaryEventType === "no_relevant_change"
+      ? "A análise não confirmou um acontecimento relevante."
+      : "Confira o acontecimento nas imagens. Detalhes sem confirmação foram desconsiderados.",
+    observations: event.observations.filter(observation => observation.type !== "object_removed"),
+    objects: event.objects.filter(object => object.state !== "removed"),
+    // The legacy generated-headline mapper also interprets any 'retirada'
+    // tag as removal. Strip that alias, without downgrading the primary event.
+    tags: event.tags.filter(tag => !/object_removed|objeto_removido|retirada/i.test(tag)),
+    requiresReview: review ? true : event.requiresReview,
+    reviewReasons: review ? uniqueReviewReasons([...event.reviewReasons, "removal_evidence_unverified"]) : event.reviewReasons,
   });
 }
 
