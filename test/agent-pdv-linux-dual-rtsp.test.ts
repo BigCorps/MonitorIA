@@ -10,7 +10,7 @@ test('dual-zone real RTSP shares decoder and preserves independent terminal outb
  const root=await mkdtemp(path.join(os.tmpdir(),'monitoria-linux-rtsp-'));const old=process.env.MONITORIA_CONFIG_DIR;process.env.MONITORIA_CONFIG_DIR=root;enableV104RtspContinuity();
  const id='00000000-0000-4000-8000-000000000001',url=`rtsp://127.0.0.1:${await port()}/synthetic`;let server:ChildProcess|null=null,publisher:ChildProcess|null=null,timeline:Awaited<ReturnType<typeof acquireTimeline>>|null=null,manager:PdvActivityCaptureManager|null=null;
  try{
-  const cfg=path.join(root,'rtsp.yml');await writeFile(cfg,`logLevel: error\nrtspAddress: 127.0.0.1:${new URL(url).port}\nrtspTransports: [tcp]\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\npaths:\n  synthetic:\n    source: publisher\n`);
+  const cfg=path.join(root,'rtsp.yml');await writeFile(cfg,`logLevel: error\nrtspAddress: 127.0.0.1:${new URL(url).port}\nrtspTransports: [tcp]\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\nmoq: no\npaths:\n  synthetic:\n    source: publisher\n`);
   server=spawn(process.env.MONITORIA_SYNTHETIC_RTSP_SERVER!,[cfg],{stdio:'ignore',cwd:root});await wait(800);assert.equal(server.exitCode,null);
   const ffmpeg=process.env.MONITORIA_FFMPEG_PATH!;assert.ok(path.isAbsolute(ffmpeg));
   const publish=()=>spawn(ffmpeg,['-nostdin','-v','error','-re','-f','lavfi','-i',"nullsrc=s=320x180:r=10,geq=lum='if(between(T,12,16)*(between(X,15+mod(T*60,60),75+mod(T*60,60))+between(X,180+mod(T*60,60),240+mod(T*60,60)))*between(Y,30,140),230,80+mod(X*13+Y*17,30))':cb=128:cr=128",'-c:v','libopenh264','-g','10','-b:v','200k','-rtsp_transport','tcp','-f','rtsp',url],{stdio:'ignore'});
