@@ -32,7 +32,7 @@ function ruleEditor(input: {
         </label>
         <label className={styles.field}><span>Quero saber quando...</span>
           <select name="alertCode" defaultValue={rule?.alert_code??"restricted_access"} required>
-            {AVISO_KINDS.map(kind=><option key={kind.code} value={kind.code}>{kind.label}</option>)}
+            {AVISO_KINDS.map(kind=><option key={kind.code} value={kind.code}>{kind.code==="object_removed"?`${kind.label} (em revisão — sem alerta automático)`:kind.label}</option>)}
           </select>
         </label>
         <label className={styles.field}><span>Câmera</span>
@@ -121,6 +121,10 @@ export default async function AvisosPage() {
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
+      {workspace.rules.some(rule=>rule.status==="active"&&rule.alert_code==="object_removed")?<section className={styles.notice} role="status">
+        <strong>Avisos de retirada de objetos em revisão</strong>
+        <p>A regra permanece salva, mas novas retiradas sem comprovação visual não geram alertas automáticos. Elas podem aparecer como análises inconclusivas para revisão. Outros avisos, como abertura, fechamento e desconexão, continuam independentes.</p>
+      </section>:null}
       <AvisosPushPanel pilotReady={workspace.pilotReady}/>
       <AvisosPhonePanel/>
 
@@ -140,7 +144,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
-          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Aguardando ativação"}</span></div>
+          <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"&&rule.alert_code==="object_removed"?"Em revisão · aviso suspenso":rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Aguardando ativação"}</span></div>
           <p>{channelLabel(rule.channel)} · {rule.daily_limit===0?"sem teto diário":`máximo ${rule.daily_limit}/dia`} · {rule.alert_code==="probable_child" && rule.channel==="push"?"por novo acontecimento identificado":`intervalo ${rule.cooldown_minutes} min`}</p>
           <div className={styles.ruleActions}>
             <details className={styles.ruleSettings}>
