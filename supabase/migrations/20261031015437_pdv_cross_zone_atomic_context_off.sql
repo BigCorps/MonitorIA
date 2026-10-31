@@ -3,6 +3,43 @@
 begin;
 set local lock_timeout='2s';
 set local statement_timeout='10s';
+-- Fail before creating anything if an OFF-by-default prerequisite was skipped.
+-- In production on 2026-10-30 the temporal queue exists but the visual queue,
+-- its calibration layer and deterministic reconciliation layer are absent.
+-- This is a guard, never a shortcut or implicit activation.
+do $prerequisites$
+declare missing text;
+begin
+ select string_agg(item, ', ' order by item) into missing from (
+  values
+   ('public.pdv_visual_pilot_gates',to_regclass('public.pdv_visual_pilot_gates') is not null),
+   ('public.pdv_visual_jobs',to_regclass('public.pdv_visual_jobs') is not null),
+   ('public.pdv_visual_job_specs',to_regclass('public.pdv_visual_job_specs') is not null),
+   ('public.pdv_visual_job_results',to_regclass('public.pdv_visual_job_results') is not null),
+   ('public.pdv_visual_calibrations',to_regclass('public.pdv_visual_calibrations') is not null),
+   ('public.pdv_visual_evidence_timings',to_regclass('public.pdv_visual_evidence_timings') is not null),
+   ('public.pdv_temporal_sessions',to_regclass('public.pdv_temporal_sessions') is not null),
+   ('public.pdv_temporal_timing_proofs',to_regclass('public.pdv_temporal_timing_proofs') is not null),
+   ('public.pdv_temporal_reconciliations',to_regclass('public.pdv_temporal_reconciliations') is not null),
+   ('public.pdv_temporal_reconciliation_context(uuid,uuid)',to_regprocedure('public.pdv_temporal_reconciliation_context(uuid,uuid)') is not null),
+   ('public.pdv_temporal_timing_context(uuid,uuid)',to_regprocedure('public.pdv_temporal_timing_context(uuid,uuid)') is not null),
+   ('public.pdv_temporal_load_reconciliation(uuid,uuid)',to_regprocedure('public.pdv_temporal_load_reconciliation(uuid,uuid)') is not null),
+   ('public.pdv_temporal_commit_reconciliation(uuid,uuid,text,jsonb)',to_regprocedure('public.pdv_temporal_commit_reconciliation(uuid,uuid,text,jsonb)') is not null),
+   ('public.pdv_temporal_sessions.reconciliation',exists(
+     select 1 from information_schema.columns where table_schema='public'
+       and table_name='pdv_temporal_sessions' and column_name='reconciliation')),
+   ('public.pdv_temporal_sessions.reconciliation_after',exists(
+     select 1 from information_schema.columns where table_schema='public'
+       and table_name='pdv_temporal_sessions' and column_name='reconciliation_after'))
+ ) as required(item,present) where not present;
+ if missing is not null then
+  raise exception using
+   errcode='P0001',
+   message='pdv_cross_zone_missing_prerequisite_schema',
+   detail=missing,
+   hint='On an isolated schema-faithful clone, validate and apply visual_queue_off, visual_retry_off, visual_storage_off, visual_calibration_off, and temporal_reconciliation_off in order. The temporal_sessions_off migration is already applied in production under a different migration version: do NOT reapply it.';
+ end if;
+end $prerequisites$;
 create index if not exists pdv_temporal_cross_zone_idx on public.pdv_temporal_sessions(organization_id,camera_id,expires_at,session_id);
 create or replace function public.pdv_temporal_reconciliation_context_v2(p_org uuid,p_session uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $fn$
