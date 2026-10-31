@@ -454,7 +454,14 @@ export async function processMonitoriaEventCore(
       }
 
       outcome = preparedMeta.outcome as VisionPlanOutcome;
-      normalizedEvent = preparedEvent as VisionPlanOutcome["final"]["event"];
+      // Re-apply today's operational guard to a paid but uncommitted result.
+      // The original durable checkpoint remains unchanged; committed events
+      // take the separate recovery path above and are never rewritten here.
+      normalizedEvent = normalizeAnalyzedEventZones(
+        preparedEvent as VisionPlanOutcome["final"]["event"],
+        allowedZones,
+        cameraProfile.visualEntities,
+      );
       finalAnalysis = {
         ...(outcome.final as VisionPlanOutcome["final"]),
         event: normalizedEvent,
