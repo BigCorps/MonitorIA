@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
-import { pdvMonitoringVisibility, pdvMayStartWithCamera, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
+import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
 
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
@@ -103,19 +103,18 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     e.monitoring_allowed===true &&
     (!e.capture_ends_at || Date.parse(String(e.capture_ends_at))>nowForRights))
     .map(e=>String(e.camera_id)));
-  const nowIso=new Date().toISOString();
-  const liveCameras=new Map(valid.data.filter(camera=>pdvMayStartWithCamera("connected",{
-    pairingStatus:String(camera.pairing_status??""),
-    cameraStatus:String(camera.status??""),
-    operationalAccessEnabled:camera.operational_access_enabled===true,
-    monitoringAllowed:activeEntitlements.has(String(camera.id)),
-    lastSeenAt:camera.last_seen_at ? String(camera.last_seen_at) : null,
-    nowIso,
-  })).map(camera=>[String(camera.id),String(camera.name)]));
-  if(!liveCameras.size)return inactiveSnapshot();
+  // Fiscal history is stored independently from the RTMP connection.
+  // Show only authorized, paired cameras while their entitlement is valid.
+  // Camera status/lastFrameAt still controls *visual* evidence elsewhere.
+  const authorizedCameras=new Map(valid.data.filter(camera=>
+    camera.pairing_status==="paired" &&
+    camera.operational_access_enabled===true &&
+    activeEntitlements.has(String(camera.id))
+  ).map(camera=>[String(camera.id),String(camera.name)]));
+  if(!authorizedCameras.size)return inactiveSnapshot();
 
   // Nunca carregar vendas de outros terminais ou de outras filiais.
-  const results=await Promise.all(cameras.filter(c=>liveCameras.has(c.cameraId)).map(async camera=>{
+  const results=await Promise.all(cameras.filter(c=>authorizedCameras.has(c.cameraId)).map(async camera=>{
     const {data,error}=await admin.from("pdv_legal_sale_records")
       .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation")
       .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
@@ -128,7 +127,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       if(!received||!Number.isFinite(Date.parse(received)))return[];
       return[{
         key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(encodeURIComponent).join(":"),
-        cameraId:camera.cameraId,cameraName:liveCameras.get(camera.cameraId)!,
+        cameraId:camera.cameraId,cameraName:authorizedCameras.get(camera.cameraId)!,
         branchCode:camera.branchCode,terminalId:camera.terminalId,
         openedAt:row.opened_at?String(row.opened_at):null,
         receivedAt:received,

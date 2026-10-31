@@ -23,10 +23,14 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const org=env.PDV_LEGAL_PILOT_ORGANIZATION_ID??"";
   const branch=env.PDV_LEGAL_PILOT_BRANCH_CODE??"";
   const tz=env.PDV_LEGAL_VERIFIED_TIME_ZONE??"";
+  // Fiscal-only collection is explicitly scoped to the same authorized pilot.
+  // It never certifies provider clock precision or enables visual reconciliation.
+  const fiscalOnly=env.PDV_LEGAL_FISCAL_ONLY_ENABLED==="true";
+  const clockCalibrated=env.PDV_LEGAL_CLOCK_CALIBRATED==="true";
   if(env.PDV_LEGAL_CRON_ENABLED!=="true" ||
      env.PDV_LEGAL_SYNC_ENABLED!=="true" ||
      env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
-     env.PDV_LEGAL_CLOCK_CALIBRATED!=="true" ||
+     (!clockCalibrated&&!fiscalOnly) ||
      env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true" ||
      env.PDV_LEGAL_API_PROVIDER!=="tabletcloud" ||
      env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true" ||
@@ -55,7 +59,8 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   if(!unique.length)return idle();
   // Perfil e zona devem continuar válidos mesmo após mudança do perfil.
   const zones=await admin.from("camera_zones").select("id,camera_profile_id")
-    .eq("organization_id",org).in("id",unique.map(b=>b.zoneId));
+    .eq("organization_id",org).eq("zone_type","service")
+    .in("id",unique.map(b=>b.zoneId));
   if(zones.error||!zones.data?.length)return idle();
   const profiles=await admin.from("camera_profiles").select("id,camera_id")
     .eq("organization_id",org).eq("is_active",true)
@@ -81,9 +86,13 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const byRight=new Map(rights.data.map(row=>[String(row.camera_id),row]));
   const terminals=validUnique.filter(binding=>{
     const c=byCamera.get(binding.cameraId),right=byRight.get(binding.cameraId);
-    if(!c||!right)return false;
+    if(!c||!right||c.pairing_status!=="paired"||
+       c.operational_access_enabled!==true||right.monitoring_allowed!==true)return false;
     if(right.capture_ends_at&&Date.parse(String(right.capture_ends_at))<=now.getTime())
       return false;
+    // The fiscal record may arrive after the RTMP window closes. Do not lose
+    // an authorized sale solely because the camera is briefly offline.
+    if(fiscalOnly)return true;
     return pdvMayStartWithCamera("connected",{
       pairingStatus:String(c.pairing_status??""),
       cameraStatus:String(c.status??""),
@@ -99,9 +108,10 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
     const result=await admin.rpc(operation,args as Record<string,unknown>);
     return{data:result.data,error:result.error};
   };
-  // Begin RPC confere outra vez a câmera online e registra o início real.
-  // O checkpoint NÃO é avançado até a gravação atômica do lote.
-  const activation=await admin.rpc("pdv_legal_begin_live_sync",{
+  // Fiscal-only RPC checks organization, live entitlement, current SERVICE zone,
+  // terminal uniqueness and read budget without depending on camera frame timing.
+  // The checkpoint advances only after the atomic commit of a completed batch.
+  const activation=await admin.rpc(fiscalOnly?"pdv_legal_begin_fiscal_sync":"pdv_legal_begin_live_sync",{
     p_organization_id:org,p_branch_code:branch,
   });
   if(activation.error||typeof activation.data!=="string")return off();
@@ -152,7 +162,8 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
     gate:{
       explicitlyEnabled:true,formalAuthorizationVerified:true,
       credentialScopeVerified:true,providerContractVerified:true,
-      clockCalibrated:true,liveCameraLinked:true,
+      clockCalibrated,liveCameraLinked:!fiscalOnly,
+      fiscalOnlyEnabled:fiscalOnly,
     },
     queue:makePdvInternalQueue(rpc),reserveGlobalSlot:reserve,
   });

@@ -1,3 +1,4 @@
+import {assignmentForCapture} from "../integrations/capture-selection.js";
 import os from "node:os";
 import { PdvSequenceOutbox } from "../integrations/sequence-outbox.js";
 import { PdvActivityCaptureManager } from "../integrations/activity-capture.js";
@@ -48,7 +49,7 @@ async function tickPdvOutbox(service:V102Service){
   service.__pdvOutboxBusy=true;
   try{
     await (await pdvOutbox(service)).drain({enabled:true,apiBaseUrl:service.config.apiBaseUrl,agentToken:service.token,
-      assignmentFor:cameraId=>service.cameras.find((camera:any)=>camera.id===cameraId)?.integrationCaptureAssignment});
+      assignmentFor:(cameraId,expected)=>assignmentForCapture(service.cameras.find((camera:any)=>camera.id===cameraId),expected)});
   }catch{/* Optional PDV failures never interrupt ordinary monitoring. */}
   finally{service.__pdvOutboxBusy=false;}
 }

@@ -15,3 +15,29 @@ export async function loadIntegrationCaptureZones(admin:Pick<SupabaseClient,"fro
  }
  return out;
 }
+
+/** Multi-zone contract consumed only by Agents that explicitly implement
+ * per-(camera,zone,terminal) activity watchers. Older Agents remain fail-closed.
+ * Geometry is resolved from the active profile, never from client input. */
+export type IntegrationCaptureSlot=Readonly<{assignment:IntegrationCaptureAssignment;zone:IntegrationCaptureZone}>;
+export async function loadIntegrationCaptureSlots(
+ admin:Pick<SupabaseClient,"from">,organizationId:string,
+ groups:Readonly<Record<string,readonly IntegrationCaptureAssignment[]>>,
+ env:Readonly<Record<string,string|undefined>>=process.env
+):Promise<Record<string,IntegrationCaptureSlot[]>>{
+ if(env.PDV_TEMPORAL_API_ENABLED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId)return {};
+ const result:Record<string,IntegrationCaptureSlot[]>={};
+ for(const [cameraId,assignments] of Object.entries(groups)){
+  if(assignments.length<1||assignments.length>4)continue;
+  const slots:IntegrationCaptureSlot[]=[];
+  for(const a of assignments){
+   if(cameraId!==a.cameraId||a.organizationId!==organizationId||a.enabled!==true||
+      !Number.isFinite(Date.parse(a.expiresAt))||Date.parse(a.expiresAt)<=Date.now())continue;
+   const zone=await resolveTemporalZone(admin,{organizationId,cameraId,zoneId:a.zoneId} as PdvTemporalSequence);
+   if(zone)slots.push({assignment:a,zone:{version:1,zoneId:a.zoneId,profileId:zone.context.profileId,polygon:zone.polygon}});
+  }
+  // Partial permissions must never masquerade as complete multi-PDV coverage.
+  if(slots.length===assignments.length)result[cameraId]=slots;
+ }
+ return result;
+}
