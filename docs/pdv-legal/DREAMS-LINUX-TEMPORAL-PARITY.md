@@ -2,7 +2,7 @@
 
 ## Escopo e limites
 
-PR115 continua o mesmo `index-v106-pdv-pilot.ts` e `agent/src/integrations/` do Windows. Nenhum arquivo do Core compartilhado, Agent Windows/Android, instalador comum ou canal oficial foi alterado. O plano comum Intensive permanece com **até4 imagens por acontecimento**; a amostragem PDV tem **até64 por sequência**, não64 por acontecimento comum nem garantia de64 para qualquer imagem. JPEGs somados acima de2.5MiB são rejeitados, não apresentados como evidência completa. Não há chamada de IA por quadro no dispositivo.
+PR115 continua o mesmo `index-v106-pdv-pilot.ts` e `agent/src/integrations/` do Windows. O Core compartilhado recebeu suporte condicionado ao Linux; os canais e instaladores Windows/Android e o instalador comum permanecem intactos. O plano comum Intensive permanece com **até4 imagens por acontecimento**; a amostragem PDV tem **até64 por sequência**, não64 por acontecimento comum nem garantia de64 para qualquer imagem. JPEGs somados acima de2.5MiB são rejeitados, não apresentados como evidência completa. Não há chamada de IA por quadro no dispositivo.
 
 O binário é diagnóstico: `pdv-pilot-info` informa `diagnosticOnly=true`, `productionReconciliationReady=false`, temporal/activity habilitados localmente e timing experimental OFF. Cada câmera ainda exige capability autenticada, membership/entitlement, terminal/zona/perfil vigente e autorização no servidor. Câmera online ou coincidência de horário não provam compra, produto/SKU, contagem, pagamento ou divergência fiscal.
 
@@ -66,11 +66,11 @@ Restaura o snapshot original do binário/FFmpeg/unit comuns; não roda uninstall
 - Outbox compartilhada existente: até50itens/500MiB, clipe100MiB, TTL24h, até8tentativas com backoff. Expiração/limite de tentativas pode remover trabalho não confirmado; não prometer entrega ilimitada até ACK. Há idempotência e revalidação de autorização, mas não afirmar aceite remoto sem recibo real. Nenhuma exceção Linux enfraquece essas políticas.
 - Disco insuficiente impede upgrade; orçamento global de vídeo e fila aplicam backpressure. Nenhuma nova chamada paga foi executada. Capacidade, latência/custo reais e convivência24h com a carga atual da VM exigem homologação posterior.
 
-## Dreams Foods: duas zonas — bloqueio explícito
+## Dreams Foods: duas zonas independentes
 
-Zona1/PDVdireito/IDEAL/`FC77706E2048`; zona2/PDVesquerdo/LIFE/`8CFE728B0857`. O perfilv5/exclusões do piloto não são alterados. O detector considera somente polígono autorizado, não circulação global; evidências privadas continuam sujeitas à máscara/autorização do backend.
+Zona 1/PDV direito/IDEAL/`FC77706E2048`; zona 2/PDV esquerdo/LIFE/`8CFE728B0857`. O contrato `integrationCaptures` da main permite autorizações por câmera, zona e terminal. No Linux, observadores e filas mantêm essas identidades separadas e compartilham o decoder e o orçamento da câmera. O retry revalida a autorização correspondente. Revogação, perfil inválido ou regiões conflitantes exigem comportamento restritivo; a configuração real deve ser revalidada antes de qualquer ativação.
 
-Leitura de metadados reais confirmou `UNIQUE(organization_id,camera_id)` e exclusividade draft por organização/filial/terminal. Configuração e manager também indexam por câmera, não por binding/zona. Assim, **não autorizar simultaneamente os dois terminais com este contrato**. Uma zona explicitamente autorizada pode ser homologada isoladamente; ambas exigem contrato novo compatível, revisão e migration futura. [RFC Draft separada PR116](https://github.com/BigCorps/MonitorIA/pull/116) documenta a evolução; é proposta, não implementação ou autorização para instalar.
+Uma transferência visual entre zonas **não é associada a uma venda por horário ou posição**. Ainda falta um contrato homologado de identidade visual para provar continuidade e contagem entre zonas: operações ambíguas permanecem inconclusivas. A correção de backend proposta é separada e depende de revisão e instalação autorizada. Os polígonos do piloto não foram alterados.
 
 Conexão TabletCloud pausada/ausência temporária de vendas não é divergência. Não habilitar conciliação por horário, nem tratar `isCancelado=true` como cancelamento integral. Relógios, cobertura, quantidade comparável e modelo permanecem gates separados.
 

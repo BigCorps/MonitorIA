@@ -1,4 +1,6 @@
-# Linux Integrações1.0.6 — evidência da rodada de30/10/2026
+# Linux Integrações1.0.6 — evidência histórica da rodada de30/10/2026
+
+> Relatório histórico da versão anterior de uma zona. O contrato de duas zonas e as validações posteriores estão em `DREAMS-LINUX-TEMPORAL-PARITY.md` e na PR #115. O pacote e o SHA abaixo não são o candidato atual.
 
 ## Resultado e fonte
 
