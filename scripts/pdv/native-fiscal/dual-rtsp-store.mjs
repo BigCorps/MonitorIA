@@ -1,11 +1,12 @@
 // Test-only database/Storage simulator: refuses arbitrary containers and never connects to Supabase.
 import {execFileSync} from 'node:child_process';
 const name=process.env.PDV_RTSP_TEST_CONTAINER;
+const env={...process.env};for(const key of ['DOCKER_HOST','DOCKER_CONTEXT','DOCKER_TLS','DOCKER_TLS_VERIFY','DOCKER_CERT_PATH'])delete env[key];
 if (!/^pdv-rtsp-e2e-[a-f0-9]{12}$/.test(name ?? '')) throw Error('Isolated RTSP test container required');
-const details=JSON.parse(execFileSync('docker',['inspect',name],{encoding:'utf8'}))[0];
+const details=JSON.parse(execFileSync('docker',['--host=unix:///var/run/docker.sock','inspect',name],{encoding:'utf8',env}))[0];
 if(details.Config.Labels?.['monitoria.synthetic']!=='pdv-rtsp'||details.HostConfig.NetworkMode!=='none'||(details.Mounts??[]).length||details.HostConfig.Privileged||Object.keys(details.HostConfig.PortBindings??{}).length)throw Error('Unsafe test container');
 const q=v=>"'"+String(v).replaceAll("'","''")+"'";
-function sql(s){return execFileSync('docker',['exec','-i',name,'psql','-XqAt','-v','ON_ERROR_STOP=1','-U','postgres'],{input:s,encoding:'utf8',maxBuffer:4*1024*1024}).trim();}
+function sql(s){return execFileSync('docker',['--host=unix:///var/run/docker.sock','exec','-i',name,'psql','-XqAt','-v','ON_ERROR_STOP=1','-U','postgres'],{input:s,encoding:'utf8',maxBuffer:4*1024*1024,env}).trim();}
 export const pgStorage={from:()=>({
  async upload(key,bytes){const inserted=sql(`INSERT INTO test_frame_objects(path,bytes) VALUES(${q(key)},decode(${q(Buffer.from(bytes).toString('base64'))},'base64')) ON CONFLICT DO NOTHING RETURNING 1;`);return {error:inserted?null:'exists'};},
  async download(key){const value=sql(`SELECT encode(bytes,'base64') FROM test_frame_objects WHERE path=${q(key)};`);return value?{error:null,data:new Blob([Buffer.from(value.replace(/\s/g,''),'base64')])}:{error:'missing',data:null};}
