@@ -78,6 +78,8 @@ def restore(backup, pilot):
         raise
     shutil.copy2(backup / 'unit', UNIT)
     command(['systemctl', 'daemon-reload'])
+    # A crash-looping service exhausts StartLimitBurst; clear it so recovery can start.
+    ctl('reset-failed')
     ctl('start')
     ready(pilot)
     if displaced:
@@ -134,6 +136,7 @@ def upgrade():
         stage = None
         shutil.copy2(PACKAGE / SERVICE, UNIT)
         command(['systemctl', 'daemon-reload'])
+        ctl('reset-failed')
         ctl('start')
         ready(True)
         if not previous:

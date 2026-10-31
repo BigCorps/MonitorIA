@@ -62,4 +62,15 @@ class Transactions(unittest.TestCase):
   data=json.dumps({'serviceVariantConfirmed':True,'productionReconciliationReady':False,'endToEndReady':False})
   with patch.object(install.subprocess,'check_output',side_effect=subprocess.CalledProcessError(2,[],output=data)):install.ready(True)
 
+ def test_start_rate_limit_is_reset_before_every_start(self):
+  # A crash-looping pilot exhausts StartLimitBurst=10/3600s; without reset-failed
+  # the explicit rollback (documented for a broken pilot) is refused by systemd.
+  calls=[]
+  with patch.object(install,'ready'),patch.object(install,'ctl',side_effect=lambda *a:calls.append(a)):
+   install.upgrade();install.rollback()
+  starts=[i for i,c in enumerate(calls) if c==('start',)]
+  self.assertEqual(len(starts),2)
+  for i in starts:self.assertEqual(calls[i-1],('reset-failed',),calls)
+  self.assert_state()
+
 if __name__=='__main__':unittest.main()
