@@ -40,10 +40,10 @@ test("one camera has two unique service-zone terminal bindings and fiscal sync d
  const db=await setup();
  try{
   await db.query("insert into pdv_legal_camera_bindings(organization_id,camera_id,zone_id,branch_code,terminal_id,status) values($1,$2,$3,'37766',$4,'draft'),($1,$2,$5,'37766',$6,'draft')",[org,cam,zoneR,termR,zoneL,termL]);
-  assert.equal((await db.query("select count(*)::int n from pdv_legal_camera_bindings")).rows[0]!.n,2);
-  const active=await db.query("select public.pdv_legal_begin_fiscal_sync($1,'37766') started",[org]);
+  assert.equal((await db.query<{n:number}>("select count(*)::int n from pdv_legal_camera_bindings")).rows[0]!.n,2);
+  const active=await db.query<{started:string|null}>("select public.pdv_legal_begin_fiscal_sync($1,'37766') started",[org]);
   assert.ok(active.rows[0]!.started,"The fiscal-only checkpoint must activate with the camera offline");
-  const status=await db.query("select status,activation_started_at from pdv_legal_sync_checkpoints");
+  const status=await db.query<{status:string;activation_started_at:string|null}>("select status,activation_started_at from pdv_legal_sync_checkpoints");
   assert.equal(status.rows[0]!.status,"enabled");
   assert.ok(status.rows[0]!.activation_started_at);
   await assert.rejects(()=>db.query("insert into pdv_legal_camera_bindings(organization_id,camera_id,zone_id,branch_code,terminal_id,status) values($1,$2,$3,'37766','001122334455','draft')",[org,cam,zoneR]));
