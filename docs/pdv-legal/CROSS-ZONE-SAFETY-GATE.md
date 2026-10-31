@@ -62,3 +62,16 @@ O inventário **somente leitura** para conferir a base está em `scripts/pdv/sql
 - Vercel Preview das PRs #115/#118/#119 está `BLOCKED`: o autor `miriamithiel` precisa estar associado à equipe Vercel do projeto; não contornar o controle com deploy manual de outro usuário.
 - A PR #118 inibe novos avisos `object_removed` sem prova: há pelo menos uma regra ativa desse tipo na produção. Exige decisão explícita de rollout e mensagem ao cliente antes do merge, para não desativar um recurso silenciosamente.
 
+
+## Rodada de 31/10/2026 — clone fiel, continuidade de objetos e correção da suíte nativa
+
+- **Cadeia validada em clone fiel** (imagem Supabase 17.6.1.147, paridade exata de catálogo com a produção
+  nas 13 tabelas do fecho): 16 testes — guarda, transação única com rollback/recuperação, ACL/RLS/FKs,
+  isolamento com JWT real, escritor fiscal real (cancelamentos total/parcial, fracionários, reprocessamento),
+  concorrência sem deadlock nem projeção desatualizada, crash recovery, rollback testado e impressão digital
+  pós-instalação. Procedimento de produção: `CROSS-ZONE-MIGRATION-CHAIN-VALIDATION.md`.
+- **Defeito corrigido:** `scripts/test-pdv-cross-zone-postgres.py` falhava no `setUpClass` desde o guarda de
+  pré-requisitos (`892157b`), pois o stub não aplicava a fila visual/specs. Agora aplica a cadeia completa; 14/14.
+- **Continuidade de objetos:** avaliador determinístico `src/pdv-legal/object-continuity.ts` com critérios
+  explícitos e 16 testes; caso real LIFE/IDEAL avaliado localmente e mantido `inconclusive` com justificativa
+  técnica (`OBJECT-CONTINUITY-EVIDENCE.md`). O gate entre zonas não foi afrouxado.
