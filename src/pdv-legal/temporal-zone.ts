@@ -29,16 +29,33 @@ export function sameTemporalZone(a:unknown,b:unknown):boolean{
  const left=temporalZoneContextSchema.safeParse(a),right=temporalZoneContextSchema.safeParse(b);
  return left.success&&right.success&&left.data.profileId===right.data.profileId&&left.data.zoneId===right.data.zoneId&&left.data.polygonHash===right.data.polygonHash;
 }
+/** Conservative exclusion policy: even touching boundaries are ambiguous.
+ * Coordinates must already have passed parseTemporalZone. */
+export function temporalZonesIntersect(a:TemporalZone,b:TemporalZone):boolean{
+ const cross=(p:typeof a.polygon[number],q:typeof p,r:typeof p)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+ const on=(p:typeof a.polygon[number],q:typeof p,r:typeof p)=>Math.abs(cross(p,q,r))<1e-12&&r.x>=Math.min(p.x,q.x)&&r.x<=Math.max(p.x,q.x)&&r.y>=Math.min(p.y,q.y)&&r.y<=Math.max(p.y,q.y);
+ const inside=(p:typeof a.polygon[number],poly:typeof a.polygon)=>{let yes=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const q=poly[i]!,r=poly[j]!;if((q.y>p.y)!==(r.y>p.y)&&p.x<(r.x-q.x)*(p.y-q.y)/(r.y-q.y)+q.x)yes=!yes;}return yes;};
+ for(let i=0;i<a.polygon.length;i++)for(let j=0;j<b.polygon.length;j++){const p=a.polygon[i]!,q=a.polygon[(i+1)%a.polygon.length]!,r=b.polygon[j]!,t=b.polygon[(j+1)%b.polygon.length]!;if(cross(p,q,r)*cross(p,q,t)<0&&cross(r,t,p)*cross(r,t,q)<0||on(p,q,r)||on(p,q,t)||on(r,t,p)||on(r,t,q))return true;}
+ return inside(a.polygon[0]!,b.polygon)||inside(b.polygon[0]!,a.polygon);
+}
 /** Resolve only from the authorized organization/camera's active profile. Never
  * accept polygon, profile or context hashes from Agent/browser requests. */
 export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">,sequence:PdvTemporalSequence):Promise<TemporalZone|null>{
  const signal=AbortSignal.timeout(5000);
  try{
-  const zone=await admin.from("camera_zones").select("camera_profile_id,polygon").eq("organization_id",sequence.organizationId).eq("id",sequence.zoneId).abortSignal(signal).maybeSingle();
-  if(zone.error||!zone.data)return null;
+  const zone=await admin.from("camera_zones").select("camera_profile_id,polygon,zone_type").eq("organization_id",sequence.organizationId).eq("id",sequence.zoneId).abortSignal(signal).maybeSingle();
+  if(zone.error||!zone.data||zone.data.zone_type!=="service")return null;
   const profile=await admin.from("camera_profiles").select("id").eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("id",zone.data.camera_profile_id).eq("is_active",true).abortSignal(signal).maybeSingle();
   if(profile.error||!profile.data)return null;
-  return parseTemporalZone(String(profile.data.id),sequence.zoneId,zone.data.polygon);
+  const service=parseTemporalZone(String(profile.data.id),sequence.zoneId,zone.data.polygon);
+  const ignores=await admin.from("camera_zones").select("id,organization_id,camera_profile_id,zone_type,polygon").eq("organization_id",sequence.organizationId).eq("camera_profile_id",profile.data.id).eq("zone_type","ignore").limit(101).abortSignal(signal);
+  if(ignores.error||!Array.isArray(ignores.data)||ignores.data.length>100)return null;
+  for(const ignored of ignores.data){
+   if(ignored.organization_id!==sequence.organizationId||ignored.camera_profile_id!==profile.data.id||ignored.zone_type!=="ignore")return null;
+   const exclusion=parseTemporalZone(String(profile.data.id),String(ignored.id),ignored.polygon);
+   if(temporalZonesIntersect(service,exclusion))return null;
+  }
+  return service;
  }catch{return null;}
 }
 /** Lossless mask after resizing: pixels outside the polygon are exactly black.

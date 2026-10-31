@@ -1,3 +1,4 @@
+import {atomicCrossZoneRead,restrictCrossZoneReconciliation} from "./cross-zone-continuity";
 import {z} from "zod";
 import {parseStoredTemporalVisual} from "./temporal-storage";
 import type {StoredTemporalVisual} from "./temporal-session-executor";
@@ -36,11 +37,11 @@ export async function loadCurrentTemporalCards(input:{organizationId:string;came
    const parsedReconciliation=temporalReconciliationResultSchema.safeParse(row.reconciliation);
    let reconciliation=parsedReconciliation.success&&parsedReconciliation.data.sessionId===row.session_id&&parsedReconciliation.data.visualDigest===visual?.digest?parsedReconciliation.data:null;
    if(reconciliation){
-    const fresh=await admin.rpc("pdv_temporal_load_reconciliation",{p_org:scope.organizationId,p_session:row.session_id}).abortSignal(signal);
+    const fresh=await admin.rpc("pdv_temporal_load_reconciliation_v2",{p_org:scope.organizationId,p_session:row.session_id}).abortSignal(signal);
     if(fresh.error||fresh.data?.fingerprint!==row.reconciliation_digest)reconciliation=null;
-    else reconciliation=computeCurrentTemporalReconciliation(fresh.data.context);
+    else reconciliation=restrictCrossZoneReconciliation(computeCurrentTemporalReconciliation(fresh.data.context),{sequence:sequence.data,frames:fresh.data.context.frames,timing:fresh.data.context.timing,zone:fresh.data.context.zone},atomicCrossZoneRead(fresh.data.context.crossZone,sequence.data));
    }
-   cards.push({sessionId:row.session_id,terminalId:sequence.data.terminalId,state:String(row.state),diagnosticCount:assessment?.diagnosticCount??null,costUsd:typeof cost==="number"&&Number.isFinite(cost)&&cost>=0?cost:null,
+   cards.push({sessionId:row.session_id,terminalId:sequence.data.terminalId,state:String(row.state),diagnosticCount:reconciliation?.registeredUnits!==null&&reconciliation?.registeredUnits!==undefined?reconciliation.observedUnits:null,costUsd:typeof cost==="number"&&Number.isFinite(cost)&&cost>=0?cost:null,
     reconciliation,partialTrackCount:assessment?.reason!=="invalid_observation"&&observation?observation.tracks.length:null,citedMovementCount:assessment?.reason!=="invalid_observation"&&assessment?assessment.samples.length:null,
     tracks:assessment?.reason!=="invalid_observation"&&observation?observation.tracks.slice(0,8).map((t:typeof observation.tracks[number])=>({probableClass:t.probableClass,movements:t.movements.slice(0,6).map((m:typeof t.movements[number])=>({movement:m.movement,evidenceIds:m.evidenceIds.slice(0,8)}))})):[],
     evidenceIds:visual?sequence.data.frames.slice(0,3).map(f=>f.evidenceId):[]});

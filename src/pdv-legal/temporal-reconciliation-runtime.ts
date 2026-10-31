@@ -1,3 +1,4 @@
+import {atomicCrossZoneRead,restrictCrossZoneReconciliation,type CrossZoneWindow} from "./cross-zone-continuity";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {authorizeTemporalIngestion} from "./temporal-ingestion";
@@ -11,14 +12,19 @@ export async function recheckCurrentTemporalSession(input:{enabled:boolean;organ
  try{
   const requested=pdvTemporalSequenceSchema.parse(input.sequence);
   if(requested.organizationId!==input.organizationId||requested.sessionId!==input.sessionId||!await input.authorize(requested))return {status:"denied" as const};
-  const loaded=await input.rpc("pdv_temporal_load_reconciliation",{p_org:input.organizationId,p_session:input.sessionId});
-  const envelope=loaded.data as {fingerprint?:unknown;context?:TemporalReconciliationContext}|null;
+  const loaded=await input.rpc("pdv_temporal_load_reconciliation_v2",{p_org:input.organizationId,p_session:input.sessionId});
+  const envelope=loaded.data as {fingerprint?:unknown;context?:TemporalReconciliationContext & {crossZone?:unknown}}|null;
   if(loaded.error||!envelope||typeof envelope.fingerprint!=="string"||!/^[a-f0-9]{32}$/.test(envelope.fingerprint)||!envelope.context)return {status:"unavailable" as const};
   const sequence=pdvTemporalSequenceSchema.parse(envelope.context.sequence);
   if(sequence.organizationId!==input.organizationId||sequence.sessionId!==input.sessionId||!await input.authorize(sequence))return {status:"denied" as const};
-  const result=computeCurrentTemporalReconciliation(envelope.context,(input.now??Date.now)());
+  const snapshot=atomicCrossZoneRead(envelope.context.crossZone,sequence),peers=snapshot?.peers??null;
+  if(peers)for(const peer of peers){const parsed=pdvTemporalSequenceSchema.safeParse(peer.sequence);if(!parsed.success||parsed.data.organizationId!==input.organizationId||!await input.authorize(parsed.data))return {status:"denied" as const};}
+  const now=(input.now??Date.now)();
+  // Existing SQL fingerprint covers only same-terminal peers: cross-zone
+  // quantitative association remains blocked until a reviewed atomic snapshot.
+  const result=restrictCrossZoneReconciliation(computeCurrentTemporalReconciliation(envelope.context,now),{sequence,frames:envelope.context.frames,timing:envelope.context.timing,zone:envelope.context.zone},snapshot,now);
   if(!await input.authorize(sequence))return {status:"denied" as const};
-  const committed=await input.rpc("pdv_temporal_commit_reconciliation",{p_org:input.organizationId,p_session:input.sessionId,p_context_digest:envelope.fingerprint,p_result:result});
+  const committed=await input.rpc("pdv_temporal_commit_reconciliation_v2",{p_org:input.organizationId,p_session:input.sessionId,p_context_digest:envelope.fingerprint,p_result:result});
   return !committed.error&&committed.data===true?{status:"reconciled" as const,result}:{status:"changed" as const};
  }catch{return {status:"unavailable" as const};}
 }

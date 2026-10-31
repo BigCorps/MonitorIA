@@ -29,7 +29,7 @@ test("degenerate, crossing, foreign context and aborted masks fail closed",async
 });
 test("zone resolver is tenant/camera/active-profile scoped and rejects malformed database polygon",async()=>{
  const reads:{table:string;filters:Record<string,unknown>}[]=[];
- const admin={from(table:string){const filters:Record<string,unknown>={};reads.push({table,filters});const query={select(){return query;},eq(k:string,v:unknown){filters[k]=v;return query;},abortSignal(){return query;},async maybeSingle(){return {error:null,data:table==="camera_zones"?{camera_profile_id:id(1),polygon:[{x:2,y:0},{x:1,y:0},{x:1,y:1}]}:{id:id(1)}};}};return query;}};
+ const admin={from(table:string){const filters:Record<string,unknown>={};reads.push({table,filters});const query={select(){return query;},eq(k:string,v:unknown){filters[k]=v;return query;},abortSignal(){return query;},async maybeSingle(){return {error:null,data:table==="camera_zones"?{zone_type:"service",camera_profile_id:id(1),polygon:[{x:2,y:0},{x:1,y:0},{x:1,y:1}]}:{id:id(1)}};}};return query;}};
  assert.equal(await resolveTemporalZone(admin as never,sequence),null);
  assert.equal(reads[0]!.filters.organization_id,sequence.organizationId);assert.equal(reads[0]!.filters.id,sequence.zoneId);
  assert.equal(reads[1]!.filters.camera_id,sequence.cameraId);assert.equal(reads[1]!.filters.organization_id,sequence.organizationId);assert.equal(reads[1]!.filters.is_active,true);
