@@ -301,3 +301,10 @@ test("no_relevant_change não cria fila de revisão só por confiança baixa", (
   assert.equal(result.requiresReview, false);
   assert.deepEqual(result.reviewReasons, []);
 });
+
+test("a regra ativa de retirada não é exibida falsamente como aviso operacional normal",()=>{
+  const page=readFileSync(new URL("../app/dashboard/avisos/page.tsx",import.meta.url),"utf8");
+  assert.match(page,/Em revisão · aviso suspenso/);
+  assert.match(page,/retiradas sem comprovação visual não geram alertas automáticos/);
+  assert.match(page,/alert_code==="object_removed"/);
+});
