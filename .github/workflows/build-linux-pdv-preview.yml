@@ -15,6 +15,17 @@ on:
         description: Preserve as a separate private draft prerelease; never update official downloads
         default: false
         type: boolean
+  workflow_call:
+    inputs:
+      expected_source_sha:
+        required: true
+        type: string
+      acknowledge_actions_costs:
+        required: true
+        type: boolean
+      publish_private_draft:
+        required: true
+        type: boolean
 permissions:
   contents: read
 concurrency:
