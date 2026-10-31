@@ -32,7 +32,9 @@ function containsRemovalAssertion(text: string): boolean {
   const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   // Explicit assertions only, not generic pickup vocabulary such as "retirada
   // de pedidos". This is a bounded vocabulary, not semantic proof or an LLM.
-  return /\b(?:object_removed|objeto_removido|(?:objeto|item|produto|caixa|pacote|equipamento)s?\s+(?:(?:foi|foram)\s+)?(?:retirad[oa]s?|removid[oa]s?)|(?:retirada|remocao)\s+(?:(?:de|do|da|dos|das)\s+)?(?:objeto|item|produto|caixa|pacote|equipamento)s?|retirou|removeu|removed|removes)\b/.test(normalized);
+  // A bare verb ("removeu o cadeado e abriu a porta", "retirou o pedido") is
+  // not a removal claim: verbs only count with an explicit object noun.
+  return /\b(?:object_removed|objeto_removido|(?:objeto|item|produto|caixa|pacote|equipamento)s?\s+(?:(?:foi|foram)\s+)?(?:retirad[oa]s?|removid[oa]s?)|(?:retirada|remocao)\s+(?:(?:de|do|da|dos|das)\s+)?(?:objeto|item|produto|caixa|pacote|equipamento)s?|(?:retirou|removeu|removed|removes)\s+(?:(?:o|a|os|as|um|uma|the|an?)\s+)?(?:objeto|item|produto|caixa|pacote|equipamento|object|product|box|package)s?)\b/.test(normalized);
 }
 
 function isRemovalState(observation: VisualStateObservation): boolean {
@@ -116,6 +118,14 @@ function applyConfidenceReviewGuard(
   // a new claim about the original provider's confidence on recovery.
   if (event.primaryEventType === "other" && event.confidence === 0 && event.requiresReview &&
       event.headline === UNCONFIRMED_HEADLINE && event.summary === UNCONFIRMED_SUMMARY &&
+      !removalUnverified && event.tags.includes("unconfirmed_event") &&
+      event.reviewReasons.includes("event_claim_unconfirmed") &&
+      event.reviewReasons.includes("removal_evidence_unverified")) {
+    // Removal projection below: independent claims were kept on purpose.
+    return event;
+  }
+  if (event.primaryEventType === "other" && event.confidence === 0 && event.requiresReview &&
+      event.headline === UNCONFIRMED_HEADLINE && event.summary === UNCONFIRMED_SUMMARY &&
       event.tags.length === 1 && event.tags[0] === "unconfirmed_event" &&
       event.reviewReasons.includes("event_claim_unconfirmed") &&
       [event.observations, event.people, event.vehicles, event.objects,
@@ -138,6 +148,23 @@ function applyConfidenceReviewGuard(
       : []),
     ...(removalUnverified ? ["removal_evidence_unverified"] : []),
   ]);
+
+  if (event.primaryEventType === "object_removed" && event.confidence > 0) {
+    // The removal classification is unverified, but door/equipment states,
+    // restricted-access signals, people and vehicles carry their own scores
+    // and feed independent avisos (abertura, acesso restrito). Keep them.
+    const independent = withoutRemovalClaims(event, true);
+    return AnalyzedEventSchema.parse({
+      ...independent,
+      primaryEventType: "other",
+      headline: UNCONFIRMED_HEADLINE,
+      summary: UNCONFIRMED_SUMMARY,
+      tags: uniqueTags([...independent.tags, "unconfirmed_event"]),
+      confidence: 0,
+      requiresReview: true,
+      reviewReasons: uniqueReviewReasons([...reviewReasons, "event_claim_unconfirmed"]),
+    });
+  }
 
   if (isZeroConfidenceEventClaim(event) || removalUnverified) {
     return AnalyzedEventSchema.parse({

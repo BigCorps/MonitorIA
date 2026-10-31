@@ -308,3 +308,65 @@ test("a regra ativa de retirada não é exibida falsamente como aviso operaciona
   assert.match(page,/retiradas sem comprovação visual não geram alertas automáticos/);
   assert.match(page,/alert_code==="object_removed"/);
 });
+
+const doorId = "00000000-0000-4000-8000-0000000000d1";
+const doorEntities: CameraVisualEntity[] = [{
+  id: doorId, name: "Porta principal", type: "access_barrier",
+  polygon: [{x: 0, y: 0}, {x: 1, y: 0}, {x: 0, y: 1}], primaryOperationalMarker: true,
+  minConfidence: 0.7, reliability: "high",
+  stateDefinitions: [{state: "closed", description: "Fechada"}, {state: "open", description: "Aberta"}],
+}];
+function doorOpening(description = "Porta passou de fechada para aberta") {
+  return {entityId: doorId, observedState: "open" as const, previousVisibleState: "closed" as const,
+    transitionVisible: true, persistenceVisible: true, description, frameLabels: ["start" as const, "end" as const],
+    visibility: "clear" as const, confidence: 0.95, limitations: []};
+}
+const staffPerson = {localTrackId: "p1", role: "staff" as const, roleConfidence: 0.9,
+  upperClothingColor: null, lowerClothingColor: null, accessories: [], carrying: [], zoneIds: [], confidence: 0.9};
+const restrictedSignal = {type: "restricted_access" as const, actorRole: "staff" as const, targetRole: null,
+  objectLabel: null, offsetSeconds: 2, description: "Pessoa entrou na área restrita", zoneIds: [], confidence: 0.9};
+
+test("retirada principal positiva vira inconclusiva sem apagar abertura, pessoas e acesso restrito independentes", () => {
+  const raw = {...eventWith(0.9, "object_removed"), schemaVersion: "1.1" as const,
+    tags: ["object_removed", "porta"],
+    objects: [{localTrackId: null, label: "caixa", color: null, state: "removed" as const, zoneIds: [], confidence: 0.9}],
+    people: [staffPerson], stateObservations: [doorOpening()], sessionSignals: [restrictedSignal]};
+  const before = structuredClone(raw);
+  const projected = normalizeAnalyzedEventZones(raw, new Set<string>(), doorEntities);
+  assert.deepEqual(raw, before);
+  assert.equal(projected.primaryEventType, "other");
+  assert.equal(projected.confidence, 0);
+  assert.equal(projected.requiresReview, true);
+  assert.match(projected.headline, /inconclusiva/);
+  assert.ok(projected.reviewReasons.includes("removal_evidence_unverified"));
+  assert.deepEqual(projected.objects, []);
+  assert.equal(projected.tags.some(tag => /object_removed|retirada/.test(tag)), false);
+  assert.deepEqual(projected.stateObservations.map(o => [o.entityId, o.observedState]), [[doorId, "open"]]);
+  assert.deepEqual(projected.sessionSignals.map(s => s.type), ["restricted_access"]);
+  assert.deepEqual(projected.people.map(p => p.localTrackId), ["p1"]);
+  // Paid checkpoint recovery re-normalizes the stored projection: same result, no flip.
+  assert.deepEqual(normalizeAnalyzedEventZones(projected, new Set<string>(), doorEntities), projected);
+});
+
+test("verbo genérico de retirada não descarta abertura de porta, sinal de atendimento nem resumo de pessoa", () => {
+  const raw = {...eventWith(0.9, "person_present"), schemaVersion: "1.5" as const,
+    summary: "Cliente retirou o pedido no balcão.",
+    stateObservations: [doorOpening("Funcionária removeu o cadeado e abriu a porta")],
+    sessionSignals: [{type: "object_handoff_to_customer" as const, actorRole: "staff" as const, targetRole: "customer" as const,
+      objectLabel: "pedido", offsetSeconds: 1, description: "Cliente retirou o pedido", zoneIds: [], confidence: 0.9}]};
+  const projected = normalizeAnalyzedEventZones(raw, new Set<string>(), doorEntities);
+  assert.equal(projected.primaryEventType, "person_present");
+  assert.equal(projected.requiresReview, false);
+  assert.equal(projected.summary, raw.summary);
+  assert.deepEqual(projected.stateObservations.map(o => o.observedState), ["open"]);
+  assert.deepEqual(projected.sessionSignals.map(s => s.type), ["object_handoff_to_customer"]);
+});
+
+test("movimentação de objeto, intrusão e abertura sem afirmação de retirada passam intactas", () => {
+  for (const primary of ["object_moved", "zone_intrusion", "person_entered"] as const) {
+    const raw = AnalyzedEventSchema.parse({...eventWith(0.8), primaryEventType: primary,
+      objects: [{localTrackId: "o1", label: "cadeira", color: null, state: "moved", zoneIds: [], confidence: 0.8}],
+      stateObservations: [doorOpening()], sessionSignals: [restrictedSignal], tags: ["porta_aberta"]});
+    assert.deepEqual(normalizeAnalyzedEventZones(raw, new Set<string>(), doorEntities), raw);
+  }
+});
