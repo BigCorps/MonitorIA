@@ -1,44 +1,79 @@
-# Diagnóstico Linux — paridade de captura temporal PDV
+# Linux 1.0.6 Integrações — piloto PDV, sem ativação
 
-Estado: **fonte para build local sob demanda, NÃO implantada**. O Agent comum
-MonitorIA 1.0.6 em Linux usa `agent/src/index-v106.ts`; o piloto Windows
-compila `agent/src/index-v106-pdv-pilot.ts`. Ambos usam o Core compartilhado.
-O segundo habilita um produtor opcional de sequências de atividade, com até
-64 imagens **por sequência temporal**, distinto dos **4 quadros por evento**
-do plano Detalhado comum (`agent/src/plans.ts`).
+## Escopo e limites
 
-O arquivo `agent/src/index-v106-pdv-pilot.ts` é multiplataforma: não há
-necessidade de duplicar o detector Windows no Linux. Para verificar a paridade
-com Linux, sem instalação nem publicação:
+PR115 continua o mesmo `index-v106-pdv-pilot.ts` e `agent/src/integrations/` do Windows. Nenhum arquivo do Core compartilhado, Agent Windows/Android, instalador comum ou canal oficial foi alterado. O plano comum Intensive permanece com **até4 imagens por acontecimento**; a amostragem PDV tem **até64 por sequência**, não64 por acontecimento comum nem garantia de64 para qualquer imagem. JPEGs somados acima de2.5MiB são rejeitados, não apresentados como evidência completa. Não há chamada de IA por quadro no dispositivo.
+
+O binário é diagnóstico: `pdv-pilot-info` informa `diagnosticOnly=true`, `productionReconciliationReady=false`, temporal/activity habilitados localmente e timing experimental OFF. Cada câmera ainda exige capability autenticada, membership/entitlement, terminal/zona/perfil vigente e autorização no servidor. Câmera online ou coincidência de horário não provam compra, produto/SKU, contagem, pagamento ou divergência fiscal.
+
+**Destinatário:** homologação restrita Ubuntu x64 da MonitorIA Cloud. Não instalar automaticamente na VM. Não ativar processamento, cobrança, vendas ou conciliação. Nenhum vídeo/credencial de cliente integra o pacote.
+
+## Dependências, pacote e integridade
+
+- Node22 e Bun1.3.14 baseline para compilar; o pacote executável não exige Node/Bun na VM.
+- FFmpeg/FFprobe e todas as `lib/` reutilizados, sem alteração, do Linux oficial1.0.6. Origem: `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6/monitoria-agent-linux-x64.tar.gz`.
+- Archive fixado SHA256 `13dce23be54e890d407a36b1cce84b7e17075a11db3d0704fc9d990cb3a5724e`. O manifesto Ed25519 dessa release foi verificado contra a fingerprint SPKI canônica `2e0c9b2eb9fce9cdc29e278f7f519d48d517fff7140d80c9a8cb649226574eff`.
+- Mesmas dependências FFmpeg LGPL/OpenH264 da distribuição comum; licenças/origem acompanham o pacote. O build não publica nem sobrescreve a release oficial.
+- Entrega: archive `monitoria-agent-pdv-linux-x64-1.0.6-<source12>.tar.gz`, manifesto com commit/inventário e `SHA256SUMS.txt`. SHA256 é integridade, **não uma nova assinatura de identidade**; obter o hash por canal autorizado e manter o download privado. Nenhuma chave temporária de distribuição é criada.
+- `verify.py` confere inventário, modes, hashes, links internos, variante/autoteste e os executáveis FFmpeg/FFprobe. Não aceitar arquivos extras ou substituir binários depois da verificação.
+
+## Compilação reproduzível, fora da VM
 
 ```bash
-# Executar no clone de revisão, nunca em produção:
 npm ci
+# Node22/Bun1.3.14 no PATH. Fixture RTSP sintético MediaMTX1.21.3:
+# tar.gz SHA256 0a2ea7eba96023631efa1bea7804823a9145b043b6646a8a05798d4ac24ed635
+export MONITORIA_SYNTHETIC_RTSP_SERVER=/caminho/verificado/mediamtx
 bash scripts/pdv/build-linux-diagnostic-pilot.sh
+(cd dist/pdv-linux-preview && sha256sum --check SHA256SUMS.txt)
 ```
 
-Este procedimento compila a variante Linux para a arquitetura local e
-executa autotestes, incluindo a identificação de `pdv-pilot-info`; **não**
-modifica o serviço `monitoria-agent`, sua fila, token, pareamento, câmera,
-firewall, binário oficial ou links de download. É necessária validação
-separada de FFmpeg empacotado, upgrade-safe, rollback e distribuição.
+O build exige fonte versionada, Linuxx64, versões fixadas, pacote-base fixado e fixture explícito. O workflow `.github/workflows/build-linux-pdv-preview.yml` é **somente manual**, aceita SHA exato da branch, exige reconhecimento de custos e repositório privado. Não executa Windows/Android/Vercel. Preserva artifact privado por7dias e, opcionalmente, draft prerelease privado separado; não muda `agent-v1.0.6`, Store, banner ou downloads públicos. Não usa segredos comerciais ou credenciais administrativas. A nova workflow pode só aparecer no catálogo após integração futura autorizada; execução local não depende disso.
 
-## Bloqueios de homologação Dreams Foods
+## Atualização controlada — executar apenas após aprovação operacional
 
-- A conexão TabletCloud permanece em `paused`; os endpoints de diagnóstico
-  de vendas **não importam nem validam cupons com as imagens**.
-- O backend de produção tem 0 vínculos e o índice único atual admite somente
-  um terminal por câmera. A Ideal Life usa **uma câmera com duas zonas**;
-  ampliar isso requer mudança coordenada, testes e migration sob aprovação.
-- Gates e atribuições temporais do servidor devem autorizar organização,
-  câmera, zona, terminal, janela e direitos de vídeo; não ativá-los somente
-  porque este binário existe.
-- Não confundir janela de movimento com venda: clocks, cobertura,
-  quantidades/SKUs e provedor ainda exigem homologação, com resultados
-  inconclusivos quando faltar evidência. Nunca habilitar conciliação sem
-  confirmar autorização formal e física das zonas.
-- A gravação normal do Agent 1.0.6 Linux e os Avisos devem permanecer
-  inalterados até um piloto controlado e com caminho de reversão.
+Pré-requisitos: Ubuntu x64 com systemd, Python3, usuário `monitoria`, Agent comum1.0.6 conhecido instalado e respondendo, pelo menos2GiB livres para preparação, snapshot/backup recuperável e janela aprovada. O instalador não faz primeira instalação ou pareamento: preserva os existentes. Não substitui Core de origem desconhecida.
 
-O teste `test/agent-pdv-linux-temporal-parity.test.ts` trava esses
-contratos sem exigir qualquer conexão real ou carga paga de IA.
+```bash
+sha256sum --check SHA256SUMS.txt
+# EXTRAIR somente o archive cujo hash foi conferido, numa pasta privada de preparo.
+tar xzf monitoria-agent-pdv-linux-x64-1.0.6-<source12>.tar.gz
+cd monitoria-agent-pdv-linux-x64-1.0.6-<source12>
+python3 install.py --check                      # sem alterações no serviço
+sudo python3 install.py --upgrade --acknowledge-pilot
+sudo systemctl is-active monitoria-agent.service
+sudo runuser -u monitoria -- /opt/monitoria/monitoria-agent pdv-pilot-info
+sudo runuser -u monitoria -- /opt/monitoria/monitoria-agent pdv-pilot-readiness
+```
+
+`readiness` pode retornar2 com a variante correta e gates bloqueados. O instalador valida a **variante efetivamente executada pelo serviço** via IPC antes de concluir, não só um arquivo no disco. Mantém `/var/lib/monitoria` e extras do diretório de aplicação, usa lock exclusivo, staging e snapshot privado root-only durável em `/var/lib/monitoria-pdv-upgrades`. Não loga tokens, RTSP ou configurações. Backups contêm material operacional privado: nunca anexar a issue/PR ou compartilhar publicamente.
+
+## Rollback para o Linux comum1.0.6
+
+```bash
+# Do mesmo pacote verificado, inclusive se o serviço piloto estiver parado/quebrado:
+sudo python3 install.py --rollback --acknowledge-pilot
+sudo systemctl is-active monitoria-agent.service
+sudo runuser -u monitoria -- /opt/monitoria/monitoria-agent status
+```
+
+Restaura o snapshot original do binário/FFmpeg/unit comuns; não roda uninstall nem apaga pareamento, identidade, câmeras ou filas. Falha de start/readiness no upgrade dispara recuperação automática e preserva backup se ela não terminar. O operador deve manter o pacote/manifesto até encerrar homologação. A fila PDV retida fica inativa no Core comum; reconciliar sua retenção de privacidade antes de ampliar o piloto, sem tratá-la como enviada. Não restaurar snapshots antigos do diretório de dados por cima de filas recentes.
+
+## Recursos e falhas
+
+- Unit piloto: CPUQuota150% (=1.5core lógico), MemoryHigh768MiB/MemoryMax1GiB, TasksMax128, prioridade10/I/Oidle; FFmpeg/FFprobe fixados por caminho, dados0700, UMask0077 e hardening systemd. **Esses limites atingem todo o serviço**, inclusive o monitoramento comum; não são desempenho homologado da Cloud.
+- Core reutilizado: até4 observadores autorizados, um build em andamento/um pendente, no máximo12 janelas por câmera/hora, intervalo mínimo60s; raw/activity reaproveitam um decoder. A janela não comprova compra inteira e interrompe continuidade em gap/troca de perfil/reconexão.
+- Outbox compartilhada existente: até50itens/500MiB, clipe100MiB, TTL24h, até8tentativas com backoff. Expiração/limite de tentativas pode remover trabalho não confirmado; não prometer entrega ilimitada até ACK. Há idempotência e revalidação de autorização, mas não afirmar aceite remoto sem recibo real. Nenhuma exceção Linux enfraquece essas políticas.
+- Disco insuficiente impede upgrade; orçamento global de vídeo e fila aplicam backpressure. Nenhuma nova chamada paga foi executada. Capacidade, latência/custo reais e convivência24h com a carga atual da VM exigem homologação posterior.
+
+## Dreams Foods: duas zonas — bloqueio explícito
+
+Zona1/PDVdireito/IDEAL/`FC77706E2048`; zona2/PDVesquerdo/LIFE/`8CFE728B0857`. O perfilv5/exclusões do piloto não são alterados. O detector considera somente polígono autorizado, não circulação global; evidências privadas continuam sujeitas à máscara/autorização do backend.
+
+Leitura de metadados reais confirmou `UNIQUE(organization_id,camera_id)` e exclusividade draft por organização/filial/terminal. Configuração e manager também indexam por câmera, não por binding/zona. Assim, **não autorizar simultaneamente os dois terminais com este contrato**. Uma zona explicitamente autorizada pode ser homologada isoladamente; ambas exigem contrato novo compatível, revisão e migration futura. [RFC Draft separada PR116](https://github.com/BigCorps/MonitorIA/pull/116) documenta a evolução; é proposta, não implementação ou autorização para instalar.
+
+Conexão TabletCloud pausada/ausência temporária de vendas não é divergência. Não habilitar conciliação por horário, nem tratar `isCancelado=true` como cancelamento integral. Relógios, cobertura, quantidade comparável e modelo permanecem gates separados.
+
+## Evidências e estado da homologação
+
+Resultados finais/commit/hash do pacote serão registrados na PR115 e no relatório da rodada. Testes usam somente mídia e arquivos sintéticos. Ubuntu em container com systemd é validação real de software, não homologação na VM de produção ou nas imagens/PDV Dreams Foods. Nenhuma mídia real autorizada foi disponibilizada a este runtime; não acessar câmeras para substituí-la.
