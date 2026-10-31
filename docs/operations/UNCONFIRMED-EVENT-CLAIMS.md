@@ -29,6 +29,15 @@ tag legítima de contexto, como `retirada_de_pedidos`, mas não apaga pessoas ne
 reclassifica o acontecimento independente. Não há afirmação de reconhecimento
 semântico perfeito desses textos.
 
+Relações tipadas `removes` e transições visuais `present`→`absent` também são
+retiradas da projeção; sinais, relações, estados e notas com afirmações diretas
+de remoção em vocabulário fechado são descartados individualmente. Estados de
+equipamento/porta e sinais independentes permanecem. O filtro textual não é
+interpretação semântica universal: paráfrases livres fora desse vocabulário
+continuam uma limitação do contrato. Não se afirma que todo texto arbitrário
+foi validado como evidência. Contexto legítimo de retirada de pedidos, sozinho,
+não elimina um sinal de atendimento.
+
 `other` continua sendo um acontecimento inconclusivo, visível para revisão. Pode
 continuar em contagens gerais; não deve ser apresentado como retirada confirmada
 nem como ausência de acontecimentos. `no_relevant_change` original permanece

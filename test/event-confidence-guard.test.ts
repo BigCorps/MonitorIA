@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
+import {AnalyzedEventSchema} from "../src/contracts/analyzed-event";
+import type {CameraVisualEntity} from "../src/contracts/visual-state";
 import { EmptySceneComplexity } from "../src/contracts/scene-intelligence.js";
 import {
   EVENT_REVIEW_CONFIDENCE_THRESHOLD,
@@ -188,6 +190,62 @@ test("pessoa positiva e contexto de retirada de pedidos preservam pessoas e tipo
   assert.equal(result.people[0]!.localTrackId, "p1");
   assert.deepEqual(result.tags, ["cliente"]);
   assert.deepEqual(raw.people, [person]);
+});
+
+test("projeções contraditórias de retirada são limpas, preservando estados e sinais independentes", () => {
+  const id1 = "00000000-0000-4000-8000-000000000001", id2 = "00000000-0000-4000-8000-000000000002";
+  const common = {polygon: [{x: 0, y: 0}, {x: 1, y: 0}, {x: 0, y: 1}], primaryOperationalMarker: false, minConfidence: 0.7, reliability: "high" as const};
+  const entities: CameraVisualEntity[] = [
+    {...common, id: id1, name: "Referência", type: "reference_object", stateDefinitions: [{state: "present", description: "Visível"}, {state: "absent", description: "Ausente"}]},
+    {...common, id: id2, name: "Equipamento", type: "equipment", stateDefinitions: [{state: "on", description: "Ligado"}, {state: "off", description: "Desligado"}]},
+  ];
+  for (const primary of ["no_relevant_change", "person_present"] as const) {
+    const raw = AnalyzedEventSchema.parse({...eventWith(0.9, primary),
+      stateObservations: [
+        {entityId: id1, observedState: "absent", previousVisibleState: "present", transitionVisible: true, persistenceVisible: false, description: "Objeto saiu", frameLabels: ["start", "end"], visibility: "clear", confidence: 0.9, limitations: []},
+        {entityId: id2, observedState: "off", previousVisibleState: "on", transitionVisible: true, persistenceVisible: false, description: "Equipamento desligado", frameLabels: ["start", "end"], visibility: "clear", confidence: 0.9, limitations: []},
+      ],
+      sessionSignals: [
+        {type: "state_change", actorRole: "customer", targetRole: null, objectLabel: "caixa", offsetSeconds: 1, description: "Objeto removido", zoneIds: [], confidence: 0.9},
+        {type: "service_started", actorRole: "customer", targetRole: "staff", objectLabel: null, offsetSeconds: 1, description: "Atendimento para retirada de pedidos", zoneIds: [], confidence: 0.9},
+      ],
+      entityRelations: [
+        {relationType: "removes", subjectType: "person", subjectTrackId: "p1", objectType: "object", objectTrackId: "o1", offsetSeconds: 1, zoneIds: [], description: "Interação", confidence: 0.9},
+        {relationType: "approaches", subjectType: "person", subjectTrackId: "p1", objectType: "zone", objectTrackId: "z1", offsetSeconds: 1, zoneIds: [], description: "Pessoa se aproxima do caixa", confidence: 0.9},
+      ],
+      sceneComplexity: {...EmptySceneComplexity, notes: ["Objeto foi retirado", "Fluxo de pessoas"]},
+    });
+    const before = structuredClone(raw);
+    const projected = normalizeAnalyzedEventZones(raw, new Set<string>(), entities);
+    assert.equal(projected.primaryEventType, primary);
+    assert.equal(projected.confidence, 0.9);
+    assert.equal(projected.requiresReview, primary !== "no_relevant_change");
+    assert.deepEqual(projected.stateObservations.map(o => o.entityId), [id2]);
+    assert.deepEqual(projected.sessionSignals.map(s => s.type), ["service_started"]);
+    assert.deepEqual(projected.entityRelations.map(r => r.relationType), ["approaches"]);
+    assert.deepEqual(projected.sceneComplexity.notes, ["Fluxo de pessoas"]);
+    assert.deepEqual(raw, before);
+  }
+});
+
+test("afirmação textual direta não escapa pelo headline, resumo ou observação com outro tipo", () => {
+  for (const primary of ["no_relevant_change", "person_present"] as const) {
+    for (const claim of [
+      {headline: "Pessoa retirou produto"},
+      {summary: "O objeto foi removido."},
+      {observations: [{type: "person_present" as const, offsetSeconds: 1, description: "Pessoa retirou produto", zoneIds: [], confidence: 0.9}]},
+    ]) {
+      const raw = {...eventWith(0.9, primary), ...claim};
+      const before = structuredClone(raw);
+      const result = normalizeAnalyzedEventZones(raw, new Set<string>());
+      assert.equal(result.primaryEventType, primary);
+      assert.equal(result.confidence, 0.9);
+      assert.equal(result.requiresReview, primary !== "no_relevant_change");
+      assert.doesNotMatch(result.headline + " " + result.summary, /retirou|removido/);
+      assert.deepEqual(result.observations, []);
+      assert.deepEqual(raw, before);
+    }
+  }
 });
 
 test("evento relevante abaixo de 35% exige revisão", () => {

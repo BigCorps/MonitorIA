@@ -28,14 +28,31 @@ function isZeroConfidenceEventClaim(event: AnalyzedEvent): boolean {
   return event.confidence === 0 && event.primaryEventType !== "no_relevant_change";
 }
 
+function containsRemovalAssertion(text: string): boolean {
+  const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  // Explicit assertions only, not generic pickup vocabulary such as "retirada
+  // de pedidos". This is a bounded vocabulary, not semantic proof or an LLM.
+  return /\b(?:object_removed|objeto_removido|(?:objeto|item|produto|caixa|pacote|equipamento)s?\s+(?:(?:foi|foram)\s+)?(?:retirad[oa]s?|removid[oa]s?)|(?:retirada|remocao)\s+(?:(?:de|do|da|dos|das)\s+)?(?:objeto|item|produto|caixa|pacote|equipamento)s?|retirou|removeu|removed|removes)\b/.test(normalized);
+}
+
+function isRemovalState(observation: VisualStateObservation): boolean {
+  return observation.observedState === "absent" && observation.previousVisibleState === "present" ||
+    containsRemovalAssertion([observation.description, ...observation.limitations].join(" "));
+}
+
 function hasUnverifiedRemovalClaim(event: AnalyzedEvent): boolean {
   // These fields are model claims, not references to verifiable before/after
   // evidence. The current contract cannot establish a confirmed removal.
   return event.primaryEventType === "object_removed" ||
-    event.observations.some(observation => observation.type === "object_removed") ||
-    event.objects.some(object => object.state === "removed") ||
+    containsRemovalAssertion(event.headline + " " + event.summary) ||
+    event.observations.some(observation => observation.type === "object_removed" || containsRemovalAssertion(observation.description)) ||
+    event.objects.some(object => object.state === "removed" || containsRemovalAssertion(object.label)) ||
     // Match the existing generated-headline vocabulary as well as alert tags.
-    event.tags.some(tag => /object_removed|objeto_removido|retirada/i.test(tag));
+    event.tags.some(tag => /object_removed|objeto_removido|retirada/i.test(tag)) ||
+    event.stateObservations.some(isRemovalState) ||
+    event.sessionSignals.some(signal => containsRemovalAssertion(signal.description + " " + (signal.objectLabel ?? ""))) ||
+    event.entityRelations.some(relation => relation.relationType === "removes" || containsRemovalAssertion(relation.description)) ||
+    event.sceneComplexity.notes.some(containsRemovalAssertion);
 }
 
 function allowedZoneIds(
@@ -159,8 +176,12 @@ function withoutRemovalClaims(event: AnalyzedEvent, review: boolean): AnalyzedEv
     summary: event.primaryEventType === "no_relevant_change"
       ? "A análise não confirmou um acontecimento relevante."
       : "Confira o acontecimento nas imagens. Detalhes sem confirmação foram desconsiderados.",
-    observations: event.observations.filter(observation => observation.type !== "object_removed"),
-    objects: event.objects.filter(object => object.state !== "removed"),
+    observations: event.observations.filter(observation => observation.type !== "object_removed" && !containsRemovalAssertion(observation.description)),
+    objects: event.objects.filter(object => object.state !== "removed" && !containsRemovalAssertion(object.label)),
+    stateObservations: event.stateObservations.filter(observation => !isRemovalState(observation)),
+    sessionSignals: event.sessionSignals.filter(signal => !containsRemovalAssertion(signal.description + " " + (signal.objectLabel ?? ""))),
+    entityRelations: event.entityRelations.filter(relation => relation.relationType !== "removes" && !containsRemovalAssertion(relation.description)),
+    sceneComplexity: {...event.sceneComplexity, notes: event.sceneComplexity.notes.filter(note => !containsRemovalAssertion(note))},
     // The legacy generated-headline mapper also interprets any 'retirada'
     // tag as removal. Strip that alias, without downgrading the primary event.
     tags: event.tags.filter(tag => !/object_removed|objeto_removido|retirada/i.test(tag)),
