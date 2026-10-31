@@ -123,7 +123,7 @@ export default async function AvisosPage() {
 
       {workspace.rules.some(rule=>rule.status==="active"&&rule.alert_code==="object_removed")?<section className={styles.notice} role="status">
         <strong>Avisos de retirada de objetos em revisão</strong>
-        <p>A regra permanece salva, mas novas retiradas sem comprovação visual não geram alertas automáticos. Elas podem aparecer como análises inconclusivas para revisão. Outros avisos, como abertura, fechamento e desconexão, continuam independentes.</p>
+        <p>Por enquanto, a MonitorIA não envia avisos automáticos de objeto retirado, porque ainda não consegue comprovar uma retirada pelas imagens. Sua regra continua salva e não foi apagada nem pausada. Possíveis retiradas aparecem como análises inconclusivas para você conferir nas imagens. Os demais avisos, como abertura, fechamento e acesso a área restrita, continuam funcionando normalmente.</p>
       </section>:null}
       <AvisosPushPanel pilotReady={workspace.pilotReady}/>
       <AvisosPhonePanel/>

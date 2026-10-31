@@ -305,7 +305,11 @@ test("no_relevant_change não cria fila de revisão só por confiança baixa", (
 test("a regra ativa de retirada não é exibida falsamente como aviso operacional normal",()=>{
   const page=readFileSync(new URL("../app/dashboard/avisos/page.tsx",import.meta.url),"utf8");
   assert.match(page,/Em revisão · aviso suspenso/);
-  assert.match(page,/retiradas sem comprovação visual não geram alertas automáticos/);
+  assert.match(page,/a MonitorIA não envia avisos automáticos de objeto retirado/);
+  assert.match(page,/não foi apagada nem pausada/);
+  // No retirada passes today: do not imply that proven removals still notify.
+  assert.doesNotMatch(page,/retiradas sem comprovação visual não geram/);
+  assert.doesNotMatch(page,/\b(?:o|do|no|pelo|ao) MonitorIA\b/i);
   assert.match(page,/alert_code==="object_removed"/);
 });
 
