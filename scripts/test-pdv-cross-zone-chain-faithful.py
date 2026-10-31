@@ -9,7 +9,7 @@ table the chain touches equals the read-only fingerprint captured from productio
 Usage: python3 scripts/test-pdv-cross-zone-chain-faithful.py
 Env:   PDV_CLONE_IMAGE (default mirror.gcr.io/supabase/postgres:17.6.1.147)
 """
-import concurrent.futures, hashlib, json, os, pathlib, re, subprocess, threading, time, unittest, uuid
+import concurrent.futures, hashlib, json, os, pathlib, re, secrets, subprocess, threading, time, unittest, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIG = ROOT / 'supabase/migrations'
@@ -63,7 +63,7 @@ def fingerprint(db):
 
 
 def build_clone():
-    subprocess.run(DOCKER + ['run', '-d', '--rm', '--network=none', '--name', NAME, '-e', 'POSTGRES_PASSWORD=postgres', IMAGE],
+    subprocess.run(DOCKER + ['run', '-d', '--rm', '--network=none', '--name', NAME, '-e', 'POSTGRES_PASSWORD=' + secrets.token_urlsafe(32), IMAGE],
                    check=True, capture_output=True)
     for _ in range(120):
         if psql('select 1;', fail=True).returncode == 0 and psql("select count(*) from pg_roles where rolname='service_role';", fail=True).stdout.strip() == '1': break
