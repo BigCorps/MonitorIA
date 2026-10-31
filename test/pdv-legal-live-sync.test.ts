@@ -90,3 +90,23 @@ test("não consulta dados se organização/filial/terminais não autorizados",as
   assert.equal((await executeTabletCloudSyncBatch({...f.args,terminalIds:["INVENTED"]})).status,"off");
   assert.equal(f.metrics().getCount,0);
 });
+
+test("explicit fiscal-only pilot persists items without falsely certifying video timing",async()=>{
+  const f=fixture();
+  const result=await executeTabletCloudSyncBatch({...f.args,gate:{
+    ...gates,clockCalibrated:false,liveCameraLinked:false,fiscalOnlyEnabled:true
+  }});
+  assert.deepEqual(result,{status:"committed",salesStored:1});
+  assert.equal(f.metrics().commits,1);
+  assert.match(f.metrics().stored,/"registered_units":2/);
+  assert.match(f.metrics().stored,/"quantity":2/);
+});
+test("fiscal-only never bypasses formal authorization, tenant scoping or provider checks",async()=>{
+  for(const key of ["formalAuthorizationVerified","credentialScopeVerified","providerContractVerified","explicitlyEnabled"] as const){
+    const f=fixture();
+    const status=await executeTabletCloudSyncBatch({...f.args,gate:{
+      ...gates,[key]:false,clockCalibrated:false,liveCameraLinked:false,fiscalOnlyEnabled:true
+    }});
+    assert.equal(status.status,"off");assert.equal(f.metrics().claims,0);
+  }
+});
