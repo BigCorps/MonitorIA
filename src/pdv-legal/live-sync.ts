@@ -9,6 +9,8 @@ import type { PdvBatchQueue, PdvSyncIteration } from "./sync-iteration";
  * de service_role neste módulo; as dependências são injetadas pelo servidor.
  * Há uma reserva global por chamada HTTP real, inclusive OAuth e retry 401.
  * Cada chamada renova o lease antes de consumir orçamento ou acessar o PDV.
+ * O modo fiscalOnlyEnabled persiste cupons sem afirmar relógio calibrado, cobertura
+ * visual ou correspondência de itens. A conciliação permanece fail-closed.
  */
 export async function executeTabletCloudSyncBatch(input:Readonly<{
   organizationId:string;
@@ -24,6 +26,8 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
     providerContractVerified:boolean;
     clockCalibrated:boolean;
     liveCameraLinked:boolean;
+    /** Explicitly authorized fiscal-only collection: timestamps stay UNVERIFIED for vision. */
+    fiscalOnlyEnabled?:boolean;
   }>;
   queue:PdvBatchQueue;
   reserveGlobalSlot():Promise<void>;
@@ -32,7 +36,8 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
   const g=input.gate;
   if(!g.explicitlyEnabled||!g.formalAuthorizationVerified||
      !g.credentialScopeVerified||!g.providerContractVerified||
-     !g.clockCalibrated||!g.liveCameraLinked||
+     (!g.clockCalibrated&&!g.fiscalOnlyEnabled)||
+     (!g.liveCameraLinked&&!g.fiscalOnlyEnabled)||
      !input.organizationId||input.organizationId!==input.authorizedOrganizationId||
      !/^[1-9]\d{0,9}$/.test(input.branchId)||
      !input.terminalIds.length||input.terminalIds.some(t=>!/^[A-F0-9]{12}$/.test(t))||
