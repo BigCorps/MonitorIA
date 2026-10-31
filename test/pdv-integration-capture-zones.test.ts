@@ -11,7 +11,7 @@ test("capture geometry is OFF unless its assignment is authorized for this organ
 test("only the assigned camera active profile receives validated current polygon",async()=>{
  const filters:{table:string;values:Record<string,unknown>}[]=[];
  const polygon=[{x:0,y:0},{x:1,y:0},{x:0,y:1}];
- const admin={from(table:string){const values:Record<string,unknown>={};filters.push({table,values});const q={select(){return q;},eq(k:string,v:unknown){values[k]=v;return q;},abortSignal(){return q;},async maybeSingle(){return {error:null,data:table==="camera_zones"?{camera_profile_id:id(4),polygon}:{id:id(4)}};}};return q;}};
+ const admin={from(table:string){const values:Record<string,unknown>={};filters.push({table,values});const q={select(){return q;},eq(k:string,v:unknown){values[k]=v;return q;},limit(){return q;},then(resolve:any){return Promise.resolve({error:null,data:[]}).then(resolve);},abortSignal(){return q;},async maybeSingle(){return {error:null,data:table==="camera_zones"?{zone_type:"service",camera_profile_id:id(4),polygon}:{id:id(4)}};}};return q;}};
  const result=await loadIntegrationCaptureZones(admin as never,id(1),{[id(2)]:assignment},{PDV_TEMPORAL_API_ENABLED:"true",PDV_LEGAL_PILOT_ORGANIZATION_ID:id(1)});
  assert.deepEqual(result,{[id(2)]:{version:1,zoneId:id(3),profileId:id(4),polygon}});assert.equal(filters[1]!.values.camera_id,id(2));assert.equal(filters[1]!.values.organization_id,id(1));assert.equal(filters[1]!.values.is_active,true);
 });
@@ -20,7 +20,7 @@ test("multi-zone payload carries two distinct zone capabilities without changing
  const otherId=id(5),otherTerminal="FC77706E2048";
  const other={...assignment,zoneId:otherId,terminalId:otherTerminal};
  const polygon=[{x:0,y:0},{x:1,y:0},{x:0,y:1}];
- const admin={from(table:string){const q={select(){return q;},eq(){return q;},abortSignal(){return q;},async maybeSingle(){return {error:null,data:table==="camera_zones"?{camera_profile_id:id(4),polygon}:{id:id(4)}};}};return q;}};
+ const admin={from(table:string){const q={select(){return q;},eq(){return q;},limit(){return q;},then(resolve:any){return Promise.resolve({error:null,data:[]}).then(resolve);},abortSignal(){return q;},async maybeSingle(){return {error:null,data:table==="camera_zones"?{zone_type:"service",camera_profile_id:id(4),polygon}:{id:id(4)}};}};return q;}};
  const slots=await loadIntegrationCaptureSlots(admin as never,id(1),{[id(2)]:[assignment,other]},{
   PDV_TEMPORAL_API_ENABLED:"true",PDV_LEGAL_PILOT_ORGANIZATION_ID:id(1)
  });

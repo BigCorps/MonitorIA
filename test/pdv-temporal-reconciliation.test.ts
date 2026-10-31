@@ -13,13 +13,13 @@ function fixture(){
  const calibration={id:id(8),organization_id:id(1),camera_id:id(2),zone_id:id(4),profile_id:id(9),zone_polygon:polygon,branch_code:"37766",terminal_id:"8CFE728B0857",measured_at:"2026-10-28T12:00:00Z",clock_offset_seconds:0,uncertainty_ms:50,approved:true,approval_reference:"test-only:measured",revoked_at:null};
  const proof={id:id(7),organization_id:id(1),session_id:id(3),digest,calibration_id:id(8),zone_context:zone.context,first_frame_at:"2026-10-28T12:00:00Z",frame_timings:frames.map((f,i)=>({...f,capturedAt:new Date(Date.parse("2026-10-28T12:00:00Z")+i*500).toISOString()})),uncertainty_ms:50,source:"observed_calibrated_pts",approved:true,approval_reference:"test-only:verified-pts",revoked_at:null,session_complete_verified:true,coverage_reference:"test-only:complete",units_comparable:true,units_reference:"test-only:unit-catalog"};
  const visual={version:1,digest,sequence,zoneContext:zone.context,analysis:{status:"completed",reason:null,result:{version:1,sessionActivity:"checkout",tracks:[{trackId:"one",confidence:.99,probableClass:"packaged_item",movements:[{movement:"presented",confidence:.99,evidenceIds:[id(10),id(11)]},{movement:"bagged",confidence:.99,evidenceIds:[id(12),id(13)]}]}],uncertainties:[]},usage:{status:"known",provider:"deepinfra",model:"test",responseId:"r",inputTokens:20,cachedInputTokens:0,outputTokens:30,latencyMs:10,providerCalls:1,estimatedCostUsd:.01}}};
- const context:TemporalReconciliationContext={version:1,sessionId:id(3),visualDigest:digest,sequence,frames,visual,timing:{proof,calibration},zone:{profileId:id(9),zoneId:id(4),polygon},peers:[],sales:[]};
+ const context:TemporalReconciliationContext={crossZone:{version:1,snapshot:"atomic",multipleBindings:false,peers:[],bindings:[{organizationId:id(1),cameraId:id(2),zoneId:id(4),branchId:"37766",terminalId:"8CFE728B0857",status:"draft"}]},version:1,sessionId:id(3),visualDigest:digest,sequence,frames,visual,timing:{proof,calibration},zone:{profileId:id(9),zoneId:id(4),polygon},peers:[],sales:[]};
  const sale={record:{sale_id:"one",branch_code:"37766",terminal_id:"8CFE728B0857",opened_at:"2026-10-28T12:00:00Z",received_at:"2026-10-28T12:00:02Z",reversed_at:null,has_item_cancellation:false,is_reversed:false,has_payment_record:true,total_amount:10,cancelled_amount:0,registered_units:1,cancelled_units:0},items:[{sale_reference:"a",product_code:"sku-one",quantity:1,is_cancelled:false,moved_at:null,cancelled_at:null}]};
  return {sequence,proof,calibration,context,sale};
 }
 test("late sale recheck reuses stored visual and never calls a provider",async()=>{
  const f=fixture();let commits=0;
- const rpc=async(name:string,args:Record<string,unknown>)=>name==="pdv_temporal_load_reconciliation"?{error:null,data:{fingerprint:"a".repeat(32),context:f.context}}:{error:null,data:(commits++,true)};
+ const rpc=async(name:string,args:Record<string,unknown>)=>name==="pdv_temporal_load_reconciliation_v2"?{error:null,data:{fingerprint:"a".repeat(32),context:f.context}}:{error:null,data:(commits++,true)};
  const run=()=>recheckCurrentTemporalSession({enabled:true,organizationId:id(1),sessionId:id(3),sequence:f.sequence,rpc,authorize:async()=>true,now:()=>now});
  const a=await run();assert.equal(a.status,"reconciled");if(a.status==="reconciled")assert.equal(a.result.status,"waiting_sale");
  f.context.sales=[f.sale];
@@ -54,7 +54,7 @@ test("foreign terminal and reverse ambiguity cannot assign one sale to two sessi
 });
 test("OFF, revoked authorization and changed context never persist reconciliation",async()=>{
  const f=fixture();let calls=0;
- const rpc=async(name:string)=>{calls++;return {error:null,data:name==="pdv_temporal_load_reconciliation"?{fingerprint:"a".repeat(32),context:f.context}:false};};
+ const rpc=async(name:string)=>{calls++;return {error:null,data:name==="pdv_temporal_load_reconciliation_v2"?{fingerprint:"a".repeat(32),context:f.context}:false};};
  const input={enabled:false,organizationId:id(1),sessionId:id(3),sequence:f.sequence,rpc,authorize:async()=>true,now:()=>now};
  assert.equal((await recheckCurrentTemporalSession(input)).status,"off");assert.equal(calls,0);
  assert.equal((await recheckCurrentTemporalSession({...input,enabled:true,authorize:async()=>false})).status,"denied");assert.equal(calls,0);
