@@ -43,7 +43,7 @@ export async function uploadPdvSequence(input:SequenceUploadInput,deps:SequenceU
    frames:sampled.frames.map(({evidenceId,sequence,offsetMs})=>({evidenceId,sequence,offsetMs}))};
   const body=JSON.stringify({sequence,images:sampled.frames.map(({evidenceId,imageBase64,byteSize})=>({evidenceId,imageBase64,byteSize}))});
   if(Buffer.byteLength(body)>4*1024*1024)return {status:"invalid" as const};
-  const reply=await (deps.send??requestAgentJsonV102)<{ok?:boolean;status?:string}>(input.apiBaseUrl,input.agentToken,"/api/agent/pdv/sequences",{method:"POST",headers:{"Content-Type":"application/json"},body},20000);
+  const reply=await (deps.send??requestAgentJsonV102)<{ok?:boolean;status?:string}>(input.apiBaseUrl,input.agentToken,"/api/agent/pdv/sequences",{method:"POST",headers:{"Content-Type":"application/json"},body},90000);
   return reply?.ok===true?{status:"submitted" as const}:{status:"unavailable" as const};
  }catch{return {status:"unavailable" as const};}
 }
