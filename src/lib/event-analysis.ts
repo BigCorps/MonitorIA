@@ -165,3 +165,39 @@ export function normalizeAnalyzedEventZones(
     applyChildSafetyReviewGuard(normalized),
   );
 }
+
+// Temporary, organization/camera-scoped pilot guard. It never concludes that
+// no transaction happened: ambiguous object claims remain available for review.
+// Only the Dreams Foods checkout camera is affected; no changes to Agent.
+export function guardDreamsPdvUnverifiedObjectChange(
+  event: AnalyzedEvent,
+  scope: Readonly<{organizationId:string;cameraId:string}>,
+): AnalyzedEvent {
+  if(scope.organizationId!=="551ce365-83ed-40b4-9b28-574e0adb228f"||
+     scope.cameraId!=="0d161b00-3643-4908-a40b-e22f90f16c2e"||
+     !["object_removed","object_moved","object_appeared"].includes(event.primaryEventType)||
+     event.people.length!==0||event.sceneComplexity.visiblePersonCount!==0||
+     event.entityRelations.length!==0||event.stateObservations.some(x=>x.transitionVisible))return event;
+
+  const generic=(label:string)=>{
+    const v=label.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+    return /nao especificad|nao identificad|desconhecid|indefinid/.test(v)||
+      ["objeto","produto","embalagem","produto/embalagem","item"].includes(v);
+  };
+  if(event.objects.some(object=>!generic(object.label)))return event;
+
+  return AnalyzedEventSchema.parse({
+    ...event,
+    primaryEventType:"scene_change",
+    headline:"Mudança visual sem retirada de produto comprovada",
+    summary:"Mudança de imagem registrada no PDV, mas sem pessoa visível ou produto identificado de forma suficiente. Possível iluminação/reflexo; não comprova movimentação de mercadoria. Revisão necessária.",
+    observations:event.observations.filter(observation=>
+      !["object_removed","object_moved","object_appeared"].includes(observation.type)),
+    objects:[],
+    confidence:Math.min(event.confidence,0.34),
+    requiresReview:true,
+    reviewReasons:uniqueReviewReasons([...event.reviewReasons,"pdv_unverified_object_change"]),
+    tags:uniqueTags([...event.tags,"pdv_visual_unverified"]),
+    sceneComplexity:{...event.sceneComplexity,simultaneousActionCount:0},
+  });
+}
