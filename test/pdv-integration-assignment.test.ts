@@ -56,3 +56,15 @@ test("ignored zones cannot authorize PDV temporal capture",async()=>{
  f.rows.pdv_temporal_gates={enabled:true};
  assert.deepEqual(await loadIntegrationAssignmentGroups(f.admin,org,[camera],{env:{...f.env,PDV_TEMPORAL_API_ENABLED:"true"},nowMs:now}),{});
 });
+
+// Checkout/POS capture consent is separate from the store entrance/closing camera opt-in.
+test("checkout PDV zones remain authorized without opening/closing camera opt-in",async()=>{
+ const f=fixture();
+ f.rows.cameras={id:camera,pairing_status:"paired",operational_access_enabled:false};
+ f.rows.pdv_temporal_gates={enabled:true};
+ const env={...f.env,PDV_TEMPORAL_API_ENABLED:"true"};
+ const assigned=await loadIntegrationAssignmentGroups(f.admin,org,[camera],{env,nowMs:now});
+ assert.equal(assigned[camera]?.length,1);
+ f.rows.cameras={id:camera,pairing_status:"unpaired",operational_access_enabled:false};
+ assert.deepEqual(await loadIntegrationAssignmentGroups(f.admin,org,[camera],{env,nowMs:now}),{});
+});
