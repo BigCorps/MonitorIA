@@ -41,7 +41,6 @@ export function pdvMonitoringVisibility(input: PdvMonitoringCandidate): PdvMonit
 export type PdvCameraPairing = Readonly<{
   pairingStatus: string | null;
   cameraStatus: string | null;
-  operationalAccessEnabled: boolean;
   monitoringAllowed: boolean;
   lastSeenAt: string | null;
   nowIso: string;
@@ -55,7 +54,6 @@ export function pdvMayStartWithCamera(
   return visibility === "connected" &&
     camera.pairingStatus === "paired" &&
     camera.cameraStatus === "online" &&
-    camera.operationalAccessEnabled &&
     camera.monitoringAllowed &&
     camera.lastSeenAt!==null &&
     Number.isFinite(Date.parse(camera.lastSeenAt)) &&
