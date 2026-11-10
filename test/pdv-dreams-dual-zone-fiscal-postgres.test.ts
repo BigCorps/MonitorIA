@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
-const sql=readFileSync("supabase/migrations/20261030224000_pdv_dreams_dual_terminal_fiscal_sync.sql","utf8");
+const sql=readFileSync("supabase/migrations/20261030224000_pdv_dreams_dual_terminal_fiscal_sync.sql","utf8")+"\n"+readFileSync("supabase/migrations/20261110230000_pdv_fiscal_independent_of_entry_camera.sql","utf8");
 const org="00000000-0000-4000-8000-000000000001";
 const cam="00000000-0000-4000-8000-000000000002";
 const profile="00000000-0000-4000-8000-000000000003";
@@ -50,9 +50,8 @@ test("one camera has two unique service-zone terminal bindings and fiscal sync d
   await assert.rejects(()=>db.query("insert into pdv_legal_camera_bindings(organization_id,camera_id,zone_id,branch_code,terminal_id,status) values($1,$2,'00000000-0000-4000-8000-000000000009','37766',$3,'draft')",[org,cam,termR]));
  } finally {await db.close();}
 });
-test("revoked operational access, read budget or ignore zones cannot start fiscal sync",async()=>{
+test("revoked read budget or ignore zones cannot start fiscal sync",async()=>{
  for(const sqlUpdate of [
-  "update cameras set operational_access_enabled=false",
   "update pdv_legal_read_budgets set enabled=false",
   "update camera_zones set zone_type='ignore'"
  ]){
@@ -64,4 +63,14 @@ test("revoked operational access, read budget or ignore zones cannot start fisca
    assert.equal(r.rows[0]!.started,null);
   }finally{await db.close();}
  }
+});
+
+test("fiscal-only sync permits an authorized checkout camera without entrance/exit designation",async()=>{
+ const db=await setup();
+ try{
+  await db.query("insert into pdv_legal_camera_bindings(organization_id,camera_id,zone_id,branch_code,terminal_id,status) values($1,$2,$3,'37766',$4,'draft')",[org,cam,zoneR,termR]);
+  await db.exec("update cameras set operational_access_enabled=false");
+  const r=await db.query<{started:string|null}>("select public.pdv_legal_begin_fiscal_sync($1,'37766') started",[org]);
+  assert.ok(r.rows[0]!.started);
+ }finally{await db.close();}
 });
