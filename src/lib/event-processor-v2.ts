@@ -2,7 +2,7 @@ import { VisionRecoveryError } from "@/src/vision/openai-provider";
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
-import { normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
+import { guardDreamsPdvUnverifiedObjectChange, normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
 import { persistAnalysisRoutingDecision } from "@/src/lib/analysis-routing";
 import { persistEventVehicleAppearanceAndContinuity } from "@/src/lib/event-vehicle-continuity";
 import { persistEventPersonAppearanceAndContinuity } from "@/src/lib/event-continuity";
@@ -582,10 +582,13 @@ export async function processMonitoriaEventCore(
       finalAnalysis = outcome.final;
       finalAttemptRole = outcome.attempts.at(-1)?.role ?? "primary";
       normalizedEvent = sanitizePostgresJson(
-        normalizeAnalyzedEventZones(
-          finalAnalysis.event,
-          allowedZones,
-          cameraProfile.visualEntities,
+        guardDreamsPdvUnverifiedObjectChange(
+          normalizeAnalyzedEventZones(
+            finalAnalysis.event,
+            allowedZones,
+            cameraProfile.visualEntities,
+          ),
+          {organizationId,cameraId},
         ),
       ) as typeof finalAnalysis.event;
       finalAnalysis = { ...finalAnalysis, event: normalizedEvent };
