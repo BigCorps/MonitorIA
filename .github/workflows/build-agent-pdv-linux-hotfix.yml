@@ -44,6 +44,23 @@ jobs:
         with:
           bun-version: '1.3.14'
           no-cache: true
+      - name: Fetch and verify existing LGPL video dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download agent-deps-v1 --repo BigCorps/MonitorIA \
+            --pattern monitoria-ffmpeg-linux-x64-v1.tar.gz --output ffmpeg.tar.gz
+          echo 'd27ef4e034b31e0ddfeebf16af54742d50455139e57517da15207113665a78f8  ffmpeg.tar.gz' | sha256sum --check
+          mkdir -p ffmpeg-tmp
+          tar xzf ffmpeg.tar.gz -C ffmpeg-tmp
+          export LD_LIBRARY_PATH="$PWD/ffmpeg-tmp/lib"
+          ffmpeg-tmp/ffmpeg -version >/dev/null
+          ffmpeg-tmp/ffprobe -version >/dev/null
+          echo "$PWD/ffmpeg-tmp" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$PWD/ffmpeg-tmp/lib" >> "$GITHUB_ENV"
+          echo "MONITORIA_FFMPEG_PATH=$PWD/ffmpeg-tmp/ffmpeg" >> "$GITHUB_ENV"
+          echo "MONITORIA_FFPROBE_PATH=$PWD/ffmpeg-tmp/ffprobe" >> "$GITHUB_ENV"
       - name: Install dependencies and test targeted hotfix
         run: |
           set -euo pipefail
@@ -62,19 +79,6 @@ jobs:
           ./dist/monitoria-agent self-test | grep -q 'v1.0.6 aprovado'
           ./dist/monitoria-agent pdv-pilot-info | jq -e \
             '.variant == "pdv-diagnostic-pilot" and .temporalEnabled == true and .activityEnabled == true and .productionReconciliationReady == false'
-      - name: Fetch and verify existing LGPL video dependencies
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release download agent-deps-v1 --repo BigCorps/MonitorIA \
-            --pattern monitoria-ffmpeg-linux-x64-v1.tar.gz --output ffmpeg.tar.gz
-          echo 'd27ef4e034b31e0ddfeebf16af54742d50455139e57517da15207113665a78f8  ffmpeg.tar.gz' | sha256sum --check
-          mkdir -p ffmpeg-tmp
-          tar xzf ffmpeg.tar.gz -C ffmpeg-tmp
-          export LD_LIBRARY_PATH="$PWD/ffmpeg-tmp/lib"
-          ffmpeg-tmp/ffmpeg -version >/dev/null
-          ffmpeg-tmp/ffprobe -version >/dev/null
       - name: Create isolated Linux pilot package
         run: |
           set -euo pipefail
