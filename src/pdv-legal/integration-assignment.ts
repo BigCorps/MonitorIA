@@ -11,7 +11,7 @@ function polygon(value:unknown):string|null{
  if(points.some(p=>typeof p.x!=="number"||typeof p.y!=="number"||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1))return null;
  return JSON.stringify(points.map(p=>[p.x,p.y]));
 }
-/** Called only with the organization and camera list from authenticated agent config.
+/** Checkout/PDV capture is NOT the store entrance/closing camera opt-in.\n * Called only with the organization and camera list from authenticated agent config.
  * This grants a short capture capability, never certifies media timestamps. */
 export async function loadIntegrationAssignmentGroups(admin:Pick<SupabaseClient,"from">,organizationId:string,cameraIds:readonly string[],options?:{env?:Readonly<Record<string,string|undefined>>;nowMs?:number}):Promise<Record<string,IntegrationCaptureAssignment[]>>{
  const env=options?.env??process.env,now=options?.nowMs??Date.now();
@@ -35,12 +35,12 @@ export async function loadIntegrationAssignmentGroups(admin:Pick<SupabaseClient,
       !isAuthorizedPdvTerminal(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,branchId,terminalId)||
       bindings.data.filter(x=>String(x.branch_code)===branchId&&String(x.terminal_id).toUpperCase()===terminalId).length!==1)continue;
    const [camera,rights,zone,calibrations]=await Promise.all([
-    q("cameras").select("id,pairing_status,operational_access_enabled").eq("organization_id",organizationId).eq("id",cameraId).abortSignal(signal).maybeSingle(),
+    q("cameras").select("id,pairing_status").eq("organization_id",organizationId).eq("id",cameraId).abortSignal(signal).maybeSingle(),
     q("camera_entitlements").select("monitoring_allowed,clip_enabled,capture_ends_at").eq("organization_id",organizationId).eq("camera_id",cameraId).abortSignal(signal).maybeSingle(),
     q("camera_zones").select("camera_profile_id,polygon,zone_type").eq("organization_id",organizationId).eq("id",zoneId).abortSignal(signal).maybeSingle(),
     relativeMode?Promise.resolve({data:[],error:null}):q("pdv_visual_calibrations").select("id,profile_id,zone_polygon,measured_at,clock_offset_seconds,uncertainty_ms,approval_reference").eq("organization_id",organizationId).eq("camera_id",cameraId).eq("zone_id",zoneId).eq("branch_code",branchId).eq("terminal_id",terminalId).eq("approved",true).is("revoked_at",null).order("measured_at",{ascending:false}).limit(2).abortSignal(signal),
    ]);
-   if(camera.error||rights.error||zone.error||calibrations.error||camera.data?.pairing_status!=="paired"||camera.data?.operational_access_enabled!==true||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||!zone.data||zone.data.zone_type!=="service"||(!relativeMode&&!calibrations.data?.length))continue;
+   if(camera.error||rights.error||zone.error||calibrations.error||camera.data?.pairing_status!=="paired"||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||!zone.data||zone.data.zone_type!=="service"||(!relativeMode&&!calibrations.data?.length))continue;
    const entitlementEnd=rights.data.capture_ends_at===null?Infinity:Date.parse(String(rights.data.capture_ends_at));
    if(!(entitlementEnd>now))continue;
    if(relativeMode){
