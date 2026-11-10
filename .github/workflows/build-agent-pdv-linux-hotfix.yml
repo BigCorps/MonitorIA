@@ -1,0 +1,124 @@
+name: Build Linux PDV pilot 1.0.6 hotfix (private, manual)
+on:
+  workflow_dispatch:
+    inputs:
+      expected_source_sha:
+        description: Reviewed exact 40-character source SHA from main
+        required: true
+        type: string
+      acknowledge_actions_costs:
+        description: I checked Actions billing/storage and approve one Linux x64 build
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: monitoria-pdv-linux-hotfix
+  cancel-in-progress: false
+
+jobs:
+  linux-pilot:
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/main' && inputs.acknowledge_actions_costs
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Validate reviewed source and intentional manual trigger
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(printf '%s' "$EXPECTED_SHA" | wc -c)" -eq 40
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+          no-cache: true
+      - name: Install dependencies and test targeted hotfix
+        run: |
+          set -euo pipefail
+          npm ci
+          npx tsc --noEmit -p agent/tsconfig.json
+          node --import tsx --test test/agent-integration-sequence-sampler.test.ts test/agent-integration-sequence-upload.test.ts test/agent-pdv-pilot-package.test.ts
+      - name: Compile Linux x64 diagnostic pilot
+        run: |
+          set -euo pipefail
+          mkdir -p agent/dist
+          cd agent
+          bun build ./src/index-v106-pdv-pilot.ts --compile --no-compile-autoload-dotenv \
+            --no-compile-autoload-bunfig --target=bun-linux-x64-baseline \
+            --outfile ./dist/monitoria-agent
+          chmod 755 dist/monitoria-agent
+          ./dist/monitoria-agent self-test | grep -q 'v1.0.6 aprovado'
+          ./dist/monitoria-agent pdv-pilot-info | jq -e \
+            '.variant == "pdv-diagnostic-pilot" and .temporalEnabled == true and .activityEnabled == true and .productionReconciliationReady == false'
+      - name: Fetch and verify existing LGPL video dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download agent-deps-v1 --repo BigCorps/MonitorIA \
+            --pattern monitoria-ffmpeg-linux-x64-v1.tar.gz --output ffmpeg.tar.gz
+          echo 'd27ef4e034b31e0ddfeebf16af54742d50455139e57517da15207113665a78f8  ffmpeg.tar.gz' | sha256sum --check
+          mkdir -p ffmpeg-tmp
+          tar xzf ffmpeg.tar.gz -C ffmpeg-tmp
+          export LD_LIBRARY_PATH="$PWD/ffmpeg-tmp/lib"
+          ffmpeg-tmp/ffmpeg -version >/dev/null
+          ffmpeg-tmp/ffprobe -version >/dev/null
+      - name: Create isolated Linux pilot package
+        run: |
+          set -euo pipefail
+          OUT=monitoria-pdv-pilot-linux-x64
+          install -d "$OUT/lib"
+          install -m 755 agent/dist/monitoria-agent "$OUT/monitoria-agent"
+          install -m 755 ffmpeg-tmp/ffmpeg "$OUT/ffmpeg"
+          install -m 755 ffmpeg-tmp/ffprobe "$OUT/ffprobe"
+          cp -a ffmpeg-tmp/lib/. "$OUT/lib/"
+          cp packaging/linux/monitoria-agent.service "$OUT/monitoria-agent.service"
+          cp packaging/linux/install-v106.sh "$OUT/install.sh"
+          chmod 755 "$OUT/install.sh"
+          printf '%s\n' \
+            'FFmpeg LGPL from agent-deps-v1; pinned SHA-256:' \
+            'd27ef4e034b31e0ddfeebf16af54742d50455139e57517da15207113665a78f8' \
+            > "$OUT/FFMPEG-ORIGEM.txt"
+          tar czf "$OUT.tar.gz" "$OUT"
+      - name: Verify service installation, upgrade preservation and pilot identity
+        run: |
+          set -euo pipefail
+          OUT=monitoria-pdv-pilot-linux-x64
+          sudo "$OUT/install.sh" </dev/null
+          systemctl is-active --quiet monitoria-agent.service
+          systemd-analyze verify /etc/systemd/system/monitoria-agent.service
+          sudo -u monitoria sh -c 'printf pilot-preservation > /var/lib/monitoria/pdv-hotfix-sentinel'
+          sudo "$OUT/install.sh" </dev/null
+          sudo -u monitoria grep -qx pilot-preservation /var/lib/monitoria/pdv-hotfix-sentinel
+          systemctl is-active --quiet monitoria-agent.service
+          sudo -u monitoria /opt/monitoria/monitoria-agent pdv-pilot-info | jq -e \
+            '.variant == "pdv-diagnostic-pilot" and .activityEnabled == true'
+          sudo -u monitoria /opt/monitoria/monitoria-agent status | grep -q 'MonitorIA Agent v1.0.6'
+      - name: Publish private draft only, never overwrite public Downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="$(sha256sum monitoria-pdv-pilot-linux-x64.tar.gz | cut -d' ' -f1)"
+          echo "$SHA  monitoria-pdv-pilot-linux-x64.tar.gz" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-12)"
+          TAG="pdv-linux-hotfix-$SHORT_SHA-$GITHUB_RUN_ID"
+          gh release create "$TAG" monitoria-pdv-pilot-linux-x64.tar.gz SHA256SUMS.txt \
+            --repo BigCorps/MonitorIA --target "$GITHUB_SHA" --draft --prerelease \
+            --title "PRIVATE PDV Linux pilot from $SHORT_SHA" \
+            --notes "Pilot-only Linux x64 diagnostics. Preserves /var/lib/monitoria on upgrade. Do not change public download links. Exact source: $GITHUB_SHA. SHA256: $SHA."
+          echo "Private draft tag: $TAG"
+          echo "Package SHA256: $SHA"
