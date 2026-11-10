@@ -74,7 +74,7 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
 
   const [cams,rights]=await Promise.all([
     admin.from("cameras")
-      .select("id,status,pairing_status,operational_access_enabled,last_seen_at")
+      .select("id,status,pairing_status,last_seen_at")
       .eq("organization_id",org).in("id",validUnique.map(x=>x.cameraId)),
     admin.from("camera_entitlements")
       .select("camera_id,monitoring_allowed,capture_ends_at")
@@ -87,7 +87,7 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const terminals=validUnique.filter(binding=>{
     const c=byCamera.get(binding.cameraId),right=byRight.get(binding.cameraId);
     if(!c||!right||c.pairing_status!=="paired"||
-       c.operational_access_enabled!==true||right.monitoring_allowed!==true)return false;
+       right.monitoring_allowed!==true)return false;
     if(right.capture_ends_at&&Date.parse(String(right.capture_ends_at))<=now.getTime())
       return false;
     // The fiscal record may arrive after the RTMP window closes. Do not lose
@@ -96,7 +96,6 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
     return pdvMayStartWithCamera("connected",{
       pairingStatus:String(c.pairing_status??""),
       cameraStatus:String(c.status??""),
-      operationalAccessEnabled:c.operational_access_enabled===true,
       monitoringAllowed:right.monitoring_allowed===true,
       lastSeenAt:c.last_seen_at?String(c.last_seen_at):null,
       nowIso:now.toISOString(),
