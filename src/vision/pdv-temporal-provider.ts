@@ -1,9 +1,12 @@
 import OpenAI from "openai";
 import {zodResponseFormat} from "openai/helpers/zod";
-/** Dedicated, server-only OpenAI vision path for PDV — independent of standard/VIP MonitorIA alerts. */
-export const PDV_OPENAI_VISION_MODEL="gpt-5.4-mini" as const;
+import { INTEGRATION_OPENAI_VISION_MODEL } from "../ai/model-policy";
+/** Dedicated integration-only OpenAI vision, independent of standard/VIP camera alerts. */
+export const PDV_OPENAI_VISION_MODEL=INTEGRATION_OPENAI_VISION_MODEL;
 export const PDV_OPENAI_MAX_FRAMES=16;
-const OPENAI_PDV_COST_PER_MILLION={input:0.75,cached:0.075,output:4.5} as const;
+// Standard API pricing per million tokens (short context) for GPT-6 Luna;
+// actual usage is reported by OpenAI, billed amounts may vary by service tier.
+const OPENAI_PDV_COST_PER_MILLION={input:0.10,cached:0.01,output:0.50} as const;
 import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "../pdv-legal/temporal-sequence";
 
 export type ResolvedPdvImage=Readonly<{evidenceId:string;dataUrl:string}>;
@@ -70,7 +73,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let usage:PdvTemporalUsage={status:"unknown",provider:"openai",model:PDV_OPENAI_VISION_MODEL,responseId:null,inputTokens:null,cachedInputTokens:null,outputTokens:null,latencyMs:0,providerCalls:1,estimatedCostUsd:null};
  try{
-  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(pdvTemporalObservationSchema,"pdv_temporal_observations"),messages:[{role:"system",content:rules},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
+  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(pdvTemporalObservationSchema,"pdv_temporal_observations"),messages:[{role:"system",content:rules},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
   const u=response.usage;
   const known=!!u&&finite(u.prompt_tokens)&&Number.isInteger(u.prompt_tokens)&&finite(u.completion_tokens)&&Number.isInteger(u.completion_tokens);
   const cached=u?.prompt_tokens_details?.cached_tokens;
