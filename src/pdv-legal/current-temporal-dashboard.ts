@@ -40,7 +40,7 @@ export async function loadCurrentTemporalCards(input:{organizationId:string;came
     if(fresh.error||fresh.data?.fingerprint!==row.reconciliation_digest)reconciliation=null;
     else reconciliation=computeCurrentTemporalReconciliation(fresh.data.context);
    }
-   cards.push({sessionId:row.session_id,terminalId:sequence.data.terminalId,startedAt:sequence.data.startedAt,frameCount:sequence.data.frames.length,state:String(row.state),diagnosticCount:assessment?.diagnosticCount??null,costUsd:typeof cost==="number"&&Number.isFinite(cost)&&cost>=0?cost:null,
+   cards.push({sessionId:row.session_id,terminalId:sequence.data.terminalId,startedAt:sequence.data.startedAt,frameCount:sequence.data.frames.length,state:String(row.state),analysisStatus:visual?.analysis?.status??null,analysisReason:visual?.analysis?.reason??null,diagnosticCount:assessment?.diagnosticCount??null,costUsd:typeof cost==="number"&&Number.isFinite(cost)&&cost>=0?cost:null,
     reconciliation,partialTrackCount:assessment?.reason!=="invalid_observation"&&observation?observation.tracks.length:null,citedMovementCount:assessment?.reason!=="invalid_observation"&&assessment?assessment.samples.length:null,
     tracks:assessment?.reason!=="invalid_observation"&&observation?observation.tracks.slice(0,8).map((t:typeof observation.tracks[number])=>({probableClass:t.probableClass,movements:t.movements.slice(0,6).map((m:typeof t.movements[number])=>({movement:m.movement,evidenceIds:m.evidenceIds.slice(0,8)}))})):[],
     evidenceIds:visual?sequence.data.frames.slice(0,3).map(f=>f.evidenceId):[]});
