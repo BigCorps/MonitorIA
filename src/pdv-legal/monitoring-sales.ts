@@ -10,6 +10,7 @@ export type PdvMonitoringSale = Readonly<{
   branchCode: string;
   terminalId: string;
   zoneId?: string;
+  zoneName?: string;
   /** More than one terminal shares the camera; camera-only matching is unsafe. */
   cameraTerminalCount?: number;
   openedAt: string | null;
@@ -102,13 +103,16 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   }
 
   // Garante existência de cada câmera na própria organização (client não controla essa lista).
-  const [valid,entitlements]=await Promise.all([
+  const [valid,entitlements,zones]=await Promise.all([
     admin.from("cameras").select("id,name,status,pairing_status,last_seen_at")
       .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId)),
     admin.from("camera_entitlements").select("camera_id,monitoring_allowed,capture_ends_at")
       .eq("organization_id",organizationId).in("camera_id",cameras.map(c=>c.cameraId)),
+    admin.from("camera_zones").select("id,name")
+      .eq("organization_id",organizationId).eq("zone_type","service").in("id",cameras.map(c=>c.zoneId)),
   ]);
   if(valid.error||entitlements.error||!valid.data||!entitlements.data)return inactiveSnapshot();
+  const zoneNames=new Map((zones.data??[]).map(zone=>[String(zone.id),String(zone.name)]));
   const nowForRights=Date.now();
   const activeEntitlements=new Set(entitlements.data.filter(e=>
     e.monitoring_allowed===true &&
@@ -139,7 +143,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(encodeURIComponent).join(":"),
         cameraId:camera.cameraId,cameraName:authorizedCameras.get(camera.cameraId)!,
         branchCode:camera.branchCode,terminalId:camera.terminalId,
-        zoneId:camera.zoneId,cameraTerminalCount:terminalCounts.get(camera.cameraId)??1,
+        zoneId:camera.zoneId,zoneName:zoneNames.get(camera.zoneId)??undefined,
+        cameraTerminalCount:terminalCounts.get(camera.cameraId)??1,
         openedAt:row.opened_at?String(row.opened_at):null,
         receivedAt:received,
         registeredUnits:Number(row.registered_units),
