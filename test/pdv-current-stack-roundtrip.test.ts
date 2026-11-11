@@ -18,6 +18,7 @@ test("SYNTHETIC current-stack roundtrip persists immutable JPEGs, one grouped an
  try{
   await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(bucket_id text);alter table storage.objects enable row level security;create table organizations(id uuid primary key);create table cameras(id uuid primary key,organization_id uuid);create table pdv_legal_camera_bindings(organization_id uuid,camera_id uuid,zone_id uuid,branch_code text,terminal_id text,status text);`);
   await db.exec(readFileSync("supabase/migrations/20261028134816_pdv_temporal_sessions_off.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261111174500_pdv_temporal_openai_usage.sql","utf8"));
   await db.query("insert into organizations values($1)",[id(1)]);
   await db.query("insert into cameras values($1,$2)",[id(2),id(1)]);
   await db.query("insert into pdv_legal_camera_bindings values($1,$2,$3,'37766','8CFE728B0857','draft')",[id(1),id(2),id(4)]);
