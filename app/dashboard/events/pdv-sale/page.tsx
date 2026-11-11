@@ -72,7 +72,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div className={styles.itemList}>
       {items.map((item,index)=><div className={styles.item} key={index}>
        <strong>{item.sale_reference||item.product_code||`Item ${index+1}`}</strong>
-       <span>{units(Number(item.quantity)||0)} unidade(s)</span>
+       <span>{Number.isFinite(Number(item.quantity))?`${units(Number(item.quantity))} unidade(s)`:"Quantidade não informada"}</span>
        <span>{item.is_cancelled?"Item cancelado":"Registro fiscal"}</span>
       </div>)}
      </div>}
