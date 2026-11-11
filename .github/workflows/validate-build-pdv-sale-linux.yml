@@ -10,6 +10,14 @@ on:
       - "test/agent-pdv-*.test.ts"
       - "test/pdv-sale-*.test.ts"
       - ".github/workflows/validate-build-pdv-sale-linux.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent/**"
+      - "src/pdv-legal/**"
+      - "app/api/agent/pdv/**"
+      - "app/api/pdv/**"
+      - ".github/workflows/validate-build-pdv-sale-linux.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -67,6 +75,52 @@ jobs:
           sha256sum pdv-sale-agent-linux-x64.tar.gz > pdv-sale-agent-linux-x64.tar.gz.sha256
       - name: Print hashes (Actions artifact storage quota may be exhausted)
         run: cat pdv-sale-agent-linux-x64.tar.gz.sha256
+      - name: Sign pilot release manifest (only reviewed main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SIGNING_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY" && test -n "$FINGERPRINT"
+          mkdir -p release
+          cp pdv-sale-agent-linux-x64.tar.gz release/
+          (cd release && sha256sum pdv-sale-agent-linux-x64.tar.gz > SHA256SUMS.txt)
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$KEY"
+          openssl pkey -in "$KEY" -pubout -outform DER > public.spki
+          test "$(sha256sum public.spki | cut -d' ' -f1)" = "$FINGERPRINT"
+          openssl pkey -in "$KEY" -pubout -out release/RELEASE-PUBLIC-KEY.pem
+          openssl pkeyutl -sign -rawin -inkey "$KEY" -in release/SHA256SUMS.txt -out release/SHA256SUMS.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey release/RELEASE-PUBLIC-KEY.pem -in release/SHA256SUMS.txt -sigfile release/SHA256SUMS.sig
+      - name: Publish immutable PDV Linux pilot to MonitorIA-Downloads
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          TAG="agent-pdv-sale-${GITHUB_SHA:0:12}"
+          if gh release view "$TAG" --repo BigCorps/MonitorIA-Downloads >/dev/null 2>&1; then
+            echo "Immutable tag already published"; exit 0
+          fi
+          cat > release-notes.md <<EOF
+          MonitorIA Agent Linux x64 - piloto de integração PDV.
+          Versão base: 1.0.6 (Core 1.0.3 com proteções 1.0.4).
+          Origem SHA: $GITHUB_SHA
+          Não substitui instaladores oficiais nem atualiza clientes automaticamente.
+          Testes de fila por cupom, escopo POS, MP4, miniatura e IA executados antes da publicação.
+          Verificar SHA256SUMS.txt e SHA256SUMS.sig ANTES de qualquer instalação manual.
+          A liberação do servidor PDV depende de schema, flags e homologação da VM.
+          EOF
+          gh release create "$TAG" \
+            release/pdv-sale-agent-linux-x64.tar.gz \
+            release/SHA256SUMS.txt release/SHA256SUMS.sig release/RELEASE-PUBLIC-KEY.pem \
+            --repo BigCorps/MonitorIA-Downloads --target main --prerelease \
+            --title "MonitorIA Agent PDV Linux x64 (${GITHUB_SHA:0:12})" \
+            --notes-file release-notes.md
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
