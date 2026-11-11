@@ -14,7 +14,7 @@ test("grouped sequence makes one request and preserves actual provider usage",as
  const result=await analyzePdvTemporalSequence(sequence,images,{client:client(async request=>{calls++;body=request;return response();})});
  assert.equal(calls,1);assert.equal(result.status,"completed");assert.equal(result.usage.inputTokens,200);assert.equal(result.usage.estimatedCostUsd,estimatePdvOpenAiCostUsd(200,100,30));assert.equal(result.usage.provider,"openai");
  assert.equal(PDV_OPENAI_VISION_MODEL,"gpt-6-luna");
- assert.equal(body.stream,false);assert.equal(body.model,PDV_OPENAI_VISION_MODEL);assert.equal(body.max_completion_tokens,2048);assert.equal(body.max_tokens,undefined);assert.equal(body.temperature,undefined);
+ assert.equal(body.stream,false);assert.equal(body.model,PDV_OPENAI_VISION_MODEL);assert.equal(body.max_completion_tokens,2048);assert.equal(body.reasoning_effort,"none");assert.equal(body.max_tokens,undefined);assert.equal(body.temperature,undefined);
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="low"),true);
  assert.doesNotMatch(body.messages[1].content[0].text,/registeredUnits|sales|receipt|saleId/);
