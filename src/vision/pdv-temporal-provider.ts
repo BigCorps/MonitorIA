@@ -1,9 +1,12 @@
 import OpenAI from "openai";
 import {zodResponseFormat} from "openai/helpers/zod";
-/** Dedicated, server-only OpenAI vision path for PDV — independent of standard/VIP MonitorIA alerts. */
-export const PDV_OPENAI_VISION_MODEL="gpt-5.4-mini" as const;
+import { INTEGRATION_OPENAI_VISION_MODEL } from "../ai/model-policy";
+/** Dedicated integration-only OpenAI vision, independent of standard/VIP camera alerts. */
+export const PDV_OPENAI_VISION_MODEL=INTEGRATION_OPENAI_VISION_MODEL;
 export const PDV_OPENAI_MAX_FRAMES=16;
-const OPENAI_PDV_COST_PER_MILLION={input:0.75,cached:0.075,output:4.5} as const;
+// Standard API pricing per million tokens (short context) for GPT-6 Luna;
+// actual usage is reported by OpenAI, billed amounts may vary by service tier.
+const OPENAI_PDV_COST_PER_MILLION={input:0.10,cached:0.01,output:0.50} as const;
 import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "../pdv-legal/temporal-sequence";
 
 export type ResolvedPdvImage=Readonly<{evidenceId:string;dataUrl:string}>;
