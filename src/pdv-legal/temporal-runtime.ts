@@ -6,6 +6,7 @@ import {pdvTemporalSequenceSchema} from "./temporal-sequence";
 import {processPdvTemporalSession,temporalVisualDigest} from "./temporal-session-executor";
 import {analyzePdvTemporalSequence} from "../vision/pdv-temporal-provider";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
+import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 
 /** Existing web runtime only. No Python, FFmpeg, local video or dedicated host. */
 export async function runCurrentPdvTemporalSequence(raw:unknown){
@@ -22,21 +23,44 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
    if(error||!data||data.digest!==temporalVisualDigest(s)||!(Date.parse(data.expires_at)>Date.now())||!Array.isArray(data.frames)||data.frames.length!==s.frames.length)throw new Error("pdv_temporal_frames_unavailable");
    const base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
    if(base.protocol!=="https:")throw new Error("pdv_temporal_storage_invalid");
-   const images=[];let total=0;
+   // Validate the entire immutable manifest before signing or downloading any
+   // private object. The aggregate byte budget is declared and later rechecked.
+   let declaredBytes=0;
    for(const [i,frame] of data.frames.entries()){
-    if(signal.aborted||!frame||frame.evidenceId!==s.frames[i]?.evidenceId||typeof frame.sha256!=="string"||!/^[a-f0-9]{64}$/.test(frame.sha256)||frame.storagePath!==`${s.organizationId}/${s.sessionId}/${frame.evidenceId}/${frame.sha256}.jpg`)throw new Error("pdv_temporal_frames_invalid");
+    if(!frame||frame.evidenceId!==s.frames[i]?.evidenceId||
+       typeof frame.sha256!=="string"||!/^[a-f0-9]{64}$/.test(frame.sha256)||
+       frame.storagePath!==`${s.organizationId}/${s.sessionId}/${frame.evidenceId}/${frame.sha256}.jpg`||
+       !Number.isInteger(frame.byteSize)||frame.byteSize<1||frame.byteSize>256*1024)
+      throw new Error("pdv_temporal_frames_invalid");
+    declaredBytes+=frame.byteSize;
+   }
+   if(declaredBytes>2500*1024)throw new Error("pdv_temporal_image_limit");
+   // The old serial 64x signed URL + cross-region download + masking exceeded
+   // the 15s preprocessing deadline. Six workers avoid 64 roundtrips in series.
+   // The supervisor preserves input order and aborts all siblings on failure.
+   let actualBytes=0;
+   return mapTemporalFramesBounded(data.frames,6,signal,async(frame,i,workerSignal)=>{
     const signed=await admin.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrl(frame.storagePath,60);
+    if(workerSignal.aborted)throw new Error("pdv_temporal_zone_deadline");
     if(signed.error||!signed.data)throw new Error("pdv_temporal_storage_unavailable");
     const url=new URL(signed.data.signedUrl);
-    if(url.origin!==base.origin||!url.pathname.startsWith(`/storage/v1/object/sign/${PDV_TEMPORAL_BUCKET}/`))throw new Error("pdv_temporal_storage_invalid");
-    const response=await fetch(url,{signal,redirect:"error"});if(!response.ok||!response.body)throw new Error("pdv_temporal_download_failed");
+    if(url.origin!==base.origin||!url.pathname.startsWith(`/storage/v1/object/sign/${PDV_TEMPORAL_BUCKET}/`))
+     throw new Error("pdv_temporal_storage_invalid");
+    const response=await fetch(url,{signal:workerSignal,redirect:"error"});
+    if(!response.ok||!response.body)throw new Error("pdv_temporal_download_failed");
     const chunks:Buffer[]=[];let size=0;
-    for await(const chunk of response.body as unknown as AsyncIterable<Uint8Array>){size+=chunk.length;total+=chunk.length;if(size>256*1024||total>2500*1024)throw new Error("pdv_temporal_image_limit");chunks.push(Buffer.from(chunk));}
-    const bytes=Buffer.concat(chunks);if(size!==frame.byteSize||createHash("sha256").update(bytes).digest("hex")!==frame.sha256)throw new Error("pdv_temporal_digest_invalid");
-    const masked=await maskTemporalZoneImage(bytes,zone,signal,Math.min(262144,Math.floor(2500*1024/s.frames.length)));
-    images.push({evidenceId:frame.evidenceId,dataUrl:`data:image/png;base64,${masked.toString("base64")}`});
-   }
-   return images;
+    for await(const chunk of response.body as unknown as AsyncIterable<Uint8Array>){
+     size+=chunk.length;actualBytes+=chunk.length;
+     if(size>256*1024||actualBytes>2500*1024)throw new Error("pdv_temporal_image_limit");
+     chunks.push(Buffer.from(chunk));
+    }
+    const bytes=Buffer.concat(chunks);
+    if(size!==frame.byteSize||createHash("sha256").update(bytes).digest("hex")!==frame.sha256)
+     throw new Error("pdv_temporal_digest_invalid");
+    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,Math.min(262144,Math.floor(2500*1024/s.frames.length)));
+    if(workerSignal.aborted)throw new Error("pdv_temporal_zone_deadline");
+    return {evidenceId:s.frames[i]!.evidenceId,dataUrl:`data:image/png;base64,${masked.toString("base64")}`};
+   });
   }});
 }
 /** Cron recovery never imports the experimental Linux executor. */
