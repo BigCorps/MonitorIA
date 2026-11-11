@@ -55,7 +55,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    <section className={styles.panel} aria-label="Dados fiscais da venda">
     <h2>Registro do PDV Legal</h2>
     <dl className={styles.facts}>
-     <div><dt>Caixa</dt><dd>{sale.terminalId}</dd></div>
+     <div><dt>Caixa</dt><dd>{sale.zoneName?`${sale.zoneName} · ${sale.terminalId}`:sale.terminalId}</dd></div>
      <div><dt>Filial</dt><dd>{sale.branchCode}</dd></div>
      <div><dt>Registro recebido</dt><dd>{fmt(sale.receivedAt)}</dd></div>
      {sale.openedAt?<div><dt>Abertura fiscal</dt><dd>{fmt(sale.openedAt)}</dd></div>:null}
