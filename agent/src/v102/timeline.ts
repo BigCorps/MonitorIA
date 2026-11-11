@@ -195,9 +195,12 @@ export class CameraTimeline {
       return this.integrationSize={generation,width:p.width,height:p.height};
     }finally{release();}
   }
-  async buildIntegrationClip(request:TimelineClipRequest){
+  async buildIntegrationClip(request:TimelineClipRequest & {timeBudgetMs?:number}){
     if(!/^[a-f0-9-]{36}$/i.test(request.requestId)||request.eventId!==request.requestId||!Number.isFinite(request.durationSeconds)||request.durationSeconds<=0||request.durationSeconds>200)throw new Error("pdv_capture_invalid");
-    const deadline=Date.now()+30000;let cancelled=false;
+    // The old motion-driven diagnostic stays capped at 30s. An explicit
+    // receipt-led clip may need bounded H.265-to-H.264 transcoding on Linux.
+    const budget=request.timeBudgetMs===120000?120000:30000;
+    const deadline=Date.now()+budget;let cancelled=false;
     let timer:NodeJS.Timeout|undefined;
     const acquisition=acquireEvidenceWorker().then(release=>{if(cancelled){release();throw new Error("pdv_capture_deadline");}return release;});
     const release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));

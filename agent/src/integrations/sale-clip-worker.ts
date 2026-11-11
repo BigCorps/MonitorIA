@@ -70,7 +70,7 @@ export async function createPdvSalePreview(filePath:string,signedUrl:string){
 export type PdvSaleClipWorkerDependencies=Readonly<{
  request:<T>(apiBaseUrl:string,agentToken:string,path:string,init?:RequestInit,timeoutMs?:number)=>Promise<T>;
  source:(cameraId:string)=>{buildIntegrationClip:(request:{
-  requestId:string;eventId:string;clipStartsAt:string;clipEndsAt:string;durationSeconds:number;
+  requestId:string;eventId:string;clipStartsAt:string;clipEndsAt:string;durationSeconds:number;timeBudgetMs?:number;
  })=>Promise<{path:string}>}|null;
  upload:(signedUrl:string,filePath:string)=>Promise<{byteSize:number;contentSha256:string}>;
  probe:(filePath:string)=>Promise<{durationSeconds:number}>;
@@ -114,7 +114,7 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
   const timeline=deps.source(job.cameraId);if(!timeline)throw new Error("pdv_sale_timeline_missing");
   const built=await timeline.buildIntegrationClip({
    requestId:job.requestId,eventId:job.requestId,clipStartsAt:job.clipStartsAt,
-   clipEndsAt:job.clipEndsAt,durationSeconds:job.durationSeconds,
+   clipEndsAt:job.clipEndsAt,durationSeconds:job.durationSeconds,timeBudgetMs:120000,
   });
   filePath=built.path;
   const probe=await deps.probe(built.path);

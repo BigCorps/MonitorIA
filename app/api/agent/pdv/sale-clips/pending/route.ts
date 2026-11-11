@@ -63,11 +63,14 @@ export async function GET(request:NextRequest){
     const parts=planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at});
     for(const part of parts){
       if(Date.parse(part.clipEndsAt)>now-1000)continue;
+      const expired=Date.parse(part.clipStartsAt)<now-35*60000;
       created.push({
         organization_id:agent.organizationId,branch_code:sale.branch_code,terminal_id:sale.terminal_id,
         sale_id:sale.sale_id,camera_id:binding.cameraId,zone_id:binding.zoneId,agent_id:agent.id,
         part_index:part.partIndex,part_count:part.partCount,requested_start_at:part.clipStartsAt,
-        requested_end_at:part.clipEndsAt,estimated_start:part.estimatedStart,status:"pending",
+        requested_end_at:part.clipEndsAt,estimated_start:part.estimatedStart,
+        status:expired?"unavailable":"pending",
+        error_code:expired?"source_expired_before_request":null,
         expires_at:new Date(Date.parse(sale.received_at)+7*86400_000).toISOString(),
       });
     }
@@ -88,6 +91,14 @@ export async function GET(request:NextRequest){
     updated_at:nowIso,error_code:"retry_exhausted"})
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
     .eq("status","claimed").lt("lease_expires_at",nowIso).gte("attempts",5);
+  // Video ring is finite. Fail closed rather than retrying source timestamps
+  // which have already been pruned, even if earlier retries were admitted.
+  await admin.from("pdv_sale_clips").update({
+    status:"unavailable",claim_token:null,lease_expires_at:null,
+    updated_at:nowIso,error_code:"source_expired_before_capture",
+  }).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
+    .in("status",["pending","retry"])
+    .lt("requested_start_at",new Date(now-35*60000).toISOString());
   const pending=await admin.from("pdv_sale_clips")
     .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)

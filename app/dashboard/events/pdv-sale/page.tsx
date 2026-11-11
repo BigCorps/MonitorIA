@@ -87,7 +87,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
       <p>{visual.description}</p>
       {visual.shared?<p className={styles.caution}>Estas imagens abrangem um período com mais de uma venda próxima no mesmo caixa. Confira o horário e o vídeo antes de atribuir um movimento a este cupom.</p>:null}
       <div className={styles.gallery}>
-       {visual.images.map((image,index)=><a key={image.sessionId+"-"+image.evidenceId}
+       {visual.images.map((image,index)=><a key={image.saleClipId??(image.sessionId+"-"+image.evidenceId)}
          href={pdvSaleFrameHref(image)} target="_blank" rel="noreferrer" title={"Abrir imagem "+(index+1)}>
          <img loading={index<4?"eager":"lazy"} src={pdvSaleFrameHref(image)}
            alt={"Imagem "+(index+1)+" registrada pela câmera próxima ao horário da venda"}/>
@@ -106,7 +106,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <h3>Vídeo da câmera</h3>
     {visual?.videos.length?(
      <div className={styles.videos}>
-      {visual.videos.map(video=><div key={video.assetId}>
+      {visual.videos.map(video=><div key={video.saleClipId??video.assetId}>
        <video controls playsInline preload="metadata">
         <source src={video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:"/api/storage-assets/"+video.assetId} type="video/mp4"/>
         O navegador não conseguiu reproduzir este vídeo.

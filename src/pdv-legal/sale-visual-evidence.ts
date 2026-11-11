@@ -170,7 +170,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         .sort((a,b)=>a.part_index-b.part_index);
       const complete=parts.length?pdvSaleClipCompleteness({parts:parts.map(p=>({
         partIndex:p.part_index,partCount:p.part_count,status:p.status,
-      }))}):"pending";
+      }))}):(Date.now()-Date.parse(sale.receivedAt)>40*60000?"incomplete":"pending");
       // A partially uploaded sale is never advertised as having a full video.
       const dedicated=complete==="ready"?parts.filter(p=>p.status==="ready"):[];
       const receiptVideos:PdvSaleVideo[]=dedicated.map(p=>({
