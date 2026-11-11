@@ -323,8 +323,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         <div className={styles.resultHeading}>
           <div>
-            <span>RESULTADOS</span>
+            <span>ACONTECIMENTOS DO MONITORAMENTO</span>
             <h2>{result.total} registro{result.total === 1 ? "" : "s"}</h2>
+            <p className={styles.resultNote}>Vendas do PDV e conferências de vídeo são exibidas separadamente deste total.</p>
           </div>
           <div className={realtimeStyles.headingMeta}>
             <small>Página {page} de {totalPages}</small>
@@ -338,7 +339,6 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
-        {page===1 && !eventType && !ageGroup && review==="all" && (!siteId || eligibleCameras.length>0) ? <PdvTemporalPanel organizationId={organization.id} cameraIds={eligibleCameras} from={dateOnlyToIso(fromDate,timeZone)} to={dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone)} /> : null}
         {result.rows.length || pdv.sales.length ? (
           <EventList
             rows={result.rows}
@@ -393,6 +393,16 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             emptyMessage="A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."
           />
         )}
+
+        {page===1 && !eventType && !ageGroup && review==="all" && (!siteId || eligibleCameras.length>0) ? (
+          <PdvTemporalPanel
+            organizationId={organization.id}
+            cameraIds={eligibleCameras}
+            from={dateOnlyToIso(fromDate,timeZone)}
+            to={dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone)}
+            timezone={timeZone}
+          />
+        ) : null}
 
         {totalPages > 1 ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">
