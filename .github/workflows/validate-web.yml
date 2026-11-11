@@ -52,6 +52,13 @@ jobs:
         run: npm ci
       - name: TypeScript check
         run: npm run check
+      - name: Install FFmpeg for real-media regression tests
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version | head -n 1
       - name: Tests
         run: npm test
       - name: Native PostgreSQL 17.6 Avisos financial and security regressions
