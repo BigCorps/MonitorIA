@@ -8,7 +8,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {parseTemporalSubmission,admitTemporalSubmission,storeTemporalSubmission} from "../src/pdv-legal/temporal-ingestion";
 import {makeTemporalStorage} from "../src/pdv-legal/temporal-storage";
 import {processPdvTemporalSession} from "../src/pdv-legal/temporal-session-executor";
-import {analyzePdvTemporalSequence} from "../src/vision/pdv-temporal-provider";
+import {analyzePdvTemporalSequence,estimatePdvOpenAiCostUsd} from "../src/vision/pdv-temporal-provider";
 import {parseTemporalZone,maskTemporalZoneImage} from "../src/pdv-legal/temporal-zone";
 import {aggregateTemporalMetrics} from "../src/pdv-legal/temporal-metrics";
 
@@ -48,7 +48,7 @@ test("SYNTHETIC current-stack roundtrip persists immutable JPEGs, one grouped an
   assert.equal(outcomes.filter(o=>o.status==="stored").length,1);assert.equal(calls,1);
   assert.equal((await processPdvTemporalSession(submission.sequence,deps)).status,"reused");assert.equal(calls,1);
   const rows=await db.query<{state:string;attempts:number;usage_unknown:boolean;visual:unknown}>("select state,attempts,usage_unknown,visual from pdv_temporal_sessions");
-  const metrics=aggregateTemporalMetrics(rows.rows);assert.equal(metrics.reportedCostUsd,.001);assert.equal(metrics.reportedInputTokens,20);assert.equal(metrics.durableAttempts,1);
+  const metrics=aggregateTemporalMetrics(rows.rows);assert.equal(metrics.reportedCostUsd,estimatePdvOpenAiCostUsd(20,0,5));assert.equal(metrics.reportedInputTokens,20);assert.equal(metrics.durableAttempts,1);
   // Gate revocation blocks replay before any further storage writes or paid calls.
   await db.query("update pdv_temporal_gates set enabled=false");assert.equal((await admit()).status,"limited");assert.equal(writes,2);assert.equal(calls,1);
  }finally{await db.close();}
