@@ -10,7 +10,7 @@ const sha=/^[a-f0-9]{64}$/;
 const ttl=86400000,maxBytes=500*1024*1024,maxClipBytes=100*1024*1024,maxItems=50,maxAttempts=8;
 type Item={version:1;sessionId:string;expected:IntegrationCaptureScope;startedAt:string;endedAt:string;sha256:string;byteSize:number;expiresAt:number;attempts:number;nextAt:number};
 type Enqueue=Readonly<{enabled:boolean;authenticatedAssignment:unknown;expected:IntegrationCaptureScope;sessionId:string;startedAt:string;endedAt:string;filePath:string;sha256:string}>;
-export type OutboxContext=Readonly<{enabled:boolean;apiBaseUrl:string;agentToken:string;assignmentFor:(cameraId:string)=>unknown}>;
+export type OutboxContext=Readonly<{enabled:boolean;apiBaseUrl:string;agentToken:string;assignmentFor:(cameraId:string,expected:IntegrationCaptureScope)=>unknown}>;
 async function hash(file:string){const h=createHash("sha256");for await(const b of createReadStream(file))h.update(b);return h.digest("hex");}
 function valid(v:unknown):v is Item{
  if(!v||typeof v!=="object")return false;const a=v as Item;
@@ -64,7 +64,7 @@ export class PdvSequenceOutbox{
   if(!context.enabled)return {status:"off" as const};
   const now=(this.deps.now??Date.now)(),items=await this.entries(),item=items.sort((a,b)=>a.nextAt-b.nextAt).find(i=>i.nextAt<=now);
   if(!item)return {status:"idle" as const};
-  const directory=path.join(this.root,item.sessionId),assignment=context.assignmentFor(item.expected.cameraId) as {maxGapMs?:number}|null;
+  const directory=path.join(this.root,item.sessionId),assignment=context.assignmentFor(item.expected.cameraId,item.expected) as {maxGapMs?:number}|null;
   const permission=authorizeIntegrationCapture({enabled:true,authenticatedAssignment:assignment,expected:item.expected,source:{temporalVideo:true,maximumGapMs:assignment?.maxGapMs??NaN},nowMs:now});
   if(!permission.allowed){
    // No upload on stale/revoked capability. Keep short-lived work for a fresh

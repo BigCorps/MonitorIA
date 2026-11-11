@@ -64,3 +64,29 @@ test("authorization lost during sampling retains durable clip for fresh capabili
   now+=30000;assert.equal((await queue.drain(context())).status,"submitted");assert.equal(calls,2);
  }finally{await rm(f.root,{recursive:true,force:true});}
 });
+
+test("multi-zone replay asks for its own terminal and fails closed if the other terminal is returned",async()=>{
+ const f=await fixture();let now=start,uploads=0;
+ const secondScope={...expected,zoneId:other,terminalId:"FC77706E2048"};
+ const secondAssignment={...assignment(now),...secondScope};
+ const input={enabled:true,authenticatedAssignment:secondAssignment,expected:secondScope,
+  sessionId:other,startedAt:new Date(start).toISOString(),endedAt:new Date(start+1000).toISOString(),filePath:f.media,sha256:f.sha256};
+ const queue=new PdvSequenceOutbox(f.directory,{now:()=>now,upload:async request=>{
+  uploads++;assert.equal(request.expected.zoneId,other);assert.equal(request.expected.terminalId,"FC77706E2048");
+  assert.equal((request.authenticatedAssignment as any)?.terminalId,"FC77706E2048");
+  return {status:"submitted"};
+ }});
+ try{
+  assert.equal((await queue.enqueue(input)).status,"queued");
+  const context=(wrong:boolean)=>({enabled:true,apiBaseUrl:"https://monitoria.cam",agentToken:"secret",
+   assignmentFor:(cameraId:string,scope:typeof secondScope)=>{
+    assert.equal(cameraId,id);assert.equal(scope.zoneId,other);assert.equal(scope.terminalId,"FC77706E2048");
+    return wrong?assignment(now):secondAssignment;
+   }});
+  assert.equal((await queue.drain(context(true))).status,"denied");
+  assert.equal(uploads,0,"wrong-zone assignment cannot authorize transmission");
+  now+=30000;
+  assert.equal((await queue.drain(context(false))).status,"submitted");
+  assert.equal(uploads,1);
+ }finally{await rm(f.root,{recursive:true,force:true});}
+});

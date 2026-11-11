@@ -18,6 +18,8 @@ export type RemoteCamera = {
   integrationCaptureAssignment?: unknown;
   /** Authorized polygon from the same authenticated configuration response. */
   integrationCaptureZone?: unknown;
+  /** Optional per-zone authenticated capture slots; never collapse two PDVs into one. */
+  integrationCaptures?: unknown;
   id: string;
   name: string;
   description: string;
