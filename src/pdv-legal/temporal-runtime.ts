@@ -11,6 +11,9 @@ import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 /** Existing web runtime only. No Python, FFmpeg, local video or dedicated host. */
 export async function runCurrentPdvTemporalSequence(raw:unknown){
  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off" as const};
+ // Never consume a durable paid-attempt permit when the OpenAI credential is absent.
+ // Pending sessions remain untouched until the production secret is available.
+ if(!process.env.OPENAI_API_KEY?.trim())return {status:"off" as const};
  const sequence=pdvTemporalSequenceSchema.parse(raw),admin=createAdminClient();
  if(!await authorizeTemporalIngestion(admin,sequence))return {status:"denied" as const};
  const zone=await resolveTemporalZone(admin,sequence);if(!zone)return {status:"denied" as const};
