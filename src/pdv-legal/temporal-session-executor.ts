@@ -5,6 +5,15 @@ import {compareCheckout,type CheckoutComparison} from "./reconciliation";
 import type {PdvLegalSale} from "./contract";
 import {sameTemporalZone,type TemporalZoneContext} from "./temporal-zone";
 
+/** Strict, input-independent diagnostic fields. Never log provider errors, frame
+ * bytes, paths, URLs, credentials, or identifiers from a private PDV session. */
+export type TemporalProcessingStage="authorize"|"load"|"claim"|"resolve_frames"|"validate_frames"|"reauthorize"|"provider"|"commit";
+export function temporalProcessingFailureDiagnostic(
+ stage:TemporalProcessingStage,elapsedMs:number,providerCallMayHaveStarted:boolean,frameCount:number,
+){
+ return {stage,elapsedMs:Number.isFinite(elapsedMs)&&elapsedMs>=0?Math.min(180000,Math.round(elapsedMs)):null,
+  providerCallMayHaveStarted,frameCount:Number.isInteger(frameCount)&&frameCount>=2&&frameCount<=64?frameCount:null};
+}
 export type TemporalProviderAnalysis=Awaited<ReturnType<typeof analyzePdvTemporalSequence>>;
 export type StoredTemporalVisual=Readonly<{version:1;digest:string;sequence:PdvTemporalSequence;analysis:TemporalProviderAnalysis;zoneContext?:TemporalZoneContext}>;
 export type TemporalSessionLease=Readonly<{token:string;deadline:string}>;
@@ -44,31 +53,35 @@ export async function processPdvTemporalSession(raw:unknown,deps:TemporalSession
  if(!deps.enabled)return {status:"off"};
  const parsed=pdvTemporalSequenceSchema.safeParse(raw);if(!parsed.success)return {status:"invalid"};
  const sequence=parsed.data,digest=temporalVisualDigest(sequence),now=deps.now??Date.now;
+ const started=performance.now();let stage:TemporalProcessingStage="authorize";
  let lease:TemporalSessionLease|null=null;
  let paidAttempt=false;
  try{
   if(!await deps.authorize(sequence))return {status:"denied"};
-  const existing=await deps.storage.loadVisual(sequence,digest);
+  stage="load";const existing=await deps.storage.loadVisual(sequence,digest);
   if(existing){if(existing.digest!==digest||temporalVisualDigest(existing.sequence)!==digest||deps.zoneContext&&!sameTemporalZone(existing.zoneContext,deps.zoneContext))throw new Error();return {status:"reused",visual:existing};}
-  lease=await deps.storage.claim(sequence,digest);if(!lease)return {status:"busy"};
+  stage="claim";lease=await deps.storage.claim(sequence,digest);if(!lease)return {status:"busy"};
   const expires=Date.parse(lease.deadline);
   if(!lease.token||!/(?:Z|[+-]\d{2}:\d{2})$/i.test(lease.deadline)||!Number.isFinite(expires)||expires<=now())return {status:"lease_lost"};
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),Math.min(15000,expires-now()));
   let images:readonly {evidenceId:string;dataUrl:string}[];
-  try{images=await deps.resolveFrames(sequence,controller.signal);}finally{clearTimeout(timer);}
-  if(controller.signal.aborted||expires<=now())throw new Error();
+  stage="resolve_frames";try{images=await deps.resolveFrames(sequence,controller.signal);}finally{clearTimeout(timer);}
+  stage="validate_frames";if(controller.signal.aborted||expires<=now())throw new Error();
   const expected=sequence.frames.map(f=>f.evidenceId);
   if(images.length!==expected.length||new Set(images.map(f=>f.evidenceId)).size!==expected.length||images.some((f,i)=>f.evidenceId!==expected[i]))throw new Error();
   // Revocation between claim/download and provider call is checked again.
-  if(!await deps.authorize(sequence))throw new Error();
+  stage="reauthorize";if(!await deps.authorize(sequence))throw new Error();
   if(expires-now()<1000)throw new Error();
-  paidAttempt=true;
+  stage="provider";paidAttempt=true;
   const analysis=await deps.analyze(sequence,images,{timeoutMs:Math.min(60000,expires-now()-250)});
   const visual:StoredTemporalVisual={version:1,digest,sequence,analysis,...(deps.zoneContext?{zoneContext:deps.zoneContext}:{})};
   if(expires<=now())return {status:"lease_lost"};
-  return await deps.storage.commitVisual(sequence,digest,lease,visual)?{status:"stored",visual}:{status:"lease_lost"};
+  stage="commit";const committed=await deps.storage.commitVisual(sequence,digest,lease,visual);
+  if(!committed)console.warn("pdv_temporal_commit_not_accepted",temporalProcessingFailureDiagnostic(stage,performance.now()-started,paidAttempt,sequence.frames.length));
+  return committed?{status:"stored",visual}:{status:"lease_lost"};
  }catch{
+  console.warn("pdv_temporal_processing_unavailable",temporalProcessingFailureDiagnostic(stage,performance.now()-started,paidAttempt,sequence.frames.length));
   // Do not guess zero cost after a provider exception; the durable permit stays
   // consumed. Existing usage data from successful/error envelopes is persisted.
   if(lease&&paidAttempt)await deps.storage.recordFailure(sequence,digest,lease,{code:"processing_failed",providerCalls:"unknown"}).catch(()=>undefined);
