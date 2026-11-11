@@ -84,6 +84,13 @@
   font-size: 9px;
 }
 
+.resultNote {
+  margin: 5px 0 0;
+  color: #71869b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .list {
   display: grid;
   gap: 11px;

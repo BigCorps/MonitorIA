@@ -16,11 +16,11 @@ export async function loadCurrentTemporalCards(input:{organizationId:string;came
   // The collection pilot only requires the temporal storage migration. Do not
   // query optional reconciliation columns before that separate stage is enabled.
   const reconciliationEnabled=process.env.PDV_TEMPORAL_RECONCILIATION_ENABLED==="true";
-  const fields="session_id,camera_id,state,sequence,visual,usage_unknown"+(reconciliationEnabled?",reconciliation,reconciliation_digest":"");
+  const fields="session_id,camera_id,state,sequence,visual,usage_unknown,created_at"+(reconciliationEnabled?",reconciliation,reconciliation_digest":"");
   let query=admin.from("pdv_temporal_sessions").select(fields).eq("organization_id",scope.organizationId).gt("expires_at",new Date().toISOString()).gte("sequence->>startedAt",input.from).lt("sequence->>startedAt",input.to).order("created_at",{ascending:false}).limit(5);
   if(input.cameraIds.length)query=query.in("camera_id",[...input.cameraIds]);
   const {data,error}=await query.abortSignal(signal);if(error||!data)return [];
-  const rows=z.array(z.object({session_id:z.string().uuid(),camera_id:z.string().uuid(),state:z.string(),sequence:z.unknown(),visual:z.unknown(),reconciliation:z.unknown().optional(),reconciliation_digest:z.string().nullable().optional()}).passthrough()).safeParse(data);
+  const rows=z.array(z.object({session_id:z.string().uuid(),camera_id:z.string().uuid(),created_at:z.string(),state:z.string(),sequence:z.unknown(),visual:z.unknown(),reconciliation:z.unknown().optional(),reconciliation_digest:z.string().nullable().optional()}).passthrough()).safeParse(data);
   if(!rows.success)return [];
   const cards=[];
   for(const row of rows.data){
@@ -40,7 +40,7 @@ export async function loadCurrentTemporalCards(input:{organizationId:string;came
     if(fresh.error||fresh.data?.fingerprint!==row.reconciliation_digest)reconciliation=null;
     else reconciliation=computeCurrentTemporalReconciliation(fresh.data.context);
    }
-   cards.push({sessionId:row.session_id,terminalId:sequence.data.terminalId,state:String(row.state),diagnosticCount:assessment?.diagnosticCount??null,costUsd:typeof cost==="number"&&Number.isFinite(cost)&&cost>=0?cost:null,
+   cards.push({sessionId:row.session_id,terminalId:sequence.data.terminalId,receivedAt:row.created_at,startedAt:sequence.data.startedAt,frameCount:sequence.data.frames.length,state:String(row.state),analysisStatus:visual?.analysis?.status??null,analysisReason:visual?.analysis?.reason??null,diagnosticCount:assessment?.diagnosticCount??null,costUsd:typeof cost==="number"&&Number.isFinite(cost)&&cost>=0?cost:null,
     reconciliation,partialTrackCount:assessment?.reason!=="invalid_observation"&&observation?observation.tracks.length:null,citedMovementCount:assessment?.reason!=="invalid_observation"&&assessment?assessment.samples.length:null,
     tracks:assessment?.reason!=="invalid_observation"&&observation?observation.tracks.slice(0,8).map((t:typeof observation.tracks[number])=>({probableClass:t.probableClass,movements:t.movements.slice(0,6).map((m:typeof t.movements[number])=>({movement:m.movement,evidenceIds:m.evidenceIds.slice(0,8)}))})):[],
     evidenceIds:visual?sequence.data.frames.slice(0,3).map(f=>f.evidenceId):[]});
