@@ -111,7 +111,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
         <source src={video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:"/api/storage-assets/"+video.assetId} type="video/mp4"/>
         O navegador não conseguiu reproduzir este vídeo.
        </video>
-       <small>Gravação da câmera próxima ao horário da venda.</small>
+       <small>{video.saleClipId?"Trecho real da gravação referente ao período do cupom fiscal.":"Gravação da câmera próxima ao horário da venda."}</small>
       </div>)}
      </div>
     ):<p>{visual?.videoStatus==="incomplete"

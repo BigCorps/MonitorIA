@@ -183,11 +183,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           .map(clip=>({assetId:String(clip.storage_asset_id),
             startedAt:clip.clip_starts_at,endedAt:clip.clip_ends_at}));
       const videos:readonly PdvSaleVideo[]=[...receiptVideos,...legacyVideos];
-      const matchedSessionIds=new Set(parts.map(p=>p.id));
-      // Prefer analysis tied cryptographically to this receipt's clip UUID,
-      // never a merely coincident nearby sale. Legacy images remain tentative.
-      const exact=related.filter(c=>matchedSessionIds.has(c.sessionId));
-      const displays=exact.length?exact:related;
+      // The new receipt-led mode NEVER reuses a nearby movement session.
+      // A shared camera has two POS terminals: only clip UUIDs issued for this
+      // exact fiscal receipt may supply AI evidence or customer thumbnails.
+      const exact=parts.flatMap(p=>{
+        const candidate=bySession.get(p.id);
+        return candidate?[{...candidate,shared:false}]:[];
+      });
+      const displays=process.env.PDV_SALE_CLIPS_ENABLED==="true"?exact:related;
       const fallbackImages:PdvSaleImage[]=displays.flatMap(c=>c.images.slice(0,16)).slice(0,48);
       const previews:PdvSaleImage[]=parts.filter(p=>p.status==="ready"&&!!p.preview_sha256)
         .map(p=>({saleClipId:p.id}));
