@@ -99,7 +99,7 @@ export async function PdvTemporalPanel(props:{
      {card.diagnosticCount!==null?<p className={styles.detailMessage}>
       Contagem visual experimental: {card.diagnosticCount} unidade(s). Ainda não é uma conferência homologada.
      </p>:null}
-     {card.costUsd!==null?<p className={styles.cost}>Custo reportado da IA: US$ {card.costUsd.toFixed(6)}</p>:null}
+     {card.costUsd!==null?<p className={styles.cost}>Custo estimado da IA: US$ {card.costUsd.toFixed(6)}</p>:null}
      {card.reconciliation?.registeredUnits!==null&&card.reconciliation?.registeredUnits!==undefined?<p className={styles.detailMessage}>
       Comparação experimental: {card.reconciliation.observedUnits} unidade(s) observada(s) e {card.reconciliation.registeredUnits} registrada(s). Revisão necessária.
      </p>:null}
