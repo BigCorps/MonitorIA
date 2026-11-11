@@ -65,7 +65,10 @@ jobs:
           (cd pdv-sale-agent-linux-x64 && sha256sum monitoria-agent pdv-agent-info.json pdv-agent-selftest.txt > SHA256SUMS.txt)
           tar czf pdv-sale-agent-linux-x64.tar.gz pdv-sale-agent-linux-x64
           sha256sum pdv-sale-agent-linux-x64.tar.gz > pdv-sale-agent-linux-x64.tar.gz.sha256
+      - name: Print hashes (Actions artifact storage quota may be exhausted)
+        run: cat pdv-sale-agent-linux-x64.tar.gz.sha256
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: pdv-sale-agent-linux-x64-${{ github.sha }}
           path: |
