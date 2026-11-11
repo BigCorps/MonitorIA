@@ -104,7 +104,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       ? requestedAgeGroup
       : "";
   const review = scalar(rawParams.review) || "all";
-  const page = Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
+  const page = fiscalOnly ? 1 : Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
   const limit = 24;
 
   const result = fiscalOnly?{rows:[],total:0}:await searchEventTimeline(organization.id, {
@@ -158,7 +158,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const activeTrialCameraIds = new Set(trialState.cameraIds);
 
   let starterFrame: StarterFrame | null = null;
-  if (result.total === 0 && page === 1) {
+  if (result.total === 0 && page === 1 && !fiscalOnly) {
     const starterCameras = cameraIds.length
       ? cameras.filter((camera) => cameraIds.includes(camera.id))
       : trialState.running && activeTrialCameraIds.size
