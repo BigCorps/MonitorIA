@@ -97,6 +97,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const toDate = customDateRange && requestedTo ? requestedTo : today;
 
   const eventType = scalar(rawParams.type);
+  const fiscalOnly=eventType==="pdv_sale";
   const requestedAgeGroup = scalar(rawParams.age);
   const ageGroup =
     requestedAgeGroup === "child" || requestedAgeGroup === "adult"
@@ -106,7 +107,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const page = Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
   const limit = 24;
 
-  const result = await searchEventTimeline(organization.id, {
+  const result = fiscalOnly?{rows:[],total:0}:await searchEventTimeline(organization.id, {
     from: dateOnlyToIso(fromDate, timeZone),
     to: dateOnlyToIso(addDaysToDateOnly(toDate, 1), timeZone),
     cameraIds,
@@ -124,7 +125,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ? cameras.filter(c => c.siteId===siteId &&
         (!cameraIds.length || cameraIds.includes(c.id))).map(c=>c.id)
     : cameraIds;
-  const pdv = page===1 && !eventType && !ageGroup && review==="all" &&
+  const pdv = page===1 && (!eventType||fiscalOnly) && !ageGroup && review==="all" &&
     (!siteId || eligibleCameras.length>0)
     ? await loadPdvMonitoringSales({
         organizationId:organization.id,
@@ -273,6 +274,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 <span>Tipo</span>
                 <select name="type" defaultValue={eventType}>
                   <option value="">Todos os tipos</option>
+                  <option value="pdv_sale">Venda registrada no PDV</option>
                   {EVENT_TYPE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>{option.label}</option>
                   ))}
@@ -323,9 +325,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         <div className={styles.resultHeading}>
           <div>
-            <span>ACONTECIMENTOS DO MONITORAMENTO</span>
-            <h2>{result.total} registro{result.total === 1 ? "" : "s"}</h2>
-            <p className={styles.resultNote}>Vendas do PDV e conferências de vídeo são exibidas separadamente deste total.</p>
+            <span>ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS</span>
+            <h2>{result.total} registro{result.total === 1 ? "" : "s"} de câmera
+              {pdv.connected?` · ${pdv.sales.length} venda${pdv.sales.length===1?"":"s"} do PDV`:""}
+            </h2>
+            <p className={styles.resultNote}>
+              Vendas fiscais aparecem na linha do tempo como acontecimentos da integração;
+              somente evidências verificadas da câmera podem confirmar movimentações de produtos.
+              {pdv.sales.length>=60?" Exibindo até 60 vendas recentes do período.":""}
+            </p>
           </div>
           <div className={realtimeStyles.headingMeta}>
             <small>Página {page} de {totalPages}</small>
