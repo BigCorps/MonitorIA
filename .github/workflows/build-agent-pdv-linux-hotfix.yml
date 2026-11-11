@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   linux-pilot:
-    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/main' && inputs.acknowledge_actions_costs
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/fix/pdv-two-zones-one-camera' && inputs.acknowledge_actions_costs
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           npm ci
           npx tsc --noEmit -p agent/tsconfig.json
-          node --import tsx --test test/agent-integration-sequence-sampler.test.ts test/agent-integration-sequence-upload.test.ts test/agent-pdv-pilot-package.test.ts
+          node --import tsx --test test/agent-integration-sequence-sampler.test.ts test/agent-integration-sequence-upload.test.ts test/agent-integration-activity-capture.test.ts test/agent-integration-sequence-outbox.test.ts test/agent-pdv-pilot-package.test.ts
       - name: Compile Linux x64 diagnostic pilot
         run: |
           set -euo pipefail
