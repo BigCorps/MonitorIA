@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type OpenAI from "openai";
-import {analyzePdvTemporalSequence} from "../src/vision/pdv-temporal-provider";
+import {analyzePdvTemporalSequence,PDV_OPENAI_VISION_MODEL,selectPdvVisionFrameIndices,estimatePdvOpenAiCostUsd} from "../src/vision/pdv-temporal-provider";
 const id="00000000-0000-4000-8000-000000000001",second="00000000-0000-4000-8000-000000000002";
 const sequence={version:1,organizationId:id,cameraId:id,sessionId:id,zoneId:id,branchId:"37766",terminalId:"8CFE728B0857",startedAt:"2026-10-28T12:00:00Z",endedAt:"2026-10-28T12:00:00.500Z",clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:500},frames:[{evidenceId:id,sequence:0,offsetMs:0},{evidenceId:second,sequence:1,offsetMs:500}]};
 const image="data:image/jpeg;base64,"+Buffer.from([255,216,255,224,0,2,255,217]).toString("base64");
@@ -12,8 +12,10 @@ function client(create:(body:any,options:any)=>Promise<any>){return {chat:{compl
 test("grouped sequence makes one request and preserves actual provider usage",async()=>{
  let calls=0;let body:any;
  const result=await analyzePdvTemporalSequence(sequence,images,{client:client(async request=>{calls++;body=request;return response();})});
- assert.equal(calls,1);assert.equal(result.status,"completed");assert.equal(result.usage.inputTokens,200);assert.equal(result.usage.estimatedCostUsd,.0001);
- assert.equal(body.stream,false);assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
+ assert.equal(calls,1);assert.equal(result.status,"completed");assert.equal(result.usage.inputTokens,200);assert.equal(result.usage.estimatedCostUsd,estimatePdvOpenAiCostUsd(200,100,30));assert.equal(result.usage.provider,"openai");
+ assert.equal(body.stream,false);assert.equal(body.model,PDV_OPENAI_VISION_MODEL);assert.equal(body.max_completion_tokens,2048);assert.equal(body.max_tokens,undefined);assert.equal(body.temperature,undefined);
+ assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
+ assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="low"),true);
  assert.doesNotMatch(body.messages[1].content[0].text,/registeredUnits|sales|receipt|saleId/);
 });
 test("malformed model output is inconclusive while paid usage remains known",async()=>{
@@ -31,4 +33,31 @@ test("deadline aborts once and absent usage is unknown rather than zero",async()
  let calls=0;
  const result=await analyzePdvTemporalSequence(sequence,images,{timeoutMs:10,client:client(async(_,options)=>{calls++;return new Promise((_,reject)=>options.signal.addEventListener("abort",()=>reject(new Error("private error")),{once:true}));})});
  assert.equal(result.reason,"timeout");assert.equal(calls,1);assert.equal(result.usage.status,"unknown");assert.equal(result.usage.inputTokens,null);assert.equal(result.usage.estimatedCostUsd,null);
+});
+
+test("64 server-authorized frames are sampled to 16 with immutable evidence identifiers and no complete-coverage claim",async()=>{
+ const idFor=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
+ const frames=Array.from({length:64},(_,i)=>({evidenceId:idFor(i+1),sequence:i,offsetMs:i*100}));
+ const clip={...sequence,endedAt:"2026-10-28T12:00:06.400Z",coverage:{sessionComplete:false,maximumGapMs:100},frames};
+ const inputs=frames.map(f=>({evidenceId:f.evidenceId,dataUrl:image}));
+ const indices=selectPdvVisionFrameIndices(64);
+ assert.equal(indices.length,16);assert.equal(indices[0],0);assert.equal(indices[15],63);
+ let request:any;
+ const result=await analyzePdvTemporalSequence(clip,inputs,{client:client(async body=>{request=body;return response();})});
+ assert.equal(result.status,"completed");
+ const content=request.messages[1].content as Array<{type:string;text?:string;image_url?:{url:string;detail:string}}>;
+ assert.equal(content.filter(c=>c.type==="image_url").length,16);
+ assert.equal(content.filter(c=>c.type==="image_url").every(c=>c.image_url?.detail==="low"),true);
+ assert.deepEqual(content.filter(c=>c.type==="text").slice(1).map(c=>JSON.parse(c.text!).evidenceId),indices.map(i=>frames[i]!.evidenceId));
+ assert.equal(JSON.parse(content[0]!.text!).frameSampleOnly,true);
+ assert.equal(JSON.parse(content[0]!.text!).totalSourceFrames,64);
+ assert.equal(JSON.parse(content[0]!.text!).sampledFrames,16);
+ assert.equal(result.usage.provider,"openai");
+});
+test("OpenAI cost estimate is conservative about missing tokens and cache bounds",()=>{
+ assert.equal(estimatePdvOpenAiCostUsd(200,100,30),.0002175);
+ assert.equal(estimatePdvOpenAiCostUsd(200,300,30),null);
+ assert.equal(estimatePdvOpenAiCostUsd(-1,0,5),null);
+ assert.equal(selectPdvVisionFrameIndices(2).length,2);
+ assert.throws(()=>selectPdvVisionFrameIndices(65),/frame_limit_invalid/);
 });
