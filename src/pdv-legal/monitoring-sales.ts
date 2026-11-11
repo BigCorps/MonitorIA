@@ -9,12 +9,18 @@ export type PdvMonitoringSale = Readonly<{
   cameraName: string;
   branchCode: string;
   terminalId: string;
+  zoneId?: string;
+  zoneName?: string;
+  /** More than one terminal shares the camera; camera-only matching is unsafe. */
+  cameraTerminalCount?: number;
   openedAt: string | null;
   receivedAt: string;
   registeredUnits: number;
   cancelledUnits: number;
   totalAmount: number | null;
   hasItemCancellation: boolean;
+  hasPaymentRecord?: boolean;
+  isReversed?: boolean;
 }>;
 
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,7 +68,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       .eq("organization_id",organizationId).maybeSingle(),
     admin.from("pdv_legal_sync_checkpoints").select("branch_code,status")
       .eq("organization_id",organizationId).eq("status","enabled").limit(50),
-    admin.from("pdv_legal_camera_bindings").select("camera_id,organization_id,branch_code,terminal_id,status")
+    admin.from("pdv_legal_camera_bindings").select("camera_id,organization_id,branch_code,terminal_id,zone_id,status")
       .eq("organization_id",organizationId).limit(50),
   ]);
   if (budget.error||checkpoints.error||bindings.error ||
@@ -72,7 +78,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const cameras = uniquePdvTerminalCameraKeys((bindings.data??[]).map(row=>({
     cameraId:String(row.camera_id),organizationId:String(row.organization_id),
     branchCode:String(row.branch_code),terminalId:String(row.terminal_id),
-    status:String(row.status),
+    zoneId:String(row.zone_id??""),status:String(row.status),
   }))).filter(row=>
     (!requested.length || requested.includes(row.cameraId)) &&
     pdvMonitoringVisibility({
@@ -89,15 +95,24 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       featureEnabled:true,
     })==="connected").slice(0,12);
   if(!cameras.length)return inactiveSnapshot();
+  const terminalCounts=new Map<string,number>();
+  for(const row of bindings.data??[]){
+    if(row.status!=="draft")continue;
+    const cameraId=String(row.camera_id);
+    terminalCounts.set(cameraId,(terminalCounts.get(cameraId)??0)+1);
+  }
 
   // Garante existência de cada câmera na própria organização (client não controla essa lista).
-  const [valid,entitlements]=await Promise.all([
+  const [valid,entitlements,zones]=await Promise.all([
     admin.from("cameras").select("id,name,status,pairing_status,last_seen_at")
       .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId)),
     admin.from("camera_entitlements").select("camera_id,monitoring_allowed,capture_ends_at")
       .eq("organization_id",organizationId).in("camera_id",cameras.map(c=>c.cameraId)),
+    admin.from("camera_zones").select("id,name")
+      .eq("organization_id",organizationId).eq("zone_type","service").in("id",cameras.map(c=>c.zoneId)),
   ]);
   if(valid.error||entitlements.error||!valid.data||!entitlements.data)return inactiveSnapshot();
+  const zoneNames=new Map((zones.data??[]).map(zone=>[String(zone.id),String(zone.name)]));
   const nowForRights=Date.now();
   const activeEntitlements=new Set(entitlements.data.filter(e=>
     e.monitoring_allowed===true &&
@@ -115,7 +130,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   // Nunca carregar vendas de outros terminais ou de outras filiais.
   const results=await Promise.all(cameras.filter(c=>authorizedCameras.has(c.cameraId)).map(async camera=>{
     const {data,error}=await admin.from("pdv_legal_sale_records")
-      .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation")
+      .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed")
       .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
       .eq("terminal_id",camera.terminalId)
       .gte("received_at",fromIso).lt("received_at",toIso)
@@ -128,12 +143,15 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(encodeURIComponent).join(":"),
         cameraId:camera.cameraId,cameraName:authorizedCameras.get(camera.cameraId)!,
         branchCode:camera.branchCode,terminalId:camera.terminalId,
+        zoneId:camera.zoneId,zoneName:zoneNames.get(camera.zoneId)??undefined,
+        cameraTerminalCount:terminalCounts.get(camera.cameraId)??1,
         openedAt:row.opened_at?String(row.opened_at):null,
         receivedAt:received,
         registeredUnits:Number(row.registered_units),
         cancelledUnits:Number(row.cancelled_units),
         totalAmount:row.total_amount==null?null:Number(row.total_amount),
         hasItemCancellation:row.has_item_cancellation===true,
+        hasPaymentRecord:row.has_payment_record===true,isReversed:row.is_reversed===true,
       }];
     });
   }));

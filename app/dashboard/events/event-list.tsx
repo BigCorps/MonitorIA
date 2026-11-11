@@ -11,6 +11,7 @@ import styles from "./events.module.css";
 import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
 import { orderPdvMonitoringTimeline } from "@/src/pdv-legal/monitoring-timeline";
 import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
+import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
 
 type Row = SearchEventRow | TimelineSearchRow;
 type Props = {
@@ -40,6 +41,7 @@ function CardContents({ event, timezone, sale }: {
   event: Row; timezone: string; sale?: PdvMonitoringSale;
 }) {
   const processing = isProcessing(event);
+  const unverifiedVisual = !processing && event.requiresReview && event.confidence<=0 && !event.humanVerdict;
   return (
     <>
       <div className={styles.thumbnail}>
@@ -67,12 +69,12 @@ function CardContents({ event, timezone, sale }: {
         <div className={styles.cardHeading}>
           <div>
             <span>{event.siteName} · {event.cameraName}</span>
-            <h2>{event.headline}</h2>
+            <h2>{unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
           </div>
           <time>{formatMonitoringDateTime(event.startedAt, timezone)}</time>
         </div>
 
-        <p>{event.summary}</p>
+        <p>{unverifiedVisual?"A análise da câmera não conseguiu comprovar essa movimentação. Abra o registro para revisar as evidências antes de classificá-la como acontecimento confirmado.":event.summary}</p>
 
         {sale ? (
           <p><strong>Venda registrada para este horário:</strong>{" "}
@@ -100,7 +102,7 @@ function CardContents({ event, timezone, sale }: {
             </>
           ) : (
             <>
-              <span>{eventTypeLabel(event.eventType)}</span>
+              {unverifiedVisual?<span data-state="pending">Ocorrência não comprovada</span>:<span>{eventTypeLabel(event.eventType)}</span>}
               <span>◎ {countLabel(event.peopleCount, "pessoa", "pessoas")}</span>
               <span>◇ {countLabel(event.vehicleCount, "veículo", "veículos")}</span>
               {event.probableCustomerCount > 0 ? (
@@ -123,23 +125,25 @@ function CardContents({ event, timezone, sale }: {
 
 
 function SaleCard({sale,timezone}:{sale:PdvMonitoringSale;timezone:string}) {
+  const event=fiscalSaleEventDisplay(sale);
+  const href=`/dashboard/events/pdv-sale?key=${encodeURIComponent(sale.key)}&at=${encodeURIComponent(sale.receivedAt)}`;
   return (
-    <article className={styles.card} aria-label="Venda do caixa registrada">
+    <article className={styles.card} aria-label="Acontecimento fiscal do PDV" data-source="pdv-legal">
       <div className={styles.thumbnail}>
         <img className={styles.fallbackLogo} src="/favicon.svg" alt=""/>
-        <span>Venda do caixa</span>
+        <span>PDV Legal · fiscal</span>
       </div>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
-            <span>{sale.cameraName} · Conferência de produtos</span>
-            <h2>Venda registrada</h2>
+            <span>{sale.cameraName} · {sale.zoneName||`Caixa ${sale.terminalId}`} · Filial {sale.branchCode}</span>
+            <h2>{event.headline}</h2>
           </div>
-          <time>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
+          <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p>A venda está disponível. Os acontecimentos da câmera serão
-          exibidos quando a análise das imagens estiver pronta.</p>
+        <p>{event.summary}</p>
         <div className={styles.meta}>
+          <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
           <span>◎ {countLabel(sale.registeredUnits,"unidade registrada","unidades registradas")}</span>
           {sale.totalAmount!==null&&Number.isFinite(sale.totalAmount)?(
             <span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</span>
@@ -147,8 +151,11 @@ function SaleCard({sale,timezone}:{sale:PdvMonitoringSale;timezone:string}) {
           {sale.hasItemCancellation?(
             <span>{countLabel(sale.cancelledUnits,"unidade cancelada","unidades canceladas")} no caixa</span>
           ):null}
-          <span data-state="pending">Aguardando conferência das imagens</span>
+          <span data-state="pending">Conferência visual não homologada</span>
         </div>
+        <Link className={styles.saleDetails} href={href} prefetch={false}>
+          Ver registro e itens do caixa
+        </Link>
       </div>
     </article>
   );
@@ -168,8 +175,9 @@ export function EventList({
   })),pdvSales,pdvClockCalibrated);
   const saleMap=new Map(pdvSales.map(s=>[s.key,s]));
   const matchedByEvent=new Map(links.map(link=>[link.eventId,saleMap.get(link.saleKey)!]));
-  const linkedSales=new Set(links.map(link=>link.saleKey));
-  const awaitingSales=pdvSales.filter(s=>!linkedSales.has(s.key));
+  // Fiscal sales are first-class, uniquely keyed timeline records even when
+  // a camera occurrence has only a tentative time-window annotation.
+  const awaitingSales=pdvSales;
   if (!rows.length && !pdvSales.length) {
     return (
       <section className={styles.empty}>

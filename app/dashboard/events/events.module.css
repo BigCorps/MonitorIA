@@ -230,6 +230,25 @@
   background: #fff5f7;
 }
 
+.saleDetails {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 13px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  border: 1px solid #8edfd0;
+  background: #edf9f6;
+  color: #076c5d;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.saleDetails:hover,.saleDetails:focus-visible {
+  border-color: #229c85;
+  background: #dff5ef;
+  text-decoration: underline;
+}
+
 .empty {
   min-height: 280px;
   padding: 30px;

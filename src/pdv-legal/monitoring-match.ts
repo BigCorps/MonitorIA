@@ -25,6 +25,10 @@ export function matchPdvSalesByTime(
 ):PdvSaleLink[] {
   if(!clockCalibrated)return [];
   const candidates:{eventId:string;saleKey:string}[]=[];
+  // A single physical camera may observe two different cash registers.
+  // A camera-only event cannot be attributed to either register, even if the
+  // clocks have been calibrated and only one sale is visible in this window.
+  const sharedCameras=new Set(sales.filter(sale=>(sale.cameraTerminalCount??1)>1).map(sale=>sale.cameraId));
   // Sem tempo confiável, não é possível excluir que uma venda ou evento da
   // mesma câmera seja outro candidato à associação aparentemente única.
   const uncertainCameras=new Set<string>();
@@ -37,7 +41,7 @@ export function matchPdvSalesByTime(
       uncertainCameras.add(event.cameraId);
   }
   for(const sale of sales){
-    if(uncertainCameras.has(sale.cameraId))continue;
+    if(uncertainCameras.has(sale.cameraId)||sharedCameras.has(sale.cameraId))continue;
     const received=epoch(sale.receivedAt);
     const opened=epoch(sale.openedAt);
     if(!Number.isFinite(received)||!Number.isFinite(opened)||
