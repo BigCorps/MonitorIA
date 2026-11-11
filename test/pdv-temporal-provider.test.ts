@@ -57,6 +57,9 @@ test("64 server-authorized frames are sampled to 16 with immutable evidence iden
 });
 test("OpenAI cost estimate is conservative about missing tokens and cache bounds",()=>{
  assert.equal(estimatePdvOpenAiCostUsd(200,100,30),.000026);
+ // Last live OpenAI pilot: 5,760 input + 40 output tokens; Luna should cost
+ // about US$0.000596, versus US$0.0045 for GPT-5.4 Mini (uncached).
+ assert.equal(estimatePdvOpenAiCostUsd(5760,0,40),.000596);
  assert.equal(estimatePdvOpenAiCostUsd(200,300,30),null);
  assert.equal(estimatePdvOpenAiCostUsd(-1,0,5),null);
  assert.equal(selectPdvVisionFrameIndices(2).length,2);
