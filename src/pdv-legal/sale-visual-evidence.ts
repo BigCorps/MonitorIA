@@ -1,0 +1,165 @@
+import {createAdminClient} from "@/src/lib/supabase/admin";
+import {z} from "zod";
+import type {PdvMonitoringSale} from "./monitoring-sales";
+import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "./temporal-sequence";
+import {parseStoredTemporalVisual} from "./temporal-storage";
+import {authorizeTemporalIngestion} from "./temporal-ingestion";
+import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
+import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
+
+export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string}>;
+export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string}>;
+export type PdvSaleVisualInfo=Readonly<{
+  image:PdvSaleImage|null;images:readonly PdvSaleImage[];
+  videos:readonly PdvSaleVideo[];
+  description:string;movements:readonly string[];
+  shared:boolean;status:"analyzed"|"pending"|"inconclusive";
+}>;
+export function pdvSaleFrameHref(image:PdvSaleImage){
+  return "/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
+}
+const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
+type Candidate=SaleVisualSequence&Readonly<{
+  images:readonly PdvSaleImage[];description:string;movements:readonly string[];
+  status:PdvSaleVisualInfo["status"];
+}>;
+const actionLabel:Record<string,string>={
+  presented:"Objeto possivelmente apresentado no balcão",
+  bagged:"Objeto possivelmente colocado na área de saída",
+  returned:"Objeto possivelmente devolvido",
+  occluded:"Objeto encoberto durante a movimentação",
+};
+function describe(raw:unknown,state:string){
+  if(state==="exhausted")return {status:"inconclusive" as const,
+    description:"As imagens estão disponíveis, mas a leitura automática não foi concluída.",
+    movements:[] as string[]};
+  const observation=pdvTemporalObservationSchema.safeParse(raw);
+  if(!observation.success)return {status:state==="done"?"inconclusive" as const:"pending" as const,
+    description:state==="done"?"A análise das imagens não permitiu descrever os movimentos com segurança.":"As imagens estão disponíveis e a análise está em andamento.",
+    movements:[] as string[]};
+  const movements=[...new Set(observation.data.tracks.flatMap(track=>track.movements.map(m=>actionLabel[m.movement]??"Movimento observado")))].slice(0,8);
+  return {status:"analyzed" as const,
+    description:movements.length
+      ?"A câmera registrou possíveis movimentos de objetos neste horário. A interpretação pode ser conferida nas imagens."
+      :"A IA examinou as imagens, mas não identificou movimentos de produtos com segurança.",
+    movements};
+}
+/**
+ * Bounded, read-only integration evidence for already authorized fiscal sales.
+ * No customer-facing model diagnostics, costs, guessed product counts or
+ * "confirmed" matches. Only persisted media can be offered.
+ */
+export async function loadPdvSaleVisualEvidence(input:Readonly<{
+  organizationId:string;sales:readonly PdvMonitoringSale[];
+}>):Promise<Map<string,PdvSaleVisualInfo>>{
+  const result=new Map<string,PdvSaleVisualInfo>();
+  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true"||
+     process.env.PDV_LEGAL_MONITORING_ENABLED!=="true"||
+     !input.sales.length||input.sales.length>60)return result;
+  const sales=input.sales.filter(sale=>sale.key.startsWith(encodeURIComponent(input.organizationId)+":")&&
+    !!sale.zoneId&&!!pdvSaleWindow(sale));
+  if(!sales.length)return result;
+  const windows=sales.map(pdvSaleWindow).filter((v):v is NonNullable<typeof v>=>v!==null);
+  const from=new Date(Math.min(...windows.map(w=>w.start))).toISOString();
+  const to=new Date(Math.max(...windows.map(w=>w.end))).toISOString();
+  const cameraIds=[...new Set(sales.map(s=>s.cameraId))].slice(0,12);
+  const admin=createAdminClient();
+  try{
+    const gate=await admin.from("pdv_temporal_gates").select("enabled")
+      .eq("organization_id",input.organizationId).maybeSingle();
+    if(gate.error||gate.data?.enabled!==true)return result;
+    const source=await admin.from("pdv_temporal_sessions")
+      .select("session_id,camera_id,sequence,frames,visual,state")
+      .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+      .gt("expires_at",new Date().toISOString())
+      .gte("sequence->>startedAt",from).lte("sequence->>startedAt",to)
+      .order("created_at",{ascending:false}).limit(200);
+    if(source.error||!source.data)return result;
+    const authorized=new Map<string,boolean>();
+    const zones=new Map<string,Awaited<ReturnType<typeof resolveTemporalZone>>>();
+    const candidates:Candidate[]=[];
+    for(const row of source.data){
+      const sequence=pdvTemporalSequenceSchema.safeParse(row.sequence);
+      const frames=z.array(storedFrame).min(2).max(64).safeParse(row.frames);
+      if(!sequence.success||!frames.success||
+        sequence.data.organizationId!==input.organizationId||
+        sequence.data.cameraId!==row.camera_id||
+        sequence.data.sessionId!==row.session_id||
+        frames.data.length!==sequence.data.frames.length||
+        frames.data.some((frame,i)=>frame.evidenceId!==sequence.data.frames[i]?.evidenceId||
+          frame.storagePath!==input.organizationId+"/"+row.session_id+"/"+frame.evidenceId+"/"+frame.sha256+".jpg"))continue;
+      const s=sequence.data;
+      const terminalKey=[s.cameraId,s.branchId,s.terminalId,s.zoneId].join(":");
+      if(!sales.some(sale=>sale.cameraId===s.cameraId&&sale.branchCode===s.branchId&&
+        sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId))continue;
+      if(!authorized.has(terminalKey))authorized.set(terminalKey,await authorizeTemporalIngestion(admin,s));
+      if(!authorized.get(terminalKey))continue;
+      const zoneKey=s.cameraId+":"+s.zoneId;
+      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s));
+      const zone=zones.get(zoneKey);
+      if(!zone)continue;
+      let visual:null|ReturnType<typeof parseStoredTemporalVisual>=null;
+      if(row.visual){
+        try{
+          visual=parseStoredTemporalVisual(row.visual);
+          if(!sameTemporalZone(visual.zoneContext,zone.context))continue;
+        }catch{continue;}
+      }
+      const interpretation=describe(visual?.analysis?.result,row.state);
+      candidates.push({
+        sessionId:s.sessionId,cameraId:s.cameraId,branchId:s.branchId,
+        terminalId:s.terminalId,zoneId:s.zoneId,startedAt:s.startedAt,endedAt:s.endedAt,
+        images:s.frames.map(f=>({sessionId:s.sessionId,evidenceId:f.evidenceId})),
+        description:interpretation.description,
+        movements:interpretation.movements,status:interpretation.status,
+      });
+    }
+    const linked=associatePdvSaleVisuals(sales,candidates,3);
+    const bySession=new Map(candidates.map(c=>[c.sessionId,c]));
+    const earliest=new Date(Math.min(...windows.map(w=>w.start))).toISOString();
+    const latest=new Date(Math.max(...windows.map(w=>w.end))).toISOString();
+    const clips=await admin.from("clip_generation_requests")
+      .select("camera_id,storage_asset_id,clip_starts_at,clip_ends_at")
+      .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+      .eq("status","ready").gte("clip_ends_at",earliest)
+      .lte("clip_starts_at",latest).order("clip_starts_at",{ascending:false}).limit(200);
+    type Clip=Readonly<{camera_id:string;storage_asset_id:string|null;clip_starts_at:string;clip_ends_at:string}>;
+    let readyClips:Clip[]=[];
+    if(!clips.error&&clips.data?.length){
+      const ids=[...new Set(clips.data.map(c=>String(c.storage_asset_id??"")).filter(id=>z.string().uuid().safeParse(id).success))];
+      if(ids.length){
+        const assets=await admin.from("storage_assets")
+          .select("id,camera_id,expires_at").eq("organization_id",input.organizationId)
+          .eq("kind","preserved_clip").eq("status","ready").is("deleted_at",null)
+          .in("id",ids).limit(200);
+        if(!assets.error&&assets.data){
+          const valid=new Set(assets.data.filter(a=>!a.expires_at||Date.parse(a.expires_at)>Date.now())
+            .map(a=>String(a.id)+":"+String(a.camera_id)));
+          readyClips=clips.data.filter(c=>!!c.storage_asset_id&&valid.has(c.storage_asset_id+":"+c.camera_id));
+        }
+      }
+    }
+    for(const sale of sales){
+      const related=(linked.get(sale.key)??[]).flatMap(link=>{
+        const candidate=bySession.get(link.sessionId);
+        return candidate?[{...candidate,shared:link.shared}]:[];
+      });
+      const window=pdvSaleWindow(sale)!;
+      const videos=readyClips.filter(clip=>clip.camera_id===sale.cameraId&&
+        Date.parse(clip.clip_ends_at)>=window.start&&
+        Date.parse(clip.clip_starts_at)<=window.end).slice(0,2)
+        .map(clip=>({assetId:String(clip.storage_asset_id),startedAt:clip.clip_starts_at,endedAt:clip.clip_ends_at}));
+      if(!related.length&&!videos.length)continue;
+      const images=related.flatMap(c=>c.images.slice(0,16)).slice(0,48);
+      const preferred=related.find(c=>c.status==="analyzed")??related[0];
+      result.set(sale.key,{
+        image:images[0]??null,images,videos,
+        description:preferred?.description??"Há vídeo da câmera próximo ao horário, sem análise visual associada.",
+        movements:preferred?.movements??[],
+        shared:related.some(c=>c.shared),
+        status:preferred?.status??"inconclusive",
+      });
+    }
+    return result;
+  }catch{return result;}
+}

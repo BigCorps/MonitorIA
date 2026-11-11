@@ -385,3 +385,5 @@
     transition: none;
   }
 }
+
+.pdvImageUnavailable{max-width:180px;padding:15px;color:#bed1de;font-size:12px;line-height:1.5;font-weight:650;text-align:center}

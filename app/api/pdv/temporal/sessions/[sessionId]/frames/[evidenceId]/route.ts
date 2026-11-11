@@ -1,6 +1,7 @@
 import {NextResponse} from "next/server";
 import {createAdminClient} from "@/src/lib/supabase/admin";
-import {getPdvPilotAdminScope} from "@/src/pdv-legal/pilot-access";
+import {getAuthenticatedUser} from "@/src/lib/auth";
+import {getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "@/src/pdv-legal/temporal-ingestion";
 import {pdvTemporalSequenceSchema} from "@/src/pdv-legal/temporal-sequence";
 import {resolveTemporalZone,sameTemporalZone} from "@/src/pdv-legal/temporal-zone";
@@ -8,7 +9,9 @@ export const dynamic="force-dynamic";
 export async function GET(_request:Request,context:{params:Promise<{sessionId:string;evidenceId:string}>}){
  const unavailable=()=>new NextResponse(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return unavailable();
- const scope=await getPdvPilotAdminScope();if(!scope)return unavailable();
+ const user=await getAuthenticatedUser();if(!user)return unavailable();
+ const org=await getCurrentOrganization(user.id);if(!org)return unavailable();
+ const scope={organizationId:org.id};
  const {sessionId,evidenceId}=await context.params;
  if(![sessionId,evidenceId].every(id=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)))return unavailable();
  try{
@@ -21,7 +24,8 @@ export async function GET(_request:Request,context:{params:Promise<{sessionId:st
   const seq=pdvTemporalSequenceSchema.safeParse(row.data.sequence);
   if(!seq.success||seq.data.organizationId!==scope.organizationId||seq.data.sessionId!==sessionId||!seq.data.frames.some(f=>f.evidenceId===evidenceId)||!await authorizeTemporalIngestion(admin,seq.data))return unavailable();
   // A completed observation/evidence link cannot survive an edited zone/profile.
-  if(!row.data.visual||!sameTemporalZone(row.data.visual.zoneContext,(await resolveTemporalZone(admin,seq.data))?.context))return unavailable();
+  const zone=await resolveTemporalZone(admin,seq.data);
+  if(!zone||(row.data.visual&&!sameTemporalZone(row.data.visual.zoneContext,zone.context)))return unavailable();
   const frames=row.data.frames;if(!Array.isArray(frames))return unavailable();
   const f=frames.find(v=>v?.evidenceId===evidenceId);
   if(!f||typeof f.sha256!=="string"||!/^[a-f0-9]{64}$/.test(f.sha256)||f.storagePath!==`${scope.organizationId}/${sessionId}/${evidenceId}/${f.sha256}.jpg`)return unavailable();

@@ -4,13 +4,18 @@ import {readFile} from "node:fs/promises";
 
 const read=(name:string)=>readFile(new URL("../"+name,import.meta.url),"utf8");
 
-test("camera events and sale cards stay before a separate collapsed pilot section",async()=>{
+test("dedicated PDV camera displays sale with evidence instead of split technical panel",async()=>{
  const page=await read("app/dashboard/events/page.tsx");
  const panel=await read("app/dashboard/events/pdv-temporal-panel.tsx");
  const css=await read("app/dashboard/events/pdv-temporal-panel.module.css");
  assert.ok(page.indexOf("<EventList")>=0);
- assert.ok(page.indexOf("<PdvTemporalPanel")>page.indexOf("<EventList"),"pilot must not push ordinary camera events offscreen");
- assert.match(page,/Vendas fiscais aparecem na linha do tempo como acontecimentos da integração/);
+ assert.doesNotMatch(page,/<PdvTemporalPanel/);
+ assert.match(page,/loadPdvSaleVisualEvidence/);
+ assert.match(page,/visibleCameraRows/);
+ const list=await read("app/dashboard/events/event-list.tsx");
+ assert.match(list,/PdvSaleThumbnail/);
+ assert.match(list,/pdvVisual\.get\(item\.sale\.key\)/);
+ assert.match(page,/Cada venda reúne os dados do caixa e as imagens registradas/);
  assert.match(panel,/<details className=\{styles.panel\}/);
  assert.match(panel,/<summary className=\{styles.summary\}/);
  assert.doesNotMatch(panel,/<section className="dashboard-panel">/,"unstyled paragraphs must not return");
