@@ -10,7 +10,7 @@ test("camera events and sale cards stay before a separate collapsed pilot sectio
  const css=await read("app/dashboard/events/pdv-temporal-panel.module.css");
  assert.ok(page.indexOf("<EventList")>=0);
  assert.ok(page.indexOf("<PdvTemporalPanel")>page.indexOf("<EventList"),"pilot must not push ordinary camera events offscreen");
- assert.match(page,/Vendas do PDV e conferências de vídeo são exibidas separadamente deste total/);
+ assert.match(page,/Vendas fiscais aparecem na linha do tempo como acontecimentos da integração/);
  assert.match(panel,/<details className=\{styles.panel\}/);
  assert.match(panel,/<summary className=\{styles.summary\}/);
  assert.doesNotMatch(panel,/<section className="dashboard-panel">/,"unstyled paragraphs must not return");
