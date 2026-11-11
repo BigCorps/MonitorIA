@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {fiscalSaleEventDisplay} from "../src/pdv-legal/fiscal-event-display";
+import {matchPdvSalesByTime} from "../src/pdv-legal/monitoring-match";
+import {orderPdvMonitoringTimeline} from "../src/pdv-legal/monitoring-timeline";
+import type {PdvMonitoringSale} from "../src/pdv-legal/monitoring-sales";
+
+const sample:PdvMonitoringSale={
+ key:"org:37766:8CFE728B0857:sale1",cameraId:"camera1",cameraName:"Caixa Ideal Life",
+ branchCode:"37766",terminalId:"8CFE728B0857",zoneId:"zone1",
+ cameraTerminalCount:2,openedAt:"2026-11-10T21:00:00Z",receivedAt:"2026-11-10T21:01:00Z",
+ registeredUnits:3,cancelledUnits:1,totalAmount:75,hasItemCancellation:true,hasPaymentRecord:true,isReversed:false,
+};
+test("registered sale creates a distinct, traceable fiscal happening without inventing a visual match",()=>{
+ assert.deepEqual(fiscalSaleEventDisplay(sample),{
+  headline:"Venda registrada no PDV",
+  status:"Pagamento registrado no PDV",
+  summary:"Venda recebida da integração fiscal. Os movimentos da câmera ainda não comprovam quais itens foram apresentados ou entregues.",
+  kind:"paid",
+ });
+ const ordered=orderPdvMonitoringTimeline([{id:"camera-event",cameraId:sample.cameraId,startedAt:"2026-11-10T21:00:30Z"}],[sample]);
+ assert.deepEqual(ordered.map(x=>x.kind),["sale","event"]);
+ assert.equal(ordered.filter(x=>x.kind==="sale").length,1);
+});
+test("reversal and missing payment are fiscal statuses, never camera assertions",()=>{
+ assert.equal(fiscalSaleEventDisplay({...sample,isReversed:true}).kind,"reversed");
+ assert.equal(fiscalSaleEventDisplay({...sample,hasPaymentRecord:false}).kind,"unpaid");
+ assert.equal(fiscalSaleEventDisplay({...sample,hasPaymentRecord:undefined}).status,"Registro fiscal recebido");
+});
+test("shared-camera two-terminal checkout cannot be linked by time alone",()=>{
+ const event={id:"movement",cameraId:sample.cameraId,startedAt:"2026-11-10T21:00:30Z",endedAt:"2026-11-10T21:00:45Z"};
+ assert.deepEqual(matchPdvSalesByTime([event],[sample],true),[]);
+ assert.deepEqual(matchPdvSalesByTime([event],[{...sample,cameraTerminalCount:1}],false),[]);
+});
+test("sale details resolve through authenticated, bounded, source-authorized server loader",async()=>{
+ const page=await readFile(new URL("../app/dashboard/events/pdv-sale/page.tsx",import.meta.url),"utf8");
+ const events=await readFile(new URL("../app/dashboard/events/event-list.tsx",import.meta.url),"utf8");
+ const heading=await readFile(new URL("../app/dashboard/events/page.tsx",import.meta.url),"utf8");
+ assert.match(page,/requireAuthenticatedUser\(/);
+ assert.match(page,/getCurrentOrganization\(user\.id\)/);
+ assert.match(page,/loadPdvMonitoringSales\(/);
+ assert.match(page,/\.eq\("organization_id",org\.id\)/);
+ assert.match(page,/\.eq\("terminal_id",sale\.terminalId\)/);
+ assert.match(events,/data-source="pdv-legal"/);
+ assert.match(events,/const awaitingSales=pdvSales/,"fiscal event survives any tentative camera time match");
+ assert.match(heading,/<option value="pdv_sale">/);
+});
