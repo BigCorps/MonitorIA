@@ -5,6 +5,7 @@ import {getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
+import {loadPdvSaleVisualEvidence,pdvSaleFrameHref} from "@/src/pdv-legal/sale-visual-evidence";
 import {formatMonitoringDateTime} from "@/src/lib/monitoring-display";
 import {DashboardSidebar} from "../../dashboard-sidebar";
 import styles from "./sale-details.module.css";
@@ -43,6 +44,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  const items=data.error||!data.data?null:data.data.slice(0,250);
  const truncated=Boolean(data.data&&data.data.length>250);
  const fiscal=fiscalSaleEventDisplay(sale);
+ const visual=(await loadPdvSaleVisualEvidence({organizationId:org.id,sales:snapshot.sales})).get(sale.key);
  return <main className="dashboard-shell">
   <DashboardSidebar organizationName={org.name} userEmail={user.email} active="events"/>
   <section className="dashboard-content">
@@ -78,12 +80,42 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      </div>}
     {truncated?<p>Lista limitada a 250 itens; consulte o PDV para o histórico completo.</p>:null}
    </section>
-   <section className={styles.warning} aria-label="Situação da conferência visual">
-    <h2>Conferência com a câmera</h2>
-    <p>O registro fiscal confirma apenas o que o sistema de caixa transmitiu.
-     Ainda não foi comprovada uma correspondência única entre esta venda e uma sequência visual.
-     A análise dos movimentos, a calibração dos relógios e a revisão das evidências são etapas independentes.</p>
-    <Link href="/dashboard/events">Ver vídeos e acontecimentos do monitoramento</Link>
+   <section className={styles.panel} aria-label="Imagens e interpretação da câmera">
+    <h2>O que a câmera registrou nesta venda</h2>
+    {visual?.images.length?(
+     <>
+      <p>{visual.description}</p>
+      {visual.shared?<p className={styles.caution}>Estas imagens abrangem um período com mais de uma venda próxima no mesmo caixa. Confira o horário e o vídeo antes de atribuir um movimento a este cupom.</p>:null}
+      <div className={styles.gallery}>
+       {visual.images.map((image,index)=><a key={image.sessionId+"-"+image.evidenceId}
+         href={pdvSaleFrameHref(image)} target="_blank" rel="noreferrer" title={"Abrir imagem "+(index+1)}>
+         <img loading={index<4?"eager":"lazy"} src={pdvSaleFrameHref(image)}
+           alt={"Imagem "+(index+1)+" registrada pela câmera próxima ao horário da venda"}/>
+        </a>)}
+      </div>
+      {visual.movements.length?(
+       <div className={styles.analysis}>
+        <h3>Interpretação da IA</h3>
+        <ul>{visual.movements.map((movement,index)=><li key={index}>{movement}</li>)}</ul>
+       </div>
+      ):null}
+     </>
+    ):(
+     <p>As imagens desta venda ainda não estão disponíveis. O registro do caixa foi preservado e continuará aparecendo aqui.</p>
+    )}
+    <h3>Vídeo da câmera</h3>
+    {visual?.videos.length?(
+     <div className={styles.videos}>
+      {visual.videos.map(video=><div key={video.assetId}>
+       <video controls playsInline preload="metadata">
+        <source src={"/api/storage-assets/"+video.assetId} type="video/mp4"/>
+        O navegador não conseguiu reproduzir este vídeo.
+       </video>
+       <small>Gravação da câmera próxima ao horário da venda.</small>
+      </div>)}
+     </div>
+    ):<p>Não há vídeo preservado para este horário. As imagens disponíveis continuam acessíveis acima.</p>}
+    <p className={styles.caution}>A correspondência de horário ajuda a localizar as imagens, mas a quantidade de produtos e eventuais divergências só podem ser confirmadas depois da conferência visual.</p>
    </section>
   </section>
  </main>;

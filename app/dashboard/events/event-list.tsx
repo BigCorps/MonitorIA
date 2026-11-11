@@ -12,6 +12,8 @@ import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
 import { orderPdvMonitoringTimeline } from "@/src/pdv-legal/monitoring-timeline";
 import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
 import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
+import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
+import {PdvSaleThumbnail} from "./pdv-sale-thumbnail";
 
 type Row = SearchEventRow | TimelineSearchRow;
 type Props = {
@@ -21,6 +23,7 @@ type Props = {
   detailParams?: Record<string, string>;
   pdvSales?: readonly PdvMonitoringSale[];
   pdvClockCalibrated?: boolean;
+  pdvVisual?:ReadonlyMap<string,PdvSaleVisualInfo>;
 };
 
 function detailHref(eventId: string, detailParams: Record<string, string> | undefined) {
@@ -124,15 +127,12 @@ function CardContents({ event, timezone, sale }: {
 }
 
 
-function SaleCard({sale,timezone}:{sale:PdvMonitoringSale;timezone:string}) {
+function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string;visual?:PdvSaleVisualInfo}) {
   const event=fiscalSaleEventDisplay(sale);
   const href=`/dashboard/events/pdv-sale?key=${encodeURIComponent(sale.key)}&at=${encodeURIComponent(sale.receivedAt)}`;
   return (
     <article className={styles.card} aria-label="Acontecimento fiscal do PDV" data-source="pdv-legal">
-      <div className={styles.thumbnail}>
-        <img className={styles.fallbackLogo} src="/favicon.svg" alt=""/>
-        <span>PDV Legal · fiscal</span>
-      </div>
+      <PdvSaleThumbnail src={visual?.image?"/api/pdv/temporal/sessions/"+visual.image.sessionId+"/frames/"+visual.image.evidenceId:null}/>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
@@ -142,6 +142,12 @@ function SaleCard({sale,timezone}:{sale:PdvMonitoringSale;timezone:string}) {
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
         <p>{event.summary}</p>
+        {visual?.image?(
+          <p><strong>O que a câmera registrou:</strong> {visual.description}
+          {visual.shared?" As imagens podem abranger outras vendas próximas.":""}</p>
+        ):(
+          <p>As imagens da câmera para este horário ainda não estão disponíveis.</p>
+        )}
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
           <span>◎ {countLabel(sale.registeredUnits,"unidade registrada","unidades registradas")}</span>
@@ -151,10 +157,13 @@ function SaleCard({sale,timezone}:{sale:PdvMonitoringSale;timezone:string}) {
           {sale.hasItemCancellation?(
             <span>{countLabel(sale.cancelledUnits,"unidade cancelada","unidades canceladas")} no caixa</span>
           ):null}
-          <span data-state="pending">Conferência visual não homologada</span>
+          <span data-state={visual?.image?"processing":"pending"}>
+            {visual?.image?"Imagens da câmera disponíveis":"Aguardando imagens da câmera"}
+          </span>
+          {visual?.videos.length?<span>Vídeo da câmera disponível</span>:null}
         </div>
         <Link className={styles.saleDetails} href={href} prefetch={false}>
-          Ver registro e itens do caixa
+          Ver venda, imagens e análise
         </Link>
       </div>
     </article>
@@ -168,6 +177,7 @@ export function EventList({
   detailParams,
   pdvSales = [],
   pdvClockCalibrated = false,
+  pdvVisual = new Map<string,PdvSaleVisualInfo>(),
 }: Props) {
   const links=matchPdvSalesByTime(rows.map(event=>({
     id:event.id,cameraId:event.cameraId,startedAt:event.startedAt,
@@ -198,7 +208,7 @@ export function EventList({
           }))
       ).map(item => {
         if(item.kind==="sale"&&item.sale) {
-          return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone}/>;
+          return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
         }
         const event=rows[item.eventIndex!];
         return isProcessing(event) ? (

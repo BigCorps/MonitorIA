@@ -27,8 +27,8 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
-import { PdvTemporalPanel } from "./pdv-temporal-panel";
 import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
+import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -134,6 +134,14 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
       })
     : {connected:false,sales:[]};
+
+  // Cameras configured exclusively for fiscal integrations have one customer
+  // experience: each sale is the occurrence, never a duplicate camera event.
+  const pdvCameras=new Set(pdv.sales.map(sale=>sale.cameraId));
+  const visibleCameraRows=result.rows.filter(row=>!pdvCameras.has(row.cameraId));
+  const pdvVisual=pdv.sales.length
+    ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
+    :new Map();
 
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
@@ -326,12 +334,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         <div className={styles.resultHeading}>
           <div>
             <span>ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS</span>
-            <h2>{result.total} registro{result.total === 1 ? "" : "s"} de câmera
-              {pdv.connected?` · ${pdv.sales.length} venda${pdv.sales.length===1?"":"s"} do PDV`:""}
+            <h2>{pdv.connected
+              ? pdv.sales.length+" venda"+(pdv.sales.length===1?"":"s")+" do PDV"+
+                (visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos de outras câmeras":"")
+              : result.total+" registro"+(result.total===1?"":"s")+" de câmera"}
             </h2>
             <p className={styles.resultNote}>
-              Vendas fiscais aparecem na linha do tempo como acontecimentos da integração;
-              somente evidências verificadas da câmera podem confirmar movimentações de produtos.
+              {pdv.connected
+                ?"Cada venda reúne os dados do caixa e as imagens registradas no mesmo período. Abra a venda para revisar a análise e o vídeo disponível."
+                :"Acompanhe os acontecimentos da câmera e suas evidências visuais."}
               {pdv.sales.length>=60?" Exibindo até 60 vendas recentes do período.":""}
             </p>
           </div>
@@ -347,10 +358,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
-        {result.rows.length || pdv.sales.length ? (
+        {visibleCameraRows.length || pdv.sales.length ? (
           <EventList
-            rows={result.rows}
+            rows={visibleCameraRows}
             pdvSales={pdv.sales}
+            pdvVisual={pdvVisual}
             pdvClockCalibrated={process.env.PDV_LEGAL_CLOCK_CALIBRATED==="true"}
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page) }}
@@ -401,16 +413,6 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             emptyMessage="A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."
           />
         )}
-
-        {page===1 && !eventType && !ageGroup && review==="all" && (!siteId || eligibleCameras.length>0) ? (
-          <PdvTemporalPanel
-            organizationId={organization.id}
-            cameraIds={eligibleCameras}
-            from={dateOnlyToIso(fromDate,timeZone)}
-            to={dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone)}
-            timezone={timeZone}
-          />
-        ) : null}
 
         {totalPages > 1 ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">
