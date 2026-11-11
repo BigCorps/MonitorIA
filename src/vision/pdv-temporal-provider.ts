@@ -89,7 +89,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
   // Do not log raw provider messages. Some include the full private request.
   console.warn("pdv_temporal_provider_rejected",{
    ...classifyPdvProviderFailure(error,controller.signal.aborted),
-   frameCount:images.length,elapsedMs:Math.min(90000,Math.round(performance.now()-started)),
+   frameCount:sampled.length,elapsedMs:Math.min(90000,Math.round(performance.now()-started)),
   });
   return {status:"inconclusive" as const,result:null,reason:controller.signal.aborted?"timeout" as const:"provider_failed" as const,usage:{...usage,latencyMs:Math.round(performance.now()-started)}};
  }
