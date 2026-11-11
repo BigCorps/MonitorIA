@@ -23,7 +23,7 @@ begin
  if exists(select 1 from jsonb_object_keys(p_visual->'analysis'->'usage') k where k not in ('status','provider','model','responseId','inputTokens','cachedInputTokens','outputTokens','latencyMs','providerCalls','estimatedCostUsd')) then return false;end if;
  if (p_visual->'analysis'->'usage'->>'provider' is distinct from 'deepinfra' and p_visual->'analysis'->'usage'->>'provider' is distinct from 'openai') or (p_visual->'analysis'->'usage'->>'status' is null or p_visual->'analysis'->'usage'->>'status' not in ('known','unknown')) then return false;end if;
  update public.pdv_temporal_sessions set state='done',visual=p_visual,lease_token=null,leased_until=null,updated_at=clock_timestamp() where organization_id=p_org and session_id=p_session;return true;
-end $function$
+end $function$;
 
 REVOKE ALL ON FUNCTION public.pdv_temporal_commit(uuid,uuid,text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.pdv_temporal_commit(uuid,uuid,text,uuid,jsonb) TO service_role;
