@@ -4,6 +4,7 @@ export const PDV_PILOT_VARIANT = "pdv-diagnostic-pilot" as const;
 export function configurePdvPilotEnvironment(env:Record<string,string|undefined>){
  env.MONITORIA_PDV_TEMPORAL_ENABLED="true";
  env.MONITORIA_PDV_ACTIVITY_ENABLED="true";
+ env.MONITORIA_PDV_SALE_CLIPS_ENABLED="true";
  env.MONITORIA_PDV_TIMING_ENABLED="false";
  env.MONITORIA_PDV_SOURCE_TIMING_ENABLED="false";
  env.MONITORIA_INTEGRATIONS_EXPERIMENTAL="false";
@@ -11,6 +12,7 @@ export function configurePdvPilotEnvironment(env:Record<string,string|undefined>
 export function pdvPilotPackageInfo(env:Readonly<Record<string,string|undefined>>){
  return {contractVersion:1,variant:PDV_PILOT_VARIANT,coreVersion:"1.0.6",diagnosticOnly:true,
   temporalEnabled:env.MONITORIA_PDV_TEMPORAL_ENABLED==="true",activityEnabled:env.MONITORIA_PDV_ACTIVITY_ENABLED==="true",
+  receiptVideoEnabled:env.MONITORIA_PDV_SALE_CLIPS_ENABLED==="true",
   experimentalTimingEnabled:env.MONITORIA_PDV_TIMING_ENABLED==="true"||env.MONITORIA_PDV_SOURCE_TIMING_ENABLED==="true"||env.MONITORIA_INTEGRATIONS_EXPERIMENTAL==="true",
   productionReconciliationReady:false};
 }

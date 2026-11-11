@@ -1,0 +1,46 @@
+import {NextResponse} from "next/server";
+import {z} from "zod";
+import {getAuthenticatedUser} from "@/src/lib/auth";
+import {getCurrentOrganization} from "@/src/lib/dashboard-data";
+import {createAdminClient} from "@/src/lib/supabase/admin";
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+const gone=()=>new NextResponse(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
+export async function GET(_request:Request,{params}:{params:Promise<{clipId:string}>}){
+ if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return gone();
+ const user=await getAuthenticatedUser();if(!user)return gone();
+ const org=await getCurrentOrganization(user.id);if(!org)return gone();
+ const {clipId}=await params;
+ if(!z.string().uuid().safeParse(clipId).success)return gone();
+ const admin=createAdminClient();
+ try{
+  const row=await admin.from("pdv_sale_clips")
+    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,status,expires_at,preview_sha256")
+    .eq("id",clipId).eq("organization_id",org.id).eq("status","ready")
+    .gt("expires_at",new Date().toISOString()).maybeSingle();
+  if(row.error||!row.data?.preview_sha256)return gone();
+  const clip=row.data;
+  // Also verify the receipt, authorized camera and active binding: a video
+  // cannot leak after a camera moves to a different organization or terminal.
+  const [sale,binding,entitlement]=await Promise.all([
+   admin.from("pdv_legal_sale_records").select("sale_id").eq("organization_id",org.id)
+    .eq("branch_code",clip.branch_code).eq("terminal_id",clip.terminal_id).eq("sale_id",clip.sale_id).maybeSingle(),
+   admin.from("pdv_legal_camera_bindings").select("camera_id").eq("organization_id",org.id)
+    .eq("branch_code",clip.branch_code).eq("terminal_id",clip.terminal_id).eq("camera_id",clip.camera_id)
+    .eq("zone_id",clip.zone_id).eq("status","draft").maybeSingle(),
+   admin.from("camera_entitlements").select("monitoring_allowed,capture_ends_at")
+    .eq("organization_id",org.id).eq("camera_id",clip.camera_id).maybeSingle(),
+  ]);
+  if(sale.error||binding.error||entitlement.error||!sale.data||!binding.data||
+     entitlement.data?.monitoring_allowed!==true||
+     entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
+  const signed=await admin.storage.from("pdv-sale-frames")
+    .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".jpg",60);
+  if(signed.error||!signed.data?.signedUrl)return gone();
+  const target=new URL(signed.data.signedUrl),base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
+  if(target.protocol!=="https:"||target.origin!==base.origin||
+    !target.pathname.startsWith("/storage/v1/object/sign/pdv-sale-frames/"))return gone();
+  return new NextResponse(null,{status:307,headers:{
+    Location:target.href,"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
+ }catch{return gone();}
+}

@@ -6,17 +6,19 @@ import {parseStoredTemporalVisual} from "./temporal-storage";
 import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
 import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
+import {pdvSaleClipCompleteness} from "./sale-clip-plan";
 
-export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string}>;
-export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string}>;
+export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
+export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
 export type PdvSaleVisualInfo=Readonly<{
   image:PdvSaleImage|null;images:readonly PdvSaleImage[];
   videos:readonly PdvSaleVideo[];
   description:string;movements:readonly string[];
   shared:boolean;status:"analyzed"|"pending"|"inconclusive";
+  videoStatus?:"ready"|"pending"|"incomplete";
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
-  return "/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
+  return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
 }
 const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
 type Candidate=SaleVisualSequence&Readonly<{
@@ -139,25 +141,67 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         }
       }
     }
+    type ReceiptClip=Readonly<{
+      id:string;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
+      zone_id:string;part_index:number;part_count:number;status:string;
+      requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
+    }>;
+    let receiptClips:ReceiptClip[]=[];
+    if(process.env.PDV_SALE_CLIPS_ENABLED==="true"){
+      const clips=await admin.from("pdv_sale_clips")
+        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256")
+        .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+        .gt("expires_at",new Date().toISOString())
+        .gte("requested_end_at",earliest).lte("requested_start_at",latest)
+        .order("requested_start_at",{ascending:false}).limit(480);
+      if(!clips.error&&clips.data)receiptClips=clips.data;
+    }
     for(const sale of sales){
       const related=(linked.get(sale.key)??[]).flatMap(link=>{
         const candidate=bySession.get(link.sessionId);
         return candidate?[{...candidate,shared:link.shared}]:[];
       });
       const window=pdvSaleWindow(sale)!;
-      const videos=readyClips.filter(clip=>clip.camera_id===sale.cameraId&&
-        Date.parse(clip.clip_ends_at)>=window.start&&
-        Date.parse(clip.clip_starts_at)<=window.end).slice(0,2)
-        .map(clip=>({assetId:String(clip.storage_asset_id),startedAt:clip.clip_starts_at,endedAt:clip.clip_ends_at}));
-      if(!related.length&&!videos.length)continue;
-      const images=related.flatMap(c=>c.images.slice(0,16)).slice(0,48);
-      const preferred=related.find(c=>c.status==="analyzed")??related[0];
+      const fiscalKey=sale.key.split(":").map(decodeURIComponent);
+      const parts=receiptClips.filter(c=>fiscalKey.length===4&&
+        c.branch_code===sale.branchCode&&c.terminal_id.toUpperCase()===sale.terminalId.toUpperCase()&&
+        c.sale_id===fiscalKey[3]&&c.camera_id===sale.cameraId&&c.zone_id===sale.zoneId)
+        .sort((a,b)=>a.part_index-b.part_index);
+      const complete=parts.length?pdvSaleClipCompleteness({parts:parts.map(p=>({
+        partIndex:p.part_index,partCount:p.part_count,status:p.status,
+      }))}):"pending";
+      // A partially uploaded sale is never advertised as having a full video.
+      const dedicated=complete==="ready"?parts.filter(p=>p.status==="ready"):[];
+      const receiptVideos:PdvSaleVideo[]=dedicated.map(p=>({
+        saleClipId:p.id,startedAt:p.requested_start_at,endedAt:p.requested_end_at,
+      }));
+      const legacyVideos:PdvSaleVideo[]=process.env.PDV_SALE_CLIPS_ENABLED==="true"?[]:
+        readyClips.filter(clip=>clip.camera_id===sale.cameraId&&
+          Date.parse(clip.clip_ends_at)>=window.start&&
+          Date.parse(clip.clip_starts_at)<=window.end).slice(0,2)
+          .map(clip=>({assetId:String(clip.storage_asset_id),
+            startedAt:clip.clip_starts_at,endedAt:clip.clip_ends_at}));
+      const videos:readonly PdvSaleVideo[]=[...receiptVideos,...legacyVideos];
+      const matchedSessionIds=new Set(parts.map(p=>p.id));
+      // Prefer analysis tied cryptographically to this receipt's clip UUID,
+      // never a merely coincident nearby sale. Legacy images remain tentative.
+      const exact=related.filter(c=>matchedSessionIds.has(c.sessionId));
+      const displays=exact.length?exact:related;
+      const fallbackImages:PdvSaleImage[]=displays.flatMap(c=>c.images.slice(0,16)).slice(0,48);
+      const preview=parts.find(p=>p.status==="ready"&&!!p.preview_sha256);
+      const images:PdvSaleImage[]=preview?[{saleClipId:preview.id},...fallbackImages]:fallbackImages;
+      const preferred=displays.find(c=>c.status==="analyzed")??displays[0];
+      if(!images.length&&!videos.length&&!parts.length)continue;
       result.set(sale.key,{
         image:images[0]??null,images,videos,
-        description:preferred?.description??"Há vídeo da câmera próximo ao horário, sem análise visual associada.",
+        description:preferred?.description??(
+          parts.length?"Vídeo do atendimento disponível para conferência quando concluído.":
+          "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
         movements:preferred?.movements??[],
-        shared:related.some(c=>c.shared),
-        status:preferred?.status??"inconclusive",
+        shared:displays.some(c=>c.shared),
+        status:preferred?.status??"pending",
+        videoStatus:process.env.PDV_SALE_CLIPS_ENABLED==="true"?complete:
+          videos.length?"ready":"pending",
       });
     }
     return result;

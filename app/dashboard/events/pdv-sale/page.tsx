@@ -108,13 +108,15 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div className={styles.videos}>
       {visual.videos.map(video=><div key={video.assetId}>
        <video controls playsInline preload="metadata">
-        <source src={"/api/storage-assets/"+video.assetId} type="video/mp4"/>
+        <source src={video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:"/api/storage-assets/"+video.assetId} type="video/mp4"/>
         O navegador não conseguiu reproduzir este vídeo.
        </video>
        <small>Gravação da câmera próxima ao horário da venda.</small>
       </div>)}
      </div>
-    ):<p>Não há vídeo preservado para este horário. As imagens disponíveis continuam acessíveis acima.</p>}
+    ):<p>{visual?.videoStatus==="incomplete"
+       ?"O vídeo deste atendimento ficou incompleto. A equipe poderá revisar a falha; as imagens disponíveis seguem acessíveis."
+       :"O vídeo do atendimento ainda está sendo preparado. As imagens disponíveis seguem acessíveis acima."}</p>}
     <p className={styles.caution}>A correspondência de horário ajuda a localizar as imagens, mas a quantidade de produtos e eventuais divergências só podem ser confirmadas depois da conferência visual.</p>
    </section>
   </section>
