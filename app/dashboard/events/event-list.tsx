@@ -41,6 +41,7 @@ function CardContents({ event, timezone, sale }: {
   event: Row; timezone: string; sale?: PdvMonitoringSale;
 }) {
   const processing = isProcessing(event);
+  const unverifiedVisual = !processing && event.requiresReview && event.confidence<=0 && !event.humanVerdict;
   return (
     <>
       <div className={styles.thumbnail}>
@@ -68,12 +69,12 @@ function CardContents({ event, timezone, sale }: {
         <div className={styles.cardHeading}>
           <div>
             <span>{event.siteName} · {event.cameraName}</span>
-            <h2>{event.headline}</h2>
+            <h2>{unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
           </div>
           <time>{formatMonitoringDateTime(event.startedAt, timezone)}</time>
         </div>
 
-        <p>{event.summary}</p>
+        <p>{unverifiedVisual?"A análise da câmera não conseguiu comprovar essa movimentação. Abra o registro para revisar as evidências antes de classificá-la como acontecimento confirmado.":event.summary}</p>
 
         {sale ? (
           <p><strong>Venda registrada para este horário:</strong>{" "}
@@ -101,7 +102,7 @@ function CardContents({ event, timezone, sale }: {
             </>
           ) : (
             <>
-              <span>{eventTypeLabel(event.eventType)}</span>
+              {unverifiedVisual?<span data-state="pending">Ocorrência não comprovada</span>:<span>{eventTypeLabel(event.eventType)}</span>}
               <span>◎ {countLabel(event.peopleCount, "pessoa", "pessoas")}</span>
               <span>◇ {countLabel(event.vehicleCount, "veículo", "veículos")}</span>
               {event.probableCustomerCount > 0 ? (
