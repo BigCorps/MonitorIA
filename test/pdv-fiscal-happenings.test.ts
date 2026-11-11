@@ -46,3 +46,10 @@ test("sale details resolve through authenticated, bounded, source-authorized ser
  assert.match(events,/const awaitingSales=pdvSales/,"fiscal event survives any tentative camera time match");
  assert.match(heading,/<option value="pdv_sale">/);
 });
+
+test("zero-confidence unreviewed camera movements are not announced as verified facts",async()=>{
+ const events=await readFile(new URL("../app/dashboard/events/event-list.tsx",import.meta.url),"utf8");
+ assert.match(events,/event\.requiresReview && event\.confidence<=0 && !event\.humanVerdict/);
+ assert.match(events,/Movimento visual inconclusivo/);
+ assert.match(events,/Ocorrência não comprovada/);
+});
