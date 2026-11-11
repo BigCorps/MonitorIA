@@ -3,6 +3,8 @@ export type MonitoriaAiTrack = "standard" | "vip";
 export const STANDARD_OPENAI_MODEL = "gpt-5-nano";
 export const VIP_OPENAI_MODEL = "gpt-6-luna";
 export const VIP_LING_MODEL = "inclusionAI/Ling-3.0-flash-VL";
+/** Visual jobs from authorized third-party integrations; does not affect ordinary camera analysis. */
+export const INTEGRATION_OPENAI_VISION_MODEL = "gpt-6-luna" as const;
 
 /** Image-only pilot. Text/Pesquisa IA continues using configuredMonitoriaModel. */
 export function configuredMonitoriaVisionModel(
