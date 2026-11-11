@@ -5,20 +5,23 @@ import {execFileSync} from "node:child_process";
 import {configurePdvPilotEnvironment,pdvPilotPackageInfo,pdvPilotReadiness,installPdvPilotStatus} from "../agent/src/integrations/pilot-package";
 test("dedicated pilot enables capture only, never source timing or unrelated environment",()=>{
  const env={UNCHANGED:"private",MONITORIA_PDV_TIMING_ENABLED:"true",MONITORIA_INTEGRATIONS_EXPERIMENTAL:"true"} as Record<string,string|undefined>;
- configurePdvPilotEnvironment(env);assert.equal(env.UNCHANGED,"private");assert.deepEqual(Object.keys(env).sort(),["UNCHANGED","MONITORIA_PDV_TIMING_ENABLED","MONITORIA_INTEGRATIONS_EXPERIMENTAL","MONITORIA_PDV_TEMPORAL_ENABLED","MONITORIA_PDV_ACTIVITY_ENABLED","MONITORIA_PDV_SOURCE_TIMING_ENABLED"].sort());
+ configurePdvPilotEnvironment(env);assert.equal(env.UNCHANGED,"private");assert.deepEqual(Object.keys(env).sort(),["UNCHANGED","MONITORIA_PDV_TIMING_ENABLED","MONITORIA_INTEGRATIONS_EXPERIMENTAL","MONITORIA_PDV_TEMPORAL_ENABLED","MONITORIA_PDV_ACTIVITY_ENABLED","MONITORIA_PDV_SOURCE_TIMING_ENABLED","MONITORIA_PDV_SALE_CLIPS_ENABLED"].sort());
  assert.equal(pdvPilotPackageInfo(env).experimentalTimingEnabled,false);assert.equal(pdvPilotPackageInfo(env).productionReconciliationReady,false);
  assert.doesNotMatch(readFileSync("agent/src/index-v106.ts","utf8"),/pilot-package|configurePdvPilotEnvironment/);
 });
 test("real pilot-info entrypoint is offline JSON and never starts ordinary service",()=>{
  const result=JSON.parse(execFileSync(process.execPath,["--import","tsx","agent/src/index-v106-pdv-pilot.ts","pdv-pilot-info"],{encoding:"utf8",timeout:10000}));
- assert.equal(result.variant,"pdv-diagnostic-pilot");assert.equal(result.temporalEnabled,true);assert.equal(result.activityEnabled,true);assert.equal(result.productionReconciliationReady,false);
+ assert.equal(result.variant,"pdv-diagnostic-pilot");assert.equal(result.temporalEnabled,true);assert.equal(result.activityEnabled,false);assert.equal(result.receiptVideoEnabled,true);assert.equal(result.productionReconciliationReady,false);
 });
 test("readiness distinguishes actual service identity and local capture from unreported server acceptance",async()=>{
  const env:Record<string,string|undefined>={};configurePdvPilotEnvironment(env);
  class Service{async statusPayload(){return {paired:true};}async diagnosePayload(){return {paired:true};}}
  installPdvPilotStatus(Service,env);installPdvPilotStatus(Service,env);
  const status=await new Service().statusPayload() as Record<string,unknown>;assert.equal((status.pdvPilot as {variant:string}).variant,"pdv-diagnostic-pilot");
- const now=Date.parse("2026-10-29T00:00:00Z"),observed={...status,lastSyncAt:new Date(now).toISOString(),pdvActivity:{watching:1,activityFrames:40}};
+ const now=Date.parse("2026-10-29T00:00:00Z"),observed={
+  ...status,lastSyncAt:new Date(now).toISOString(),camerasRunning:1,
+  pdvSaleClips:{delivered:1,failed:0},
+ };
  const report=pdvPilotReadiness(observed,now);assert.equal(report.status,"local_observation_only");assert.equal(report.endToEndReady,false);assert.equal(report.lastServerAcceptance,"not_reported");
  assert.equal(pdvPilotReadiness({...observed,pdvPilot:undefined},now).status,"blocked");assert.equal(pdvPilotReadiness({...observed,unauthorized:true},now).status,"blocked");
  assert.equal(pdvPilotReadiness({...observed,lastSyncAt:new Date(now-600001).toISOString()},now).status,"blocked");

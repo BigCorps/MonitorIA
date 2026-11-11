@@ -1,6 +1,7 @@
 import os from "node:os";
 import { PdvSequenceOutbox } from "../integrations/sequence-outbox.js";
 import { PdvActivityCaptureManager } from "../integrations/activity-capture.js";
+import {pollAndProcessPdvSaleClip} from "../integrations/sale-clip-worker.js";
 import { pdvCaptureMode } from "../integrations/capture-mode.js";
 import { activeTimeline } from "./timeline.js";
 import { integrationClipInspection } from "../integrations/clip-inspection.js";
@@ -51,6 +52,39 @@ async function tickPdvOutbox(service:V102Service){
       assignmentFor:cameraId=>service.cameras.find((camera:any)=>camera.id===cameraId)?.integrationCaptureAssignment});
   }catch{/* Optional PDV failures never interrupt ordinary monitoring. */}
   finally{service.__pdvOutboxBusy=false;}
+}
+async function tickPdvSaleClips(service:V102Service){
+  if(process.env.MONITORIA_PDV_SALE_CLIPS_ENABLED!=="true"||service.__pdvSaleClipsBusy||
+    service.shuttingDown||service.unauthorized||!service.config||!service.token)return;
+  service.__pdvSaleClipsBusy=true;
+  try{
+    const result=await pollAndProcessPdvSaleClip({
+      enabled:true,apiBaseUrl:service.config.apiBaseUrl,agentToken:service.token,
+      authorizedCamera:cameraId=>{
+        const camera=service.cameras?.find((c:any)=>c.id===cameraId);
+        return !!camera&&camera.monitoringEnabled===true&&camera.clipEnabled===true&&
+          !!camera.activeProfileId&&!!activeTimeline(cameraId);
+      },
+      captureGrant:request=>{
+        const camera=service.cameras?.find((c:any)=>c.id===request.cameraId);
+        const slots=Array.isArray(camera?.integrationCaptures)?camera.integrationCaptures:[];
+        const slot=slots.find((s:any)=>{
+          const a=s?.assignment;
+          return a&&a.cameraId===request.cameraId&&a.zoneId===request.zoneId&&
+            a.branchId===request.branchCode&&
+            String(a.terminalId).toUpperCase()===request.terminalId.toUpperCase();
+        });
+        if(!slot)return null;
+        const a=slot.assignment;
+        return {authenticatedAssignment:a,
+          expected:{organizationId:a.organizationId,cameraId:request.cameraId,
+            branchId:request.branchCode,terminalId:request.terminalId,zoneId:request.zoneId}};
+      },
+    });
+    if(result.status==="ready")service.__pdvSaleClipsDelivered=(service.__pdvSaleClipsDelivered??0)+1;
+    else if(result.status==="failed")service.__pdvSaleClipsFailed=(service.__pdvSaleClipsFailed??0)+1;
+  }catch{/* Dedicated POS video cannot interrupt standard camera monitoring. */}
+  finally{service.__pdvSaleClipsBusy=false;}
 }
 async function tickPdvActivity(service:V102Service){
   if(service.__pdvActivityBusy)return;
@@ -863,6 +897,10 @@ export function installV102Runtime() {
     const timer = setInterval(() => void tickClipsV102.call(this), 5_000);
     this.timers.push(timer);
     void tickClipsV102.call(this);
+    if(process.env.MONITORIA_PDV_SALE_CLIPS_ENABLED === "true"){
+      const saleVideoTimer=setInterval(()=>void tickPdvSaleClips(this),8000);
+      this.timers.push(saleVideoTimer);void tickPdvSaleClips(this);
+    }
     if(process.env.MONITORIA_PDV_TEMPORAL_ENABLED === "true"){
       const pdvTimer=setInterval(()=>void tickPdvOutbox(this),15000);
       this.timers.push(pdvTimer);void tickPdvOutbox(this);

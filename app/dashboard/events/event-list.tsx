@@ -12,7 +12,7 @@ import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
 import { orderPdvMonitoringTimeline } from "@/src/pdv-legal/monitoring-timeline";
 import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
 import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
-import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
+import {pdvSaleFrameHref,type PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import {PdvSaleThumbnail} from "./pdv-sale-thumbnail";
 
 type Row = SearchEventRow | TimelineSearchRow;
@@ -132,7 +132,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
   const href=`/dashboard/events/pdv-sale?key=${encodeURIComponent(sale.key)}&at=${encodeURIComponent(sale.receivedAt)}`;
   return (
     <article className={styles.card} aria-label="Acontecimento fiscal do PDV" data-source="pdv-legal">
-      <PdvSaleThumbnail src={visual?.image?"/api/pdv/temporal/sessions/"+visual.image.sessionId+"/frames/"+visual.image.evidenceId:null}/>
+      <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null}/>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
@@ -160,7 +160,9 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           <span data-state={visual?.image?"processing":"pending"}>
             {visual?.image?"Imagens da câmera disponíveis":"Aguardando imagens da câmera"}
           </span>
-          {visual?.videos.length?<span>Vídeo da câmera disponível</span>:null}
+          {visual?.videoStatus==="ready"?<span>Vídeo da venda disponível</span>:
+            visual?.videoStatus==="incomplete"?<span data-state="pending">Vídeo incompleto</span>:
+            <span data-state="pending">Vídeo sendo preparado</span>}
         </div>
         <Link className={styles.saleDetails} href={href} prefetch={false}>
           Ver venda, imagens e análise

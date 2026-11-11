@@ -1,0 +1,88 @@
+import {NextResponse,type NextRequest} from "next/server";
+import {z} from "zod";
+import {authenticateAgent} from "@/src/lib/agent-auth";
+import {createAdminClient} from "@/src/lib/supabase/admin";
+import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
+
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+export const maxDuration=90;
+const bucket="pdv-sale-clips";
+const bodySchema=z.object({
+ claimToken:z.string().uuid(),status:z.enum(["ready","failed"]),
+ byteSize:z.number().int().min(0).max(100*1024*1024),
+ contentSha256:z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+ previewByteSize:z.number().int().min(0).max(524288),
+ previewSha256:z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+ visualSubmitted:z.boolean(),
+ actualDurationSeconds:z.number().positive().max(200).nullable(),
+ errorCode:z.string().regex(/^[a-z0-9_]{1,60}$/).nullable().optional(),
+}).strict();
+const response=(v:unknown,status=200)=>NextResponse.json(v,{status,headers:{"Cache-Control":"private, no-store"}});
+/** Completion cannot attach an arbitrary file to an arbitrary receipt.
+ * It must match a live lease and the Agent's current camera/zone permission. */
+export async function POST(request:NextRequest,{params}:{params:Promise<{requestId:string}>}){
+ if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return response({ok:false,error:"unavailable"},404);
+ const agent=await authenticateAgent(request);if(!agent)return response({ok:false,error:"unauthorized"},401);
+ const {requestId}=await params;if(!z.string().uuid().safeParse(requestId).success)return response({ok:false,error:"invalid_request"},400);
+ let body:unknown;try{body=await request.json();}catch{return response({ok:false,error:"invalid_json"},400);}
+ const parsed=bodySchema.safeParse(body);if(!parsed.success)return response({ok:false,error:"invalid_completion"},400);
+ const v=parsed.data,admin=createAdminClient();
+ try{
+  const found=await admin.from("pdv_sale_clips")
+    .select("id,status,organization_id,camera_id,zone_id,branch_code,terminal_id,agent_id,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at")
+    .eq("id",requestId).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).maybeSingle();
+  if(found.error||!found.data)return response({ok:false,error:"not_found"},404);
+  const row=found.data;
+  if(row.status==="ready"&&v.status==="ready")return response({ok:true,duplicate:true});
+  if(row.status!=="claimed"||row.claim_token!==v.claimToken||
+     Date.parse(row.lease_expires_at??"")<=Date.now())return response({ok:false,error:"claim_expired"},409);
+  const links=await admin.from("agent_cameras").select("camera_id").eq("agent_id",agent.id)
+    .eq("camera_id",row.camera_id).eq("enabled",true).maybeSingle();
+  if(links.error||!links.data)return response({ok:false,error:"camera_unavailable"},404);
+  const groups=await loadIntegrationAssignmentGroups(admin,agent.organizationId,[row.camera_id]);
+  if(!(groups[row.camera_id]??[]).some(a=>a.zoneId===row.zone_id&&a.branchId===row.branch_code&&a.terminalId===String(row.terminal_id).toUpperCase()))return response({ok:false,error:"binding_changed"},409);
+  const path=agent.organizationId+"/"+row.camera_id+"/"+requestId+".mp4";
+  const duration=(Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at))/1000;
+  if(v.status==="ready"){
+    const integrity=v.contentSha256&&v.previewSha256&&v.previewByteSize>=1024&&v.byteSize>=10000&&v.actualDurationSeconds!==null&&
+      v.actualDurationSeconds+Math.max(2,Math.min(5,duration*.06))>=duration&&
+      v.actualDurationSeconds/duration>=.94;
+    if(!integrity)return response({ok:false,error:"incomplete_video"},422);
+    const [object,preview]=await Promise.all([
+      admin.storage.from(bucket).info(path),
+      admin.storage.from("pdv-sale-frames").info(
+        agent.organizationId+"/"+row.camera_id+"/"+requestId+".jpg"),
+    ]);
+    if(object.error||!object.data||Number(object.data.size)!==v.byteSize||
+      String(object.data.contentType??"").split(";")[0]!=="video/mp4"||
+      preview.error||!preview.data||Number(preview.data.size)!==v.previewByteSize||
+      String(preview.data.contentType??"").split(";")[0]!=="image/jpeg")
+      return response({ok:false,error:"media_not_uploaded"},409);
+    const completed=await admin.from("pdv_sale_clips").update({
+      status:"ready",claim_token:null,lease_expires_at:null,
+      byte_size:v.byteSize,content_sha256:v.contentSha256,
+      preview_byte_size:v.previewByteSize,preview_sha256:v.previewSha256,
+      visual_submitted:v.visualSubmitted,
+      ...(!v.visualSubmitted?{
+        analysis_state:"inconclusive",
+        analysis_summary:"A análise automática não foi recebida. Confira o vídeo original.",
+        analysis_saved_at:new Date().toISOString(),
+      }:{}),
+      actual_duration_seconds:v.actualDurationSeconds,
+      error_code:null,ready_at:new Date().toISOString(),updated_at:new Date().toISOString(),
+    }).eq("id",requestId).eq("claim_token",v.claimToken).eq("status","claimed").select("id").maybeSingle();
+    if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
+    return response({ok:true,status:"ready"});
+  }
+  const attempts=Number(row.attempts),unavailable=attempts>=5;
+  const errorCode=v.errorCode??"agent_capture_failed";
+  const completed=await admin.from("pdv_sale_clips").update({
+    status:unavailable?"unavailable":"retry",claim_token:null,lease_expires_at:null,
+    next_attempt_at:new Date(Date.now()+Math.min(10*60000,30000*Math.pow(2,Math.max(0,attempts-1)))).toISOString(),
+    error_code:errorCode,updated_at:new Date().toISOString(),
+  }).eq("id",requestId).eq("claim_token",v.claimToken).eq("status","claimed").select("id").maybeSingle();
+  if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
+  return response({ok:true,status:unavailable?"unavailable":"retry"});
+ }catch{return response({ok:false,error:"storage_unavailable"},503);}
+}

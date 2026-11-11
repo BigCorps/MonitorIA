@@ -21,6 +21,12 @@ import {
 
 const SEGMENT_SECONDS = 3;
 const KEEP_BUFFER_MS = 15 * 60_000;
+/** Receipt-led video needs the full checkout window plus API sync delay.
+ * Only the dedicated integration Agent keeps the longer source ring; disk
+ * pressure still applies GlobalVideoDiskBudget's existing hard limits. */
+function timelineRetentionMs(){
+  return process.env.MONITORIA_PDV_SALE_CLIPS_ENABLED==="true"?35*60_000:KEEP_BUFFER_MS;
+}
 const MIN_SEGMENT_BYTES = 188 * 4;
 
 type Segment = { path: string; name: string; bytes: number; modifiedAt: number; startedAt: number };
@@ -189,9 +195,12 @@ export class CameraTimeline {
       return this.integrationSize={generation,width:p.width,height:p.height};
     }finally{release();}
   }
-  async buildIntegrationClip(request:TimelineClipRequest){
+  async buildIntegrationClip(request:TimelineClipRequest & {timeBudgetMs?:number}){
     if(!/^[a-f0-9-]{36}$/i.test(request.requestId)||request.eventId!==request.requestId||!Number.isFinite(request.durationSeconds)||request.durationSeconds<=0||request.durationSeconds>200)throw new Error("pdv_capture_invalid");
-    const deadline=Date.now()+30000;let cancelled=false;
+    // The old motion-driven diagnostic stays capped at 30s. An explicit
+    // receipt-led clip may need bounded H.265-to-H.264 transcoding on Linux.
+    const budget=request.timeBudgetMs===120000?120000:30000;
+    const deadline=Date.now()+budget;let cancelled=false;
     let timer:NodeJS.Timeout|undefined;
     const acquisition=acquireEvidenceWorker().then(release=>{if(cancelled){release();throw new Error("pdv_capture_deadline");}return release;});
     const release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));
@@ -216,7 +225,7 @@ export class CameraTimeline {
       mkdir(this.evidenceRoot, { recursive: true }),
     ]);
     try {
-      await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      await managerFor(this.dataRoot).prune(Date.now() - timelineRetentionMs());
     } catch (error) {
       if (!v104RtspContinuityEnabled()) throw error;
       this.options.log(`Limpeza local de vídeos adiada; a câmera seguirá monitorando: ${error instanceof Error ? error.message : String(error)}`);
@@ -231,7 +240,7 @@ export class CameraTimeline {
       this.rtspWatchdog.unref?.();
     }
     this.pruneTimer = setInterval(() => {
-      const cleanup = managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      const cleanup = managerFor(this.dataRoot).prune(Date.now() - timelineRetentionMs());
       if (v104RtspContinuityEnabled()) {
         void cleanup.catch((error) => {
           this.options.log(`Limpeza local de vídeos adiada; capturas mantidas: ${error instanceof Error ? error.message : String(error)}`);
@@ -736,7 +745,7 @@ const fps = den ? num / den : null;
         // trava de build para permitir nova tentativa e poda em pressão real.
         await rm(path.join(sourceDirectory, ".building"), { force: true });
       }
-      await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+      await managerFor(this.dataRoot).prune(Date.now() - timelineRetentionMs());
     }
   }
 
@@ -860,7 +869,7 @@ const fps = den ? num / den : null;
     const child = this.process;
     this.process = null;
     child?.kill();
-    await managerFor(this.dataRoot).prune(Date.now() - KEEP_BUFFER_MS);
+    await managerFor(this.dataRoot).prune(Date.now() - timelineRetentionMs());
   }
 }
 

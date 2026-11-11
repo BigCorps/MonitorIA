@@ -34,6 +34,8 @@ const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export type PdvMonitoringSnapshot = Readonly<{
   connected: boolean;
   sales: PdvMonitoringSale[];
+  /** Authorized dedicated-PDV cameras, even when the period contains no sale. */
+  cameraIds?:readonly string[];
 }>;
 
 const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:[] });
@@ -155,5 +157,5 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       }];
     });
   }));
-  return {connected:true,sales:results.flat().sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,60)};
+  return {connected:true,cameraIds:[...authorizedCameras.keys()],sales:results.flat().sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,60)};
 }

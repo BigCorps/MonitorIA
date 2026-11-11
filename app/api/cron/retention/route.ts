@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cleanupCurrentPdvTemporalFrames } from "@/src/pdv-legal/temporal-retention";
+import {cleanupPdvSaleClips} from "@/src/pdv-legal/sale-clip-retention";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -177,9 +178,11 @@ export async function GET(request: NextRequest) {
   }
 
   const pdvTemporalRetention=await cleanupCurrentPdvTemporalFrames(supabase);
+  const pdvSaleClipRetention=await cleanupPdvSaleClips(supabase);
   return NextResponse.json({
     ok: true,
     pdvTemporalRetention,
+    pdvSaleClipRetention,
     scanned,
     storageObjectsDeleted,
     storageRowsMarked,

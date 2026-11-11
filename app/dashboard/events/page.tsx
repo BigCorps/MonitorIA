@@ -133,11 +133,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         fromIso:dateOnlyToIso(fromDate,timeZone),
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
       })
-    : {connected:false,sales:[]};
+    : {connected:false,sales:[],cameraIds:[]};
 
   // Cameras configured exclusively for fiscal integrations have one customer
   // experience: each sale is the occurrence, never a duplicate camera event.
-  const pdvCameras=new Set(pdv.sales.map(sale=>sale.cameraId));
+  const pdvCameras=new Set(pdv.connected
+    ?(pdv.cameraIds??pdv.sales.map(sale=>sale.cameraId)):[]);
   const visibleCameraRows=result.rows.filter(row=>!pdvCameras.has(row.cameraId));
   const pdvVisual=pdv.sales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
