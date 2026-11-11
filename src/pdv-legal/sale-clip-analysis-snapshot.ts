@@ -29,12 +29,24 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    const result=await db.from("pdv_temporal_sessions").select("session_id,sequence,state,visual")
     .eq("organization_id",org).eq("session_id",clip.id).eq("camera_id",clip.camera_id)
     .maybeSingle();
-   if(result.error||!result.data||result.data.state!=="done"||!result.data.visual)continue;
+   if(result.error||!result.data||
+      (result.data.state!=="done"&&result.data.state!=="exhausted"))continue;
    const sequence=pdvTemporalSequenceSchema.safeParse(result.data.sequence);
    if(!sequence.success||sequence.data.sessionId!==clip.id||
      sequence.data.organizationId!==org||sequence.data.cameraId!==clip.camera_id||
      sequence.data.zoneId!==clip.zone_id||sequence.data.branchId!==clip.branch_code||
      sequence.data.terminalId!==String(clip.terminal_id).toUpperCase())continue;
+   if(result.data.state==="exhausted"||!result.data.visual){
+     const failed=await db.from("pdv_sale_clips").update({
+       analysis_state:"inconclusive",
+       analysis_summary:"A análise automática não foi concluída. Confira o vídeo original.",
+       analysis_saved_at:new Date().toISOString(),
+       updated_at:new Date().toISOString(),
+     }).eq("id",clip.id).eq("organization_id",org).eq("status","ready")
+       .is("analysis_saved_at",null).select("id").maybeSingle();
+     if(!failed.error&&failed.data)saved++;
+     continue;
+   }
    let visual:ReturnType<typeof parseStoredTemporalVisual>;
    try{visual=parseStoredTemporalVisual(result.data.visual);}catch{continue;}
    const observation=pdvTemporalObservationSchema.safeParse(visual.analysis.result);

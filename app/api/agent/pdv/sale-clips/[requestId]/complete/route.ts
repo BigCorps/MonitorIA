@@ -64,6 +64,11 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
       byte_size:v.byteSize,content_sha256:v.contentSha256,
       preview_byte_size:v.previewByteSize,preview_sha256:v.previewSha256,
       visual_submitted:v.visualSubmitted,
+      ...(!v.visualSubmitted?{
+        analysis_state:"inconclusive",
+        analysis_summary:"A análise automática não foi recebida. Confira o vídeo original.",
+        analysis_saved_at:new Date().toISOString(),
+      }:{}),
       actual_duration_seconds:v.actualDurationSeconds,
       error_code:null,ready_at:new Date().toISOString(),updated_at:new Date().toISOString(),
     }).eq("id",requestId).eq("claim_token",v.claimToken).eq("status","claimed").select("id").maybeSingle();
