@@ -145,11 +145,12 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       id:string;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
       zone_id:string;part_index:number;part_count:number;status:string;
       requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
+      analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
     }>;
     let receiptClips:ReceiptClip[]=[];
     if(process.env.PDV_SALE_CLIPS_ENABLED==="true"){
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256")
+        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -188,18 +189,26 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const exact=related.filter(c=>matchedSessionIds.has(c.sessionId));
       const displays=exact.length?exact:related;
       const fallbackImages:PdvSaleImage[]=displays.flatMap(c=>c.images.slice(0,16)).slice(0,48);
-      const preview=parts.find(p=>p.status==="ready"&&!!p.preview_sha256);
-      const images:PdvSaleImage[]=preview?[{saleClipId:preview.id},...fallbackImages]:fallbackImages;
+      const previews:PdvSaleImage[]=parts.filter(p=>p.status==="ready"&&!!p.preview_sha256)
+        .map(p=>({saleClipId:p.id}));
+      const images:PdvSaleImage[]=[...previews,...fallbackImages];
       const preferred=displays.find(c=>c.status==="analyzed")??displays[0];
+      const persisted=parts.find(p=>p.analysis_state==="analyzed"&&p.analysis_summary) ??
+        parts.find(p=>p.analysis_state==="inconclusive"&&p.analysis_summary);
+      const savedMovements=Array.isArray(persisted?.analysis_movements)?
+        persisted.analysis_movements.filter((m:unknown):m is string=>
+          typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
       result.set(sale.key,{
         image:images[0]??null,images,videos,
-        description:preferred?.description??(
-          parts.length?"Vídeo do atendimento disponível para conferência quando concluído.":
+        description:persisted?.analysis_summary??preferred?.description??(
+          parts.length?"A análise está sendo preparada. Confira o vídeo do atendimento quando disponível.":
           "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
-        movements:preferred?.movements??[],
+        movements:savedMovements??preferred?.movements??[],
         shared:displays.some(c=>c.shared),
-        status:preferred?.status??"pending",
+        status:persisted?.analysis_state==="analyzed"?"analyzed":
+          persisted?.analysis_state==="inconclusive"?"inconclusive":
+          preferred?.status??"pending",
         videoStatus:process.env.PDV_SALE_CLIPS_ENABLED==="true"?complete:
           videos.length?"ready":"pending",
       });

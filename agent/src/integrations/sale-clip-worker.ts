@@ -50,8 +50,8 @@ export async function createPdvSalePreview(filePath:string,signedUrl:string){
  const ffmpeg=await resolveFfmpeg();
  const previewPath=path.join(path.dirname(filePath),"preview.jpg");
  const output=await exec(ffmpeg,["-nostdin","-v","error","-ss","0.5","-i",filePath,
-   "-frames:v","1","-vf","scale=640:-2:force_original_aspect_ratio=decrease,format=yuvj420p",
-   "-q:v","6","-y",previewPath],{timeout:20000,maxBuffer:65536,windowsHide:true});
+   "-frames:v","1","-vf","scale=640:-2:force_original_aspect_ratio=decrease:out_range=full,format=yuvj420p",
+   "-c:v","mjpeg","-color_range","pc","-q:v","6","-y",previewPath],{timeout:20000,maxBuffer:65536,windowsHide:true});
  void output;
  const info=await stat(previewPath);
  if(!info.isFile()||info.size<1024||info.size>524288)throw new Error("pdv_sale_preview_invalid");

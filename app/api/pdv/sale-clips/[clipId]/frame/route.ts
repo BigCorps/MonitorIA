@@ -28,14 +28,14 @@ export async function GET(_request:Request,{params}:{params:Promise<{clipId:stri
    admin.from("pdv_legal_camera_bindings").select("camera_id").eq("organization_id",org.id)
     .eq("branch_code",clip.branch_code).eq("terminal_id",clip.terminal_id).eq("camera_id",clip.camera_id)
     .eq("zone_id",clip.zone_id).eq("status","draft").maybeSingle(),
-   admin.from("camera_entitlements").select("monitoring_allowed,capture_ends_at")
+   admin.from("camera_entitlements").select("monitoring_allowed,clip_enabled,capture_ends_at")
     .eq("organization_id",org.id).eq("camera_id",clip.camera_id).maybeSingle(),
   ]);
   if(sale.error||binding.error||entitlement.error||!sale.data||!binding.data||
-     entitlement.data?.monitoring_allowed!==true||
+     entitlement.data?.monitoring_allowed!==true||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
   const signed=await admin.storage.from("pdv-sale-frames")
-    .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".jpg",60);
+    .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".jpg",Math.min(300,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))));
   if(signed.error||!signed.data?.signedUrl)return gone();
   const target=new URL(signed.data.signedUrl),base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
   if(target.protocol!=="https:"||target.origin!==base.origin||
