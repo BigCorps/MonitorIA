@@ -4,6 +4,7 @@ import {requireAuthenticatedUser} from "@/src/lib/auth";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
+import {loadAdjacentPdvSales,pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
 import {loadPdvSaleVisualEvidence,pdvSaleFrameHref} from "@/src/pdv-legal/sale-visual-evidence";
 import {formatMonitoringDateTime,formatMonitoringDuration} from "@/src/lib/monitoring-display";
@@ -18,6 +19,29 @@ type SearchParams=Promise<Record<string,string|string[]|undefined>>;
 const scalar=(v:string|string[]|undefined)=>typeof v==="string"?v:"";
 const fmt=(v:string)=>formatMonitoringDateTime(v,"America/Sao_Paulo");
 const units=(v:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(v);
+
+function SaleNavigationBar({navigation}:{
+ navigation:Awaited<ReturnType<typeof loadAdjacentPdvSales>>;
+}){
+ const label=(sale:NonNullable<typeof navigation.previous>)=>
+  `${fmt(sale.receivedAt)} · ${sale.zoneName??"Caixa "+sale.terminalId}`;
+ return <nav className={styles.saleNavigation} aria-label="Navegar entre vendas desta câmera">
+  {navigation.previous?
+   <Link href={pdvSaleDetailHref(navigation.previous)} prefetch={false} className={styles.saleNavLink}>
+    <span>← Acontecimento anterior</span><strong>{label(navigation.previous)}</strong>
+   </Link>:
+   <span className={styles.saleNavDisabled} aria-disabled="true">← Acontecimento anterior</span>}
+  <Link className={styles.saleNavBack} href="/dashboard/events">Ver todos os acontecimentos</Link>
+  {navigation.next?
+   <Link href={pdvSaleDetailHref(navigation.next)} prefetch={false}
+    className={`${styles.saleNavLink} ${styles.saleNavNext}`}>
+    <span>Próximo acontecimento →</span><strong>{label(navigation.next)}</strong>
+   </Link>:
+   <span className={`${styles.saleNavDisabled} ${styles.saleNavNext}`} aria-disabled="true">
+    Próximo acontecimento →
+   </span>}
+ </nav>;
+}
 
 export default async function FiscalEventPage({searchParams}:{searchParams:SearchParams}){
  const user=await requireAuthenticatedUser();
@@ -40,13 +64,14 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  if(fields.length!==4||fields[0]!==org.id||fields[1]!==sale.branchCode||
     fields[2]!==sale.terminalId||!fields[3]||fields[3].length>200)notFound();
 
- const [itemsResult,visualMap]=await Promise.all([
+ const [itemsResult,visualMap,navigation]=await Promise.all([
   createAdminClient().from("pdv_legal_sale_items")
    .select("product_code,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
    .eq("organization_id",org.id).eq("branch_code",sale.branchCode)
    .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
    .order("line_position",{ascending:true}).limit(251),
   loadPdvSaleVisualEvidence({organizationId:org.id,sales:snapshot.sales}),
+  loadAdjacentPdvSales({organizationId:org.id,current:sale}),
  ]);
  const items=itemsResult.error||!itemsResult.data?null:itemsResult.data.slice(0,250);
  const truncated=Boolean(itemsResult.data&&itemsResult.data.length>250);
@@ -88,6 +113,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    </header>
 
    <DashboardSectionTabs group="monitoring"/>
+   <SaleNavigationBar navigation={navigation}/>
 
    <section className={styles.hero} aria-label="Resumo da venda">
     <div className={styles.heroTitle}>
@@ -117,9 +143,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <p className={styles.footnote}>A contagem visual é uma estimativa de trajetórias de objetos, não uma verificação certificada de produtos.</p>}
    </section>
 
-   <details className={styles.panel} aria-label="Registros visuais da venda"
-    open={visual?.comparison?.recommendVideo===true}>
-    <summary>{visual?.comparison?.recommendVideo?"Revisar imagens e vídeo da venda":"Consultar imagens e vídeo (opcional)"}</summary>
+   <section className={styles.panel} aria-label="Registros visuais da venda">
     <div className={styles.sectionHeading}>
      <div><span>REGISTROS VISUAIS</span><h2>Imagens e vídeo</h2></div>
      <small>{images.length} imagem(ns) · {videos.length?"vídeo disponível":"vídeo ainda não disponível"}</small>
@@ -133,7 +157,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.
     </p>:null}
-   </details>
+   </section>
 
    <section className={styles.panel} aria-label="Interpretação da IA">
     <div className={styles.sectionHeading}>
@@ -143,11 +167,13 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.analysis}>
      <h3>Descrição dos movimentos observados</h3>
      <p>{visual?.comparison?.summary??"A interpretação da câmera ainda não está disponível para esta venda."}</p>
-     {visual?.description?<details><summary>Ver explicação detalhada da IA</summary><p>{visual.description}</p></details>:null}
-     {visual?.movements.length?<details>
-      <summary>Ver movimentos identificados ({visual.movements.length})</summary>
+     {visual?.description?<div className={styles.analysisDetail}>
+      <h4>Explicação detalhada da IA</h4><p>{visual.description}</p>
+     </div>:null}
+     {visual?.movements.length?<div className={styles.analysisDetail}>
+      <h4>Movimentos identificados ({visual.movements.length})</h4>
       <ul>{visual.movements.map((movement,index)=><li key={index}>{movement}</li>)}</ul>
-     </details>:null}
+     </div>:null}
     </div>
     <p className={styles.caution}>
      A IA interpreta amostras do vídeo, não identifica os produtos do cupom com precisão
@@ -185,6 +211,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      </div>}
     {truncated?<p>Lista limitada a 250 itens; consulte o PDV para o histórico completo.</p>:null}
    </section>
+   <SaleNavigationBar navigation={navigation}/>
   </section>
  </main>;
 }

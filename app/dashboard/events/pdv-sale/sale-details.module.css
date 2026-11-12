@@ -133,3 +133,64 @@
   .downloadLink{margin-left:0}
   .videoDownload{white-space:normal}
 }
+
+/* Fiscal sale navigation mirrors the regular event detail experience. */
+.saleNavigation{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:stretch;
+  gap:12px;
+  margin:16px 0;
+}
+.saleNavLink,.saleNavDisabled{
+  min-width:0;
+  min-height:58px;
+  padding:12px 15px;
+  display:grid;
+  align-content:center;
+  gap:5px;
+  border:1px solid #dce6eb;
+  border-radius:11px;
+  background:#fff;
+  font-size:12px;
+  font-weight:750;
+  text-decoration:none;
+  color:#27546a;
+}
+.saleNavLink:hover,.saleNavLink:focus-visible{
+  background:#effaf6;
+  border-color:#60d5bb;
+  outline-offset:2px;
+}
+.saleNavLink strong{
+  font-size:11px;
+  font-weight:600;
+  color:#708397;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.saleNavNext{text-align:right}
+.saleNavDisabled{color:#a5b2be;background:#f8fafb}
+.saleNavBack{
+  align-self:center;
+  padding:9px 4px;
+  color:#087e6d;
+  font-size:12px;
+  font-weight:700;
+  text-align:center;
+}
+.analysisDetail{margin-top:14px}
+.analysisDetail h4{
+  margin:0 0 6px;
+  color:#137a70;
+  font-size:12px;
+  font-weight:800;
+}
+.analysisDetail p{margin:0}
+.analysisDetail ul{margin:6px 0 0;padding-left:20px;line-height:1.8}
+@media(max-width:650px){
+  .saleNavigation{grid-template-columns:1fr 1fr;gap:8px}
+  .saleNavBack{grid-column:1/-1;grid-row:2;padding:8px}
+  .saleNavNext{text-align:right}
+  .saleNavLink,.saleNavDisabled{font-size:11px}
+}

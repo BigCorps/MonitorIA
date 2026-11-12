@@ -43,10 +43,12 @@ const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:
 export async function loadPdvMonitoringSales(input: Readonly<{
   organizationId: string;
   selectedCameraIds?: readonly string[];
+  /** Ascending is used only for the next fiscal occurrence cursor. */
+  sortDirection?: "ascending" | "descending";
   fromIso: string | null;
   toIso: string | null;
 }>): Promise<PdvMonitoringSnapshot> {
-  const {organizationId,fromIso,toIso}=input;
+  const {organizationId,fromIso,toIso,sortDirection="descending"}=input;
   if (process.env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
       (process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID &&
        process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId) ||
@@ -146,7 +148,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       .gte("received_at",effectiveFrom).lt("received_at",toIso);
     // Both fiscal creation and receipt times must follow the verified cutoff.
     if(visibleFrom)query=query.gte("opened_at",visibleFrom);
-    const {data,error}=await query.order("received_at",{ascending:false}).limit(50);
+    const {data,error}=await query.order("received_at",{ascending:sortDirection==="ascending"}).limit(50);
     if(error||!data)return [];
     return data.flatMap(row=>{
       const received=String(row.received_at??"");
@@ -167,5 +169,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       }];
     });
   }));
-  return {connected:true,cameraIds:[...authorizedCameras.keys()],sales:results.flat().sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,60)};
+  return {connected:true,cameraIds:[...authorizedCameras.keys()],sales:results.flat().sort((a,b)=>sortDirection==="ascending"
+    ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
+    :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key)).slice(0,60)};
 }
