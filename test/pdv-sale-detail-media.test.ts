@@ -34,6 +34,7 @@ test("gera relato útil com sequências e incerteza, sem reanalisar nem inventar
  const result=summarizePdvTemporalObservation(observation);
  assert.ok(result);
  assert.ok(result.description.length<=500);
+ assert.doesNotMatch(result.description,/…/,"narrative must never end with cut-off fragments");
  assert.match(result.description,/IA sugeriu/);
  assert.match(result.description,/embalagem/);
  assert.match(result.description,/apresentado no balcão/);
@@ -94,6 +95,7 @@ test("tela PDV usa a mesma experiência de imagem/vídeo dos eventos comuns e do
  assert.match(evidence,/preferred\?\.status==="analyzed"\?preferred\.description:null/);
  assert.match(snapshot,/summarizePdvTemporalObservation\(visual\.analysis\.result\)/);
  assert.match(snapshot,/LEGACY_PDV_GENERIC_SUMMARY/);
+ assert.match(snapshot,/OLD_PDV_NARRATIVE_PREFIX/);
  assert.match(route,/getAuthenticatedUser/);
  assert.match(route,/getCurrentOrganization/);
  assert.match(route,/pdv_legal_camera_bindings/);
