@@ -38,7 +38,7 @@ test("migration keeps opt-in and delivery safeguards; no direct sender or bulk b
 });
 test("WhatsApp utility template refers to a probable classification without private photo",()=>{
  const fixture=JSON.parse(readFileSync("test/fixtures/monitoria-avisos-v1.json","utf8")).message;
- const payload=MonitoriaNotificationSchema.parse({...fixture,channel:"whatsapp",alertCode:"probable_child"});
+ const payload=MonitoriaNotificationSchema.parse({...fixture,cameraId:"c927eeda-ba4f-4ab7-9a60-d5a96f73227a",channel:"whatsapp",alertCode:"probable_child"});
  const values=templateVariables(payload);
  assert.equal(values.body[0],"Provável criança identificada");
  assert.equal(values.body[1],"Câmera monitorada");
