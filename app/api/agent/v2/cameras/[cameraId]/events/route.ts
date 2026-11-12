@@ -172,7 +172,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, error: "invalid_camera_id" }, { status: 400 });
   }
 
-  const authenticated = await authenticateAgentCamera(request, cameraId);
+  const authRejection = { status: authRejection.status as 401 | 403 };
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
   if (!authenticated) {
     return NextResponse.json({ ok: false, error: "invalid_agent_camera" }, { status: 401 });
   }
