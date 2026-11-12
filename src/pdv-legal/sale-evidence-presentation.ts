@@ -36,7 +36,8 @@ const uncertaintyLabels:Record<string,string>={
   lighting:"iluminação",
   other:"limitações das imagens",
 };
-const short=(text:string,max:number)=>text.length<=max?text:text.slice(0,max-1).trimEnd()+"…";
+export const OLD_PDV_NARRATIVE_PREFIX =
+  "Em imagens amostradas desta venda, a IA sugeriu os seguintes movimentos:";
 
 export function selectPdvRepresentativeFrames<T>(frames:readonly T[]):T[]{
   if(frames.length<=3)return [...frames];
@@ -78,12 +79,23 @@ export function summarizePdvTemporalObservation(raw:unknown):{
     .map(u=>uncertaintyLabels[u]??"limitações das imagens");
   const caution=uncertain.length?
     " Há limitações como "+uncertain.join(" e ")+".":" A continuidade entre quadros não é garantida.";
-  const intro="Em imagens amostradas desta venda, a IA sugeriu os seguintes movimentos: ";
+  const intro="Nas imagens amostradas, a IA sugeriu os seguintes movimentos: ";
   const closing=" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
-  // Preserve a complete caution under the database's 500-character limit.
-  const budget=500-intro.length-caution.length-closing.length;
+  // Never truncate a trajectory in mid-sentence. Keep the two or three full
+  // observations which fit together with the mandatory uncertainty/receipt
+  // disclaimer, and omit the remainder rather than storing broken prose.
+  const selected:string[]=[];
+  for(const observationText of observations){
+    const next=[...selected,observationText].join("; ");
+    if(intro.length+next.length+1+caution.length+closing.length>500)break;
+    selected.push(observationText);
+  }
+  const tracksText=selected.length?selected.join("; ")+".":"movimentos incertos, sem trajetórias claras.";
+  const omitted=tracks.length-selected.length;
+  const extra=omitted>0?" Há outras trajetórias não detalhadas aqui.":"";
+  const suffix=intro.length+tracksText.length+caution.length+closing.length+extra.length<=500?extra:"";
   return {
-    description:intro+short(observations.join("; ")+".",Math.max(80,budget))+caution+closing,
+    description:intro+tracksText+caution+suffix+closing,
     movements,
   };
 }
