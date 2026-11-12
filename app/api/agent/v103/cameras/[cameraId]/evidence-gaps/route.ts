@@ -90,11 +90,8 @@ export async function POST(
     );
   }
 
-  const authenticated =
-    await authenticateAgentCamera(
-      request,
-      cameraId,
-    );
+  const authRejection = { status: authRejection.status as 401 | 403 };
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
 
   if (!authenticated) {
     return NextResponse.json(
