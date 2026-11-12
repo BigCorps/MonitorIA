@@ -58,7 +58,7 @@ function ruleEditor(input: {
         </label>
         <input type="hidden" name="monthlyCreditLimit" value="0"/>
       </div>
-      <p className={styles.hint}>Ao criar, você autoriza o recebimento deste aviso no canal escolhido. Se seu Push ou celular já estiver confirmado, o aviso ficará ativo automaticamente. WhatsApp e SMS usam 1 crédito por mensagem aceita.</p>
+      <p className={styles.hint}>Ao criar, você autoriza o recebimento deste aviso no canal escolhido. Se seu Push ou celular já estiver confirmado, o aviso ficará ativo automaticamente. WhatsApp e SMS usam 1 crédito por mensagem aceita. Para avisos de possível criança a cada novo acontecimento, escolha intervalo 0; os limites de créditos e envios continuam valendo. A classificação é aproximada e exige revisão humana.</p>
       <div className={styles.ruleActions}>
         <button type="submit">{id?"Salvar alterações":"Criar aviso e ativar"}</button>
       </div>
@@ -141,7 +141,7 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
           <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Aguardando ativação"}</span></div>
-          <p>{channelLabel(rule.channel)} · {rule.daily_limit===0?"sem teto diário":`máximo ${rule.daily_limit}/dia`} · {rule.alert_code==="probable_child" && rule.channel==="push"?"por novo acontecimento identificado":`intervalo ${rule.cooldown_minutes} min`}</p>
+          <p>{channelLabel(rule.channel)} · {rule.daily_limit===0?"sem teto diário":`máximo ${rule.daily_limit}/dia`} · {rule.alert_code==="probable_child" && (rule.channel==="push" || rule.cooldown_minutes===0)?"por novo acontecimento elegível":`intervalo ${rule.cooldown_minutes} min`}</p>
           <div className={styles.ruleActions}>
             <details className={styles.ruleSettings}>
               <summary>Gerenciar recebimento, editar ou desativar</summary>
