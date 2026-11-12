@@ -19,7 +19,7 @@ test("cron recovery distributed lease is fenced, expires and selects fair organi
     created_at timestamptz not null, next_retry_at timestamptz,
     processing_lease_expires_at timestamptz
   );`);
-  const script=await readFile(new URL("../supabase/migrations/20261112150000_monitoria_recovery_cron_lease.sql",import.meta.url),"utf8");
+  const script=await readFile(new URL("../supabase/migrations/20261112150113_monitoria_recovery_cron_lease.sql",import.meta.url),"utf8");
   await db.exec(script);
   const acquire=async(token:string,ttl=360)=> (await db.query<{ok:boolean}>(
    "select public.acquire_monitoria_cron_lease('event-recovery',$1::uuid,$2::integer) as ok",[token,ttl]
