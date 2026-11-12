@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ cameraId: string }> }) {
   const { cameraId } = await context.params;
-  const authenticated = await authenticateAgentCamera(request, cameraId);
+  const authRejection = { status: authRejection.status as 401 | 403 };
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
   if (!authenticated) return NextResponse.json({ ok: false, error: "invalid_agent_camera" }, { status: 401 });
 
   let body: unknown;
