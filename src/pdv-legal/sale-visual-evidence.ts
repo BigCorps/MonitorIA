@@ -1,12 +1,13 @@
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {z} from "zod";
 import type {PdvMonitoringSale} from "./monitoring-sales";
-import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "./temporal-sequence";
+import {pdvTemporalSequenceSchema} from "./temporal-sequence";
 import {parseStoredTemporalVisual} from "./temporal-storage";
 import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
 import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
 import {pdvSaleClipCompleteness} from "./sale-clip-plan";
+import {selectPdvRepresentativeFrames,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
 export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
@@ -25,27 +26,17 @@ type Candidate=SaleVisualSequence&Readonly<{
   images:readonly PdvSaleImage[];description:string;movements:readonly string[];
   status:PdvSaleVisualInfo["status"];
 }>;
-const actionLabel:Record<string,string>={
-  presented:"Objeto possivelmente apresentado no balcão",
-  bagged:"Objeto possivelmente colocado na área de saída",
-  returned:"Objeto possivelmente devolvido",
-  occluded:"Objeto encoberto durante a movimentação",
-};
 function describe(raw:unknown,state:string){
   if(state==="exhausted")return {status:"inconclusive" as const,
     description:"As imagens estão disponíveis, mas a leitura automática não foi concluída.",
     movements:[] as string[]};
-  const observation=pdvTemporalObservationSchema.safeParse(raw);
-  if(!observation.success)return {status:state==="done"?"inconclusive" as const:"pending" as const,
-    description:state==="done"?"A análise das imagens não permitiu descrever os movimentos com segurança.":"As imagens estão disponíveis e a análise está em andamento.",
+  const interpretation=summarizePdvTemporalObservation(raw);
+  if(!interpretation)return {status:state==="done"?"inconclusive" as const:"pending" as const,
+    description:state==="done"?"A análise das imagens não permitiu descrever movimentos com segurança.":"As imagens estão disponíveis e a análise está em andamento.",
     movements:[] as string[]};
-  const movements=[...new Set(observation.data.tracks.flatMap(track=>track.movements.map(m=>actionLabel[m.movement]??"Movimento observado")))].slice(0,8);
-  return {status:"analyzed" as const,
-    description:movements.length
-      ?"A câmera registrou possíveis movimentos de objetos neste horário. A interpretação pode ser conferida nas imagens."
-      :"A IA examinou as imagens, mas não identificou movimentos de produtos com segurança.",
-    movements};
+  return {status:"analyzed" as const,...interpretation};
 }
+
 /**
  * Bounded, read-only integration evidence for already authorized fiscal sales.
  * No customer-facing model diagnostics, costs, guessed product counts or
@@ -221,10 +212,16 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         return candidate?[{...candidate,shared:false}]:[];
       });
       const displays=receiptMode?exact:related;
-      const fallbackImages:PdvSaleImage[]=displays.flatMap(c=>c.images.slice(0,16)).slice(0,48);
+      // The temporary AI session is a sampled timeline: take its first,
+      // middle and final frame IN ORDER, across all receipt parts. Do not
+      // render the 64+ source frames or duplicate the video thumbnail.
+      const fallbackImages:PdvSaleImage[]=displays
+        .slice().sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt))
+        .flatMap(c=>c.images);
       const previews:PdvSaleImage[]=parts.filter(p=>p.status==="ready"&&!!p.preview_sha256)
         .map(p=>({saleClipId:p.id}));
-      const images:PdvSaleImage[]=[...previews,...fallbackImages];
+      const images:PdvSaleImage[]=selectPdvRepresentativeFrames(
+        fallbackImages.length?fallbackImages:previews);
       const preferred=displays.find(c=>c.status==="analyzed")??displays[0];
       const persisted=parts.find(p=>p.analysis_state==="analyzed"&&p.analysis_summary) ??
         parts.find(p=>p.analysis_state==="inconclusive"&&p.analysis_summary);
@@ -233,8 +230,12 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
       result.set(sale.key,{
-        image:images[0]??null,images,videos,
-        description:persisted?.analysis_summary??preferred?.description??(
+        image:previews[0]??images[0]??null,images,videos,
+        // Interpret the existing OpenAI tracks as a concrete narrative, not
+        // just a generic summary with movement category labels. A saved
+        // summary remains available after the 24h temporary frames expire.
+        description:(preferred?.status==="analyzed"?preferred.description:null)??
+          persisted?.analysis_summary??preferred?.description??(
           parts.length?"A análise está sendo preparada. Confira o vídeo do atendimento quando disponível.":
           "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
         movements:savedMovements??preferred?.movements??[],
