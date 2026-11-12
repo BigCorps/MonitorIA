@@ -1,0 +1,89 @@
+import {pdvTemporalObservationSchema} from "./temporal-sequence";
+
+/** Labels and descriptions are derived ONLY from the structured, stored
+ * OpenAI observation. They are not an extra model call or a fiscal
+ * reconciliation. Keep the persisted description under the DB 500-char cap. */
+export const LEGACY_PDV_GENERIC_SUMMARY =
+  "A câmera identificou possíveis movimentos de objetos durante esta venda. Confira a gravação antes de concluir.";
+
+const categories:Record<string,string>={
+  packaged_item:"embalagem",
+  bottle_or_can:"garrafa ou lata",
+  produce:"produto hortifrúti",
+  other_object:"objeto",
+  unknown:"objeto não identificado",
+};
+const actions:Record<string,string>={
+  presented:"foi aparentemente apresentado no balcão",
+  bagged:"pareceu ser colocado na área de saída",
+  returned:"pareceu ter sido devolvido",
+  occluded:"ficou possivelmente encoberto",
+};
+const movementLabels:Record<string,string>={
+  presented:"Objeto possivelmente apresentado no balcão",
+  bagged:"Objeto possivelmente colocado na área de saída",
+  returned:"Objeto possivelmente devolvido",
+  occluded:"Objeto encoberto durante a movimentação",
+};
+const uncertaintyLabels:Record<string,string>={
+  occlusion:"oclusões",
+  fast_motion:"movimentos rápidos",
+  unidentified_object:"objetos sem identificação",
+  identity_ambiguous:"identificação incerta entre quadros",
+  incomplete_trajectory:"trajetórias incompletas",
+  insufficient_sequence:"amostragem limitada",
+  camera_angle:"ângulo da câmera",
+  lighting:"iluminação",
+  other:"limitações das imagens",
+};
+const short=(text:string,max:number)=>text.length<=max?text:text.slice(0,max-1).trimEnd()+"…";
+
+export function selectPdvRepresentativeFrames<T>(frames:readonly T[]):T[]{
+  if(frames.length<=3)return [...frames];
+  const last=frames.length-1;
+  return [frames[0]!,frames[Math.floor(last/2)]!,frames[last]!];
+}
+
+export function summarizePdvTemporalObservation(raw:unknown):{
+  description:string;movements:string[];
+}|null{
+  const parsed=pdvTemporalObservationSchema.safeParse(raw);
+  if(!parsed.success)return null;
+  const observation=parsed.data;
+  const tracks=observation.tracks;
+  const movements=[...new Set(tracks.flatMap(track=>
+    track.movements.map(movement=>movementLabels[movement.movement]??"Movimento visual incerto"),
+  ))].slice(0,8);
+
+  if(!tracks.length){
+    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa.",movements};
+  }
+
+  // Follow each proposed track in its model-provided order; repeated events
+  // are presented as a repeated visual suggestion, never an item count.
+  const observations=tracks.slice(0,3).map((track,index)=>{
+    const category=categories[track.probableClass??"unknown"]??"objeto";
+    const types=track.movements.map(m=>m.movement);
+    const unique=types.filter((type,i)=>types.indexOf(type)===i);
+    const sequence=unique.slice(0,3).map(type=>{
+      const sentence=actions[type]??"teve movimentação incerta";
+      const repeats=types.filter(t=>t===type).length;
+      return repeats>1&&type==="presented"?
+        "pareceu ser apresentado no balcão em mais de um momento":sentence;
+    });
+    const label=index===0?"uma possível":index===1?"outra possível":"mais uma possível";
+    return label+" "+category+": "+sequence.join(" e ");
+  });
+  const uncertain=observation.uncertainties.slice(0,2)
+    .map(u=>uncertaintyLabels[u]??"limitações das imagens");
+  const caution=uncertain.length?
+    " Há limitações como "+uncertain.join(" e ")+".":" A continuidade entre quadros não é garantida.";
+  const intro="Em imagens amostradas desta venda, a IA sugeriu os seguintes movimentos: ";
+  const closing=" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
+  // Preserve a complete caution under the database's 500-character limit.
+  const budget=500-intro.length-caution.length-closing.length;
+  return {
+    description:intro+short(observations.join("; ")+".",Math.max(80,budget))+caution+closing,
+    movements,
+  };
+}
