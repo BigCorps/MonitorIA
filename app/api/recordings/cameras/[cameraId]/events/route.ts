@@ -387,9 +387,10 @@ export async function POST(request: Request, context: RouteContext) {
       contextError instanceof Error
         ? contextError.message
         : "analysis_context_unavailable";
+    const knownProfileError = code === "active_camera_profile_required" || code === "invalid_active_camera_profile";
     return NextResponse.json(
-      { ok: false, error: code },
-      { status: code === "active_camera_profile_required" ? 409 : 500 },
+      { ok: false, error: knownProfileError ? code : "analysis_context_unavailable" },
+      { status: knownProfileError ? 409 : 500 },
     );
   }
 

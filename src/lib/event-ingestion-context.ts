@@ -1,4 +1,5 @@
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
+import { normalizePersistedCameraInstructions } from "@/src/lib/legacy-profile-instructions";
 import { normalizeAnalysisPlan } from "@/src/lib/analysis-plans";
 import { getVisionPlan } from "@/src/vision/plans";
 import { buildVisionPromptHash, VISION_PROMPT_VERSION } from "@/src/vision/prompt";
@@ -164,16 +165,12 @@ export async function buildFrozenEventAnalysisContext(input: {
   if (visualResult.error) throw new Error("visual_entities_unavailable");
   if (staffResult.error) throw new Error("staff_profiles_unavailable");
 
-  const cameraProfile = CameraProfileSchema.parse({
+  const parsedProfile = CameraProfileSchema.safeParse({
     cameraId,
     profileVersion: Number(profile.version),
     environmentDescription: String(profile.environment_description),
-    monitoringGoals: Array.isArray(profile.monitoring_goals)
-      ? profile.monitoring_goals.map((goal: unknown) => String(goal))
-      : [],
-    ignoreInstructions: Array.isArray(profile.ignore_instructions)
-      ? profile.ignore_instructions.map((item: unknown) => String(item))
-      : [],
+    monitoringGoals: normalizePersistedCameraInstructions(profile.monitoring_goals),
+    ignoreInstructions: normalizePersistedCameraInstructions(profile.ignore_instructions),
     intelligence: {
       mode: authenticated.camera.intelligenceMode,
       sceneDensity: authenticated.camera.sceneDensity,
@@ -214,6 +211,15 @@ export async function buildFrozenEventAnalysisContext(input: {
       reliability: String(entity.reliability ?? "medium"),
     })),
   });
+
+  if (!parsedProfile.success) {
+    // Não exponha descrições, instruções ou detalhes do perfil na resposta HTTP.
+    console.error("invalid_active_camera_profile", parsedProfile.error.issues.map(
+      issue => `${issue.path.join(".")}:${issue.code}`,
+    ).join(","));
+    throw new Error("invalid_active_camera_profile");
+  }
+  const cameraProfile = parsedProfile.data;
 
   return {
     schemaVersion: "monitoria-event-context/1",

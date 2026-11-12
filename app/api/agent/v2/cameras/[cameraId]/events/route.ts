@@ -279,8 +279,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
     preliminaryContext = await buildFrozenEventAnalysisContext({ authenticated, cameraId });
   } catch (contextError) {
     const code = contextError instanceof Error ? contextError.message : "analysis_context_unavailable";
-    const status = code === "active_camera_profile_required" ? 409 : 500;
-    return NextResponse.json({ ok: false, error: code }, { status });
+    const knownProfileError = code === "active_camera_profile_required" || code === "invalid_active_camera_profile";
+    // Zod/DB exceptions must never leak profile instructions through HTTP errors.
+    return NextResponse.json({
+      ok: false, error: knownProfileError ? code : "analysis_context_unavailable",
+    }, { status: knownProfileError ? 409 : 500 });
   }
 
   // O plano enviado pelo Agent é apenas uma sugestão inicial. O trigger
