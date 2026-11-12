@@ -143,9 +143,13 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p>{visual?.status==="analyzed"&&visual.description?visual.description:event.summary}</p>
+        <p>{visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
+          {visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
+          {visual?.comparison?.possibleItems!=null?(
+            <span>IA: {visual.comparison.possibleItems} possível(is) produto(s)</span>
+          ):null}
           {visual?.status==="analyzed"&&visual.movements.length>0?(
             <span>IA: {visual.movements[0]}</span>
           ):null}

@@ -3,6 +3,7 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import {pdvTemporalSequenceSchema} from "./temporal-sequence";
 import {LEGACY_PDV_GENERIC_SUMMARY,OLD_PDV_NARRATIVE_PREFIX,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
 import {parseStoredTemporalVisual} from "./temporal-storage";
+import {countProbablePdvItems} from "./sale-visual-comparison";
 /** Snapshot the *sanitized* AI interpretation alongside the receipt before
  * the 24-hour temporal JPEG lease expires. Never store raw model prompts,
  * billing, private JPEGs, provider responses or customer identities here.
@@ -14,9 +15,9 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
  const db=admin??createAdminClient();let saved=0;
  try{
   const now=new Date().toISOString();
-  const [fresh,legacy,firstVersion]=await Promise.all([
+  const [fresh,legacy,firstVersion,counts]=await Promise.all([
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).is("analysis_saved_at",null)
     .gt("expires_at",now)
@@ -25,7 +26,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    // structured trajectories. Upgrade these while the 24h source is still
    // accessible, without making any additional paid AI request.
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).eq("analysis_state","analyzed")
     .eq("analysis_summary",LEGACY_PDV_GENERIC_SUMMARY)
@@ -36,23 +37,32 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    // Reformat those summaries into complete sentences from the SAME stored
    // OpenAI observation. Prefix matching prevents repeat writes on later runs.
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).eq("analysis_state","analyzed")
     .like("analysis_summary",OLD_PDV_NARRATIVE_PREFIX+"%")
     .gte("created_at",new Date(Date.now()-23*3600_000).toISOString())
     .gt("expires_at",now)
     .order("created_at",{ascending:false}).limit(8),
+   // Recover the anonymous count from still-available 24h source frames.
+   db.from("pdv_sale_clips")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
+    .eq("organization_id",org).eq("status","ready")
+    .eq("visual_submitted",true).eq("analysis_state","analyzed")
+    .is("analysis_probable_items",null)
+    .gt("expires_at",now)
+    .order("created_at",{ascending:false}).limit(40),
   ]);
   if(fresh.error||!fresh.data)return {status:"unavailable",saved};
-  const rows=[...fresh.data,...(legacy.error?[]:legacy.data??[]),...(firstVersion.error?[]:firstVersion.data??[])];
+  const rows=[...fresh.data,...(legacy.error?[]:legacy.data??[]),...(firstVersion.error?[]:firstVersion.data??[]),...(counts.error?[]:counts.data??[])];
   for(const clip of rows){
    const upgrading=clip.analysis_summary===LEGACY_PDV_GENERIC_SUMMARY||
     (typeof clip.analysis_summary==="string"&&clip.analysis_summary.startsWith(OLD_PDV_NARRATIVE_PREFIX));
    const updateClip=(values:Record<string,unknown>)=>{
     const q=db.from("pdv_sale_clips").update(values)
      .eq("id",clip.id).eq("organization_id",org).eq("status","ready");
-    return upgrading?q.eq("analysis_summary",clip.analysis_summary):q.is("analysis_saved_at",null);
+    return upgrading?q.eq("analysis_summary",clip.analysis_summary):
+      clip.analysis_summary?q.is("analysis_probable_items",null):q.is("analysis_saved_at",null);
    };
    const result=await db.from("pdv_temporal_sessions").select("session_id,sequence,state,visual")
     .eq("organization_id",org).eq("session_id",clip.id).eq("camera_id",clip.camera_id)
@@ -77,12 +87,17 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    let visual:ReturnType<typeof parseStoredTemporalVisual>;
    try{visual=parseStoredTemporalVisual(result.data.visual);}catch{continue;}
    const interpretation=summarizePdvTemporalObservation(visual.analysis.result);
+   const count=visual.analysis.status==="completed"?
+     countProbablePdvItems(visual.analysis.result,sequence.data.coverage):null;
    const analyzed=visual.analysis.status==="completed"&&!!interpretation;
    const summary=analyzed?interpretation!.description:
      "A análise automática não foi conclusiva; confira o vídeo do atendimento.";
    const savedRow=await updateClip({
      analysis_state:analyzed?"analyzed":"inconclusive",
      analysis_summary:summary,analysis_movements:interpretation?.movements??[],
+     analysis_probable_items:count?.possibleItems??null,
+     analysis_uncertain_tracks:count?.uncertainTracks??null,
+     analysis_count_limited:count?.limited??null,
      analysis_saved_at:new Date().toISOString(),updated_at:new Date().toISOString(),
    }).select("id").maybeSingle();
    if(!savedRow.error&&savedRow.data)saved++;

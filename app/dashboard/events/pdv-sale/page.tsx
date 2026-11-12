@@ -103,12 +103,23 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.stats}>
      <div><span>Unidades do caixa</span><strong>{units(sale.registeredUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
-     <div><span>Imagens</span><strong>{images.length}</strong></div>
+     <div><span>Possíveis produtos nas imagens</span><strong>{visual?.comparison?.possibleItems??"—"}</strong></div>
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
     </div>
    </section>
 
-   <section className={styles.panel} aria-label="Registros visuais da venda">
+   <section className={styles.panel} aria-label="Comparação do PDV com a IA">
+    <div className={styles.sectionHeading}>
+     <div><span>CONFERÊNCIA AUTOMÁTICA · ESTIMATIVA</span><h2>{visual?.comparison?.title??"Conferência ainda não disponível"}</h2></div>
+    </div>
+    <p>{visual?.comparison?.summary??"Aguardando a análise das imagens da venda."}</p>
+    {visual?.comparison?.recommendVideo?<p className={styles.caution}>As quantidades podem estar incompletas. Veja o vídeo para esclarecer, antes de considerar uma divergência real.</p>:
+     <p className={styles.footnote}>A contagem visual é uma estimativa de trajetórias de objetos, não uma verificação certificada de produtos.</p>}
+   </section>
+
+   <details className={styles.panel} aria-label="Registros visuais da venda"
+    open={visual?.comparison?.recommendVideo===true}>
+    <summary>{visual?.comparison?.recommendVideo?"Revisar imagens e vídeo da venda":"Consultar imagens e vídeo (opcional)"}</summary>
     <div className={styles.sectionHeading}>
      <div><span>REGISTROS VISUAIS</span><h2>Imagens e vídeo</h2></div>
      <small>{images.length} imagem(ns) · {videos.length?"vídeo disponível":"vídeo ainda não disponível"}</small>
@@ -122,7 +133,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.
     </p>:null}
-   </section>
+   </details>
 
    <section className={styles.panel} aria-label="Interpretação da IA">
     <div className={styles.sectionHeading}>
@@ -131,7 +142,8 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </div>
     <div className={styles.analysis}>
      <h3>Descrição dos movimentos observados</h3>
-     <p>{visual?.description??"A interpretação da câmera ainda não está disponível para esta venda."}</p>
+     <p>{visual?.comparison?.summary??"A interpretação da câmera ainda não está disponível para esta venda."}</p>
+     {visual?.description?<details><summary>Ver explicação detalhada da IA</summary><p>{visual.description}</p></details>:null}
      {visual?.movements.length?<details>
       <summary>Ver movimentos identificados ({visual.movements.length})</summary>
       <ul>{visual.movements.map((movement,index)=><li key={index}>{movement}</li>)}</ul>

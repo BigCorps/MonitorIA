@@ -59,6 +59,14 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   if (input.selectedCameraIds?.length && !requested.length) return inactiveSnapshot();
 
   const admin=createAdminClient();
+  // A verified starting point for customer-facing PDV sales. Fiscal backfills
+  // must never re-expose discarded pilot history, even through the detail URL.
+  const floor=await admin.from("pdv_customer_visibility_floors")
+    .select("visible_from").eq("organization_id",organizationId).maybeSingle();
+  if(floor.error)return inactiveSnapshot(); // fail closed if visibility guard is unavailable
+  const visibleFrom=floor.data?.visible_from?String(floor.data.visible_from):null;
+  const effectiveFrom=visibleFrom&&Date.parse(visibleFrom)>Date.parse(fromIso)?
+    visibleFrom:fromIso;
   // Sem credenciais da organização não consultar orçamentos, câmeras ou vendas.
   const connection=await admin.from("pdv_legal_connections")
     .select("organization_id,status").eq("organization_id",organizationId).maybeSingle();
@@ -131,12 +139,14 @@ export async function loadPdvMonitoringSales(input: Readonly<{
 
   // Nunca carregar vendas de outros terminais ou de outras filiais.
   const results=await Promise.all(cameras.filter(c=>authorizedCameras.has(c.cameraId)).map(async camera=>{
-    const {data,error}=await admin.from("pdv_legal_sale_records")
+    let query=admin.from("pdv_legal_sale_records")
       .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed")
       .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
       .eq("terminal_id",camera.terminalId)
-      .gte("received_at",fromIso).lt("received_at",toIso)
-      .order("received_at",{ascending:false}).limit(50);
+      .gte("received_at",effectiveFrom).lt("received_at",toIso);
+    // Both fiscal creation and receipt times must follow the verified cutoff.
+    if(visibleFrom)query=query.gte("opened_at",visibleFrom);
+    const {data,error}=await query.order("received_at",{ascending:false}).limit(50);
     if(error||!data)return [];
     return data.flatMap(row=>{
       const received=String(row.received_at??"");

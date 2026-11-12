@@ -8,6 +8,7 @@ import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
 import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
 import {pdvSaleClipCompleteness} from "./sale-clip-plan";
 import {selectPdvRepresentativeFrames,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
+import {countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
 export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
@@ -17,6 +18,7 @@ export type PdvSaleVisualInfo=Readonly<{
   description:string;movements:readonly string[];
   shared:boolean;status:"analyzed"|"pending"|"inconclusive";
   videoStatus?:"ready"|"pending"|"incomplete";
+  comparison?:PdvVisualComparison;
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -24,7 +26,7 @@ export function pdvSaleFrameHref(image:PdvSaleImage){
 const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
 type Candidate=SaleVisualSequence&Readonly<{
   images:readonly PdvSaleImage[];description:string;movements:readonly string[];
-  status:PdvSaleVisualInfo["status"];
+  status:PdvSaleVisualInfo["status"];count:PdvCandidateCount|null;
 }>;
 function describe(raw:unknown,state:string){
   if(state==="exhausted")return {status:"inconclusive" as const,
@@ -73,11 +75,13 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       zone_id:string;part_index:number;part_count:number;status:string;
       requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
+      analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
+      analysis_count_limited:boolean|null;
     }>;
     let receiptClips:ReceiptClip[]=[];
     if(receiptMode){
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements")
+        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -147,12 +151,13 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         }catch{continue;}
       }
       const interpretation=describe(visual?.analysis?.result,row.state);
+      const count=visual?.analysis.status==="completed"?countProbablePdvItems(visual.analysis.result,s.coverage):null;
       candidates.push({
         sessionId:s.sessionId,cameraId:s.cameraId,branchId:s.branchId,
         terminalId:s.terminalId,zoneId:s.zoneId,startedAt:s.startedAt,endedAt:s.endedAt,
         images:s.frames.map(f=>({sessionId:s.sessionId,evidenceId:f.evidenceId})),
         description:interpretation.description,
-        movements:interpretation.movements,status:interpretation.status,
+        movements:interpretation.movements,status:interpretation.status,count,
       });
     }
     const linked=associatePdvSaleVisuals(sales,candidates,3);
@@ -229,6 +234,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
+      const onePart=parts.length===1&&parts[0]?.part_count===1&&parts[0].status==="ready"?parts[0]:null;
+      const liveCount=onePart?bySession.get(onePart.id)?.count:null;
+      const probableItems=liveCount?.possibleItems??(onePart&&Number.isInteger(onePart.analysis_probable_items)?onePart.analysis_probable_items:null);
+      const limited=liveCount?.limited??(onePart?.analysis_count_limited??true);
+      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
+        cancelledUnits:sale.cancelledUnits,possibleItems:probableItems??null,
+        limited,videoReady:complete==="ready",isReversed:sale.isReversed,
+        hasPaymentRecord:sale.hasPaymentRecord});
       result.set(sale.key,{
         image:previews[0]??images[0]??null,images,videos,
         // Interpret the existing OpenAI tracks as a concrete narrative, not
@@ -245,6 +258,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           preferred?.status??"pending",
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
+        comparison,
       });
     }
     return result;
