@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { AvisoRuleInput } from "../src/avisos/rule-catalog";
 import { MonitoriaNotificationSchema, templateVariables } from "../src/avisos/gateway-notification-contract";
 
-const sql=readFileSync("supabase/migrations/20261112185000_aviso_child_whatsapp_verified_optin.sql","utf8");
+const sql=readFileSync("supabase/migrations/20261112191207_aviso_child_whatsapp_verified_optin.sql","utf8");
 
 const base={
   name:"Possível criança — posto1",
