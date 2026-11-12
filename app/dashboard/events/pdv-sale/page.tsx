@@ -6,8 +6,10 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
 import {loadPdvSaleVisualEvidence,pdvSaleFrameHref} from "@/src/pdv-legal/sale-visual-evidence";
-import {formatMonitoringDateTime} from "@/src/lib/monitoring-display";
+import {formatMonitoringDateTime,formatMonitoringDuration} from "@/src/lib/monitoring-display";
 import {DashboardSidebar} from "../../dashboard-sidebar";
+import {DashboardSectionTabs} from "../../dashboard-section-tabs";
+import {PdvSaleMedia,type PdvMediaFrame,type PdvMediaClip} from "./sale-media";
 import styles from "./sale-details.module.css";
 
 export const metadata={title:"Acontecimento fiscal · PDV"};
@@ -16,6 +18,7 @@ type SearchParams=Promise<Record<string,string|string[]|undefined>>;
 const scalar=(v:string|string[]|undefined)=>typeof v==="string"?v:"";
 const fmt=(v:string)=>formatMonitoringDateTime(v,"America/Sao_Paulo");
 const units=(v:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(v);
+
 export default async function FiscalEventPage({searchParams}:{searchParams:SearchParams}){
  const user=await requireAuthenticatedUser();
  const org=await getCurrentOrganization(user.id);
@@ -24,8 +27,8 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  const timestamp=Date.parse(at);
  if(key.length>500||!key||!/(?:Z|[+-]\d{2}:\d{2})$/i.test(at)||
     !Number.isFinite(timestamp)||timestamp>Date.now()+60000)notFound();
- // An exact four-minute receipt window keeps the authorized server-side
- // snapshot bounded even in busy stores, never trusting the URL's org/terminal.
+ // The fiscal receipt is identified from an authorized bounded snapshot,
+ // never by directly trusting organization or sale ID in the query string.
  const snapshot=await loadPdvMonitoringSales({
   organizationId:org.id,fromIso:new Date(timestamp-120000).toISOString(),
   toIso:new Date(timestamp+120001).toISOString(),
@@ -36,26 +39,115 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  const fields=sale.key.split(":").map(decodeURIComponent);
  if(fields.length!==4||fields[0]!==org.id||fields[1]!==sale.branchCode||
     fields[2]!==sale.terminalId||!fields[3]||fields[3].length>200)notFound();
- const data=await createAdminClient().from("pdv_legal_sale_items")
-  .select("product_code,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
-  .eq("organization_id",org.id).eq("branch_code",sale.branchCode)
-  .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
-  .order("line_position",{ascending:true}).limit(251);
- const items=data.error||!data.data?null:data.data.slice(0,250);
- const truncated=Boolean(data.data&&data.data.length>250);
+
+ const [itemsResult,visualMap]=await Promise.all([
+  createAdminClient().from("pdv_legal_sale_items")
+   .select("product_code,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
+   .eq("organization_id",org.id).eq("branch_code",sale.branchCode)
+   .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
+   .order("line_position",{ascending:true}).limit(251),
+  loadPdvSaleVisualEvidence({organizationId:org.id,sales:snapshot.sales}),
+ ]);
+ const items=itemsResult.error||!itemsResult.data?null:itemsResult.data.slice(0,250);
+ const truncated=Boolean(itemsResult.data&&itemsResult.data.length>250);
  const fiscal=fiscalSaleEventDisplay(sale);
- const visual=(await loadPdvSaleVisualEvidence({organizationId:org.id,sales:snapshot.sales})).get(sale.key);
+ const visual=visualMap.get(sale.key);
+ const imageList=visual?.images??[];
+ const labels=imageList.length===3?["Início","Momento intermediário","Fim"]:
+  imageList.length===2?["Início","Fim"]:["Capa da gravação"];
+ const images:PdvMediaFrame[]=imageList.map((frame,index)=>({
+  id:frame.saleClipId??(frame.sessionId+"-"+frame.evidenceId),
+  url:pdvSaleFrameHref(frame),
+  label:labels[index]??("Imagem "+(index+1)),
+ }));
+ const videos:PdvMediaClip[]=(visual?.videos??[]).map((video,index,list)=>{
+  const url=video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:
+   "/api/storage-assets/"+video.assetId;
+  return {
+   id:video.saleClipId??video.assetId,
+   url,
+   downloadUrl:url+"?download=1",
+   label:list.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+list.length:"Vídeo do atendimento",
+  };
+ });
+ const duration=sale.openedAt?
+  Math.max(0,Math.round((Date.parse(sale.receivedAt)-Date.parse(sale.openedAt))/1000)):null;
+ const total=sale.totalAmount===null?"Não informado":
+  new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount);
+
  return <main className="dashboard-shell">
   <DashboardSidebar organizationName={org.name} userEmail={user.email} active="events"/>
   <section className="dashboard-content">
-   <header className={styles.top}>
-    <Link href="/dashboard/events">← Voltar aos acontecimentos</Link>
-    <span>ACONTECIMENTO · FONTE FISCAL CONECTADA</span>
-    <h1>{fiscal.headline}</h1>
-    <p>{fiscal.summary}</p>
+   <header className="dashboard-header">
+    <div>
+     <span className="dashboard-eyebrow">ACONTECIMENTO · {sale.cameraName.toUpperCase()} · PDV CONECTADO</span>
+     <h1>{fiscal.headline}</h1>
+     <p>{fmt(sale.receivedAt)}{duration!==null?" · "+formatMonitoringDuration(duration):""}</p>
+    </div>
+    <Link href="/dashboard/events" className="back-link">← Voltar aos acontecimentos</Link>
    </header>
+
+   <DashboardSectionTabs group="monitoring"/>
+
+   <section className={styles.hero} aria-label="Resumo da venda">
+    <div className={styles.heroTitle}>
+     <span>RESUMO · VENDA FISCAL</span>
+     <h2>{fiscal.headline}</h2>
+     <p>{fiscal.summary}</p>
+     <div className={styles.tags}>
+      <span>{sale.zoneName??"Caixa "+sale.terminalId}</span>
+      <span>Filial {sale.branchCode}</span>
+      <span>{fiscal.status}</span>
+     </div>
+    </div>
+    <div className={styles.stats}>
+     <div><span>Unidades do caixa</span><strong>{units(sale.registeredUnits)}</strong></div>
+     <div><span>Valor informado</span><strong>{total}</strong></div>
+     <div><span>Imagens</span><strong>{images.length}</strong></div>
+     <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
+    </div>
+   </section>
+
+   <section className={styles.panel} aria-label="Registros visuais da venda">
+    <div className={styles.sectionHeading}>
+     <div><span>REGISTROS VISUAIS</span><h2>Imagens e vídeo</h2></div>
+     <small>{images.length} imagem(ns) · {videos.length?"vídeo disponível":"vídeo ainda não disponível"}</small>
+    </div>
+    <PdvSaleMedia images={images} videos={videos}
+      posterUrl={visual?.image?pdvSaleFrameHref(visual.image):null}/>
+    {!videos.length?<p className={styles.footnote}>{visual?.videoStatus==="incomplete"
+      ?"A gravação desta venda não ficou completa. O registro fiscal continua preservado."
+      :"O vídeo desta venda está sendo preparado. Acompanhe esta página para consultar a gravação."}</p>:null}
+    {visual?.shared?<p className={styles.caution}>
+     Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
+     Confira o horário e a gravação antes de relacionar movimentos ao cupom.
+    </p>:null}
+   </section>
+
+   <section className={styles.panel} aria-label="Interpretação da IA">
+    <div className={styles.sectionHeading}>
+     <div><span>ANÁLISE VISUAL</span><h2>O que a IA interpretou</h2></div>
+     <small>{visual?.status==="analyzed"?"Análise concluída":visual?.status==="inconclusive"?"Análise inconclusiva":"Aguardando análise"}</small>
+    </div>
+    <div className={styles.analysis}>
+     <h3>Descrição dos movimentos observados</h3>
+     <p>{visual?.description??"A interpretação da câmera ainda não está disponível para esta venda."}</p>
+     {visual?.movements.length?<details>
+      <summary>Ver movimentos identificados ({visual.movements.length})</summary>
+      <ul>{visual.movements.map((movement,index)=><li key={index}>{movement}</li>)}</ul>
+     </details>:null}
+    </div>
+    <p className={styles.caution}>
+     A IA interpreta amostras do vídeo, não identifica os produtos do cupom com precisão
+     certificada e não comprova que as unidades foram entregues. Confira a gravação
+     completa antes de concluir uma divergência.
+    </p>
+   </section>
+
    <section className={styles.panel} aria-label="Dados fiscais da venda">
-    <h2>Registro do PDV Legal</h2>
+    <div className={styles.sectionHeading}>
+     <div><span>DADOS DO CAIXA</span><h2>Registro do PDV Legal</h2></div>
+    </div>
     <dl className={styles.facts}>
      <div><dt>Caixa</dt><dd>{sale.zoneName?`${sale.zoneName} · ${sale.terminalId}`:sale.terminalId}</dd></div>
      <div><dt>Filial</dt><dd>{sale.branchCode}</dd></div>
@@ -64,9 +156,10 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><dt>Situação</dt><dd>{fiscal.status}</dd></div>
      <div><dt>Unidades registradas</dt><dd>{units(sale.registeredUnits)}</dd></div>
      <div><dt>Unidades canceladas</dt><dd>{units(sale.cancelledUnits)}</dd></div>
-     <div><dt>Valor informado</dt><dd>{sale.totalAmount===null?"Não informado":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</dd></div>
+     <div><dt>Valor informado</dt><dd>{total}</dd></div>
     </dl>
    </section>
+
    <section className={styles.panel} aria-label="Itens do cupom">
     <h2>Itens informados pelo caixa</h2>
     {items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
@@ -79,45 +172,6 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
       </div>)}
      </div>}
     {truncated?<p>Lista limitada a 250 itens; consulte o PDV para o histórico completo.</p>:null}
-   </section>
-   <section className={styles.panel} aria-label="Imagens e interpretação da câmera">
-    <h2>O que a câmera registrou nesta venda</h2>
-    {visual?.images.length?(
-     <>
-      <p>{visual.description}</p>
-      {visual.shared?<p className={styles.caution}>Estas imagens abrangem um período com mais de uma venda próxima no mesmo caixa. Confira o horário e o vídeo antes de atribuir um movimento a este cupom.</p>:null}
-      <div className={styles.gallery}>
-       {visual.images.map((image,index)=><a key={image.saleClipId??(image.sessionId+"-"+image.evidenceId)}
-         href={pdvSaleFrameHref(image)} target="_blank" rel="noreferrer" title={"Abrir imagem "+(index+1)}>
-         <img loading={index<4?"eager":"lazy"} src={pdvSaleFrameHref(image)}
-           alt={"Imagem "+(index+1)+" registrada pela câmera próxima ao horário da venda"}/>
-        </a>)}
-      </div>
-      {visual.movements.length?(
-       <div className={styles.analysis}>
-        <h3>Interpretação da IA</h3>
-        <ul>{visual.movements.map((movement,index)=><li key={index}>{movement}</li>)}</ul>
-       </div>
-      ):null}
-     </>
-    ):(
-     <p>As imagens desta venda ainda não estão disponíveis. O registro do caixa foi preservado e continuará aparecendo aqui.</p>
-    )}
-    <h3>Vídeo da câmera</h3>
-    {visual?.videos.length?(
-     <div className={styles.videos}>
-      {visual.videos.map(video=><div key={video.saleClipId??video.assetId}>
-       <video controls playsInline preload="metadata">
-        <source src={video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:"/api/storage-assets/"+video.assetId} type="video/mp4"/>
-        O navegador não conseguiu reproduzir este vídeo.
-       </video>
-       <small>{video.saleClipId?"Trecho real da gravação referente ao período do cupom fiscal.":"Gravação da câmera próxima ao horário da venda."}</small>
-      </div>)}
-     </div>
-    ):<p>{visual?.videoStatus==="incomplete"
-       ?"O vídeo deste atendimento ficou incompleto. A equipe poderá revisar a falha; as imagens disponíveis seguem acessíveis."
-       :"O vídeo do atendimento ainda está sendo preparado. As imagens disponíveis seguem acessíveis acima."}</p>}
-    <p className={styles.caution}>A correspondência de horário ajuda a localizar as imagens, mas a quantidade de produtos e eventuais divergências só podem ser confirmadas depois da conferência visual.</p>
    </section>
   </section>
  </main>;
