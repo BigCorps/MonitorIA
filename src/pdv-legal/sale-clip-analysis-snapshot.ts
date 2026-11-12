@@ -62,7 +62,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
     const q=db.from("pdv_sale_clips").update(values)
      .eq("id",clip.id).eq("organization_id",org).eq("status","ready");
     return upgrading?q.eq("analysis_summary",clip.analysis_summary):
-      clip.analysis_saved_at!=null||clip.analysis_summary?q.is("analysis_probable_items",null):q.is("analysis_saved_at",null);
+      clip.analysis_summary?q.is("analysis_probable_items",null):q.is("analysis_saved_at",null);
    };
    const result=await db.from("pdv_temporal_sessions").select("session_id,sequence,state,visual")
     .eq("organization_id",org).eq("session_id",clip.id).eq("camera_id",clip.camera_id)
