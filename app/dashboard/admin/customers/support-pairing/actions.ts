@@ -3,6 +3,7 @@
 import { generatePairingCode, hashPairingCode } from "@/src/lib/agent-security";
 import { requireInternalOperator } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { EMERSON_VM_SITE_ID, MEETING_ORGANIZATION_ID } from "./constants";
 
 /**
  * Support pilot: a dedicated, empty Site for Emerson's posto1 camera.
@@ -12,8 +13,6 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
  * The real authenticated BigCorps operator is recorded in created_by.
  * We do not impersonate a Meeting organization member.
  */
-export const MEETING_ORGANIZATION_ID = "a9916a63-3476-42c9-b2a0-082e8ef87e63";
-export const EMERSON_VM_SITE_ID = "bd0ef729-cfd1-42a9-830c-c938c2c0f9a2";
 
 export type SupportPairingState = {
   status: "idle" | "issued" | "error";
