@@ -71,8 +71,8 @@ export function summarizePdvTemporalObservation(raw:unknown):{
       return repeats>1&&type==="presented"?
         "pareceu ser apresentado no balcão em mais de um momento":sentence;
     });
-    const label=index===0?"uma possível":index===1?"outra possível":"mais uma possível";
-    return label+" "+category+": "+sequence.join(" e ");
+    const label=index===0?"uma possível trajetória de":index===1?"outra possível trajetória de":"mais uma possível trajetória de";
+    return label+" "+category+", na qual o objeto "+sequence.join(" e ");
   });
   const uncertain=observation.uncertainties.slice(0,2)
     .map(u=>uncertaintyLabels[u]??"limitações das imagens");
