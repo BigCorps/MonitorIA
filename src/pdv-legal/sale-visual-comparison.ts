@@ -51,8 +51,8 @@ export function comparePdvSaleItems(input:{
   }
   if(input.limited||!input.videoReady) {
     return {...base,status:"inconclusive",title:"Conferência visual parcial",
-      summary:`Caixa: ${net} unidade(s). IA: ${input.possibleItems} possível(is) produto(s). As imagens não permitem garantir a contagem.`,
-      recommendVideo:input.possibleItems!==net&&input.videoReady};
+      summary:`Caixa: ${net} unidade(s). IA observou até ${input.possibleItems} possível(is) produto(s), mas as imagens não permitem comparar com segurança.`,
+      recommendVideo:false};
   }
   if(input.possibleItems!==net){
     return {...base,status:"possible_difference",title:"Possível diferença — revisar",

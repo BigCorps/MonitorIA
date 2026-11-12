@@ -24,7 +24,7 @@ test("product count differs only when visual evidence has sufficient coverage",(
  const base={registeredUnits:3,cancelledUnits:0,possibleItems:2,limited:true,videoReady:true};
  const partial=comparePdvSaleItems(base);
  assert.equal(partial.status,"inconclusive");
- assert.equal(partial.recommendVideo,true);
+ assert.equal(partial.recommendVideo,false);
  const possible=comparePdvSaleItems({...base,limited:false});
  assert.equal(possible.status,"possible_difference");
  assert.equal(possible.recommendVideo,true);
@@ -34,6 +34,7 @@ test("product count differs only when visual evidence has sufficient coverage",(
  assert.equal(comparePdvSaleItems({...base,possibleItems:null,limited:false}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...base,hasPaymentRecord:false,limited:false}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...base,registeredUnits:3.5,limited:false}).status,"inconclusive");
+ assert.equal(comparePdvSaleItems({...base,possibleItems:2,limited:true,videoReady:true}).recommendVideo,false);
 });
 test("Dreams Food noon cutoff is service-only and applied before customer sales queries",()=>{
  const sql=readFileSync("supabase/migrations/20261112195148_pdv_customer_cutoff_and_visual_count_readonly.sql","utf8");
