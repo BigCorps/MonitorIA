@@ -89,7 +89,10 @@ test("tela PDV usa a mesma experiência de imagem/vídeo dos eventos comuns e do
  assert.match(page,/<PdvSaleMedia images=\{images\} videos=\{videos\}/);
  assert.match(page,/O que a IA interpretou/);
  assert.match(page,/DashboardSectionTabs/);
- assert.match(page,/Ver movimentos identificados/);
+ assert.match(page,/<h4>Movimentos identificados/);
+ assert.match(page,/<h4>Explicação detalhada da IA<\/h4>/);
+ assert.doesNotMatch(page,/<summary>Ver movimentos identificados/);
+ assert.doesNotMatch(page,/<summary>Ver explicação detalhada da IA/);
  assert.match(evidence,/selectPdvRepresentativeFrames\(/);
  assert.match(evidence,/fallbackImages\.length\?fallbackImages:previews/);
  assert.match(evidence,/preferred\?\.status==="analyzed"\?preferred\.description:null/);
