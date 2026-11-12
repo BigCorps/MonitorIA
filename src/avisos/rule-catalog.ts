@@ -28,8 +28,8 @@ export const AvisoRuleInput = z.object({
   dailyLimit: z.coerce.number().int().min(0).max(1000000),
   monthlyCreditLimit: z.coerce.number().int().min(0).max(10000),
 }).superRefine((v,ctx) => {
-  if (v.alertCode === "probable_child" && v.channel !== "push")
-    ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push."});
+  if (v.alertCode === "probable_child" && v.channel === "sms")
+    ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push ou WhatsApp."});
   if (v.channel === "push" && v.monthlyCreditLimit !== 0)
     ctx.addIssue({code:"custom",path:["monthlyCreditLimit"],message:"Push é gratuito e não usa créditos."});
 });
