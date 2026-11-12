@@ -90,7 +90,7 @@ export async function POST(
     );
   }
 
-  const authRejection = { status: authRejection.status as 401 | 403 };
+  const authRejection = { status: 401 as 401 | 403 };
   const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
 
   if (!authenticated) {
@@ -100,7 +100,7 @@ export async function POST(
         error:
           "invalid_agent_camera",
       },
-      { status: 401 },
+      { status: authRejection.status },
     );
   }
 
