@@ -143,9 +143,12 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p>{event.summary}</p>
+        <p>{visual?.status==="analyzed"&&visual.description?visual.description:event.summary}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
+          {visual?.status==="analyzed"&&visual.movements.length>0?(
+            <span>IA: {visual.movements[0]}</span>
+          ):null}
           <span>◎ {countLabel(sale.registeredUnits,"unidade registrada","unidades registradas")}</span>
           {sale.totalAmount!==null&&Number.isFinite(sale.totalAmount)?(
             <span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</span>
