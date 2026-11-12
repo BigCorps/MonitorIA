@@ -277,11 +277,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
   }
 
-  const authenticated = await authenticateAgentCamera(request, cameraId);
+  const authRejection = { status: 401 as 401 | 403 };
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
   if (!authenticated) {
     return NextResponse.json(
       { ok: false, error: "invalid_agent_camera" },
-      { status: 401 },
+      { status: authRejection.status },
     );
   }
 

@@ -33,12 +33,28 @@ export type AuthenticatedAgentCamera = {
   supabase: ReturnType<typeof createAdminClient>;
 };
 
+/**
+ * A câmera pode ter sido desvinculada enquanto o Agent ainda envia itens
+ * atrasados da fila. Um bearer válido para o Agent mas SEM acesso à câmera
+ * recebe 403, nunca 401: versões legadas tratam todo 401 como revogação
+ * global e param outras câmeras. Nenhum acesso à câmera é concedido aqui.
+ * Uma identidade de Agent inválida continua recebendo 401.
+ *
+ * O mesmo pedido precisa autenticar UMA única vez (PoP tem nonce de uso
+ * único). A saída opcional evita reautenticação e preserva callers legados.
+ */
 export async function authenticateAgentCamera(
   request: NextRequest,
   cameraId: string,
+  rejection?: { status: 401 | 403 },
 ): Promise<AuthenticatedAgentCamera | null> {
   const agent = await authenticateAgent(request);
-  if (!agent) return null;
+  if (!agent) {
+    if (rejection) rejection.status = 401;
+    return null;
+  }
+  // Identidade validada. Falha subsequente no vínculo é 403 (sem permissão).
+  if (rejection) rejection.status = 403;
 
   const supabase = createAdminClient();
 
