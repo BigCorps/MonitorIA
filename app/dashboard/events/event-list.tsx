@@ -131,7 +131,9 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
   const event=fiscalSaleEventDisplay(sale);
   const href=`/dashboard/events/pdv-sale?key=${encodeURIComponent(sale.key)}&at=${encodeURIComponent(sale.receivedAt)}`;
   return (
-    <article className={styles.card} aria-label="Acontecimento fiscal do PDV" data-source="pdv-legal">
+    <Link href={href} prefetch={false} className={styles.card}
+      aria-label={`Ver detalhes da venda no PDV de ${formatMonitoringDateTime(sale.receivedAt,timezone)}`}
+      data-source="pdv-legal">
       <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null}/>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
@@ -142,12 +144,6 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
         <p>{event.summary}</p>
-        {visual?.image?(
-          <p><strong>O que a câmera registrou:</strong> {visual.description}
-          {visual.shared?" As imagens podem abranger outras vendas próximas.":""}</p>
-        ):(
-          <p>As imagens da câmera para este horário ainda não estão disponíveis.</p>
-        )}
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
           <span>◎ {countLabel(sale.registeredUnits,"unidade registrada","unidades registradas")}</span>
@@ -164,11 +160,8 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
             visual?.videoStatus==="incomplete"?<span data-state="pending">Vídeo incompleto</span>:
             <span data-state="pending">Vídeo sendo preparado</span>}
         </div>
-        <Link className={styles.saleDetails} href={href} prefetch={false}>
-          Ver venda, imagens e análise
-        </Link>
       </div>
-    </article>
+    </Link>
   );
 }
 

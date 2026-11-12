@@ -36,3 +36,17 @@ test("pilot display distinguishes queue, failed, and processed outcomes without 
  assert.match(loader,/receivedAt:row\.created_at/,"server receipt is the displayed timestamp");
  assert.match(loader,/\.limit\(5\)/,"pilot list remains bounded");
 });
+
+test("fiscal sale uses the same full-card link and horizontal thumbnail pattern as standard events",async()=>{
+ const list=await read("app/dashboard/events/event-list.tsx");
+ const styles=await read("app/dashboard/events/events.module.css");
+ const saleSection=list.split("function SaleCard(")[1]?.split("export function EventList(")[0];
+ assert.ok(saleSection,"PDV sale card must exist");
+ assert.match(saleSection,/<Link href=\{href\} prefetch=\{false\} className=\{styles\.card\}/);
+ assert.match(saleSection,/<PdvSaleThumbnail src=/);
+ assert.doesNotMatch(saleSection,/<article|className=\{styles\.saleDetails\}|Ver venda, imagens e análise/);
+ assert.doesNotMatch(saleSection,/As imagens da câmera para este horário ainda não estão disponíveis\.<\/p>/);
+ assert.match(styles,/\.card\s*\{[^}]*grid-template-columns:\s*224px 1fr/s);
+ assert.match(styles,/\.thumbnail\s*\{[^}]*min-height:\s*156px/s);
+ assert.doesNotMatch(styles,/\.saleDetails\s*\{/);
+});
