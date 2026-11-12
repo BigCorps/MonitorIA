@@ -6,7 +6,7 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const gone=()=>new NextResponse(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
-export async function GET(_request:Request,{params}:{params:Promise<{clipId:string}>}){
+export async function GET(request:Request,{params}:{params:Promise<{clipId:string}>}){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return gone();
  const user=await getAuthenticatedUser();if(!user)return gone();
  const org=await getCurrentOrganization(user.id);if(!org)return gone();
@@ -15,7 +15,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{clipId:stri
  const admin=createAdminClient();
  try{
   const row=await admin.from("pdv_sale_clips")
-    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,status,expires_at")
+    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,status,expires_at")
     .eq("id",clipId).eq("organization_id",org.id).eq("status","ready")
     .gt("expires_at",new Date().toISOString()).maybeSingle();
   if(row.error||!row.data)return gone();
@@ -34,8 +34,17 @@ export async function GET(_request:Request,{params}:{params:Promise<{clipId:stri
   if(sale.error||binding.error||entitlement.error||!sale.data||!binding.data||
      entitlement.data?.monitoring_allowed!==true||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
+  // Same authorization as playback: download does not expose media or
+  // redirect to a public bucket. The storage signer sets attachment headers.
+  const wantsDownload=new URL(request.url).searchParams.get("download")==="1";
+  const saleLabel=String(clip.sale_id).replace(/[^A-Za-z0-9_-]/g,"").slice(0,50)||clipId;
+  const filename=`MonitorIA-venda-${saleLabel}-parte-${Number(clip.part_index)+1}.mp4`;
   const signed=await admin.storage.from("pdv-sale-clips")
-    .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".mp4",Math.min(1800,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))));
+    .createSignedUrl(
+      org.id+"/"+clip.camera_id+"/"+clipId+".mp4",
+      Math.min(1800,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))),
+      wantsDownload?{download:filename}:undefined,
+    );
   if(signed.error||!signed.data?.signedUrl)return gone();
   const target=new URL(signed.data.signedUrl),base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
   if(target.protocol!=="https:"||target.origin!==base.origin||
