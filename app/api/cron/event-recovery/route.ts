@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
@@ -35,23 +36,40 @@ export async function GET(request: NextRequest) {
 
   const supabase = createAdminClient();
   const now = new Date();
-  const batchSize = boundedEnv("MONITORIA_RECOVERY_BATCH", 200, 1000);
-  const configuredConcurrency = boundedEnv("MONITORIA_RECOVERY_CONCURRENCY", 8, 32);
+  const batchSize = boundedEnv("MONITORIA_RECOVERY_BATCH", 10, 32);
+  const configuredConcurrency = boundedEnv("MONITORIA_RECOVERY_CONCURRENCY", 2, 4);
   const stale = new Date(now.getTime() - 2 * 60_000).toISOString();
 
-  const { data: rows, error } = await supabase
-    .from("event_ingestions")
-    .select("id,status,processing_heartbeat_at,processing_lease_expires_at,next_retry_at,updated_at")
-    .not("evidence_ready_at", "is", null)
-    .or(
-      `and(status.eq.queued,updated_at.lte.${stale}),and(status.eq.retry,next_retry_at.lte.${now.toISOString()}),and(status.eq.processing,processing_lease_expires_at.lte.${now.toISOString()})`,
-    )
-    .order("created_at", { ascending: true })
-    .limit(batchSize);
+  // Vercel pode executar cron de minutos distintos em paralelo. Uma lease
+  // distribuida e cercada por UUID limita o trabalho total, mesmo com multiplas
+  // instancias e deploys. Falha no banco: recusar, nunca iniciar mais trabalho.
+  const leaseId = randomUUID();
+  const lease = await supabase.rpc("acquire_monitoria_cron_lease", {
+    p_name: "event-recovery",
+    p_lease_id: leaseId,
+    p_ttl_seconds: 360,
+  });
+  if (lease.error) {
+    console.error("Falha ao reservar recovery distribuido:", lease.error.code ?? "database_unavailable");
+    return NextResponse.json({ ok: false, error: "recovery_lease_unavailable" }, { status: 503 });
+  }
+  if (lease.data !== true) {
+    return NextResponse.json({ ok: true, skipped: "another_recovery_running" }, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  try {
+  // Cada lote escolhe primeiro o evento mais antigo de cada organizacao:
+  // o backlog de uma empresa nunca deve monopolizar o primeiro lote.
+  const { data: rows, error } = await supabase.rpc("select_monitoria_recovery_candidates", {
+    p_stale_before: stale,
+    p_limit: batchSize,
+  });
 
   if (error) {
-    console.error("Falha ao localizar ingestões para recovery:", error.message);
-    return NextResponse.json({ ok: false, error: "recovery_query_failed" }, { status: 500 });
+    console.error("Falha ao localizar ingestões para recovery:", error.code ?? "query_failed");
+    return NextResponse.json({ ok: false, error: "recovery_query_failed" }, { status: 503 });
   }
 
   const candidates = rows ?? [];
@@ -118,4 +136,17 @@ export async function GET(request: NextRequest) {
     failures,
     executedAt: now.toISOString(),
   }, { headers: { "Cache-Control": "no-store" } });
+  } finally {
+    // Release com fencing: uma execucao antiga nao solta a lease de outra.
+    try {
+      const { error } = await supabase.rpc("release_monitoria_cron_lease", {
+        p_name: "event-recovery",
+        p_lease_id: leaseId,
+      });
+      if (error) console.error("Falha ao liberar lease de recovery:", error.code ?? "db_unavailable");
+    } catch {
+      // A expiracao server-side permite recuperar a lease sem intervencao humana.
+      console.error("Release de recovery indisponivel; TTL restaurara a capacidade.");
+    }
+  }
 }
