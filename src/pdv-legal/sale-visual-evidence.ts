@@ -70,17 +70,65 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     const gate=await admin.from("pdv_temporal_gates").select("enabled")
       .eq("organization_id",input.organizationId).maybeSingle();
     if(gate.error||gate.data?.enabled!==true)return result;
-    const source=await admin.from("pdv_temporal_sessions")
-      .select("session_id,camera_id,sequence,frames,visual,state")
-      .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
-      .gt("expires_at",new Date().toISOString())
-      .gte("sequence->>startedAt",from).lte("sequence->>startedAt",to)
-      .order("created_at",{ascending:false}).limit(200);
-    if(source.error||!source.data)return result;
+    const earliest=new Date(Math.min(...windows.map(w=>w.start))).toISOString();
+    const latest=new Date(Math.max(...windows.map(w=>w.end))).toISOString();
+    const receiptMode=process.env.PDV_SALE_CLIPS_ENABLED==="true";
+
+    // Fiscal receipts and their ready media are the source of truth in the
+    // dedicated PDV mode. Do not hide a paid sale's verified MP4/JPEG just
+    // because a transient lookup in the temporary AI session table fails.
+    type ReceiptClip=Readonly<{
+      id:string;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
+      zone_id:string;part_index:number;part_count:number;status:string;
+      requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
+      analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
+    }>;
+    let receiptClips:ReceiptClip[]=[];
+    if(receiptMode){
+      const clips=await admin.from("pdv_sale_clips")
+        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements")
+        .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+        .gt("expires_at",new Date().toISOString())
+        .gte("requested_end_at",earliest).lte("requested_start_at",latest)
+        .order("requested_start_at",{ascending:false}).limit(480);
+      if(!clips.error&&clips.data)receiptClips=clips.data;
+    }
+
+    type TemporalRow=Readonly<{
+      session_id:string;camera_id:string;sequence:unknown;frames:unknown;
+      visual:unknown;state:string;
+    }>;
+    let sourceRows:TemporalRow[]=[];
+    if(receiptMode){
+      // Only inspect visual sessions with the SAME immutable clip UUID.
+      // No nearby-camera search or 200-session scan across other terminals.
+      const ids=[...new Set(receiptClips.filter(clip=>clip.status==="ready")
+        .map(clip=>clip.id))].slice(0,200);
+      for(let cursor=0;cursor<ids.length;cursor+=40){
+        const chunk=ids.slice(cursor,cursor+40);
+        const source=await admin.from("pdv_temporal_sessions")
+          .select("session_id,camera_id,sequence,frames,visual,state")
+          .eq("organization_id",input.organizationId)
+          .in("camera_id",cameraIds).in("session_id",chunk)
+          .gt("expires_at",new Date().toISOString()).limit(40);
+        // Best effort only: receipt MP4 and preview remain visible if AI is
+        // unavailable, revoked, expired or being recovered.
+        if(!source.error&&source.data)sourceRows.push(...source.data);
+      }
+    }else{
+      const source=await admin.from("pdv_temporal_sessions")
+        .select("session_id,camera_id,sequence,frames,visual,state")
+        .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+        .gt("expires_at",new Date().toISOString())
+        .gte("sequence->>startedAt",from).lte("sequence->>startedAt",to)
+        .order("created_at",{ascending:false}).limit(200);
+      if(source.error||!source.data)return result;
+      sourceRows=source.data;
+    }
     const authorized=new Map<string,boolean>();
     const zones=new Map<string,Awaited<ReturnType<typeof resolveTemporalZone>>>();
     const candidates:Candidate[]=[];
-    for(const row of source.data){
+    for(const row of sourceRows){
       const sequence=pdvTemporalSequenceSchema.safeParse(row.sequence);
       const frames=z.array(storedFrame).min(2).max(64).safeParse(row.frames);
       if(!sequence.success||!frames.success||
@@ -118,16 +166,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     }
     const linked=associatePdvSaleVisuals(sales,candidates,3);
     const bySession=new Map(candidates.map(c=>[c.sessionId,c]));
-    const earliest=new Date(Math.min(...windows.map(w=>w.start))).toISOString();
-    const latest=new Date(Math.max(...windows.map(w=>w.end))).toISOString();
-    const clips=await admin.from("clip_generation_requests")
+    const clips=receiptMode?null:await admin.from("clip_generation_requests")
       .select("camera_id,storage_asset_id,clip_starts_at,clip_ends_at")
       .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
       .eq("status","ready").gte("clip_ends_at",earliest)
       .lte("clip_starts_at",latest).order("clip_starts_at",{ascending:false}).limit(200);
     type Clip=Readonly<{camera_id:string;storage_asset_id:string|null;clip_starts_at:string;clip_ends_at:string}>;
     let readyClips:Clip[]=[];
-    if(!clips.error&&clips.data?.length){
+    if(clips&&!clips.error&&clips.data?.length){
       const ids=[...new Set(clips.data.map(c=>String(c.storage_asset_id??"")).filter(id=>z.string().uuid().safeParse(id).success))];
       if(ids.length){
         const assets=await admin.from("storage_assets")
@@ -140,22 +186,6 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           readyClips=clips.data.filter(c=>!!c.storage_asset_id&&valid.has(c.storage_asset_id+":"+c.camera_id));
         }
       }
-    }
-    type ReceiptClip=Readonly<{
-      id:string;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
-      zone_id:string;part_index:number;part_count:number;status:string;
-      requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
-      analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
-    }>;
-    let receiptClips:ReceiptClip[]=[];
-    if(process.env.PDV_SALE_CLIPS_ENABLED==="true"){
-      const clips=await admin.from("pdv_sale_clips")
-        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements")
-        .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
-        .gt("expires_at",new Date().toISOString())
-        .gte("requested_end_at",earliest).lte("requested_start_at",latest)
-        .order("requested_start_at",{ascending:false}).limit(480);
-      if(!clips.error&&clips.data)receiptClips=clips.data;
     }
     for(const sale of sales){
       const related=(linked.get(sale.key)??[]).flatMap(link=>{
@@ -176,7 +206,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const receiptVideos:PdvSaleVideo[]=dedicated.map(p=>({
         saleClipId:p.id,startedAt:p.requested_start_at,endedAt:p.requested_end_at,
       }));
-      const legacyVideos:PdvSaleVideo[]=process.env.PDV_SALE_CLIPS_ENABLED==="true"?[]:
+      const legacyVideos:PdvSaleVideo[]=receiptMode?[]:
         readyClips.filter(clip=>clip.camera_id===sale.cameraId&&
           Date.parse(clip.clip_ends_at)>=window.start&&
           Date.parse(clip.clip_starts_at)<=window.end).slice(0,2)
@@ -190,7 +220,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         const candidate=bySession.get(p.id);
         return candidate?[{...candidate,shared:false}]:[];
       });
-      const displays=process.env.PDV_SALE_CLIPS_ENABLED==="true"?exact:related;
+      const displays=receiptMode?exact:related;
       const fallbackImages:PdvSaleImage[]=displays.flatMap(c=>c.images.slice(0,16)).slice(0,48);
       const previews:PdvSaleImage[]=parts.filter(p=>p.status==="ready"&&!!p.preview_sha256)
         .map(p=>({saleClipId:p.id}));
@@ -212,7 +242,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         status:persisted?.analysis_state==="analyzed"?"analyzed":
           persisted?.analysis_state==="inconclusive"?"inconclusive":
           preferred?.status??"pending",
-        videoStatus:process.env.PDV_SALE_CLIPS_ENABLED==="true"?complete:
+        videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
       });
     }
