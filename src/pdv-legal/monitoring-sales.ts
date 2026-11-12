@@ -67,7 +67,6 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const visibleFrom=floor.data?.visible_from?String(floor.data.visible_from):null;
   const effectiveFrom=visibleFrom&&Date.parse(visibleFrom)>Date.parse(fromIso)?
     visibleFrom:fromIso;
-  if(Date.parse(effectiveFrom)>=Date.parse(toIso))return {connected:true,sales:[],cameraIds:[]};
   // Sem credenciais da organização não consultar orçamentos, câmeras ou vendas.
   const connection=await admin.from("pdv_legal_connections")
     .select("organization_id,status").eq("organization_id",organizationId).maybeSingle();
