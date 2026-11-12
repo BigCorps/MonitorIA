@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireInternalOperator } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { AdminShell } from "../../admin-shell";
-import { EMERSON_VM_SITE_ID, MEETING_ORGANIZATION_ID } from "./actions";
+import { EMERSON_VM_SITE_ID, MEETING_ORGANIZATION_ID } from "./constants";
 import { SupportPairingForm } from "./pairing-form";
 
 export const dynamic = "force-dynamic";
