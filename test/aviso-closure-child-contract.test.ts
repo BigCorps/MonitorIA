@@ -10,7 +10,8 @@ test('closing and probable-child have distinct honest labels and supported chann
  assert.equal(getAvisoKind('probable_child')?.label,'Provável criança identificada');
  assert.ok(AvisoRuleInput.safeParse({...base,alertCode:'establishment_closed',channel:'whatsapp',monthlyCreditLimit:2}).success);
  assert.ok(AvisoRuleInput.safeParse({...base,alertCode:'probable_child',channel:'push'}).success);
- assert.ok(!AvisoRuleInput.safeParse({...base,alertCode:'probable_child',channel:'whatsapp',monthlyCreditLimit:2}).success);
+ assert.ok(AvisoRuleInput.safeParse({...base,alertCode:'probable_child',channel:'whatsapp',monthlyCreditLimit:2}).success);
+ assert.ok(!AvisoRuleInput.safeParse({...base,alertCode:'probable_child',channel:'sms',monthlyCreditLimit:2}).success);
  const fixture=JSON.parse(readFileSync('test/fixtures/monitoria-avisos-v1.json','utf8')).message;
  assert.equal(templateVariables(MonitoriaNotificationSchema.parse({...fixture,alertCode:'establishment_closed'})).body[0],'Loja fechou');
 });
