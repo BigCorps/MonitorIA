@@ -74,9 +74,10 @@ test("falha no processamento libera slot para próximo vídeo", async () => {
 });
 
 test("todos os caminhos de build do Agent usam o limitador compartilhado", async () => {
-  const [timeline, early] = await Promise.all([
+  const [timeline, early, runtime] = await Promise.all([
     readFile(new URL("../agent/src/v102/timeline.ts", import.meta.url), "utf8"),
     readFile(new URL("../agent/src/v103/early-evidence-pinning.ts", import.meta.url), "utf8"),
+    readFile(new URL("../agent/src/v102/service-runtime.ts", import.meta.url), "utf8"),
   ]);
 
   assert.match(timeline, /new VideoWorkLimiter\(evidenceConcurrency\)/);
@@ -84,4 +85,5 @@ test("todos os caminhos de build do Agent usam o limitador compartilhado", async
   assert.match(timeline, /const releaseWorker = await acquireEvidenceWorker\(\)/);
   assert.match(timeline, /const acquisition=acquireEvidenceWorker\(\)/);
   assert.match(early, /return withEvidenceWorker\(\(\) => builder\.call\(/);
+  assert.match(runtime, /Math\.min\(concurrencyFromResources\("MONITORIA_CLIP_CONCURRENCY", 4, 4\), videoWorkCapacity\(\)\)/);
 });
