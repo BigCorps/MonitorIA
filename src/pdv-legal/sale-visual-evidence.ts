@@ -7,7 +7,7 @@ import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
 import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
 import {pdvSaleClipCompleteness} from "./sale-clip-plan";
-import {selectPdvRepresentativeFrames,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
+import {selectPdvRepresentativeFrames,selectPdvSaleThumbnailFrame,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
 import {countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
@@ -246,7 +246,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         limited,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord});
       result.set(sale.key,{
-        image:previews[0]??images[0]??null,images,videos,
+        image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
         // Interpret the existing OpenAI tracks as a concrete narrative, not
         // just a generic summary with movement category labels. A saved
         // summary remains available after the 24h temporary frames expire.
