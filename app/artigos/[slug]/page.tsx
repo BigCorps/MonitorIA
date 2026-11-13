@@ -6,7 +6,7 @@ import { getPublishedArticle } from "@/src/lib/marketing/public-articles";
 import { createPageMetadata } from "@/src/lib/seo";
 import { appConfig } from "@/src/lib/app-config";
 
-export const revalidate = 3600;
+export const revalidate = 300;
 
 type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

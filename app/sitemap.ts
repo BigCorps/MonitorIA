@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { appConfig } from "@/src/lib/app-config";
 import { getPublishedArticles } from "@/src/lib/marketing/public-articles";
 
-export const revalidate = 3600;
+export const revalidate = 300;
 
 const pages: Array<{
   path: string;

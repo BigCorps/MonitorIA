@@ -20,11 +20,14 @@ Não há endpoint público de escrita.
   não declara datas fictícias para páginas institucionais sem versionamento.
 - RSS: `/rss.xml` inclui até 20 artigos recentes.
 - Metadados: canônica absoluta, Open Graph/Twitter e BlogPosting JSON-LD.
-- Atualização da leitura pública: cache de até uma hora, sem chamadas
+- Atualização da leitura pública: cache de até cinco minutos, sem chamadas
   a modelo de IA por visita; cada artigo fica no domínio MonitorIA.
-- Depois de publicar/editar, invalidar `monitoria-public-articles` via
-  Vercel (target production) para atualizar a listagem, detalhes, RSS e sitemap
-  antes do vencimento do cache. Confirmar as URLs e a indexação.
+- Depois de publicar/editar, conferir o artigo, a listagem, RSS e sitemap.
+  As páginas e a leitura pública revalidam automaticamente após 5 minutos
+  de cache (no primeiro acesso após o prazo). Tags também foram registradas
+  para invalidação sob demanda caso o provedor libere essa funcionalidade.
+  Atualmente o endpoint do projeto retorna `CDN Cache Namespace not found`;
+  portanto a operação **não deve depender** de invalidação manual de tags.
 - O conteúdo editorial é texto plano estruturado em JSONB (sem HTML livre).
 - A listagem vazia é `noindex`. RLS/grants impedem acesso público a rascunhos
   e artigos agendados para o futuro.
@@ -66,7 +69,7 @@ Não usar chave `service_role` em componentes web ou clientes públicos.
 - [x] Alteração SQL autorizada, aplicada e versionada no Supabase.
 - [x] RLS: `anon` pode SELECT apenas de artigos liberados, sem escrita.
 - [x] Primeiro artigo publicado com SEO e conteúdo técnico revisado.
-- [ ] Confirmar a nova versão do site (build, RSS, listagem e sitemap atualizados).
+- [x] Primeiro artigo, biblioteca, RSS e sitemap confirmados na Vercel em produção.
 - [ ] Confirmar bloqueio público para artigos `review` e agendados em teste isolado.
 - [ ] Integrar Search Console e painel de desempenho em rodada posterior.
 

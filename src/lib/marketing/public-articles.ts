@@ -47,7 +47,7 @@ async function loadPublicArticles(): Promise<PublicArticle[]> {
 export const getPublishedArticles = unstable_cache(
   loadPublicArticles,
   ["monitoria-marketing-articles-v1"],
-  { revalidate: 3600, tags: [MARKETING_ARTICLES_TAG] },
+  { revalidate: 300, tags: [MARKETING_ARTICLES_TAG] },
 );
 
 async function loadPublicArticle(slug: string): Promise<PublicArticle | null> {
@@ -73,7 +73,7 @@ async function loadPublicArticle(slug: string): Promise<PublicArticle | null> {
 const getCachedArticle = unstable_cache(
   loadPublicArticle,
   ["monitoria-marketing-article-v1"],
-  { revalidate: 3600, tags: [MARKETING_ARTICLES_TAG] },
+  { revalidate: 300, tags: [MARKETING_ARTICLES_TAG] },
 );
 export function getPublishedArticle(slug: string) {
   if (!articleSlugPattern.test(slug) || slug.length > 100) return Promise.resolve(null);

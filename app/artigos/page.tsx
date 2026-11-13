@@ -4,7 +4,7 @@ import { ContentSection, MarketingPage, Prose } from "@/src/components/marketing
 import { getPublishedArticles } from "@/src/lib/marketing/public-articles";
 import { createPageMetadata } from "@/src/lib/seo";
 
-export const revalidate = 3600;
+export const revalidate = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   const articles = await getPublishedArticles();
