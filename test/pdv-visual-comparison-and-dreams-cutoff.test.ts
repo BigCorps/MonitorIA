@@ -20,6 +20,26 @@ test("PDV counts only known, sufficiently seen product trajectories",()=>{
     {sessionComplete:true,maximumGapMs:100}),null);
   assert.equal(countProbablePdvItems({tracks:[{}]},null),null);
 });
+test("counts each distinct product sitting on checkout counter exactly once",()=>{
+ const onCounter=(trackId:string,cls="packaged_item",confidence=.9)=>({
+   trackId,probableClass:cls,confidence,
+   movements:[{movement:"on_counter",confidence:.9,evidenceIds:[uuid1,uuid2]},
+              {movement:"on_counter",confidence:.85,evidenceIds:[uuid1,uuid2]}],
+ });
+ const twoSimilar={version:1,sessionActivity:"checkout",uncertainties:[],
+   tracks:[onCounter("same-brand-a"),onCounter("same-brand-b")]};
+ const sameProduct={...twoSimilar,tracks:[onCounter("one-product")]};
+ assert.deepEqual(countProbablePdvItems(twoSimilar,{sessionComplete:false,maximumGapMs:1300}),
+   {possibleItems:2,uncertainTracks:0,limited:true});
+ assert.equal(countProbablePdvItems(sameProduct,{sessionComplete:false,maximumGapMs:1300})?.possibleItems,1);
+ const unknown={...twoSimilar,tracks:[onCounter("recognized"),onCounter("unidentifiable","unknown",.95)]};
+ assert.equal(countProbablePdvItems(unknown,{sessionComplete:false,maximumGapMs:1300})?.possibleItems,1);
+ assert.equal(countProbablePdvItems({...twoSimilar,tracks:[onCounter("no-confidence","packaged_item",.3)]},
+   {sessionComplete:false,maximumGapMs:1300})?.possibleItems,0);
+ assert.equal(countProbablePdvItems({...twoSimilar,tracks:[onCounter("one"),onCounter("one")]},
+   {sessionComplete:false,maximumGapMs:1300}),null);
+});
+
 test("product count differs only when visual evidence has sufficient coverage",()=>{
  const base={registeredUnits:3,cancelledUnits:0,possibleItems:2,limited:true,videoReady:true};
  const partial=comparePdvSaleItems(base);
