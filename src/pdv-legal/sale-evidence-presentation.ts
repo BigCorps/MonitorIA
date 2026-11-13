@@ -14,12 +14,14 @@ const categories:Record<string,string>={
   unknown:"objeto não identificado",
 };
 const actions:Record<string,string>={
+  on_counter:"permaneceu visível sobre o balcão",
   presented:"foi aparentemente apresentado no balcão",
   bagged:"pareceu ser colocado na área de saída",
   returned:"pareceu ter sido devolvido",
   occluded:"ficou possivelmente encoberto",
 };
 const movementLabels:Record<string,string>={
+  on_counter:"Produto possivelmente observado sobre o balcão",
   presented:"Objeto possivelmente apresentado no balcão",
   bagged:"Objeto possivelmente colocado na área de saída",
   returned:"Objeto possivelmente devolvido",
