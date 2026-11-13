@@ -6,11 +6,13 @@ robots.txt e páginas informativas Standard/VIP. A nova área `/artigos` lê
 exclusivamente artigos públicos do catálogo opcional `marketing_articles`,
 sem mexer no Agent, eventos, câmeras, pagamentos ou integrações PDV.
 
-**Ativação do catálogo: pendente de aprovação separada de SQL em produção.**
-O arquivo `docs/marketing/editorial-schema.sql` é um **roteiro de ativação**
-e NÃO é executado automaticamente ao publicar código. Antes de ativar,
-validar a migration e o RLS em ambiente isolado e receber autorização explícita.
-Sem tabela o site mantém as rotas operacionais e não mostra artigos publicados.
+**Catálogo ativado em produção em 13/11/2026**, com RLS, grant público apenas
+para SELECT e publicação exclusiva via operação administrativa autorizada.
+A migration registrada no Supabase é
+`20261113234326_monitoria_marketing_articles_public_editorial`;
+a cópia versionada está em `supabase/migrations/`.
+O primeiro artigo foi publicado em 13/11/2026.
+Não há endpoint público de escrita.
 
 ## URLs e contrato
 - Listagem: `https://monitoria.cam/artigos`; detalhe: `/artigos/<slug>`.
@@ -18,8 +20,11 @@ Sem tabela o site mantém as rotas operacionais e não mostra artigos publicados
   não declara datas fictícias para páginas institucionais sem versionamento.
 - RSS: `/rss.xml` inclui até 20 artigos recentes.
 - Metadados: canônica absoluta, Open Graph/Twitter e BlogPosting JSON-LD.
-- Atualização da leitura pública: cache máximo nominal de 1 hora, sem chamadas
+- Atualização da leitura pública: cache de até uma hora, sem chamadas
   a modelo de IA por visita; cada artigo fica no domínio MonitorIA.
+- Depois de publicar/editar, invalidar `monitoria-public-articles` via
+  Vercel (target production) para atualizar a listagem, detalhes, RSS e sitemap
+  antes do vencimento do cache. Confirmar as URLs e a indexação.
 - O conteúdo editorial é texto plano estruturado em JSONB (sem HTML livre).
 - A listagem vazia é `noindex`. RLS/grants impedem acesso público a rascunhos
   e artigos agendados para o futuro.
@@ -57,13 +62,12 @@ Não foi criado endpoint público de escrita nem painel administrativo:
 a inserção e a aprovação são operadas por SQL Editor/MCP autorizado.
 Não usar chave `service_role` em componentes web ou clientes públicos.
 
-## Checklist antes da ativação
-- [ ] Aprovação explícita para aplicar a definição SQL e verificar permissões.
-- [ ] Auditoria RLS: `anon` pode somente SELECT em publicados e já liberados.
-- [ ] Teste: draft, review e agendado NÃO aparecem na página, RSS ou sitemap.
-- [ ] Teste: artigo publicado aparece em detalhe, canônica, RSS e sitemap.
-- [ ] Testes `npm run check` + `node --import tsx --test test/editorial-seo.test.ts`.
-- [ ] Conferir resultado em `monitoria.cam`; não alterar a landing VIP.
+## Checklist operacional após ativação
+- [x] Alteração SQL autorizada, aplicada e versionada no Supabase.
+- [x] RLS: `anon` pode SELECT apenas de artigos liberados, sem escrita.
+- [x] Primeiro artigo publicado com SEO e conteúdo técnico revisado.
+- [ ] Confirmar a nova versão do site (build, RSS, listagem e sitemap atualizados).
+- [ ] Confirmar bloqueio público para artigos `review` e agendados em teste isolado.
 - [ ] Integrar Search Console e painel de desempenho em rodada posterior.
 
 ## Primeiras pautas candidatas

@@ -7,12 +7,15 @@ import {
   type PublicArticle,
 } from "./article-schema";
 
+// Invalidação explícita após publicação no Supabase (Vercel cache tags).
+export const MARKETING_ARTICLES_TAG = "monitoria-public-articles";
+
 const FIELDS = "slug,title,excerpt,category,meta_title,meta_description,published_at,updated_at,sections";
 
 /**
  * Somente chave pública, sem cookies/sessão, sem service_role.
  * Segurança: grants SELECT + RLS somente para artigos publicados e liberados.
- * A tabela opcional não existe até a ativação SQL autorizada.
+ * O catálogo foi ativado com RLS e grants mínimos em 2026-11-13.
  */
 function publicClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -44,7 +47,7 @@ async function loadPublicArticles(): Promise<PublicArticle[]> {
 export const getPublishedArticles = unstable_cache(
   loadPublicArticles,
   ["monitoria-marketing-articles-v1"],
-  { revalidate: 3600 },
+  { revalidate: 3600, tags: [MARKETING_ARTICLES_TAG] },
 );
 
 async function loadPublicArticle(slug: string): Promise<PublicArticle | null> {
@@ -70,7 +73,7 @@ async function loadPublicArticle(slug: string): Promise<PublicArticle | null> {
 const getCachedArticle = unstable_cache(
   loadPublicArticle,
   ["monitoria-marketing-article-v1"],
-  { revalidate: 3600 },
+  { revalidate: 3600, tags: [MARKETING_ARTICLES_TAG] },
 );
 export function getPublishedArticle(slug: string) {
   if (!articleSlugPattern.test(slug) || slug.length > 100) return Promise.resolve(null);

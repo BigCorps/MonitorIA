@@ -13,11 +13,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const article = await getPublishedArticle(slug);
   if (!article) return { robots: { index: false, follow: false } };
-  return createPageMetadata({
+  const base = createPageMetadata({
     title: article.metaTitle,
     description: article.metaDescription,
     path: "/artigos/" + slug as `/${string}`,
   });
+  return {
+    ...base,
+    openGraph: {
+      ...base.openGraph,
+      type: "article",
+      publishedTime: article.publishedAt,
+      modifiedTime: article.updatedAt,
+    },
+  };
 }
 export default async function ArticlePage({ params }: Props) {
   const { slug } = await params;

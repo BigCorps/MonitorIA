@@ -1,6 +1,4 @@
--- ROTEIRO DE ATIVAÇÃO EDITORIAL — NÃO APLICADO EM PRODUÇÃO
--- Exige aprovação separada para alteração de banco e verificação de RLS.
--- Ao ativar, transformar em migration com Supabase CLI na versão em uso.
+-- Aplicada no Supabase em 13/11/2026. Identificador de migration: 20261113234326.
 create table public.marketing_articles (
   id uuid primary key default gen_random_uuid(),
   slug text not null unique
@@ -27,7 +25,7 @@ create index marketing_articles_published_idx
   where status = 'published';
 
 alter table public.marketing_articles enable row level security;
-revoke all privileges on table public.marketing_articles from anon, authenticated;
+revoke all privileges on table public.marketing_articles from public, anon, authenticated;
 grant select on table public.marketing_articles to anon, authenticated;
 create policy "only public released marketing content"
   on public.marketing_articles
