@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type OpenAI from "openai";
-import {analyzePdvTemporalSequence,PDV_OPENAI_VISION_MODEL,selectPdvVisionFrameIndices,estimatePdvOpenAiCostUsd} from "../src/vision/pdv-temporal-provider";
+import {analyzePdvTemporalSequence,PDV_OPENAI_VISION_MODEL,PDV_COUNTER_PROMPT_VERSION,PDV_COUNTER_PROMPT,selectPdvVisionFrameIndices,estimatePdvOpenAiCostUsd} from "../src/vision/pdv-temporal-provider";
 const id="00000000-0000-4000-8000-000000000001",second="00000000-0000-4000-8000-000000000002";
 const sequence={version:1,organizationId:id,cameraId:id,sessionId:id,zoneId:id,branchId:"37766",terminalId:"8CFE728B0857",startedAt:"2026-10-28T12:00:00Z",endedAt:"2026-10-28T12:00:00.500Z",clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:500},frames:[{evidenceId:id,sequence:0,offsetMs:0},{evidenceId:second,sequence:1,offsetMs:500}]};
 const image="data:image/jpeg;base64,"+Buffer.from([255,216,255,224,0,2,255,217]).toString("base64");
@@ -18,6 +18,16 @@ test("grouped sequence makes one request and preserves actual provider usage",as
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="low"),true);
  assert.doesNotMatch(body.messages[1].content[0].text,/registeredUnits|sales|receipt|saleId/);
+ assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v2");
+ assert.equal(body.messages[0].content,PDV_COUNTER_PROMPT);
+ assert.match(PDV_COUNTER_PROMPT,/PRODUTO FÍSICO DISTINTO/);
+ assert.match(PDV_COUNTER_PROMPT,/SOBRE O BALCÃO/);
+ assert.match(PDV_COUNTER_PROMPT,/on_counter/);
+ assert.match(PDV_COUNTER_PROMPT,/NÃO recebe cupom/);
+ assert.match(PDV_COUNTER_PROMPT,/NÃO deve inferir SKU/);
+ assert.match(PDV_COUNTER_PROMPT,/NÃO o número máximo simultâneo/);
+ assert.match(PDV_COUNTER_PROMPT,/NÃO deve inferir SKU/);
+ assert.match(PDV_COUNTER_PROMPT,/NÃO deve inferir SKU/);
 });
 test("malformed model output is inconclusive while paid usage remains known",async()=>{
  const invalid={...output,tracks:[{trackId:"a",confidence:.99,probableClass:"packaged_item",movements:[{movement:"bagged",confidence:.99,evidenceIds:[id,"00000000-0000-4000-8000-000000000099"]}]}]};
