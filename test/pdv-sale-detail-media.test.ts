@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {selectPdvRepresentativeFrames,summarizePdvTemporalObservation,LEGACY_PDV_GENERIC_SUMMARY} from "../src/pdv-legal/sale-evidence-presentation";
+import {selectPdvRepresentativeFrames,selectPdvSaleThumbnailFrame,summarizePdvTemporalObservation,LEGACY_PDV_GENERIC_SUMMARY} from "../src/pdv-legal/sale-evidence-presentation";
 
 test("a venda apresenta exatamente o primeiro, o central e o último quadro, mesmo com muitos trechos",()=>{
  assert.deepEqual(selectPdvRepresentativeFrames([]),[]);
@@ -10,6 +10,23 @@ test("a venda apresenta exatamente o primeiro, o central e o último quadro, mes
  assert.deepEqual(selectPdvRepresentativeFrames([1,2,3]),[1,2,3]);
  assert.deepEqual(selectPdvRepresentativeFrames(Array.from({length:64},(_,i)=>i)),[0,31,63]);
  assert.deepEqual(selectPdvRepresentativeFrames(Array.from({length:128},(_,i)=>i)),[0,63,127]);
+});
+
+test("card de venda fiscal mostra imagem intermediária sem alterar a galeria de detalhes",()=>{
+ assert.equal(selectPdvSaleThumbnailFrame([],null),null);
+ assert.equal(selectPdvSaleThumbnailFrame([],"preview"),"preview");
+ assert.equal(selectPdvSaleThumbnailFrame(["início"]), "início");
+ assert.equal(selectPdvSaleThumbnailFrame(["início","fim"]), "fim");
+ assert.equal(selectPdvSaleThumbnailFrame(["início","meio","fim"]), "meio");
+ assert.equal(selectPdvSaleThumbnailFrame([0,1,2,3,4]),2);
+ const images=selectPdvRepresentativeFrames(Array.from({length:64},(_,i)=>i));
+ assert.deepEqual(images,[0,31,63]);
+ assert.equal(selectPdvSaleThumbnailFrame(images,999),31);
+ const read=readFile(new URL("../src/pdv-legal/sale-visual-evidence.ts",import.meta.url),"utf8");
+ return read.then(source=>{
+  assert.match(source,/image:selectPdvSaleThumbnailFrame\(images,previews\[0\]\?\?null\)/);
+  assert.match(source,/images:PdvSaleImage\[\]=selectPdvRepresentativeFrames/);
+ });
 });
 
 const uuid=(id:number)=>"00000000-0000-4000-8000-"+String(id).padStart(12,"0");
