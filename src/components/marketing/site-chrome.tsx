@@ -25,6 +25,7 @@ export function MarketingHeader() {
         <Link href="/seguranca-e-privacidade">Segurança</Link>
         <Link href="/ajuda">Ajuda</Link>
         <Link href="/faq">Dúvidas</Link>
+        <Link href="/artigos">Artigos</Link>
         <Link href="/dashboard" className={styles.panelLink}>Abrir painel</Link>
       </nav>
     </header>
@@ -62,6 +63,7 @@ export function MarketingFooter() {
             <Link href="/sobre">Sobre</Link>
             <Link href="/contato">Contato</Link>
             <Link href="/ajuda">Ajuda</Link>
+            <Link href="/artigos">Artigos</Link>
             <Link href="/status">Status</Link>
             <Link href="/privacidade">Privacidade</Link>
             <Link href="/retencao">Retenção</Link>

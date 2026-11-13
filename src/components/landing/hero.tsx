@@ -93,6 +93,7 @@ export function LandingFooter() {
         <nav aria-label="Links do rodapé">
           <Link href="/como-funciona">Como funciona</Link>
           <Link href="/recursos">Recursos</Link>
+          <Link href="/artigos">Artigos</Link>
           <Link href="/seguranca-e-privacidade">Segurança</Link>
           <Link href="/contato">Contato</Link>
           <Link href="/privacidade">Privacidade</Link>

@@ -1,5 +1,8 @@
 import type { MetadataRoute } from "next";
 import { appConfig } from "@/src/lib/app-config";
+import { getPublishedArticles } from "@/src/lib/marketing/public-articles";
+
+export const revalidate = 3600;
 
 const pages: Array<{
   path: string;
@@ -27,12 +30,22 @@ const pages: Array<{
   { path: "/termos", changeFrequency: "yearly", priority: 0.4 },
 ];
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
-  return pages.map((page) => ({
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const articles = await getPublishedArticles();
+  const institutional: MetadataRoute.Sitemap = pages.map((page) => ({
     url: new URL(page.path, appConfig.url).toString(),
-    lastModified,
     changeFrequency: page.changeFrequency,
     priority: page.priority,
   }));
+  if (articles.length === 0) return institutional;
+  return [
+    ...institutional,
+    { url: appConfig.url + "/artigos", changeFrequency: "weekly", priority: 0.8 },
+    ...articles.map((article) => ({
+      url: appConfig.url + "/artigos/" + article.slug,
+      lastModified: new Date(article.updatedAt),
+      changeFrequency: "monthly" as const,
+      priority: 0.75,
+    })),
+  ];
 }
