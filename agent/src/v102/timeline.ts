@@ -12,6 +12,7 @@ import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTE
 const MOTION_FRAME_BYTES = MOTION_WIDTH * MOTION_HEIGHT;
 import type { CapturedFrame } from "../types.js";
 import { GlobalVideoDiskBudget, protectVideoFiles } from "./disk-budget.js";
+import { VideoWorkLimiter, withVideoWorkSlot } from "./video-work-limiter.js";
 import {
   VIDEO_MAX_CLIP_BYTES,
   shouldPassthroughVideo,
@@ -89,9 +90,6 @@ function safeId(value: string) { return value.replace(/[^a-zA-Z0-9-]/g, ""); }
 function concatPath(value: string) { return value.replace(/\\/g, "/").replace(/'/g, "'\\''"); }
 
 
-let evidenceWorkersActive = 0;
-const evidenceWorkerWaiters: Array<() => void> = [];
-
 function evidenceConcurrency() {
   const configured = Number(process.env.MONITORIA_LOCAL_VIDEO_CONCURRENCY ?? "");
   if (Number.isFinite(configured) && configured > 0) return Math.max(1, Math.min(4, Math.floor(configured)));
@@ -99,19 +97,15 @@ function evidenceConcurrency() {
   return Math.max(1, Math.min(2, Math.floor(cpus / 4) || 1));
 }
 
-async function acquireEvidenceWorker() {
-  const limit = evidenceConcurrency();
-  if (evidenceWorkersActive >= limit) {
-    await new Promise<void>((resolve) => evidenceWorkerWaiters.push(resolve));
-  }
-  evidenceWorkersActive += 1;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    evidenceWorkersActive = Math.max(0, evidenceWorkersActive - 1);
-    evidenceWorkerWaiters.shift()?.();
-  };
+const evidenceLimiter = new VideoWorkLimiter(evidenceConcurrency);
+
+function acquireEvidenceWorker(): Promise<() => void> {
+  return evidenceLimiter.acquire();
+}
+
+/** Shared by standard, preserved, recovered and integration clip builders. */
+export function withEvidenceWorker<T>(work: () => Promise<T>): Promise<T> {
+  return withVideoWorkSlot(evidenceLimiter, work);
 }
 
 const managers = new Map<string, GlobalVideoDiskBudget>();
@@ -608,7 +602,7 @@ const fps = den ? num / den : null;
     const selected = all.filter((segment) =>
       segment.modifiedAt >= startMs - 5_000 && segment.startedAt <= endMs + 5_000
     );
-    return this.buildClipFromSegments(request, selected);
+    return withEvidenceWorker(() => this.buildClipFromSegments(request, selected));
   }
 
   private evidencePath(eventId: string) {
