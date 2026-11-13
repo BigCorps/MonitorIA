@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { VideoWorkLimiter, withVideoWorkSlot } from "../agent/src/v102/video-work-limiter.js";
 
@@ -86,4 +89,60 @@ test("todos os caminhos de build do Agent usam o limitador compartilhado", async
   assert.match(timeline, /const acquisition=acquireEvidenceWorker\(\)/);
   assert.match(early, /return withEvidenceWorker\(\(\) => builder\.call\(/);
   assert.match(runtime, /Math\.min\(concurrencyFromResources\("MONITORIA_CLIP_CONCURRENCY", 4, 4\), videoWorkCapacity\(\)\)/);
+});
+
+
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"], {
+  stdio: "ignore", timeout: 5_000,
+}).status === 0;
+
+test("processos FFmpeg reais seguem fila de uma conversão por vez", {
+  skip: !hasFfmpeg && "ffmpeg não instalado",
+  timeout: 25_000,
+}, async () => {
+  // Synthetic local input only. No RTSP, real-camera data, network or Agent.
+  const dir = await mkdtemp(path.join(os.tmpdir(), "monitoria-video-queue-"));
+  const limiter = new VideoWorkLimiter(() => 1);
+  let executing = 0;
+  let maximum = 0;
+  const sequence: number[] = [];
+
+  async function encode(index: number) {
+    return withVideoWorkSlot(limiter, async () => {
+      executing += 1;
+      maximum = Math.max(maximum, executing);
+      sequence.push(index);
+      try {
+        const output = path.join(dir, "synthetic-" + index + ".mp4");
+        await new Promise<void>((resolve, reject) => {
+          const child = spawn("ffmpeg", [
+            "-nostdin", "-hide_banner", "-loglevel", "error",
+            "-re", "-f", "lavfi",
+            "-i", "testsrc2=size=160x90:rate=10:duration=1",
+            "-map", "0:v:0", "-an",
+            "-c:v", "mpeg4", "-threads", "1",
+            "-y", output,
+          ], { stdio: "ignore" });
+          child.once("error", reject);
+          child.once("close", (code) => {
+            if (code === 0) resolve();
+            else reject(new Error("synthetic_ffmpeg_exit_" + code));
+          });
+        });
+        assert.ok((await stat(output)).size > 1000);
+      } finally {
+        executing -= 1;
+      }
+    });
+  }
+
+  try {
+    await Promise.all([encode(1), encode(2), encode(3)]);
+    assert.deepEqual(sequence, [1, 2, 3]);
+    assert.equal(maximum, 1);
+    assert.equal(limiter.pendingCount, 0);
+    assert.equal(limiter.activeCount, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
