@@ -3,7 +3,7 @@ import { PdvSequenceOutbox } from "../integrations/sequence-outbox.js";
 import { PdvActivityCaptureManager } from "../integrations/activity-capture.js";
 import {pollAndProcessPdvSaleClip} from "../integrations/sale-clip-worker.js";
 import { pdvCaptureMode } from "../integrations/capture-mode.js";
-import { activeTimeline } from "./timeline.js";
+import { activeTimeline, videoWorkCapacity } from "./timeline.js";
 import { integrationClipInspection } from "../integrations/clip-inspection.js";
 import path from "node:path";
 import { rm } from "node:fs/promises";
@@ -534,7 +534,7 @@ async function processClip(service: V102Service, request: any) {
 async function tickClipsV102(this: V102Service) {
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token) return;
   const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
-  const maxWorkers = concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4);
+  const maxWorkers = Math.min(concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4), videoWorkCapacity());
   let free = Math.max(0, maxWorkers - workers.size);
 
   while (free > 0) {
