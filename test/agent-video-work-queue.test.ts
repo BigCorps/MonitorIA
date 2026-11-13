@@ -89,6 +89,8 @@ test("todos os caminhos de build do Agent usam o limitador compartilhado", async
   assert.match(timeline, /const acquisition=acquireEvidenceWorker\(\)/);
   assert.match(early, /return withEvidenceWorker\(\(\) => builder\.call\(/);
   assert.match(runtime, /Math\.min\(concurrencyFromResources\("MONITORIA_CLIP_CONCURRENCY", 4, 4\), videoWorkCapacity\(\)\)/);
+  assert.match(runtime, /this\.__v102ClipTickBusy = true;/);
+  assert.match(runtime, /this\.__v102ClipTickBusy = false;/);
 });
 
 
