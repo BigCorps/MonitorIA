@@ -34,6 +34,9 @@ const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export type PdvMonitoringSnapshot = Readonly<{
   connected: boolean;
   sales: PdvMonitoringSale[];
+  /** Exact totals for the selected range and its final calendar day, when requested. */
+  totalSalesCount?: number | null;
+  selectedDaySalesCount?: number | null;
   /** Authorized dedicated-PDV cameras, even when the period contains no sale. */
   cameraIds?:readonly string[];
 }>;
@@ -43,6 +46,8 @@ const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:
 export async function loadPdvMonitoringSales(input: Readonly<{
   organizationId: string;
   selectedCameraIds?: readonly string[];
+  /** Enables exact counts on the monitoring page; detail and navigation callers avoid extra queries. */
+  countDayFromIso?: string;
   /** Ascending is used only for the next fiscal occurrence cursor. */
   sortDirection?: "ascending" | "descending";
   fromIso: string | null;
@@ -69,6 +74,13 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const visibleFrom=floor.data?.visible_from?String(floor.data.visible_from):null;
   const effectiveFrom=visibleFrom&&Date.parse(visibleFrom)>Date.parse(fromIso)?
     visibleFrom:fromIso;
+  const requestedDayFrom=input.countDayFromIso &&
+    Number.isFinite(Date.parse(input.countDayFromIso)) &&
+    Date.parse(input.countDayFromIso)>=Date.parse(fromIso) &&
+    Date.parse(input.countDayFromIso)<Date.parse(toIso)
+    ?input.countDayFromIso:null;
+  const dayLowerBound=requestedDayFrom &&
+    Date.parse(requestedDayFrom)>Date.parse(effectiveFrom)?requestedDayFrom:effectiveFrom;
   // Sem credenciais da organização não consultar orçamentos, câmeras ou vendas.
   const connection=await admin.from("pdv_legal_connections")
     .select("organization_id,status").eq("organization_id",organizationId).maybeSingle();
@@ -148,9 +160,25 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       .gte("received_at",effectiveFrom).lt("received_at",toIso);
     // Both fiscal creation and receipt times must follow the verified cutoff.
     if(visibleFrom)query=query.gte("opened_at",visibleFrom);
-    const {data,error}=await query.order("received_at",{ascending:sortDirection==="ascending"}).limit(50);
-    if(error||!data)return [];
-    return data.flatMap(row=>{
+    // A contagem usa as mesmas permissões e limites temporais da listagem,
+    // mas não transfere registros, imagens nem cupons para calcular o total.
+    async function countSales(startIso:string):Promise<number|null>{
+      let countQuery=admin.from("pdv_legal_sale_records")
+        .select("sale_id",{count:"exact",head:true})
+        .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
+        .eq("terminal_id",camera.terminalId)
+        .gte("received_at",startIso).lt("received_at",toIso);
+      if(visibleFrom)countQuery=countQuery.gte("opened_at",visibleFrom);
+      const {count,error}=await countQuery;
+      return error||typeof count!=="number"?null:count;
+    }
+    const [listResult,periodCount,dayCount]=await Promise.all([
+      query.order("received_at",{ascending:sortDirection==="ascending"}).limit(50),
+      requestedDayFrom?countSales(effectiveFrom):Promise.resolve(null),
+      requestedDayFrom&&dayLowerBound!==effectiveFrom?countSales(dayLowerBound):Promise.resolve(null),
+    ]);
+    const {data,error}=listResult;
+    const sales=(error||!data?[]:data).flatMap(row=>{
       const received=String(row.received_at??"");
       if(!received||!Number.isFinite(Date.parse(received)))return[];
       return[{
@@ -168,8 +196,20 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         hasPaymentRecord:row.has_payment_record===true,isReversed:row.is_reversed===true,
       }];
     });
+    return {sales,periodCount,dayCount:dayLowerBound===effectiveFrom?periodCount:dayCount};
   }));
-  return {connected:true,cameraIds:[...authorizedCameras.keys()],sales:results.flat().sort((a,b)=>sortDirection==="ascending"
-    ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
-    :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key)).slice(0,60)};
+  const countsComplete=!!requestedDayFrom&&results.every(row=>
+    typeof row.periodCount==="number"&&typeof row.dayCount==="number");
+  return {
+    connected:true,
+    cameraIds:[...authorizedCameras.keys()],
+    sales:results.flatMap(row=>row.sales).sort((a,b)=>sortDirection==="ascending"
+      ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
+      :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key)).slice(0,60),
+    // Não rotular uma contagem parcial como total em caso de falha de consulta.
+    totalSalesCount:requestedDayFrom?(countsComplete?
+      results.reduce((sum,row)=>sum+row.periodCount!,0):null):undefined,
+    selectedDaySalesCount:requestedDayFrom?(countsComplete?
+      results.reduce((sum,row)=>sum+row.dayCount!,0):null):undefined,
+  };
 }

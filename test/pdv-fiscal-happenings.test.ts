@@ -53,3 +53,19 @@ test("zero-confidence unreviewed camera movements are not announced as verified 
  assert.match(events,/Movimento visual inconclusivo/);
  assert.match(events,/Ocorrência não comprovada/);
 });
+
+test("monitoring totals are exact and independent of the capped fiscal cards",async()=>{
+ const [loader,page]=await Promise.all([
+  readFile(new URL("../src/pdv-legal/monitoring-sales.ts",import.meta.url),"utf8"),
+  readFile(new URL("../app/dashboard/events/page.tsx",import.meta.url),"utf8"),
+ ]);
+ assert.ok(loader.includes('.select("sale_id",{count:"exact",head:true})'));
+ assert.ok(loader.includes('.eq("organization_id",organizationId).eq("branch_code",camera.branchCode)'));
+ assert.ok(loader.includes('.eq("terminal_id",camera.terminalId)'));
+ assert.ok(loader.includes("totalSalesCount:requestedDayFrom"));
+ assert.ok(loader.includes("selectedDaySalesCount:requestedDayFrom"));
+ assert.ok(loader.includes("results.every(row=>"),"incomplete counts must not be published as exact totals");
+ assert.ok(page.includes("countDayFromIso:dateOnlyToIso(toDate,timeZone)"));
+ assert.ok(page.includes("const pdvHeading=pdvCountKnown"));
+ assert.ok(page.includes("pdvTotal>pdv.sales.length"),"display limit is not the period total");
+});

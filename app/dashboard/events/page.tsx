@@ -132,8 +132,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         selectedCameraIds:eligibleCameras,
         fromIso:dateOnlyToIso(fromDate,timeZone),
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
+        countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined,
       })
-    : {connected:false,sales:[],cameraIds:[]};
+    : {connected:false,sales:[],cameraIds:[],totalSalesCount:null,selectedDaySalesCount:null};
 
   // Cameras configured exclusively for fiscal integrations have one customer
   // experience: each sale is the occurrence, never a duplicate camera event.
@@ -144,6 +145,17 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
     :new Map();
 
+  // The fiscal list is capped for responsiveness; never use its length as a total.
+  const pdvTotal=pdv.totalSalesCount;
+  const pdvDayTotal=pdv.selectedDaySalesCount;
+  const pdvCountKnown=typeof pdvTotal==="number";
+  const pdvHeading=pdvCountKnown
+    ?pdvTotal+" venda"+(pdvTotal===1?"":"s")+" do PDV"+
+      (fromDate===toDate?" em "+compactDate(toDate):
+        " no período"+(typeof pdvDayTotal==="number"?
+          " · "+pdvDayTotal+" em "+compactDate(toDate):""))
+    :pdv.sales.length+" venda"+(pdv.sales.length===1?"":"s")+" recente"+
+      (pdv.sales.length===1?"":"s")+" do PDV";
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
     ...(customDateRange
@@ -336,15 +348,18 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <div>
             <span>ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS</span>
             <h2>{pdv.connected
-              ? pdv.sales.length+" venda"+(pdv.sales.length===1?"":"s")+" do PDV"+
-                (visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos de outras câmeras":"")
+              ? pdvHeading+
+                (visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos de outras câmeras nesta página":"")
               : result.total+" registro"+(result.total===1?"":"s")+" de câmera"}
             </h2>
             <p className={styles.resultNote}>
               {pdv.connected
                 ?"Cada venda reúne os dados do caixa e as imagens registradas no mesmo período. Abra a venda para revisar a análise e o vídeo disponível."
                 :"Acompanhe os acontecimentos da câmera e suas evidências visuais."}
-              {pdv.sales.length>=60?" Exibindo até 60 vendas recentes do período.":""}
+              {pdv.connected&&pdvCountKnown&&pdvTotal>pdv.sales.length
+                ?" Exibindo "+pdv.sales.length+" vendas recentes, sem limitar a contagem total.":""}
+              {pdv.connected&&!pdvCountKnown
+                ?" A contagem total está temporariamente indisponível.":""}
             </p>
           </div>
           <div className={realtimeStyles.headingMeta}>
