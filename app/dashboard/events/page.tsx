@@ -132,7 +132,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         selectedCameraIds:eligibleCameras,
         fromIso:dateOnlyToIso(fromDate,timeZone),
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
-        countDayFromIso:dateOnlyToIso(toDate,timeZone),
+        countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined,
       })
     : {connected:false,sales:[],cameraIds:[],totalSalesCount:null,selectedDaySalesCount:null};
 
