@@ -20,6 +20,6 @@ export async function GET() {
     appConfig.url + '/artigos</link><description>Guias sobre câmeras e inteligência artificial</description><language>pt-br</language>' +
     items + '</channel></rss>';
   return new Response(xml, {
-    headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=600" },
+    headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "public, s-maxage=300, stale-while-revalidate=60" },
   });
 }
