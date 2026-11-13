@@ -97,6 +97,11 @@ function evidenceConcurrency() {
   return Math.max(1, Math.min(2, Math.floor(cpus / 4) || 1));
 }
 
+/** Maximum number of video jobs this Agent may claim for local processing. */
+export function videoWorkCapacity(): number {
+  return evidenceConcurrency();
+}
+
 const evidenceLimiter = new VideoWorkLimiter(evidenceConcurrency);
 
 function acquireEvidenceWorker(): Promise<() => void> {
