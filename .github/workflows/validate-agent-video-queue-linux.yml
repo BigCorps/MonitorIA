@@ -1,0 +1,80 @@
+name: Validate Agent video queue Linux (isolated)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent/src/v102/**"
+      - "agent/src/v103/**"
+      - "test/agent-video-work-queue.test.ts"
+      - ".github/workflows/validate-agent-video-queue-linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-queue-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-standard-agent:
+    name: Standard Agent v1.0.6 offline, FIFO and FFmpeg
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout without retained credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Bun 1.3.14
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+          no-cache: true
+
+      - name: Install pinned project dependencies
+        run: npm ci
+
+      - name: Typecheck complete Agent
+        run: npx tsc --noEmit -p agent/tsconfig.json
+
+      - name: Install sandbox FFmpeg for synthetic test only
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+          command -v ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: Real-process FIFO test without RTSP or customer data
+        run: |
+          set -euo pipefail
+          node --import tsx --test test/agent-video-work-queue.test.ts
+
+      - name: Build standard Linux v1.0.6 Agent (not PDV pilot)
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          bun build ./src/index-v106.ts --compile \
+            --no-compile-autoload-dotenv \
+            --no-compile-autoload-bunfig \
+            --target=bun-linux-x64-baseline \
+            --outfile "${{ runner.temp }}/monitoria-agent-canary"
+          chmod +x "${{ runner.temp }}/monitoria-agent-canary"
+          "${{ runner.temp }}/monitoria-agent-canary" self-test | tee "${{ runner.temp }}/agent-self-test.txt"
+          grep -q 'Autoteste MonitorIA Agent v1.0.6 aprovado' "${{ runner.temp }}/agent-self-test.txt"
+
+      - name: Record candidate provenance without publishing binary
+        run: |
+          set -euo pipefail
+          printf 'Source commit: %s\n' "$GITHUB_SHA"
+          sha256sum "${{ runner.temp }}/monitoria-agent-canary"
+          echo "OFFLINE VALIDATION ONLY: no pairing, camera, RTSP, deployment, public release, or production VM changes."
