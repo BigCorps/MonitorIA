@@ -19,9 +19,11 @@ export function countProbablePdvItems(
   let possibleItems=0;
   let uncertainTracks=0;
   for(const t of o.tracks){
-    // Exclude generic objects and noisy movements from the visible estimate.
+    // Count distinct visible items once per track, even when they stayed still.
+    // A static observation requires 2 independent frame citations in the schema.
+    // Unknown and low-confidence products remain excluded.
     const known=t.probableClass!==null&&t.probableClass!=="unknown"&&t.probableClass!=="other_object";
-    const seen=t.movements.some(m=>(m.movement==="presented"||m.movement==="bagged")&&m.confidence>=0.5);
+    const seen=t.movements.some(m=>(m.movement==="on_counter"||m.movement==="presented"||m.movement==="bagged")&&m.confidence>=0.5);
     if(known&&seen&&t.confidence>=0.6)possibleItems++;
     else uncertainTracks++;
   }

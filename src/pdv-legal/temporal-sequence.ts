@@ -25,7 +25,7 @@ export const pdvTemporalSequenceSchema=z.object({
  if(value.clock.status==="measured"&&value.clock.uncertaintyMs===null)ctx.addIssue({code:"custom",message:"clock_uncertainty_required"});
 });
 export type PdvTemporalSequence=z.infer<typeof pdvTemporalSequenceSchema>;
-const movement=z.object({movement:z.enum(["presented","bagged","returned","occluded"]),evidenceIds:z.array(uuid).min(2).max(8),confidence:z.number().min(0).max(1)}).strict();
+const movement=z.object({movement:z.enum(["on_counter","presented","bagged","returned","occluded"]),evidenceIds:z.array(uuid).min(2).max(8),confidence:z.number().min(0).max(1)}).strict();
 export const pdvTemporalObservationSchema=z.object({
  version:z.literal(1),sessionActivity:z.enum(["checkout","abandoned","uncertain"]),
  tracks:z.array(z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),confidence:z.number().min(0).max(1),
@@ -53,7 +53,9 @@ export function assessPdvTemporalObservation(rawSequence:unknown,rawObservation:
    if(frames.some((f,i)=>i>0&&f.offsetMs<=frames[i-1]!.offsetMs))return invalid();
    const when=frames[frames.length-1]!.offsetMs;
    if(when<=last)return invalid();last=when;
-   samples.push({observationId:`${track.trackId}-${index}`,trackId:track.trackId,movement:m.movement,
+   // Static visual presence on the counter is NOT a purchase/transfer
+   // crossing. Keep it for UI counts, never send it into fiscal reconciliation.
+   if(m.movement!=="on_counter")samples.push({observationId:`${track.trackId}-${index}`,trackId:track.trackId,movement:m.movement,
     timestamp:new Date(Date.parse(s.startedAt)+when).toISOString(),confidence:Math.min(track.confidence,m.confidence)});
   }
  }

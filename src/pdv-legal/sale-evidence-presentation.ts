@@ -14,12 +14,14 @@ const categories:Record<string,string>={
   unknown:"objeto não identificado",
 };
 const actions:Record<string,string>={
+  on_counter:"permaneceu visível sobre o balcão",
   presented:"foi aparentemente apresentado no balcão",
   bagged:"pareceu ser colocado na área de saída",
   returned:"pareceu ter sido devolvido",
   occluded:"ficou possivelmente encoberto",
 };
 const movementLabels:Record<string,string>={
+  on_counter:"Produto possivelmente observado sobre o balcão",
   presented:"Objeto possivelmente apresentado no balcão",
   bagged:"Objeto possivelmente colocado na área de saída",
   returned:"Objeto possivelmente devolvido",
@@ -90,7 +92,7 @@ export function summarizePdvTemporalObservation(raw:unknown):{
     .map(u=>uncertaintyLabels[u]??"limitações das imagens");
   const caution=uncertain.length?
     " Há limitações como "+uncertain.join(" e ")+".":" A continuidade entre quadros não é garantida.";
-  const intro="Nas imagens amostradas, a IA sugeriu os seguintes movimentos: ";
+  const intro="Nas imagens amostradas, a IA sugeriu estas observações de produtos e movimentos: ";
   const closing=" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
   // Never truncate a trajectory in mid-sentence. Keep the two or three full
   // observations which fit together with the mandatory uncertainty/receipt
