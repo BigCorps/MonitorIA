@@ -13,6 +13,7 @@ import path from "node:path";
 import { CircularClipBuffer } from "../clip-buffer.js";
 import {
   CameraTimeline,
+  withEvidenceWorker,
   type TimelineBuiltClip,
   type TimelineClipRequest,
 } from "../v102/timeline.js";
@@ -605,11 +606,12 @@ async function buildFromPinnedSources(
     `Gerando vídeo ${request.eventId} a partir de ${selected.length} segmento(s) fixados durante o acontecimento.`,
   );
 
-  return builder.call(
+  // Pinned evidence uses the same FIFO admission control as normal clip jobs.
+  return withEvidenceWorker(() => builder.call(
     timeline,
     request,
     selected,
-  ) as Promise<TimelineBuiltClip>;
+  ) as Promise<TimelineBuiltClip>);
 }
 
 async function releaseSession(
