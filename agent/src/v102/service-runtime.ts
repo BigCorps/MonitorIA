@@ -532,24 +532,31 @@ async function processClip(service: V102Service, request: any) {
 }
 
 async function tickClipsV102(this: V102Service) {
-  if (this.shuttingDown || this.unauthorized || !this.config || !this.token) return;
-  const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
-  const maxWorkers = Math.min(concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4), videoWorkCapacity());
-  let free = Math.max(0, maxWorkers - workers.size);
+  // Two overlapping polls could both observe a free slot while waiting on
+  // the API and claim more jobs than the CPU budget permits.
+  if (this.shuttingDown || this.unauthorized || !this.config || !this.token || this.__v102ClipTickBusy) return;
+  this.__v102ClipTickBusy = true;
+  try {
+    const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
+    const maxWorkers = Math.min(concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4), videoWorkCapacity());
+    let free = Math.max(0, maxWorkers - workers.size);
 
-  while (free > 0) {
-    let payload: any;
-    try {
-      payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
-    } catch (error) {
-      if (classify(error) === "unauthorized") this.handleUnauthorized();
-      return;
+    while (free > 0) {
+      let payload: any;
+      try {
+        payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
+      } catch (error) {
+        if (classify(error) === "unauthorized") this.handleUnauthorized();
+        return;
+      }
+      const request = payload?.request;
+      if (!request) return;
+      const task = processClip(this, request).finally(() => workers.delete(task));
+      workers.add(task);
+      free -= 1;
     }
-    const request = payload?.request;
-    if (!request) return;
-    const task = processClip(this, request).finally(() => workers.delete(task));
-    workers.add(task);
-    free -= 1;
+  } finally {
+    this.__v102ClipTickBusy = false;
   }
 }
 
