@@ -45,6 +45,17 @@ export function selectPdvRepresentativeFrames<T>(frames:readonly T[]):T[]{
   return [frames[0]!,frames[Math.floor(last/2)]!,frames[last]!];
 }
 
+/** Thumbnail only: prefer the intermediate evidence frame, not the clip preview
+ * or the initial frame (which often shows an empty checkout). Preserve the
+ * full first/middle/last gallery on the detailed sale page. For two frames,
+ * use the second; with one, use the available frame. */
+export function selectPdvSaleThumbnailFrame<T>(
+  frames:readonly T[],
+  fallback:T|null=null,
+):T|null {
+  return frames[Math.floor(frames.length/2)]??fallback;
+}
+
 export function summarizePdvTemporalObservation(raw:unknown):{
   description:string;movements:string[];
 }|null{
