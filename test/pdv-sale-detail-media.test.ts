@@ -63,6 +63,18 @@ test("gera relato útil com sequências e incerteza, sem reanalisar nem inventar
  assert.notEqual(result.description,LEGACY_PDV_GENERIC_SUMMARY);
 });
 
+test("relato menciona item parado visível no balcão sem inventar deslocamento",()=>{
+ const stationary={version:1,sessionActivity:"checkout",
+  tracks:[{trackId:"pack-1",confidence:.92,probableClass:"packaged_item",
+   movements:[{movement:"on_counter",evidenceIds:[uuid(1),uuid(2)],confidence:.9}]}],
+  uncertainties:[]};
+ const summary=summarizePdvTemporalObservation(stationary);
+ assert.ok(summary);
+ assert.match(summary.description,/permaneceu visível sobre o balcão/);
+ assert.deepEqual(summary.movements,["Produto possivelmente observado sobre o balcão"]);
+ assert.doesNotMatch(summary.description,/foi aparentemente apresentado no balcão/);
+});
+
 test("não inventa movimento quando o modelo não registrou trajetórias",()=>{
  const result=summarizePdvTemporalObservation({version:1,sessionActivity:"uncertain",tracks:[],uncertainties:["insufficient_sequence"]});
  assert.ok(result);
