@@ -1,0 +1,94 @@
+import {
+  capabilities,
+  idempotencySchema,
+  publicRequest,
+  requestSchema,
+} from "@/src/cloud-assisted/contract";
+import {
+  failure,
+  principal,
+  readBody,
+  reply,
+  rpcFailure,
+  sameOrigin,
+} from "@/src/cloud-assisted/http";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const actor = await principal();
+    if (actor.response) return actor.response;
+    // RLS scopes every row to the caller's memberships. No organization from query strings.
+    const { data, error } = await actor.db
+      .from("cloud_assisted_requests")
+      .select(
+        "id,organization_id,site_id,mode,protocol,state,reason,revision,camera_id,agent_id,created_at,updated_at",
+      )
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) return failure("assisted_service_unavailable", 503);
+    const requests = await Promise.all(
+      (data ?? []).map(async (row) => {
+        if (!row.camera_id) return publicRequest(row, null, null);
+        const [readiness, entitlement] = await Promise.all([
+          actor.db.rpc("get_monitoria_trial_readiness", {
+            p_organization_id: row.organization_id,
+            p_camera_id: row.camera_id,
+          }),
+          actor.db
+            .from("camera_entitlements")
+            .select("monitoring_allowed,access_source,reason")
+            .eq("organization_id", row.organization_id)
+            .eq("camera_id", row.camera_id)
+            .maybeSingle(),
+        ]);
+        return publicRequest(
+          row,
+          readiness.error ? null : readiness.data,
+          entitlement.error ? null : entitlement.data,
+        );
+      }),
+    );
+    return reply({ ok: true, capabilities, requests });
+  } catch {
+    return failure("assisted_service_unavailable", 503);
+  }
+}
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) return failure("invalid_origin", 403);
+  try {
+    const actor = await principal();
+    if (actor.response) return actor.response;
+    let body: ReturnType<typeof requestSchema.parse>;
+    let key: string;
+    try {
+      body = await readBody(request, requestSchema);
+      key = idempotencySchema.parse(request.headers.get("idempotency-key"));
+    } catch {
+      return failure("invalid_request", 400);
+    }
+    const { data, error } = await createAdminClient().rpc(
+      "request_cloud_assisted_onboarding",
+      {
+        p_actor_id: actor.user.id,
+        p_site_id: body.siteId,
+        p_mode: body.mode,
+        p_protocol: body.protocol,
+        p_idempotency_key: key,
+      },
+    );
+    if (error) return rpcFailure(error.message);
+    return reply(
+      {
+        ok: true,
+        receipt: { id: data.id, revision: data.revision },
+        capabilities,
+      },
+      200,
+    );
+  } catch {
+    return failure("assisted_service_unavailable", 503);
+  }
+}
