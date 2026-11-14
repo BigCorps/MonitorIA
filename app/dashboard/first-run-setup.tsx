@@ -17,6 +17,9 @@ import { DiscoveryPanel } from "./cameras/discovery/discovery-panel";
 import { OnboardingCameraContext } from "./onboarding-camera-context";
 import { getFirstRunStatusAction } from "./first-run-status";
 import styles from "./first-run.module.css";
+import { DualRouteChooser } from "./onboarding-dual-route/dual-route-chooser";
+import { isOnboardingDualRouteEnabled } from "@/src/onboarding/dual-route/flag";
+import { appConfig } from "@/src/lib/app-config";
 
 type Props = {
   organizationName: string;
@@ -167,57 +170,8 @@ export async function FirstRunSetup({
     }
   }
 
-  return (
-    <main className="dashboard-shell">
-      <DashboardSidebar
-        organizationName={organizationName}
-        userEmail={userEmail}
-        active="overview"
-      />
-
-      <section className={`dashboard-content ${styles.content}`}>
-        <header className="dashboard-header">
-          <div>
-            <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
-            <h1>Vamos colocar a MonitorIA para funcionar</h1>
-            <p>
-              Local <strong>{site.name}</strong>. Você pode testar primeiro com
-              uma gravação ou conectar suas câmeras quando quiser.
-            </p>
-          </div>
-        </header>
-
-        <IntegrationInstallerBanner />
-
-        {message ? <div className="dashboard-message">{message}</div> : null}
-
-        <section className={styles.firstRunCard}>
-          <div
-            className={styles.firstRunProgress}
-            style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}
-            aria-label="Etapas do primeiro acesso"
-          >
-            {phases.map((item, index) => {
-              const done = index < currentIndex || phase === "done";
-              const current = index === currentIndex && phase !== "done";
-
-              return (
-                <article
-                  key={item.id}
-                  data-complete={done}
-                  data-current={current}
-                >
-                  <span>{done ? "✓" : index + 1}</span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <small>{done ? "Concluído" : current ? "Agora" : "Depois"}</small>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {phase === "connect" ? (
+  // Caminho com computador no local: instalador, código e descoberta sem alterações.
+  const localComputerRoute = (
             <div className={styles.firstRunBody}>
               <div className={styles.firstRunHeading}>
                 <span>PASSO 1 DE 4</span>
@@ -314,6 +268,72 @@ export async function FirstRunSetup({
                 </aside>
               </div>
             </div>
+  );
+
+  // Feature flag (servidor): desligada mantém exatamente o primeiro acesso atual.
+  const dualRouteEnabled = isOnboardingDualRouteEnabled();
+
+  return (
+    <main className="dashboard-shell">
+      <DashboardSidebar
+        organizationName={organizationName}
+        userEmail={userEmail}
+        active="overview"
+      />
+
+      <section className={`dashboard-content ${styles.content}`}>
+        <header className="dashboard-header">
+          <div>
+            <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
+            <h1>Vamos colocar a MonitorIA para funcionar</h1>
+            <p>
+              Local <strong>{site.name}</strong>. Você pode testar primeiro com
+              uma gravação ou conectar suas câmeras quando quiser.
+            </p>
+          </div>
+        </header>
+
+        <IntegrationInstallerBanner />
+
+        {message ? <div className="dashboard-message">{message}</div> : null}
+
+        <section className={styles.firstRunCard}>
+          <div
+            className={styles.firstRunProgress}
+            style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}
+            aria-label="Etapas do primeiro acesso"
+          >
+            {phases.map((item, index) => {
+              const done = index < currentIndex || phase === "done";
+              const current = index === currentIndex && phase !== "done";
+
+              return (
+                <article
+                  key={item.id}
+                  data-complete={done}
+                  data-current={current}
+                >
+                  <span>{done ? "✓" : index + 1}</span>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <small>{done ? "Concluído" : current ? "Agora" : "Depois"}</small>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {phase === "connect" ? (
+            dualRouteEnabled ? (
+              <DualRouteChooser
+                localRoute={localComputerRoute}
+                siteName={site.name}
+                defaultCameraCount={defaultCameraCount}
+                whatsappNumber={appConfig.whatsappNumber}
+              />
+            ) : (
+              localComputerRoute
+            )
           ) : null}
 
           {phase === "discover" ? (
