@@ -23,8 +23,8 @@ export function cloudGatewayEnabled(
   return value === "true";
 }
 /** Structural implementation of Claude's interface, without copying components
- * or importing files from an unmerged branch. Extra intake fields stay local:
- * only an enum-derived mode, unknown protocol and authorized site leave browser. */
+ * or importing files from an unmerged branch. Only allowlisted, non-secret equipment hints accompany the request:
+ * no notes, credentials, addresses or video URLs leave the browser. */
 export function createCloudAssistedGateway(options: {
   siteId: string;
   idempotencyKey: string;
@@ -94,6 +94,13 @@ export function createCloudAssistedGateway(options: {
       contractVersion: string;
       route: string;
       systemKind: string;
+      brand?: string;
+      brandOther?: string;
+      model?: string;
+      appName?: string;
+      providerName?: string;
+      viewingPlace?: string;
+      cameraCount?: number;
     }) {
       const rejected = {
         kind: "rejected" as const,
@@ -128,6 +135,17 @@ export function createCloudAssistedGateway(options: {
             mode:
               intake.systemKind === "vms" ? "vms_assisted" : "cloud_assisted",
             protocol: "other",
+            ...(typeof intake.cameraCount === "number" && typeof intake.brand === "string" &&
+              typeof intake.viewingPlace === "string" ? { equipment: {
+              systemKind: intake.systemKind,
+              brand: intake.brand,
+              brandOther: intake.brandOther ?? "",
+              model: intake.model ?? "",
+              appName: intake.appName ?? "",
+              providerName: intake.providerName ?? "",
+              viewingPlace: intake.viewingPlace,
+              cameraCount: intake.cameraCount,
+            }} : {}),
           }),
         });
         if (!response.ok) return rejected;
