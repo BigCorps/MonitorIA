@@ -14,6 +14,7 @@ import {
   sameOrigin,
 } from "@/src/cloud-assisted/http";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { deliverCloudAssistedAlert } from "@/src/lib/cloud-assisted-notification";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -85,7 +86,8 @@ export async function POST(request: Request) {
     } catch {
       return failure("invalid_request", 400);
     }
-    const { data, error } = await createAdminClient().rpc(
+    const admin = createAdminClient();
+    const { data, error } = await admin.rpc(
       "request_cloud_assisted_onboarding",
       {
         p_actor_id: actor.user.id,
@@ -96,6 +98,21 @@ export async function POST(request: Request) {
       },
     );
     if (error) return rpcFailure(error.message);
+    // Persist only validated equipment hints, never notes, credentials or source URLs.
+    // The RPC has already verified the request belongs to this authenticated owner/admin.
+    if (body.equipment) {
+      const { error: equipmentError } = await admin.from("cloud_assisted_requests")
+        .update({ equipment: body.equipment })
+        .eq("id", data.id).eq("email_status", "pending");
+      if (equipmentError) console.error("[cloud-assisted] equipment save failed:", equipmentError.code);
+    }
+    try {
+      // One reserved claim per request. Sending failure cannot undo the accepted request;
+      // the guarded cron will retry failures without creating duplicate requests.
+      await deliverCloudAssistedAlert(data.id);
+    } catch {
+      console.error("[cloud-assisted] email alert processing failed");
+    }
     return reply(
       {
         ok: true,
