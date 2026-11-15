@@ -1,10 +1,28 @@
 import { z } from "zod";
 
+// Only non-secret equipment hints are sent to the server. Never accept
+// URLs, IP addresses, passwords, tokens, or the free-text notes field.
+const safeHint = z.string().trim().max(80).refine(
+  (value) => !/[:][/][/]|(?:^|[^0-9])(?:[0-9]{1,3}[.]){3}[0-9]{1,3}(?:[^0-9]|$)|password|senha|token|@/i.test(value),
+  "unsafe_equipment_hint",
+);
+export const cloudEquipmentSchema = z.object({
+  systemKind: z.enum(["dvr_nvr", "vms", "app_camera", "cloud_recording", "direct_connection", "unknown"]),
+  brand: safeHint,
+  brandOther: safeHint,
+  model: safeHint,
+  appName: safeHint,
+  providerName: safeHint,
+  viewingPlace: z.enum(["phone", "tv_monitor", "monitoring_company", "browser", "unknown"]),
+  cameraCount: z.number().int().min(1).max(64),
+}).strict();
+
 export const requestSchema = z
   .object({
     siteId: z.string().uuid(),
     mode: z.enum(["cloud_assisted", "vms_assisted"]),
     protocol: z.enum(["rtsp", "rtmp", "other"]),
+    equipment: cloudEquipmentSchema.optional(),
   })
   .strict();
 export const idempotencySchema = z.string().uuid();
