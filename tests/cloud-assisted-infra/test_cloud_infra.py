@@ -91,4 +91,15 @@ class FirewallApprovalTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'stale_firewall_approval'):cloudctl.firewall()
                 call.assert_not_called()
 
+class WindowsCheckoutTests(unittest.TestCase):
+    def test_git_windows_checkout_preserves_exact_linux_script_bytes(self):
+        repo=BASE.parents[1]
+        names=['infra/cloud-assisted/bootstrap-host.sh','infra/cloud-assisted/cloudctl.py','infra/cloud-assisted/runtime-ipc.py']
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(['git','-c','core.autocrlf=true','checkout-index','--prefix='+directory+'/',*names],cwd=repo,check=True)
+            for name in names:
+                actual=(pathlib.Path(directory)/name).read_bytes()
+                self.assertNotIn(b'\r',actual)
+                self.assertEqual(actual,subprocess.check_output(['git','show','HEAD:'+name],cwd=repo))
+
 if __name__=='__main__':unittest.main()

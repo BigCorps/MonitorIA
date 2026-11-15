@@ -51,7 +51,7 @@ $Key = Join-Path $env:USERPROFILE '.ssh\monitoria_datavirtua_ed25519'
 $Bundle = Join-Path $env:USERPROFILE ('MonitorIA-Cloud-' + $ApprovedCommit.Substring(0,12))
 ```
 
-O helper gera Ed25519 somente se ainda não existe, pelo prompt local de passphrase do ssh-keygen, sem sobrescrever chave. Confere SHA do checkout, baixa os arquivos oficiais fixados, verifica SHA256, copia somente scripts e **chave pública** para o bundle e gera FILES.sha256. Não copia chave privada nem acessa a VPS. PowerShell5.1/7 previsto; execução real no Windows ainda pendente. Se a política local impedir .ps1, revisar/assinar o script conforme a política da máquina; não desativar a proteção global.
+Os atributos Git da pasta mantêm LF mesmo no Windows; o helper recusa CRLF, arquivos não rastreados, alterações locais e extras/links no bundle. O helper gera Ed25519 somente se ainda não existe, pelo prompt local de passphrase do ssh-keygen, sem sobrescrever chave. Confere SHA do checkout, baixa os arquivos oficiais fixados, verifica SHA256, copia somente scripts e **chave pública** para o bundle e gera FILES.sha256. Não copia chave privada nem acessa a VPS. PowerShell5.1/7 previsto; execução real no Windows ainda pendente. Se a política local impedir .ps1, revisar/assinar o script conforme a política da máquina; não desativar a proteção global.
 
 ## 3. Transferir pelo acesso existente e cadastrar somente a chave pública
 

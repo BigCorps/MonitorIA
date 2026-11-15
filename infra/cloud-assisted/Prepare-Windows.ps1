@@ -43,7 +43,11 @@ foreach ($asset in $downloads) {
 }
 $tracked = @(& git -C $repoRoot ls-files -- 'infra/cloud-assisted/*.py' 'infra/cloud-assisted/*.sh' 'infra/cloud-assisted/*.js')
 if ($LASTEXITCODE -ne 0 -or $tracked.Count -eq 0) { throw 'No approved tracked cloud scripts found.' }
-foreach ($relative in $tracked) { Copy-Item -LiteralPath (Join-Path $repoRoot $relative) -Destination $out -Force }
+foreach ($relative in $tracked) {
+    $source = Join-Path $repoRoot $relative
+    if ((Get-Content -Raw -Encoding UTF8 -LiteralPath $source).Contains("`r")) { throw 'Linux script contains CRLF. Refresh checkout using the scoped LF attributes before packaging.' }
+    Copy-Item -LiteralPath $source -Destination $out -Force
+}
 Copy-Item -LiteralPath "$key.pub" -Destination (Join-Path $out 'operator.pub') -Force
 [IO.File]::WriteAllText((Join-Path $out 'COMMIT.txt'),$ExpectedCommit+"`n",[Text.Encoding]::ASCII)
 $lines = Get-ChildItem -LiteralPath $out -File | Where-Object { $_.Name -ne 'FILES.sha256' -and $_.Extension -ne '.partial' } | ForEach-Object { (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name }
