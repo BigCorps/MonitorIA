@@ -14,8 +14,18 @@ export class VideoWorkLimiter {
   get activeCount() { return this.active; }
   get pendingCount() { return this.waiting.length; }
 
-  acquire(): Promise<() => void> {
-    return new Promise((resolve) => {
+  acquire(signal?: AbortSignal): Promise<() => void> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(new Error("video_work_cancelled")); return; }
+      const abort = () => {
+        const index = this.waiting.indexOf(admit);
+        if (index >= 0) this.waiting.splice(index, 1);
+        reject(new Error("video_work_cancelled"));
+      };
+      const admit = (release: () => void) => {
+        signal?.removeEventListener("abort", abort);
+        resolve(release);
+      };
       const configured = this.capacity();
       const limit = Number.isFinite(configured)
         ? Math.max(1, Math.floor(configured))
@@ -23,9 +33,10 @@ export class VideoWorkLimiter {
 
       if (this.active < limit && this.waiting.length === 0) {
         this.active += 1;
-        resolve(this.makeRelease());
+        admit(this.makeRelease());
       } else {
-        this.waiting.push(resolve);
+        this.waiting.push(admit);
+        signal?.addEventListener("abort", abort, { once: true });
       }
     });
   }
@@ -49,9 +60,11 @@ export class VideoWorkLimiter {
 export async function withVideoWorkSlot<T>(
   limiter: VideoWorkLimiter,
   work: () => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const release = await limiter.acquire();
+  const release = await limiter.acquire(signal);
   try {
+    signal?.throwIfAborted();
     return await work();
   } finally {
     release();

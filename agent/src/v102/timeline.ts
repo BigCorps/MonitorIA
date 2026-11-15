@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { resolvePaths } from "../paths.js";
@@ -11,7 +11,9 @@ import { MOTION_HEIGHT, MOTION_WIDTH } from "../motion.js";
 import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTERVAL_MS } from "../v104/rtsp-continuity.js";
 const MOTION_FRAME_BYTES = MOTION_WIDTH * MOTION_HEIGHT;
 import type { CapturedFrame } from "../types.js";
-import { GlobalVideoDiskBudget, protectVideoFiles } from "./disk-budget.js";
+import { GlobalVideoDiskBudget, protectVideoFiles, withProtectedVideoFiles, removeVideoPathWhenUnused } from "./disk-budget.js";
+import { withVideoEventLock } from "./video-event-lock.js";
+import { runFfmpeg, type RunResult } from "./ffmpeg-process.js";
 import { VideoWorkLimiter, withVideoWorkSlot } from "./video-work-limiter.js";
 import {
   VIDEO_MAX_CLIP_BYTES,
@@ -44,6 +46,7 @@ export type TimelineEvidence = {
 export type TimelineCapturedFrame = CapturedFrame & { timeline: TimelineEvidence };
 
 export type TimelineClipRequest = {
+  signal?: AbortSignal | undefined;
   requestId: string;
   eventId: string;
   clipStartsAt: string;
@@ -64,28 +67,6 @@ export type TimelineBuiltClip = {
   segmentIds: string[];
 };
 
-type RunResult = { code: number; stdout: string; stderr: string };
-
-function run(executable: string, args: string[], timeoutMs: number): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (c) => { stdout += String(c); });
-    child.stderr?.on("data", (c) => { stderr += String(c); });
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
-    child.once("error", (e) => { clearTimeout(timer); reject(e); });
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (timedOut) return reject(new Error("A operação do FFmpeg excedeu o limite."));
-      resolve({ code: code ?? -1, stdout, stderr });
-    });
-  });
-}
-
 function safeId(value: string) { return value.replace(/[^a-zA-Z0-9-]/g, ""); }
 function concatPath(value: string) { return value.replace(/\\/g, "/").replace(/'/g, "'\\''"); }
 
@@ -104,13 +85,13 @@ export function videoWorkCapacity(): number {
 
 const evidenceLimiter = new VideoWorkLimiter(evidenceConcurrency);
 
-function acquireEvidenceWorker(): Promise<() => void> {
-  return evidenceLimiter.acquire();
+function acquireEvidenceWorker(signal?: AbortSignal): Promise<() => void> {
+  return evidenceLimiter.acquire(signal);
 }
 
 /** Shared by standard, preserved, recovered and integration clip builders. */
-export function withEvidenceWorker<T>(work: () => Promise<T>): Promise<T> {
-  return withVideoWorkSlot(evidenceLimiter, work);
+export function withEvidenceWorker<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return withVideoWorkSlot(evidenceLimiter, work, signal);
 }
 
 const managers = new Map<string, GlobalVideoDiskBudget>();
@@ -121,6 +102,13 @@ function managerFor(root: string) {
 }
 
 export class CameraTimeline {
+  private readonly videoStop = new AbortController();
+  videoWorkSignal(signal?: AbortSignal) {
+    return signal ? AbortSignal.any([signal, this.videoStop.signal]) : this.videoStop.signal;
+  }
+  private run(executable: string, args: string[], timeoutMs: number) {
+    return runFfmpeg(executable, args, timeoutMs, this.videoStop.signal);
+  }
   private process: ChildProcess | null = null;
   private directory = "";
   private dataRoot = "";
@@ -199,17 +187,20 @@ export class CameraTimeline {
     // The old motion-driven diagnostic stays capped at 30s. An explicit
     // receipt-led clip may need bounded H.265-to-H.264 transcoding on Linux.
     const budget=request.timeBudgetMs===120000?120000:30000;
-    const deadline=Date.now()+budget;let cancelled=false;
-    let timer:NodeJS.Timeout|undefined;
-    const acquisition=acquireEvidenceWorker().then(release=>{if(cancelled){release();throw new Error("pdv_capture_deadline");}return release;});
-    const release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));
-    try{const startMs=Date.parse(request.clipStartsAt),endMs=Date.parse(request.clipEndsAt);
-      const all=await this.waitForSegments(endMs-500),selected=all.filter(segment=>segment.modifiedAt>=startMs-5000&&segment.startedAt<=endMs+5000);
-      return await this.buildClipFromSegments(request,selected,deadline);
-    }catch{
-      await rm(path.join(os.tmpdir(),"MonitorIA","clips",request.requestId),{recursive:true,force:true}).catch(()=>undefined);
+    const deadline = Date.now() + budget;
+    const signal = AbortSignal.any([this.videoStop.signal, AbortSignal.timeout(30_000), ...(request.signal ? [request.signal] : [])]);
+    const release = await acquireEvidenceWorker(signal);
+    try {
+      return await withProtectedVideoFiles([this.directory], async () => {
+        signal.throwIfAborted();
+        const startMs = Date.parse(request.clipStartsAt), endMs = Date.parse(request.clipEndsAt);
+        const all = await this.waitForSegments(endMs - 500);
+        const selected = all.filter(segment => segment.modifiedAt >= startMs - 5000 && segment.startedAt <= endMs + 5000);
+        return this.buildClipFromSegments(request, selected, deadline);
+      });
+    } catch {
       throw new Error("pdv_capture_failed");
-    }finally{release();}
+    } finally { release(); }
   }
 
   async start() {
@@ -430,7 +421,7 @@ export class CameraTimeline {
     let s;
     let bytes: Buffer;
     try {
-      result = await run(this.options.ffmpegPath, [
+      result = await this.run(this.options.ffmpegPath, [
         "-hide_banner", "-loglevel", "error", "-ss", (offsetMs / 1000).toFixed(3),
         "-i", segment.path, "-map", "0:v:0", "-frames:v", "1", "-an",
         // O MJPEG exige faixa JPEG/full-range. Alguns builds recentes do
@@ -470,14 +461,14 @@ export class CameraTimeline {
     };
   }
 
-  private async probe(segment: Segment): Promise<VideoProbe> {
+  private async probe(segment: Segment, signal = this.videoStop.signal, timeoutMs = 10_000): Promise<VideoProbe> {
     try {
       const ffprobe = await resolveFfprobe();
-      const result = await run(ffprobe, [
+      const result = await runFfmpeg(ffprobe, [
         "-v", "error", "-select_streams", "v:0",
         "-show_entries", "stream=codec_name,width,height,avg_frame_rate,bit_rate",
         "-of", "json", segment.path,
-      ], 10_000);
+      ], timeoutMs, signal);
       if (result.code !== 0) throw new Error(result.stderr);
       const stream = JSON.parse(result.stdout)?.streams?.[0] ?? {};
 const [num = 0, den = 1] = String(stream.avg_frame_rate ?? "0/1").split("/").map(Number);
@@ -491,6 +482,7 @@ const fps = den ? num / den : null;
           ? Number(stream.bit_rate) / 1000 : null,
       };
     } catch {
+      signal.throwIfAborted();
       return { codec: null, width: null, height: null, fps: null, bitrateKbps: null };
     }
   }
@@ -500,6 +492,9 @@ const fps = den ? num / den : null;
     selected: Segment[],
     deadline?:number,
   ): Promise<TimelineBuiltClip> {
+    const signal = this.videoWorkSignal(request.signal);
+    signal.throwIfAborted();
+    const run = (executable: string, args: string[], timeoutMs: number) => runFfmpeg(executable, args, timeoutMs, signal);
     const started = Date.now();
     const cpuStarted = process.cpuUsage();
     const timeout=(normal:number)=>{if(deadline===undefined)return normal;const remaining=deadline-Date.now();if(remaining<=0)throw new Error("pdv_capture_deadline");return Math.min(normal,remaining);};
@@ -509,10 +504,11 @@ const fps = den ? num / den : null;
     // terminar de ler todos eles. Isso vale tanto para ring quanto para cópias
     // fixadas de evidência.
     const releaseSources = protectVideoFiles(selected.map((segment) => segment.path));
+    let work: string | undefined;
     try {
-      const work = path.join(os.tmpdir(), "MonitorIA", "clips", request.requestId);
-      await rm(work, { recursive: true, force: true });
-      await mkdir(work, { recursive: true,...(deadline!==undefined?{mode:0o700}:{}) });
+      const parent = path.join(os.tmpdir(), "MonitorIA", "clips");
+      await mkdir(parent, { recursive: true });
+      work = await mkdtemp(path.join(parent, `${safeId(request.requestId)}-`));
       const concatFile = path.join(work, "segments.txt");
       const output = path.join(work, "clip.mp4");
       await writeFile(
@@ -528,7 +524,8 @@ const fps = den ? num / den : null;
           (selected[0]?.startedAt ?? Date.parse(request.clipStartsAt))) / 1000,
       );
       const sourceKbpsFromBytes = (totalSourceBytes * 8) / selectedSpanSeconds / 1000;
-      const probe = await this.probe(selected[0]!);
+      const probe = await this.probe(selected[0]!, signal, timeout(10_000));
+      signal.throwIfAborted();
       if (probe.bitrateKbps === null) probe.bitrateKbps = sourceKbpsFromBytes;
       const passthrough = shouldPassthroughVideo(probe);
 
@@ -595,19 +592,30 @@ const fps = den ? num / den : null;
         outputBitrateKbps: (out.size * 8) / Math.max(1, request.durationSeconds) / 1000,
         segmentIds: selected.map((segment) => segment.name),
       };
+    } catch (error) {
+      if (work) await rm(work, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
     } finally {
       releaseSources();
     }
   }
 
   async buildClip(request: TimelineClipRequest): Promise<TimelineBuiltClip> {
-    const startMs = Date.parse(request.clipStartsAt);
-    const endMs = Date.parse(request.clipEndsAt);
-    const all = await this.waitForSegments(endMs - 500);
-    const selected = all.filter((segment) =>
-      segment.modifiedAt >= startMs - 5_000 && segment.startedAt <= endMs + 5_000
-    );
-    return withEvidenceWorker(() => this.buildClipFromSegments(request, selected));
+    const signal = this.videoWorkSignal(request.signal);
+    const releaseDiscovery = protectVideoFiles([this.directory]);
+    try {
+      signal.throwIfAborted();
+      const startMs = Date.parse(request.clipStartsAt);
+      const endMs = Date.parse(request.clipEndsAt);
+      const all = await this.waitForSegments(endMs - 500);
+      const selected = all.filter(segment => segment.modifiedAt >= startMs - 5_000 && segment.startedAt <= endMs + 5_000);
+      // Register before admission, synchronously with selection. The directory
+      // lease is only for discovery; selected leases survive the queued promise.
+      const pending = withProtectedVideoFiles(selected.map(segment => segment.path), () =>
+        withEvidenceWorker(() => this.buildClipFromSegments(request, selected), signal));
+      releaseDiscovery();
+      return await pending;
+    } finally { releaseDiscovery(); }
   }
 
   private evidencePath(eventId: string) {
@@ -634,60 +642,67 @@ const fps = den ? num / den : null;
   }
 
   private async pinEvidenceSources(eventId: string, request: TimelineClipRequest) {
-    const startMs = Date.parse(request.clipStartsAt);
-    const endMs = Date.parse(request.clipEndsAt);
-    const all = await this.waitForSegments(endMs - 500);
-    const selected = all.filter((segment) =>
-      segment.modifiedAt >= startMs - 5_000 && segment.startedAt <= endMs + 5_000
-    );
-    if (!selected.length) throw new Error("A timeline não possui segmentos para fixar a evidência.");
-
-    const sourceDirectory = this.evidenceSourceDirectory(eventId);
-    await rm(sourceDirectory, { recursive: true, force: true });
-    await mkdir(sourceDirectory, { recursive: true });
-    await writeFile(path.join(sourceDirectory, ".building"), new Date().toISOString(), "utf8");
-
-    // Protege os segmentos do ring durante a cópia. Sem isto, a poda global
-    // poderia remover um arquivo entre o stat e o copyFile quando o disco
-    // estivesse sob pressão.
-    const releaseSources = protectVideoFiles(selected.map((segment) => segment.path));
+    const releaseDiscovery = protectVideoFiles([this.directory]);
     try {
-      // O manifesto nasce ANTES das cópias. Se o processo cair entre dois
-      // copyFile, a recuperação sabe quais destinos faltam e, enquanto o ring
-      // ainda tiver a fonte, completa a evidência sem depender da IA.
-      const manifestSegments = selected.map((segment, index) => ({
-        file: `${String(index).padStart(4, "0")}-${segment.name}`,
-        sourcePath: segment.path,
-        name: segment.name,
-        bytes: segment.bytes,
-        modifiedAt: segment.modifiedAt,
-        startedAt: segment.startedAt,
-      }));
-      await writeFile(
-        path.join(sourceDirectory, "job.json"),
-        `${JSON.stringify({ eventId, request, segments: manifestSegments }, null, 2)}\n`,
-        "utf8",
+      const startMs = Date.parse(request.clipStartsAt);
+      const endMs = Date.parse(request.clipEndsAt);
+      const all = await this.waitForSegments(endMs - 500);
+      const selected = all.filter((segment) =>
+        segment.modifiedAt >= startMs - 5_000 && segment.startedAt <= endMs + 5_000
       );
+      if (!selected.length) throw new Error("A timeline não possui segmentos para fixar a evidência.");
 
-      const pinned: Segment[] = [];
-      for (const segment of manifestSegments) {
-        const destination = path.join(sourceDirectory, segment.file);
-        // Cópia real, não hard-link: orçamento de disco e remoção passam a
-        // refletir bytes efetivamente independentes em Windows e Linux.
-        await copyFile(segment.sourcePath, destination);
-        const info = await stat(destination);
-        pinned.push({
-          path: destination,
+      const sourceDirectory = this.evidenceSourceDirectory(eventId);
+
+      // Protege os segmentos do ring durante a cópia. Sem isto, a poda global
+      // poderia remover um arquivo entre o stat e o copyFile quando o disco
+      // estivesse sob pressão.
+      const releaseSources = protectVideoFiles(selected.map((segment) => segment.path));
+      releaseDiscovery();
+      let releaseDestination: (() => void) | undefined;
+      try {
+        await removeVideoPathWhenUnused(sourceDirectory, () => rm(sourceDirectory, { recursive: true, force: true }));
+        releaseDestination = protectVideoFiles([sourceDirectory]);
+        await mkdir(sourceDirectory, { recursive: true });
+        await writeFile(path.join(sourceDirectory, ".building"), new Date().toISOString(), "utf8");
+        // O manifesto nasce ANTES das cópias. Se o processo cair entre dois
+        // copyFile, a recuperação sabe quais destinos faltam e, enquanto o ring
+        // ainda tiver a fonte, completa a evidência sem depender da IA.
+        const manifestSegments = selected.map((segment, index) => ({
+          file: `${String(index).padStart(4, "0")}-${segment.name}`,
+          sourcePath: segment.path,
           name: segment.name,
-          bytes: info.size,
+          bytes: segment.bytes,
           modifiedAt: segment.modifiedAt,
           startedAt: segment.startedAt,
-        });
+        }));
+        await writeFile(
+          path.join(sourceDirectory, "job.json"),
+          `${JSON.stringify({ eventId, request, segments: manifestSegments }, null, 2)}\n`,
+          "utf8",
+        );
+
+        const pinned: Segment[] = [];
+        for (const segment of manifestSegments) {
+          const destination = path.join(sourceDirectory, segment.file);
+          // Cópia real, não hard-link: orçamento de disco e remoção passam a
+          // refletir bytes efetivamente independentes em Windows e Linux.
+          await copyFile(segment.sourcePath, destination);
+          const info = await stat(destination);
+          pinned.push({
+            path: destination,
+            name: segment.name,
+            bytes: info.size,
+            modifiedAt: segment.modifiedAt,
+            startedAt: segment.startedAt,
+          });
+        }
+        return { segments: pinned, release: protectVideoFiles([sourceDirectory]) };
+      } finally {
+        releaseDestination?.();
+        releaseSources();
       }
-      return pinned;
-    } finally {
-      releaseSources();
-    }
+    } finally { releaseDiscovery(); }
   }
 
   private async buildPinnedClip(request: TimelineClipRequest, selected: Segment[]) {
@@ -701,51 +716,58 @@ const fps = den ? num / den : null;
     endedAt: string,
     maxAllowedSeconds?: number | null,
   ) {
-    if (!this.evidenceRoot) return;
-    const finalPath = this.evidencePath(eventId);
-    try {
-      const existing = await stat(finalPath);
-      if (existing.size > 10_000) return;
-    } catch { /* ainda não existe */ }
+    return withVideoEventLock(this.evidenceSourceDirectory(eventId), async () => {
+      this.videoStop.signal.throwIfAborted();
+      if (!this.evidenceRoot) return;
+      const finalPath = this.evidencePath(eventId);
+      try {
+        const existing = await stat(finalPath);
+        if (existing.size > 10_000) return;
+      } catch { /* ainda não existe */ }
 
-    const window = this.clipWindow(startedAt, endedAt, maxAllowedSeconds);
-    const request: TimelineClipRequest = {
-      requestId: `local-${safeId(eventId)}`,
-      eventId,
-      ...window,
-    };
-    const pinned = await this.pinEvidenceSources(eventId, request);
-    const sourceDirectory = this.evidenceSourceDirectory(eventId);
-    const releaseWorker = await acquireEvidenceWorker();
-    let completed = false;
-
-    try {
-      const built = await this.buildPinnedClip(request, pinned);
-      await mkdir(this.evidenceRoot, { recursive: true });
-      await rm(finalPath, { force: true });
-      await rename(built.path, finalPath);
-      await writeFile(`${finalPath}.json`, `${JSON.stringify({
-        ...built,
-        path: finalPath,
+      const window = this.clipWindow(startedAt, endedAt, maxAllowedSeconds);
+      const request: TimelineClipRequest = {
+        requestId: `local-${safeId(eventId)}`,
         eventId,
-        clipStartsAt: request.clipStartsAt,
-        clipEndsAt: request.clipEndsAt,
-        createdAt: new Date().toISOString(),
-      }, null, 2)}\n`, "utf8");
-      await rm(path.dirname(built.path), { recursive: true, force: true });
-      completed = true;
-      this.options.log(`Vídeo local do evento ${eventId} fixado independentemente da IA.`);
-    } finally {
-      releaseWorker();
-      if (completed) {
-        await rm(sourceDirectory, { recursive: true, force: true });
-      } else {
-        // Mantém TS + job.json para a recuperação periódica; remove apenas a
-        // trava de build para permitir nova tentativa e poda em pressão real.
-        await rm(path.join(sourceDirectory, ".building"), { force: true });
+        ...window,
+      };
+      const pinnedLease = await this.pinEvidenceSources(eventId, request);
+      const pinned = pinnedLease.segments;
+      const sourceDirectory = this.evidenceSourceDirectory(eventId);
+      const releaseSources = pinnedLease.release;
+      let releaseWorker: (() => void) | undefined;
+      let completed = false;
+
+      try {
+        releaseWorker = await acquireEvidenceWorker(this.videoStop.signal);
+        const built = await this.buildPinnedClip(request, pinned);
+        await mkdir(this.evidenceRoot, { recursive: true });
+        await rm(finalPath, { force: true });
+        await rename(built.path, finalPath);
+        await writeFile(`${finalPath}.json`, `${JSON.stringify({
+          ...built,
+          path: finalPath,
+          eventId,
+          clipStartsAt: request.clipStartsAt,
+          clipEndsAt: request.clipEndsAt,
+          createdAt: new Date().toISOString(),
+        }, null, 2)}\n`, "utf8");
+        await rm(path.dirname(built.path), { recursive: true, force: true });
+        completed = true;
+        this.options.log(`Vídeo local do evento ${eventId} fixado independentemente da IA.`);
+      } finally {
+        releaseWorker?.();
+        releaseSources();
+        if (completed) {
+          await removeVideoPathWhenUnused(sourceDirectory, () => rm(sourceDirectory, { recursive: true, force: true }));
+        } else {
+          // Mantém TS + job.json para a recuperação periódica; remove apenas a
+          // trava de build para permitir nova tentativa e poda em pressão real.
+          await rm(path.join(sourceDirectory, ".building"), { force: true });
+        }
+        await managerFor(this.dataRoot).prune(Date.now() - timelineRetentionMs());
       }
-      await managerFor(this.dataRoot).prune(Date.now() - timelineRetentionMs());
-    }
+    });
   }
 
   private async recoverPreservedEvidence() {
@@ -758,67 +780,75 @@ const fps = den ? num / den : null;
       for (const entry of entries) {
       if (!entry.isDirectory() || !entry.name.endsWith(".sources")) continue;
       const sourceDirectory = path.join(this.evidenceRoot, entry.name);
-      try {
-        await writeFile(path.join(sourceDirectory, ".building"), new Date().toISOString(), "utf8");
-        const job = JSON.parse(await readFile(path.join(sourceDirectory, "job.json"), "utf8"));
-        const metadata = Array.isArray(job.segments) ? job.segments : [];
-        const selected: Segment[] = [];
-        for (const [index, rawMeta] of metadata.entries()) {
-          const meta = rawMeta && typeof rawMeta === "object" ? rawMeta as Record<string, unknown> : {};
-          const file = typeof meta.file === "string" && meta.file.endsWith(".ts")
-            ? meta.file
-            : `${String(index).padStart(4, "0")}-${String(meta.name ?? `segment-${index}.ts`)}`;
-          const full = path.join(sourceDirectory, path.basename(file));
-
-          let info;
-          try {
-            info = await stat(full);
-          } catch {
-            const sourcePath = typeof meta.sourcePath === "string" ? meta.sourcePath : "";
-            if (!sourcePath) throw new Error(`fonte ausente para ${file}`);
-            const releaseSource = protectVideoFiles([sourcePath]);
-            try {
-              await copyFile(sourcePath, full);
-              info = await stat(full);
-            } finally {
-              releaseSource();
-            }
-          }
-
-          selected.push({
-            path: full,
-            name: String(meta.name ?? file),
-            bytes: info.size,
-            modifiedAt: Number(meta.modifiedAt ?? info.mtimeMs),
-            startedAt: Number(meta.startedAt ?? (info.mtimeMs - SEGMENT_SECONDS * 1000)),
-          });
-        }
-        if (!selected.length) throw new Error("sem segmentos fixados");
-        const releaseWorker = await acquireEvidenceWorker();
-        let built: TimelineBuiltClip;
+      await withVideoEventLock(sourceDirectory, async () => {
+        if (this.videoStop.signal.aborted) return;
+        const releaseDirectory = protectVideoFiles([sourceDirectory]);
         try {
-          built = await this.buildPinnedClip(job.request as TimelineClipRequest, selected);
-        } finally {
-          releaseWorker();
-        }
-        const finalPath = this.evidencePath(String(job.eventId));
-        await rm(finalPath, { force: true });
-        await rename(built.path, finalPath);
-        await writeFile(`${finalPath}.json`, `${JSON.stringify({
-          ...built,
-          path: finalPath,
-          eventId: String(job.eventId),
-          clipStartsAt: job.request.clipStartsAt,
-          clipEndsAt: job.request.clipEndsAt,
-          recoveredAt: new Date().toISOString(),
-        }, null, 2)}\n`, "utf8");
-        await rm(path.dirname(built.path), { recursive: true, force: true });
-        await rm(sourceDirectory, { recursive: true, force: true });
-        this.options.log(`Vídeo local ${job.eventId} recuperado após reinício.`);
-      } catch (error) {
-        await rm(path.join(sourceDirectory, ".building"), { force: true }).catch(() => undefined);
-        this.options.log(`Evidência de vídeo pendente será mantida para nova recuperação: ${error instanceof Error ? error.message : String(error)}`);
-      }
+          await writeFile(path.join(sourceDirectory, ".building"), new Date().toISOString(), "utf8");
+          const job = JSON.parse(await readFile(path.join(sourceDirectory, "job.json"), "utf8"));
+          const metadata = Array.isArray(job.segments) ? job.segments : [];
+          const selected: Segment[] = [];
+          for (const [index, rawMeta] of metadata.entries()) {
+            const meta = rawMeta && typeof rawMeta === "object" ? rawMeta as Record<string, unknown> : {};
+            const file = typeof meta.file === "string" && meta.file.endsWith(".ts")
+              ? meta.file
+              : `${String(index).padStart(4, "0")}-${String(meta.name ?? `segment-${index}.ts`)}`;
+            const full = path.join(sourceDirectory, path.basename(file));
+
+            let info;
+            try {
+              info = await stat(full);
+            } catch {
+              const sourcePath = typeof meta.sourcePath === "string" ? meta.sourcePath : "";
+              if (!sourcePath) throw new Error(`fonte ausente para ${file}`);
+              const releaseSource = protectVideoFiles([sourcePath]);
+              try {
+                await copyFile(sourcePath, full);
+                info = await stat(full);
+              } finally {
+                releaseSource();
+              }
+            }
+
+            selected.push({
+              path: full,
+              name: String(meta.name ?? file),
+              bytes: info.size,
+              modifiedAt: Number(meta.modifiedAt ?? info.mtimeMs),
+              startedAt: Number(meta.startedAt ?? (info.mtimeMs - SEGMENT_SECONDS * 1000)),
+            });
+          }
+          if (!selected.length) throw new Error("sem segmentos fixados");
+          const releaseSources = protectVideoFiles(selected.map(segment => segment.path));
+          let releaseWorker: (() => void) | undefined;
+          let built: TimelineBuiltClip;
+          try {
+            releaseWorker = await acquireEvidenceWorker(this.videoStop.signal);
+            built = await this.buildPinnedClip(job.request as TimelineClipRequest, selected);
+          } finally {
+            releaseWorker?.();
+            releaseSources();
+          }
+          const finalPath = this.evidencePath(String(job.eventId));
+          await rm(finalPath, { force: true });
+          await rename(built.path, finalPath);
+          await writeFile(`${finalPath}.json`, `${JSON.stringify({
+            ...built,
+            path: finalPath,
+            eventId: String(job.eventId),
+            clipStartsAt: job.request.clipStartsAt,
+            clipEndsAt: job.request.clipEndsAt,
+            recoveredAt: new Date().toISOString(),
+          }, null, 2)}\n`, "utf8");
+          await rm(path.dirname(built.path), { recursive: true, force: true });
+          releaseDirectory();
+          await removeVideoPathWhenUnused(sourceDirectory, () => rm(sourceDirectory, { recursive: true, force: true }));
+          this.options.log(`Vídeo local ${job.eventId} recuperado após reinício.`);
+        } catch (error) {
+          await rm(path.join(sourceDirectory, ".building"), { force: true }).catch(() => undefined);
+          this.options.log(`Evidência de vídeo pendente será mantida para nova recuperação: ${error instanceof Error ? error.message : String(error)}`);
+        } finally { releaseDirectory(); }
+      });
       }
     } finally {
       this.evidenceRecoveryBusy = false;
@@ -847,12 +877,14 @@ const fps = den ? num / den : null;
   }
 
   async removePreservedClip(eventId: string) {
-    const file = this.evidencePath(eventId);
-    await Promise.all([
-      rm(file, { force: true }),
-      rm(`${file}.json`, { force: true }),
-      rm(this.evidenceSourceDirectory(eventId), { recursive: true, force: true }),
-    ]);
+    return withVideoEventLock(this.evidenceSourceDirectory(eventId), async () => {
+      const file = this.evidencePath(eventId);
+      await Promise.all([
+        removeVideoPathWhenUnused(file, () => rm(file, { force: true })),
+        rm(`${file}.json`, { force: true }),
+        removeVideoPathWhenUnused(this.evidenceSourceDirectory(eventId), () => rm(this.evidenceSourceDirectory(eventId), { recursive: true, force: true })),
+      ]);
+    });
   }
 
   async diskStats() {
@@ -862,6 +894,7 @@ const fps = den ? num / den : null;
   async stop() {
     if (this.stopped) return;
     this.stopped = true;
+    this.videoStop.abort();
     if (this.restartTimer) clearTimeout(this.restartTimer);
     if (this.pruneTimer) clearInterval(this.pruneTimer);
     if (this.rtspWatchdog) clearInterval(this.rtspWatchdog);

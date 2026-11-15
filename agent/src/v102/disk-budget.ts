@@ -54,10 +54,57 @@ export async function removeVideoFileWithoutCrashingV104(
   }
 }
 
+function videoPathKey(value: string) {
+  const resolved = path.resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+const deletingPaths = new Set<string>();
+const protectionChanged = new Set<() => void>();
+function overlaps(left: string, right: string) {
+  return left === right || left.startsWith(right + path.sep) || right.startsWith(left + path.sep);
+}
+export function isVideoPathProtected(file: string) {
+  const full = videoPathKey(file);
+  return [...runtimeProtectedPaths.keys()].some(protectedPath => overlaps(full, protectedPath));
+}
+
+/** Reserve synchronously before the first await, so a new lease cannot race rm. */
+export async function removeVideoPathIfUnused(file: string, remove: () => Promise<unknown>): Promise<boolean> {
+  const full = videoPathKey(file);
+  if (isVideoPathProtected(full) || [...deletingPaths].some(p => overlaps(p, full))) return false;
+  deletingPaths.add(full);
+  try { return (await remove()) !== false; }
+  finally {
+    deletingPaths.delete(full);
+    for (const notify of [...protectionChanged]) notify();
+  }
+}
+
+/** Explicit cleanup waits for queued/active readers rather than deleting their inputs. */
+export async function removeVideoPathWhenUnused(file: string, remove: () => Promise<unknown>): Promise<void> {
+  while (true) {
+    let changed!: () => void;
+    const pending = new Promise<void>(resolve => { changed = resolve; });
+    protectionChanged.add(changed);
+    try {
+      if (await removeVideoPathIfUnused(file, remove)) return;
+      await pending;
+    } finally { protectionChanged.delete(changed); }
+  }
+}
+
+export async function withProtectedVideoFiles<T>(files: string[], work: () => Promise<T>): Promise<T> {
+  const release = protectVideoFiles(files);
+  try { return await work(); } finally { release(); }
+}
+
 const runtimeProtectedPaths = new Map<string, number>();
 
 export function protectVideoFiles(paths: string[]) {
-  const unique = [...new Set(paths.map((value) => path.resolve(value)))];
+  const unique = [...new Set(paths.map(videoPathKey))];
+  if (unique.some(file => [...deletingPaths].some(p => overlaps(file, p)))) {
+    throw new Error("video_source_removing");
+  }
   for (const file of unique) {
     runtimeProtectedPaths.set(file, (runtimeProtectedPaths.get(file) ?? 0) + 1);
   }
@@ -70,6 +117,7 @@ export function protectVideoFiles(paths: string[]) {
       if (remaining <= 0) runtimeProtectedPaths.delete(file);
       else runtimeProtectedPaths.set(file, remaining);
     }
+    for (const notify of [...protectionChanged]) notify();
   };
 }
 
@@ -139,7 +187,7 @@ async function scanVideoTree(root: string, kind: VideoDiskFile["kind"]) {
           kind,
           protected:
             protectedHere ||
-            runtimeProtectedPaths.has(path.resolve(full)),
+            isVideoPathProtected(full),
           persistentPinning: persistentPinningHere,
         });
       } catch { /* removido em paralelo */ }
@@ -218,7 +266,7 @@ export class GlobalVideoDiskBudget {
   }
 
   private async removeFile(file: VideoDiskFile): Promise<boolean> {
-    const removed = await removeVideoFileWithoutCrashingV104(file.path);
+    const removed = await removeVideoPathIfUnused(file.path, () => removeVideoFileWithoutCrashingV104(file.path));
     // Locked files remain on disk and remain counted in the budget.
     // Never claim to have recovered space that Windows did not release.
     if (!removed) return false;

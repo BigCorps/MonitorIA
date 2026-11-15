@@ -17,7 +17,7 @@ import {
   type TimelineBuiltClip,
   type TimelineClipRequest,
 } from "../v102/timeline.js";
-import { protectVideoFiles } from "../v102/disk-budget.js";
+import { protectVideoFiles, withProtectedVideoFiles, removeVideoPathWhenUnused } from "../v102/disk-budget.js";
 
 type TimelineSegmentLike = {
   path: string;
@@ -300,65 +300,67 @@ async function pinThrough(
     return;
   }
 
-  const segments =
-    await timelineSegments(timeline);
+  return withProtectedVideoFiles([String((timeline as any).directory ?? ""), session.directory].filter(Boolean), async () => {
+    const segments =
+      await timelineSegments(timeline);
 
-  const selected = segments.filter(
-    (segment) =>
-      segmentBelongsToEventWindowV103(
-        segment,
-        startMs,
-        throughMs,
-      ),
-  );
-
-  for (const segment of selected) {
-    const key = `${segment.startedAt}:${segment.name}`;
-    if (session.copied.has(key)) continue;
-
-    const destination = path.join(
-      session.directory,
-      path.basename(segment.name),
+    const selected = segments.filter(
+      (segment) =>
+        segmentBelongsToEventWindowV103(
+          segment,
+          startMs,
+          throughMs,
+        ),
     );
 
-    const releaseSource =
-      protectVideoFiles([segment.path]);
+    for (const segment of selected) {
+      const key = `${segment.startedAt}:${segment.name}`;
+      if (session.copied.has(key)) continue;
 
-    try {
-      await copyFile(
-        segment.path,
-        destination,
+      const destination = path.join(
+        session.directory,
+        path.basename(segment.name),
       );
-      const info = await stat(destination);
 
-      const pinned: PinnedSegment = {
-        file: path.basename(destination),
-        name: segment.name,
-        bytes: info.size,
-        modifiedAt: segment.modifiedAt,
-        startedAt: segment.startedAt,
-      };
+      const releaseSource =
+        protectVideoFiles([segment.path]);
 
-      session.copied.set(key, pinned);
+      try {
+        await copyFile(
+          segment.path,
+          destination,
+        );
+        const info = await stat(destination);
 
-      const releaseDestination =
-        protectVideoFiles([destination]);
-      session.releases.set(
-        destination,
-        releaseDestination,
-      );
-    } finally {
-      releaseSource();
+        const pinned: PinnedSegment = {
+          file: path.basename(destination),
+          name: segment.name,
+          bytes: info.size,
+          modifiedAt: segment.modifiedAt,
+          startedAt: segment.startedAt,
+        };
+
+        session.copied.set(key, pinned);
+
+        const releaseDestination =
+          protectVideoFiles([destination]);
+        session.releases.set(
+          destination,
+          releaseDestination,
+        );
+      } finally {
+        releaseSource();
+      }
     }
-  }
 
-  await atomicJson(
-    session.manifestPath,
-    manifestFromSession(
-      session,
-      throughAt,
-    ),
-  );
+    await atomicJson(
+      session.manifestPath,
+      manifestFromSession(
+        session,
+        throughAt,
+      ),
+    );
+  });
 }
 
 function queuePin(
@@ -537,81 +539,84 @@ async function buildFromPinnedSources(
   timeline: CameraTimeline,
   request: TimelineClipRequest,
 ): Promise<TimelineBuiltClip | null> {
-  const loaded =
-    await readPinnedManifest(
+  return withProtectedVideoFiles([pinDirectory(timeline, request.eventId)], async () => {
+    timeline.videoWorkSignal(request.signal).throwIfAborted();
+    const loaded =
+      await readPinnedManifest(
+        timeline,
+        request.eventId,
+      );
+    if (!loaded) return null;
+
+    const startMs =
+      Date.parse(request.clipStartsAt);
+    const endMs =
+      Date.parse(request.clipEndsAt);
+
+    const selected: TimelineSegmentLike[] = [];
+
+    for (const segment of loaded.manifest.segments) {
+      if (
+        !segmentBelongsToEventWindowV103(
+          segment,
+          startMs,
+          endMs,
+        )
+      ) {
+        continue;
+      }
+
+      const full = path.join(
+        loaded.directory,
+        path.basename(segment.file),
+      );
+
+      try {
+        const info = await stat(full);
+        if (info.size <= 0) continue;
+
+        selected.push({
+          path: full,
+          name: segment.name,
+          bytes: info.size,
+          modifiedAt: segment.modifiedAt,
+          startedAt: segment.startedAt,
+        });
+      } catch {
+        // Uma cópia incompleta não invalida as outras.
+      }
+    }
+
+    selected.sort(
+      (left, right) =>
+        left.startedAt - right.startedAt,
+    );
+
+    if (!selected.length) {
+      return null;
+    }
+
+    const builder =
+      (timeline as any).buildClipFromSegments;
+
+    if (typeof builder !== "function") {
+      throw new Error(
+        "v103_build_clip_from_segments_contract_missing",
+      );
+    }
+
+    timelineLog(
       timeline,
-      request.eventId,
-    );
-  if (!loaded) return null;
-
-  const startMs =
-    Date.parse(request.clipStartsAt);
-  const endMs =
-    Date.parse(request.clipEndsAt);
-
-  const selected: TimelineSegmentLike[] = [];
-
-  for (const segment of loaded.manifest.segments) {
-    if (
-      !segmentBelongsToEventWindowV103(
-        segment,
-        startMs,
-        endMs,
-      )
-    ) {
-      continue;
-    }
-
-    const full = path.join(
-      loaded.directory,
-      path.basename(segment.file),
+      `Gerando vídeo ${request.eventId} a partir de ${selected.length} segmento(s) fixados durante o acontecimento.`,
     );
 
-    try {
-      const info = await stat(full);
-      if (info.size <= 0) continue;
-
-      selected.push({
-        path: full,
-        name: segment.name,
-        bytes: info.size,
-        modifiedAt: segment.modifiedAt,
-        startedAt: segment.startedAt,
-      });
-    } catch {
-      // Uma cópia incompleta não invalida as outras.
-    }
-  }
-
-  selected.sort(
-    (left, right) =>
-      left.startedAt - right.startedAt,
-  );
-
-  if (!selected.length) {
-    return null;
-  }
-
-  const builder =
-    (timeline as any).buildClipFromSegments;
-
-  if (typeof builder !== "function") {
-    throw new Error(
-      "v103_build_clip_from_segments_contract_missing",
-    );
-  }
-
-  timelineLog(
-    timeline,
-    `Gerando vídeo ${request.eventId} a partir de ${selected.length} segmento(s) fixados durante o acontecimento.`,
-  );
-
-  // Pinned evidence uses the same FIFO admission control as normal clip jobs.
-  return withEvidenceWorker(() => builder.call(
-    timeline,
-    request,
-    selected,
-  ) as Promise<TimelineBuiltClip>);
+    // Pinned evidence uses the same FIFO admission control as normal clip jobs.
+    return withProtectedVideoFiles(selected.map(segment => segment.path), () => withEvidenceWorker(() => builder.call(
+      timeline,
+      request,
+      selected,
+    ) as Promise<TimelineBuiltClip>, timeline.videoWorkSignal(request.signal)));
+  });
 }
 
 async function releaseSession(
@@ -657,13 +662,14 @@ async function releaseSession(
 
   if (removeDirectory) {
     try {
-      await rm(
-        pinDirectory(timeline, eventId),
+      const directory = pinDirectory(timeline, eventId);
+      await removeVideoPathWhenUnused(directory, () => rm(
+        directory,
         {
           recursive: true,
           force: true,
         },
-      );
+      ));
     } catch {
       // Diretório já removido.
     }
@@ -732,10 +738,10 @@ async function restorePinnedProtection(
       : Number.POSITIVE_INFINITY;
 
     if (ageMs > STALE_DELETE_MS) {
-      await rm(directory, {
+      await removeVideoPathWhenUnused(directory, () => rm(directory, {
         recursive: true,
         force: true,
-      }).catch(() => undefined);
+      })).catch(() => undefined);
       continue;
     }
 
@@ -999,6 +1005,7 @@ export function installV103EarlyEvidencePinning() {
           await buildFromPinnedSources(
             timeline,
             {
+              signal: request.signal,
               requestId:
                 request.requestId,
               eventId:
