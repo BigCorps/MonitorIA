@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Stage already-downloaded approved artifacts; no remote downloads or native builds."""
+import argparse,hashlib,json,os,shutil,sys,tarfile,tempfile
+from pathlib import Path
+from cloudctl import HOST,atomic,local_root
+MEDIA_SHA='653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee'
+AGENT_SHA='d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6'
+
+def digest(path):
+    with open(path,'rb') as source:return hashlib.file_digest(source,'sha256').hexdigest() if hasattr(hashlib,'file_digest') else streamed(source)
+def streamed(source):
+    value=hashlib.sha256()
+    for chunk in iter(lambda:source.read(1024*1024),b''):value.update(chunk)
+    return value.hexdigest()
+def unpack(archive,target):
+    root=Path(target).resolve()
+    with tarfile.open(archive,'r:gz') as tar:
+        for member in tar.getmembers():
+            dest=(root/member.name).resolve()
+            if not dest.is_relative_to(root) or member.isdev() or member.isfifo():raise ValueError('archive_rejected')
+            if member.issym() or member.islnk():
+                link=(dest.parent/member.linkname).resolve() if member.issym() else (root/member.linkname).resolve()
+                if not link.is_relative_to(root):raise ValueError('archive_link_rejected')
+            # The tar digests must be verified before this function is called.
+            tar.extract(member,root)
+
+def secure_tree(root):
+    for path in [root,*root.rglob('*')]:
+        os.chown(path,0,0,follow_symlinks=False)
+        if not path.is_symlink():path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
+
+def stage(agent,media,media_sha):
+    local_root()
+    if media_sha!=MEDIA_SHA:raise ValueError('approved_media_digest_required')
+    if digest(agent)!=AGENT_SHA or digest(media)!=media_sha:raise ValueError('artifact_digest_mismatch')
+    for archive,version,sha in [(agent,'agent-1.0.5',AGENT_SHA),(media,'mediamtx-1.21.1',media_sha)]:
+        target=Path('/opt/monitoria-cloud')/version
+        if target.exists():
+            receipt=json.loads((target/'.verified.json').read_text())
+            if receipt['archiveSha256']!=sha or any(digest(target/p)!=h for p,h in receipt['files'].items()):raise ValueError('immutable_artifact_changed')
+            secure_tree(target)
+            continue
+        with tempfile.TemporaryDirectory(dir='/opt/monitoria-cloud') as temp:
+            unpack(archive,temp);source=Path(temp)
+            if version.startswith('agent'):
+                for name in ['monitoria-agent','ffmpeg','ffprobe','lib']:
+                    if not (source/name).exists():raise ValueError('agent_layout_mismatch')
+                (source/'ffmpeg-runtime').mkdir()
+                shutil.move(source/'ffmpeg',source/'ffmpeg-runtime/ffmpeg');shutil.move(source/'ffprobe',source/'ffmpeg-runtime/ffprobe');shutil.move(source/'lib',source/'ffmpeg-runtime/lib');(source/'ffmpeg-runtime').rename(source/'ffmpeg')
+            elif not (source/'mediamtx').is_file():raise ValueError('media_layout_mismatch')
+            # Deliberately do not run bundled install.sh (singleton installer).
+            for unused in source.glob('*.sh'):unused.unlink()
+            files={str(p.relative_to(source)):digest(p) for p in source.rglob('*') if p.is_file() and not p.is_symlink()}
+            atomic(source/'.verified.json',json.dumps({'archiveSha256':sha,'files':files})+'\n',0o644)
+            secure_tree(source)
+            os.rename(source,target)
+    print('Approved immutable binaries staged; no service installed or started.')
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--agent',type=Path,required=True);parser.add_argument('--mediamtx',type=Path,required=True);parser.add_argument('--mediamtx-sha256',default=MEDIA_SHA);args=parser.parse_args()
+    try:stage(args.agent,args.mediamtx,args.mediamtx_sha256)
+    except (ValueError,OSError,KeyError,tarfile.TarError):print('Artifact staging rejected; verify approved release and layout.',file=sys.stderr);sys.exit(1)
