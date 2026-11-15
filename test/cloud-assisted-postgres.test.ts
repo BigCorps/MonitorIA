@@ -225,6 +225,21 @@ test("real SQL: authorization, RLS, idempotency, dedicated pairing, isolation, r
     assert.equal((await manage("bind", { agent, camera })).state, "validando");
     await assert.rejects(
       () =>
+        db.exec(
+          `insert into public.trial_runs(organization_id,camera_id,agent_id) values('${uuid(10)}','${camera}','${agent}')`,
+        ),
+      /cloud_assisted_not_ready/,
+    );
+    await assert.rejects(
+      () =>
+        db.exec(
+          `insert into public.trial_run_cameras values('${agent}','${camera}')`,
+        ),
+      /cloud_assisted_not_ready/,
+    );
+
+    await assert.rejects(
+      () =>
         db.exec(`update public.agents set metadata='{}' where id='${agent}'`),
       /cloud_assisted_identity_immutable/,
     );
@@ -252,6 +267,10 @@ test("real SQL: authorization, RLS, idempotency, dedicated pairing, isolation, r
     assert.equal((await manage("validate")).state, "validando"); // online alone is insufficient
     await db.exec(
       `update public.agents set status='online',last_heartbeat_at=now() where id='${agent}'; insert into public.camera_profiles(organization_id,camera_id,version,is_active) values('${uuid(10)}','${camera}',1,true)`,
+    );
+    assert.equal((await manage("validate")).state, "validando");
+    await db.exec(
+      `insert into public.storage_assets values('${uuid(10)}','${camera}','ready',null,'analysis_frame',now())`,
     );
     assert.equal((await manage("validate")).state, "pronto");
     await db.exec(

@@ -11,6 +11,13 @@ export const idempotencySchema = z.string().uuid();
 export const operationSchema = z.discriminatedUnion("action", [
   z
     .object({
+      action: z.literal("qualify"),
+      revision: z.number().int().nonnegative(),
+      protocol: z.enum(["rtsp", "rtmp"]),
+    })
+    .strict(),
+  z
+    .object({
       action: z.literal("diagnose"),
       revision: z.number().int().nonnegative(),
     })
@@ -87,12 +94,15 @@ export function publicRequest(
   row: Record<string, unknown>,
   readiness: Record<string, unknown> | null,
   entitlement: Record<string, unknown> | null,
+  firstImageAt: string | null = null,
 ) {
   const ready =
     row.state === "pronto" &&
     readiness?.ready === true &&
-    readiness?.agentId === row.agent_id;
+    readiness?.agentId === row.agent_id &&
+    firstImageAt !== null;
   return {
+    firstImageAt,
     id: row.id,
     siteId: row.site_id,
     mode: row.mode,

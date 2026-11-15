@@ -47,7 +47,12 @@ test("readiness fails closed on disconnect, mismatched agent and missing entitle
     publicRequest(row, { ready: true, agentId: "other" }, null).readiness.ready,
     false,
   );
-  const ready = publicRequest(row, { ready: true, agentId: id }, null);
+  const ready = publicRequest(
+    row,
+    { ready: true, agentId: id },
+    null,
+    "2026-11-15T00:00:00Z",
+  );
   assert.equal(ready.state, "pronto");
   assert.equal(ready.entitlement.monitoringAllowed, false);
   assert.equal(

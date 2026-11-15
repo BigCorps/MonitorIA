@@ -59,7 +59,15 @@ test(
       let available = false;
       for (let attempt = 0; attempt < 30; attempt++) {
         try {
-          await docker(["exec", name, "pg_isready", "-U", "postgres"]);
+          await docker([
+            "exec",
+            name,
+            "pg_isready",
+            "-h",
+            "127.0.0.1",
+            "-U",
+            "postgres",
+          ]);
           available = true;
           break;
         } catch {
@@ -72,6 +80,7 @@ test(
         "20260801184215_trial_readiness_and_eligibility.sql",
         "20260828195500_repair_pairing_preserves_cameras.sql",
         "20261114231034_cloud_assisted_onboarding.sql",
+        "20261114233907_cloud_assisted_gateway_qualification.sql",
       ])
         await sql(
           readFileSync(

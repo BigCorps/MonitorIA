@@ -24,6 +24,7 @@ export const fixtureSql = `
     create table public.discovery_runs(id uuid primary key default gen_random_uuid(),organization_id uuid,site_id uuid,agent_id uuid,status text);
     create table public.trial_run_cameras(agent_id uuid,camera_id uuid);
     create table public.trial_device_fingerprints(fingerprint_hash text primary key,organization_id uuid);
+    create table public.storage_assets(organization_id uuid,camera_id uuid,status text,deleted_at timestamptz,kind text,captured_at timestamptz);
     create table public.billing_invoices(organization_id uuid,status text);
     create table public.billing_pix_payments(organization_id uuid,status text);
     create table public.camera_subscriptions(organization_id uuid,camera_id uuid,status text);
@@ -40,6 +41,7 @@ export async function assistedDb() {
     "20260801184215_trial_readiness_and_eligibility.sql",
     "20260828195500_repair_pairing_preserves_cameras.sql",
     "20261114231034_cloud_assisted_onboarding.sql",
+    "20261114233907_cloud_assisted_gateway_qualification.sql",
   ]) {
     await db.exec(
       readFileSync(

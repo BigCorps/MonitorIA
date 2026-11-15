@@ -1,5 +1,7 @@
 # Onboarding assistido em nuvem — contrato v1
 
+Atualização 15/11: o gateway do contrato do Claude, a qualificação administrativa e a exigência de imagem na prontidão estão em [CLOUD-ASSISTED-FRONTEND-INTEGRATION.md](CLOUD-ASSISTED-FRONTEND-INTEGRATION.md). Infraestrutura preparada e homologação real pendente: [runbook da VPS](../operations/CLOUD-ASSISTED-VPS-RUNBOOK.md). Os detalhes abaixo registram o lote inicial; a migration complementar também permanece pendente.
+
 Homologação pretendida: **16/11/2026**. Base: main `ffbf079211a658e76069b4b59979d498b4665ac4`.
 
 Entrega segura deste lote: **solicitação assistida persistente, com fila real de operador**.

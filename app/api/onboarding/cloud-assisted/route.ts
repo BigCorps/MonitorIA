@@ -32,7 +32,7 @@ export async function GET() {
     const requests = await Promise.all(
       (data ?? []).map(async (row) => {
         if (!row.camera_id) return publicRequest(row, null, null);
-        const [readiness, entitlement] = await Promise.all([
+        const [readiness, entitlement, image] = await Promise.all([
           actor.db.rpc("get_monitoria_trial_readiness", {
             p_organization_id: row.organization_id,
             p_camera_id: row.camera_id,
@@ -43,11 +43,24 @@ export async function GET() {
             .eq("organization_id", row.organization_id)
             .eq("camera_id", row.camera_id)
             .maybeSingle(),
+          actor.db
+            .from("storage_assets")
+            .select("captured_at")
+            .eq("organization_id", row.organization_id)
+            .eq("camera_id", row.camera_id)
+            .eq("status", "ready")
+            .is("deleted_at", null)
+            .in("kind", ["analysis_frame", "event_keyframe"])
+            .not("captured_at", "is", null)
+            .order("captured_at", { ascending: true })
+            .limit(1)
+            .maybeSingle(),
         ]);
         return publicRequest(
           row,
           readiness.error ? null : readiness.data,
           entitlement.error ? null : entitlement.data,
+          image.error ? null : (image.data?.captured_at ?? null),
         );
       }),
     );

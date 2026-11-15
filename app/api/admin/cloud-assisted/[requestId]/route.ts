@@ -32,6 +32,19 @@ export async function POST(
     } catch {
       return failure("invalid_request", 400);
     }
+    if (body.action === "qualify") {
+      const { data, error } = await createAdminClient().rpc(
+        "qualify_cloud_assisted_onboarding",
+        {
+          p_request_id: id,
+          p_actor_id: actor.user.id,
+          p_revision: body.revision,
+          p_protocol: body.protocol,
+        },
+      );
+      if (error) return rpcFailure(error.message);
+      return reply({ ok: true, ...data });
+    }
     const code = body.action === "prepare" ? generatePairingCode() : null;
     const { data, error } = await createAdminClient().rpc(
       "manage_cloud_assisted_onboarding",
