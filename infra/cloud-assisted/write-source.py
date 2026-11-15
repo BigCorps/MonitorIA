@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Prompt hidden local source URLs; pin numeric upstreams; never print credentials."""
+import argparse,getpass,json,socket,sys
+from pathlib import Path
+from urllib.parse import urlsplit,urlunsplit
+from cloudctl import ROOT,atomic,checked_uuid,local_root,public_v4,validate
+
+def pinned_url(url,source,resolver=socket.getaddrinfo):
+    if any(ord(c)<33 for c in url) or '\\' in url:raise ValueError('source_rejected')
+    parsed=urlsplit(url)
+    if parsed.scheme!=source['protocol'] or parsed.fragment or not parsed.hostname:raise ValueError('source_rejected')
+    port=parsed.port or (554 if parsed.scheme=='rtsp' else 1935)
+    if port!=source['port']:raise ValueError('source_rejected')
+    # Inspect A AND AAAA; pilot denies IPv6 rather than ignoring it. Mixed DNS is rejected.
+    answers=resolver(parsed.hostname,port,type=socket.SOCK_STREAM)
+    addresses={public_v4(answer[4][0]) for answer in answers}
+    if not addresses or source['address'] not in addresses:raise ValueError('unapproved_dns')
+    if len(addresses)!=1:raise ValueError('repin_requires_single_approved_answer')
+    # Preserve locally supplied userinfo/path/query, but NEVER resolve hostname in runtime.
+    userinfo=parsed.netloc.rsplit('@',1)[0]+'@' if '@' in parsed.netloc else ''
+    return urlunsplit((parsed.scheme,userinfo+source['address']+':'+str(port),parsed.path,parsed.query,''))
+
+def media_config(sources):
+    if len(sources)>1: raise ValueError('one_source_per_installation')
+    # Frozen 1.0.5 discovers its generic /stream0 path; manualRtspUrl arrived later.
+    # Exactly one pull upstream: no aliases opening duplicate camera sessions.
+    return {'logLevel':'error','logDestinations':['stdout'],'api':False,'metrics':False,'pprof':False,'playback':False,
+        'rtsp':True,'rtspAddress':'10.253.0.1:8554','rtspTransports':['tcp'],'rtmp':False,'hls':False,'webrtc':False,'srt':False,'moq':False,
+        'paths':{camera:{'source':url,'sourceOnDemand':True,'rtspTransport':'tcp'} if url.startswith('rtsp:') else {'source':url,'sourceOnDemand':True} for camera,url in [('stream0',url) for url in sources.values()]}}
+
+def main(identity):
+    local_root();checked_uuid(identity)
+    if not sys.stdin.isatty():raise ValueError('interactive_local_terminal_required')
+    spec=validate(json.loads((ROOT/'inventory.json').read_text()))
+    row=next(r for r in spec['installations'] if r['installationId']==identity)
+    sources={s['sourceId']:pinned_url(getpass.getpass('Authorized source URL (hidden, VM-local only): '),s) for s in row['sources']}
+    target=ROOT/identity/'relay.json'
+    if target.exists():atomic(target.with_suffix('.previous'),target.read_text())
+    atomic(target,json.dumps(media_config(sources),sort_keys=True)+'\n')
+    print('Local relay configuration saved. Restart only this installation after verification.')
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--installation',required=True);args=parser.parse_args()
+    try:main(args.installation)
+    except (ValueError,OSError,KeyError,StopIteration):print('Source rejected; check authorization, public DNS and pinned manifest. No source was logged.',file=sys.stderr);sys.exit(1)

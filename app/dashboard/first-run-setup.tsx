@@ -10,6 +10,7 @@ import {
 } from "@/src/lib/dashboard-data";
 import { getCameraProfileWorkspace } from "@/src/lib/camera-profile-data";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { createClient } from "@/src/lib/supabase/server";
 import { InstallerPlatformActions } from "@/src/components/installer-platform-actions";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { SitePairingCode } from "./site-pairing-code";
@@ -17,6 +18,10 @@ import { DiscoveryPanel } from "./cameras/discovery/discovery-panel";
 import { OnboardingCameraContext } from "./onboarding-camera-context";
 import { getFirstRunStatusAction } from "./first-run-status";
 import styles from "./first-run.module.css";
+import { DualRouteChooser } from "./onboarding-dual-route/dual-route-chooser";
+import { isOnboardingDualRouteEnabled } from "@/src/onboarding/dual-route/flag";
+import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
+import { appConfig } from "@/src/lib/app-config";
 
 type Props = {
   organizationName: string;
@@ -167,57 +172,8 @@ export async function FirstRunSetup({
     }
   }
 
-  return (
-    <main className="dashboard-shell">
-      <DashboardSidebar
-        organizationName={organizationName}
-        userEmail={userEmail}
-        active="overview"
-      />
-
-      <section className={`dashboard-content ${styles.content}`}>
-        <header className="dashboard-header">
-          <div>
-            <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
-            <h1>Vamos colocar a MonitorIA para funcionar</h1>
-            <p>
-              Local <strong>{site.name}</strong>. Você pode testar primeiro com
-              uma gravação ou conectar suas câmeras quando quiser.
-            </p>
-          </div>
-        </header>
-
-        <IntegrationInstallerBanner />
-
-        {message ? <div className="dashboard-message">{message}</div> : null}
-
-        <section className={styles.firstRunCard}>
-          <div
-            className={styles.firstRunProgress}
-            style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}
-            aria-label="Etapas do primeiro acesso"
-          >
-            {phases.map((item, index) => {
-              const done = index < currentIndex || phase === "done";
-              const current = index === currentIndex && phase !== "done";
-
-              return (
-                <article
-                  key={item.id}
-                  data-complete={done}
-                  data-current={current}
-                >
-                  <span>{done ? "✓" : index + 1}</span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <small>{done ? "Concluído" : current ? "Agora" : "Depois"}</small>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {phase === "connect" ? (
+  // Caminho com computador no local: instalador, código e descoberta sem alterações.
+  const localComputerRoute = (
             <div className={styles.firstRunBody}>
               <div className={styles.firstRunHeading}>
                 <span>PASSO 1 DE 4</span>
@@ -314,9 +270,103 @@ export async function FirstRunSetup({
                 </aside>
               </div>
             </div>
+  );
+
+  // Feature flag (servidor): desligada mantém exatamente o primeiro acesso atual.
+  const dualRouteEnabled = isOnboardingDualRouteEnabled();
+  // Backend assistido: as duas flags no ambiente autorizado. Senão, atendimento por WhatsApp.
+  const cloudBackendEnabled =
+    dualRouteEnabled && isCloudAssistedBackendActive();
+  let canRequestAssisted = false;
+  // Com pedido assistido ativo neste local, o computador da nuvem pareado pela
+  // equipe não deve levar o cliente à busca local de câmeras (bloqueada para a nuvem).
+  let assistedTracking = false;
+  if (cloudBackendEnabled) {
+    const user = await requireAuthenticatedUser();
+    const organization = await getCurrentOrganization(user.id);
+    canRequestAssisted = Boolean(organization && ["owner", "admin"].includes(organization.role));
+    if (organization) {
+      const sessionDb = await createClient();
+      const { data, error } = await sessionDb
+        .from("cloud_assisted_requests")
+        .select("id")
+        .eq("organization_id", organization.id)
+        .eq("site_id", site.id)
+        .neq("state", "incompativel")
+        .limit(1)
+        .maybeSingle();
+      assistedTracking = !error && Boolean(data);
+    }
+  }
+
+  return (
+    <main className="dashboard-shell">
+      <DashboardSidebar
+        organizationName={organizationName}
+        userEmail={userEmail}
+        active="overview"
+      />
+
+      <section className={`dashboard-content ${styles.content}`}>
+        <header className="dashboard-header">
+          <div>
+            <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
+            <h1>Vamos colocar a MonitorIA para funcionar</h1>
+            <p>
+              Local <strong>{site.name}</strong>. Você pode testar primeiro com
+              uma gravação ou conectar suas câmeras quando quiser.
+            </p>
+          </div>
+        </header>
+
+        <IntegrationInstallerBanner />
+
+        {message ? <div className="dashboard-message">{message}</div> : null}
+
+        <section className={styles.firstRunCard}>
+          <div
+            className={styles.firstRunProgress}
+            style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}
+            aria-label="Etapas do primeiro acesso"
+          >
+            {phases.map((item, index) => {
+              const done = index < currentIndex || phase === "done";
+              const current = index === currentIndex && phase !== "done";
+
+              return (
+                <article
+                  key={item.id}
+                  data-complete={done}
+                  data-current={current}
+                >
+                  <span>{done ? "✓" : index + 1}</span>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <small>{done ? "Concluído" : current ? "Agora" : "Depois"}</small>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {phase === "connect" || assistedTracking ? (
+            dualRouteEnabled ? (
+              <DualRouteChooser
+                initialRoute={assistedTracking ? "cloud_assisted" : null}
+                localRoute={localComputerRoute}
+                siteId={site.id}
+                backendEnabled={cloudBackendEnabled}
+                canRequest={canRequestAssisted}
+                siteName={site.name}
+                defaultCameraCount={defaultCameraCount}
+                whatsappNumber={appConfig.whatsappNumber}
+              />
+            ) : (
+              localComputerRoute
+            )
           ) : null}
 
-          {phase === "discover" ? (
+          {phase === "discover" && !assistedTracking ? (
             <div className={styles.firstRunBody}>
               <div className={styles.firstRunHeading}>
                 <span>PASSO 2 DE 4</span>
@@ -388,7 +438,7 @@ export async function FirstRunSetup({
             </div>
           ) : null}
 
-          {phase === "commercial" ? (
+          {phase === "commercial" && !assistedTracking ? (
             <div className={styles.firstRunBody}>
               <div className={styles.firstRunHeading}>
                 <span>PASSO 4 DE 4</span>

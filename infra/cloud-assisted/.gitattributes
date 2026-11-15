@@ -1,0 +1,5 @@
+# Git for Windows must preserve executable Linux shebangs and approved bytes.
+*.sh text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.ps1 text eol=lf
