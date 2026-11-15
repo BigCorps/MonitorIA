@@ -65,10 +65,10 @@ export function cloudEmailContent(input: {
       escapeHtml(name) + '</td><td style="border-bottom:1px solid #dce8e6">' +
       escapeHtml(value) + "</td></tr>").join("") +
     '</table><p>O teste gratuito ainda não foi iniciado.</p></div>';
-  return { text, html, subject: "[MonitorIA] Nova conexão sem computador — " + input.organization.slice(0, 80) };
+  return { text, html, subject: "[MonitorIA] Nova conexão sem computador — " + input.organization.replace(/[\r\n]/g, " ").slice(0, 80) };
 }
 
-async function sendToExistingIntegrationInbox(input: ReturnType<typeof cloudEmailContent>) {
+async function sendToExistingIntegrationInbox(requestId: string, input: ReturnType<typeof cloudEmailContent>) {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const sender = process.env.RESEND_FROM?.trim();
   const destination = process.env.INTEGRATION_REQUEST_EMAIL?.trim() || appConfig.legal.legalEmail;
@@ -77,7 +77,8 @@ async function sendToExistingIntegrationInbox(input: ReturnType<typeof cloudEmai
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json",
+        "Idempotency-Key": "monitoria-cloud-request/" + requestId },
       body: JSON.stringify({
         from: "MonitorIA <" + envelope + ">",
         to: [destination],
@@ -136,7 +137,7 @@ export async function deliverCloudAssistedAlert(requestId: string) {
     createdAt: row.created_at,
     equipment: row.equipment ?? {},
   });
-  const result = await sendToExistingIntegrationInbox(body);
+  const result = await sendToExistingIntegrationInbox(row.id, body);
   const completed = new Date().toISOString();
   const { error: markError } = await admin.from("cloud_assisted_requests").update(result.ok
     ? { email_status: "sent", email_sent_at: completed, email_last_error: null }
