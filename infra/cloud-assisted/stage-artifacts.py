@@ -43,6 +43,10 @@ def stage(agent,media,media_sha):
         with tempfile.TemporaryDirectory(dir='/opt/monitoria-cloud') as temp:
             unpack(archive,temp);source=Path(temp)
             if version.startswith('agent'):
+                # Official tar has one top-level directory; never flatten arbitrary input.
+                expected=source/'monitoria-agent-linux-x64'
+                if set(source.iterdir())!={expected} or not expected.is_dir():raise ValueError('agent_archive_layout_mismatch')
+                source=expected
                 for name in ['monitoria-agent','ffmpeg','ffprobe','lib']:
                     if not (source/name).exists():raise ValueError('agent_layout_mismatch')
                 (source/'ffmpeg-runtime').mkdir()

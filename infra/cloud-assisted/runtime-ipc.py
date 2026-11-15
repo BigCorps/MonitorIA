@@ -34,9 +34,11 @@ def main(identity,action):
         if not sys.stdin.isatty():raise ValueError('interactive_local_terminal_required')
         requests=[{'command':'pair','payload':{'code':getpass.getpass('One-time pairing code (hidden): '),'apiBaseUrl':'https://monitoria.cam','agentName':'MonitorIA cloud '+identity}}]
     else:
+        # Official 1.0.5 does NOT support manualRtspUrl. MediaMTX exposes only
+        # /stream0, a generic path validated by that release's real probe.
         # The RFC1918 alias is assigned ONLY to lo inside this namespace. This
         # allows existing Agent validation without opening discovery on the VM.
-        requests=[{'command':'discovery.configure','payload':{'username':'bridge','password':'','hosts':['10.253.0.1'],'manualRtspUrl':'rtsp://10.253.0.1:8554/'+source['sourceId'],'channels':[1]}} for source in row['sources']]
+        requests=[{'command':'discovery.configure','payload':{'username':'bridge','password':'','hosts':['10.253.0.1'],'channels':[1]}}]
     for request in requests:
         result=subprocess.run(['ip','netns','exec','mc-'+identity,'runuser','-u',linux_user(identity),'--','python3','-c',CHILD,'/var/lib/monitoria-cloud/'+identity+'/state'],input=json.dumps(request).encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         if result.returncode:raise ValueError('local_agent_not_ready')

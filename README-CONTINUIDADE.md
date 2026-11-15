@@ -5,9 +5,15 @@
 
 Este arquivo descreve o estado que um próximo agente deve assumir sem reconstruir a história por Gates antigos.
 
+## 15/11/2026 — Preparação final cloud DataVirtua
+
+Histórico principal já aplicado pelo conector:20261115173306/315/324. Prefixos dos três arquivos reconciliados somente no Git, SHA256 iguais às statements remotas; nenhum SQL/histórico remoto alterado. [Mapa e hashes](docs/integration/CLOUD-ASSISTED-MIGRATIONS.md). Registro P1 abaixo é histórico anterior à aplicação.
+
+[Guia PowerShell canônico](docs/operations/CLOUD-ASSISTED-POWERSHELL.md): diagnóstico inicial somente leitura, chave Ed25519, downloads oficiais fixados, segunda sessão/console antes do bootstrap e fresh login após harden antes do firewall, inventário guiado e verificação sanitizada/TLS/IPC após reboot. Corrigidos topdir real do tar1.0.5 e uso indevido de manualRtspUrl inexistente na tag oficial: agora uma fonte por instalação e /stream0 reconhecido pelo catálogo1.0.5, sem alteração de Agent. Binário oficial passou staging/self-test/FFmpeg/FFprobe/IPC sem pareamento em Ubuntu22.04 descartável; câmera/PoP/VPS reais pendentes. VM Dreams Foods/Emerson1.0.6 intocada; flags comerciais OFF e main sem merge.
+
 ## 15/11/2026 — PR #152: correção de três P1 cloud (aplicação pendente)
 
-Branch `feature/cloud-assisted-integration`, base `8c058fff`. Terceira migration aditiva `20261115152517_cloud_assisted_trial_tracking_mfa_fix.sql`; os dois SQL históricos permanecem intactos. Corrige plano no início dos dois trials sem dar service_role ao cliente, tracking em Contexto/Ativar com RLS e MFA restritiva/checagem atual no gateway. Estado desatualizado bloqueia CTA; início em running revalida prontidão/imagem, conversão mantém identidade.
+Branch `feature/cloud-assisted-integration`, base `8c058fff`. Terceira migration aditiva `20261115173324_cloud_assisted_trial_tracking_mfa_fix.sql`; os dois SQL históricos permanecem intactos. Corrige plano no início dos dois trials sem dar service_role ao cliente, tracking em Contexto/Ativar com RLS e MFA restritiva/checagem atual no gateway. Estado desatualizado bloqueia CTA; início em running revalida prontidão/imagem, conversão mantém identidade.
 
 Banco autorizado: principal `xwejfayeackbrilipgrj`, **sem branch Supabase**. Nenhuma aplicação SQL remota nesta sessão: os [três arquivos completos e procedimento](docs/integration/CLOUD-ASSISTED-MIGRATIONS.md) ficam para o conector da conversa principal. Flags OFF por padrão, sem merge/deploy/env/VPS. Guards retornam sem regra nova para câmeras/Agents fora das instalações cloud; regressão local compara snapshots com os oito guards OFF/ON. Agent/instaladores/PDV/IA/notificações/pagamentos intocados.
 

@@ -54,4 +54,41 @@ class InfraTests(unittest.TestCase):
     def test_root_target_gate_prevents_local_install(self):
         if os.uname().nodename!=cloudctl.HOST:
             with self.assertRaises(ValueError):cloudctl.local_root()
+
+class PreparationTests(unittest.TestCase):
+    def test_official_105_contract_and_safety_order(self):
+        ipc=(BASE/'runtime-ipc.py').read_text();writer_source=(BASE/'write-source.py').read_text()
+        self.assertNotIn("'manualRtspUrl':",ipc);self.assertIn("'hosts':['10.253.0.1']",ipc)
+        config=writer.media_config({uid(21):'rtsp://8.8.4.4:554/live'})
+        self.assertEqual(set(config['paths']),{'stream0'})
+        with self.assertRaises(ValueError):writer.media_config({'a':'rtsp://8.8.4.4/live','b':'rtsp://8.8.4.4/other'})
+        data=manifest();data['installations'][0]['sources']*=2
+        with self.assertRaises(ValueError):cloudctl.validate(data)
+        bootstrap=(BASE/'bootstrap-host.sh').read_text()
+        self.assertNotIn('systemctl mask',bootstrap)
+        self.assertLess(bootstrap.index('--confirmed-second-key-login'),bootstrap.index('apt-get update'))
+        secure=(BASE/'secure-host.sh').read_text();self.assertIn("connection!=secured['sshConnection']",secure)
+        self.assertIn("ROOT/'firewall-approved'",(BASE/'cloudctl.py').read_text())
+    def test_staging_accepts_only_official_top_directory(self):
+        import tarfile,io
+        with tempfile.TemporaryDirectory() as directory:
+            root=pathlib.Path(directory);archive=root/'official.tgz';out=root/'out';out.mkdir()
+            with tarfile.open(archive,'w:gz') as tar:
+                entry=tarfile.TarInfo('monitoria-agent-linux-x64/monitoria-agent');entry.size=1;tar.addfile(entry,io.BytesIO(b'x'))
+            artifacts.unpack(archive,out)
+            self.assertTrue((out/'monitoria-agent-linux-x64/monitoria-agent').is_file())
+            self.assertIn("source/'monitoria-agent-linux-x64'",(BASE/'stage-artifacts.py').read_text())
+
+class FirewallApprovalTests(unittest.TestCase):
+    def test_stale_approval_never_reaches_firewall_mutations(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            root=pathlib.Path(directory)
+            (root/'inventory.json').write_text(json.dumps(manifest()))
+            (root/'host-secured').write_text(json.dumps({'sshCidr':manifest()['sshCidr'],'admin':'operator','hardenId':'new'}))
+            (root/'firewall-approved').write_text(json.dumps({'sshCidr':manifest()['sshCidr'],'admin':'operator','hardenId':'old','postHardenKeyLogin':True}))
+            with patch.object(cloudctl,'ROOT',root),patch.object(cloudctl,'local_root',lambda:None),patch.object(cloudctl,'call') as call:
+                with self.assertRaisesRegex(ValueError,'stale_firewall_approval'):cloudctl.firewall()
+                call.assert_not_called()
+
 if __name__=='__main__':unittest.main()

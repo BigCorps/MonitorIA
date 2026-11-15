@@ -34,13 +34,13 @@ Sem ativação, as três rotas de API (`/api/onboarding/cloud-assisted`, `/api/a
 `/api/admin/cloud-assisted/{id}`) respondem `404 assisted_service_disabled` antes de qualquer acesso
 ao banco. Nenhuma variável foi alterada nesta entrega.
 
-## Migrations pendentes — banco principal, aplicação pelo conector da conversa principal
+## Migrations aplicadas — histórico principal reconciliado
 
-1. `supabase/migrations/20261114231034_cloud_assisted_onboarding.sql`
-2. `supabase/migrations/20261114233907_cloud_assisted_gateway_qualification.sql`
-3. `supabase/migrations/20261115152517_cloud_assisted_trial_tracking_mfa_fix.sql`
+1. `supabase/migrations/20261115173306_cloud_assisted_onboarding.sql`
+2. `supabase/migrations/20261115173315_cloud_assisted_gateway_qualification.sql`
+3. `supabase/migrations/20261115173324_cloud_assisted_trial_tracking_mfa_fix.sql`
 
-O responsável autorizou o banco principal `xwejfayeackbrilipgrj`, sem branch Supabase de desenvolvimento. A terceira migration corrige os P1; as duas anteriores permanecem intactas. Nada foi aplicado remotamente nesta sessão. Entregar os três arquivos completos ao conector Supabase da conversa principal, na ordem acima; não executar SQL produtivo desta sessão. [Manifesto e procedimento](CLOUD-ASSISTED-MIGRATIONS.md).
+O responsável autorizou o banco principal `xwejfayeackbrilipgrj`, sem branch Supabase de desenvolvimento. As três migrations foram aplicadas pelo conector da conversa principal com versões novas; os prefixos locais foram reconciliados, preservando SQL/hashes integrais. Não reaplicar ou reparar histórico remoto. [Manifesto e procedimento](CLOUD-ASSISTED-MIGRATIONS.md).
 
 ## Vercel: deploy `BLOCKED` da branch backend
 
@@ -62,7 +62,7 @@ Feito aqui: TypeScript, suítes das duas branches + integração, build web, flu
 
 Falta, no ambiente de teste autorizado (não é possível sem credenciais/ambiente):
 
-1. Pelo conector da conversa principal, conferir o histórico e aplicar as três migrations no banco principal autorizado. Ligar flags somente em Preview autorizado depois da revisão; nenhuma ativação foi feita nesta sessão.
+1. Conferir somente leitura o histórico já aplicado/reconciliado; não reaplicar as três migrations. Ligar flags somente em Preview autorizado depois da revisão; nenhuma ativação foi feita nesta sessão.
 2. Sessão real: owner/admin solicita; viewer só acompanha; usuário de outra organização não vê o
    pedido; dois locais do mesmo usuário não se misturam.
 3. Recarregar, repetir o envio (mesma chave, sem duplicar), perder e voltar a conexão.
@@ -87,3 +87,7 @@ Sem esses resultados, em 16/11 oferecer apenas a solicitação assistida + atend
 - Suíte completa local Node22 antes do último teste adicional OFF: **1585 testes,1581 aprovados,1 falha,3 skips**. A falha é o teste de amostragem PTS `agent-integration-source-sequence` com FFmpeg7.1.5, já reproduzida no commit base e na main durante a revisão; não altera este escopo. Um skip decorre de disco abaixo de6GiB e dois são opt-in; concorrência cloud foi executada separadamente com sucesso. O teste adicional dos quatro handlers OFF também passou.
 - Regressões de PDV, Avisos/notificações, onboarding/trials e Agents fazem parte da suíte completa; não foram modificados para ocultar a falha de baseline. CI remoto do novo SHA deve ser acompanhado após push, sem presumir verde a partir dos testes locais.
 - Revisão independente Codex somente leitura: sem bloqueantes concretos; migrations anteriores intactas e diff sem erros de whitespace. Não equivale à homologação produtiva com sessão/câmera/VPS.
+
+## Preparação final DataVirtua
+
+[Guia PowerShell por etapas](../operations/CLOUD-ASSISTED-POWERSHELL.md). Corrigidos o topdir real do tar1.0.5 e a ausência de manualRtspUrl nessa release: uma fonte por instalação, path interno /stream0 do catálogo congelado. Self-test, FFmpeg/FFprobe e IPC sem pareamento do binário oficial passaram em Ubuntu22.04 descartável; nenhuma equivalência1.0.6 ou homologação real alegada. Gates de console/segunda chave/fresh login após harden antecedem qualquer alteração do firewall.

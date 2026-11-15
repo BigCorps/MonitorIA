@@ -21,9 +21,12 @@ def pinned_url(url,source,resolver=socket.getaddrinfo):
     return urlunsplit((parsed.scheme,userinfo+source['address']+':'+str(port),parsed.path,parsed.query,''))
 
 def media_config(sources):
+    if len(sources)>1: raise ValueError('one_source_per_installation')
+    # Frozen 1.0.5 discovers its generic /stream0 path; manualRtspUrl arrived later.
+    # Exactly one pull upstream: no aliases opening duplicate camera sessions.
     return {'logLevel':'error','logDestinations':['stdout'],'api':False,'metrics':False,'pprof':False,'playback':False,
         'rtsp':True,'rtspAddress':'10.253.0.1:8554','rtspTransports':['tcp'],'rtmp':False,'hls':False,'webrtc':False,'srt':False,'moq':False,
-        'paths':{camera:{'source':url,'sourceOnDemand':True,'rtspTransport':'tcp'} if url.startswith('rtsp:') else {'source':url,'sourceOnDemand':True} for camera,url in sources.items()}}
+        'paths':{camera:{'source':url,'sourceOnDemand':True,'rtspTransport':'tcp'} if url.startswith('rtsp:') else {'source':url,'sourceOnDemand':True} for camera,url in [('stream0',url) for url in sources.values()]}}
 
 def main(identity):
     local_root();checked_uuid(identity)

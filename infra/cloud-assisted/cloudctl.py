@@ -61,7 +61,7 @@ def validate(spec):
             hosts.add(backend['host'])
             if not isinstance(backend['addresses'],list) or not 1<=len(backend['addresses'])<=16: raise ValueError('invalid_addresses')
             for address in backend['addresses']: public_v4(address)
-        if not isinstance(row['sources'],list) or not 1<=len(row['sources'])<=6: raise ValueError('source_limit')
+        if not isinstance(row['sources'],list) or len(row['sources'])!=1: raise ValueError('source_limit')
         for source in row['sources']:
             strict(source,['sourceId','protocol','address','port'])
             checked_uuid(source['sourceId']);public_v4(source['address'])
@@ -209,6 +209,7 @@ StartLimitBurst=30
             extra=(f'''ExecStart={BIN}/monitoria-agent service
 Environment=MONITORIA_CONFIG_DIR={state}/state
 Environment=MONITORIA_FFMPEG_PATH={BIN}/ffmpeg/ffmpeg
+Environment=MONITORIA_FFPROBE_PATH={BIN}/ffmpeg/ffprobe
 Environment=LD_LIBRARY_PATH={BIN}/ffmpeg/lib
 Environment=MONITORIA_LOG_LEVEL=error
 MemoryMax=1024M
@@ -298,6 +299,24 @@ OnUnitActiveSec=60
 [Install]
 WantedBy=timers.target
 ''',0o644)
+    put('/etc/systemd/system/monitoria-cloud-connectivity.service','''[Unit]
+Description=Sanitized MonitorIA IPC and approved TLS checks
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/monitoria-cloud/verify-installation.py --all
+TimeoutStartSec=500
+UMask=0077
+StandardOutput=null
+StandardError=null
+''',0o644)
+    put('/etc/systemd/system/monitoria-cloud-connectivity.timer','''[Unit]
+Description=MonitorIA connectivity after boot and every fifteen minutes
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=15min
+[Install]
+WantedBy=timers.target
+''',0o644)
     for path,(content,mode) in files.items(): atomic(destination/path.lstrip('/'),content,mode)
     return files
 
@@ -357,6 +376,14 @@ def apply_locked(spec):
 def firewall():
     local_root()
     if not (ROOT/'host-secured').exists() or json.loads((ROOT/'host-secured').read_text()).get('sshCidr')!=json.loads((ROOT/'inventory.json').read_text())['sshCidr']: raise ValueError('verified_ssh_key_login_required')
+    approved=json.loads((ROOT/'firewall-approved').read_text())
+    secured=json.loads((ROOT/'host-secured').read_text())
+    if not secured.get('hardenId') or approved.get('hardenId')!=secured['hardenId'] or approved.get('admin')!=secured.get('admin'):raise ValueError('stale_firewall_approval')
+    if approved.get('postHardenKeyLogin') is not True or approved.get('sshCidr')!=json.loads((ROOT/'inventory.json').read_text())['sshCidr']:raise ValueError('fresh_ssh_key_login_required')
+    for owner in ['nftables.service','ufw.service']:
+        if subprocess.run(['systemctl','is-active','--quiet',owner]).returncode==0:raise ValueError('existing_firewall_owner_requires_review')
+    # Only now, after console + second key session + fresh hardened key login.
+    call(['systemctl','mask','nftables.service','ufw.service'])
     deletes=''
     for family,table in [('inet','monitoria_cloud'),('ip','monitoria_cloud_nat')]:
         if subprocess.run(['nft','list','table',family,table],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:
@@ -406,8 +433,8 @@ def runtime(identity, rollback=False):
         call(['systemctl','disable','--now',target]);return
     if not (ROOT/identity/'relay.json').is_file() or not Path(BIN+'/monitoria-agent').is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
     firewall()
-    call(['systemctl','enable','monitoria-cloud-firewall.service','monitoria-cloud-health.timer'])
-    call(['systemctl','start','monitoria-cloud-firewall.service','monitoria-cloud-health.timer'])
+    call(['systemctl','enable','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
+    call(['systemctl','start','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
     call(['systemctl','enable','--now',target])
 
 def main():

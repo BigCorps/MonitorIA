@@ -82,9 +82,9 @@ test(
       for (const file of [
         "20260801184215_trial_readiness_and_eligibility.sql",
         "20260828195500_repair_pairing_preserves_cameras.sql",
-        "20261114231034_cloud_assisted_onboarding.sql",
-        "20261114233907_cloud_assisted_gateway_qualification.sql",
-        "20261115152517_cloud_assisted_trial_tracking_mfa_fix.sql",
+        "20261115173306_cloud_assisted_onboarding.sql",
+        "20261115173315_cloud_assisted_gateway_qualification.sql",
+        "20261115173324_cloud_assisted_trial_tracking_mfa_fix.sql",
       ])
         await sql(
           readFileSync(

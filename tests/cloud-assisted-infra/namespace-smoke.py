@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert binary.stat().st_uid==0 and binary.stat().st_gid==0 and binary.stat().st_mode & 0o777==0o755
         assert staged.stat().st_mode & 0o777==0o755
     # Stub executables satisfy systemd's path existence checks, not product QA.
-    for name in [cloudctl.BIN+'/monitoria-agent',cloudctl.MEDIA,'/usr/local/lib/monitoria-cloud/cloudctl.py']:
+    for name in [cloudctl.BIN+'/monitoria-agent',cloudctl.MEDIA,'/usr/local/lib/monitoria-cloud/cloudctl.py','/usr/local/lib/monitoria-cloud/verify-installation.py']:
         cloudctl.atomic(name,'#!/bin/sh\nexit 0\n',0o755)
     units=[p for p in files if p.startswith('/etc/systemd/system/') and (p.endswith('.service') or p.endswith('.mount') or p.endswith('.timer') or p.endswith('.target'))]
     run(['systemd-analyze','verify',*units])

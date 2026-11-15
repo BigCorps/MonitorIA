@@ -52,9 +52,12 @@ Nova ação no endpoint admin existente:
 
 Somente operador interno confirmado, em diagnosticando e antes de criar instalação. Depois, prepare usa resolved_protocol; o pedido original `other` e a chave idempotente permanecem válidos. Falta de certeza técnica segue suporte humano/unsupported, sem guess por marca.
 
-Migrations pendentes, nesta ordem:
+Migrations já aplicadas no principal, com prefixos reconciliados e SQL preservado; não reaplicar:
 
-1. `20261114231034_cloud_assisted_onboarding.sql` — lote original intacto.
-2. `20261114233907_cloud_assisted_gateway_qualification.sql` — qualificação separada + evidência na validação de prontidão.
+1. `20261115173306_cloud_assisted_onboarding.sql` — lote original intacto.
+2. `20261115173315_cloud_assisted_gateway_qualification.sql` — qualificação separada + evidência na validação de prontidão.
+3. `20261115173324_cloud_assisted_trial_tracking_mfa_fix.sql` — correções P1 de trial/MFA.
+
+[Mapa do histórico](CLOUD-ASSISTED-MIGRATIONS.md). O texto seguinte descreve a validação original; a integração posterior/P1 está em [CLOUD-ASSISTED-INTEGRATION.md](CLOUD-ASSISTED-INTEGRATION.md).
 
 O adaptador foi testado contra respostas HTTP e SQL reais em banco descartável, inclusive replay depois de qualify. Isso não representa sessão Supabase real, browser integrado, deployment, operação da VPS ou câmera comercial homologada. Nenhuma dessas branches foi integrada à main ou uma à outra.

@@ -41,7 +41,7 @@ def main(media):
                     output=directory/f'{protocol}-{attempt}.mp4'
                     for retry in range(6):
                         try:
-                            subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-i',f'rtsp://127.0.0.1:{relay_port}/camera','-t','1','-an','-c:v','copy','-y',str(output)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=20)
+                            subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-i',f'rtsp://127.0.0.1:{relay_port}/stream0','-t','1','-an','-c:v','copy','-y',str(output)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=20)
                             break
                         except subprocess.CalledProcessError:
                             if retry==5:raise

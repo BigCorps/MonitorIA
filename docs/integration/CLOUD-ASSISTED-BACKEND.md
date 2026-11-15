@@ -1,6 +1,6 @@
 # Onboarding assistido em nuvem — contrato v1
 
-Atualização 15/11: o gateway do contrato do Claude, a qualificação administrativa e a exigência de imagem na prontidão estão em [CLOUD-ASSISTED-FRONTEND-INTEGRATION.md](CLOUD-ASSISTED-FRONTEND-INTEGRATION.md). Infraestrutura preparada e homologação real pendente: [runbook da VPS](../operations/CLOUD-ASSISTED-VPS-RUNBOOK.md). Os detalhes abaixo registram o lote inicial; a migration complementar também permanece pendente.
+Atualização 15/11: o gateway do contrato do Claude, a qualificação administrativa e a exigência de imagem na prontidão estão em [CLOUD-ASSISTED-FRONTEND-INTEGRATION.md](CLOUD-ASSISTED-FRONTEND-INTEGRATION.md). Infraestrutura preparada e homologação real pendente: [runbook da VPS](../operations/CLOUD-ASSISTED-VPS-RUNBOOK.md). Os detalhes abaixo registram o lote inicial; as três migrations já foram aplicadas e reconciliadas, conforme [histórico](CLOUD-ASSISTED-MIGRATIONS.md).
 
 Homologação pretendida: **16/11/2026**. Base: main `ffbf079211a658e76069b4b59979d498b4665ac4`.
 
@@ -70,9 +70,9 @@ Não alterar as funções de elegibilidade: usuário, organização, Agent, câm
 
 ## Migration e gate de homologação
 
-Pendente: `supabase/migrations/20261114231034_cloud_assisted_onboarding.sql`. Adiciona tabelas, RPCs restritos e guards; não reescreve migrations antigas. Executada somente em banco descartável PGlite nos testes. Nenhuma migration/alteração de produção, variável, deploy ou merge foi realizada.
+Aplicada pelo conector e reconciliada: `supabase/migrations/20261115173306_cloud_assisted_onboarding.sql` (prefixo original20261114231034, SQL preservado). Adiciona tabelas, RPCs restritos e guards; não reescreve migrations antigas. Testada em banco descartável e depois aplicada pelo conector da conversa principal; esta preparação fez somente inspeção/reconciliação local, sem nova alteração produtiva.
 
-Antes de liberar: revisar/aplicar migration em homologação autorizada, conferir grants/RLS/guards e schema operacional existente; testar sessão real frontend → API → banco e fila com dois clientes; executar VM com dois runtimes isolados e tentativas de acesso cruzado/metadados; testar câmera física RTSP e RTMP separadamente (conexão, evidência/perfil, restart/reconnect e logs sem segredo); testar trial explicitamente iniciado e conversão real no ambiente de teste. Sem esses resultados, em 16/11 oferecer apenas a solicitação assistida e diagnóstico humano, sem anunciar conexão pronta. Nenhum RTSP/RTMP foi homologado nesta execução.
+Antes de liberar: conferir o histórico já aplicado sem reaplicar SQL, verificar grants/RLS/guards e schema operacional existente; testar sessão real frontend → API → banco e fila com dois clientes; executar VM com dois runtimes isolados e tentativas de acesso cruzado/metadados; testar câmera física RTSP e RTMP separadamente (conexão, evidência/perfil, restart/reconnect e logs sem segredo); testar trial explicitamente iniciado e conversão real no ambiente de teste. Sem esses resultados, em 16/11 oferecer apenas a solicitação assistida e diagnóstico humano, sem anunciar conexão pronta. Nenhum RTSP/RTMP foi homologado nesta execução.
 
 Reversão antes de ativação: retirar chamadas do frontend. Com dados reais, preservar tabelas/instalações/câmeras/antifraude, revogar apenas acesso aos novos RPCs conforme aprovação; nunca resetar trials ou apagar estado para rollback.
 

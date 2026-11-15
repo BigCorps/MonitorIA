@@ -2,6 +2,12 @@
 
 Este changelog registra marcos do produto; detalhes intermediários permanecem no histórico do Git.
 
+## 2026-11-15 — Preparação DataVirtua e reconciliação Supabase
+
+- Prefixos das três migrations alinhados às versões aplicadas20261115173306/315/324, SQL/hashes íntegros, sem reparo remoto/reaplicação.
+- Guia PowerShell/diagnóstico, chave e artefatos fixados, inventário/operador/verificação sanitizada. Console+segunda chave+novo login após harden antecedem firewall.
+- Compatibilidade real1.0.5: topdir do tar corrigido, /stream0 do catálogo congelado e uma fonte por instalação; Agent/VM existente1.0.6 intocados. Binário oficial e IPC sem pareamento passaram em Ubuntu22 descartável.
+
 ## 2026-11-15 — Correções cloud assistido, PR #152
 
 - Migration adicional libera apenas atualizações comerciais legítimas dos trials em câmera cloud, sem conceder service_role e sem mudar guards para instalações locais.
