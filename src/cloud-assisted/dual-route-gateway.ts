@@ -147,5 +147,9 @@ export function createCloudAssistedGateway(options: {
       }
     },
     getStatus,
+    /** Id do pedido conhecido (receipt ou restauração), para retomar após recarregar. */
+    getRequestId(): string | null {
+      return requestId;
+    },
   };
 }

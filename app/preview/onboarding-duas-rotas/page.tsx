@@ -9,6 +9,7 @@ import {
 } from "@/src/onboarding/dual-route/contract";
 import { cloudStateCopy } from "@/src/onboarding/dual-route/copy";
 import { isOnboardingDualRoutePreviewEnabled } from "@/src/onboarding/dual-route/flag";
+import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { DualRouteChooser } from "@/app/dashboard/onboarding-dual-route/dual-route-chooser";
 import { CloudStatusTimeline } from "@/app/dashboard/onboarding-dual-route/cloud-status-timeline";
 import firstRun from "@/app/dashboard/first-run.module.css";
@@ -54,6 +55,8 @@ export default function OnboardingDualRoutePreviewPage() {
               </div>
             </div>
           }
+          siteId="00000000-0000-4000-8000-000000000000"
+          backendEnabled={isCloudAssistedBackendActive()}
           siteName="Loja do centro"
           defaultCameraCount={4}
           whatsappNumber={appConfig.whatsappNumber}

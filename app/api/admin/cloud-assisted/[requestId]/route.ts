@@ -1,3 +1,4 @@
+import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { z } from "zod";
 import { operationSchema } from "@/src/cloud-assisted/contract";
 import {
@@ -17,6 +18,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ requestId: string }> },
 ) {
+  if (!isCloudAssistedBackendActive()) return failure("assisted_service_disabled", 404);
   if (!sameOrigin(request)) return failure("invalid_origin", 403);
   try {
     const actor = await principal(true);

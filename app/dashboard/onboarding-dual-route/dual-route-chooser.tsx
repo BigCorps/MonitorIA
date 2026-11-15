@@ -25,13 +25,20 @@ export function routeFromQuery(value: string | null | undefined): OnboardingRout
  */
 export function DualRouteChooser({
   localRoute,
+  siteId,
   siteName,
   defaultCameraCount,
   whatsappNumber,
+  backendEnabled = false,
+  canRequest = true,
   initialRoute = null,
 }: {
   localRoute: React.ReactNode;
+  /** Local autorizado do contexto autenticado (nunca escolhido pelo navegador). */
+  siteId: string;
   siteName: string;
+  backendEnabled?: boolean;
+  canRequest?: boolean;
   defaultCameraCount: number;
   whatsappNumber: string;
   initialRoute?: OnboardingRoute | null;
@@ -114,6 +121,9 @@ export function DualRouteChooser({
       {route === "cloud_assisted" ? (
         <div className={styles.routePanel}>
           <CloudAssistant
+            siteId={siteId}
+            backendEnabled={backendEnabled}
+            canRequest={canRequest}
             siteName={siteName}
             defaultCameraCount={defaultCameraCount}
             whatsappNumber={whatsappNumber}

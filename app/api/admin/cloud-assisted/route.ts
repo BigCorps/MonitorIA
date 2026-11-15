@@ -1,9 +1,11 @@
+import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { failure, principal, reply } from "@/src/cloud-assisted/http";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 /** Real operator queue; no email/Slack side effects and no credentials. */
 export async function GET() {
+  if (!isCloudAssistedBackendActive()) return failure("assisted_service_disabled", 404);
   try {
     const actor = await principal(true);
     if (actor.response) return actor.response;

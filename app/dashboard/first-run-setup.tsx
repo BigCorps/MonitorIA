@@ -19,6 +19,7 @@ import { getFirstRunStatusAction } from "./first-run-status";
 import styles from "./first-run.module.css";
 import { DualRouteChooser } from "./onboarding-dual-route/dual-route-chooser";
 import { isOnboardingDualRouteEnabled } from "@/src/onboarding/dual-route/flag";
+import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { appConfig } from "@/src/lib/app-config";
 
 type Props = {
@@ -272,6 +273,29 @@ export async function FirstRunSetup({
 
   // Feature flag (servidor): desligada mantém exatamente o primeiro acesso atual.
   const dualRouteEnabled = isOnboardingDualRouteEnabled();
+  // Backend assistido: as duas flags no ambiente autorizado. Senão, atendimento por WhatsApp.
+  const cloudBackendEnabled =
+    dualRouteEnabled && (phase === "connect" || phase === "discover") && isCloudAssistedBackendActive();
+  let canRequestAssisted = false;
+  // Com pedido assistido ativo neste local, o computador da nuvem pareado pela
+  // equipe não deve levar o cliente à busca local de câmeras (bloqueada para a nuvem).
+  let assistedTracking = false;
+  if (cloudBackendEnabled) {
+    const user = await requireAuthenticatedUser();
+    const organization = await getCurrentOrganization(user.id);
+    canRequestAssisted = Boolean(organization && ["owner", "admin"].includes(organization.role));
+    if (organization && phase === "discover") {
+      const { data, error } = await createAdminClient()
+        .from("cloud_assisted_requests")
+        .select("id")
+        .eq("organization_id", organization.id)
+        .eq("site_id", site.id)
+        .neq("state", "incompativel")
+        .limit(1)
+        .maybeSingle();
+      assistedTracking = !error && Boolean(data);
+    }
+  }
 
   return (
     <main className="dashboard-shell">
@@ -323,10 +347,14 @@ export async function FirstRunSetup({
             })}
           </div>
 
-          {phase === "connect" ? (
+          {phase === "connect" || assistedTracking ? (
             dualRouteEnabled ? (
               <DualRouteChooser
+                initialRoute={assistedTracking ? "cloud_assisted" : null}
                 localRoute={localComputerRoute}
+                siteId={site.id}
+                backendEnabled={cloudBackendEnabled}
+                canRequest={canRequestAssisted}
                 siteName={site.name}
                 defaultCameraCount={defaultCameraCount}
                 whatsappNumber={appConfig.whatsappNumber}
@@ -336,7 +364,7 @@ export async function FirstRunSetup({
             )
           ) : null}
 
-          {phase === "discover" ? (
+          {phase === "discover" && !assistedTracking ? (
             <div className={styles.firstRunBody}>
               <div className={styles.firstRunHeading}>
                 <span>PASSO 2 DE 4</span>

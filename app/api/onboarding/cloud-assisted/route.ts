@@ -1,3 +1,4 @@
+import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import {
   capabilities,
   idempotencySchema,
@@ -17,6 +18,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  if (!isCloudAssistedBackendActive()) return failure("assisted_service_disabled", 404);
   try {
     const actor = await principal();
     if (actor.response) return actor.response;
@@ -70,6 +72,7 @@ export async function GET() {
   }
 }
 export async function POST(request: Request) {
+  if (!isCloudAssistedBackendActive()) return failure("assisted_service_disabled", 404);
   if (!sameOrigin(request)) return failure("invalid_origin", 403);
   try {
     const actor = await principal();

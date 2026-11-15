@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CLOUD_CAMERA_COUNT_MAX,
   CLOUD_CAMERA_COUNT_MIN,
@@ -28,27 +28,59 @@ import {
   type CloudIntakeValidation,
 } from "@/src/onboarding/dual-route/intake";
 import { createConversationHandoffGateway } from "@/src/onboarding/dual-route/gateway";
+import {
+  ensureIntent,
+  lastIntent,
+  modeForSystemKind,
+  nextPollDelay,
+  rememberRequest,
+  type AssistedMode,
+  type KeyValueStorage,
+} from "@/src/onboarding/dual-route/persistence";
+import { createCloudAssistedGateway } from "@/src/cloud-assisted/dual-route-gateway";
 import { CloudStatusTimeline } from "./cloud-status-timeline";
 import styles from "./dual-route.module.css";
 
-type Step = "system" | "details" | "review";
+type Step = "system" | "details" | "review" | "tracking";
 
 type Errors = Extract<CloudIntakeValidation, { ok: false }>["errors"];
 
-const stepLabels: Record<Step, string> = {
+type BackendGateway = ReturnType<typeof createCloudAssistedGateway>;
+
+const stepLabels: Record<Exclude<Step, "tracking">, string> = {
   system: "Como você vê as câmeras",
   details: "Equipamento",
   review: "Diagnóstico",
 };
 
+function browserStorage(): KeyValueStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function newUuid(): string {
+  return crypto.randomUUID();
+}
+
 export function CloudAssistant({
+  siteId,
   siteName,
   defaultCameraCount,
   whatsappNumber,
+  backendEnabled = false,
+  canRequest = true,
 }: {
+  siteId: string;
   siteName: string;
   defaultCameraCount: number;
   whatsappNumber: string;
+  /** Decidido no servidor: as duas flags ligadas no ambiente autorizado. */
+  backendEnabled?: boolean;
+  /** Owner/admin podem solicitar; os demais só acompanham. */
+  canRequest?: boolean;
 }) {
   const [step, setStep] = useState<Step>("system");
   const [intake, setIntake] = useState<CloudAssistedIntake>(() =>
@@ -61,14 +93,104 @@ export function CloudAssistant({
   const [snapshot, setSnapshot] = useState<CloudAssistedStatusSnapshot | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** Pedido aceito pelo serviço, mas andamento ainda não confirmado pela leitura. */
+  const [receiptPending, setReceiptPending] = useState(false);
+  const [checkingExisting, setCheckingExisting] = useState(backendEnabled);
+  const [pollFailures, setPollFailures] = useState(0);
 
-  const gateway = useMemo(
+  const backendRef = useRef<{ mode: AssistedMode; gateway: BackendGateway } | null>(null);
+
+  // Atendimento por WhatsApp: caminho padrão sem backend e alternativa quando ele falha.
+  const handoffGateway = useMemo(
     () => createConversationHandoffGateway({ whatsappNumber, siteName }),
     [whatsappNumber, siteName],
   );
 
   const validated = useMemo(() => validateCloudIntake(intake), [intake]);
   const diagnosis = validated.ok ? diagnoseCloudIntake(validated.intake) : null;
+
+  const backendFor = useCallback(
+    (mode: AssistedMode): BackendGateway => {
+      const current = backendRef.current;
+      if (current && current.mode === mode) return current.gateway;
+      const intent = ensureIntent(browserStorage(), siteId, mode, newUuid);
+      const gateway = createCloudAssistedGateway({
+        siteId,
+        idempotencyKey: intent.idempotencyKey,
+        requestId: intent.requestId ?? undefined,
+        enabled: backendEnabled,
+      });
+      backendRef.current = { mode, gateway };
+      return gateway;
+    },
+    [backendEnabled, siteId],
+  );
+
+  const remember = useCallback(() => {
+    const current = backendRef.current;
+    const requestId = current?.gateway.getRequestId();
+    if (current && requestId) rememberRequest(browserStorage(), siteId, current.mode, requestId);
+  }, [siteId]);
+
+  // Recupera o pedido deste local após recarregar a página (ou em outro aparelho).
+  useEffect(() => {
+    if (!backendEnabled) return;
+    let cancelled = false;
+    (async () => {
+      const stored = lastIntent(browserStorage(), siteId);
+      const gateway = backendFor(stored?.mode ?? "cloud_assisted");
+      const status = await gateway.getStatus();
+      if (cancelled) return;
+      if (status) {
+        remember();
+        setSnapshot(status);
+        setStep("tracking");
+      } else if (stored?.requestId) {
+        // Havia um pedido registrado: não alegar que ele não existe.
+        setReceiptPending(true);
+        setStep("tracking");
+      }
+      setCheckingExisting(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [backendEnabled, backendFor, remember, siteId]);
+
+  // Leitura do andamento real: só com a página visível, mínimo 15 s, recuo em erro.
+  const tracking = step === "tracking" || snapshot !== null || receiptPending;
+  const finished = snapshot?.state === "incompatible";
+  useEffect(() => {
+    if (!backendEnabled || !tracking || finished) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (document.visibilityState !== "visible") return;
+      timer = setTimeout(async () => {
+        const gateway = backendRef.current?.gateway;
+        const status = gateway ? await gateway.getStatus() : null;
+        if (status) {
+          remember();
+          setSnapshot(status);
+          setReceiptPending(false);
+          setPollFailures(0);
+        } else {
+          // Falha de leitura mantém o último estado conhecido; nunca o promove.
+          setPollFailures((value) => value + 1);
+        }
+      }, nextPollDelay(pollFailures, snapshot?.state === "ready"));
+    };
+    const onVisibility = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      schedule();
+    };
+    schedule();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [backendEnabled, tracking, finished, pollFailures, snapshot, remember]);
 
   function update<K extends keyof CloudAssistedIntake>(key: K, value: CloudAssistedIntake[K]) {
     setIntake((current) => ({ ...current, [key]: value }));
@@ -93,29 +215,63 @@ export function CloudAssistant({
     setStep("review");
   }
 
+  async function openHandoff(message: string | null) {
+    const result = await handoffGateway.submit(intake);
+    if (result.kind === "handoff") setHandoffUrl(result.url);
+    setSendError(message);
+  }
+
   async function prepareRequest() {
     setSending(true);
     setSendError(null);
     try {
-      const result = await gateway.submit(intake);
-      if (result.kind === "handoff") {
-        setHandoffUrl(result.url);
-      } else if (result.kind === "registered") {
-        setSnapshot(result.snapshot);
-      } else {
-        setSendError(result.message);
+      const checked = validateCloudIntake(intake);
+      if (!checked.ok) {
+        setErrors(checked.errors);
+        setStep("details");
+        return;
       }
+      if (!backendEnabled || !canRequest) {
+        await openHandoff(null);
+        return;
+      }
+      const gateway = backendFor(modeForSystemKind(checked.intake.systemKind));
+      const result = await gateway.submit(checked.intake);
+      if (result.kind === "registered") {
+        remember();
+        setSnapshot(result.snapshot);
+        setStep("tracking");
+        return;
+      }
+      // Pedido já existente neste local, ou recibo aceito com leitura falha.
       const status = await gateway.getStatus();
-      if (status) setSnapshot(status);
+      if (status) {
+        remember();
+        setSnapshot(status);
+        setStep("tracking");
+        return;
+      }
+      if (gateway.getRequestId()) {
+        remember();
+        setReceiptPending(true);
+        setStep("tracking");
+        return;
+      }
+      await openHandoff(
+        "Não foi possível registrar a solicitação agora. Você pode tentar de novo ou falar com a equipe da MonitorIA pelo WhatsApp.",
+      );
     } catch {
-      setSendError("Não foi possível preparar a solicitação. Tente novamente ou fale com o suporte.");
+      await openHandoff(
+        "Não foi possível registrar a solicitação agora. Você pode tentar de novo ou falar com a equipe da MonitorIA pelo WhatsApp.",
+      );
     } finally {
       setSending(false);
     }
   }
 
-  const stepOrder: Step[] = ["system", "details", "review"];
-  const stepIndex = stepOrder.indexOf(step);
+  const stepOrder: Exclude<Step, "tracking">[] = ["system", "details", "review"];
+  const stepIndex = step === "tracking" ? stepOrder.length : stepOrder.indexOf(step);
+  const usesBackend = backendEnabled && canRequest;
   const help = systemKindOptions[intake.systemKind].help;
   const showsApp = intake.systemKind === "app_camera" || intake.systemKind === "cloud_recording";
   const showsProvider = intake.systemKind === "vms" || intake.systemKind === "cloud_recording";
@@ -123,6 +279,10 @@ export function CloudAssistant({
   return (
     <div className={styles.cloudGrid} data-testid="cloud-assistant">
       <div className={styles.cloudMain}>
+        {checkingExisting ? (
+          <div className={styles.clockNote} role="status">Conferindo se já existe uma solicitação para este local…</div>
+        ) : null}
+
         <ol className={styles.assistantSteps} aria-label="Etapas do assistente sem computador">
           {stepOrder.map((item, index) => (
             <li key={item} data-current={index === stepIndex} data-complete={index < stepIndex}>
@@ -324,7 +484,14 @@ export function CloudAssistant({
 
             <CloudStatusTimeline snapshot={snapshot} diagnosisDone />
 
-            {sendError ? <div className="form-alert error">{sendError}</div> : null}
+            {backendEnabled && !canRequest ? (
+              <div className={styles.privacyNote} role="note">
+                Somente quem administra a conta pode registrar a solicitação. Você ainda pode falar com a equipe
+                da MonitorIA pelo WhatsApp.
+              </div>
+            ) : null}
+
+            {sendError ? <div className="form-alert error" role="alert">{sendError}</div> : null}
 
             {handoffUrl ? (
               <div className={styles.handoffBox}>
@@ -343,6 +510,11 @@ export function CloudAssistant({
                 >
                   {handoffOpened ? "Abrir a conversa de novo" : "Enviar pelo WhatsApp"}
                 </a>
+                {usesBackend ? (
+                  <button type="button" className="panel-secondary-action" onClick={prepareRequest} disabled={sending}>
+                    {sending ? "Tentando…" : "Tentar registrar de novo"}
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className={styles.stepActions}>
@@ -354,6 +526,37 @@ export function CloudAssistant({
                 </button>
               </div>
             )}
+          </div>
+        ) : null}
+
+        {step === "tracking" ? (
+          <div className={styles.fieldset} data-testid="cloud-tracking">
+            <h3 className={styles.stepTitle}>Acompanhe a conexão das suas câmeras</h3>
+            <p className={styles.fieldHint}>
+              A equipe da MonitorIA cuida da conexão com você. Esta página se atualiza sozinha enquanto estiver aberta.
+            </p>
+            {receiptPending && !snapshot ? (
+              <div className={styles.clockNote} role="status">
+                Sua solicitação foi recebida. O andamento aparece aqui em instantes; não é preciso enviar de novo.
+              </div>
+            ) : null}
+            <div className={styles.clockNote} role="note">{trialClockNotice}</div>
+            <CloudStatusTimeline snapshot={snapshot} diagnosisDone />
+            {pollFailures > 1 ? (
+              <div className={styles.privacyNote} role="status">
+                Não conseguimos atualizar o andamento agora. Vamos tentar de novo automaticamente.
+              </div>
+            ) : null}
+            <div className={styles.inlineActions}>
+              <a
+                href={handoffGatewayUrl(whatsappNumber)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="panel-secondary-action"
+              >
+                Falar com a equipe pelo WhatsApp
+              </a>
+            </div>
           </div>
         ) : null}
       </div>
@@ -373,4 +576,12 @@ export function CloudAssistant({
       </aside>
     </div>
   );
+}
+
+function handoffGatewayUrl(whatsappNumber: string): string {
+  const digits = whatsappNumber.replace(/\D/g, "");
+  const text = encodeURIComponent(
+    "Olá! Já pedi para conectar minhas câmeras à MonitorIA sem computador e quero falar sobre o andamento.",
+  );
+  return `https://wa.me/${digits}?text=${text}`;
 }
