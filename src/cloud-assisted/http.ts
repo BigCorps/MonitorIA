@@ -40,12 +40,17 @@ export async function readBody<T>(
   }
   return schema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
 }
-export async function principal(operator = false) {
-  const db = await createClient();
+export async function principal(operator = false, clientFactory = createClient) {
+  const db = await clientFactory();
   // Server verified user, including current email, rather than user_metadata.
   const { data, error } = await db.auth.getUser();
   if (error || !data.user)
     return { response: failure("authentication_required", 401) } as const;
+  // Evaluate the CURRENT database policy, including changes since JWT issuance.
+  // Fail closed before any service-role query or operator queue is exposed.
+  const mfa = await db.rpc("current_session_meets_mfa_policy");
+  if (mfa.error) return { response: failure("authentication_policy_unavailable", 503) } as const;
+  if (mfa.data !== true) return { response: failure("mfa_required", 403) } as const;
   if (
     operator &&
     (!data.user.email_confirmed_at || !isInternalOperatorEmail(data.user.email))

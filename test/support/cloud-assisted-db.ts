@@ -8,6 +8,8 @@ export const fixtureSql = `
     grant usage on schema public,private,auth to authenticated,service_role;
     create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.user',true),'')::uuid$$;
     create function auth.role() returns text language sql as $$select current_setting('test.role',true)$$;
+    create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('aal',coalesce(nullif(current_setting('test.aal',true),''),'aal1'))$$;
+    create function private.user_effective_mfa_required(u uuid) returns boolean language sql as $$select coalesce(current_setting('test.require_mfa',true),'')='true'$$;
     create function private.require_monitoria_service_role() returns void language plpgsql as $$begin if auth.role() is distinct from 'service_role' then raise exception 'service_role_required'; end if; end$$;
     create table auth.users(id uuid primary key);
     create table public.organizations(id uuid primary key);
@@ -20,9 +22,9 @@ export const fixtureSql = `
     create table public.camera_profiles(id uuid primary key default gen_random_uuid(),organization_id uuid,camera_id uuid,version integer,is_active boolean);
     create table public.agent_pairing_codes(id uuid primary key default gen_random_uuid(),organization_id uuid,site_id uuid,camera_id uuid,code_hash text unique,created_by uuid,expires_at timestamptz,used_at timestamptz,revoked_at timestamptz,used_by_agent_id uuid);
     create table public.audit_logs(organization_id uuid,actor_user_id uuid,action text,entity_type text,entity_id text,metadata jsonb);
-    create table public.trial_runs(id uuid primary key default gen_random_uuid(),organization_id uuid,camera_id uuid,agent_id uuid,started_by uuid,status text);
+    create table public.trial_runs(id uuid primary key default gen_random_uuid(),organization_id uuid,camera_id uuid,agent_id uuid,started_by uuid,status text,capture_started_at timestamptz,capture_ends_at timestamptz,trial_mode text default 'standard',selected_plan_code text default 'standard');
     create table public.discovery_runs(id uuid primary key default gen_random_uuid(),organization_id uuid,site_id uuid,agent_id uuid,status text);
-    create table public.trial_run_cameras(agent_id uuid,camera_id uuid);
+    create table public.trial_run_cameras(agent_id uuid,camera_id uuid,trial_run_id uuid,organization_id uuid,selected_plan_code text,status text);
     create table public.trial_device_fingerprints(fingerprint_hash text primary key,organization_id uuid);
     create table public.storage_assets(organization_id uuid,camera_id uuid,status text,deleted_at timestamptz,kind text,captured_at timestamptz);
     create table public.billing_invoices(organization_id uuid,status text);
@@ -37,11 +39,13 @@ export const fixtureSql = `
 export async function assistedDb() {
   const db = new PGlite();
   await db.exec(fixtureSql);
+  await db.exec(readFileSync(new URL("../../supabase/migrations/20260801170510_mfa_rls_enforcement.sql", import.meta.url), "utf8").split("do $$")[0]);
   for (const file of [
     "20260801184215_trial_readiness_and_eligibility.sql",
     "20260828195500_repair_pairing_preserves_cameras.sql",
     "20261114231034_cloud_assisted_onboarding.sql",
     "20261114233907_cloud_assisted_gateway_qualification.sql",
+    "20261115152517_cloud_assisted_trial_tracking_mfa_fix.sql",
   ]) {
     await db.exec(
       readFileSync(

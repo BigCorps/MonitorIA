@@ -10,6 +10,7 @@ import {
 } from "@/src/lib/dashboard-data";
 import { getCameraProfileWorkspace } from "@/src/lib/camera-profile-data";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { createClient } from "@/src/lib/supabase/server";
 import { InstallerPlatformActions } from "@/src/components/installer-platform-actions";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { SitePairingCode } from "./site-pairing-code";
@@ -275,7 +276,7 @@ export async function FirstRunSetup({
   const dualRouteEnabled = isOnboardingDualRouteEnabled();
   // Backend assistido: as duas flags no ambiente autorizado. Senão, atendimento por WhatsApp.
   const cloudBackendEnabled =
-    dualRouteEnabled && (phase === "connect" || phase === "discover") && isCloudAssistedBackendActive();
+    dualRouteEnabled && isCloudAssistedBackendActive();
   let canRequestAssisted = false;
   // Com pedido assistido ativo neste local, o computador da nuvem pareado pela
   // equipe não deve levar o cliente à busca local de câmeras (bloqueada para a nuvem).
@@ -284,8 +285,9 @@ export async function FirstRunSetup({
     const user = await requireAuthenticatedUser();
     const organization = await getCurrentOrganization(user.id);
     canRequestAssisted = Boolean(organization && ["owner", "admin"].includes(organization.role));
-    if (organization && phase === "discover") {
-      const { data, error } = await createAdminClient()
+    if (organization) {
+      const sessionDb = await createClient();
+      const { data, error } = await sessionDb
         .from("cloud_assisted_requests")
         .select("id")
         .eq("organization_id", organization.id)
@@ -436,7 +438,7 @@ export async function FirstRunSetup({
             </div>
           ) : null}
 
-          {phase === "commercial" ? (
+          {phase === "commercial" && !assistedTracking ? (
             <div className={styles.firstRunBody}>
               <div className={styles.firstRunHeading}>
                 <span>PASSO 4 DE 4</span>

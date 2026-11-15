@@ -251,7 +251,7 @@ test("the integration never starts the trial clock or touches billing", () => {
   for (const source of [assistant, persistence, readFileSync("src/cloud-assisted/dual-route-gateway.ts", "utf8")]) {
     assert.doesNotMatch(source, /trial\/start|start_trial|startTrial|choose_standard|commercial-choice\/actions|billing|checkout/i);
   }
-  assert.match(readFileSync("app/dashboard/onboarding-dual-route/cloud-status-timeline.tsx", "utf8"), /timeline\.canChooseTrial \?/);
+  assert.match(readFileSync("app/dashboard/onboarding-dual-route/cloud-status-timeline.tsx", "utf8"), /timeline\.canChooseTrial && statusFresh \?/);
 });
 
 test("browser storage keeps only identifiers, never intake answers", () => {

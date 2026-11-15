@@ -482,7 +482,7 @@ export function CloudAssistant({
 
             <div className={styles.clockNote} role="note">{trialClockNotice}</div>
 
-            <CloudStatusTimeline snapshot={snapshot} diagnosisDone />
+            <CloudStatusTimeline snapshot={snapshot} diagnosisDone statusFresh={pollFailures === 0 && !receiptPending} />
 
             {backendEnabled && !canRequest ? (
               <div className={styles.privacyNote} role="note">
@@ -541,8 +541,8 @@ export function CloudAssistant({
               </div>
             ) : null}
             <div className={styles.clockNote} role="note">{trialClockNotice}</div>
-            <CloudStatusTimeline snapshot={snapshot} diagnosisDone />
-            {pollFailures > 1 ? (
+            <CloudStatusTimeline snapshot={snapshot} diagnosisDone statusFresh={pollFailures === 0 && !receiptPending} />
+            {pollFailures > 0 ? (
               <div className={styles.privacyNote} role="status">
                 Não conseguimos atualizar o andamento agora. Vamos tentar de novo automaticamente.
               </div>

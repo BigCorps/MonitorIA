@@ -7,9 +7,11 @@ import styles from "./dual-route.module.css";
 export function CloudStatusTimeline({
   snapshot,
   diagnosisDone,
+  statusFresh = true,
 }: {
   snapshot: CloudAssistedStatusSnapshot | null;
   diagnosisDone: boolean;
+  statusFresh?: boolean;
 }) {
   const timeline = resolveCloudTimeline(snapshot, diagnosisDone);
 
@@ -57,7 +59,7 @@ export function CloudStatusTimeline({
         </div>
       ) : null}
 
-      {timeline.canChooseTrial ? (
+      {timeline.canChooseTrial && statusFresh ? (
         <div className={styles.readyBox} role="status">
           <strong>A MonitorIA está pronta</strong>
           <p>Agora escolha entre 24 horas com 1 câmera ou 60 minutos com até 6 câmeras.</p>

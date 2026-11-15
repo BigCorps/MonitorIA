@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { trialFlowFixture } from "./support/cloud-trial-flow";
+import { cloudTrialCases, cloudMfaCases, cloudLocalCases } from "./support/cloud-trial-cases";
 import { fixtureSql, uuid } from "./support/cloud-assisted-db.js";
 
 // Opt-in disposable PostgreSQL, no production credentials, ports or host mounts.
@@ -25,7 +27,7 @@ function docker(args: string[], input = "") {
   });
 }
 test(
-  "PostgreSQL concurrent sessions serialize same-key different-site requests and stale admin revisions",
+  "PostgreSQL concurrent requests/revisions and sequential cloud migrations with real trial engines, MFA and isolation",
   { skip: process.env.MONITORIA_TEST_DOCKER !== "true", timeout: 180_000 },
   async () => {
     const name = `monitoria-cloud-test-${process.pid}`;
@@ -76,11 +78,13 @@ test(
       }
       assert.equal(available, true, "disposable postgres did not start");
       await sql(fixtureSql);
+      await sql(readFileSync(new URL("../supabase/migrations/20260801170510_mfa_rls_enforcement.sql", import.meta.url), "utf8").split("do $$")[0]);
       for (const file of [
         "20260801184215_trial_readiness_and_eligibility.sql",
         "20260828195500_repair_pairing_preserves_cameras.sql",
         "20261114231034_cloud_assisted_onboarding.sql",
         "20261114233907_cloud_assisted_gateway_qualification.sql",
+        "20261115152517_cloud_assisted_trial_tracking_mfa_fix.sql",
       ])
         await sql(
           readFileSync(
@@ -131,6 +135,12 @@ test(
         ).trim(),
         "1",
       );
+      // Fresh business state in the SAME disposable database after concurrency.
+      await sql("delete from public.cloud_assisted_requests;");
+      await sql(trialFlowFixture);
+      await sql(cloudTrialCases);
+      await sql(cloudMfaCases);
+      await sql(cloudLocalCases);
     } finally {
       await docker(["rm", "--force", name]).catch(() => {});
     }

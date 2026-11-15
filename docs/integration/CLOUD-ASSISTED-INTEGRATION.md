@@ -34,12 +34,13 @@ Sem ativação, as três rotas de API (`/api/onboarding/cloud-assisted`, `/api/a
 `/api/admin/cloud-assisted/{id}`) respondem `404 assisted_service_disabled` antes de qualquer acesso
 ao banco. Nenhuma variável foi alterada nesta entrega.
 
-## Migrations (pendentes, nesta ordem, somente em homologação autorizada)
+## Migrations pendentes — banco principal, aplicação pelo conector da conversa principal
 
 1. `supabase/migrations/20261114231034_cloud_assisted_onboarding.sql`
 2. `supabase/migrations/20261114233907_cloud_assisted_gateway_qualification.sql`
+3. `supabase/migrations/20261115152517_cloud_assisted_trial_tracking_mfa_fix.sql`
 
-A integração não adiciona migration. Nada foi aplicado em nenhum banco remoto.
+O responsável autorizou o banco principal `xwejfayeackbrilipgrj`, sem branch Supabase de desenvolvimento. A terceira migration corrige os P1; as duas anteriores permanecem intactas. Nada foi aplicado remotamente nesta sessão. Entregar os três arquivos completos ao conector Supabase da conversa principal, na ordem acima; não executar SQL produtivo desta sessão. [Manifesto e procedimento](CLOUD-ASSISTED-MIGRATIONS.md).
 
 ## Vercel: deploy `BLOCKED` da branch backend
 
@@ -61,7 +62,7 @@ Feito aqui: TypeScript, suítes das duas branches + integração, build web, flu
 
 Falta, no ambiente de teste autorizado (não é possível sem credenciais/ambiente):
 
-1. Aplicar as duas migrations em homologação e ligar as duas flags só no Preview.
+1. Pelo conector da conversa principal, conferir o histórico e aplicar as três migrations no banco principal autorizado. Ligar flags somente em Preview autorizado depois da revisão; nenhuma ativação foi feita nesta sessão.
 2. Sessão real: owner/admin solicita; viewer só acompanha; usuário de outra organização não vê o
    pedido; dois locais do mesmo usuário não se misturam.
 3. Recarregar, repetir o envio (mesma chave, sem duplicar), perder e voltar a conexão.
@@ -70,3 +71,19 @@ Falta, no ambiente de teste autorizado (não é possível sem credenciais/ambien
 5. Cliente confirma o teste só depois de "pronta"; conferir que antes disso nenhum relógio correu.
 
 Sem esses resultados, em 16/11 oferecer apenas a solicitação assistida + atendimento humano.
+
+## Correções da revisão independente — 15/11/2026
+
+- Trial: o guard mantém a identidade/CRUD cloud protegidos e permite ao owner/admin autenticado, com MFA vigente, somente plano/updated_at e flags derivadas canônicas compatíveis com o trial running vigente. O plano do participante prevalece no motor multicâmera. Nenhum usuário recebe service_role; os motores atuais mantêm autorização e antifraude. Entrada em running revalida estado, prontidão e imagem, mesmo com IDs inalterados; conversão durante indisponibilidade permanece possível.
+- Acompanhamento: lookup do pedido também em Contexto/Ativar, usando cliente de sessão/RLS. Ao cadastrar câmera, recarregar não remove o painel. Falha de polling conserva o último estado, mostra aviso e bloqueia o CTA até uma leitura bem-sucedida. Sem solicitação cloud, Contexto/Ativar locais permanecem iguais.
+- MFA: policy RESTRICTIVE `monitoria_require_mfa` na nova tabela e função canônica consultada pelo gateway antes de retornar principal/usar serviço. Falha de política retorna503; negação retorna403, inclusive mudanças após emissão do JWT.
+- Validação: três migrations sequenciais em PostgreSQL17 descartável; SQL real dos dois motores, owner/admin, 24h/60min, MFA/AAL, imagem ausente, retry/ready, replay sem reiniciar relógio e conversão. RLS viewer/foreign/MFA e snapshots locais com os oito guards desativados/ativados. SSR real exercitado com dependências sintéticas em quatro fases/reload; sem API produtiva ou câmera real.
+- Flags continuam OFF por padrão; nenhum env, banco, VPS, main ou deploy produtivo alterado. Nenhuma mudança em Agent/instaladores/IA/PDV/pagamentos/notificações. Revisão independente Codex sem bloqueantes concretos, sem equivalência com homologação real.
+
+### Resultados desta correção
+
+- TypeScript Node22 sem emit/incremental: aprovado.
+- Aceitação cloud/onboarding com `MONITORIA_TEST_DOCKER=true`: **58/58, zero falhas e zero skips**, incluindo PostgreSQL17 nativo, três migrations sequenciais, motores reais e regressão local.
+- Suíte completa local Node22 antes do último teste adicional OFF: **1585 testes,1581 aprovados,1 falha,3 skips**. A falha é o teste de amostragem PTS `agent-integration-source-sequence` com FFmpeg7.1.5, já reproduzida no commit base e na main durante a revisão; não altera este escopo. Um skip decorre de disco abaixo de6GiB e dois são opt-in; concorrência cloud foi executada separadamente com sucesso. O teste adicional dos quatro handlers OFF também passou.
+- Regressões de PDV, Avisos/notificações, onboarding/trials e Agents fazem parte da suíte completa; não foram modificados para ocultar a falha de baseline. CI remoto do novo SHA deve ser acompanhado após push, sem presumir verde a partir dos testes locais.
+- Revisão independente Codex somente leitura: sem bloqueantes concretos; migrations anteriores intactas e diff sem erros de whitespace. Não equivale à homologação produtiva com sessão/câmera/VPS.

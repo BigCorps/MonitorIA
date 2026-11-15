@@ -160,7 +160,7 @@ test("real SQL: authorization, RLS, idempotency, dedicated pairing, isolation, r
     await assert.rejects(
       () =>
         db.exec(
-          `insert into public.trial_run_cameras values('${agent}','${camera}')`,
+          `insert into public.trial_run_cameras(agent_id,camera_id) values('${agent}','${camera}')`,
         ),
       /cloud_assisted_not_validated/,
     );
@@ -176,7 +176,7 @@ test("real SQL: authorization, RLS, idempotency, dedicated pairing, isolation, r
       "alter table public.trial_run_cameras disable trigger cloud_assisted_trial_camera_identity",
     );
     await db.exec(
-      `insert into public.trial_run_cameras values('${agent}','${camera}')`,
+      `insert into public.trial_run_cameras(agent_id,camera_id) values('${agent}','${camera}')`,
     );
     await db.exec(
       "alter table public.trial_run_cameras enable trigger cloud_assisted_trial_camera_identity",
@@ -233,7 +233,7 @@ test("real SQL: authorization, RLS, idempotency, dedicated pairing, isolation, r
     await assert.rejects(
       () =>
         db.exec(
-          `insert into public.trial_run_cameras values('${agent}','${camera}')`,
+          `insert into public.trial_run_cameras(agent_id,camera_id) values('${agent}','${camera}')`,
         ),
       /cloud_assisted_not_ready/,
     );
@@ -295,7 +295,7 @@ test("real SQL: authorization, RLS, idempotency, dedicated pairing, isolation, r
         db.exec(
           `update public.cameras set status='online' where id='${camera}'`,
         ),
-      /service_role_required/,
+      /cloud_assisted_trial_plan_not_authorized/,
     );
     await assert.rejects(
       () =>
