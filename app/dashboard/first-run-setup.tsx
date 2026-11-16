@@ -320,9 +320,10 @@ export async function FirstRunSetup({
             <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
             <h1>Vamos colocar a MonitorIA para funcionar</h1>
             <p>
-              Local <strong>{site.name}</strong>. Comece conectando uma câmera
-              com um computador na mesma rede. Se precisar, também pode experimentar
-              com uma gravação ou solicitar uma avaliação de conexão.
+              Local <strong>{site.name}</strong>.{" "}
+              {phase === "connect" && !assistedTracking
+                ? "Conecte sua câmera com um computador na mesma rede. Se precisar, há outras opções de teste e conexão."
+                : "Continue sua configuração de onde parou. O teste só começa depois da sua confirmação."}
             </p>
           </div>
         </header>
@@ -419,6 +420,9 @@ export async function FirstRunSetup({
                           className="panel-primary-action"
                         >
                           Continuar com a gravação
+                        </Link>
+                        <Link href="/dashboard/installer" className="panel-secondary-action">
+                          Quero conectar minha câmera ao vivo
                         </Link>
                       </div>
                     </div>
