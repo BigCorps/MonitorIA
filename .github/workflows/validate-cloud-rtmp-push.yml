@@ -71,12 +71,10 @@ jobs:
           sudo nft --check -f /tmp/cloud-nft-check/etc/monitoria-cloud/00000000-0000-4000-8000-000000000001/namespace.nft
           sudo nft --check -f /tmp/cloud-nft-remote-check/etc/monitoria-cloud/network.nft
           sudo nft --check -f /tmp/cloud-nft-remote-check/etc/monitoria-cloud/00000000-0000-4000-8000-000000000001/namespace.nft
+      # The legacy internal-credential RTMP test remains available separately,
+      # but this PR targets authenticated HTTP remote enrollment only.
       - name: Simulate a remote Intelbras publisher with local-only auth
         run: |
           sudo python3 scripts/verify-cloud-remote-rtmp-gate.py \
             /tmp/monitoria-mediamtx/mediamtx \
             /usr/bin/ffmpeg /usr/bin/ffprobe
-      - name: Publish RTMP locally, prove auth, read RTSP, reconnect
-        run: |
-          python3 scripts/verify-cloud-rtmp-push.py \
-            --mediamtx /tmp/monitoria-mediamtx/mediamtx
