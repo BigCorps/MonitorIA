@@ -9,6 +9,7 @@ probe and a host firewall transition may promote the candidate to pinned.
 """
 import argparse
 import fcntl
+from datetime import datetime, timezone
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -180,11 +181,26 @@ def make_handler(path):
                     return
                 body = json.loads(self.rfile.read(n))
                 status = 200 if authorize_file(path, body) else 403
+                response = b""
+                if status == 200 and body.get("action") == "publish":
+                    # Enrolling publishers may hold a connection open; instruct
+                    # the *MediaMTX* server to terminate it at the same hard
+                    # deadline as nft's temporary allowlist. A pinned connection
+                    # is allowed to reconnect with an unbounded session.
+                    current = load_state(path)
+                    if current["phase"] == "enrolling":
+                        expiry = datetime.fromtimestamp(current["expiresAt"], timezone.utc)
+                        response = json.dumps({"expireAt":expiry.isoformat().replace("+00:00","Z")}).encode("utf8")
             except (OSError, ValueError, GateRejected, json.JSONDecodeError):
                 status = 403
+                response = b""
             self.send_response(status)
-            self.send_header("Content-Length", "0")
+            if response:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
             self.end_headers()
+            if response:
+                self.wfile.write(response)
         def do_GET(self):
             self.send_error(405)
         def log_message(self, *_args):
