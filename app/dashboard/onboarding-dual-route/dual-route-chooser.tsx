@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { OnboardingRoute } from "@/src/onboarding/dual-route/contract";
-import { routeOptions } from "@/src/onboarding/dual-route/copy";
 import { CloudAssistant } from "./cloud-assistant";
 import styles from "./dual-route.module.css";
 
-/** Valores aceitos em `?rota=` (português, legíveis para o cliente). */
+/** Link legível e compatível com solicitações de conexão já existentes. */
 const ROUTE_QUERY: Record<OnboardingRoute, string> = {
   local_computer: "computador",
   cloud_assisted: "sem-computador",
@@ -19,9 +18,9 @@ export function routeFromQuery(value: string | null | undefined): OnboardingRout
 }
 
 /**
- * Escolha entre as duas rotas do primeiro acesso. A rota com computador
- * recebe o conteúdo atual (instalador, código e descoberta) como `localRoute`
- * e o exibe sem nenhuma alteração.
+ * O caminho com computador abre diretamente, sem escolha extra.
+ * A conexão assistida continua disponível para quem precisa e para pedidos
+ * já existentes, mas não concorre com o teste local.
  */
 export function DualRouteChooser({
   localRoute,
@@ -34,7 +33,6 @@ export function DualRouteChooser({
   initialRoute = null,
 }: {
   localRoute: React.ReactNode;
-  /** Local autorizado do contexto autenticado (nunca escolhido pelo navegador). */
   siteId: string;
   siteName: string;
   backendEnabled?: boolean;
@@ -43,19 +41,22 @@ export function DualRouteChooser({
   whatsappNumber: string;
   initialRoute?: OnboardingRoute | null;
 }) {
-  const [route, setRoute] = useState<OnboardingRoute | null>(initialRoute);
+  const [route, setRoute] = useState<OnboardingRoute>(initialRoute ?? "local_computer");
 
   useEffect(() => {
-    if (initialRoute) return;
+    if (initialRoute) {
+      setRoute(initialRoute);
+      return;
+    }
     const fromUrl = routeFromQuery(new URLSearchParams(window.location.search).get("rota"));
     if (fromUrl) setRoute(fromUrl);
   }, [initialRoute]);
 
-  function choose(next: OnboardingRoute | null) {
+  function choose(next: OnboardingRoute) {
     setRoute(next);
     try {
       const url = new URL(window.location.href);
-      if (next) url.searchParams.set("rota", ROUTE_QUERY[next]);
+      if (next === "cloud_assisted") url.searchParams.set("rota", ROUTE_QUERY[next]);
       else url.searchParams.delete("rota");
       window.history.replaceState(null, "", url);
     } catch {
@@ -64,79 +65,52 @@ export function DualRouteChooser({
   }
 
   return (
-    <div className={styles.dualRoute} data-route={route ?? "none"}>
-      <div className={styles.routeHeading}>
-        <span>PASSO 1 DE 4</span>
-        <h2>Como as suas câmeras vão chegar à MonitorIA?</h2>
-        <p>Escolha a opção que combina com o seu local. Dá para trocar depois.</p>
-      </div>
-
-      <div className={styles.routeGrid} role="radiogroup" aria-label="Como conectar as câmeras">
-        {(Object.keys(routeOptions) as OnboardingRoute[]).map((key) => {
-          const option = routeOptions[key];
-          const selected = route === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              className={styles.routeCard}
-              data-selected={selected}
-              data-dimmed={route !== null && !selected}
-              onClick={() => choose(key)}
-            >
-              <span className={styles.routeIcon} aria-hidden="true">
-                {key === "local_computer" ? (
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18Z" />
-                  </svg>
-                )}
-              </span>
-              <span className={styles.routeKicker}>{option.kicker}</span>
-              <strong>{option.title}</strong>
-              <span className={styles.routeDescription}>{option.description}</span>
-              <span className={styles.routeAction}>{selected ? "Opção escolhida" : option.action}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className={styles.privacyNote} role="note" data-testid="cloud-cost-notice">
-        <strong>Dica para economizar:</strong> manter um computador com Windows ou Linux ligado na
-        mesma rede das câmeras geralmente reduz o custo mensal. A conexão assistida pela
-        nuvem (VM) <strong>pode chegar ao dobro do valor mensal por câmera</strong>, dependendo da
-        infraestrutura necessária. O valor será informado antes da contratação.
-      </div>
-
-      {route ? (
-        <div className={styles.routeSwitch}>
-          <button type="button" onClick={() => choose(null)}>
-            Trocar opção
-          </button>
-        </div>
-      ) : null}
-
+    <div className={styles.dualRoute} data-route={route}>
       {route === "local_computer" ? (
-        <div className={styles.routePanel} data-testid="local-route">{localRoute}</div>
-      ) : null}
-
-      {route === "cloud_assisted" ? (
-        <div className={styles.routePanel}>
-          <CloudAssistant
-            siteId={siteId}
-            backendEnabled={backendEnabled}
-            canRequest={canRequest}
-            siteName={siteName}
-            defaultCameraCount={defaultCameraCount}
-            whatsappNumber={whatsappNumber}
-          />
-        </div>
-      ) : null}
+        <>
+          <div className={styles.routePanel} data-testid="local-route">{localRoute}</div>
+          <div className={styles.cloudAlternative} role="note">
+            <div>
+              <strong>Não tem computador no local das câmeras?</strong>
+              <p>
+                Nossa equipe pode avaliar outras formas de conexão. Elas dependem
+                da compatibilidade dos equipamentos e podem ter custo adicional.
+                Tudo será explicado antes da contratação.
+              </p>
+            </div>
+            <button type="button" onClick={() => choose("cloud_assisted")}>
+              Consultar conexão sem computador
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className={styles.routeHeading}>
+            <span>ATENDIMENTO ASSISTIDO · SEM COMPUTADOR</span>
+            <h2>Vamos avaliar como conectar suas câmeras</h2>
+            <p>
+              Essa alternativa depende da compatibilidade dos equipamentos e
+              pode exigir infraestrutura adicional. Nossa equipe apresenta as
+              possibilidades e os valores antes da contratação.
+            </p>
+          </div>
+          <div className={styles.routeSwitch}>
+            <button type="button" onClick={() => choose("local_computer")}>
+              Voltar para instalação no computador
+            </button>
+          </div>
+          <div className={styles.routePanel}>
+            <CloudAssistant
+              siteId={siteId}
+              backendEnabled={backendEnabled}
+              canRequest={canRequest}
+              siteName={siteName}
+              defaultCameraCount={defaultCameraCount}
+              whatsappNumber={whatsappNumber}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }
