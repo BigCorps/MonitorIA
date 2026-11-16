@@ -38,9 +38,11 @@ def sender_args(ffmpeg, url, duration):
     ]
 
 
-def probe_rtsp(ffprobe, max_seconds=12):
+def probe_rtsp(ffprobe, publisher=None, max_seconds=12):
     deadline = time.monotonic() + max_seconds
     while time.monotonic() < deadline:
+        if publisher is not None and publisher.poll() is not None and publisher.returncode != 0:
+            raise RuntimeError("publisher_process_exited_nonzero")
         try:
             result = subprocess.run(
                 [ffprobe, "-hide_banner", "-v", "error", "-rtsp_transport", "tcp",
@@ -89,7 +91,12 @@ def run(media, ffmpeg, ffprobe):
                                           stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL)
                 try:
-                    probe_rtsp(ffprobe)
+                    try:
+                        probe_rtsp(ffprobe, publisher=sender)
+                    except RuntimeError as reason:
+                        if str(reason) in ("publisher_process_exited_nonzero", "no_h264_stream_seen_through_rtsp"):
+                            raise RuntimeError("attempt_%d_%s" % (attempt+1,str(reason))) from None
+                        raise
                     sender.wait(timeout=22)
                     if sender.returncode != 0:
                         raise RuntimeError("authorized_publish_failed")
@@ -119,6 +126,12 @@ if __name__ == "__main__":
         allowed = {"loopback_media_listener_unavailable", "no_h264_stream_seen_through_rtsp",
                    "authorized_publish_failed", "unauthorized_publish_succeeded",
                    "required_local_binaries_missing"}
-        reason = str(error) if isinstance(error, RuntimeError) and str(error) in allowed else "other_local_failure"
+        reason = (str(error) if isinstance(error, RuntimeError) and
+                  (str(error) in allowed or
+                   str(error) in {"attempt_1_publisher_process_exited_nonzero",
+                                   "attempt_2_publisher_process_exited_nonzero",
+                                   "attempt_1_no_h264_stream_seen_through_rtsp",
+                                   "attempt_2_no_h264_stream_seen_through_rtsp"})
+                  else "other_local_failure")
         print("FAIL: isolated RTMP synthetic validation:", reason, file=sys.stderr)
         sys.exit(1)
