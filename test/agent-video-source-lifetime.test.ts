@@ -23,7 +23,17 @@ async function fixture() {
   const internal = timeline as any;
   Object.assign(internal,{ directory, dataRoot:root, evidenceRoot:path.join(root,"event-video-evidence","synthetic") });
   internal.waitForSegments=async()=>[{path:file,name:"source.ts",bytes:18,startedAt:now,modifiedAt:now+1000}];
-  const request={requestId:"lifetime",eventId:"event",clipStartsAt:new Date(now).toISOString(),clipEndsAt:new Date(now+1000).toISOString(),durationSeconds:1};
+  const request = {
+    assetId: "synthetic",
+    signedUrl: "https://example.invalid/synthetic",
+    storagePath: "synthetic/clip.mp4",
+    uploadExpiresAt: new Date(now + 60000).toISOString(),
+    requestId: "lifetime",
+    eventId: "event",
+    clipStartsAt: new Date(now).toISOString(),
+    clipEndsAt: new Date(now + 1000).toISOString(),
+    durationSeconds: 1,
+  };
   return {root,directory,file,timeline,internal,request};
 }
 
