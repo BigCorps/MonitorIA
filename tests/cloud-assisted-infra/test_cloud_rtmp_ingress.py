@@ -59,6 +59,7 @@ class IngressTests(unittest.TestCase):
             self.assertIn('@remote_enroll',nft)
             self.assertIn('@remote_pinned',nft)
             self.assertNotIn('ip saddr pending',nft)
+            self.assertNotIn('pending . 20004',nft)
             self.assertNotIn('0.0.0.0/0',nft)
             unit='monitoria-cloud-remote-gate-'+uid(4)+'.service'
             gate=out['/etc/systemd/system/'+unit][0]
