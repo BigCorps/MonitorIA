@@ -66,13 +66,12 @@ def spec():
     }
 
 SERVER = r'''
-import socket
+import socket,threading
 s=socket.socket()
 s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 s.bind(("10.254.1.2",1935))
 s.listen(8)
-while True:
-  c,_=s.accept()
+def echo(c):
   c.settimeout(12)
   try:
     while True:
@@ -84,6 +83,9 @@ while True:
     pass
   finally:
     c.close()
+while True:
+  c,_=s.accept()
+  threading.Thread(target=echo,args=(c,),daemon=True).start()
 '''
 
 CLIENT = r'''
