@@ -7,6 +7,11 @@ from pathlib import Path
 import stat
 import tempfile
 import unittest
+import threading
+import time
+import urllib.request
+import urllib.error
+from http.server import ThreadingHTTPServer
 
 GATE_PATH = Path(__file__).with_name("remote-rtmp-gate.py")
 spec = importlib.util.spec_from_file_location("remote_rtmp_gate", GATE_PATH)
@@ -112,6 +117,36 @@ class RemoteGateTests(unittest.TestCase):
             allowed, row = gate.handle_authorization(self.open, value, 1002)
             self.assertFalse(allowed)
             self.assertEqual(row["candidateIp"], None)
+
+    def test_private_http_callback_carries_expiration_for_bounded_publisher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            filename = Path(tmp) / "state.json"
+            gate.write_state(filename, gate.open_enrollment(self.closed, int(time.time()), seconds=30))
+            server = ThreadingHTTPServer(("127.0.0.1", 0), gate.make_handler(filename))
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            url = "http://127.0.0.1:%d/auth" % server.server_port
+            def ask(body):
+                request = urllib.request.Request(
+                    url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                try:
+                    with urllib.request.urlopen(request, timeout=4) as response:
+                        return response.status, response.read()
+                except urllib.error.HTTPError as error:
+                    return error.code, error.read()
+            try:
+                status, body = ask(publish())
+                self.assertEqual(status, 200)
+                expiry = json.loads(body)
+                self.assertTrue(expiry["expireAt"].endswith("Z"))
+                self.assertEqual(status, 200)
+                self.assertEqual(ask(publish(password="wrong"))[0], 403)
+                self.assertEqual(ask(["wrong"])[0], 403)
+                self.assertEqual(ask({"action":"read","protocol":"rtsp","path":"stream0","ip":"127.0.0.1"})[0], 200)
+                self.assertEqual(gate.load_state(filename)["candidateIp"], IP1)
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_reject_weak_secret(self):
         for password in ("short", "A" * 31, "A" * 129, "B" * 40 + "&pass=foo"):
