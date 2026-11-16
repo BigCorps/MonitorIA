@@ -24,7 +24,7 @@ def main():
  ingress_port=None
  if ingest=='push_rtmp':
   used_ports={s.get('ingressPort') for old in spec['installations'] for s in old['sources']}
-  ingress_port=next(p for p in range(21000,22000) if p not in used_ports)
+  ingress_port=next(p for p in [444,*range(21000,22000)] if p not in used_ports)
  used={r['networkSlot'] for r in spec['installations']};slot=next(n for n in range(1,201) if n not in used)
  hosts=DEFAULT_BACKENDS+input('Additional VERIFIED backend HTTPS hostnames, comma-separated or blank: ').strip().split(',')
  backends=[]
