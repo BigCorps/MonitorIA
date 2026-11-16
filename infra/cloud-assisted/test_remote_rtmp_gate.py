@@ -100,8 +100,9 @@ class RemoteGateTests(unittest.TestCase):
                 return gate.authorize_file(filename, publish(ip), 1001)
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(call, [IP1, IP2] * 8))
-            self.assertEqual({ip for ip, allowed in zip([IP1, IP2] * 8, results) if allowed}, {IP1})
-            self.assertEqual(gate.load_state(filename)["candidateIp"], IP1)
+            allowed_origins = {ip for ip, allowed in zip([IP1, IP2] * 8, results) if allowed}
+            self.assertEqual(len(allowed_origins), 1)
+            self.assertEqual(gate.load_state(filename)["candidateIp"], next(iter(allowed_origins)))
 
     def test_malformed_request_never_claims_an_ip(self):
         for value in (None, "", [], {"action": "publish"}, {"action": "publish", "protocol": "rtmp", "path": "stream0", "user": USER, "password": SECRET, "ip": IP1, "extra": "x"}):
