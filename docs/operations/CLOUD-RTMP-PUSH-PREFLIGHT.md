@@ -10,14 +10,15 @@ A câmera Intelbras iM3 C no aplicativo Mibo possui a tela Configuração RTMP >
 - MediaMTX v1.21.1: https://mediamtx.org/docs/features/rtmp-specific-features
 - Autenticação MediaMTX: https://mediamtx.org/docs/features/authentication
 
-**Ponto ainda desconhecido:** não foi provado que a iM3 C/Mibo aceite RTMPS e usuário/senha na URL. O menu de criptografia do dispositivo, se existir, não basta como prova de RTMPS. Não inventar compatibilidade nem permitir RTMP em claro na internet só para fechar a homologação.
+**Piloto reaproveitado da Ideal Life/Dreams Foods:** Intelbras iMX C publicou RTMP comum (push) na porta 444 da VM anterior; o receptor MediaMTX isolado aplicou autenticação interna, a regra UFW autorizou somente a origem publica 191.5.125.51 durante o piloto, e o RTSP ficou local para o Agent. O novo servidor e outro, portanto NAO reutilizar o IP de origem, porta privilegiada ou regras existentes. O IP privado 192.168.1.8 da iM3 C nao e o IP publico de origem. A criptografia que aparece no menu Mais e para o cartao SD, NAO habilita RTMPS. Nao exigir RTMPS desta iM3 C para reproduzir o piloto, mas alertar que RTMP sem TLS nao criptografa o video em transito.
 
 ## O que esta branch já prepara
 
 O script infra/cloud-assisted/rtmp-push-preflight.py gera JSON em formato aceito pelo parser YAML do MediaMTX, sem iniciar MediaMTX ou tocar no firewall/cloudctl.py.
 
 - **loopback-test:** 127.0.0.1:11935 RTMP, RTSP 127.0.0.1:18554 (somente teste sintético na própria máquina), com publicador autenticado e leitura restrita a loopback. Nenhuma porta pública.
-- **staged-rtmps:** modelo de configuração ainda inerte para o namespace isolado, com RTMPS strict em 10.254.slot.2:1937, certificado/chave locais e RTSP interno 10.253.0.1:8554/stream0. Não executar esse modelo como serviço antes de projetar NAT, ingresso, DNS, certificados e firewall externo.
+- **staged-ip-allowlisted-rtmp:** replica o comportamento RTMP push da Ideal Life com autenticacao de publicador e IP publico de origem autorizado. Receptor ainda INERTE em 10.254.slot.2:1935, RTSP interno 10.253.0.1:8554/stream0; nao instalar ate existir DNAT, regras de entrada filtradas por IP no host e namespace, isolamento entre tenants e caminho exato de publicacao confirmado no Mibo. Sem TLS: somente piloto controlado, com risco residual de confidencialidade.
+- **staged-rtmps:** alternativa futura (opcional) para equipamentos que comprovadamente suportem RTMPS strict, com certificado/chave e RTSP interno. Sem requisito de RTMPS para camera iM3 C do piloto.
 - Apenas um path stream0, somente um publicador autenticado por instalação; APIs, métricas, HLS, WebRTC e gravação contínua ficam desativados.
 - Configuração escrita com permissão 0600, sem imprimir URL ou segredo.
 - Testes unitários impedem external plain RTMP, publicador anônimo e caminhos extras.
@@ -30,16 +31,16 @@ A geração de arquivo exige TTY local para digitar segredo, e não é necessár
 
 ## Gates para a próxima rodada (não executados)
 
-1. Verificar a câmera física iM3 C: áudio habilitado (sem alterar configuração de outros clientes), codificação H.264 e RTMPS funcional com um destino de teste certificado, sem persistir credenciais no navegador.
+1. Microfone/áudio ja confirmado como ativo; preservar criptografia do cartao SD. Identificar o caminho RTMP de publicacao real da iM3 C por teste de compatibilidade Mibo, sem expor dados privados. RTMPS nao e pre-requisito do fluxo validado Ideal Life.
 2. No laboratório isolado, executar o MediaMTX 1.21.1 real recebendo publicação e disponibilizando RTSP local stream0; provar rejeição de credencial inválida e reconexão. Unit tests de configuração não equivalem a essa prova.
-3. Escolher hostname controlado e provisionar certificado público válido e renovável. Adicionar DNAT apenas da porta RTMPS externa aprovada para o namespace tenant, regras nft com IP público aprovado e contadores. Bloquear acesso cruzado entre clientes. Nunca abrir 1935 global sem proteção.
+3. Na nova VPS, gerar entrada dedicada por tenant e regra nft DNAT da porta externa aprovada para a porta RTMP interna 1935 no namespace, com firewall default-deny permitindo apenas o IP PUBLICO DE ORIGEM REAL desta camera, autenticacao interna e sem acesso cruzado. Bloquear outros IPs/portas. Nao usar porta 444 < 1024 no processo sem privilegios. Se houver RTMPS comprovado no futuro, preferir criptografia; IP allowlist nao protege confidencialidade em transito.
 4. Com a solicitação verdadeira 906b738b-58e3-49aa-8de8-2016e114e0c2 já em diagnosticando (revisão 1), e após prova da fonte, operador legítimo qualifica rtmp, prepara a instalação e gera pairing com código oculto. Nunca inventar IDs/usar SQL para burlar o fluxo.
 5. Na nova VPS, aplicar cloudctl.py com inventário real, endurecer SSH após terceira chave, confirmar firewall, ativar somente a instalação de homologação, testar frame real/estabilidade/reconexão/reboot, verificar Agent/IA/storage/bind/validate. Trial continua explicitamente manual.
 6. Só após provas e medição de CPU/RAM/disco/filas discutir aumento das seis instalações limitadas por software e entrada comercial. Sem transcodificação desnecessária ou novos custos de API/armazenamento.
 
-## Se a iM3 C não oferecer RTMPS
+## Limites do mesmo metodo Ideal Life
 
-Parar o rollout de ingresso público; usar uma alternativa criptografada tecnicamente comprovada e autorizada, ou manter a solicitação em atendimento assistido. Uma URL com token em RTMP sem TLS não é uma garantia equivalente, pois pode expor vídeo e token em trânsito.
+A regra IP+credenciais restringe quem pode publicar, mas **nao criptografa** video ou credenciais RTMP em transito. O fluxo foi comprovado como piloto controlado no passado, nao homologacao comercial multicliente. Antes de exposicao na nova VPS, avaliar explicitamente o risco para cada local, isolar por origem publica e por instalacao, limitar retencao/trafego e monitorar. Um IP publico pode mudar e exigir atualizacao autorizada da regra. Para clientes que necessitam de confidencialidade de ponta a ponta, usar alternativa de transporte criptografado tecnicamente comprovada, nao RTMP comum.
 
 ## O que NÃO foi feito
 
