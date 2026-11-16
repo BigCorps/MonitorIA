@@ -16,7 +16,7 @@ import uuid
 
 HOST = 'vm-monitoria-cloud-01.vps.datavirtua.com.br'
 ROOT = Path('/etc/monitoria-cloud')
-BIN = '/opt/monitoria-cloud/agent-1.0.5'
+BIN = '/opt/monitoria-cloud/agent-1.0.6'
 MEDIA = '/opt/monitoria-cloud/mediamtx-1.21.1/mediamtx'
 SPECIAL = [ipaddress.ip_network(x) for x in ['192.0.0.0/24','192.31.196.0/24','192.52.193.0/24','192.88.99.0/24','192.175.48.0/24','198.18.0.0/15','224.0.0.0/3']]
 
@@ -64,10 +64,22 @@ def validate(spec):
         if not isinstance(row['sources'],list) or len(row['sources'])!=1: raise ValueError('source_limit')
         for source in row['sources']:
             strict(source,['sourceId','protocol','address','port'])
-            checked_uuid(source['sourceId']);public_v4(source['address'])
+            checked_uuid(source['sourceId'])
+            if source['protocol']=='rtmp_push_remote':
+                if source['address']!='pending':raise ValueError('remote_source_address_must_be_pending')
+            else:
+                public_v4(source['address'])
             if source['sourceId'] in cameras: raise ValueError('duplicate_camera')
             cameras.add(source['sourceId'])
-            if source['protocol'] not in ('rtsp','rtmp') or type(source['port'])!=int or source['port'] not in ([554,8554] if source['protocol']=='rtsp' else [1935]): raise ValueError('unsupported_protocol_or_port')
+            protocol=source['protocol'];port=source['port']
+            if type(port)!=int:raise ValueError('unsupported_protocol_or_port')
+            if protocol in ('rtmp_push','rtmp_push_remote'):
+                # A unique external port is assigned per tenant. Unknown public
+                # origin is permitted ONLY in remote enrollment mode, with a
+                # permanently closed firewall until explicit nft timeout window.
+                if port!=20000+slot:raise ValueError('push_port_must_match_slot')
+            elif protocol not in ('rtsp','rtmp') or port not in ([554,8554] if protocol=='rtsp' else [1935]):
+                raise ValueError('unsupported_protocol_or_port')
     if disk>40: raise ValueError('host_storage_budget')
     return spec
 
@@ -91,7 +103,7 @@ def render(spec, destination):
     spec=validate(spec);destination=Path(destination)
     files={}
     def put(path,content,mode=0o600): files[path]=(content,mode)
-    interfaces=[];forward=[];nat=[]
+    interfaces=[];forward=[];nat=[];ingress=[];dnat=[];remote_gates=[];remote_routes=[]
     for row in spec['installations']:
         identity=row['installationId'];slot=row['networkSlot'];user=linux_user(identity)
         ns='mc-'+identity;interface='mch'+str(slot);peer='mcn'+str(slot)
@@ -99,11 +111,36 @@ def render(spec, destination):
         network_unit='monitoria-cloud-network-'+identity+'.service'
         mount=mount_unit(identity);target='monitoria-cloud-'+identity+'.target'
         interfaces.append('"'+interface+'"')
-        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|{(s['address'],s['port']) for s in row['sources']})
+        push=next((s for s in row['sources'] if s['protocol']=='rtmp_push'),None)
+        remote=next((s for s in row['sources'] if s['protocol']=='rtmp_push_remote'),None)
+        gate_id='mg'+identity.replace('-','')[:23]
+        gate_state='/var/lib/monitoria-cloud-gates/'+identity
+        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|
+                     {(s['address'],s['port']) for s in row['sources'] if s['protocol'] not in ('rtmp_push','rtmp_push_remote')})
         elements=', '.join(a+' . '+str(p) for a,p in pairs)
+        if push:
+            pubip=push['address'];pubport=push['port']
+            ingress.append(f'    ip saddr {pubip} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept')
+            dnat.append(f'    ip saddr {pubip} ip daddr 45.231.133.85 tcp dport {pubport} dnat to 10.254.{slot}.2:1935')
+        if remote:
+            # DNAT alone does NOT open the port. ALL inbound RTMP packets,
+            # including ESTABLISHED, traverse a fail-closed tenant gate
+            # BEFORE the generic conntrack accept. This enforces expiry in
+            # the kernel even if MediaMTX fails to close an active session.
+            dnat.append(f'    ip daddr 45.231.133.85 tcp dport {remote["port"]} dnat to 10.254.{slot}.2:1935')
+            remote_routes.append(f'    ip daddr 10.254.{slot}.2 tcp dport 1935 jump remote_gate_{slot}')
+            remote_gates.append(f"""  chain remote_gate_{slot} {{
+    ct state new ip daddr . tcp dport @remote_enroll limit rate 8/second burst 16 packets accept
+    ct state established,related ip daddr . tcp dport @remote_enroll accept
+    ip saddr . ip daddr . tcp dport @remote_pinned accept
+    drop
+  }}""")
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
-        nat.append(f'    ip saddr 10.254.{slot}.2 masquerade')
+        # SNAT only Agent-initiated backend connections. Replies to a
+        # remote publisher were initiated OUTSIDE this namespace and must
+        # retain reverse-DNAT semantics, never be masqueraded twice.
+        nat.append(f'    ip saddr 10.254.{slot}.2 ct direction original masquerade')
         script=f'''#!/bin/bash
 set -euo pipefail
 if [[ "${{1:-}}" == down ]]; then
@@ -195,13 +232,49 @@ TimeoutStopSec=45
 StandardOutput=null
 StandardError=null
 '''
+        if remote:
+            gate_unit='monitoria-cloud-remote-gate-'+identity+'.service'
+            put('/etc/systemd/system/'+gate_unit,f'''[Unit]
+Description=Private RTMP enrollment authenticator {identity}
+BindsTo={network_unit}
+After={network_unit}
+PartOf={target}
+[Service]
+Type=simple
+User={gate_id}
+Group={gate_id}
+NetworkNamespacePath=/run/netns/{ns}
+WorkingDirectory={gate_state}
+ExecStart=/usr/bin/python3 /usr/local/lib/monitoria-cloud/remote-rtmp-gate.py serve --state {gate_state}/state.json
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths={gate_state}
+InaccessiblePaths=/var/lib/monitoria-cloud-volumes {state} /root /home {config}
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=128M
+CPUQuota=30%
+LimitCORE=0
+StandardOutput=null
+StandardError=null
+[Install]
+WantedBy={target}
+''',0o644)
         for kind in ('agent','media'):
             unit=f'monitoria-cloud-{kind}-{identity}.service'
+            gate_require=(f'Requires=monitoria-cloud-remote-gate-{identity}.service\nAfter=monitoria-cloud-remote-gate-{identity}.service\n' if remote and kind=='media' else '')
             common=f'''[Unit]
 Description=MonitorIA cloud {kind} {identity}
 BindsTo={network_unit}
 After={network_unit}
-PartOf={target}
+{gate_require}PartOf={target}
 StartLimitIntervalSec=3600
 StartLimitBurst=30
 [Service]
@@ -220,23 +293,29 @@ MemoryMax=256M
 CPUQuota=50%
 '''
             put('/etc/systemd/system/'+unit,common+extra+'[Install]\nWantedBy='+target+'\n',0o644)
+        gate_target=(' monitoria-cloud-remote-gate-'+identity+'.service') if remote else ''
         put('/etc/systemd/system/'+target,f'''[Unit]
 Description=Persistent customer runtime {identity}
-Requires={network_unit} monitoria-cloud-agent-{identity}.service monitoria-cloud-media-{identity}.service
+Requires={network_unit} monitoria-cloud-agent-{identity}.service monitoria-cloud-media-{identity}.service{gate_target}
 After={network_unit}
 [Install]
 WantedBy=multi-user.target
 ''',0o644)
+        namespace_push_input=(f'    iifname "{peer}" ip saddr {push["address"]} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept\n' if push else
+          f'    iifname "{peer}" ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept\n' if remote else '')
+        # The remote publisher connects inbound to MediaMTX. Allow only replies
+        # on that established flow; never grant new outbound WAN connections.
+        namespace_push_reply=('    ct state established,related accept\n' if (push or remote) else '')
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
     oifname lo accept
-    ip daddr . tcp dport @approved accept
+{namespace_push_reply}    ip daddr . tcp dport @approved accept
   }}
   chain input {{ type filter hook input priority 0; policy drop;
     iifname lo accept
     ct state established,related accept
-  }}
+{namespace_push_input}  }}
   chain forward {{ type filter hook forward priority 0; policy drop; }}
 }}
 """)
@@ -247,6 +326,9 @@ WantedBy=multi-user.target
     outbound='\n'.join(f'    iifname "mch{r["networkSlot"]}" jump out_{r["networkSlot"]}' for r in spec['installations'])
     firewall=f'''table inet monitoria_cloud {{
 {rules}
+{chr(10).join(remote_gates)}
+  set remote_enroll {{ type ipv4_addr . inet_service; flags timeout; }}
+  set remote_pinned {{ type ipv4_addr . ipv4_addr . inet_service; }}
   chain input {{ type filter hook input priority -10; policy drop;
     iifname lo accept
     iifname {{ {', '.join(interfaces)} }} drop
@@ -257,11 +339,16 @@ WantedBy=multi-user.target
   }}
   chain forward {{ type filter hook forward priority -10; policy drop;
     ct state invalid drop
+{chr(10).join(remote_routes)}
     ct state established,related accept
+{chr(10).join(ingress)}
 {outbound}
   }}
 }}
 table ip monitoria_cloud_nat {{
+  chain prerouting {{ type nat hook prerouting priority dstnat; policy accept;
+{chr(10).join(dnat)}
+  }}
   chain postrouting {{ type nat hook postrouting priority srcnat; policy accept;
 {chr(10).join(nat)}
   }}
@@ -352,6 +439,15 @@ def apply_locked(spec):
         identity=row['installationId'];user=linux_user(identity)
         if subprocess.run(['id','-u',user],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
             call(['useradd','--system','--user-group','--no-create-home','--home-dir','/var/lib/monitoria-cloud/'+identity+'/home','--shell','/usr/sbin/nologin',user])
+        if row['sources'][0]['protocol']=='rtmp_push_remote':
+            gateuser='mg'+identity.replace('-','')[:23]
+            gatepath=Path('/var/lib/monitoria-cloud-gates')/identity
+            if subprocess.run(['id','-u',gateuser],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+                call(['useradd','--system','--user-group','--no-create-home','--home-dir',str(gatepath),'--shell','/usr/sbin/nologin',gateuser])
+            gatepath.mkdir(parents=True,exist_ok=True,mode=0o700)
+            os.chmod(gatepath,0o700)
+            import pwd
+            info=pwd.getpwnam(gateuser);os.chown(gatepath,info.pw_uid,info.pw_gid)
         volume=Path('/var/lib/monitoria-cloud-volumes/'+identity+'.img');volume.parent.mkdir(mode=0o700,exist_ok=True)
         if volume.is_symlink(): raise ValueError('symlink_rejected')
         if not volume.exists():
@@ -391,6 +487,14 @@ def firewall():
     payload=deletes+(ROOT/'network.nft').read_text()
     call(['nft','--check','-f','-'],input=payload.encode())
     call(['nft','-f','-'],input=payload.encode())
+    # Dynamic enrollment never survives reboot: fail closed. Restore ONLY a
+    # root-owned, authenticated, verified origin pin for each tenant.
+    from importlib.util import spec_from_file_location, module_from_spec
+    module_path=Path(__file__).with_name('remote-rtmp-controller.py')
+    if any(r['sources'][0]['protocol']=='rtmp_push_remote' for r in json.loads((ROOT/'inventory.json').read_text())['installations']):
+        spec=spec_from_file_location('remote_rtmp_controller',module_path)
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        module.restore_pins()
     call(['sysctl','-q','-w','net.ipv4.ip_forward=1'])
 
 def health():

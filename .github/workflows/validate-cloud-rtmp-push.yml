@@ -1,0 +1,84 @@
+name: Validate Cloud RTMP Push
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/cloud-assisted/rtmp-push-preflight.py"
+      - "infra/cloud-assisted/remote-rtmp-gate.py"
+      - "infra/cloud-assisted/remote-rtmp-controller.py"
+      - "infra/cloud-assisted/test_remote_rtmp_controller.py"
+      - "infra/cloud-assisted/test_remote_rtmp_gate.py"
+      - "scripts/verify-cloud-remote-rtmp-gate.py"
+      - "scripts/verify-cloud-nft-expiration.py"
+      - "infra/cloud-assisted/test_rtmp_push_preflight.py"
+      - "infra/cloud-assisted/cloudctl.py"
+      - "tests/cloud-assisted-infra/test_cloud_rtmp_ingress.py"
+      - "scripts/verify-cloud-rtmp-push.py"
+      - ".github/workflows/validate-cloud-rtmp-push.yml"
+permissions:
+  contents: read
+jobs:
+  synthetic-ingress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg for synthetic H264
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nftables iproute2
+      - name: Fetch and verify official MediaMTX v1.21.1
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/bluenviron/mediamtx/releases/download/v1.21.1/mediamtx_v1.21.1_linux_amd64.tar.gz" \
+            -o /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz
+          echo "653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee  /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/monitoria-mediamtx
+          tar -xzf /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz -C /tmp/monitoria-mediamtx
+          test -x /tmp/monitoria-mediamtx/mediamtx
+      - name: Unit tests for binding and authentication
+        run: |
+          python3 -m unittest discover -s infra/cloud-assisted -p test_rtmp_push_preflight.py
+          python3 -m unittest discover -s infra/cloud-assisted -p test_remote_rtmp_gate.py
+          python3 -m unittest discover -s infra/cloud-assisted -p test_remote_rtmp_controller.py
+      - name: Verify tenant ingress rules and nft syntax without changing firewall
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/cloud-assisted-infra -p test_cloud_rtmp_ingress.py
+          python3 - <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, 'infra/cloud-assisted')
+          import cloudctl
+          ident='00000000-0000-4000-8000-000000000001'
+          source_id='00000000-0000-4000-8000-000000000201'
+          org_id='00000000-0000-4000-8000-000000000101'
+          spec={'sshCidr':'8.8.8.8/32','installations':[{
+             'installationId':ident,'organizationId':org_id,
+             'networkSlot':1,'storageGiB':4,
+             'backend':[{'host':'monitoria.cam','addresses':['1.1.1.1']}],
+             'sources':[{'sourceId':source_id,'protocol':'rtmp_push',
+                         'address':'191.5.125.51','port':20001}],
+          }]}
+          cloudctl.render(spec, '/tmp/cloud-nft-check')
+          # Remote case: unknown source IP, no open port until nft timed set.
+          spec['installations'][0]['sources'][0] = {
+             'sourceId':source_id,'protocol':'rtmp_push_remote',
+             'address':'pending','port':20001,
+          }
+          cloudctl.render(spec, '/tmp/cloud-nft-remote-check')
+          PY
+          sudo nft --check -f /tmp/cloud-nft-check/etc/monitoria-cloud/network.nft
+          sudo nft --check -f /tmp/cloud-nft-check/etc/monitoria-cloud/00000000-0000-4000-8000-000000000001/namespace.nft
+          sudo nft --check -f /tmp/cloud-nft-remote-check/etc/monitoria-cloud/network.nft
+          sudo nft --check -f /tmp/cloud-nft-remote-check/etc/monitoria-cloud/00000000-0000-4000-8000-000000000001/namespace.nft
+      # The legacy internal-credential RTMP test remains available separately,
+      # but this PR targets authenticated HTTP remote enrollment only.
+      - name: Prove kernel ends established RTMP after timeout in isolated namespaces
+        run: |
+          sudo python3 scripts/verify-cloud-nft-expiration.py
+      - name: Simulate a remote Intelbras publisher with local-only auth
+        run: |
+          sudo python3 scripts/verify-cloud-remote-rtmp-gate.py \
+            /tmp/monitoria-mediamtx/mediamtx \
+            /usr/bin/ffmpeg /usr/bin/ffprobe

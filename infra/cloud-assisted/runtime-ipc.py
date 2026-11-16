@@ -34,8 +34,8 @@ def main(identity,action):
         if not sys.stdin.isatty():raise ValueError('interactive_local_terminal_required')
         requests=[{'command':'pair','payload':{'code':getpass.getpass('One-time pairing code (hidden): '),'apiBaseUrl':'https://monitoria.cam','agentName':'MonitorIA cloud '+identity}}]
     else:
-        # Official 1.0.5 does NOT support manualRtspUrl. MediaMTX exposes only
-        # /stream0, a generic path validated by that release's real probe.
+        # Agent 1.0.6 supports manual RTSP, but this isolated Cloud service
+        # deliberately uses controlled discovery of the proven /stream0 path.
         # The RFC1918 alias is assigned ONLY to lo inside this namespace. This
         # allows existing Agent validation without opening discovery on the VM.
         requests=[{'command':'discovery.configure','payload':{'username':'bridge','password':'','hosts':['10.253.0.1'],'channels':[1]}}]

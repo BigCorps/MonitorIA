@@ -15,10 +15,18 @@ def main():
   spec={'sshCidr':str(ipaddress.ip_network(origin[0]+'/32')),'installations':[]}
  identity=checked_uuid(input('installationId returned by prepare: ').strip());organization=checked_uuid(input('organizationId verified in operator queue: ').strip())
  if any(r['installationId']==identity for r in spec['installations']):raise ValueError('already_present_use_existing_manifest')
- protocol=input('Qualified protocol (rtsp/rtmp): ').strip()
- address=public_v4(input('Approved numeric public camera IPv4 (no URL/user/password): ').strip())
- port=int(input('Approved camera port (554/8554 for RTSP,1935 for RTMP): ').strip())
+ protocol=input('Qualified transport (rtsp/rtmp/rtmp_push/rtmp_push_remote): ').strip()
+ if protocol=='rtmp_push_remote':
+  address='pending'
+  print('Remote enrollment: public source IP will be learned from a verified publication.')
+ else:
+  address=public_v4(input('Approved public IPv4 source (no camera credentials): ').strip())
  used={r['networkSlot'] for r in spec['installations']};slot=next(n for n in range(1,201) if n not in used)
+ if protocol in ('rtmp_push','rtmp_push_remote'):
+  port=20000+slot
+  print('Dedicated public RTMP receiving port:',port,'(no listener yet)')
+ else:
+  port=int(input('Approved remote camera port (554/8554 for RTSP; 1935 for RTMP pull): ').strip())
  hosts=DEFAULT_BACKENDS+input('Additional VERIFIED backend HTTPS hostnames, comma-separated or blank: ').strip().split(',')
  backends=[]
  for host in dict.fromkeys(h.strip().lower() for h in hosts if h.strip()):

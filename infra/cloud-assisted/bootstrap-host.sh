@@ -31,6 +31,12 @@ TASK_SOURCE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 install -m 0700 "$TASK_SOURCE/cloudctl.py" /usr/local/lib/monitoria-cloud/cloudctl.py
 install -m 0700 "$TASK_SOURCE/runtime-ipc.py" /usr/local/lib/monitoria-cloud/runtime-ipc.py
 install -m 0700 "$TASK_SOURCE/write-source.py" /usr/local/lib/monitoria-cloud/write-source.py
+install -m 0700 "$TASK_SOURCE/rtmp-push-preflight.py" /usr/local/lib/monitoria-cloud/rtmp-push-preflight.py
+# This Python script contains no credentials. The remote gate runs as its own
+# unprivileged systemd user, so the code must be readable/executable by it.
+# The private gate state remains 0600 under /var/lib/monitoria-cloud-gates.
+install -o root -g root -m 0755 "$TASK_SOURCE/remote-rtmp-gate.py" /usr/local/lib/monitoria-cloud/remote-rtmp-gate.py
+install -m 0700 "$TASK_SOURCE/remote-rtmp-controller.py" /usr/local/lib/monitoria-cloud/remote-rtmp-controller.py
 install -m 0700 "$TASK_SOURCE/verify-installation.py" /usr/local/lib/monitoria-cloud/verify-installation.py
 # Bounded host journal (never camera/relay stdout). No ports are opened here.
 install -d -m 0755 /etc/systemd/journald.conf.d
