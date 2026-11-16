@@ -182,7 +182,7 @@ def make_handler(path):
                 body = json.loads(self.rfile.read(n))
                 status = 200 if authorize_file(path, body) else 403
                 response = b""
-                if status == 200 and body.get("action") == "publish":
+                if status == 200 and isinstance(body, dict) and body.get("action") == "publish":
                     # Enrolling publishers may hold a connection open; instruct
                     # the *MediaMTX* server to terminate it at the same hard
                     # deadline as nft's temporary allowlist. A pinned connection
