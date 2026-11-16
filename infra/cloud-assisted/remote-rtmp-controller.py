@@ -153,13 +153,14 @@ def verify_video(identity):
       ["ip", "netns", "exec", "mc-" + identity, "env",
        "LD_LIBRARY_PATH=" + str(library), str(probe),
        "-hide_banner", "-v", "error", "-rtsp_transport", "tcp",
-       "-show_entries", "stream=codec_name,width,height", "-of", "json",
+       "-read_intervals", "%+#3", "-count_packets",
+       "-show_entries", "stream=codec_name,nb_read_packets", "-of", "json",
        "rtsp://10.253.0.1:8554/stream0"],
       check=True, capture_output=True, text=True, timeout=10)
     streams = json.loads(result.stdout).get("streams", [])
-    if not any(s.get("codec_name") == "h264" and type(s.get("width")) is int and s["width"] > 0
-               and type(s.get("height")) is int and s["height"] > 0
-               for s in streams):
+    if not any(s.get("codec_name") == "h264" and
+               str(s.get("nb_read_packets", "")).isdigit() and
+               int(s["nb_read_packets"]) >= 1 for s in streams):
         raise ValueError("real_h264_proof_missing")
 
 def pin_verified(identity):

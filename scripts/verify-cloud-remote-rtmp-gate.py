@@ -47,13 +47,16 @@ def rtsp_h264(ffprobe):
         try:
             result = subprocess.run(
                 [ffprobe, "-hide_banner", "-v", "error", "-rtsp_transport", "tcp",
-                 "-show_entries", "stream=codec_name,width,height", "-of", "json",
+                 "-read_intervals", "%+#3", "-count_packets",
+                 "-show_entries", "stream=codec_name,nb_read_packets", "-of", "json",
                  "rtsp://127.0.0.1:18564/stream0"],
                 capture_output=True, text=True, timeout=3,
             )
             if result.returncode == 0:
                 rows = json.loads(result.stdout).get("streams", [])
-                if any(x.get("codec_name") == "h264" and x.get("width") == 320 for x in rows):
+                if any(x.get("codec_name") == "h264" and
+                       str(x.get("nb_read_packets", "")).isdigit() and
+                       int(x["nb_read_packets"]) >= 1 for x in rows):
                     return
         except (subprocess.TimeoutExpired, json.JSONDecodeError):
             pass

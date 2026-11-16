@@ -47,7 +47,8 @@ def probe_rtsp(ffprobe, publisher=None, max_seconds=12):
         try:
             result = subprocess.run(
                 [ffprobe, "-hide_banner", "-v", "error", "-rtsp_transport", "tcp",
-                 "-show_entries", "stream=codec_name,width,height",
+                 "-read_intervals", "%+#3", "-count_packets",
+                 "-show_entries", "stream=codec_name,nb_read_packets",
                  "-of", "json", "rtsp://127.0.0.1:18554/stream0"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 timeout=3, check=False, text=True,
@@ -55,7 +56,8 @@ def probe_rtsp(ffprobe, publisher=None, max_seconds=12):
             if result.returncode == 0:
                 details = json.loads(result.stdout)
                 if any(s.get("codec_name") == "h264" and
-                       s.get("width") == 320 and s.get("height") == 180
+                       str(s.get("nb_read_packets", "")).isdigit() and
+                       int(s["nb_read_packets"]) >= 1
                        for s in details.get("streams", [])):
                     return
         except (subprocess.TimeoutExpired, json.JSONDecodeError):
