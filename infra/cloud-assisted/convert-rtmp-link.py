@@ -26,6 +26,10 @@ def main(identity):
     if dest.exists():
         pending=validate(json.loads(dest.read_text()))
         if pending!=current and pending!=revised:raise ValueError('pending_inventory_changes_require_review')
+    backup=Path('/root/cloud-inventory-before-link-'+identity+'.json')
+    if backup.exists() and json.loads(backup.read_text())!=current:
+        raise ValueError('previous_backup_differs_requires_review')
+    atomic(backup,json.dumps(current,sort_keys=True,indent=2)+'\n')
     atomic(dest,json.dumps(revised,sort_keys=True,indent=2)+'\n')
     print('Link-only inventory prepared, not applied. Installation, site, agent, volume and other tenants preserved.')
 
