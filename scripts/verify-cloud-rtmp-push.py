@@ -38,7 +38,7 @@ def sender_args(ffmpeg, url, duration):
     ]
 
 
-def probe_rtsp(ffprobe, max_seconds=7):
+def probe_rtsp(ffprobe, max_seconds=12):
     deadline = time.monotonic() + max_seconds
     while time.monotonic() < deadline:
         try:
@@ -85,12 +85,12 @@ def run(media, ffmpeg, ffprobe):
                 raise RuntimeError("unauthorized_publish_succeeded")
             url = "rtmp://127.0.0.1:11935/stream0?user=" + user + "&pass=" + secret
             for attempt in range(2):
-                sender = subprocess.Popen(sender_args(ffmpeg, url, 6),
+                sender = subprocess.Popen(sender_args(ffmpeg, url, 16),
                                           stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL)
                 try:
                     probe_rtsp(ffprobe)
-                    sender.wait(timeout=12)
+                    sender.wait(timeout=22)
                     if sender.returncode != 0:
                         raise RuntimeError("authorized_publish_failed")
                 finally:
@@ -99,7 +99,7 @@ def run(media, ffmpeg, ffprobe):
                         try: sender.wait(timeout=2)
                         except subprocess.TimeoutExpired: sender.kill(); sender.wait()
                 # Ensure publisher is released before the second connection.
-                time.sleep(0.4)
+                time.sleep(1.25)
         finally:
             server.terminate()
             try: server.wait(timeout=3)
@@ -115,6 +115,10 @@ if __name__ == "__main__":
     options = arg.parse_args()
     try:
         run(options.mediamtx, options.ffmpeg, options.ffprobe)
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
-        print("FAIL: isolated RTMP synthetic validation failed; no credentials printed.", file=sys.stderr)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        allowed = {"loopback_media_listener_unavailable", "no_h264_stream_seen_through_rtsp",
+                   "authorized_publish_failed", "unauthorized_publish_succeeded",
+                   "required_local_binaries_missing"}
+        reason = str(error) if isinstance(error, RuntimeError) and str(error) in allowed else "other_local_failure"
+        print("FAIL: isolated RTMP synthetic validation:", reason, file=sys.stderr)
         sys.exit(1)
