@@ -138,6 +138,47 @@ class PushRTMPPilotTests(unittest.TestCase):
         self.assertNotIn('10.254.1.2',files['/etc/monitoria-cloud/'+uid(2)+'/namespace.nft'][0])
         self.assertFalse(any('relay.json' in key for key in files))
 
+    def test_link_based_push_no_public_source_ip_and_exact_secret_path(self):
+        source={'sourceId':uid(21),'protocol':'rtmp','port':1935,
+                'ingestMode':'push_rtmp_link','ingressPort':444}
+        data=manifest();data['installations'][0]['sources']=[source]
+        cloudctl.validate(data)
+        with tempfile.TemporaryDirectory() as directory:
+            files=cloudctl.render(data,directory)
+        rules=files['/etc/monitoria-cloud/network.nft'][0]
+        self.assertIn('fib daddr type local tcp dport 444 dnat to 10.254.1.2:1935',rules)
+        self.assertNotIn('ip saddr 8.8.4.4 tcp dport 444',rules)
+        self.assertIn('ct state new limit rate 12/minute accept',rules)
+        tenant=files['/etc/monitoria-cloud/'+uid(1)+'/namespace.nft'][0]
+        self.assertIn('ip daddr 10.254.1.2 tcp dport 1935',tenant)
+        self.assertNotIn('8.8.4.4',tenant)
+        # An unrelated tenant remains IP-pinned and isolated.
+        other=files['/etc/monitoria-cloud/'+uid(2)+'/namespace.nft'][0]
+        self.assertNotIn('10.254.1.2',other)
+        secret='A'*43
+        path='live/'+secret
+        media=writer.push_link_media_config(source,path,1)
+        self.assertEqual(media['authInternalUsers'][0]['ips'],[])
+        self.assertEqual(media['authInternalUsers'][0]['permissions'],[{'action':'publish','path':path}])
+        self.assertEqual(media['authInternalUsers'][1]['permissions'],[{'action':'read','path':path}])
+        self.assertEqual(media['authInternalUsers'][1]['ips'],['127.0.0.1','10.253.0.1'])
+        self.assertEqual(set(media['paths']),{path})
+        for invalid in ['live/short','stream0','live/../escape','live/'+('A'*44),
+                        'live/'+('A'*42)+'/', 'live/a?x=1']:
+            with self.assertRaises(ValueError):writer.push_link_media_config(source,invalid,1)
+        forbidden=copy.deepcopy(data);forbidden['installations'][0]['sources'][0]['address']='8.8.4.4'
+        with self.assertRaises(ValueError):cloudctl.validate(forbidden)
+        missing=copy.deepcopy(data);missing['installations'][0]['sources'][0].pop('ingressPort')
+        with self.assertRaises(ValueError):cloudctl.validate(missing)
+
+    def test_link_mode_is_explicit_and_never_changes_legacy_publisher(self):
+        self.assertEqual(self.source()['ingestMode'],'push_rtmp')
+        old=writer.push_media_config(self.source(),'live/liveStream_ROZM1807457RW_0_0',1)
+        self.assertEqual(old['authInternalUsers'][0]['ips'],['8.8.4.4/32'])
+        self.assertIn("secrets.token_urlsafe(32)",(BASE/'write-source.py').read_text())
+        self.assertIn('existing_link_requires_explicit_rotate',(BASE/'write-source.py').read_text())
+        self.assertIn('stop_only_this_installation_before_migration',(BASE/'convert-rtmp-link.py').read_text())
+
     def test_no_port_collision_between_clients(self):
         data=manifest();data['installations'][0]['sources']=[self.source()]
         data['installations'][1]['sources']=[{**self.source(),'sourceId':uid(22)}]
