@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -71,11 +72,14 @@ def run(media, ffmpeg, ffprobe):
     wrong = secrets.token_hex(32)
     config = mod.build_media_config(mode="loopback-test",
                                     publisher_user=user, publisher_secret=secret)
+    config["logLevel"] = "debug" # disposable CI only; production remains error
     with tempfile.TemporaryDirectory(prefix="monitoria-rtmp-synthetic-") as temp:
         conf = Path(temp) / "mediamtx.yml"
         mod.save_staged_config(conf, config)
+        media_log = open(Path(temp) / "media-synthetic.log", "w+")
+        sender_log = open(Path(temp) / "sender-synthetic.log", "w+")
         server = subprocess.Popen([media, str(conf)], cwd=temp,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                  stdout=media_log, stderr=media_log)
         try:
             wait_port(11935)
             # Wrong credentials must not be able to publish.
@@ -92,7 +96,7 @@ def run(media, ffmpeg, ffprobe):
             for attempt in range(2):
                 sender = subprocess.Popen(sender_args(ffmpeg, url, 16),
                                           stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL)
+                                          stderr=sender_log)
                 try:
                     try:
                         probe_rtsp(ffprobe, publisher=sender)
@@ -110,10 +114,26 @@ def run(media, ffmpeg, ffprobe):
                         except subprocess.TimeoutExpired: sender.kill(); sender.wait()
                 # Ensure publisher is released before the second connection.
                 time.sleep(1.25)
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            # Only synthetic credentials exist here. Still redact all URL
+            # query values to ensure no credential can enter CI logs.
+            for label, fh in [("media", media_log), ("ffmpeg", sender_log)]:
+                fh.flush()
+                fh.seek(0)
+                lines = fh.read().splitlines()[-40:]
+                scrubbed = []
+                for line in lines:
+                    line = re.sub(r"(?i)(pass=|user=)[^&\\s]+", r"\1[REDACTED]", line)
+                    line = line.replace(secret, "[SECRET]").replace(wrong, "[SECRET]").replace(user, "[USER]")
+                    scrubbed.append(line[:400])
+                print("CI synthetic " + label + " events: " + " | ".join(scrubbed)[-3500:], file=sys.stderr)
+            raise
         finally:
             server.terminate()
             try: server.wait(timeout=3)
             except subprocess.TimeoutExpired: server.kill(); server.wait()
+            media_log.close()
+            sender_log.close()
     print("PASS: loopback-only MediaMTX RTMP authentication, H264-to-RTSP, reconnect (2 cycles); no public ports.")
 
 
