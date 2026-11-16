@@ -29,3 +29,20 @@ test("a etapa de instalação de câmera ao vivo permanece responsiva", async ()
   assert.match(stylesheet, /\.liveInstallationSteps\s*\{/);
   assert.match(stylesheet, /@media \(max-width: 760px\)/);
 });
+
+test("instalador apresenta gerador de código depois do download", async () => {
+  const installer = await readFile(
+    new URL("../app/dashboard/installer/page.tsx", import.meta.url),
+    "utf8",
+  );
+  const pairing = await readFile(
+    new URL("../app/dashboard/installer/pair/page.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(installer, /Gerar código de conexão/);
+  assert.match(installer, /href="\\/dashboard\\/installer\\/pair"/);
+  assert.match(installer, /O código de conexão é gerado aqui no painel/);
+  assert.match(pairing, /Conecte o computador da loja/);
+  assert.match(pairing, /RepairConnectionFlow/);
+});
