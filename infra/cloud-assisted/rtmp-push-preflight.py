@@ -43,7 +43,7 @@ def build_media_config(
 ) -> dict:
     """Build an inert configuration, using a single authenticated publisher."""
     publisher_credentials(publisher_user, publisher_secret)
-    if mode not in ("loopback-test", "staged-rtmps", "staged-ip-allowlisted-rtmp"):
+    if mode not in ("loopback-test", "staged-rtmps", "staged-ip-allowlisted-rtmp", "staged-remote-enrollment"):
         raise PushPreflightError("unsupported_mode")
     if mode == "loopback-test":
         if slot or certificate or private_key or publisher_ip:
@@ -63,6 +63,8 @@ def build_media_config(
                 raise PushPreflightError("tls_parameters_not_for_plain_rtmp")
         elif publisher_ip:
             raise PushPreflightError("unexpected_publisher_ip")
+        if mode == "staged-remote-enrollment" and (certificate or private_key):
+            raise PushPreflightError("remote_auth_requires_no_tls_parameters")
         if type(slot) is not int or not 1 <= slot <= 200:
             raise PushPreflightError("invalid_slot")
         if mode == "staged-rtmps":
@@ -105,6 +107,13 @@ def build_media_config(
     if mode == "staged-rtmps":
         conf["rtmpServerCert"] = certificate
         conf["rtmpServerKey"] = private_key
+    elif mode == "staged-remote-enrollment":
+        # The HTTP listener binds ONLY to loopback inside this tenant namespace.
+        # An external enrollment port remains closed until nft timed allowlist
+        # is deliberately opened by a separate authorized host controller.
+        conf.pop("authInternalUsers")
+        conf["authMethod"] = "http"
+        conf["authHTTPAddress"] = "http://127.0.0.1:18483/auth"
     return conf
 
 
@@ -129,7 +138,7 @@ def save_staged_config(path: Path, configuration: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["loopback-test", "staged-rtmps", "staged-ip-allowlisted-rtmp"], required=True)
+    parser.add_argument("--mode", choices=["loopback-test", "staged-rtmps", "staged-ip-allowlisted-rtmp", "staged-remote-enrollment"], required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--slot", type=int, default=0)
     parser.add_argument("--cert", default="")
