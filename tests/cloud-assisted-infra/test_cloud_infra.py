@@ -56,7 +56,7 @@ class InfraTests(unittest.TestCase):
             with self.assertRaises(ValueError):cloudctl.local_root()
 
 class PreparationTests(unittest.TestCase):
-    def test_official_105_contract_and_safety_order(self):
+    def test_official_106_runtime_contract_and_safety_order(self):
         ipc=(BASE/'runtime-ipc.py').read_text();writer_source=(BASE/'write-source.py').read_text()
         self.assertNotIn("'manualRtspUrl':",ipc);self.assertIn("'hosts':['10.253.0.1']",ipc)
         config=writer.media_config({uid(21):'rtsp://8.8.4.4:554/live'})

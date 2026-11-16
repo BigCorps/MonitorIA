@@ -16,7 +16,7 @@ import uuid
 
 HOST = 'vm-monitoria-cloud-01.vps.datavirtua.com.br'
 ROOT = Path('/etc/monitoria-cloud')
-BIN = '/opt/monitoria-cloud/agent-1.0.5'
+BIN = '/opt/monitoria-cloud/agent-1.0.6'
 MEDIA = '/opt/monitoria-cloud/mediamtx-1.21.1/mediamtx'
 SPECIAL = [ipaddress.ip_network(x) for x in ['192.0.0.0/24','192.31.196.0/24','192.52.193.0/24','192.88.99.0/24','192.175.48.0/24','198.18.0.0/15','224.0.0.0/3']]
 

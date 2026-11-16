@@ -4,7 +4,7 @@ import argparse,hashlib,json,os,shutil,sys,tarfile,tempfile
 from pathlib import Path
 from cloudctl import HOST,atomic,local_root
 MEDIA_SHA='653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee'
-AGENT_SHA='d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6'
+AGENT_SHA='13dce23be54e890d407a36b1cce84b7e17075a11db3d0704fc9d990cb3a5724e'
 
 def digest(path):
     with open(path,'rb') as source:return hashlib.file_digest(source,'sha256').hexdigest() if hasattr(hashlib,'file_digest') else streamed(source)
@@ -33,7 +33,7 @@ def stage(agent,media,media_sha):
     local_root()
     if media_sha!=MEDIA_SHA:raise ValueError('approved_media_digest_required')
     if digest(agent)!=AGENT_SHA or digest(media)!=media_sha:raise ValueError('artifact_digest_mismatch')
-    for archive,version,sha in [(agent,'agent-1.0.5',AGENT_SHA),(media,'mediamtx-1.21.1',media_sha)]:
+    for archive,version,sha in [(agent,'agent-1.0.6',AGENT_SHA),(media,'mediamtx-1.21.1',media_sha)]:
         target=Path('/opt/monitoria-cloud')/version
         if target.exists():
             receipt=json.loads((target/'.verified.json').read_text())

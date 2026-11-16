@@ -1,5 +1,7 @@
 # DataVirtua cloud assistida — preparação, não instalação comprovada
 
+
+> **Atualização (16/11/2026):** a nova VPS DataVirtua teve o pacote **1.0.5** apenas preparado, sem serviço ativo. O Agent alvo da Cloud agora é o Linux x64 oficial **1.0.6** (`agent-v1.0.6`, SHA-256 `13dce23be54e890d407a36b1cce84b7e17075a11db3d0704fc9d990cb3a5724e`). Os scripts atualizados o colocam em `/opt/monitoria-cloud/agent-1.0.6`, preservando o staging 1.0.5 existente. **Ainda é necessário transferir e verificar os artefatos 1.0.6 na VPS antes de ativar qualquer instalação**. O fluxo usa o MediaMTX `/stream0` e a descoberta isolada já prevista; não depende de RTSP manual.
 Alvo exclusivo: **vm-monitoria-cloud-01.vps.datavirtua.com.br /45.231.133.85**, Ubuntu22.04 x64,8vCPU/12GiB/80GiB. Nenhum SSH, instalação ou reboot dessa VPS ocorreu nesta entrega. A VM atual da Dreams Foods/Emerson, seu Agent1.0.6, PDV, notificações e credenciais não foram acessados/alterados.
 
 **Procedimento executável por etapas, bloco inicial PowerShell e dados de retorno:** [CLOUD-ASSISTED-POWERSHELL.md](CLOUD-ASSISTED-POWERSHELL.md). Este arquivo define arquitetura, limites e gates; o guia Windows é a ordem operacional canônica. Não reutilizar comandos de versões anteriores que chamavam bootstrap antes da segunda sessão por chave.

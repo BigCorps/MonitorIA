@@ -1,0 +1,35 @@
+name: Validate Cloud Agent Linux 1.0.6
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/cloud-assisted/stage-artifacts.py"
+      - "infra/cloud-assisted/cloudctl.py"
+      - "infra/cloud-assisted/Prepare-Windows.ps1"
+      - "tests/cloud-assisted-infra/official-agent-smoke.py"
+      - ".github/workflows/validate-cloud-agent-v106.yml"
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and SHA256-check frozen official Agent and MediaMTX
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/monitoria-approved
+          curl -fLSs --retry 3 https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6/monitoria-agent-linux-x64.tar.gz -o /tmp/monitoria-approved/agent.tar.gz
+          echo "13dce23be54e890d407a36b1cce84b7e17075a11db3d0704fc9d990cb3a5724e  /tmp/monitoria-approved/agent.tar.gz" | sha256sum -c -
+          curl -fLSs --retry 3 https://github.com/bluenviron/mediamtx/releases/download/v1.21.1/mediamtx_v1.21.1_linux_amd64.tar.gz -o /tmp/monitoria-approved/mediamtx.tar.gz
+          echo "653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee  /tmp/monitoria-approved/mediamtx.tar.gz" | sha256sum -c -
+      - name: Build disposable Ubuntu 22.04 environment
+        run: docker build -f tests/cloud-assisted-infra/Dockerfile.validation -t monitoria-cloud-agent-106:ubuntu22 tests/cloud-assisted-infra
+      - name: Verify real unpaired Agent 1.0.6 and IPC, with no network
+        run: |
+          docker run --rm --network none \
+            --mount type=bind,source="$PWD",target=/repo,readonly \
+            --mount type=bind,source=/tmp/monitoria-approved,target=/artifacts,readonly \
+            monitoria-cloud-agent-106:ubuntu22 \
+            python3 /repo/tests/cloud-assisted-infra/official-agent-smoke.py
