@@ -184,6 +184,13 @@ if __name__ == "__main__":
     try:
         run(*sys.argv[1:])
     except Exception as exc:
-        # Important: never log URLs or passwords.
-        print("FAIL: isolated remote-gate integration:", type(exc).__name__, file=sys.stderr)
+        # Only constant predefined messages are safe to print to CI.
+        known = {"media_ignored_expireAt", "expiry_publisher_failed_to_connect",
+                 "expiry_publisher_not_authenticated", "expired_gate_still_authorized",
+                 "source_public_ip_not_discovered", "no_H264_from_remote_publisher",
+                 "incorrect_credentials_accepted", "authorized_publish_failed",
+                 "wrong_secret_claimed_source", "media_not_listening",
+                 "only_privileged_disposable_CI_namespace"}
+        reason = str(exc) if isinstance(exc, RuntimeError) and str(exc) in known else type(exc).__name__
+        print("FAIL: isolated remote-gate integration:", reason, file=sys.stderr)
         sys.exit(1)
