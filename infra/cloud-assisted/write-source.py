@@ -54,6 +54,13 @@ def main(identity):
         gate.write_state(gatepath,state)
         gateuser='mg'+identity.replace('-','')[:23]
         info=pwd.getpwnam(gateuser);gatepath.chown(info.pw_uid,info.pw_gid)
+        lockpath=Path(str(gatepath)+'.lock')
+        # Pre-create the shared advisory lock as the auth-service user.
+        # Otherwise the root operator could own it and block all callbacks.
+        with lockpath.open('x') as lock:
+            import os
+            os.fchmod(lock.fileno(),0o600)
+        lockpath.chown(info.pw_uid,info.pw_gid)
         atomic(target,json.dumps(config,sort_keys=True)+'\n')
         print('Remote receiver and auth prepared CLOSED. Username:',user)
         print('Mibo template: rtmp://45.231.133.85:'+str(source['port'])+'/stream0?user='+user+'&pass=<YOUR_LOCAL_SECRET>')
