@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - "infra/cloud-assisted/rtmp-push-preflight.py"
+      - "infra/cloud-assisted/remote-rtmp-gate.py"
+      - "infra/cloud-assisted/test_remote_rtmp_gate.py"
+      - "scripts/verify-cloud-remote-rtmp-gate.py"
       - "infra/cloud-assisted/test_rtmp_push_preflight.py"
       - "infra/cloud-assisted/cloudctl.py"
       - "tests/cloud-assisted-infra/test_cloud_rtmp_ingress.py"
@@ -20,7 +23,7 @@ jobs:
       - name: Install FFmpeg for synthetic H264
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nftables
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nftables iproute2
       - name: Fetch and verify official MediaMTX v1.21.1
         run: |
           set -euo pipefail
@@ -32,7 +35,9 @@ jobs:
           tar -xzf /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz -C /tmp/monitoria-mediamtx
           test -x /tmp/monitoria-mediamtx/mediamtx
       - name: Unit tests for binding and authentication
-        run: python3 -m unittest discover -s infra/cloud-assisted -p test_rtmp_push_preflight.py
+        run: |
+          python3 -m unittest discover -s infra/cloud-assisted -p test_rtmp_push_preflight.py
+          python3 -m unittest discover -s infra/cloud-assisted -p test_remote_rtmp_gate.py
       - name: Publish RTMP locally, prove auth, read RTSP, reconnect
         run: |
           python3 scripts/verify-cloud-rtmp-push.py \
@@ -59,3 +64,8 @@ jobs:
           PY
           sudo nft --check -f /tmp/cloud-nft-check/etc/monitoria-cloud/network.nft
           sudo nft --check -f /tmp/cloud-nft-check/etc/monitoria-cloud/00000000-0000-4000-8000-000000000001/namespace.nft
+      - name: Simulate a remote Intelbras publisher with local-only auth
+        run: |
+          sudo python3 scripts/verify-cloud-remote-rtmp-gate.py \
+            /tmp/monitoria-mediamtx/mediamtx \
+            /usr/bin/ffmpeg /usr/bin/ffprobe
