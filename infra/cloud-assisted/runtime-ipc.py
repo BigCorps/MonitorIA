@@ -44,7 +44,7 @@ def main(identity,action):
             if len(selected)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){1,3}',selected[0]):
                 raise ValueError('invalid_local_publisher_path')
             requests=[{'command':'discovery.configure','payload':{
-                'username':'','password':'','manualRtspUrl':'rtsp://10.253.0.1:8554/'+selected[0],'channels':[1]}}]
+                'username':'bridge','password':'','manualRtspUrl':'rtsp://10.253.0.1:8554/'+selected[0],'channels':[1]}}]
         else:
             requests=[{'command':'discovery.configure','payload':{
                 'username':'bridge','password':'','hosts':['10.253.0.1'],'channels':[1]}}]
