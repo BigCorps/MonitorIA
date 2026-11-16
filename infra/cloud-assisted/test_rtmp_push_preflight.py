@@ -23,7 +23,7 @@ class PushPreflightTests(unittest.TestCase):
         self.assertEqual(cfg["rtmpEncryption"], "no")
         self.assertFalse(cfg["api"])
         self.assertFalse(cfg["hls"])
-        self.assertEqual(cfg["paths"], {"stream0": {"source": "publisher"}})
+        self.assertEqual(cfg["paths"], {"stream0": {"source": "publisher", "overridePublisher": False}})
         self.assertEqual(cfg["authInternalUsers"][0]["ips"], ["127.0.0.1"])
         self.assertEqual(cfg["authInternalUsers"][0]["permissions"], [{"action": "publish", "path": "stream0"}])
         self.assertEqual(cfg["authInternalUsers"][1]["permissions"], [{"action": "read", "path": "stream0"}])
@@ -43,6 +43,36 @@ class PushPreflightTests(unittest.TestCase):
             user["user"] == "any" and any(perm["action"] == "publish" for perm in user["permissions"])
             for user in cfg["authInternalUsers"]
         ))
+
+    def test_same_ideal_life_model_with_public_camera_source_ip(self):
+        cfg = module.build_media_config(
+            mode="staged-ip-allowlisted-rtmp",
+            publisher_user=USER, publisher_secret=SECRET,
+            slot=1, publisher_ip="191.5.125.51",
+        )
+        self.assertEqual(cfg["rtmpEncryption"], "no")
+        self.assertEqual(cfg["rtmpAddress"], "10.254.1.2:1935")
+        self.assertEqual(cfg["rtspAddress"], "10.253.0.1:8554")
+        self.assertEqual(cfg["authInternalUsers"][0]["ips"], ["191.5.125.51"])
+        self.assertEqual(cfg["authInternalUsers"][0]["permissions"], [{"action": "publish", "path": "stream0"}])
+        self.assertEqual(cfg["paths"]["stream0"]["overridePublisher"], False)
+        self.assertFalse(any(u["user"] == "any" and
+            any(p["action"] == "publish" for p in u["permissions"])
+            for u in cfg["authInternalUsers"]))
+
+    def test_ip_allowlisted_mode_refuses_private_or_missing_origin(self):
+        for source in ("", "192.168.1.8", "127.0.0.1", "0.0.0.0", "::1", "192.168.60.12", "not-an-ip"):
+            with self.assertRaises(module.PushPreflightError):
+                module.build_media_config(
+                    mode="staged-ip-allowlisted-rtmp", publisher_user=USER,
+                    publisher_secret=SECRET, slot=1, publisher_ip=source,
+                )
+        with self.assertRaises(module.PushPreflightError):
+            module.build_media_config(
+                mode="staged-ip-allowlisted-rtmp", publisher_user=USER,
+                publisher_secret=SECRET, slot=1, publisher_ip="191.5.125.51",
+                certificate="/cert.pem", private_key="/key.pem",
+            )
 
     def test_wrong_auth_or_missing_tls_is_rejected(self):
         for secret in ["short", "password:abc", "\n" + "A" * 40]:
