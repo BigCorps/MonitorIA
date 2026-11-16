@@ -229,7 +229,7 @@ test("local computer route keeps installer, pairing code and discovery intact", 
   assert.match(firstRunSetup, /<InstallerPlatformActions \/>/);
   assert.match(firstRunSetup, /<SitePairingCode \/>/);
   assert.match(firstRunSetup, /<DiscoveryPanel[\s\S]*onboarding[\s\S]*hasAgent=\{agentPaired\}/);
-  assert.match(firstRunSetup, /Abra a MonitorIA no computador da loja/);
+  assert.match(firstRunSetup, /Instale a MonitorIA no computador da loja/);
   assert.match(firstRunSetup, /Testar com uma gravação/);
   assert.match(chooser, /data-testid="local-route">\{localRoute\}/);
 });
