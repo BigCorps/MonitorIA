@@ -116,7 +116,7 @@ def render(spec, destination):
         gate_id='mg'+identity.replace('-','')[:23]
         gate_state='/var/lib/monitoria-cloud-gates/'+identity
         pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|
-                     {(s['address'],s['port']) for s in row['sources'] if s['protocol']!='rtmp_push'})
+                     {(s['address'],s['port']) for s in row['sources'] if s['protocol'] not in ('rtmp_push','rtmp_push_remote')})
         elements=', '.join(a+' . '+str(p) for a,p in pairs)
         if push:
             pubip=push['address'];pubport=push['port']
