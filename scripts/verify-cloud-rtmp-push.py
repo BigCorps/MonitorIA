@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Offline functional loopback smoke for pinned MediaMTX RTMP push. Never opens public ports."""
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+PRE = Path(__file__).resolve().parents[1] / "infra/cloud-assisted/rtmp-push-preflight.py"
+spec = importlib.util.spec_from_file_location("monitoria_rtmp_preflight", PRE)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+
+def wait_port(port, timeout=8):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                return
+        except OSError:
+            time.sleep(0.15)
+    raise RuntimeError("loopback_media_listener_unavailable")
+
+
+def sender_args(ffmpeg, url, duration):
+    return [
+        ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
+        "-re", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10",
+        "-t", str(duration), "-an", "-c:v", "libx264", "-preset", "ultrafast",
+        "-pix_fmt", "yuv420p", "-f", "flv", url,
+    ]
+
+
+def probe_rtsp(ffprobe, max_seconds=7):
+    deadline = time.monotonic() + max_seconds
+    while time.monotonic() < deadline:
+        try:
+            result = subprocess.run(
+                [ffprobe, "-hide_banner", "-v", "error", "-rtsp_transport", "tcp",
+                 "-show_entries", "stream=codec_name,width,height",
+                 "-of", "json", "rtsp://127.0.0.1:18554/stream0"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=3, check=False, text=True,
+            )
+            if result.returncode == 0:
+                details = json.loads(result.stdout)
+                if any(s.get("codec_name") == "h264" and
+                       s.get("width") == 320 and s.get("height") == 180
+                       for s in details.get("streams", [])):
+                    return
+        except (subprocess.TimeoutExpired, json.JSONDecodeError):
+            pass
+        time.sleep(0.2)
+    raise RuntimeError("no_h264_stream_seen_through_rtsp")
+
+
+def run(media, ffmpeg, ffprobe):
+    if not all(Path(x).is_file() for x in (media, ffmpeg, ffprobe)):
+        raise RuntimeError("required_local_binaries_missing")
+    user = "monpush_" + secrets.token_hex(6)
+    secret = secrets.token_hex(32)
+    wrong = secrets.token_hex(32)
+    config = mod.build_media_config(mode="loopback-test",
+                                    publisher_user=user, publisher_secret=secret)
+    with tempfile.TemporaryDirectory(prefix="monitoria-rtmp-synthetic-") as temp:
+        conf = Path(temp) / "mediamtx.yml"
+        mod.save_staged_config(conf, config)
+        server = subprocess.Popen([media, str(conf)], cwd=temp,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            wait_port(11935)
+            # Wrong credentials must not be able to publish.
+            bad_url = "rtmp://127.0.0.1:11935/stream0?user=" + user + "&pass=" + wrong
+            bad = subprocess.run(sender_args(ffmpeg, bad_url, 2),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 timeout=12, check=False)
+            if bad.returncode == 0:
+                raise RuntimeError("unauthorized_publish_succeeded")
+            url = "rtmp://127.0.0.1:11935/stream0?user=" + user + "&pass=" + secret
+            for attempt in range(2):
+                sender = subprocess.Popen(sender_args(ffmpeg, url, 6),
+                                          stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
+                try:
+                    probe_rtsp(ffprobe)
+                    sender.wait(timeout=12)
+                    if sender.returncode != 0:
+                        raise RuntimeError("authorized_publish_failed")
+                finally:
+                    if sender.poll() is None:
+                        sender.terminate()
+                        try: sender.wait(timeout=2)
+                        except subprocess.TimeoutExpired: sender.kill(); sender.wait()
+                # Ensure publisher is released before the second connection.
+                time.sleep(0.4)
+        finally:
+            server.terminate()
+            try: server.wait(timeout=3)
+            except subprocess.TimeoutExpired: server.kill(); server.wait()
+    print("PASS: loopback-only MediaMTX RTMP authentication, H264-to-RTSP, reconnect (2 cycles); no public ports.")
+
+
+if __name__ == "__main__":
+    arg = argparse.ArgumentParser()
+    arg.add_argument("--mediamtx", required=True)
+    arg.add_argument("--ffmpeg", default="/usr/bin/ffmpeg")
+    arg.add_argument("--ffprobe", default="/usr/bin/ffprobe")
+    options = arg.parse_args()
+    try:
+        run(options.mediamtx, options.ffmpeg, options.ffprobe)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        print("FAIL: isolated RTMP synthetic validation failed; no credentials printed.", file=sys.stderr)
+        sys.exit(1)

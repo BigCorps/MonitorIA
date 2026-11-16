@@ -1,0 +1,37 @@
+name: Validate Cloud RTMP Push
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/cloud-assisted/rtmp-push-preflight.py"
+      - "infra/cloud-assisted/test_rtmp_push_preflight.py"
+      - "scripts/verify-cloud-rtmp-push.py"
+      - ".github/workflows/validate-cloud-rtmp-push.yml"
+permissions:
+  contents: read
+jobs:
+  synthetic-ingress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg for synthetic H264
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+      - name: Fetch and verify official MediaMTX v1.21.1
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/bluenviron/mediamtx/releases/download/v1.21.1/mediamtx_v1.21.1_linux_amd64.tar.gz" \
+            -o /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz
+          echo "653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee  /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/monitoria-mediamtx
+          tar -xzf /tmp/mediamtx_v1.21.1_linux_amd64.tar.gz -C /tmp/monitoria-mediamtx
+          test -x /tmp/monitoria-mediamtx/mediamtx
+      - name: Unit tests for binding and authentication
+        run: python3 -m unittest discover -s infra/cloud-assisted -p test_rtmp_push_preflight.py
+      - name: Publish RTMP locally, prove auth, read RTSP, reconnect
+        run: |
+          python3 scripts/verify-cloud-rtmp-push.py \
+            --mediamtx /tmp/monitoria-mediamtx/mediamtx
