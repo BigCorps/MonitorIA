@@ -119,6 +119,8 @@ class PushRTMPPilotTests(unittest.TestCase):
         self.assertEqual(config['authInternalUsers'][0]['ips'],['8.8.4.4/32'])
         self.assertEqual(config['authInternalUsers'][1]['permissions'],[{'action':'read','path':path}])
         self.assertIn('manualRtspUrl',(BASE/'runtime-ipc.py').read_text())
+        self.assertIn("'username':'bridge','password':''",(BASE/'runtime-ipc.py').read_text())
+        self.assertNotIn("'username':'','password':''",(BASE/'runtime-ipc.py').read_text())
         for invalid in ['stream0','../etc/passwd','live/bad?x=1','live//stream','']:
             with self.assertRaises(ValueError):writer.validated_publish_path(invalid)
 
