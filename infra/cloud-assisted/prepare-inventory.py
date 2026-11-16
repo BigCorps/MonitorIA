@@ -15,10 +15,14 @@ def main():
   spec={'sshCidr':str(ipaddress.ip_network(origin[0]+'/32')),'installations':[]}
  identity=checked_uuid(input('installationId returned by prepare: ').strip());organization=checked_uuid(input('organizationId verified in operator queue: ').strip())
  if any(r['installationId']==identity for r in spec['installations']):raise ValueError('already_present_use_existing_manifest')
- protocol=input('Qualified protocol (rtsp/rtmp/rtmp_push): ').strip()
- address=public_v4(input('Public IPv4 of source (camera for pull; publishing router WAN for push): ').strip())
+ protocol=input('Qualified transport (rtsp/rtmp/rtmp_push/rtmp_push_remote): ').strip()
+ if protocol=='rtmp_push_remote':
+  address='pending'
+  print('Remote enrollment: public source IP will be learned from a verified publication.')
+ else:
+  address=public_v4(input('Approved public IPv4 source (no camera credentials): ').strip())
  used={r['networkSlot'] for r in spec['installations']};slot=next(n for n in range(1,201) if n not in used)
- if protocol=='rtmp_push':
+ if protocol in ('rtmp_push','rtmp_push_remote'):
   port=20000+slot
   print('Dedicated public RTMP receiving port:',port,'(no listener yet)')
  else:

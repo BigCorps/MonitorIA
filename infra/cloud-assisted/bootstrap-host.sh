@@ -32,6 +32,8 @@ install -m 0700 "$TASK_SOURCE/cloudctl.py" /usr/local/lib/monitoria-cloud/cloudc
 install -m 0700 "$TASK_SOURCE/runtime-ipc.py" /usr/local/lib/monitoria-cloud/runtime-ipc.py
 install -m 0700 "$TASK_SOURCE/write-source.py" /usr/local/lib/monitoria-cloud/write-source.py
 install -m 0700 "$TASK_SOURCE/rtmp-push-preflight.py" /usr/local/lib/monitoria-cloud/rtmp-push-preflight.py
+install -m 0700 "$TASK_SOURCE/remote-rtmp-gate.py" /usr/local/lib/monitoria-cloud/remote-rtmp-gate.py
+install -m 0700 "$TASK_SOURCE/remote-rtmp-controller.py" /usr/local/lib/monitoria-cloud/remote-rtmp-controller.py
 install -m 0700 "$TASK_SOURCE/verify-installation.py" /usr/local/lib/monitoria-cloud/verify-installation.py
 # Bounded host journal (never camera/relay stdout). No ports are opened here.
 install -d -m 0755 /etc/systemd/journald.conf.d
