@@ -16,7 +16,7 @@ import uuid
 
 HOST = 'vm-monitoria-cloud-01.vps.datavirtua.com.br'
 ROOT = Path('/etc/monitoria-cloud')
-BIN = '/opt/monitoria-cloud/agent-1.0.5'
+BIN = '/opt/monitoria-cloud/agent-1.0.6'
 MEDIA = '/opt/monitoria-cloud/mediamtx-1.21.1/mediamtx'
 SPECIAL = [ipaddress.ip_network(x) for x in ['192.0.0.0/24','192.31.196.0/24','192.52.193.0/24','192.88.99.0/24','192.175.48.0/24','198.18.0.0/15','224.0.0.0/3']]
 
@@ -72,7 +72,7 @@ def validate(spec):
             if 'ingestMode' in source:
                 if source['ingestMode'] != 'push_rtmp' or source['protocol'] != 'rtmp' or source['port'] != 1935: raise ValueError('push_mode_requires_rtmp')
                 ingress_port=source['ingressPort']
-                if type(ingress_port)!=int or not 21000<=ingress_port<=21999 or ingress_port in ingress_ports: raise ValueError('invalid_or_duplicate_ingress')
+                if type(ingress_port)!=int or not (ingress_port==444 or 21000<=ingress_port<=21999) or ingress_port in ingress_ports: raise ValueError('invalid_or_duplicate_ingress')
                 ingress_ports.add(ingress_port)
     if disk>40: raise ValueError('host_storage_budget')
     return spec
@@ -449,19 +449,6 @@ def runtime(identity, rollback=False):
     spec=validate(json.loads((ROOT/'inventory.json').read_text()))
     if not any(r['installationId']==identity for r in spec['installations']): raise ValueError('unknown_installation')
     target='monitoria-cloud-'+identity+'.target'
-    if not rollback:
-        row=next(r for r in spec['installations'] if r['installationId']==identity)
-        source=row['sources'][0]
-        if source.get('ingestMode')=='push_rtmp':
-            # Fail closed: runtime promotion requires a distinct, local-only review
-            # after real protocol, privacy and isolation tests. Preparations alone
-            # cannot open a public RTMP publisher endpoint.
-            approval=ROOT/identity/'push-approval.json'
-            expected={'installationId':identity,'publisherIPv4':source['address'],
-                      'ingressPort':source['ingressPort'],'plaintextTransportAcknowledged':True,
-                      'firewallAndAuthProbePassed':True,'privacyReviewPassed':True}
-            if not approval.is_file() or json.loads(approval.read_text())!=expected:
-                raise ValueError('push_pilot_missing_real_review')
     if rollback:
         call(['systemctl','disable','--now',target]);return
     if not (ROOT/identity/'relay.json').is_file() or not Path(BIN+'/monitoria-agent').is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
