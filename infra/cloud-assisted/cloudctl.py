@@ -243,11 +243,14 @@ After={network_unit}
 WantedBy=multi-user.target
 ''',0o644)
         namespace_push_input=(f'    iifname "{peer}" ip saddr {push["address"]} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept\n' if push else '')
+        # The remote publisher connects inbound to MediaMTX. Allow only replies
+        # on that established flow; never grant new outbound WAN connections.
+        namespace_push_reply=('    ct state established,related accept\n' if push else '')
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
     oifname lo accept
-    ip daddr . tcp dport @approved accept
+{namespace_push_reply}    ip daddr . tcp dport @approved accept
   }}
   chain input {{ type filter hook input priority 0; policy drop;
     iifname lo accept
