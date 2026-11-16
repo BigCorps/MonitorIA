@@ -106,6 +106,13 @@ export function DualRouteChooser({
         })}
       </div>
 
+      <div className={styles.privacyNote} role="note" data-testid="cloud-cost-notice">
+        <strong>Dica para economizar:</strong> manter um computador com Windows ou Linux ligado na
+        mesma rede das câmeras geralmente reduz o custo mensal. A conexão assistida pela
+        nuvem (VM) <strong>pode chegar ao dobro do valor mensal por câmera</strong>, dependendo da
+        infraestrutura necessária. O valor será informado antes da contratação.
+      </div>
+
       {route ? (
         <div className={styles.routeSwitch}>
           <button type="button" onClick={() => choose(null)}>
