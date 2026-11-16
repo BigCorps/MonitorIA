@@ -1,0 +1,36 @@
+name: Cloud Assisted RTMP Link Pilot
+on:
+  push:
+    branches:
+      - feature/cloud-assisted-rtmp-push-pilot
+    paths:
+      - 'infra/cloud-assisted/**'
+      - 'tests/cloud-assisted-infra/**'
+      - '.github/workflows/cloud-assisted-rtmp-link.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-validation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Python structural and isolation unit tests
+        run: python3 -m unittest discover -s tests/cloud-assisted-infra -p 'test_*.py' -v
+      - name: Install isolated simulation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Stage pinned MediaMTX 1.21.1
+        run: |
+          curl -fL --retry 2 --output /tmp/mediamtx.tar.gz https://github.com/bluenviron/mediamtx/releases/download/v1.21.1/mediamtx_v1.21.1_linux_amd64.tar.gz
+          echo '653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee  /tmp/mediamtx.tar.gz' | sha256sum -c -
+          mkdir -p /tmp/mediamtx-pinned
+          tar -xzf /tmp/mediamtx.tar.gz -C /tmp/mediamtx-pinned mediamtx
+      - name: Synthetic secret-link publication/denial/reconnect
+        run: python3 tests/cloud-assisted-infra/link-media-smoke.py --mediamtx /tmp/mediamtx-pinned/mediamtx
