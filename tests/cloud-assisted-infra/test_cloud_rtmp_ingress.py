@@ -34,6 +34,7 @@ class IngressTests(unittest.TestCase):
             self.assertNotIn('191.5.125.51',c2)
             self.assertNotIn('189.33.23.23',c1)
             self.assertNotIn('191.5.125.51',c3)
+            self.assertIn('ct state established,related accept',c1)
             self.assertIn('policy drop',c1)
             self.assertIn('BIN = ',(ROOT/'infra/cloud-assisted/cloudctl.py').read_text())
     def test_forbid_private_origin_and_arbitrary_public_ports(self):
