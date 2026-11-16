@@ -137,7 +137,10 @@ def render(spec, destination):
   }}""")
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
-        nat.append(f'    ip saddr 10.254.{slot}.2 masquerade')
+        # SNAT only Agent-initiated backend connections. Replies to a
+        # remote publisher were initiated OUTSIDE this namespace and must
+        # retain reverse-DNAT semantics, never be masqueraded twice.
+        nat.append(f'    ip saddr 10.254.{slot}.2 ct direction original masquerade')
         script=f'''#!/bin/bash
 set -euo pipefail
 if [[ "${{1:-}}" == down ]]; then
