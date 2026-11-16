@@ -41,10 +41,6 @@ jobs:
           python3 -m unittest discover -s infra/cloud-assisted -p test_rtmp_push_preflight.py
           python3 -m unittest discover -s infra/cloud-assisted -p test_remote_rtmp_gate.py
           python3 -m unittest discover -s infra/cloud-assisted -p test_remote_rtmp_controller.py
-      - name: Publish RTMP locally, prove auth, read RTSP, reconnect
-        run: |
-          python3 scripts/verify-cloud-rtmp-push.py \
-            --mediamtx /tmp/monitoria-mediamtx/mediamtx
       - name: Verify tenant ingress rules and nft syntax without changing firewall
         run: |
           set -euo pipefail
@@ -80,3 +76,7 @@ jobs:
           sudo python3 scripts/verify-cloud-remote-rtmp-gate.py \
             /tmp/monitoria-mediamtx/mediamtx \
             /usr/bin/ffmpeg /usr/bin/ffprobe
+      - name: Publish RTMP locally, prove auth, read RTSP, reconnect
+        run: |
+          python3 scripts/verify-cloud-rtmp-push.py \
+            --mediamtx /tmp/monitoria-mediamtx/mediamtx
