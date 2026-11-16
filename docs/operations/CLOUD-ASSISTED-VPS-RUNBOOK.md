@@ -81,3 +81,26 @@ O fluxo original `pull` permanece idêntico e não abre entrada de vídeo. Um pe
 ### Adaptação direta do piloto Dreams Foods — 16/11/2026
 
 A Intelbras iM3 C em modo RTMP 'Não personalizado' foi recebida na VM Dreams Foods com porta externa 444 e caminho nativo `live/liveStream_..._0_0`, H.264/AAC, RTSP local e Agent 1.0.6. Para a DataVirtua, o primeiro slot usa porta 444 externa, DNAT exclusivamente do IPv4 autorizado para 1935 na namespace; o MediaMTX recebe a mesma path nativa (digitada no prompt privado), e o Agent 1.0.6 usa `manualRtspUrl` para `rtsp://10.253.0.1:8554/<path-nativa>`. Não forçar `stream0` nem credenciais que o modo Mibo não consegue enviar. Cada instalação tem um listener, media server e Agent isolados; instalações adicionais recebem portas 21000+ diferentes. A conexão não utiliza TLS, portanto preservar o controle de origem autorizado e não divulgar os detalhes da câmera.
+
+
+## Link RTMP sem IP da câmera — piloto DataVirtua (16/11/2026)
+
+**Escopo:** modo opt-in `push_rtmp_link` da Intelbras Mibo iM3 C / caixa - Potengi, sem computador no estabelecimento. O cliente não fornece IP público, não abre porta no roteador e não instala Agent. O operador prepara uma única instalação cloud já autorizada; depois entrega a URL completa ao proprietário para colar no aplicativo Mibo Smart > Configuração RTMP > Personalizado > URL RTMP, com stream Econômica, e salva. A URL é uma credencial: nunca pôr em chat, ticket, prints públicos ou analytics.
+
+**Isolamento e proteção:** o modo antigo `push_rtmp` por IPv4 fixo continua igual. O novo modo aceita conexão na porta exclusiva por instalação e aplica limitação de conexões nas camadas nft host e namespace; MediaMTX usa permissão `publish` **somente** no caminho `live/<43 caracteres aleatórios criptográficos>`. Todas as demais publicações são recusadas; `read` é autorizado apenas na rede interna da instalação. MediaMTX grava chave apenas em `relay.json` local (0600); não a envia à Vercel, banco ou painel. O Agent 1.0.6 usa o mesmo caminho privado via RTSP sem alterar seu binário; um link não cria câmeras nem inicia testes automaticamente.
+
+**Limitações de segurança:** RTMP sem TLS transporta vídeo e caminho secreto em texto claro no trajeto e pode ser interceptado; segredo no caminho é uma **capability**, não criptografia. Portanto, este modo é apenas homologação controlada em equipamento próprio/autorizado. Para disponibilização comercial, implementar ingresso criptografado compatível, revogação/rotação automatizada, proteção contra DoS e entrega da URL com autenticação ao cliente. Não declarar a função homologada nem ligar flags Production nesta etapa.
+
+**Conversão de instalação já pareada, sem novas instalações:**
+
+1. Confirmar snapshot/console/SSH por chave; salvar estado de saúde. `systemctl stop monitoria-cloud-<UUID>.target` para somente a instalação escolhida; outros targets permanecem ativos.
+2. `sudo python3 /usr/local/lib/monitoria-cloud/convert-rtmp-link.py --installation <UUID>` cria **somente** `/root/cloud-inventory.json` revisado, sem mudar serviço ou firewall. Se houver outra revisão pendente, recusa.
+3. Conferir novo inventário com inspeção sanitizada (`sourceId`, `ingestMode=push_rtmp_link`, `ingressPort`, nenhuma origem `address`; nunca imprimir relay.json).
+4. `sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py render --spec /root/cloud-inventory.json --output /root/cloud-link-render`; depois `nft --check -f /root/cloud-link-render/etc/monitoria-cloud/network.nft`. Revisar `namespace.nft` e verificar as duas restrições de porta/caminho antes de aplicar.
+5. Com a instalação ainda parada: `sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py apply --spec /root/cloud-inventory.json`, seguido de `sudo python3 /usr/local/lib/monitoria-cloud/write-source.py --installation <UUID> --rotate`. A URL será exibida **somente** no TTY administrativo e poderá ser recuperada com `--show-link`. Os arquivos anteriores são preservados para retorno controlado.
+6. Reaplicar `sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py firewall` depois de assegurar que o `sshCidr` administrativo não foi alterado; verificar `nft` e `systemctl start monitoria-cloud-<UUID>.target`. Testar `verify-installation.py` e `runtime-ipc.py discover` após a câmera iniciar a publicação.
+7. Capturar e validar primeira imagem real, codec, reconexão, recusa de publicação em caminho errado, disponibilidade dos outros serviços e auditoria de custos. Não invocar `bind` nem `validate` até ter evidências reais.
+
+**Revogação:** parar apenas este target, rotacionar com `write-source.py --rotate`, e reiniciar somente o MediaMTX deste target após validar a configuração; a URL antiga deixa de ser aceita no novo relay. Nunca resetar o Agent ou apagar estado/câmeras.
+
+**Limite atual de experiência:** o piloto emite a URL no terminal do operador. A geração automática autenticada e apresentação direta no onboarding do cliente requer uma etapa separada de provisionamento seguro VM↔backend; não afirmar que já aparece no painel.
