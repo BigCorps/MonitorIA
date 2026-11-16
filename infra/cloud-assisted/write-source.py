@@ -28,23 +28,28 @@ def media_config(sources):
         'rtsp':True,'rtspAddress':'10.253.0.1:8554','rtspTransports':['tcp'],'rtmp':False,'hls':False,'webrtc':False,'srt':False,'moq':False,
         'paths':{camera:{'source':url,'sourceOnDemand':True,'rtspTransport':'tcp'} if url.startswith('rtsp:') else {'source':url,'sourceOnDemand':True} for camera,url in [('stream0',url) for url in sources.values()]}}
 
-def push_media_config(source, publisher_password, slot):
-    # Plain RTMP: per-installation password + fixed publisher IP ACL, never public/anonymous.
-    # The password is entered only at a hidden local prompt and never reaches the manifest.
+def validated_publish_path(value):
+    # Intelbras Mibo native RTMP mode: live/liveStream_<device>_0_0.
+    if not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){1,3}',value) or len(value)>160:
+        raise ValueError('invalid_publisher_path')
+    return value
+
+def push_media_config(source, path, slot):
+    # Native Mibo mode does not support a configurable publisher password.
+    # Restrict both at nft ingress and MediaMTX authorization by IPv4 and path.
     if source.get('ingestMode')!='push_rtmp' or source.get('protocol')!='rtmp':raise ValueError('not_push_source')
-    if not isinstance(publisher_password,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32,128}',publisher_password):
-        raise ValueError('random_publisher_password_required')
+    path=validated_publish_path(path)
     if type(slot)!=int or not 1<=slot<=200:raise ValueError('invalid_slot')
     return {'logLevel':'error','logDestinations':['stdout'],'api':False,'metrics':False,'pprof':False,
         'playback':False,'rtsp':True,'rtspAddress':'10.253.0.1:8554','rtspTransports':['tcp'],
         'rtmp':True,'rtmpEncryption':'no','rtmpAddress':f'10.254.{slot}.2:1935',
         'hls':False,'webrtc':False,'srt':False,'moq':False,
         'authMethod':'internal','authInternalUsers':[
-            {'user':'publisher','pass':publisher_password,'ips':[source['address']+'/32'],
-             'permissions':[{'action':'publish','path':'stream0'}]},
+            {'user':'any','ips':[source['address']+'/32'],
+             'permissions':[{'action':'publish','path':path}]},
             {'user':'any','ips':['127.0.0.1','10.253.0.1'],
-             'permissions':[{'action':'read','path':'stream0'}]}],
-        'paths':{'stream0':{'source':'publisher','overridePublisher':False}}}
+             'permissions':[{'action':'read','path':path}]}],
+        'paths':{path:{'source':'publisher','overridePublisher':False}}}
 
 def main(identity):
     local_root();checked_uuid(identity)
@@ -53,11 +58,8 @@ def main(identity):
     row=next(r for r in spec['installations'] if r['installationId']==identity)
     source=row['sources'][0]
     if source.get('ingestMode')=='push_rtmp':
-        # Never enable plaintext video ingress through an unattended/scripted run.
-        if input('Plain RTMP is NOT encrypted. Type AUTHORIZE_PLAINTEXT_PILOT to proceed: ').strip()!='AUTHORIZE_PLAINTEXT_PILOT':
-            raise ValueError('explicit_pilot_acknowledgment_required')
-        secret=getpass.getpass('Unique random 32-128 character publisher password (hidden): ')
-        config=push_media_config(source,secret,row['networkSlot'])
+        path=getpass.getpass('Native Mibo path, e.g. live/liveStream_... (hidden): ')
+        config=push_media_config(source,path,row['networkSlot'])
     else:
         sources={s['sourceId']:pinned_url(getpass.getpass('Authorized source URL (hidden, VM-local only): '),s) for s in row['sources']}
         config=media_config(sources)
