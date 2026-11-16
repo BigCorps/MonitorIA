@@ -90,6 +90,21 @@ export default async function InstallerPage() {
 
         <IntegrationInstallerBanner />
 
+        <section className={styles.pairingGuide} aria-label="Gerar código de conexão">
+          <div>
+            <span>DEPOIS DE INSTALAR</span>
+            <h2>Conecte o computador à sua conta</h2>
+            <p>
+              O código de conexão é gerado aqui no painel, não no instalador.
+              Selecione o local da loja e digite o código na MonitorIA instalada.
+              Ele vale 15 minutos e pode ser gerado novamente.
+            </p>
+          </div>
+          <Link href="/dashboard/installer/pair" className={styles.pairingGuideAction}>
+            Gerar código de conexão
+          </Link>
+        </section>
+
         <div className={styles.metrics}>
           <article>
             <span>Computadores online</span>
@@ -279,7 +294,8 @@ export default async function InstallerPage() {
                 <div>
                   <strong>Gere o código somente quando a MonitorIA pedir</strong>
                   <p>
-                    Em Câmeras, abra a câmera e gere o código de conexão. Ele
+                    Abra “Gerar código de conexão” nesta página, selecione o
+                    local e use o código quando a MonitorIA solicitar. Ele
                     vale 15 minutos e só pode ser usado uma vez.
                   </p>
                 </div>

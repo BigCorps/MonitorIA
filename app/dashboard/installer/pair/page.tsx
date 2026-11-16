@@ -12,7 +12,7 @@ import { RepairConnectionFlow } from "./repair-connection-flow";
 import styles from "./pair.module.css";
 
 export const metadata = {
-  title: "Trocar ou reparar computador",
+  title: "Conectar computador",
 };
 export const dynamic = "force-dynamic";
 
@@ -93,13 +93,12 @@ export default async function PairComputerPage() {
               {organization.name.toUpperCase()}
             </span>
             <h1>
-              Trocar ou reparar o computador
+              Conecte o computador da loja
             </h1>
             <p>
-              Use este assistente para trocar o
-              computador de um local existente ou
-              para conectar um Agent em outro
-              endereço da mesma empresa.
+              Selecione o local e gere o código de conexão
+              para a MonitorIA instalada. Também é possível
+              trocar um computador já conectado.
             </p>
           </div>
 
@@ -124,9 +123,9 @@ export default async function PairComputerPage() {
           <p>
             A mesma empresa pode ter vários locais.
             Cada local possui seu próprio Agent e
-            suas próprias câmeras. Parear um novo
-            computador em um local existente
-            substitui somente o Agent daquele local.
+            suas próprias câmeras. Se já existir um Agent
+            nesse local, o novo pareamento substituirá
+            somente aquele computador.
           </p>
         </div>
 

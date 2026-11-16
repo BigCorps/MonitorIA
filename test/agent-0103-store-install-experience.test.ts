@@ -136,7 +136,7 @@ test("reparo não compete com as abas do onboarding e usa assistente próprio", 
     "utf8",
   );
 
-  assert.match(page, /Trocar ou reparar o computador/);
+  assert.match(page, /Conecte o computador da loja/);
   assert.match(page, /RepairConnectionFlow/);
   assert.match(flow, /PASSO 1 DE 3/);
   assert.match(flow, /PASSO 2 DE 3/);
