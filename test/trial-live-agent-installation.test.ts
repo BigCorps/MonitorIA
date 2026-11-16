@@ -41,7 +41,7 @@ test("instalador apresenta gerador de código depois do download", async () => {
   );
 
   assert.match(installer, /Gerar código de conexão/);
-  assert.match(installer, /href="\\/dashboard\\/installer\\/pair"/);
+  assert.match(installer, /href="\/dashboard\/installer\/pair"/);
   assert.match(installer, /O código de conexão é gerado aqui no painel/);
   assert.match(pairing, /Conecte o computador da loja/);
   assert.match(pairing, /RepairConnectionFlow/);
