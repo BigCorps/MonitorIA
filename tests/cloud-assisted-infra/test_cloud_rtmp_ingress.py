@@ -47,6 +47,43 @@ class IngressTests(unittest.TestCase):
         spec=sample();spec['installations'][0]['sources'][0]['protocol']='rtmp_push'
         spec['installations'][0]['sources'][0]['evil']='secret'
         with self.assertRaises(ValueError):cloudctl.validate(spec)
+    def test_remote_no_ip_uses_timeboxed_nft_set_and_separate_auth_user(self):
+        spec={'sshCidr':'8.8.8.8/32','installations':[
+            entry(4,'rtmp_push_remote','pending',20004)]}
+        with tempfile.TemporaryDirectory() as d:
+            out=cloudctl.render(spec,d)
+            nft=out['/etc/monitoria-cloud/network.nft'][0]
+            self.assertIn('set remote_enroll { type ipv4_addr . inet_service; flags timeout; }',nft)
+            self.assertIn('set remote_pinned { type ipv4_addr . ipv4_addr . inet_service; }',nft)
+            self.assertIn('ip daddr 45.231.133.85 tcp dport 20004 dnat to 10.254.4.2:1935',nft)
+            self.assertIn('@remote_enroll',nft)
+            self.assertIn('@remote_pinned',nft)
+            self.assertNotIn('ip saddr pending',nft)
+            self.assertNotIn('0.0.0.0/0',nft)
+            unit='monitoria-cloud-remote-gate-'+uid(4)+'.service'
+            gate=out['/etc/systemd/system/'+unit][0]
+            self.assertIn('User=mg',gate)
+            self.assertIn('NetworkNamespacePath=/run/netns/mc-'+uid(4),gate)
+            self.assertIn('NoNewPrivileges=yes',gate)
+            self.assertIn('CapabilityBoundingSet=',gate)
+            media=out['/etc/systemd/system/monitoria-cloud-media-'+uid(4)+'.service'][0]
+            self.assertIn('Requires='+unit,media)
+            self.assertIn('After='+unit,media)
+            ns=out['/etc/monitoria-cloud/'+uid(4)+'/namespace.nft'][0]
+            self.assertIn('iifname "mcn4" ip daddr 10.254.4.2 tcp dport 1935 ct state new accept',ns)
+            self.assertNotIn('192.168.1.8',ns)
+            self.assertIn('policy drop',ns)
+
+    def test_remote_rejects_unverified_ips_even_in_inventory(self):
+        for wrong in ['192.168.1.8','8.8.8.8','']:
+            spec={'sshCidr':'8.8.8.8/32','installations':[
+                entry(4,'rtmp_push_remote',wrong,20004)]}
+            with self.assertRaises(ValueError):cloudctl.validate(spec)
+        for wrong in [1935,20001,21004,0]:
+            spec={'sshCidr':'8.8.8.8/32','installations':[
+                entry(4,'rtmp_push_remote','pending',wrong)]}
+            with self.assertRaises(ValueError):cloudctl.validate(spec)
+
     def test_existing_pull_plan_unmodified(self):
         spec={'sshCidr':'8.8.8.8/32','installations':[entry(2,'rtsp','8.8.4.4',554)]}
         with tempfile.TemporaryDirectory() as d:
