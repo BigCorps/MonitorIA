@@ -74,6 +74,23 @@ class PushPreflightTests(unittest.TestCase):
                 certificate="/cert.pem", private_key="/key.pem",
             )
 
+    def test_remote_mode_never_accepts_an_anonymous_publisher(self):
+        cfg = module.build_media_config(mode="staged-remote-enrollment",
+            publisher_user=USER, publisher_secret=SECRET, slot=4)
+        self.assertEqual(cfg["rtmpAddress"], "10.254.4.2:1935")
+        self.assertEqual(cfg["authMethod"], "http")
+        self.assertEqual(cfg["authHTTPAddress"], "http://127.0.0.1:18483/auth")
+        self.assertNotIn("authInternalUsers", cfg)
+        self.assertEqual(cfg["paths"]["stream0"]["overridePublisher"], False)
+        with self.assertRaises(module.PushPreflightError):
+            module.build_media_config(mode="staged-remote-enrollment",
+                publisher_user=USER, publisher_secret=SECRET, slot=4,
+                publisher_ip="191.5.125.51")
+        with self.assertRaises(module.PushPreflightError):
+            module.build_media_config(mode="staged-remote-enrollment",
+                publisher_user=USER, publisher_secret=SECRET, slot=4,
+                certificate="/cert", private_key="/key")
+
     def test_wrong_auth_or_missing_tls_is_rejected(self):
         for secret in ["short", "password:abc", "\n" + "A" * 40]:
             with self.assertRaises(module.PushPreflightError):
