@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Generate a *staged*, not activated, MediaMTX RTMP/RTMPS publisher configuration.\n\nThe staged allowlisted RTMP mode matches the existing Intelbras Mibo pilot\n(public RTMP source IP allowlist + internal auth), but plain RTMP is NOT\nconfidential over the internet. Restrict access by both IP and publish key.
+"""Generate a *staged*, not activated, MediaMTX RTMP/RTMPS publisher configuration.
+
+The staged allowlisted RTMP mode matches the Intelbras Mibo pilot
+(public RTMP source IP allowlist + internal auth), but plain RTMP is NOT
+confidential over the internet. Restrict access by both IP and publish key.
 
 This helper never opens sockets, deploys systemd units, changes firewall rules or
 replaces the existing pull relay. Production ingress is NOT implemented by this
-file: the tenant firewall, public certificate and iM3 C interoperability must
-all be verified before any external listener is activated.
+file: the tenant firewall, ingress source allowlist, and iM3 C publishing path
+must be verified before any external listener is activated.
 """
 import argparse
 import getpass
