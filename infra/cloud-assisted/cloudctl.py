@@ -63,14 +63,19 @@ def validate(spec):
             for address in backend['addresses']: public_v4(address)
         if not isinstance(row['sources'],list) or len(row['sources'])!=1: raise ValueError('source_limit')
         for source in row['sources']:
-            if set(source) not in ({'sourceId','protocol','address','port'}, {'sourceId','protocol','address','port','ingestMode','ingressPort'}):
+            if set(source) not in ({'sourceId','protocol','address','port'}, {'sourceId','protocol','address','port','ingestMode','ingressPort'}, {'sourceId','protocol','port','ingestMode','ingressPort'}):
                 raise ValueError('invalid_source_contract')
-            checked_uuid(source['sourceId']);public_v4(source['address'])
+            checked_uuid(source['sourceId'])
+            if source.get('ingestMode')=='push_rtmp_link':
+                if 'address' in source: raise ValueError('link_mode_never_pins_camera_ip')
+            else: public_v4(source['address'])
             if source['sourceId'] in cameras: raise ValueError('duplicate_camera')
             cameras.add(source['sourceId'])
             if source['protocol'] not in ('rtsp','rtmp') or type(source['port'])!=int or source['port'] not in ([554,8554] if source['protocol']=='rtsp' else [1935]): raise ValueError('unsupported_protocol_or_port')
             if 'ingestMode' in source:
-                if source['ingestMode'] != 'push_rtmp' or source['protocol'] != 'rtmp' or source['port'] != 1935: raise ValueError('push_mode_requires_rtmp')
+                if source['ingestMode'] not in ('push_rtmp','push_rtmp_link') or source['protocol'] != 'rtmp' or source['port'] != 1935: raise ValueError('push_mode_requires_rtmp')
+                if source['ingestMode']=='push_rtmp_link' and 'address' in source: raise ValueError('link_mode_never_pins_camera_ip')
+                if source['ingestMode']=='push_rtmp' and 'address' not in source: raise ValueError('push_ip_required')
                 ingress_port=source['ingressPort']
                 if type(ingress_port)!=int or not (ingress_port==444 or 21000<=ingress_port<=21999) or ingress_port in ingress_ports: raise ValueError('invalid_or_duplicate_ingress')
                 ingress_ports.add(ingress_port)
@@ -106,13 +111,16 @@ def render(spec, destination):
         mount=mount_unit(identity);target='monitoria-cloud-'+identity+'.target'
         interfaces.append('"'+interface+'"')
         source=row['sources'][0]
-        is_push=source.get('ingestMode')=='push_rtmp'
+        is_push=source.get('ingestMode') in ('push_rtmp','push_rtmp_link')
+        is_link=source.get('ingestMode')=='push_rtmp_link'
         pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|({(source['address'],source['port'])} if not is_push else set()))
         if is_push:
-            # Inbound publication is restricted to a single preapproved public IPv4,
-            # one installation-specific host port and one destination namespace.
-            ingress_forward.append(f"    ip saddr {source['address']} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept")
-            ingress_dnat.append(f"    fib daddr type local ip saddr {source['address']} tcp dport {source['ingressPort']} dnat to 10.254.{slot}.2:1935")
+            # Link-based RTMP has a high-entropy, exact-path publishing capability.
+            # The ingress is public but stays installation/port isolated and rate limited.
+            # Legacy source-IP-pinned installations remain untouched.
+            origin='' if is_link else f"ip saddr {source['address']} "
+            ingress_forward.append(f"    {origin}ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept")
+            ingress_dnat.append(f"    fib daddr type local {origin}tcp dport {source['ingressPort']} dnat to 10.254.{slot}.2:1935")
         elements=', '.join(a+' . '+str(p) for a,p in pairs)
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
@@ -240,7 +248,8 @@ After={network_unit}
 [Install]
 WantedBy=multi-user.target
 ''',0o644)
-        tenant_input=(f"    ip saddr {source['address']} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept\n" if is_push else '')
+        tenant_origin='' if is_link else (f"ip saddr {source['address']} " if is_push else '')
+        tenant_input=(f"    {tenant_origin}ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept\n" if is_push else '')
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
