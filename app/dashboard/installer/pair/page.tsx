@@ -97,7 +97,7 @@ export default async function PairComputerPage() {
             </h1>
             <p>
               Selecione o local e gere o código de conexão
-              para o MonitorIA instalado. Também é possível
+              para a MonitorIA instalada. Também é possível
               trocar um computador já conectado.
             </p>
           </div>
