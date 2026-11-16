@@ -121,6 +121,7 @@ class PushRTMPPilotTests(unittest.TestCase):
         tenant=files['/etc/monitoria-cloud/'+uid(1)+'/namespace.nft'][0]
         self.assertIn('ip saddr 8.8.4.4 ip daddr 10.254.1.2 tcp dport 1935',tenant)
         self.assertNotIn('8.8.4.4 . 1935',network)
+        self.assertIn('ct state established,related accept',tenant) # reply packets on approved inbound TCP must pass
         other=files['/etc/monitoria-cloud/'+uid(2)+'/namespace.nft'][0]
         self.assertNotIn('10.254.1.2',other)
         self.assertFalse(any('relay.json' in path for path in files))
