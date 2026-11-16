@@ -78,6 +78,14 @@ def check_host():
         raise ValueError("authorized_host_required")
     if not (ROOT / "firewall-approved").exists() or not (ROOT / "host-secured").exists():
         raise ValueError("ssh_hardening_and_firewall_approval_required")
+    secured = json.loads((ROOT / "host-secured").read_text())
+    approved = json.loads((ROOT / "firewall-approved").read_text())
+    if not secured.get("hardenId") or approved.get("hardenId") != secured["hardenId"] or (
+        approved.get("admin") != secured.get("admin") or
+        approved.get("sshCidr") != secured.get("sshCidr") or
+        approved.get("postHardenKeyLogin") is not True
+    ):
+        raise ValueError("stale_or_unverified_firewall_approval")
 
 def load_installation(identity):
     sys.path.insert(0, str(Path(__file__).parent))
@@ -95,7 +103,11 @@ def pinned_path(identity):
 def with_state_lock(identity, callback):
     gate = load_gate()
     path = state_path(identity)
-    with open(str(path) + ".lock", "a+", encoding="utf8") as lock:
+    lockpath = Path(str(path) + ".lock")
+    if lockpath.is_symlink():
+        raise ValueError("symlinked_gate_lock_rejected")
+    fd = os.open(lockpath, os.O_RDWR | os.O_NOFOLLOW)
+    with os.fdopen(fd, "r+", encoding="utf8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = gate.load_state(path)
         return callback(gate, path, state)
