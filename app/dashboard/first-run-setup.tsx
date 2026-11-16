@@ -172,108 +172,115 @@ export async function FirstRunSetup({
     }
   }
 
-  // Caminho com computador no local: instalador, código e descoberta sem alterações.
+  const dualRouteEnabled = isOnboardingDualRouteEnabled();
+
+  // O teste com a câmera da loja é o caminho principal. Gravações são alternativas.
+  // Mantemos os mesmos componentes de instalação, código e descoberta.
   const localComputerRoute = (
-            <div className={styles.firstRunBody}>
-              <div className={styles.firstRunHeading}>
-                <span>PASSO 1 DE 4</span>
-                <h2>Escolha como quer começar</h2>
+    <div className={styles.firstRunBody}>
+      <div className={styles.firstRunHeading}>
+        <span>PASSO 1 DE 4</span>
+        <h2>Conecte sua primeira câmera e comece o teste grátis</h2>
+        <p>
+          Tem um computador Windows ou Linux na mesma rede das câmeras ou do
+          gravador? Instale a MonitorIA nele para acompanhar sua loja. As 24 horas
+          gratuitas só começam depois que a imagem estiver pronta e você confirmar.
+        </p>
+      </div>
+
+      <div className={styles.connectOptionTitle}>
+        <span>RECOMENDADO · TESTE COM CÂMERA AO VIVO</span>
+        <h3>Vamos instalar e conectar sua câmera</h3>
+        <p>
+          Use o computador da loja para receber os acontecimentos reais, sem
+          precisar enviar gravações manualmente.
+        </p>
+      </div>
+
+      <div className={styles.connectGrid}>
+        <div className={styles.connectMain}>
+          <ol className={styles.firstRunInstructions}>
+            <li>
+              <span>1</span>
+              <div>
+                <strong>Instale a MonitorIA no computador da loja</strong>
                 <p>
-                  Para conhecer a MonitorIA mais rápido, teste com um vídeo que
-                  você já tem. Se preferir, conecte suas câmeras agora para o
-                  acompanhamento contínuo.
+                  Ele deve estar conectado à mesma rede das câmeras, DVR ou NVR.
                 </p>
               </div>
-
-              <div className={styles.recordingStartCard}>
-                <div>
-                  <span>MAIS RÁPIDO PARA TESTAR</span>
-                  <h3>Teste agora com uma gravação</h3>
-                  <p>
-                    Escolha um vídeo do celular ou computador e veja a MonitorIA
-                    organizar os acontecimentos importantes. Você não precisa
-                    configurar suas câmeras agora e pode testar até 6 ambientes
-                    durante as 24 horas grátis.
-                  </p>
-                </div>
-
-                <Link
-                  href="/dashboard/recordings"
-                  className="panel-primary-action"
-                >
-                  Testar com uma gravação
-                </Link>
-              </div>
-
-              <div className={styles.connectOptionTitle}>
-                <span>OU, SE PREFERIR</span>
-                <h3>Conecte suas câmeras</h3>
+            </li>
+            <li>
+              <span>2</span>
+              <div>
+                <strong>Gere o código de conexão no painel</strong>
                 <p>
-                  Faça a configuração completa para acompanhar sua empresa
-                  continuamente.
+                  Informe o código quando a MonitorIA instalada solicitar.
+                  Ele vale 15 minutos e pode ser gerado novamente.
                 </p>
               </div>
-
-              <div className={styles.connectGrid}>
-                <div className={styles.connectMain}>
-                  <ol className={styles.firstRunInstructions}>
-                    <li>
-                      <span>1</span>
-                      <div>
-                        <strong>Abra a MonitorIA no computador da loja</strong>
-                        <p>
-                          Esse computador deve estar na mesma rede das suas câmeras,
-                          DVR ou NVR.
-                        </p>
-                      </div>
-                    </li>
-                    <li>
-                      <span>2</span>
-                      <div>
-                        <strong>Deixe esse computador ligado</strong>
-                        <p>
-                          Assim o acompanhamento continua funcionando durante todo o período configurado.
-                        </p>
-                      </div>
-                    </li>
-                    <li>
-                      <span>3</span>
-                      <div>
-                        <strong>Use o código quando for solicitado</strong>
-                        <p>
-                          O código vale 15 minutos. Depois da conexão, a tela avança automaticamente.
-                        </p>
-                      </div>
-                    </li>
-                  </ol>
-
-                  <div className={styles.networkNote}>
-                    <strong>Importante:</strong> se você está fazendo este cadastro
-                    pelo celular, compartilhe o link de instalação com o computador
-                    que ficará ligado na loja.
-                  </div>
-
-                 </div>
-
-                <aside className={styles.connectAside}>
-                  <div className={styles.asideTitle}>
-                    <strong>1. Abra no computador da loja</strong>
-                    <span>Mostramos a opção adequada para o computador que será usado.</span>
-                  </div>
-                  <InstallerPlatformActions />
-
-                  <div className={styles.asideTitle}>
-                    <strong>2. Conecte este local</strong>
-                    <span>Gere o código quando a MonitorIA solicitar.</span>
-                  </div>
-                  <SitePairingCode />
-                </aside>
+            </li>
+            <li>
+              <span>3</span>
+              <div>
+                <strong>Encontre uma câmera e confirme a primeira imagem</strong>
+                <p>
+                  Depois de validar a imagem, você poderá iniciar seu teste gratuito.
+                  Mantenha o computador ligado durante o acompanhamento.
+                </p>
               </div>
-            </div>
+            </li>
+          </ol>
+
+          <div className={styles.networkNote}>
+            <strong>Está acessando pelo celular?</strong> Abra ou compartilhe
+            o link de instalação com o computador que ficará ligado na loja.
+          </div>
+        </div>
+
+        <aside className={styles.connectAside}>
+          <div className={styles.asideTitle}>
+            <strong>1. Baixe a MonitorIA no computador da loja</strong>
+            <span>Escolha a versão para o computador que ficará ligado às câmeras.</span>
+          </div>
+          <InstallerPlatformActions />
+
+          <div className={styles.asideTitle}>
+            <strong>2. Gere o código e conecte este local</strong>
+            <span>O código é criado neste painel, não no instalador.</span>
+          </div>
+          <SitePairingCode />
+        </aside>
+      </div>
+
+      <div className={styles.recordingStartCard}>
+        <div>
+          <span>ALTERNATIVA · SEM INSTALAÇÃO</span>
+          <h3>Prefere experimentar com uma gravação?</h3>
+          <p>
+            Se não puder conectar sua câmera agora, envie um vídeo existente
+            para conhecer a análise da IA. Isso não conecta uma câmera ao vivo.
+            Você ainda poderá acessar o instalador depois.
+          </p>
+        </div>
+        <Link href="/dashboard/recordings" className={styles.recordingLink}>
+          Testar com uma gravação
+        </Link>
+      </div>
+
+      {!dualRouteEnabled ? (
+        <p className={styles.cloudSupportNote}>
+          Não tem computador no local?{" "}
+          <a href={appConfig.whatsappUrl} target="_blank" rel="noopener noreferrer">
+            Converse com nossa equipe sobre outras formas de conexão
+          </a>.
+          A compatibilidade e possíveis custos adicionais são avaliados antes
+          da contratação.
+        </p>
+      ) : null}
+    </div>
   );
 
-  // Feature flag (servidor): desligada mantém exatamente o primeiro acesso atual.
-  const dualRouteEnabled = isOnboardingDualRouteEnabled();
+  // A feature flag mantém a rota assistida opcional, sem alterar o teste.
   // Backend assistido: as duas flags no ambiente autorizado. Senão, atendimento por WhatsApp.
   const cloudBackendEnabled =
     dualRouteEnabled && isCloudAssistedBackendActive();
@@ -313,8 +320,9 @@ export async function FirstRunSetup({
             <span className="dashboard-eyebrow">PRIMEIRO ACESSO</span>
             <h1>Vamos colocar a MonitorIA para funcionar</h1>
             <p>
-              Local <strong>{site.name}</strong>. Você pode testar primeiro com
-              uma gravação ou conectar suas câmeras quando quiser.
+              Local <strong>{site.name}</strong>. Comece conectando uma câmera
+              com um computador na mesma rede. Se precisar, também pode experimentar
+              com uma gravação ou solicitar uma avaliação de conexão.
             </p>
           </div>
         </header>
