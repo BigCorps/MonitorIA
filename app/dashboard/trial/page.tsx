@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatBrl } from "@/src/billing/pricing";
+import { InstallerPlatformActions } from "@/src/components/installer-platform-actions";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { ensureSalesTrialForOrganization } from "@/src/lib/sales-trial-context";
@@ -97,7 +98,9 @@ function CameraSelection({
                 ready ? styles.readyBadge : styles.pendingBadge
               }
             >
-              {ready ? "Pronta" : "Com pendências"}
+              {camera.sourceKind === "local_recording"
+                ? "Gravação pronta"
+                : ready ? "Pronta" : "Com pendências"}
             </span>
           </label>
         );
@@ -210,6 +213,13 @@ export default async function TrialPage({ searchParams }: Props) {
     : null;
   const readyToStart =
     trial?.status === "ready" && Boolean(camera?.readiness.ready);
+  const recordingSelected = camera?.sourceKind === "local_recording";
+  const hasReadyLiveCamera = data.cameras.some(
+    (item) => item.sourceKind === "live_camera" && item.readiness.ready,
+  );
+  const showLiveInstallation =
+    (!trial || trial.status === "draft" || trial.status === "ready") &&
+    !hasReadyLiveCamera;
 
   return (
     <main className="dashboard-shell">
@@ -248,15 +258,60 @@ export default async function TrialPage({ searchParams }: Props) {
           <div className={styles.errorNotice}>{query.error}</div>
         ) : null}
 
+        {showLiveInstallation ? (
+          <section className={styles.liveInstallationCard} aria-label="Conectar câmera ao vivo">
+            <div>
+              <span>TESTE COM CÂMERA AO VIVO</span>
+              <h2>Quer acompanhar a câmera da sua loja?</h2>
+              <p>
+                A opção “Gravações” analisa vídeos enviados e não conecta uma câmera
+                ao vivo. Para testar o acompanhamento em tempo real, instale a
+                MonitorIA no computador da loja e conecte sua câmera antes de
+                iniciar as 24 horas gratuitas.
+              </p>
+            </div>
+            <div className={styles.liveInstallationSteps}>
+              <div>
+                <h3>1. Instale a MonitorIA no computador</h3>
+                <p>Use o computador que fica na mesma rede das câmeras ou do DVR.</p>
+                <InstallerPlatformActions compact />
+                <Link href="/dashboard/installer">Ver instruções completas</Link>
+              </div>
+              <div>
+                <h3>2. Conecte e encontre as câmeras</h3>
+                <p>
+                  Gere o código de conexão, informe-o no Agent instalado e procure
+                  as câmeras. Depois volte aqui para escolher uma câmera ao vivo.
+                </p>
+                <Link href="/dashboard/installer/pair" className={styles.liveInstallationAction}>
+                  Conectar computador e procurar câmeras
+                </Link>
+              </div>
+            </div>
+            <p className={styles.liveInstallationHint}>
+              O teste de 24 horas só começa quando você confirmar. Se quiser
+              analisar apenas um vídeo enviado, continue com “Gravações”.
+            </p>
+          </section>
+        ) : null}
+
         {readyToStart ? (
           <section className={styles.startCard}>
             <div>
-              <span>TUDO PRONTO</span>
+              <span>{recordingSelected ? "GRAVAÇÃO PRONTA" : "TUDO PRONTO"}</span>
               <h2>As 24 horas começam apenas quando você clicar</h2>
-              <p>
-                A câmera já está pronta. Depois de iniciado, a câmera e o modo
-                ficam bloqueados. Mantenha o computador e o Agent ligados.
-              </p>
+              {recordingSelected ? (
+                <p>
+                  Você selecionou uma gravação enviada, não uma câmera ao vivo.
+                  Para testar as câmeras da loja, siga a instalação acima antes
+                  de iniciar. A seleção fica bloqueada após o início do teste.
+                </p>
+              ) : (
+                <p>
+                  A câmera já está pronta. Depois de iniciado, a câmera e o modo
+                  ficam bloqueados. Mantenha o computador e o Agent ligados.
+                </p>
+              )}
             </div>
             {data.canManage ? (
               <form action={startTrialAction}>
