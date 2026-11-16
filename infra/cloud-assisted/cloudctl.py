@@ -67,7 +67,14 @@ def validate(spec):
             checked_uuid(source['sourceId']);public_v4(source['address'])
             if source['sourceId'] in cameras: raise ValueError('duplicate_camera')
             cameras.add(source['sourceId'])
-            if source['protocol'] not in ('rtsp','rtmp') or type(source['port'])!=int or source['port'] not in ([554,8554] if source['protocol']=='rtsp' else [1935]): raise ValueError('unsupported_protocol_or_port')
+            protocol=source['protocol'];port=source['port']
+            if type(port)!=int:raise ValueError('unsupported_protocol_or_port')
+            if protocol=='rtmp_push':
+                # Dedicated public port per tenant; source address is the public
+                # origin IP of the publishing camera network, NOT its LAN IP.
+                if port!=20000+slot:raise ValueError('push_port_must_match_slot')
+            elif protocol not in ('rtsp','rtmp') or port not in ([554,8554] if protocol=='rtsp' else [1935]):
+                raise ValueError('unsupported_protocol_or_port')
     if disk>40: raise ValueError('host_storage_budget')
     return spec
 
@@ -91,7 +98,7 @@ def render(spec, destination):
     spec=validate(spec);destination=Path(destination)
     files={}
     def put(path,content,mode=0o600): files[path]=(content,mode)
-    interfaces=[];forward=[];nat=[]
+    interfaces=[];forward=[];nat=[];ingress=[];dnat=[]
     for row in spec['installations']:
         identity=row['installationId'];slot=row['networkSlot'];user=linux_user(identity)
         ns='mc-'+identity;interface='mch'+str(slot);peer='mcn'+str(slot)
@@ -99,8 +106,16 @@ def render(spec, destination):
         network_unit='monitoria-cloud-network-'+identity+'.service'
         mount=mount_unit(identity);target='monitoria-cloud-'+identity+'.target'
         interfaces.append('"'+interface+'"')
-        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|{(s['address'],s['port']) for s in row['sources']})
+        push=next((s for s in row['sources'] if s['protocol']=='rtmp_push'),None)
+        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|
+                     {(s['address'],s['port']) for s in row['sources'] if s['protocol']!='rtmp_push'})
         elements=', '.join(a+' . '+str(p) for a,p in pairs)
+        if push:
+            # The published port belongs to this tenant, never to the host process.
+            # No port is opened until the separately approved firewall activation.
+            pubip=push['address'];pubport=push['port']
+            ingress.append(f'    ip saddr {pubip} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept')
+            dnat.append(f'    ip saddr {pubip} ip daddr 45.231.133.85 tcp dport {pubport} dnat to 10.254.{slot}.2:1935')
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
         nat.append(f'    ip saddr 10.254.{slot}.2 masquerade')
@@ -227,6 +242,7 @@ After={network_unit}
 [Install]
 WantedBy=multi-user.target
 ''',0o644)
+        namespace_push_input=(f'    iifname "{peer}" ip saddr {push["address"]} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept\n' if push else '')
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
@@ -236,7 +252,7 @@ WantedBy=multi-user.target
   chain input {{ type filter hook input priority 0; policy drop;
     iifname lo accept
     ct state established,related accept
-  }}
+{namespace_push_input}  }}
   chain forward {{ type filter hook forward priority 0; policy drop; }}
 }}
 """)
@@ -258,10 +274,14 @@ WantedBy=multi-user.target
   chain forward {{ type filter hook forward priority -10; policy drop;
     ct state invalid drop
     ct state established,related accept
+{chr(10).join(ingress)}
 {outbound}
   }}
 }}
 table ip monitoria_cloud_nat {{
+  chain prerouting {{ type nat hook prerouting priority dstnat; policy accept;
+{chr(10).join(dnat)}
+  }}
   chain postrouting {{ type nat hook postrouting priority srcnat; policy accept;
 {chr(10).join(nat)}
   }}

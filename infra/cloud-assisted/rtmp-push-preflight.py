@@ -6,9 +6,7 @@ The staged allowlisted RTMP mode matches the Intelbras Mibo pilot
 confidential over the internet. Restrict access by both IP and publish key.
 
 This helper never opens sockets, deploys systemd units, changes firewall rules or
-replaces the existing pull relay. Production ingress is NOT implemented by this
-file: the tenant firewall, ingress source allowlist, and iM3 C publishing path
-must be verified before any external listener is activated.
+replaces the existing pull relay. Live ingress is controlled separately by cloudctl's deny-by-default host and tenant firewall. The approved public origin IP and physical camera path must still be verified before activation.
 """
 import argparse
 import getpass

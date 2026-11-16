@@ -45,3 +45,9 @@ A regra IP+credenciais restringe quem pode publicar, mas **nao criptografa** vid
 ## O que NÃO foi feito
 
 Nenhum SSH na DataVirtua foi realizado por esta branch. Nenhum firewall, DNS, TLS público, receiver externo, stream real ou Agent foi ativado; os binários anteriores permanecem somente em staging. As câmeras Dreams Foods/Emerson não foram alteradas.
+
+## Ingresso por instalação (preparado no código, não ativado)
+
+A interface de inventário agora aceita `rtmp_push`, endereço IPv4 **público de origem** da rede da câmera (não o IP local 192.168.1.8) e define automaticamente a porta externa `20000 + networkSlot` (primeira instalação: 20001). A porta é encaminhada por nft DNAT a `10.254.<slot>.2:1935` somente para o IPv4 de origem autorizado. A cadeia FORWARD do host e a cadeia INPUT do namespace também fazem correspondência do mesmo IP, destino e porta. O MediaMTX mantém RTSP apenas internamente e autenticação exclusiva do publicador. Nenhuma regra é ativada por `render` ou `apply`; ativação continua condicionada a SSH endurecido, login por chave renovado, firewall aprovado, inventário e credenciais locais. RTMP comum não protege sigilo de vídeo/senha em trânsito: apenas piloto consentido, com risco residual registrado.
+
+Ao gerar a fonte com `write-source.py`, a senha é pedida por TTY oculto. Apenas o usuário público e o **modelo** da URL são exibidos no terminal; o usuário completa a senha diretamente no Mibo, nunca no chat. Compatibilidade do Mibo com `?user=...&pass=...` precisa ser provada na câmera real.
