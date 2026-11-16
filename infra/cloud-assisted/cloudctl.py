@@ -245,6 +245,7 @@ WantedBy=multi-user.target
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
     oifname lo accept
+    ct state established,related accept
     ip daddr . tcp dport @approved accept
   }}
   chain input {{ type filter hook input priority 0; policy drop;
