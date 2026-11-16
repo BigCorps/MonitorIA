@@ -103,7 +103,7 @@ def render(spec, destination):
     spec=validate(spec);destination=Path(destination)
     files={}
     def put(path,content,mode=0o600): files[path]=(content,mode)
-    interfaces=[];forward=[];nat=[];ingress=[];dnat=[]
+    interfaces=[];forward=[];nat=[];ingress=[];dnat=[];remote_gates=[];remote_routes=[]
     for row in spec['installations']:
         identity=row['installationId'];slot=row['networkSlot'];user=linux_user(identity)
         ns='mc-'+identity;interface='mch'+str(slot);peer='mcn'+str(slot)
@@ -123,9 +123,18 @@ def render(spec, destination):
             ingress.append(f'    ip saddr {pubip} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new accept')
             dnat.append(f'    ip saddr {pubip} ip daddr 45.231.133.85 tcp dport {pubport} dnat to 10.254.{slot}.2:1935')
         if remote:
-            # DNAT alone does NOT open the port. The forward chain below is
-            # fail-closed until the operator adds a ten-minute nft set element.
+            # DNAT alone does NOT open the port. ALL inbound RTMP packets,
+            # including ESTABLISHED, traverse a fail-closed tenant gate
+            # BEFORE the generic conntrack accept. This enforces expiry in
+            # the kernel even if MediaMTX fails to close an active session.
             dnat.append(f'    ip daddr 45.231.133.85 tcp dport {remote["port"]} dnat to 10.254.{slot}.2:1935')
+            remote_routes.append(f'    ip daddr 10.254.{slot}.2 tcp dport 1935 jump remote_gate_{slot}')
+            remote_gates.append(f"""  chain remote_gate_{slot} {{
+    ct state new ip daddr . tcp dport @remote_enroll limit rate 8/second burst 16 packets accept
+    ct state established,related ip daddr . tcp dport @remote_enroll accept
+    ip saddr . ip daddr . tcp dport @remote_pinned accept
+    drop
+  }}""")
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
         nat.append(f'    ip saddr 10.254.{slot}.2 masquerade')
@@ -314,6 +323,7 @@ WantedBy=multi-user.target
     outbound='\n'.join(f'    iifname "mch{r["networkSlot"]}" jump out_{r["networkSlot"]}' for r in spec['installations'])
     firewall=f'''table inet monitoria_cloud {{
 {rules}
+{chr(10).join(remote_gates)}
   set remote_enroll {{ type ipv4_addr . inet_service; flags timeout; }}
   set remote_pinned {{ type ipv4_addr . ipv4_addr . inet_service; }}
   chain input {{ type filter hook input priority -10; policy drop;
@@ -326,9 +336,8 @@ WantedBy=multi-user.target
   }}
   chain forward {{ type filter hook forward priority -10; policy drop;
     ct state invalid drop
+{chr(10).join(remote_routes)}
     ct state established,related accept
-    ct state new ip daddr . tcp dport @remote_enroll limit rate 8/second burst 16 packets accept
-    ct state new ip saddr . ip daddr . tcp dport @remote_pinned accept
 {chr(10).join(ingress)}
 {outbound}
   }}
