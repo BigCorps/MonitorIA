@@ -448,6 +448,19 @@ def runtime(identity, rollback=False):
     spec=validate(json.loads((ROOT/'inventory.json').read_text()))
     if not any(r['installationId']==identity for r in spec['installations']): raise ValueError('unknown_installation')
     target='monitoria-cloud-'+identity+'.target'
+    if not rollback:
+        row=next(r for r in spec['installations'] if r['installationId']==identity)
+        source=row['sources'][0]
+        if source.get('ingestMode')=='push_rtmp':
+            # Fail closed: runtime promotion requires a distinct, local-only review
+            # after real protocol, privacy and isolation tests. Preparations alone
+            # cannot open a public RTMP publisher endpoint.
+            approval=ROOT/identity/'push-approval.json'
+            expected={'installationId':identity,'publisherIPv4':source['address'],
+                      'ingressPort':source['ingressPort'],'plaintextTransportAcknowledged':True,
+                      'firewallAndAuthProbePassed':True,'privacyReviewPassed':True}
+            if not approval.is_file() or json.loads(approval.read_text())!=expected:
+                raise ValueError('push_pilot_missing_real_review')
     if rollback:
         call(['systemctl','disable','--now',target]);return
     if not (ROOT/identity/'relay.json').is_file() or not Path(BIN+'/monitoria-agent').is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')

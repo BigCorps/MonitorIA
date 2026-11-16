@@ -102,7 +102,6 @@ class WindowsCheckoutTests(unittest.TestCase):
                 self.assertNotIn(b'\r',actual)
                 self.assertEqual(actual,subprocess.check_output(['git','show','HEAD:'+name],cwd=repo))
 
-if __name__=='__main__':unittest.main()
 
 class PushRTMPPilotTests(unittest.TestCase):
     def push_spec(self):
@@ -151,3 +150,16 @@ class PushRTMPPilotTests(unittest.TestCase):
         self.assertEqual(publish['ips'],['8.8.4.4/32'])
         self.assertEqual(read['permissions'],[{'action':'read','path':'stream0'}])
         self.assertNotIn('publish',str(read['permissions']))
+
+    def test_push_activation_fails_without_separate_review(self):
+        from unittest.mock import patch
+        data=self.push_spec()
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(cloudctl,'ROOT',pathlib.Path(directory)),patch.object(cloudctl,'local_root',lambda:None):
+                with patch.object(cloudctl,'call') as called:
+                    inv=pathlib.Path(directory)/'inventory.json';inv.write_text(json.dumps(data))
+                    with self.assertRaisesRegex(ValueError,'push_pilot_missing_real_review'):
+                        cloudctl.runtime(uid(1))
+                    called.assert_not_called()
+
+if __name__=='__main__':unittest.main()
