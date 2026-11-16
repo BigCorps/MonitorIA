@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a *staged*, not activated, MediaMTX RTMP/RTMPS publisher configuration.
+"""Generate a *staged*, not activated, MediaMTX RTMP/RTMPS publisher configuration.\n\nThe staged allowlisted RTMP mode matches the existing Intelbras Mibo pilot\n(public RTMP source IP allowlist + internal auth), but plain RTMP is NOT\nconfidential over the internet. Restrict access by both IP and publish key.
 
 This helper never opens sockets, deploys systemd units, changes firewall rules or
 replaces the existing pull relay. Production ingress is NOT implemented by this
@@ -37,25 +37,38 @@ def build_media_config(
     slot: int = 0,
     certificate: str = "",
     private_key: str = "",
+    publisher_ip: str = "",
 ) -> dict:
     """Build an inert configuration, using a single authenticated publisher."""
     publisher_credentials(publisher_user, publisher_secret)
-    if mode not in ("loopback-test", "staged-rtmps"):
+    if mode not in ("loopback-test", "staged-rtmps", "staged-ip-allowlisted-rtmp"):
         raise PushPreflightError("unsupported_mode")
     if mode == "loopback-test":
-        if slot or certificate or private_key:
+        if slot or certificate or private_key or publisher_ip:
             raise PushPreflightError("loopback_does_not_accept_public_configuration")
         rtsp_bind = "127.0.0.1:18554"
         rtmp_bind = "127.0.0.1:11935"
         rtmps_bind = "127.0.0.1:11937"
     else:
+        if mode == "staged-ip-allowlisted-rtmp":
+            try:
+                address = ipaddress.IPv4Address(publisher_ip)
+            except (ValueError, ipaddress.AddressValueError):
+                raise PushPreflightError("invalid_publisher_ip") from None
+            if not address.is_global or address.is_multicast or address.is_reserved:
+                raise PushPreflightError("public_publisher_ip_required")
+            if certificate or private_key:
+                raise PushPreflightError("tls_parameters_not_for_plain_rtmp")
+        elif publisher_ip:
+            raise PushPreflightError("unexpected_publisher_ip")
         if type(slot) is not int or not 1 <= slot <= 200:
             raise PushPreflightError("invalid_slot")
-        for item in (certificate, private_key):
-            if not item.startswith("/") or any(c in item for c in "\n\r\t\0"):
-                raise PushPreflightError("invalid_tls_path")
-        if certificate == private_key:
-            raise PushPreflightError("invalid_tls_paths")
+        if mode == "staged-rtmps":
+            for item in (certificate, private_key):
+                if not item.startswith("/") or any(c in item for c in "\n\r\t\0"):
+                    raise PushPreflightError("invalid_tls_path")
+            if certificate == private_key:
+                raise PushPreflightError("invalid_tls_paths")
         rtsp_bind = "10.253.0.1:8554"
         rtmp_bind = "10.254.%d.2:1935" % slot
         rtmps_bind = "10.254.%d.2:1937" % slot
@@ -69,13 +82,14 @@ def build_media_config(
         "rtspTransports": ["tcp"],
         "rtmp": True, "rtmpAddress": rtmp_bind,
         "rtmpsAddress": rtmps_bind,
-        "rtmpEncryption": "no" if mode == "loopback-test" else "strict",
+        "rtmpEncryption": "strict" if mode == "staged-rtmps" else "no",
         "authMethod": "internal",
         "authInternalUsers": [
             {
                 "user": publisher_user,
                 "pass": publisher_secret,
-                "ips": ["127.0.0.1"] if mode == "loopback-test" else [],
+                "ips": (["127.0.0.1"] if mode == "loopback-test" else
+                        [publisher_ip] if mode == "staged-ip-allowlisted-rtmp" else []),
                 "permissions": [{"action": "publish", "path": "stream0"}],
             },
             {
@@ -84,7 +98,7 @@ def build_media_config(
                 "permissions": [{"action": "read", "path": "stream0"}],
             },
         ],
-        "paths": {"stream0": {"source": "publisher"}},
+        "paths": {"stream0": {"source": "publisher", "overridePublisher": False}},
     }
     if mode == "staged-rtmps":
         conf["rtmpServerCert"] = certificate
@@ -113,11 +127,12 @@ def save_staged_config(path: Path, configuration: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["loopback-test", "staged-rtmps"], required=True)
+    parser.add_argument("--mode", choices=["loopback-test", "staged-rtmps", "staged-ip-allowlisted-rtmp"], required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--slot", type=int, default=0)
     parser.add_argument("--cert", default="")
     parser.add_argument("--key", default="")
+    parser.add_argument("--publisher-ip", default="")
     args = parser.parse_args()
     if not sys.stdin.isatty():
         raise PushPreflightError("local_interactive_terminal_required")
@@ -126,10 +141,11 @@ def main() -> None:
     config = build_media_config(
         mode=args.mode, publisher_user=user, publisher_secret=password,
         slot=args.slot, certificate=args.cert, private_key=args.key,
+        publisher_ip=args.publisher_ip,
     )
     save_staged_config(args.output, config)
     print("Staged config written locally (0600). No port opened, no service installed, no camera paired.")
-    print("Do not expose this config until HTTPS certificate, firewall and Mibo RTMPS support are verified.")
+    print("External listener is NOT enabled: require verified origin-IP allowlist, tenant DNAT/namespace firewall and camera path proof before activation.")
 
 
 if __name__ == "__main__":
