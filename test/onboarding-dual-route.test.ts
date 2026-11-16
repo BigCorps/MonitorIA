@@ -238,6 +238,7 @@ test("onboarding dá prioridade à câmera ao vivo e mantém alternativas visív
   assert.match(firstRunSetup, /Conecte sua primeira câmera e comece o teste grátis/);
   assert.match(firstRunSetup, /RECOMENDADO · TESTE COM CÂMERA AO VIVO/);
   assert.match(firstRunSetup, /ALTERNATIVA · SEM INSTALAÇÃO/);
+  assert.match(firstRunSetup, /Quero conectar minha câmera ao vivo/);
   assert.ok(
     firstRunSetup.indexOf("styles.connectGrid") < firstRunSetup.indexOf("styles.recordingStartCard"),
     "a instalação deve aparecer antes das gravações",
