@@ -85,6 +85,9 @@ def run(media, ffmpeg, ffprobe):
                                  timeout=12, check=False)
             if bad.returncode == 0:
                 raise RuntimeError("unauthorized_publish_succeeded")
+            # Allow RTMP server cleanup of the deliberately rejected publisher
+            # before trying a valid session on the same exact stream path.
+            time.sleep(1.5)
             url = "rtmp://127.0.0.1:11935/stream0?user=" + user + "&pass=" + secret
             for attempt in range(2):
                 sender = subprocess.Popen(sender_args(ffmpeg, url, 16),
