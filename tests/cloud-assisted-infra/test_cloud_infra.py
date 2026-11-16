@@ -103,3 +103,51 @@ class WindowsCheckoutTests(unittest.TestCase):
                 self.assertEqual(actual,subprocess.check_output(['git','show','HEAD:'+name],cwd=repo))
 
 if __name__=='__main__':unittest.main()
+
+class PushRTMPPilotTests(unittest.TestCase):
+    def push_spec(self):
+        data=manifest()
+        data['installations'][0]['sources']=[{
+            'sourceId':uid(21),'protocol':'rtmp','address':'8.8.4.4','port':1935,
+            'ingestMode':'push_rtmp','ingressPort':21000}]
+        return data
+
+    def test_only_fixed_ip_tenant_port_is_reachable(self):
+        data=self.push_spec()
+        with tempfile.TemporaryDirectory() as directory:
+            files=cloudctl.render(data,directory)
+        network=files['/etc/monitoria-cloud/network.nft'][0]
+        self.assertIn('ip saddr 8.8.4.4 tcp dport 21000 dnat to 10.254.1.2:1935',network)
+        self.assertIn('ip saddr 8.8.4.4 ip daddr 10.254.1.2 tcp dport 1935 ct state new',network)
+        tenant=files['/etc/monitoria-cloud/'+uid(1)+'/namespace.nft'][0]
+        self.assertIn('ip saddr 8.8.4.4 ip daddr 10.254.1.2 tcp dport 1935',tenant)
+        self.assertNotIn('8.8.4.4 . 1935',network)
+        other=files['/etc/monitoria-cloud/'+uid(2)+'/namespace.nft'][0]
+        self.assertNotIn('10.254.1.2',other)
+        self.assertFalse(any('relay.json' in path for path in files))
+
+    def test_unique_ingress_port_and_protocol_enforced(self):
+        data=self.push_spec()
+        data['installations'][1]['sources']=[{
+            'sourceId':uid(22),'protocol':'rtmp','address':'8.8.4.4','port':1935,
+            'ingestMode':'push_rtmp','ingressPort':21000}]
+        with self.assertRaises(ValueError):cloudctl.validate(data)
+        data['installations'][1]['sources'][0]['ingressPort']=443
+        with self.assertRaises(ValueError):cloudctl.validate(data)
+        data['installations'][1]['sources'][0]['ingressPort']=21001
+        data['installations'][1]['sources'][0]['protocol']='rtsp'
+        with self.assertRaises(ValueError):cloudctl.validate(data)
+
+    def test_publisher_secret_and_private_reader(self):
+        source=self.push_spec()['installations'][0]['sources'][0]
+        for invalid in ['short', 'a'*31, 'bad&'+'x'*40, '']:
+            with self.assertRaises(ValueError):writer.push_media_config(source,invalid,1)
+        conf=writer.push_media_config(source,'x'*64,1)
+        self.assertTrue(conf['rtmp'])
+        self.assertEqual(conf['rtmpAddress'],'10.254.1.2:1935')
+        self.assertEqual(conf['paths']['stream0']['source'],'publisher')
+        publish,read=conf['authInternalUsers']
+        self.assertEqual(publish['permissions'],[{'action':'publish','path':'stream0'}])
+        self.assertEqual(publish['ips'],['8.8.4.4/32'])
+        self.assertEqual(read['permissions'],[{'action':'read','path':'stream0'}])
+        self.assertNotIn('publish',str(read['permissions']))

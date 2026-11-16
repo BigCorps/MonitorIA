@@ -45,7 +45,7 @@ def validate(spec):
     public_v4(str(network.network_address))
     rows=spec['installations']
     if not isinstance(rows,list) or not 1<=len(rows)<=6: raise ValueError('installation_limit')
-    ids=set(); slots=set(); cameras=set(); disk=0
+    ids=set(); slots=set(); cameras=set(); ingress_ports=set(); disk=0
     for row in rows:
         strict(row,['installationId','organizationId','networkSlot','storageGiB','backend','sources'])
         checked_uuid(row['installationId']);checked_uuid(row['organizationId'])
@@ -63,11 +63,17 @@ def validate(spec):
             for address in backend['addresses']: public_v4(address)
         if not isinstance(row['sources'],list) or len(row['sources'])!=1: raise ValueError('source_limit')
         for source in row['sources']:
-            strict(source,['sourceId','protocol','address','port'])
+            if set(source) not in ({'sourceId','protocol','address','port'}, {'sourceId','protocol','address','port','ingestMode','ingressPort'}):
+                raise ValueError('invalid_source_contract')
             checked_uuid(source['sourceId']);public_v4(source['address'])
             if source['sourceId'] in cameras: raise ValueError('duplicate_camera')
             cameras.add(source['sourceId'])
             if source['protocol'] not in ('rtsp','rtmp') or type(source['port'])!=int or source['port'] not in ([554,8554] if source['protocol']=='rtsp' else [1935]): raise ValueError('unsupported_protocol_or_port')
+            if 'ingestMode' in source:
+                if source['ingestMode'] != 'push_rtmp' or source['protocol'] != 'rtmp' or source['port'] != 1935: raise ValueError('push_mode_requires_rtmp')
+                ingress_port=source['ingressPort']
+                if type(ingress_port)!=int or not 21000<=ingress_port<=21999 or ingress_port in ingress_ports: raise ValueError('invalid_or_duplicate_ingress')
+                ingress_ports.add(ingress_port)
     if disk>40: raise ValueError('host_storage_budget')
     return spec
 
@@ -91,7 +97,7 @@ def render(spec, destination):
     spec=validate(spec);destination=Path(destination)
     files={}
     def put(path,content,mode=0o600): files[path]=(content,mode)
-    interfaces=[];forward=[];nat=[]
+    interfaces=[];forward=[];nat=[];ingress_forward=[];ingress_dnat=[]
     for row in spec['installations']:
         identity=row['installationId'];slot=row['networkSlot'];user=linux_user(identity)
         ns='mc-'+identity;interface='mch'+str(slot);peer='mcn'+str(slot)
@@ -99,7 +105,14 @@ def render(spec, destination):
         network_unit='monitoria-cloud-network-'+identity+'.service'
         mount=mount_unit(identity);target='monitoria-cloud-'+identity+'.target'
         interfaces.append('"'+interface+'"')
-        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|{(s['address'],s['port']) for s in row['sources']})
+        source=row['sources'][0]
+        is_push=source.get('ingestMode')=='push_rtmp'
+        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|({(source['address'],source['port'])} if not is_push else set()))
+        if is_push:
+            # Inbound publication is restricted to a single preapproved public IPv4,
+            # one installation-specific host port and one destination namespace.
+            ingress_forward.append(f"    ip saddr {source['address']} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept")
+            ingress_dnat.append(f"    fib daddr type local ip saddr {source['address']} tcp dport {source['ingressPort']} dnat to 10.254.{slot}.2:1935")
         elements=', '.join(a+' . '+str(p) for a,p in pairs)
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
@@ -227,6 +240,7 @@ After={network_unit}
 [Install]
 WantedBy=multi-user.target
 ''',0o644)
+        tenant_input=(f"    ip saddr {source['address']} ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept\n" if is_push else '')
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
@@ -236,6 +250,7 @@ WantedBy=multi-user.target
   chain input {{ type filter hook input priority 0; policy drop;
     iifname lo accept
     ct state established,related accept
+{tenant_input.rstrip()}
   }}
   chain forward {{ type filter hook forward priority 0; policy drop; }}
 }}
@@ -258,10 +273,14 @@ WantedBy=multi-user.target
   chain forward {{ type filter hook forward priority -10; policy drop;
     ct state invalid drop
     ct state established,related accept
+{chr(10).join(ingress_forward)}
 {outbound}
   }}
 }}
 table ip monitoria_cloud_nat {{
+  chain prerouting {{ type nat hook prerouting priority dstnat; policy accept;
+{chr(10).join(ingress_dnat)}
+  }}
   chain postrouting {{ type nat hook postrouting priority srcnat; policy accept;
 {chr(10).join(nat)}
   }}
