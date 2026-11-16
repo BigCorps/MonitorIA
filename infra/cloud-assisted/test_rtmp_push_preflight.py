@@ -37,7 +37,7 @@ class PushPreflightTests(unittest.TestCase):
         self.assertEqual(cfg["rtmpsAddress"], "10.254.3.2:1937")
         self.assertEqual(cfg["rtspAddress"], "10.253.0.1:8554")
         self.assertEqual(cfg["authInternalUsers"][0]["permissions"], [{"action": "publish", "path": "stream0"}])
-        self.assertEqual(cfg["paths"], {"stream0": {"source": "publisher"}})
+        self.assertEqual(cfg["paths"], {"stream0": {"source": "publisher", "overridePublisher": False}})
         self.assertEqual(cfg["authInternalUsers"][1]["ips"], ["127.0.0.1", "10.253.0.1"])
         self.assertFalse(any(
             user["user"] == "any" and any(perm["action"] == "publish" for perm in user["permissions"])
