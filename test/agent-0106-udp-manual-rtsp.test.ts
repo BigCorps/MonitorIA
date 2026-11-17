@@ -69,6 +69,18 @@ test("Manual discovery never leaks RTSP capability paths into dashboard-facing m
  assert.match(src,/CAMINHO_PROTEGIDO/);
  assert.doesNotMatch(src,/id:`manual:\$\{source\.hostname\}.*\$\{source\.pathname\}/);
 });
+test("v102 discovery override honors manual RTSP without LAN probing and with private target validation",()=>{
+ const runtime=readFileSync("agent/src/v102/service-runtime.ts","utf8");
+ const entrypoint=readFileSync("agent/src/index-v106.ts","utf8");
+ assert.match(entrypoint,/installV102Runtime\(\)/);
+ assert.match(runtime,/proto\.runDiscovery = runDiscoveryV102/);
+ assert.match(runtime,/discoverManualRtspStream\(\{/);
+ assert.match(runtime,/manual \? \[await discoverManualRtspStream/);
+ assert.match(runtime,/manual \? \[\] : await discoverDevices/);
+ assert.match(runtime,/privateIpv4\(manual\.hostname\)/);
+ assert.match(runtime,/manual\.username \|\| manual\.password/);
+ assert.match(runtime,/this\.discovery = results/);
+});
 test("Manual URL never persists unless FFmpeg validates decoded non-black video",()=>{
  const src=readFileSync("agent/src/discovery/index.ts","utf8");
  assert.match(src,/export async function discoverManualRtspStream/);
