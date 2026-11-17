@@ -10,6 +10,7 @@ on:
       - "test/agent-video-source-lifetime.test.ts"
       - "test/agent-video-openh264-lab.test.ts"
       - "test/agent-clip-backlog-safety.test.ts"
+      - "test/agent-pinning-disk-safety.test.ts"
       - "agent/src/clip-buffer.ts"
       - ".github/workflows/validate-agent-video-queue-linux.yml"
   workflow_dispatch:
@@ -61,7 +62,7 @@ jobs:
       - name: Real-process FIFO test without RTSP or customer data
         run: |
           set -euo pipefail
-          node --import tsx --test test/agent-video-work-queue.test.ts test/agent-video-source-lifetime.test.ts test/agent-clip-backlog-safety.test.ts
+          node --import tsx --test test/agent-video-work-queue.test.ts test/agent-video-source-lifetime.test.ts test/agent-clip-backlog-safety.test.ts test/agent-pinning-disk-safety.test.ts
 
       - name: Checkout exact PR source before candidate build
         if: github.event_name == 'pull_request'
