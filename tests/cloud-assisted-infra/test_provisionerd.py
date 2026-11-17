@@ -169,6 +169,29 @@ class VerifyTests(unittest.TestCase):
             with self.assertRaises(p.JobError): p.op_verify(envelope(installationId=row['installationId']), {}, settings())
 
 
+class SettingsTests(unittest.TestCase):
+    def load(self, config, bypass=None):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / 'c.json').write_text(json.dumps(config)); (d / 'k').write_text('k' * 43)
+            if bypass: (d / 'b').write_text(bypass)
+            for f in d.iterdir(): f.chmod(0o600)
+            with mock.patch.object(p.cloudctl, 'local_root'), mock.patch.object(p, 'CONFIG', d / 'c.json'), \
+                    mock.patch.object(p, 'KEY', d / 'k'), mock.patch.object(p, 'PREVIEW_BYPASS', d / 'b'), \
+                    mock.patch.object(p.os, 'getuid', return_value=0), mock.patch.object(pathlib.Path, 'stat', lambda self, **k: mock.Mock(st_uid=0, st_mode=0o100600)):
+                return p.load_settings()
+
+    def test_protection_required_and_api_base_allowlisted(self):
+        ok = {'vmId': VM, 'protectedInstallations': [POTENGI]}
+        self.assertEqual(self.load(ok)['apiBase'], p.API_BASE)
+        for bad in [{'vmId': VM}, {'vmId': VM, 'protectedInstallations': []}, {**ok, 'apiBase': 'https://evil.example'},
+                    {**ok, 'apiBase': 'http://monitoria.cam'}, {**ok, 'apiBase': 'https://monitoria-x.vercel.app'}, {**ok, 'extra': 1}]:
+            with self.assertRaises((ValueError, OSError)): self.load(bad, 'a' * 32)
+        preview = {**ok, 'apiBase': 'https://monitoria-git-feature-ithiels-projects.vercel.app'}
+        self.assertEqual(self.load(preview, 'a' * 32)['previewBypass'], 'a' * 32)
+        with self.assertRaises((ValueError, OSError)): self.load(preview)
+
+
 class SealTests(unittest.TestCase):
     def test_sealed_link_roundtrip_when_cryptography_available(self):
         try:

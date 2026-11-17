@@ -55,6 +55,9 @@ PROTECTED_ALLOWED = ('verify',)
 JOB_TTL = 15 * 60
 CONFIG = Path('/etc/monitoria-cloud/provisioner.json')
 KEY = Path('/etc/monitoria-cloud/provisioner.key')
+# Optional, only for validating on a protected Vercel Preview before production.
+PREVIEW_BYPASS = Path('/etc/monitoria-cloud/vercel-preview-bypass.key')
+PREVIEW_RE = re.compile(r'^https://monitoria-[a-z0-9-]{1,60}-ithiels-projects\.vercel\.app$')
 LEDGER = Path('/var/lib/monitoria-cloud-provisioner/ledger.json')
 LOCK = Path('/run/lock/monitoria-cloud-provisioner.lock')
 API_BASE = 'https://monitoria.cam'
@@ -456,7 +459,8 @@ def post(settings, path, body_obj):
     request = urllib.request.Request(settings['apiBase'] + path, data=body, method='POST', headers={
         'Content-Type': 'application/json', 'User-Agent': 'monitoria-cloud-provisioner/1',
         'X-MonitorIA-VM': settings['vmId'], 'X-MonitorIA-Timestamp': str(timestamp),
-        'X-MonitorIA-Nonce': nonce, 'X-MonitorIA-Signature': signature})
+        'X-MonitorIA-Nonce': nonce, 'X-MonitorIA-Signature': signature,
+        **({'x-vercel-protection-bypass': settings['previewBypass']} if settings.get('previewBypass') else {})})
     with OPENER.open(request, timeout=30) as response:
         if response.geturl().split('?')[0] != settings['apiBase'] + path:
             raise ValueError('redirect_rejected')
@@ -476,8 +480,17 @@ def load_settings():
     if not isinstance(config, dict) or not {'vmId', 'protectedInstallations'} <= set(config) <= {'vmId', 'apiBase', 'publicHost', 'protectedInstallations'}:
         raise ValueError('invalid_config')
     vm_id, api_base = config.get('vmId'), config.get('apiBase', API_BASE)
-    if not isinstance(vm_id, str) or not VM_RE.fullmatch(vm_id) or api_base not in (API_BASE, 'https://www.monitoria.cam'):
+    preview = isinstance(api_base, str) and bool(PREVIEW_RE.fullmatch(api_base))
+    if not isinstance(vm_id, str) or not VM_RE.fullmatch(vm_id) or not (preview or api_base in (API_BASE, 'https://www.monitoria.cam')):
         raise ValueError('invalid_config')
+    preview_bypass = None
+    if preview:
+        stat = PREVIEW_BYPASS.stat()
+        if PREVIEW_BYPASS.is_symlink() or stat.st_uid != 0 or stat.st_mode & 0o077:
+            raise ValueError('insecure_provisioner_files')
+        preview_bypass = PREVIEW_BYPASS.read_text().strip()
+        if not re.fullmatch(r'[A-Za-z0-9]{16,64}', preview_bypass):
+            raise ValueError('invalid_preview_bypass')
     # Required and non-empty: protection of existing pilots must never fail open.
     protected = config.get('protectedInstallations')
     if not isinstance(protected, list) or not protected or not all(is_uuid(x) for x in protected):
@@ -489,7 +502,8 @@ def load_settings():
     secret = base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4))
     if len(secret) < 32:
         raise ValueError('invalid_key')
-    return {'vmId': vm_id, 'apiBase': api_base, 'secret': secret, 'protected': set(protected), 'publicHost': public_host}
+    return {'vmId': vm_id, 'apiBase': api_base, 'secret': secret, 'protected': set(protected), 'publicHost': public_host,
+            'previewBypass': preview_bypass}
 
 
 def run_once(settings, transport=post, executor=execute, ledger=LEDGER):
