@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import os from "node:os";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
@@ -168,6 +169,23 @@ function normalizeBuiltClip(
   };
 }
 
+/**
+ * Incomplete clips are not proof of successful delivery. Discard ONLY temporary
+ * FFmpeg work directories under our private tmp root. In particular, never
+ * recursively remove the camera's event-video-evidence directory when a
+ * preserved MP4 happens to be returned by the fallback builder.
+ */
+export async function discardIncompleteTransientClipV103(filePath: string): Promise<boolean> {
+  const full = path.resolve(filePath);
+  const folder = path.dirname(full);
+  const tempRoot = path.resolve(os.tmpdir(), "MonitorIA", "clips");
+  if (path.basename(full) !== "clip.mp4" || !folder.startsWith(tempRoot + path.sep)) {
+    return false;
+  }
+  await rm(folder, { recursive: true, force: true });
+  return true;
+}
+
 let installed = false;
 
 /**
@@ -224,13 +242,10 @@ export function installV103ClipIntegrity() {
     );
 
     if (!assessment.accepted) {
-      // O MP4 preservado está definitivamente incompleto. Removê-lo permite
-      // que o mesmo ciclo tente reconstruir a prova usando a timeline ainda
-      // disponível, em vez de repetir para sempre o mesmo arquivo curto.
-      await originalRemovePreservedClip.call(
-        this,
-        agentEventId,
-      );
+      // Do NOT invoke removePreservedClip() here. That method also deletes
+      // the durable <local-event-id>.pinning directory, even though the cloud
+      // has not acknowledged a complete clip. Keep all evidence available for
+      // a later reconstruction or operator-assisted recovery.
       return null;
     }
 
@@ -265,10 +280,7 @@ export function installV103ClipIntegrity() {
     if (!assessment.accepted) {
       // Não faz upload de evidência enganosa. O runtime 1.0.2 que hospeda a
       // fila tratará esta exceção como falha transitória e reagendará o clipe.
-      await rm(path.dirname(built.path), {
-        recursive: true,
-        force: true,
-      }).catch(() => undefined);
+      await discardIncompleteTransientClipV103(built.path).catch(() => false);
 
       throw new Error(
         `clip_incomplete_coverage: esperado=${assessment.expectedDurationSeconds.toFixed(
