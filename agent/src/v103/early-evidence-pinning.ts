@@ -60,7 +60,6 @@ type PinSession = {
 
 const PIN_INTERVAL_MS = 4_000;
 const PIN_KEEP_MS = 2 * 60 * 60_000;
-const STALE_DELETE_MS = 24 * 60 * 60_000;
 const SEGMENT_MARGIN_MS = 5_000;
 
 const eligibleTimelines = new WeakSet<CameraTimeline>();
@@ -760,14 +759,10 @@ async function restorePinnedProtection(
       ? Date.now() - updatedAt
       : Number.POSITIVE_INFINITY;
 
-    if (ageMs > STALE_DELETE_MS) {
-      await removeVideoPathWhenUnused(directory, () => rm(directory, {
-        recursive: true,
-        force: true,
-      })).catch(() => undefined);
-      continue;
-    }
-
+    // A local event ACK is not a cloud clip ACK. A stale manifest can still
+    // be the only surviving footage for a pending clip. Never delete durable
+    // .pinning from this startup recovery path. It is removed on successful
+    // clip completion, or by a separately audited evidence lifecycle.
     if (ageMs > PIN_KEEP_MS) {
       continue;
     }
