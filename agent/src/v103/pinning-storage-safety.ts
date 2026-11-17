@@ -1,4 +1,6 @@
-import { statfs } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream, constants } from "node:fs";
+import { copyFile, link, stat, statfs } from "node:fs/promises";
 import { closedSegmentsV103 } from "./timeline-segment-timing.js";
 
 const GIB = 1024 ** 3;
@@ -55,4 +57,60 @@ export function closedPinningSourcesV103<T extends {
 }>(segments: T[], fileNames: string[]): T[] {
   const closed = new Set(closedSegmentsV103(segments, fileNames).map(s => s.name));
   return segments.filter(s => !STANDARD_SEGMENT_NAME.test(s.name) || closed.has(s.name));
+}
+
+async function sha256OfClosedSource(filePath: string): Promise<string> {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(filePath)) digest.update(chunk);
+  return digest.digest("hex");
+}
+
+/**
+ * Experimental Linux-only optimization for future events.
+ * A closed immutable TS segment can have many .pinning hardlinks without
+ * duplicating its blocks. Unlinking the original ring segment, or any one
+ * event's pin, does not remove the other links. Do NOT attempt this for the
+ * still-open current FFmpeg segment.
+ *
+ * Never truncate an existing destination; it could already be a hardlink to
+ * the source. A retry with the same destination is accepted only if the
+ * actual source and destination contents match.
+ */
+export async function persistClosedPinnedSegmentV103(
+  sourcePath: string,
+  destinationPath: string,
+  useHardLinks: boolean,
+): Promise<"hardlink" | "copy" | "existing"> {
+  if (!useHardLinks || process.platform === "win32") {
+    await copyFile(sourcePath, destinationPath);
+    return "copy";
+  }
+  try {
+    await link(sourcePath, destinationPath);
+    return "hardlink";
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "") : "";
+    if (code === "EEXIST") {
+      const [source, destination] = await Promise.all([
+        stat(sourcePath), stat(destinationPath),
+      ]);
+      if (source.size <= 0 || source.size !== destination.size) {
+        throw new Error("pinning_destination_conflict");
+      }
+      if (source.dev === destination.dev && source.ino === destination.ino) {
+        return "existing";
+      }
+      if (await sha256OfClosedSource(sourcePath) ===
+          await sha256OfClosedSource(destinationPath)) {
+        return "existing";
+      }
+      throw new Error("pinning_destination_conflict");
+    }
+    if (["EXDEV", "ENOTSUP", "EOPNOTSUPP", "EPERM", "EACCES"].includes(code)) {
+      await copyFile(sourcePath, destinationPath, constants.COPYFILE_EXCL);
+      return "copy";
+    }
+    throw error;
+  }
 }
