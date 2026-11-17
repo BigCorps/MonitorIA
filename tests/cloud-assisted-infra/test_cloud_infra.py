@@ -16,8 +16,11 @@ class InfraTests(unittest.TestCase):
                 identity=row['installationId'];agent=a[f'/etc/systemd/system/monitoria-cloud-agent-{identity}.service'][0]
                 self.assertIn(cloudctl.linux_user(identity),agent);self.assertIn(f'NetworkNamespacePath=/run/netns/mc-{identity}',agent)
                 self.assertIn('MemoryMax=1024M',agent);self.assertIn('LimitCORE=0',agent)
+                self.assertIn('RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK',agent)
                 mount=a['/etc/systemd/system/'+cloudctl.mount_unit(identity)][0];self.assertIn('nodev,nosuid,noexec',mount)
                 media=a[f'/etc/systemd/system/monitoria-cloud-media-{identity}.service'][0];self.assertIn('LoadCredential=relay.json:',media);self.assertIn('StandardError=null',media)
+                self.assertIn('RestrictAddressFamilies=AF_INET AF_UNIX\n',media)
+                self.assertNotIn('AF_NETLINK',media)
             self.assertNotEqual(cloudctl.linux_user(uid(1)),cloudctl.linux_user(uid(2)))
             nft=a['/etc/monitoria-cloud/network.nft'][0];self.assertNotIn('flush ruleset',nft);self.assertIn('policy drop',nft);self.assertIn('8.8.4.4 . 554',nft)
             for identity in [uid(1),uid(2)]:
