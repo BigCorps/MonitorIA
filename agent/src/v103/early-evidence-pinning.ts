@@ -18,6 +18,7 @@ import {
   type TimelineClipRequest,
 } from "../v102/timeline.js";
 import { protectVideoFiles, withProtectedVideoFiles, removeVideoPathWhenUnused } from "../v102/disk-budget.js";
+import { closedPinningSourcesV103, requirePinnedWriteReserveV103 } from "./pinning-storage-safety.js";
 
 type TimelineSegmentLike = {
   path: string;
@@ -69,6 +70,7 @@ const restoredReleases =
   new WeakMap<CameraTimeline, Map<string, Array<() => void>>>();
 
 let installed = false;
+let lastDiskReserveWarningMs = 0;
 
 function safeId(value: string) {
   return value.replace(/[^a-zA-Z0-9-]/g, "");
@@ -325,8 +327,13 @@ async function pinThrough(
   return withProtectedVideoFiles([String((timeline as any).directory ?? ""), session.directory].filter(Boolean), async () => {
     const segments =
       await timelineSegments(timeline);
+    const sourceDir = String((timeline as any).directory ?? "");
+    const currentFileNames = sourceDir
+      ? await readdir(sourceDir).catch(() => [] as string[])
+      : [] as string[];
+    const closed = closedPinningSourcesV103(segments, currentFileNames);
 
-    const selected = segments.filter(
+    const selected = closed.filter(
       (segment) =>
         segmentBelongsToEventWindowV103(
           segment,
@@ -348,6 +355,9 @@ async function pinThrough(
         protectVideoFiles([segment.path]);
 
       try {
+        if (process.env.MONITORIA_PINNING_DISK_GUARD === "true") {
+          await requirePinnedWriteReserveV103(session.directory, segment.bytes);
+        }
         await copyFile(
           segment.path,
           destination,
@@ -400,13 +410,18 @@ function queuePin(
       ),
     )
     .catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message === "pinning_disk_reserve_exhausted") {
+        // One warning per minute across active sessions, not one per event
+        // every four seconds while the shared filesystem is under pressure.
+        if (Date.now() - lastDiskReserveWarningMs < 60_000) return;
+        lastDiskReserveWarningMs = Date.now();
+        timelineLog(timeline, "Espaço reservado da VM atingido; novas cópias de vídeo fixado pausadas. Evidências antigas preservadas.");
+        return;
+      }
       timelineLog(
         timeline,
-        `Proteção antecipada ${session.eventId} será tentada novamente: ${
-          error instanceof Error
-            ? error.message
-            : String(error)
-        }`,
+        `Proteção antecipada ${session.eventId} será tentada novamente: ${message}`,
       );
     });
 
