@@ -698,7 +698,7 @@ async function releaseSession(
   }
 }
 
-async function restorePinnedProtection(
+export async function restorePinnedProtection(
   timeline: CameraTimeline,
 ) {
   const root = evidenceRoot(timeline);
