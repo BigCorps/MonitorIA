@@ -44,7 +44,7 @@ def main(identity,action):
         requests=[{'command':'pair','payload':{'code':getpass.getpass('One-time pairing code (hidden): '),'apiBaseUrl':'https://monitoria.cam','agentName':'MonitorIA cloud '+identity}}]
     else:
         source=row['sources'][0]
-        if source.get('ingestMode')=='push_rtmp':
+        if source.get('ingestMode') in ('push_rtmp','push_rtmp_link'):
             # Same approach as Dreams Foods: Agent 1.0.6 gets the native
             # path of the Mibo publisher through private local RTSP.
             import re
