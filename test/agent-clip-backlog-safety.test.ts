@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { uploadClipToSignedUrl } from "../agent/src/api.js";
+
+test("upload assinado cancelado não abre arquivo nem inicia rede", async () => {
+  const abort = new AbortController();
+  abort.abort(new Error("clip_worker_deadline"));
+  await assert.rejects(
+    uploadClipToSignedUrl("https://example.invalid/upload", "/nonexistent-monitoria-evidence", abort.signal),
+    /clip_worker_deadline/,
+  );
+});
+
+test("worker de clipes propaga deadline sem soltar slot durante FFmpeg", async () => {
+  const [runtime, timeline, api] = await Promise.all([
+    readFile(new URL("../agent/src/v102/service-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../agent/src/v102/timeline.ts", import.meta.url), "utf8"),
+    readFile(new URL("../agent/src/api.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(runtime, /CLIP_WORKER_DEADLINE_MS = 12 \* 60_000/);
+  assert.match(runtime, /const controller = new AbortController\(\)/);
+  assert.match(runtime, /controller\.abort\(new Error\("clip_worker_deadline"\)\)/);
+  assert.match(runtime, /buffer\.buildClip\(\{ \.\.\.request, signal \}\)/);
+  assert.match(runtime, /uploadClipToSignedUrl\(request\.signedUrl, built\.path, signal\)/);
+  assert.match(runtime, /workers\.delete\(task\)/);
+  assert.match(runtime, /\.finally\(\(\) => \{/);
+  assert.match(timeline, /await runFfmpeg|runFfmpeg\(/);
+  assert.match(api, /signal\s*\? AbortSignal/);
+  assert.match(api, /AbortSignal\.any\(\[signal, controller\.signal\]\)/);
+});
+
+test("falha de polling é observável sem registrar segredo nem dados do request", async () => {
+  const runtime = await readFile(new URL("../agent/src/v102/service-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /Consulta da fila de clipes falhou:/);
+  assert.match(runtime, /__v102ClipPollLastWarn/);
+  assert.match(runtime, /\.replace\(\/\[\^a-z0-9_-\]\/gi, ""\)/);
+  assert.match(runtime, /Worker de clipe ocupado:/);
+  assert.match(runtime, /__v102ClipWorkerStarted/);
+  assert.match(runtime, /\bphase = "upload_clip"/);
+});
+
+test("liberação das fontes permanece posterior ao ack de upload e não apaga pinning pendente", async () => {
+  const runtime = await readFile(new URL("../agent/src/v102/service-runtime.ts", import.meta.url), "utf8");
+  const ack = runtime.indexOf('status: "ready",');
+  const cleanup = runtime.indexOf("void buffer.removePreservedClip(");
+  assert.ok(ack > 0 && cleanup > ack);
+  const catchBlock = runtime.slice(cleanup, runtime.indexOf("async function tickClipsV102"));
+  assert.match(catchBlock, /status: "failed"/);
+  assert.doesNotMatch(catchBlock, /rm\(.*\.pinning/);
+  assert.match(runtime, /const tempPrefix = path\.resolve\(os\.tmpdir\(\), "MonitorIA", "clips"\) \+ path\.sep/);
+});
