@@ -63,6 +63,12 @@ test("Manual input preserves server-side account scoping and encrypted ephemeral
  assert.match(panel,/Testar imagem e conectar/);
  assert.match(panel,/type="password" name="password"/);
 });
+test("Manual discovery never leaks RTSP capability paths into dashboard-facing metadata",()=>{
+ const src=readFileSync("agent/src/discovery/index.ts","utf8");
+ assert.match(src,/createHash\("sha256"\)\.update\(source\.pathname\+source\.search\)/);
+ assert.match(src,/CAMINHO_PROTEGIDO/);
+ assert.doesNotMatch(src,/id:`manual:\$\{source\.hostname\}.*\$\{source\.pathname\}/);
+});
 test("Manual URL never persists unless FFmpeg validates decoded non-black video",()=>{
  const src=readFileSync("agent/src/discovery/index.ts","utf8");
  assert.match(src,/export async function discoverManualRtspStream/);
