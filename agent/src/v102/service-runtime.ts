@@ -568,6 +568,10 @@ async function processClip(service: V102Service, request: any, signal: AbortSign
 }
 
 async function tickClipsV102(this: V102Service) {
+  // Capture-only field canary: do not claim historic cloud clip jobs while
+  // verifying new RTSP segments and durable pinning. This disables ALL clip
+  // delivery for the pilot and never modifies the cloud queue. Default ON.
+  if (process.env.MONITORIA_CLIP_POLLING_ENABLED === "false") return;
   // Two overlapping polls could both observe a free slot while waiting on
   // the API and claim more jobs than the CPU budget permits.
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token || this.__v102ClipTickBusy) return;
