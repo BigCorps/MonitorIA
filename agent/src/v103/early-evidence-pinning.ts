@@ -1,5 +1,4 @@
 import {
-  copyFile,
   mkdir,
   readFile,
   readdir,
@@ -18,7 +17,7 @@ import {
   type TimelineClipRequest,
 } from "../v102/timeline.js";
 import { protectVideoFiles, withProtectedVideoFiles, removeVideoPathWhenUnused } from "../v102/disk-budget.js";
-import { closedPinningSourcesV103, requirePinnedWriteReserveV103 } from "./pinning-storage-safety.js";
+import { closedPinningSourcesV103, persistClosedPinnedSegmentV103, requirePinnedWriteReserveV103 } from "./pinning-storage-safety.js";
 
 type TimelineSegmentLike = {
   path: string;
@@ -358,9 +357,11 @@ async function pinThrough(
         if (process.env.MONITORIA_PINNING_DISK_GUARD === "true") {
           await requirePinnedWriteReserveV103(session.directory, segment.bytes);
         }
-        await copyFile(
+        await persistClosedPinnedSegmentV103(
           segment.path,
           destination,
+          process.env.MONITORIA_PINNING_USE_HARDLINKS === "true" &&
+            /^\d{13}-\d{6}\.ts$/i.test(segment.name),
         );
         const info = await stat(destination);
 
