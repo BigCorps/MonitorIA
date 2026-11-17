@@ -183,6 +183,29 @@ function manifestFromSession(
   };
 }
 
+export function canUsePinnedEvidenceOnDemandV103(
+  segments: ReadonlyArray<Pick<PinnedSegment, "startedAt" | "modifiedAt">>,
+  clipStartsAtMs: number,
+  clipEndsAtMs: number,
+): boolean {
+  if (!Number.isFinite(clipStartsAtMs) || !Number.isFinite(clipEndsAtMs) ||
+      clipEndsAtMs <= clipStartsAtMs) return false;
+  const selected = segments.filter(s =>
+    Number.isFinite(s.startedAt) && Number.isFinite(s.modifiedAt) &&
+    s.modifiedAt > s.startedAt &&
+    segmentBelongsToEventWindowV103(s, clipStartsAtMs, clipEndsAtMs),
+  ).sort((a,b) => a.startedAt - b.startedAt);
+  if (!selected.length) return false;
+  if (selected[0]!.startedAt > clipStartsAtMs + SEGMENT_MARGIN_MS) return false;
+  if (selected[selected.length - 1]!.modifiedAt < clipEndsAtMs - 1_000) return false;
+  let through = selected[0]!.modifiedAt;
+  for (const segment of selected.slice(1)) {
+    if (segment.startedAt > through + SEGMENT_MARGIN_MS) return false;
+    through = Math.max(through, segment.modifiedAt);
+  }
+  return true;
+}
+
 async function timelineSegments(
   timeline: CameraTimeline,
 ) {
@@ -949,6 +972,37 @@ export function installV103EarlyEvidencePinning() {
           session,
           window.clipEndsAt,
         );
+
+        // Opt-in only: when durable .pinning already covers the complete video
+        // window, defer encoding until the cloud claims the clip. This avoids
+        // encoding every event twice and lets clip delivery catch up. No source
+        // is deleted and incomplete pinning continues through the old path.
+        if (process.env.MONITORIA_LAZY_PINNED_EVIDENCE === "true") {
+          const stored = await readPinnedManifest(this, eventId);
+          const chosen = stored?.manifest.segments.filter(segment =>
+            segmentBelongsToEventWindowV103(
+              segment,
+              Date.parse(window.clipStartsAt),
+              Date.parse(window.clipEndsAt),
+            ),
+          ) ?? [];
+          if (stored && canUsePinnedEvidenceOnDemandV103(
+            chosen,
+            Date.parse(window.clipStartsAt),
+            Date.parse(window.clipEndsAt),
+          )) {
+            const copiesExist = await Promise.all(chosen.map(async segment => {
+              try {
+                const info = await stat(path.join(stored.directory, path.basename(segment.file)));
+                return info.isFile() && info.size > 0;
+              } catch { return false; }
+            }));
+            if (copiesExist.every(Boolean)) {
+              timelineLog(this, "Fontes de vídeo fixadas; codificação adiada até o pedido de upload.");
+              return;
+            }
+          }
+        }
       }
 
       // O builder homologado da 1.0.2 continua sendo a primeira escolha.
