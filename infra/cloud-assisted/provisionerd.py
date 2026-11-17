@@ -61,7 +61,7 @@ API_BASE = 'https://monitoria.cam'
 MAX_RESPONSE = 64 * 1024
 MIN_MEMORY_KIB = 2 * 1024 * 1024
 LINK_PATH = re.compile(r'live/[A-Za-z0-9_-]{43}')
-UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 VM_RE = re.compile(r'^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$')
 B64URL_KEY = re.compile(r'^[A-Za-z0-9_-]{87}$')
 
@@ -109,6 +109,12 @@ def sign_request(method, path, vm_id, timestamp, nonce, body, secret):
     return hmac.new(subkey(secret, 'request'), payload.encode(), hashlib.sha256).hexdigest()
 
 
+def delivery_mac(job_id, installation_id, pairing_code, secret):
+    code_hash = '-' if pairing_code is None else hashlib.sha256(pairing_code.encode()).hexdigest()
+    payload = '\n'.join([job_id, installation_id or '-', code_hash])
+    return hmac.new(subkey(secret, 'delivery'), payload.encode(), hashlib.sha256).hexdigest()
+
+
 def is_uuid(value):
     return isinstance(value, str) and bool(UUID_RE.fullmatch(value))
 
@@ -116,7 +122,7 @@ def is_uuid(value):
 def validate_envelope(envelope, signature, secret, vm_id, now=None):
     """Strict mirror of jobEnvelopeSchema + verifyJob in provisioner-protocol.ts."""
     now = int(time.time()) if now is None else now
-    fields = {'v', 'jobId', 'vmId', 'requestId', 'organizationId', 'installationId', 'operation', 'args', 'issuedAt', 'expiresAt'}
+    fields = {'v', 'jobId', 'vmId', 'requestId', 'organizationId', 'installationId', 'createdBy', 'expectedRevision', 'operation', 'args', 'issuedAt', 'expiresAt'}
     if not isinstance(envelope, dict) or set(envelope) != fields:
         raise JobError('job_rejected')
     if not isinstance(signature, str) or not re.fullmatch(r'[a-f0-9]{64}', signature):
@@ -125,11 +131,14 @@ def validate_envelope(envelope, signature, secret, vm_id, now=None):
         raise JobError('job_rejected')
     if envelope['v'] != PROTOCOL_VERSION or envelope['vmId'] != vm_id or envelope['operation'] not in OPERATIONS:
         raise JobError('job_rejected')
-    for key in ('jobId', 'requestId', 'organizationId'):
+    for key in ('jobId', 'requestId', 'organizationId', 'createdBy'):
         if not is_uuid(envelope[key]):
             raise JobError('job_rejected')
     provision = envelope['operation'] == 'provision_rtmp_link'
     if provision != (envelope['installationId'] is None):
+        raise JobError('job_rejected')
+    revision = envelope['expectedRevision']
+    if provision != (revision is not None) or (provision and (type(revision) is not int or revision < 0)):
         raise JobError('job_rejected')
     if not provision and not is_uuid(envelope['installationId']):
         raise JobError('job_rejected')
@@ -261,7 +270,9 @@ def verification(identity):
     status = report.get('status') or {}
     heartbeat = status.get('lastHeartbeatAt')
     try:
-        heartbeat = datetime.datetime.fromisoformat(str(heartbeat).replace('Z', '+00:00')).isoformat() if heartbeat else None
+        parsed = datetime.datetime.fromisoformat(str(heartbeat).replace('Z', '+00:00')) if heartbeat else None
+        # Only timezone-aware values, normalized to UTC (server schema requires an offset).
+        heartbeat = parsed.astimezone(datetime.timezone.utc).isoformat() if parsed and parsed.tzinfo else None
     except ValueError:
         heartbeat = None
     running = status.get('camerasRunning')
@@ -364,9 +375,11 @@ def op_verify(envelope, context, settings):
     if row is None or row['organizationId'] != envelope['organizationId']:
         raise JobError('unknown_installation')
     result = {'installationId': identity, 'runtimeActive': target_active(identity)}
-    if result['runtimeActive'] and identity not in settings['protected']:
+    link_mode = row['sources'][0].get('ingestMode') == 'push_rtmp_link' and relay_path(identity).is_file()
+    # Read-only for protected and legacy (IP-pinned/pull) tenants: never reconfigure their Agent.
+    if result['runtimeActive'] and link_mode and identity not in settings['protected']:
         # Agent 1.0.6 receives the private local RTSP of this tenant only.
-        paths = [p for p, s in json.loads(relay_path(identity).read_text())['paths'].items() if s.get('source') == 'publisher']
+        paths = link_paths(json.loads(relay_path(identity).read_text()))
         if len(paths) == 1:
             response = ipc(identity, {'command': 'discovery.configure', 'payload': {
                 'username': 'bridge', 'password': '', 'manualRtspUrl': 'rtsp://10.253.0.1:8554/' + paths[0], 'channels': [1]}})
@@ -427,6 +440,14 @@ def execute(envelope, context, settings):
 
 # -------------------------------------------------------------------- HTTP --
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # Never follow redirects (would forward signed headers or downgrade).
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def post(settings, path, body_obj):
     body = json.dumps(body_obj, separators=(',', ':')).encode()
     timestamp = int(time.time())
@@ -436,7 +457,7 @@ def post(settings, path, body_obj):
         'Content-Type': 'application/json', 'User-Agent': 'monitoria-cloud-provisioner/1',
         'X-MonitorIA-VM': settings['vmId'], 'X-MonitorIA-Timestamp': str(timestamp),
         'X-MonitorIA-Nonce': nonce, 'X-MonitorIA-Signature': signature})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with OPENER.open(request, timeout=30) as response:
         if response.geturl().split('?')[0] != settings['apiBase'] + path:
             raise ValueError('redirect_rejected')
         data = response.read(MAX_RESPONSE + 1)
@@ -452,13 +473,14 @@ def load_settings():
         if path.is_symlink() or stat.st_uid != 0 or stat.st_mode & 0o077:
             raise ValueError('insecure_provisioner_files')
     config = json.loads(CONFIG.read_text())
-    if not isinstance(config, dict) or not set(config) <= {'vmId', 'apiBase', 'publicHost', 'protectedInstallations'}:
+    if not isinstance(config, dict) or not {'vmId', 'protectedInstallations'} <= set(config) <= {'vmId', 'apiBase', 'publicHost', 'protectedInstallations'}:
         raise ValueError('invalid_config')
     vm_id, api_base = config.get('vmId'), config.get('apiBase', API_BASE)
     if not isinstance(vm_id, str) or not VM_RE.fullmatch(vm_id) or api_base not in (API_BASE, 'https://www.monitoria.cam'):
         raise ValueError('invalid_config')
-    protected = config.get('protectedInstallations', [])
-    if not isinstance(protected, list) or not all(is_uuid(x) for x in protected):
+    # Required and non-empty: protection of existing pilots must never fail open.
+    protected = config.get('protectedInstallations')
+    if not isinstance(protected, list) or not protected or not all(is_uuid(x) for x in protected):
         raise ValueError('invalid_config')
     public_host = cloudctl.public_v4(config.get('publicHost', source_writer.PUBLIC_HOST))
     raw = KEY.read_text().strip()
@@ -483,7 +505,10 @@ def run_once(settings, transport=post, executor=execute, ledger=LEDGER):
             raise JobError('job_rejected')
         ledger_add(job_id, ledger)
         context = {k: job.get(k) for k in ('installationId', 'pairingCode')}
-        if envelope['operation'] != 'provision_rtmp_link' and context.get('installationId') not in (None, envelope['installationId']):
+        expected = delivery_mac(job_id, context['installationId'], context['pairingCode'], settings['secret'])
+        if not isinstance(job.get('delivery'), str) or not hmac.compare_digest(expected, job['delivery']):
+            raise JobError('job_rejected')
+        if envelope['operation'] != 'provision_rtmp_link' and context.get('installationId') != envelope['installationId']:
             raise JobError('installation_mismatch')
         completion = {'jobId': job_id, 'ok': True, 'result': executor(envelope, context, settings)}
     except JobError as error:
@@ -496,7 +521,11 @@ def run_once(settings, transport=post, executor=execute, ledger=LEDGER):
         job.pop('pairingCode', None)
     if not is_uuid(job_id):
         return None  # Unverifiable job: nothing to report against.
-    transport(settings, '/api/internal/cloud-provisioner/complete', completion)
+    try:
+        transport(settings, '/api/internal/cloud-provisioner/complete', completion)
+    except Exception:  # noqa: BLE001 - free the serial VM queue with a generic failure
+        completion = {'jobId': job_id, 'ok': False, 'errorCode': 'internal'}
+        transport(settings, '/api/internal/cloud-provisioner/complete', completion)
     return completion
 
 

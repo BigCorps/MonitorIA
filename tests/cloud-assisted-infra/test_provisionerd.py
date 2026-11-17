@@ -14,6 +14,7 @@ def envelope(op='verify', **over):
     now = int(time.time())
     env = {'v': 1, 'jobId': uid(1), 'vmId': VM, 'requestId': uid(2), 'organizationId': uid(3),
            'installationId': None if op == 'provision_rtmp_link' else uid(4), 'operation': op,
+           'createdBy': uid(5), 'expectedRevision': 1 if op == 'provision_rtmp_link' else None,
            'args': {'recipientPublicKey': 'B' + 'A' * 86} if op == 'reveal_link' else {},
            'issuedAt': now, 'expiresAt': now + 600}
     env.update(over)
@@ -42,6 +43,7 @@ class EnvelopeTests(unittest.TestCase):
             with self.assertRaises(p.JobError): p.validate_envelope(bad, sig, SECRET, VM)
         for bad in [envelope(vmId='other-vm'), envelope(operation='rm'), envelope(args={'x': 1}),
                     envelope(op='provision_rtmp_link', installationId=uid(4)), envelope(installationId=None),
+                    envelope(op='provision_rtmp_link', expectedRevision=None), envelope(expectedRevision=2),
                     envelope(expiresAt=int(time.time()) + 3600)]:
             with self.assertRaises(p.JobError) as ctx: p.validate_envelope(bad, p.sign_job(bad, SECRET), SECRET, VM)
             self.assertEqual(ctx.exception.code, 'job_rejected')
@@ -57,9 +59,12 @@ class EnvelopeTests(unittest.TestCase):
         with self.assertRaises(ValueError): p.canonical({'a': 1.5})
 
 class RunOnceTests(unittest.TestCase):
-    def run_job(self, env, sig=None, protected=(), extra=None, executor=None):
+    def run_job(self, env, sig=None, protected=(), extra=None, executor=None, delivery=None):
         sent = []
-        job = {'envelope': env, 'signature': sig or p.sign_job(env, SECRET), **(extra or {})}
+        extra = extra or {}
+        installation = extra.get('installationId', None if env['operation'] == 'provision_rtmp_link' else env['installationId'])
+        mac = delivery or p.delivery_mac(env['jobId'], installation, extra.get('pairingCode'), SECRET)
+        job = {'envelope': env, 'signature': sig or p.sign_job(env, SECRET), 'installationId': installation, 'delivery': mac, **extra}
         def transport(s, path, body):
             sent.append((path, body)); return {'job': job} if path.endswith('/claim') else {'ok': True}
         with tempfile.TemporaryDirectory() as d:
@@ -93,6 +98,35 @@ class RunOnceTests(unittest.TestCase):
         first, _, _, _ = self.run_job(envelope(), extra={'installationId': uid(77)})
         self.assertEqual(first['errorCode'], 'installation_mismatch')
 
+    def test_delivery_mac_binds_installation_and_pairing_code(self):
+        env = envelope(op='provision_rtmp_link')
+        good = p.delivery_mac(env['jobId'], uid(4), 'MTR-AAAA', SECRET)
+        first, _, _, _ = self.run_job(env, extra={'installationId': uid(4), 'pairingCode': 'MTR-BBBB'}, delivery=good,
+                                      executor=lambda e, c, s: self.fail('must not execute'))
+        self.assertEqual(first['errorCode'], 'job_rejected')
+        first, _, _, _ = self.run_job(env, extra={'installationId': uid(8), 'pairingCode': 'MTR-AAAA'}, delivery=good,
+                                      executor=lambda e, c, s: self.fail('must not execute'))
+        self.assertEqual(first['errorCode'], 'job_rejected')
+
+    def test_failed_completion_is_retried_as_generic_failure(self):
+        sent = []
+        env = envelope(); job = {'envelope': env, 'signature': p.sign_job(env, SECRET), 'installationId': uid(4),
+                                 'delivery': p.delivery_mac(env['jobId'], uid(4), None, SECRET)}
+        def transport(s, path, body):
+            sent.append(body)
+            if path.endswith('/claim'): return {'job': job}
+            if len(sent) == 2: raise OSError('HTTP 400')
+            return {'ok': True}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(p.cloudctl, 'atomic', lambda path, data, mode=0o600: pathlib.Path(path).write_text(data)):
+            p.run_once(settings(), transport, lambda e, c, s: {'installationId': uid(4)}, pathlib.Path(d) / 'l.json')
+        self.assertEqual(sent[-1], {'jobId': uid(1), 'ok': False, 'errorCode': 'internal'})
+
+    def test_heartbeat_without_timezone_is_dropped_and_aware_is_utc(self):
+        for raw, expected in [('2026-11-17T10:00:00', None), ('2026-11-17T10:00:00-03:00', '2026-11-17T13:00:00+00:00'), ('nope', None)]:
+            child = mock.Mock(stdout=json.dumps({'status': {'lastHeartbeatAt': raw}}).encode())
+            with mock.patch.object(p.subprocess, 'run', return_value=child):
+                self.assertEqual(p.verification(uid(4))['lastHeartbeatAt'], expected)
+
 class InventoryTests(unittest.TestCase):
     def test_new_tenant_appended_without_touching_existing_rows(self):
         spec = inventory(2); before = copy.deepcopy(spec)
@@ -118,6 +152,22 @@ class InventoryTests(unittest.TestCase):
             p.ensure_link_relay(row); self.assertEqual(first, (pathlib.Path(d) / row['installationId'] / 'relay.json').read_text())
             config = json.loads(first)
             self.assertEqual(len(p.link_paths(config)), 1); self.assertFalse(config['api']); self.assertFalse(config['hls'])
+
+class VerifyTests(unittest.TestCase):
+    def test_verify_never_reconfigures_legacy_or_protected_agents(self):
+        spec = inventory(1); row = spec['installations'][0]
+        row['sources'][0] = {'sourceId': uid(300), 'protocol': 'rtmp', 'port': 1935, 'address': '8.8.4.4', 'ingestMode': 'push_rtmp', 'ingressPort': 444}
+        env = envelope(installationId=row['installationId'], organizationId=row['organizationId'])
+        with mock.patch.object(p, 'current_inventory', return_value=spec), mock.patch.object(p, 'target_active', return_value=True), \
+                mock.patch.object(p, 'verification', return_value={}), mock.patch.object(p, 'ipc', side_effect=AssertionError('ipc called')):
+            self.assertEqual(p.op_verify(env, {}, settings())['installationId'], row['installationId'])
+            link = inventory(1)
+            self.assertIn('verification', p.op_verify(envelope(installationId=uid(100), organizationId=uid(200)), {}, settings([uid(100)])))
+            with mock.patch.object(p, 'current_inventory', return_value=link):
+                self.assertIn('verification', p.op_verify(envelope(installationId=uid(100), organizationId=uid(200)), {}, settings([uid(100)])))
+        with mock.patch.object(p, 'current_inventory', return_value=spec):
+            with self.assertRaises(p.JobError): p.op_verify(envelope(installationId=row['installationId']), {}, settings())
+
 
 class SealTests(unittest.TestCase):
     def test_sealed_link_roundtrip_when_cryptography_available(self):

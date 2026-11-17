@@ -21,7 +21,8 @@ create table private.cloud_provisioner_jobs (
   finished_at timestamptz,
   error_code text check (error_code is null or error_code ~ '^[a-z0-9_]{1,64}$'),
   result jsonb not null default '{}'::jsonb check (octet_length(result::text) <= 4096),
-  check (expires_at > created_at and expires_at <= created_at + interval '16 minutes'),
+  -- Margem para diferença de relógio entre Vercel (envelope) e banco.
+  check (expires_at > created_at - interval '2 minutes' and expires_at <= created_at + interval '20 minutes'),
   check ((operation = 'provision_rtmp_link') = (expected_revision is not null))
 );
 create unique index cloud_provisioner_one_active_job_per_request
@@ -68,18 +69,24 @@ begin
   select * into r from public.cloud_assisted_requests where id = p_request_id for update;
   if not found then raise exception 'request_not_found'; end if;
   select * into i from private.cloud_assisted_installations where request_id = r.id;
+  -- Jobs vencidos não podem bloquear novos pedidos enquanto a VM estiver offline.
+  update private.cloud_provisioner_jobs set state = 'expired', error_code = 'job_expired', finished_at = now()
+    where vm_id = p_vm_id and state = 'queued' and expires_at <= now();
   if p_envelope->>'jobId' is distinct from p_job_id::text
+    or p_envelope->>'createdBy' is distinct from p_actor_id::text
+    or p_envelope->'expectedRevision' is distinct from coalesce(to_jsonb(p_expected_revision), 'null'::jsonb)
     or p_envelope->>'requestId' is distinct from r.id::text
     or p_envelope->>'organizationId' is distinct from r.organization_id::text
     or p_envelope->>'vmId' is distinct from p_vm_id
     or p_envelope->>'operation' is distinct from p_operation then raise exception 'invalid_request'; end if;
   if p_operation = 'provision_rtmp_link' then
-    if r.mode <> 'cloud_assisted' or r.protocol <> 'rtmp' then raise exception 'protocol_unsupported'; end if;
+    if r.mode <> 'cloud_assisted' or coalesce(r.resolved_protocol, r.protocol) <> 'rtmp' then raise exception 'protocol_unsupported'; end if;
     if r.state not in ('diagnosticando','conectando') then raise exception 'invalid_transition'; end if;
     if p_expected_revision is distinct from r.revision then raise exception 'revision_conflict'; end if;
     if p_envelope->'installationId' is distinct from 'null'::jsonb then raise exception 'invalid_request'; end if;
   else
     if i.id is null or p_envelope->>'installationId' is distinct from i.id::text then raise exception 'invalid_request'; end if;
+    if r.mode <> 'cloud_assisted' or r.state not in ('conectando','validando','pronto') then raise exception 'invalid_transition'; end if;
     if p_expected_revision is not null then raise exception 'invalid_request'; end if;
   end if;
   if (select count(*) from private.cloud_provisioner_jobs where vm_id = p_vm_id and state in ('queued','claimed')) >= 10 then
@@ -109,10 +116,13 @@ begin
     where vm_id = p_vm_id and state = 'queued' and expires_at <= now();
   update private.cloud_provisioner_jobs set state = 'expired', error_code = 'lease_expired', finished_at = now()
     where vm_id = p_vm_id and state = 'claimed' and lease_expires_at <= now();
-  -- Serial por VM: nunca entrega outro job enquanto um estiver em execução.
-  if exists(select 1 from private.cloud_provisioner_jobs where vm_id = p_vm_id and state = 'claimed') then
-    return jsonb_build_object('job', null);
-  end if;
+  -- O daemon é serial (trava local): um novo claim da mesma VM prova que o job
+  -- anterior não está mais em execução (resposta perdida ou reinício). Libera a fila.
+  update private.cloud_provisioner_jobs set state = 'expired', error_code = 'claim_abandoned', finished_at = now()
+    where vm_id = p_vm_id and state = 'claimed';
+  -- Provision tem efeito no banco (prepare): só entrega com folga de validade.
+  update private.cloud_provisioner_jobs set state = 'expired', error_code = 'job_expired', finished_at = now()
+    where vm_id = p_vm_id and state = 'queued' and operation = 'provision_rtmp_link' and expires_at <= now() + interval '2 minutes';
   select * into j from private.cloud_provisioner_jobs
     where vm_id = p_vm_id and state = 'queued' order by created_at limit 1 for update skip locked;
   if not found then return jsonb_build_object('job', null); end if;

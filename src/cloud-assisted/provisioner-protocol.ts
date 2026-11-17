@@ -37,6 +37,8 @@ export const jobEnvelopeSchema = z.object({
   requestId: uuid,
   organizationId: uuid,
   installationId: uuid.nullable(),
+  createdBy: uuid,
+  expectedRevision: z.number().int().nonnegative().nullable(),
   operation: z.enum(PROVISIONER_OPERATIONS),
   args: z.union([
     z.object({}).strict(),
@@ -47,7 +49,8 @@ export const jobEnvelopeSchema = z.object({
 }).strict().superRefine((job, ctx) => {
   const reveal = job.operation === "reveal_link";
   if (reveal !== "recipientPublicKey" in job.args) ctx.addIssue({ code: "custom", message: "invalid_args" });
-  if ((job.operation === "provision_rtmp_link") !== (job.installationId === null)) {
+  const provision = job.operation === "provision_rtmp_link";
+  if (provision !== (job.installationId === null) || provision !== (job.expectedRevision !== null)) {
     ctx.addIssue({ code: "custom", message: "invalid_installation" });
   }
   if (job.expiresAt <= job.issuedAt || job.expiresAt - job.issuedAt > JOB_TTL_SECONDS) {
@@ -81,7 +84,7 @@ export function decodeProvisionerSecret(raw: string | undefined): Buffer | null 
   return secret.length >= 32 ? secret : null;
 }
 
-function subkey(secret: Buffer, purpose: "job" | "request") {
+function subkey(secret: Buffer, purpose: "job" | "request" | "delivery") {
   return createHmac("sha256", secret).update(`monitoria-cloud-provisioner/v1/${purpose}`).digest();
 }
 
@@ -99,6 +102,15 @@ export function verifyJob(envelope: unknown, signature: string, secret: Buffer):
   const parsed = jobEnvelopeSchema.safeParse(envelope);
   if (!parsed.success) return false;
   return safeEqualHex(signJob(parsed.data, secret), signature);
+}
+
+/**
+ * MAC de entrega do claim: amarra installationId (vindo da RPC prepare) e o
+ * hash do código de pareamento ao job assinado. A VM recusa se não conferir.
+ */
+export function deliveryMac(jobId: string, installationId: string | null, pairingCode: string | null, secret: Buffer) {
+  const codeHash = pairingCode === null ? "-" : createHash("sha256").update(pairingCode).digest("hex");
+  return createHmac("sha256", subkey(secret, "delivery")).update([jobId, installationId ?? "-", codeHash].join("\n")).digest("hex");
 }
 
 export function sha256Hex(body: Uint8Array) {

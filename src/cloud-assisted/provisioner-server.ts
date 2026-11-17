@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { failure, reply } from "@/src/cloud-assisted/http";
 import {
   completionSchema,
+  deliveryMac,
   JOB_TTL_SECONDS,
   provisionerConfig,
   signJob,
@@ -86,25 +88,30 @@ export async function handleClaim(request: Request, deps: ProvisionerDeps = defa
       installationId: string | null; envelope: JobEnvelope; signature: string; requestId: string;
     };
     if (!job) return reply({ job: null });
-    // Defesa contra adulteração direta no banco: o envelope precisa ter a assinatura da Vercel.
-    if (!verifyJob(job.envelope, job.signature, vm.config.secret) || job.envelope.jobId !== job.id || job.envelope.vmId !== vm.config.vmId) {
+    // Defesa contra adulteração direta no banco: o envelope precisa ter a assinatura da Vercel
+    // e TODAS as colunas usadas abaixo precisam coincidir com o que foi assinado.
+    const e = job.envelope;
+    if (!verifyJob(e, job.signature, vm.config.secret) || e.jobId !== job.id || e.vmId !== vm.config.vmId
+      || e.requestId !== job.requestId || e.createdBy !== job.createdBy || e.expectedRevision !== job.expectedRevision
+      || (e.operation !== "provision_rtmp_link" && e.installationId !== job.installationId)) {
       await failJob(admin, vm.config.vmId, job.id, "job_rejected");
       return reply({ job: null });
     }
-    if (job.envelope.operation !== "provision_rtmp_link") {
-      return reply({ job: { envelope: job.envelope, signature: job.signature, installationId: job.installationId } });
-    }
     // O operador que enfileirou precisa continuar autorizado no momento da execução.
-    const operator = await admin.auth.admin.getUserById(job.createdBy);
+    const operator = await admin.auth.admin.getUserById(e.createdBy);
     const user = operator.data?.user;
     if (operator.error || !user?.email_confirmed_at || !isInternalOperatorEmail(user.email)) {
       await failJob(admin, vm.config.vmId, job.id, "job_rejected");
       return reply({ job: null });
     }
+    if (e.operation !== "provision_rtmp_link") {
+      return reply({ job: { envelope: e, signature: job.signature, installationId: e.installationId,
+        delivery: deliveryMac(e.jobId, e.installationId, null, vm.config.secret) } });
+    }
     // Código de pareamento: gerado agora, só o hash vai ao banco, o valor só segue no TLS para a VM.
     const pairingCode = generatePairingCode();
     const prepared = await admin.rpc("manage_cloud_assisted_onboarding", {
-      p_request_id: job.requestId, p_actor_id: job.createdBy, p_revision: job.expectedRevision,
+      p_request_id: e.requestId, p_actor_id: e.createdBy, p_revision: e.expectedRevision,
       p_action: "prepare", p_agent_id: null, p_camera_id: null, p_verified: false, p_reason: null,
       p_code_hash: hashPairingCode(pairingCode),
     });
@@ -114,7 +121,8 @@ export async function handleClaim(request: Request, deps: ProvisionerDeps = defa
       await failJob(admin, vm.config.vmId, job.id, code);
       return reply({ job: null });
     }
-    return reply({ job: { envelope: job.envelope, signature: job.signature, installationId, pairingCode } });
+    return reply({ job: { envelope: e, signature: job.signature, installationId, pairingCode,
+      delivery: deliveryMac(e.jobId, installationId, pairingCode, vm.config.secret) } });
   } catch {
     return failure("provisioner_unavailable", 503);
   }
@@ -124,15 +132,21 @@ export async function handleComplete(request: Request, deps: ProvisionerDeps = d
   try {
     const vm = await authenticateVm(request, "/api/internal/cloud-provisioner/complete", deps);
     if (vm.response) return vm.response;
-    let parsed;
+    let raw: unknown;
     try {
-      parsed = completionSchema.parse(JSON.parse(Buffer.from(vm.body).toString("utf8")));
+      raw = JSON.parse(Buffer.from(vm.body).toString("utf8"));
     } catch {
       return failure("invalid_request", 400);
     }
+    // Resultado fora do esquema não pode deixar o job preso em "claimed" (fila serial por VM):
+    // registra falha genérica sem persistir nada do conteúdo recebido.
+    const parsed = completionSchema.safeParse(raw);
+    const jobId = parsed.success ? parsed.data.jobId : z.object({ jobId: z.string().uuid() }).safeParse(raw).data?.jobId;
+    if (!jobId) return failure("invalid_request", 400);
     const { error } = await deps.admin().rpc("complete_cloud_provisioner_job", {
-      p_vm_id: vm.config.vmId, p_nonce: vm.auth.nonce, p_job_id: parsed.jobId, p_ok: parsed.ok,
-      p_error_code: parsed.ok ? null : parsed.errorCode, p_result: parsed.result ?? {},
+      p_vm_id: vm.config.vmId, p_nonce: vm.auth.nonce, p_job_id: jobId, p_ok: parsed.success ? parsed.data.ok : false,
+      p_error_code: !parsed.success ? "internal" : parsed.data.ok ? null : parsed.data.errorCode,
+      p_result: parsed.success ? parsed.data.result ?? {} : {},
     });
     if (error) return error.message.includes("job_not_claimed") ? failure("job_not_claimed", 409) : rpcCode(error.message);
     return reply({ ok: true });
@@ -163,14 +177,16 @@ export async function enqueueOperatorJob(
   const issuedAt = Math.floor(Date.now() / 1000);
   const envelope: JobEnvelope = {
     v: 1, jobId: randomUUID(), vmId: config.vmId, requestId, organizationId: String(row.organization_id),
-    installationId, operation: body.operation,
+    installationId, createdBy: actorId,
+    expectedRevision: body.operation === "provision_rtmp_link" ? body.revision ?? null : null,
+    operation: body.operation,
     args: body.operation === "reveal_link" ? { recipientPublicKey: String(body.recipientPublicKey) } : {},
     issuedAt, expiresAt: issuedAt + JOB_TTL_SECONDS,
   };
   const signature = signJob(envelope, config.secret);
   const { data, error: rpcError } = await admin.rpc("enqueue_cloud_provisioner_job", {
     p_job_id: envelope.jobId, p_request_id: requestId, p_actor_id: actorId, p_vm_id: config.vmId,
-    p_operation: body.operation, p_expected_revision: body.operation === "provision_rtmp_link" ? body.revision : null,
+    p_operation: body.operation, p_expected_revision: envelope.expectedRevision,
     p_envelope: envelope, p_signature: signature, p_expires_at: new Date(envelope.expiresAt * 1000).toISOString(),
   });
   if (rpcError) {

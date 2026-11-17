@@ -20,6 +20,7 @@ type RequestRow = {
   site_id: string;
   mode: string;
   protocol: string;
+  resolved_protocol: string | null;
   state: string;
   revision: number;
   agent_id: string | null;
@@ -50,7 +51,7 @@ export default async function CloudConnectionsOperatorPage() {
   const provisionerEnabled = provisionerConfig() !== null;
   const admin = createAdminClient();
   const { data, error } = await admin.from("cloud_assisted_requests")
-    .select("id,organization_id,site_id,mode,protocol,state,revision,agent_id,camera_id,created_at,updated_at")
+    .select("id,organization_id,site_id,mode,protocol,resolved_protocol,state,revision,agent_id,camera_id,created_at,updated_at")
     .order("updated_at", { ascending: false })
     .limit(100);
 
@@ -117,7 +118,7 @@ export default async function CloudConnectionsOperatorPage() {
                       <small>{siteNames.get(row.site_id) ?? "Local não identificado"}</small>
                       <small className={styles.identifier}>Pedido: {row.id}</small>
                     </td>
-                    <td><strong>{row.mode === "vms_assisted" ? "VMS" : "Nuvem"}</strong><small>{row.protocol.toUpperCase()}</small></td>
+                    <td><strong>{row.mode === "vms_assisted" ? "VMS" : "Nuvem"}</strong><small>{(row.resolved_protocol ?? row.protocol).toUpperCase()}</small></td>
                     <td><span className={styles.state}>{cloudOperatorStateLabel(row.state)}</span><small>Revisão {row.revision}</small></td>
                     <td>
                       <strong>{row.camera_id ? "Câmera vinculada" : "Câmera pendente"}</strong>
@@ -127,7 +128,7 @@ export default async function CloudConnectionsOperatorPage() {
                     <td>
                       <OperatorActions
                         provisionerEnabled={provisionerEnabled}
-                        row={{ id: row.id, state: row.state, protocol: row.protocol, mode: row.mode, revision: row.revision, agentId: row.agent_id, cameraId: row.camera_id }}
+                        row={{ id: row.id, state: row.state, protocol: row.resolved_protocol ?? row.protocol, mode: row.mode, revision: row.revision, agentId: row.agent_id, cameraId: row.camera_id }}
                       />
                     </td>
                   </tr>

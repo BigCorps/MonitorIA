@@ -5,6 +5,7 @@ import {
   canonicalJson,
   completionSchema,
   decodeProvisionerSecret,
+  deliveryMac,
   jobEnvelopeSchema,
   operatorJobRequestSchema,
   provisionerConfig,
@@ -20,7 +21,8 @@ const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0"
 const now = Math.floor(Date.now() / 1000);
 const envelope = (over: Partial<JobEnvelope> = {}): JobEnvelope => ({
   v: 1, jobId: uid(1), vmId: "datavirtua-01", requestId: uid(2), organizationId: uid(3),
-  installationId: uid(4), operation: "verify", args: {}, issuedAt: now, expiresAt: now + 600, ...over,
+  installationId: uid(4), createdBy: uid(5), expectedRevision: null, operation: "verify", args: {},
+  issuedAt: now, expiresAt: now + 600, ...over,
 });
 
 test("envelope aceita só a allowlist fechada e rejeita argumentos livres", () => {
@@ -30,7 +32,9 @@ test("envelope aceita só a allowlist fechada e rejeita argumentos livres", () =
     { operation: "provision_rtmp_link" as const }, { expiresAt: now + 3600 }, { vmId: "../x" },
     { operation: "reveal_link" as const },
   ]) assert.equal(jobEnvelopeSchema.safeParse({ ...envelope(), ...bad }).success, false, JSON.stringify(bad));
-  assert.ok(jobEnvelopeSchema.safeParse(envelope({ operation: "provision_rtmp_link", installationId: null })).success);
+  assert.ok(jobEnvelopeSchema.safeParse(envelope({ operation: "provision_rtmp_link", installationId: null, expectedRevision: 1 })).success);
+  assert.equal(jobEnvelopeSchema.safeParse(envelope({ operation: "provision_rtmp_link", installationId: null })).success, false);
+  assert.equal(jobEnvelopeSchema.safeParse(envelope({ expectedRevision: 1 })).success, false);
 });
 
 test("assinatura de job detecta adulteração no banco", () => {
@@ -87,10 +91,11 @@ import importlib.util,json,sys
 spec=importlib.util.spec_from_file_location('p','infra/cloud-assisted/provisionerd.py');p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
 data=json.load(sys.stdin);secret=bytes.fromhex(data['secret'])
 p.validate_envelope(data['job'],data['signature'],secret,'datavirtua-01')
-print(json.dumps({'job':p.sign_job(data['job'],secret),'request':p.sign_request('POST','/api/internal/cloud-provisioner/complete','datavirtua-01',data['ts'],'n'*32,data['body'].encode(),secret)}))`;
+print(json.dumps({'job':p.sign_job(data['job'],secret),'delivery':p.delivery_mac(data['job']['jobId'],data['job']['installationId'],'MTR-AAAA-BBBB-CCCC',secret),'request':p.sign_request('POST','/api/internal/cloud-provisioner/complete','datavirtua-01',data['ts'],'n'*32,data['body'].encode(),secret)}))`;
   const output = JSON.parse(execFileSync("python3", ["-c", script], {
     input: JSON.stringify({ secret: secret.toString("hex"), job, signature: signJob(job, secret), ts: now, body: '{"jobId":"x"}' }),
   }).toString());
   assert.equal(output.job, signJob(job, secret));
+  assert.equal(output.delivery, deliveryMac(job.jobId, job.installationId, "MTR-AAAA-BBBB-CCCC", secret));
   assert.equal(output.request, signRequest({ method: "POST", path: "/api/internal/cloud-provisioner/complete", vmId: "datavirtua-01", timestamp: now, nonce: "n".repeat(32), body }, secret));
 });

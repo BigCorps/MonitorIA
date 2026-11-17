@@ -65,6 +65,16 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
     return () => clearInterval(timer);
   }, [active, refresh]);
 
+  // Provisionamento roda o prepare no banco (estado/revisão mudam): recarrega a linha ao terminar.
+  const watching = useRef(new Set<string>());
+  useEffect(() => {
+    for (const item of jobs) {
+      if (item.operation !== "provision_rtmp_link") continue;
+      if (item.state === "queued" || item.state === "claimed") watching.current.add(item.id);
+      else if (watching.current.has(item.id)) { watching.current.clear(); location.reload(); return; }
+    }
+  }, [jobs]);
+
   // Decifra o link localmente assim que o job de revelação concluir; a chave privada não é exportável.
   useEffect(() => {
     const pending = revealKey.current;
