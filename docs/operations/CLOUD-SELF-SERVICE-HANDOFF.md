@@ -115,8 +115,8 @@
 | Comando | Resultado |
 |---|---|
 | `npm run check` | OK (typecheck limpo) |
-| `node --import tsx --test test/cloud-assisted*.test.ts test/cloud-operator-queue.test.ts test/cloud-provisioner-*.test.ts test/onboarding-dual-route.test.ts` | 78 testes: 77 ok, 1 pulado (concorrência exige Docker), 0 falhas |
-| `python3 -m unittest discover -s tests/cloud-assisted-infra` | 30 ok |
+| `node --import tsx --test test/cloud-assisted*.test.ts test/cloud-operator-queue.test.ts test/cloud-provisioner-*.test.ts test/onboarding-dual-route.test.ts` | 82 testes: 81 ok, 1 pulado (concorrência exige Docker), 0 falhas (após 6.5) |
+| `python3 -m unittest discover -s tests/cloud-assisted-infra` | 38 ok (após 6.5) |
 | `test/cloud-provisioner-jobs-sql.test.ts` | migração em Postgres real (PGlite): idempotência, fila serial, anti-replay, job abandonado, `resolved_protocol`, negação fora do `service_role` |
 | `test/cloud-provisioner-sealed-link.test.ts` | interop Python (cifra) → WebCrypto (decifra); job/chave errados falham |
 
@@ -135,15 +135,34 @@ Revisão independente (agente separado) sem achados altos; os 5 médios e 8 baix
 Executar via sessão administrativa já homologada (`sudo`). Conferir a saída de cada passo antes do seguinte. Nenhum passo reinicia tenants existentes.
 
 1. Somente leitura: `python3 -c "import sys, cryptography; print(sys.version.split()[0], cryptography.__version__)"`
-2. Do checkout Windows aprovado: copiar `infra/cloud-assisted/provisionerd.py` e `infra/cloud-assisted/monitoria-cloud-provisioner.service` para o home do admin (scp) e então `sudo install -m 0700 ~/provisionerd.py /usr/local/lib/monitoria-cloud/provisionerd.py && sudo install -m 0644 ~/monitoria-cloud-provisioner.service /etc/systemd/system/monitoria-cloud-provisioner.service`
-3. `sudo sh -c 'umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > /etc/monitoria-cloud/provisioner.key'` — copiar o valor (`sudo cat`) **direto** para a Vercel; nunca em chat/e-mail.
-4. `sudo sh -c 'umask 077; echo "{\"vmId\":\"datavirtua-01\",\"protectedInstallations\":[\"5f9eb4c2-d720-43b8-a29e-8d022db1d1a1\"]}" > /etc/monitoria-cloud/provisioner.json'` (para Preview, acrescentar `"apiBase":"https://<preview>"` e gravar o bypass em `/etc/monitoria-cloud/vercel-preview-bypass.key` 0600).
-5. Teste sem fila: `sudo python3 -I /usr/local/lib/monitoria-cloud/provisionerd.py --once`
-6. `sudo systemctl daemon-reload && sudo systemctl enable --now monitoria-cloud-provisioner.service`
+2. Somente leitura — qual executável a Potengi usa e qual hash ele tem: `systemctl show -p ExecStart --value monitoria-cloud-agent-5f9eb4c2-d720-43b8-a29e-8d022db1d1a1.service; sudo sha256sum /opt/monitoria-cloud/agent-1.0.6/monitoria-agent`. Registrar o resultado aqui (sem caminhos de stream nem segredos). Não alterar nada.
+3. Do checkout Windows aprovado, copiar para o home do admin (scp): `infra/cloud-assisted/{cloudctl.py,stage-artifacts.py,provisionerd.py,monitoria-cloud-provisioner.service}` e o binário piloto v2 (`monitoria-agent` do release privado cujo SHA-256 é `782dd740…f147eab`). Depois: `sudo install -m 0700 ~/cloudctl.py ~/stage-artifacts.py ~/provisionerd.py /usr/local/lib/monitoria-cloud/ && sudo install -m 0644 ~/monitoria-cloud-provisioner.service /etc/systemd/system/monitoria-cloud-provisioner.service`. O `cloudctl.py` novo gera **bytes idênticos** para a Potengi e demais linhas sem `agentRuntime` (teste golden contra o blob do piloto); nenhum serviço é reiniciado.
+4. Preparar o executável fixado, em diretório próprio e imutável (não toca `agent-1.0.6`): `sudo python3 /usr/local/lib/monitoria-cloud/stage-artifacts.py --cloud-agent-runtime cloud-link-782dd740 --cloud-agent ~/monitoria-agent`. Recusa se o hash divergir. Se o passo 2 mostrar que `agent-1.0.6/monitoria-agent` já é o `782dd…`, pode-se usar esse arquivo como origem.
+5. `sudo sh -c 'umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > /etc/monitoria-cloud/provisioner.key'` — copiar o valor (`sudo cat`) **direto** para a Vercel; nunca em chat/e-mail.
+6. `sudo sh -c 'umask 077; echo "{\"vmId\":\"datavirtua-01\",\"protectedInstallations\":[\"5f9eb4c2-d720-43b8-a29e-8d022db1d1a1\"]}" > /etc/monitoria-cloud/provisioner.json'` (para Preview, acrescentar `"apiBase":"https://<preview>"` e gravar o bypass em `/etc/monitoria-cloud/vercel-preview-bypass.key` 0600).
+7. Teste sem fila: `sudo python3 -I /usr/local/lib/monitoria-cloud/provisionerd.py --once`
+8. `sudo systemctl daemon-reload && sudo systemctl enable --now monitoria-cloud-provisioner.service`
 - **Reversão:** `sudo systemctl disable --now monitoria-cloud-provisioner.service` (não afeta nenhum tenant). Desligar `MONITORIA_CLOUD_PROVISIONER_ENABLED` na Vercel interrompe tudo pelo lado do servidor.
 - O inventário criado pelo daemon fica em `/etc/monitoria-cloud/inventory.json`. `/root/cloud-inventory.json` pode ficar desatualizado: as ferramentas manuais recusam remover o novo tenant (`customer_removal_requires_rollback`); regerar a partir do inventário vigente antes de uso manual.
 
-### 6.5 Próxima tarefa exata
+### 6.5 Bloqueios investigados antes da homologação (17/11/2026)
+
+**1. Agent das novas instalações — era bloqueio real, corrigido (`576ab1b`).**
+- Antes: `cloudctl.py` gerava `ExecStart=/opt/monitoria-cloud/agent-1.0.6/monitoria-agent` para todo tenant e `stage-artifacts.py` só aceitava o tar oficial (`13dce23…`). O runtime v1.0.2 do 1.0.6 oficial **ignora `manualRtspUrl`** (correção `9a395b6` da PR #154), então uma instalação nova reportaria zero câmeras. A troca para o piloto v2 da Potengi não é versionada: o repositório não garantia o executável corrigido.
+- Agora: allowlist `cloudctl.AGENT_RUNTIMES` com `cloud-link-782dd740` → `/opt/monitoria-cloud/agent-cloud-link-782dd740/monitoria-agent`, SHA-256 `782dd74064a8c6f92bc49f87e9f35b6acd0d2b867d45ba3e5f6c80fe4f147eab` fixado. O daemon grava `agentRuntime` em toda linha nova. Ele recusa com `agent_artifact_unavailable` **antes** de qualquer mudança se o arquivo não existir, não for do root, for gravável por terceiros ou tiver outro hash. `cloudctl runtime` faz a mesma checagem antes de iniciar. FFmpeg/FFprobe/libs continuam vindo do diretório oficial.
+- Potengi preservada: linhas sem `agentRuntime` geram unidades **byte a byte iguais** às do `cloudctl.py` do piloto (teste golden). O diretório `agent-1.0.6` nunca é escrito. `stage-artifacts --cloud-agent-runtime` instala o binário em diretório próprio e imutável, com recibo.
+- Pendente na VM (somente leitura, passo 6.4.2): confirmar qual executável/hash a Potengi usa hoje. Os releases privados de piloto são rascunhos e não puderam ser consultados pela API; a identidade de confiança é o hash registrado neste documento.
+
+**2. Identificação da câmera — era bloqueio real, corrigido (`65c8971`).**
+- Antes: "Confirmar vínculo" exigia o `cameraId` vindo de `connectedCameraIds`, que veio `[]` no piloto (`found=1`, `connected=1`).
+- Agora: a RPC `cloud_assisted_binding_candidate` (`service_role`, na migração ainda não aplicada) obtém o UUID real com as **mesmas condições da ação `bind`**: organização do pedido, site dedicado da instalação, Agent Linux que consumiu o código de pareamento desta instalação e câmera `paired` habilitada para esse Agent. Ela só devolve IDs com exatamente uma câmera; com nenhuma ou mais de uma, devolve o motivo sem UUID. A rota `GET` do operador (MFA + allowlist) inclui o candidato validado por esquema. `bindingReadiness` usa só os IDs do banco, exige evidências da VM e bloqueia se a VM divergir.
+- Conferência só-leitura na produção para a Potengi: pedido `conectando`, **1** Agent pareado pelo código da instalação e **1** câmera candidata. A RPC devolveria `ready` com o UUID real. Nenhum dado foi alterado.
+
+**Testes de regressão adicionados:** `PinnedAgentRuntimeTests` e `PilotRenderCompatibilityTests` (infra), `PinnedAgentProvisionTests` (daemon), `test/cloud-provisioner-binding-candidate.test.ts` (SQL real com iscas: outra organização, Agent local do site original, câmera sem vínculo, vínculo desabilitado, não pareada; candidato aceito pelo `bind` existente) e `test/cloud-provisioner-binding-readiness.test.ts` (retorno real do piloto).
+
+Nenhuma migração executada, daemon não instalado, nenhum serviço da VM alterado.
+
+### 6.6 Próxima tarefa exata
 
 Com aprovação: aplicar a migração, configurar as variáveis **só no Preview** da branch, instalar o daemon (6.4) apontando para o Preview e homologar o gate da P1: **um pedido RTMP de teste conectado pelo painel sem SSH**, sem alterar a Potengi (conferir `systemctl status` dela antes/depois) e sem cruzar tenants. Testar também: usuário não operador e conta sem MFA (404/403), VM desligada (jobs expiram sem travar), `stop`/`start` só do tenant de teste. Só depois propor merge.
 
@@ -155,5 +174,6 @@ Com aprovação: aplicar a migração, configurar as variáveis **só no Preview
 | 17/11/2026 | Documento de continuidade | Plano, código-fonte e gates registrados na main | Implementar P0/P1 |
 | 17/11/2026 | Central P1 read-only na PR #159 (DRAFT) | 4 arquivos adicionados em branch isolada, rota + helper + CSS + testes; sem build validada | Validar typecheck/testes e criar provisionador com segurança |
 | 17/11/2026 | Claude Code / Central validada + provisionador de saída (PR #159, branch) | `npm run check` OK; 77/78 TS (1 pulado: Docker); 30/30 Python; SQL em PGlite; revisão independente corrigida (`3db110e`). Commits `71b72b4`…`37085b8` + merge da main | Aprovar migração e variáveis Preview; instalar daemon (6.4); homologar 1 cliente pelo painel |
+| 17/11/2026 | Claude Code / bloqueios pré-homologação (PR #159, branch) | Agent fixado `cloud-link-782dd740` para novos tenants (`576ab1b`); UUID da câmera pelo banco (`65c8971`); `npm run check` OK; 81/82 TS (1 pulado: Docker); 38/38 Python; Potengi: 1 Agent e 1 câmera candidata (consulta só-leitura) | 6.4.2 (leitura) na VM; aprovar migração/variáveis; instalar daemon |
 
 **Regras de manutenção:** não versionar segredos, IP privado de cliente, URL RTMP de câmera ou tokens; não marcar checkbox sem evidência; especificar sempre se a alteração está na branch, `main`, preview ou produção e se a VM foi modificada de fato.
