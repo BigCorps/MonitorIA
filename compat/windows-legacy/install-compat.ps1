@@ -64,7 +64,7 @@ try {
     '<executable>%BASE%\monitoria-agent-node.exe</executable>'
   ).Replace(
     '<arguments>service</arguments>',
-    '<arguments>%BASE%\monitoria-agent-node.mjs service</arguments>'
+    '<arguments>"%BASE%\monitoria-agent-node.mjs" service</arguments>'
   )
   if ($modified -eq $xml) { throw 'Configuracao do servico nao foi modificada.' }
   Set-Content -LiteralPath $xmlPath -Value $modified -Encoding UTF8 -ErrorAction Stop
@@ -89,6 +89,19 @@ try {
 }
 catch {
   $failure = $_
+  Write-Warning 'Coletando diagnostico da inicializacao do servico:'
+  & sc.exe query MonitorIAAgent 2>&1 | Out-Host
+  $serviceLogs = Join-Path $env:ProgramData 'MonitorIA\logs'
+  if (Test-Path -LiteralPath $serviceLogs) {
+    Get-ChildItem -LiteralPath $serviceLogs -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match 'service|monitoria' } |
+      Sort-Object LastWriteTime -Descending |
+      Select-Object -First 5 |
+      ForEach-Object {
+        Write-Host "=== $($_.Name) ==="
+        Get-Content -LiteralPath $_.FullName -Tail 35 -ErrorAction SilentlyContinue | Out-Host
+      }
+  }
   try {
     if ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue).Status -eq 'Running') {
       Stop-Service -Name $serviceName -Force -ErrorAction Stop
