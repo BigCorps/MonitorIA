@@ -153,6 +153,24 @@ class InventoryTests(unittest.TestCase):
             config = json.loads(first)
             self.assertEqual(len(p.link_paths(config)), 1); self.assertFalse(config['api']); self.assertFalse(config['hls'])
 
+class PinnedAgentProvisionTests(unittest.TestCase):
+    def test_provision_refuses_before_any_change_without_pinned_agent(self):
+        env = envelope(op='provision_rtmp_link')
+        with mock.patch.object(p.cloudctl, 'verify_agent_runtime', return_value=False) as check, \
+                mock.patch.object(p, 'current_inventory', return_value=inventory(1)), \
+                mock.patch.object(p.cloudctl, 'apply', side_effect=AssertionError('apply called')), \
+                mock.patch.object(p, 'ensure_link_relay', side_effect=AssertionError('relay written')):
+            with self.assertRaises(p.JobError) as ctx:
+                p.op_provision(env, {'installationId': uid(4), 'pairingCode': 'MTR-AAAA-BBBB'}, settings([POTENGI]))
+        self.assertEqual(ctx.exception.code, 'agent_artifact_unavailable')
+        check.assert_called_once_with('cloud-link-782dd740')
+
+    def test_new_rows_always_pin_the_manual_rtsp_agent(self):
+        row = p.build_link_row(inventory(1), uid(5), uid(6))
+        self.assertEqual(row['agentRuntime'], 'cloud-link-782dd740')
+        self.assertIn(row['agentRuntime'], p.cloudctl.AGENT_RUNTIMES)
+
+
 class VerifyTests(unittest.TestCase):
     def test_verify_never_reconfigures_legacy_or_protected_agents(self):
         spec = inventory(1); row = spec['installations'][0]

@@ -18,6 +18,21 @@ HOST = 'vm-monitoria-cloud-01.vps.datavirtua.com.br'
 ROOT = Path('/etc/monitoria-cloud')
 BIN = '/opt/monitoria-cloud/agent-1.0.6'
 MEDIA = '/opt/monitoria-cloud/mediamtx-1.21.1/mediamtx'
+# Opt-in, immutable, hash-pinned Agent executables for NEW installations only.
+# Rows without 'agentRuntime' (e.g. the Potengi pilot) keep BIN and render
+# byte-identical units. FFmpeg/FFprobe/libs always come from the official BIN.
+# cloud-link-782dd740: private pilot v2 (PR #154) with manualRtspUrl honored by
+# the v1.0.2 runtime override; same build installed for the Potengi pilot.
+AGENT_RUNTIMES = {
+    'cloud-link-782dd740': {
+        'directory': '/opt/monitoria-cloud/agent-cloud-link-782dd740',
+        'sha256': '782dd74064a8c6f92bc49f87e9f35b6acd0d2b867d45ba3e5f6c80fe4f147eab',
+    },
+}
+
+def agent_executable(row):
+    runtime = row.get('agentRuntime')
+    return (AGENT_RUNTIMES[runtime]['directory'] if runtime else BIN) + '/monitoria-agent'
 SPECIAL = [ipaddress.ip_network(x) for x in ['192.0.0.0/24','192.31.196.0/24','192.52.193.0/24','192.88.99.0/24','192.175.48.0/24','198.18.0.0/15','224.0.0.0/3']]
 
 def checked_uuid(value):
@@ -47,7 +62,11 @@ def validate(spec):
     if not isinstance(rows,list) or not 1<=len(rows)<=6: raise ValueError('installation_limit')
     ids=set(); slots=set(); cameras=set(); ingress_ports=set(); disk=0
     for row in rows:
-        strict(row,['installationId','organizationId','networkSlot','storageGiB','backend','sources'])
+        base=['installationId','organizationId','networkSlot','storageGiB','backend','sources']
+        if 'agentRuntime' in row:
+            strict(row,base+['agentRuntime'])
+            if row['agentRuntime'] not in AGENT_RUNTIMES: raise ValueError('unknown_agent_runtime')
+        else: strict(row,base)
         checked_uuid(row['installationId']);checked_uuid(row['organizationId'])
         slot=row['networkSlot'];size=row['storageGiB']
         if type(slot)!=int or not 1<=slot<=200 or slot in slots or row['installationId'] in ids: raise ValueError('duplicate_or_invalid_identity')
@@ -230,7 +249,7 @@ StartLimitBurst=30
 [Service]
 {hardening}'''
             common += f'RestrictAddressFamilies={address_families}\n'
-            extra=(f'''ExecStart={BIN}/monitoria-agent service
+            extra=(f'''ExecStart={agent_executable(row)} service
 Environment=MONITORIA_CONFIG_DIR={state}/state
 Environment=MONITORIA_FFMPEG_PATH={BIN}/ffmpeg/ffmpeg
 Environment=MONITORIA_FFPROBE_PATH={BIN}/ffmpeg/ffprobe
@@ -352,6 +371,25 @@ WantedBy=timers.target
     for path,(content,mode) in files.items(): atomic(destination/path.lstrip('/'),content,mode)
     return files
 
+def file_sha256(path):
+    value=hashlib.sha256()
+    with open(path,'rb') as source:
+        for chunk in iter(lambda:source.read(1024*1024),b''): value.update(chunk)
+    return value.hexdigest()
+
+def verify_agent_runtime(name, root=None):
+    """Pinned runtime must exist, be root-owned, not writable by others and match its SHA-256."""
+    spec=AGENT_RUNTIMES.get(name)
+    if not spec: return False
+    path=Path(root or spec['directory'])/'monitoria-agent'
+    try:
+        if path.is_symlink() or not path.is_file(): return False
+        stat=path.stat()
+        if stat.st_uid!=0 or stat.st_mode & 0o022 or not stat.st_mode & 0o100: return False
+        return file_sha256(path)==spec['sha256']
+    except OSError:
+        return False
+
 def local_root():
     if os.geteuid()!=0 or os.uname().nodename!=HOST: raise ValueError('authorized_target_host_required')
 
@@ -463,7 +501,9 @@ def runtime(identity, rollback=False):
     target='monitoria-cloud-'+identity+'.target'
     if rollback:
         call(['systemctl','disable','--now',target]);return
-    if not (ROOT/identity/'relay.json').is_file() or not Path(BIN+'/monitoria-agent').is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
+    row=next(r for r in spec['installations'] if r['installationId']==identity)
+    if not (ROOT/identity/'relay.json').is_file() or not Path(agent_executable(row)).is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
+    if row.get('agentRuntime') and not verify_agent_runtime(row['agentRuntime']): raise ValueError('agent_runtime_digest_mismatch')
     firewall()
     call(['systemctl','enable','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
     call(['systemctl','start','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])

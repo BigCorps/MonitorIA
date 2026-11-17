@@ -162,7 +162,7 @@ export const PROVISIONER_ERROR_CODES = [
   "capacity_unavailable", "inventory_rejected", "apply_failed", "runtime_failed",
   "pairing_failed", "discovery_failed", "verification_failed", "unknown_installation",
   "installation_mismatch", "link_unavailable", "crypto_unavailable", "job_rejected",
-  "job_expired", "internal",
+  "job_expired", "agent_artifact_unavailable", "internal",
 ] as const;
 
 const verification = z.object({

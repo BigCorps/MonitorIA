@@ -63,6 +63,9 @@ LOCK = Path('/run/lock/monitoria-cloud-provisioner.lock')
 API_BASE = 'https://monitoria.cam'
 MAX_RESPONSE = 64 * 1024
 MIN_MEMORY_KIB = 2 * 1024 * 1024
+# Agent 1.0.6 official build ignores manualRtspUrl in its v1.0.2 runtime override;
+# new link-mode tenants must run the pinned pilot v2 (see cloudctl.AGENT_RUNTIMES).
+CLOUD_AGENT_RUNTIME = 'cloud-link-782dd740'
 LINK_PATH = re.compile(r'live/[A-Za-z0-9_-]{43}')
 UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 VM_RE = re.compile(r'^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$')
@@ -205,6 +208,7 @@ def build_link_row(spec, installation_id, organization_id, backends=None):
     return {
         'installationId': installation_id,
         'organizationId': organization_id,
+        'agentRuntime': CLOUD_AGENT_RUNTIME,
         'networkSlot': slot,
         'storageGiB': 4,
         'backend': backends,
@@ -336,6 +340,8 @@ def op_provision(envelope, context, settings):
         raise JobError('job_rejected')
     spec = current_inventory()
     row = find_row(spec, installation_id)
+    if not cloudctl.verify_agent_runtime(CLOUD_AGENT_RUNTIME):
+        raise JobError('agent_artifact_unavailable')  # Before any inventory/volume change.
     if row is None:
         capacity_check(spec)
         row = build_link_row(spec, installation_id, envelope['organizationId'])
@@ -346,7 +352,8 @@ def op_provision(envelope, context, settings):
             cloudctl.apply(revised)  # Never removes or edits existing tenants.
         except (ValueError, OSError, subprocess.CalledProcessError):
             raise JobError('apply_failed')
-    elif row['organizationId'] != envelope['organizationId'] or row['sources'][0].get('ingestMode') != 'push_rtmp_link':
+    elif (row['organizationId'] != envelope['organizationId'] or row['sources'][0].get('ingestMode') != 'push_rtmp_link'
+          or row.get('agentRuntime') != CLOUD_AGENT_RUNTIME):
         raise JobError('installation_mismatch')
     ensure_link_relay(row)
     result = {'installationId': installation_id, 'linkReady': True}

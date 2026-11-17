@@ -191,3 +191,81 @@ class PushRTMPPilotTests(unittest.TestCase):
         cloudctl.validate(data)
 
 if __name__=='__main__':unittest.main()
+
+class PinnedAgentRuntimeTests(unittest.TestCase):
+    """Regression: new link tenants need the pilot v2 (manualRtspUrl); existing rows stay byte-identical."""
+    POTENGI_LIKE = uid(1)
+
+    def mixed(self):
+        data = manifest()
+        data['installations'][1]['agentRuntime'] = 'cloud-link-782dd740'
+        return data
+
+    def test_existing_rows_keep_official_path_and_identical_bytes(self):
+        before, after = manifest(), self.mixed()
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            old = cloudctl.render(before, a); new = cloudctl.render(after, b)
+        for path, content in old.items():
+            if self.POTENGI_LIKE in path:
+                self.assertEqual(new[path], content, path)
+        agent = new[f'/etc/systemd/system/monitoria-cloud-agent-{self.POTENGI_LIKE}.service'][0]
+        self.assertIn('ExecStart=/opt/monitoria-cloud/agent-1.0.6/monitoria-agent service', agent)
+
+    def test_pinned_runtime_selects_dedicated_executable_with_official_ffmpeg(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = cloudctl.render(self.mixed(), d)
+        agent = files[f'/etc/systemd/system/monitoria-cloud-agent-{uid(2)}.service'][0]
+        self.assertIn('ExecStart=/opt/monitoria-cloud/agent-cloud-link-782dd740/monitoria-agent service', agent)
+        self.assertIn('MONITORIA_FFMPEG_PATH=/opt/monitoria-cloud/agent-1.0.6/ffmpeg/ffmpeg', agent)
+        self.assertIn('MemoryMax=1024M', agent); self.assertIn('CPUQuota=100%', agent)
+
+    def test_unknown_or_extra_runtime_fields_rejected(self):
+        for value in ['latest', '../agent', '', None]:
+            data = manifest(); data['installations'][0]['agentRuntime'] = value
+            with self.assertRaises(ValueError): cloudctl.validate(data)
+
+    def test_runtime_digest_owner_and_mode_verified(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / 'monitoria-agent'; exe.write_bytes(b'pilot-v2'); exe.chmod(0o755)
+            good = {'t': {'directory': d, 'sha256': cloudctl.file_sha256(exe)}}
+            with mock.patch.dict(cloudctl.AGENT_RUNTIMES, good, clear=True):
+                self.assertTrue(cloudctl.verify_agent_runtime('t'))
+                exe.chmod(0o777); self.assertFalse(cloudctl.verify_agent_runtime('t')); exe.chmod(0o755)
+                exe.write_bytes(b'official-1.0.6'); self.assertFalse(cloudctl.verify_agent_runtime('t'))
+                self.assertFalse(cloudctl.verify_agent_runtime('missing'))
+        self.assertFalse(cloudctl.verify_agent_runtime('cloud-link-782dd740', '/nonexistent'))
+
+    @unittest.skipUnless(os.geteuid() == 0, 'chown requires root')
+    def test_stage_cloud_agent_is_pinned_immutable_and_isolated(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as src:
+            official = pathlib.Path(base) / 'agent-1.0.6'; official.mkdir(); (official / 'monitoria-agent').write_bytes(b'official')
+            binary = pathlib.Path(src) / 'monitoria-agent'; binary.write_bytes(b'pilot-v2')
+            entry = {'cloud-link-test': {'directory': base + '/agent-cloud-link-test', 'sha256': cloudctl.file_sha256(binary)}}
+            with mock.patch.dict(cloudctl.AGENT_RUNTIMES, entry, clear=True), mock.patch.object(artifacts, 'local_root'):
+                with self.assertRaises(ValueError): artifacts.stage_cloud_agent('cloud-link-test', official / 'monitoria-agent', pathlib.Path(base))
+                artifacts.stage_cloud_agent('cloud-link-test', binary, pathlib.Path(base))
+                staged = pathlib.Path(base) / 'agent-cloud-link-test' / 'monitoria-agent'
+                self.assertEqual(staged.read_bytes(), b'pilot-v2'); self.assertTrue(cloudctl.verify_agent_runtime('cloud-link-test'))
+                artifacts.stage_cloud_agent('cloud-link-test', binary, pathlib.Path(base))  # idempotent
+                staged.chmod(0o644); staged.write_bytes(b'tampered'); staged.chmod(0o755)
+                with self.assertRaises(ValueError): artifacts.stage_cloud_agent('cloud-link-test', binary, pathlib.Path(base))
+            self.assertEqual((official / 'monitoria-agent').read_bytes(), b'official')
+
+class PilotRenderCompatibilityTests(unittest.TestCase):
+    PILOT_CLOUDCTL_BLOB = 'ad76696af84ab63260fccadf8b72ec710d9f70e4'  # cloudctl.py from PR #154 (caf0ecc), installed on the VM
+
+    def test_legacy_inventory_renders_byte_identical_to_installed_pilot(self):
+        try:
+            source = subprocess.check_output(['git', 'cat-file', '-p', self.PILOT_CLOUDCTL_BLOB], cwd=BASE, stderr=subprocess.DEVNULL)
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            self.skipTest('pilot blob unavailable in this checkout')
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / 'pilot_cloudctl.py'; path.write_bytes(source)
+            spec = importlib.util.spec_from_file_location('pilot_cloudctl', path); pilot = importlib.util.module_from_spec(spec); spec.loader.exec_module(pilot)
+        data = manifest()
+        data['installations'][0]['sources'][0] = {'sourceId': uid(21), 'protocol': 'rtmp', 'port': 1935, 'address': '8.8.4.4', 'ingestMode': 'push_rtmp', 'ingressPort': 444}
+        data['installations'][1]['sources'][0] = {'sourceId': uid(22), 'protocol': 'rtmp', 'port': 1935, 'ingestMode': 'push_rtmp_link', 'ingressPort': 21000}
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self.assertEqual(pilot.render(copy.deepcopy(data), a), cloudctl.render(copy.deepcopy(data), b))
