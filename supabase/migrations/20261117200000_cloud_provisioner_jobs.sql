@@ -156,3 +156,11 @@ returns jsonb language sql security definer set search_path = '' as $$
 $$;
 revoke all on function public.list_cloud_provisioner_jobs(uuid) from public, anon, authenticated;
 grant execute on function public.list_cloud_provisioner_jobs(uuid) to service_role;
+
+-- Identificador da instalação para assinar envelopes de verify/start/stop/reveal.
+create function public.cloud_assisted_installation_for_request(p_request_id uuid)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select id from private.cloud_assisted_installations where request_id = p_request_id
+$$;
+revoke all on function public.cloud_assisted_installation_for_request(uuid) from public, anon, authenticated;
+grant execute on function public.cloud_assisted_installation_for_request(uuid) to service_role;
