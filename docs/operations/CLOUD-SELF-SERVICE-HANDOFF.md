@@ -164,6 +164,17 @@ Nenhuma migração executada, daemon não instalado, nenhum serviço da VM alter
 
 **Validação adicional em VM (17/11/2026):** operador confirmou em shell os dois SHA-256; o executável corrigido já está na VM e pode ser copiado de forma imutável para novas instalações, sem releases privados ou alteração da Potengi. A versão oficial tem hash distinto e não pode ser usada para o perfil `cloud-link-782dd740`.
 
+### 6.5.1 Vercel/Supabase após aprovação (17/11/2026)
+
+- Supabase **APLICADO**: migração registrada como versão `20261117202034`; fila `private.cloud_provisioner_jobs` e nonces privados criados vazios, RLS habilitada; 6 funções expostas somente a `service_role` (sem EXECUTE de anon/authenticated). Não reaplicar.
+- Na Vercel, variáveis `MONITORIA_ONBOARDING_DUAL_ROUTE=true`, `MONITORIA_CLOUD_ASSISTED_GATEWAY_ENABLED=true`, `MONITORIA_CLOUD_PROVISIONER_ENABLED=true`, `MONITORIA_CLOUD_PROVISIONER_VM_ID=datavirtua-01` e `MONITORIA_CLOUD_PROVISIONER_SECRET` Sensitive foram verificadas **somente no Preview da branch** `feature/cloud-operator-console-p1-20261117` (a última destas com escopo adequado).
+- Preview `https://monitoria-g7zmzygm2-ithiels-projects.vercel.app` compilado depois da configuração e `READY` no commit `2cffda1`. Proteção SSO continua ligada.
+- A mesma `MONITORIA_CLOUD_PROVISIONER_SECRET` Sensitive foi criada também no target **Production** pelo operador. O responsável autorizou continuar **sem excluir essa entrada agora**. **Importante**: a produção usa `main` `4ca0e3d` e não tem a flag `MONITORIA_CLOUD_PROVISIONER_ENABLED` de produção; a existência isolada do segredo não ativa o provisionador. Recomendar remover escopo excedente mais tarde; **nunca ativar a flag em Production sem aprovação/homologação**.
+- Chave HMAC já criada na VM em `/etc/monitoria-cloud/provisioner.key` (0600); operador informou ter registrado seu valor diretamente na Vercel. **Não** imprimir, copiar ao chat ou anexar esse segredo.
+- Ainda pendente: gerar ou escolher bypass de automação em Vercel Settings → Deployment Protection → Protection Bypass for Automation e digitá-lo **somente no terminal VM** (arquivo `/etc/monitoria-cloud/vercel-preview-bypass.key`, root 0600). Esse bypass destrava o acesso HTTPS do daemon ao Preview protegido; não usar no browser de cliente ou armazenar no Git.
+- Os scripts da PR #159 **não foram copiados para a VM nem iniciados** por esta sessão. Antes de instalar, transportar a partir de um checkout autenticado da branch os arquivos `cloudctl.py`, `stage-artifacts.py`, `provisionerd.py`, `monitoria-cloud-provisioner.service`, verificar o destino e preservar a Potengi. Não assumir que a VM tem acesso ao repo privado.
+- Depois do bypass/arquivos, configurar `provisioner.json` com `vmId=datavirtua-01`, `apiBase=https://monitoria-g7zmzygm2-ithiels-projects.vercel.app` e `protectedInstallations=['5f9eb4c2-d720-43b8-a29e-8d022db1d1a1']`. Fazer `--once` sem jobs antes de `systemctl enable --now`. Não testar a operação com o piloto protegido.
+
 ### 6.6 Próxima tarefa exata
 
 Próximo passo condicionado a aprovação: configurar as variáveis **só no Preview** da branch, instalar o daemon (6.4) apontando para o Preview e homologar o gate da P1: **um pedido RTMP de teste conectado pelo painel sem SSH**, sem alterar a Potengi (conferir `systemctl status` dela antes/depois) e sem cruzar tenants. Testar também: usuário não operador e conta sem MFA (404/403), VM desligada (jobs expiram sem travar), `stop`/`start` só do tenant de teste. Só depois propor merge.
