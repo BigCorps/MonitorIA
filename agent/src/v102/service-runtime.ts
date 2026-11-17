@@ -572,6 +572,15 @@ async function tickClipsV102(this: V102Service) {
   // verifying new RTSP segments and durable pinning. This disables ALL clip
   // delivery for the pilot and never modifies the cloud queue. Default ON.
   if (process.env.MONITORIA_CLIP_POLLING_ENABLED === "false") return;
+  const singleCanaryRequestId = process.env.MONITORIA_SINGLE_CLIP_CANARY_REQUEST_ID?.trim() ?? "";
+  if (singleCanaryRequestId) {
+    // A typo is fail-closed: never fall back to the historic FIFO queue.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(singleCanaryRequestId)) {
+      this.logger.warn("ID de clipe canário inválido; fila comum não será consultada.");
+      return;
+    }
+    if (this.__v102SingleClipClaimAttempted) return;
+  }
   // Two overlapping polls could both observe a free slot while waiting on
   // the API and claim more jobs than the CPU budget permits.
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token || this.__v102ClipTickBusy) return;
@@ -579,7 +588,9 @@ async function tickClipsV102(this: V102Service) {
   try {
     const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
     const started: Map<Promise<void>, number> = this.__v102ClipWorkerStarted ??= new Map();
-    const maxWorkers = Math.min(concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4), videoWorkCapacity());
+    const maxWorkers = singleCanaryRequestId
+      ? 1
+      : Math.min(concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4), videoWorkCapacity());
     let free = Math.max(0, maxWorkers - workers.size);
     if (free === 0 && workers.size) {
       const oldest = Math.max(0, ...[...started.values()].map(v => Date.now() - v));
@@ -592,7 +603,17 @@ async function tickClipsV102(this: V102Service) {
     while (free > 0) {
       let payload: any;
       try {
-        payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
+        if (singleCanaryRequestId) {
+          // Exactly one authorized network claim per process, even if the
+          // API rejects it. Never retry by falling back to the normal FIFO.
+          this.__v102SingleClipClaimAttempted = true;
+          payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/claim-one", {
+            method: "POST",
+            body: JSON.stringify({ requestId: singleCanaryRequestId }),
+          });
+        } else {
+          payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
+        }
       } catch (error) {
         const failure = classify(error);
         if (failure === "unauthorized") this.handleUnauthorized();
@@ -621,6 +642,7 @@ async function tickClipsV102(this: V102Service) {
       started.set(task, Date.now());
       this.logger.info(`Worker de clipe iniciado: ativos=${workers.size}/${maxWorkers}.`);
       free -= 1;
+      if (singleCanaryRequestId) return;
     }
   } finally {
     this.__v102ClipTickBusy = false;
