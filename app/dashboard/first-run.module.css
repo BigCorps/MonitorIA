@@ -105,72 +105,95 @@
 .firstRunHeading h2 { margin: 7px 0; color: #17243a; font-size: 24px; letter-spacing: -0.035em; }
 .firstRunHeading p { margin: 0; color: #718197; font-size: 11px; line-height: 1.65; }
 
-.recordingStartCard {
+.connectOptionTitle {
   margin-top: 20px;
-  padding: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 22px;
+  padding: 18px 20px;
   border: 1px solid #9fe1d1;
   border-radius: 16px;
   background: linear-gradient(135deg, #effcf8, #f8fffd);
-  box-shadow: 0 12px 30px rgba(15, 128, 94, 0.08);
 }
 
-.recordingStartCard > div {
-  min-width: 0;
-}
-
-.recordingStartCard span,
 .connectOptionTitle > span {
   display: block;
-  color: #16866f;
+  color: #087f6a;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.connectOptionTitle h3 {
+  margin: 6px 0;
+  color: #173c34;
+  font-size: 20px;
+}
+
+.connectOptionTitle p {
+  margin: 0;
+  color: #526f69;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.connectGrid {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 0.88fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* A gravação permanece acessível, mas não concorre com a instalação principal. */
+.recordingStartCard {
+  margin-top: 28px;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border: 1px solid #dfe9ee;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+.recordingStartCard > div { min-width: 0; }
+.recordingStartCard span {
+  display: block;
+  color: #718197;
   font-size: 8px;
   font-weight: 900;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
 }
-
-.recordingStartCard h3,
-.connectOptionTitle h3 {
-  margin: 5px 0;
-  color: #173c34;
-  font-size: 17px;
+.recordingStartCard h3 {
+  margin: 6px 0;
+  color: #29435d;
+  font-size: 15px;
 }
-
-.recordingStartCard p,
-.connectOptionTitle p {
+.recordingStartCard p {
   margin: 0;
   color: #657b76;
   font-size: 10px;
   line-height: 1.6;
 }
-
-.recordingStartCard :global(.panel-primary-action) {
+.recordingLink {
   flex: 0 0 auto;
-  min-width: 190px;
+  padding: 11px 14px;
+  border: 1px solid #b5c8cf;
+  border-radius: 10px;
+  background: #fff;
+  color: #295566;
+  font-size: 11px;
+  font-weight: 800;
   text-align: center;
+  text-decoration: none;
 }
-
-.connectOptionTitle {
-  margin-top: 26px;
-  padding-top: 22px;
-  border-top: 1px solid #e4ecef;
+.recordingLink:hover { background: #f0f7f7; }
+.recordingLink:focus-visible { outline: 3px solid #57e6c7; outline-offset: 2px; }
+.cloudSupportNote {
+  margin: 16px 0 0;
+  color: #657b76;
+  font-size: 10.5px;
+  line-height: 1.6;
 }
-
-.connectGrid {
-  margin-top: 16px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(270px, 0.65fr);
-  gap: 28px;
-  align-items: start;
-}
-
-/* Alinha o card de instalação com o topo do conteúdo no desktop,
-   aproveitando o espaço ao lado do título sem criar altura vazia. */
-.firstRunBody:has(.connectGrid) .connectAside {
-  margin-top: -82px;
-}
+.cloudSupportNote a { color: #087f6a; font-weight: 800; text-decoration: underline; }
 
 .connectMain,
 .connectAside { min-width: 0; }
@@ -179,9 +202,9 @@
   display: grid;
   gap: 12px;
   padding: 18px;
-  border: 1px solid #dfe9ee;
+  border: 1px solid #b6e8dc;
   border-radius: 14px;
-  background: #f8fbfc;
+  background: #f4fcfa;
 }
 
 .asideTitle { display: grid; gap: 4px; }
@@ -307,13 +330,10 @@
     flex-direction: column;
   }
 
-  .recordingStartCard :global(.panel-primary-action) {
-    width: 100%;
-  }
+  .recordingLink { width: 100%; }
 
   .connectGrid { grid-template-columns: 1fr; }
   .connectAside { order: -1; }
-  .firstRunBody:has(.connectGrid) .connectAside { margin-top: 0; }
 }
 
 @media (max-width: 520px) {

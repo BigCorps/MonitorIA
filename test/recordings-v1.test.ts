@@ -323,20 +323,24 @@ rc3Test(
 );
 
 rc3Test(
-  "onboarding oferece teste com gravação antes da configuração das câmeras",
+  "onboarding mantém gravações após a instalação local, como alternativa acessível",
   () => {
     const recordingCta =
-      firstRunUi.indexOf("Teste agora com uma gravação");
+      firstRunUi.indexOf("ALTERNATIVA · SEM INSTALAÇÃO");
 
     const cameraSetup =
-      firstRunUi.indexOf("connectGrid");
+      firstRunUi.indexOf("styles.connectGrid");
 
     rc3Assert.ok(recordingCta >= 0);
     rc3Assert.ok(cameraSetup >= 0);
-    rc3Assert.ok(recordingCta < cameraSetup);
+    rc3Assert.ok(cameraSetup < recordingCta);
     rc3Assert.match(
       firstRunUi,
       /Testar com uma gravação/,
+    );
+    rc3Assert.match(
+      firstRunUi,
+      /href="\/dashboard\/recordings"/,
     );
   },
 );

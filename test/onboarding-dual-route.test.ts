@@ -229,9 +229,27 @@ test("local computer route keeps installer, pairing code and discovery intact", 
   assert.match(firstRunSetup, /<InstallerPlatformActions \/>/);
   assert.match(firstRunSetup, /<SitePairingCode \/>/);
   assert.match(firstRunSetup, /<DiscoveryPanel[\s\S]*onboarding[\s\S]*hasAgent=\{agentPaired\}/);
-  assert.match(firstRunSetup, /Abra a MonitorIA no computador da loja/);
-  assert.match(firstRunSetup, /Teste agora com uma gravação/);
+  assert.match(firstRunSetup, /Instale a MonitorIA no computador da loja/);
+  assert.match(firstRunSetup, /Testar com uma gravação/);
   assert.match(chooser, /data-testid="local-route">\{localRoute\}/);
+});
+
+test("onboarding dá prioridade à câmera ao vivo e mantém alternativas visíveis", () => {
+  assert.match(firstRunSetup, /Conecte sua primeira câmera e comece o teste grátis/);
+  assert.match(firstRunSetup, /RECOMENDADO · TESTE COM CÂMERA AO VIVO/);
+  assert.match(firstRunSetup, /ALTERNATIVA · SEM INSTALAÇÃO/);
+  assert.match(firstRunSetup, /Quero conectar minha câmera ao vivo/);
+  assert.ok(
+    firstRunSetup.indexOf("styles.connectGrid") < firstRunSetup.indexOf("styles.recordingStartCard"),
+    "a instalação deve aparecer antes das gravações",
+  );
+  assert.match(firstRunSetup, /href="\/dashboard\/recordings"/);
+  assert.match(firstRunSetup, /SitePairingCode/);
+  assert.match(chooser, /initialRoute \?\? "local_computer"/);
+  assert.match(chooser, /data-testid="local-route">\{localRoute\}/);
+  assert.match(chooser, /Consultar conexão sem computador/);
+  assert.match(chooser, /CloudAssistant/);
+  assert.doesNotMatch(chooser, /<div className=\{styles\.routeGrid\}/);
 });
 
 test("flag OFF renders the current first access exactly as before", () => {

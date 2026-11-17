@@ -13,8 +13,8 @@ test("instalador não coleta câmeras nem credenciais e a conexão fica no onboa
   assert.doesNotMatch(installer, /Encontrar câmeras automaticamente/);
   assert.doesNotMatch(installer, /cameraHost/);
   assert.match(firstRun, /SitePairingCode/);
-  assert.match(firstRun, /Use o código quando for solicitado/);
-  assert.match(firstRun, /Gere o código quando a MonitorIA solicitar/);
+  assert.match(firstRun, /Gere o código de conexão no painel/);
+  assert.match(firstRun, /O código é criado neste painel, não no instalador/);
   assert.match(cli, /if \(!input\.username\)/);
   assert.match(cli, /callAgent\("discovery\.configure"/);
 });
