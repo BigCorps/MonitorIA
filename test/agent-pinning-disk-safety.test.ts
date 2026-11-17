@@ -118,3 +118,15 @@ test("cópia convencional continua disponível quando hardlink está desligado",
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("canario de captura nao reivindica backlog de clipes na nuvem", async () => {
+  const runtime = await readFile(
+    new URL("../agent/src/v102/service-runtime.ts", import.meta.url), "utf8",
+  );
+  const guard = 'if (process.env.MONITORIA_CLIP_POLLING_ENABLED === "false") return;';
+  const functionStart = runtime.indexOf("async function tickClipsV102");
+  const polling = runtime.indexOf('"/api/agent/v2/clips/pending"', functionStart);
+  const disabled = runtime.indexOf(guard, functionStart);
+  assert.ok(functionStart >= 0 && disabled > functionStart && polling > disabled,
+    "capture-only flag must be checked before the first cloud claim");
+});
