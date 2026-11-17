@@ -99,6 +99,7 @@ test("erro de spawn libera slot e permite recuperação",async()=>{
 test("remoção explícita de .pinning espera o builder público durante backlog e uso ativo", async () => {
   installV103EarlyEvidencePinning();
   const f = await fixture();
+  // Regression: the backend event UUID must NOT be used as the local pinning directory key.
   const directory = path.join(f.internal.evidenceRoot, "event.pinning");
   await mkdir(directory, { recursive: true });
   const source = path.join(directory, "source.ts"); await writeFile(source, "pinned evidence");
@@ -109,8 +110,8 @@ test("remoção explícita de .pinning espera o builder público durante backlog
   const hold = deferred(), entered = deferred(), running = deferred(), finish = deferred();
   process.env.MONITORIA_LOCAL_VIDEO_CONCURRENCY = "1";
   const blocker = withEvidenceWorker(async () => { entered.resolve(); await hold.promise; }); await entered.promise;
-  f.internal.buildClipFromSegments = async () => { running.resolve(); await finish.promise; assert.equal(await readFile(source,"utf8"),"pinned evidence"); return {path:source}; };
-  const build = buffer.buildClip({...f.request,agentEventId:"event"});
+  f.internal.buildClipFromSegments = async (_request: unknown, selected: Array<{path: string}>) => { running.resolve(); await finish.promise; assert.equal(selected[0]?.path, source, "clip must read local Agent pinning, not cloud ID / rolling buffer"); assert.equal(await readFile(source,"utf8"),"pinned evidence"); return {path:source}; };
+  const build = buffer.buildClip({...f.request,eventId:"cloud-event-distinct-from-local",agentEventId:"event"});
   for(let i=0;i<100&&!isVideoPathProtected(source);i++) await new Promise(r=>setTimeout(r,5));
   assert.equal(isVideoPathProtected(source),true);
   let removed = false; const removal = buffer.removePreservedClip("event").then(()=>{removed=true;});
