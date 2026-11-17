@@ -88,7 +88,7 @@
 - `infra/cloud-assisted/*` na branch piloto, porque **nem tudo está mesclado na main**.
 - `src/lib/camera-product-state-data.ts` e `src/camera/recovery-diagnosis.ts`: painel usa imagem/entitlement/perfil/monitor como sinais separados.
 - `supabase/migrations/*cloud*assisted*`: conferir migrações aplicadas antes de editar dados.
-- Provisionador (PR #159): `src/cloud-assisted/{provisioner-protocol,provisioner-server,sealed-link}.ts`, `app/api/internal/cloud-provisioner/{claim,complete}/route.ts`, `app/api/admin/cloud-assisted/[requestId]/provisioner/route.ts`, `app/internal/cloud-connections/*`, `infra/cloud-assisted/{provisionerd.py,monitoria-cloud-provisioner.service}`, `supabase/migrations/20261117200000_cloud_provisioner_jobs.sql` (não aplicada).
+- Provisionador (PR #159): `src/cloud-assisted/{provisioner-protocol,provisioner-server,sealed-link}.ts`, `app/api/internal/cloud-provisioner/{claim,complete}/route.ts`, `app/api/admin/cloud-assisted/[requestId]/provisioner/route.ts`, `app/internal/cloud-connections/*`, `infra/cloud-assisted/{provisionerd.py,monitoria-cloud-provisioner.service}`, `supabase/migrations/20261117202034_cloud_provisioner_jobs.sql` (não aplicada).
 
 ## 5. Prompt de retomada para qualquer agente
 
@@ -124,7 +124,7 @@ Revisão independente (agente separado) sem achados altos; os 5 médios e 8 baix
 
 ### 6.3 Bloqueios (exigem aprovação explícita do responsável)
 
-1. **Aplicar** `supabase/migrations/20261117200000_cloud_provisioner_jobs.sql` no projeto `xwejfayeackbrilipgrj` (só cria tabelas/RPCs novas; não toca nas existentes).
+1. **CONCLUÍDO 17/11/2026:** migração `supabase/migrations/20261117202034_cloud_provisioner_jobs.sql` aplicada no projeto `xwejfayeackbrilipgrj` com o identificador registrado `20261117202034` (tool Supabase atribuiu uma versão distinta do arquivo original). Tabelas privadas `cloud_provisioner_jobs`, `cloud_provisioner_nonces` criadas sem registros iniciais; 6 RPCs públicas com EXECUTE só para `service_role`; RLS ligado, anon/autenticado sem leitura/execução. Não reaplicar.
 2. **Variáveis na Vercel, primeiro só Preview:** `MONITORIA_CLOUD_PROVISIONER_ENABLED=true`, `MONITORIA_CLOUD_PROVISIONER_VM_ID=datavirtua-01`, `MONITORIA_CLOUD_PROVISIONER_SECRET=<gerado na VM, passo 3 abaixo>`. Sem elas tudo responde 404 e a Central esconde as ações de VM.
 3. **Instalação única do daemon na VM** (última ação por SSH; depois, novos clientes são conectados pelo painel).
 4. Preview tem proteção SSO: o daemon só fala com Preview `monitoria-*-ithiels-projects.vercel.app` usando o segredo de bypass da Vercel em arquivo root 0600. O Agent continua pareando contra `https://monitoria.cam` (mesmo banco).
@@ -166,7 +166,7 @@ Nenhuma migração executada, daemon não instalado, nenhum serviço da VM alter
 
 ### 6.6 Próxima tarefa exata
 
-Com aprovação: aplicar a migração, configurar as variáveis **só no Preview** da branch, instalar o daemon (6.4) apontando para o Preview e homologar o gate da P1: **um pedido RTMP de teste conectado pelo painel sem SSH**, sem alterar a Potengi (conferir `systemctl status` dela antes/depois) e sem cruzar tenants. Testar também: usuário não operador e conta sem MFA (404/403), VM desligada (jobs expiram sem travar), `stop`/`start` só do tenant de teste. Só depois propor merge.
+Próximo passo condicionado a aprovação: configurar as variáveis **só no Preview** da branch, instalar o daemon (6.4) apontando para o Preview e homologar o gate da P1: **um pedido RTMP de teste conectado pelo painel sem SSH**, sem alterar a Potengi (conferir `systemctl status` dela antes/depois) e sem cruzar tenants. Testar também: usuário não operador e conta sem MFA (404/403), VM desligada (jobs expiram sem travar), `stop`/`start` só do tenant de teste. Só depois propor merge.
 
 ## 7. Diário de execução
 
@@ -175,7 +175,7 @@ Com aprovação: aplicar a migração, configurar as variáveis **só no Preview
 | 17/11/2026 | Potengi / piloto VM remoto | RTMP recebido, MediaMTX + Agent ativos, `discover found=1 connected=1`, imagem e heartbeat na API | Provisionamento ainda manual; perfil/entitlement e análise contínua não validados |
 | 17/11/2026 | Documento de continuidade | Plano, código-fonte e gates registrados na main | Implementar P0/P1 |
 | 17/11/2026 | Central P1 read-only na PR #159 (DRAFT) | 4 arquivos adicionados em branch isolada, rota + helper + CSS + testes; sem build validada | Validar typecheck/testes e criar provisionador com segurança |
-| 17/11/2026 | Claude Code / Central validada + provisionador de saída (PR #159, branch) | `npm run check` OK; 77/78 TS (1 pulado: Docker); 30/30 Python; SQL em PGlite; revisão independente corrigida (`3db110e`). Commits `71b72b4`…`37085b8` + merge da main | Aprovar migração e variáveis Preview; instalar daemon (6.4); homologar 1 cliente pelo painel |
+| 17/11/2026 | Supabase — migração aplicada | `cloud_provisioner_jobs` versão `20261117202034` no banco; RLS, grants e 6 RPCs checadas; fila zerada. Nenhuma ativação do daemon ou Vercel | Validar Preview e VM; não reaplicar migração |\n| 17/11/2026 | Claude Code / Central validada + provisionador de saída (PR #159, branch) | `npm run check` OK; 77/78 TS (1 pulado: Docker); 30/30 Python; SQL em PGlite; revisão independente corrigida (`3db110e`). Commits `71b72b4`…`37085b8` + merge da main | Aprovar migração e variáveis Preview; instalar daemon (6.4); homologar 1 cliente pelo painel |
 | 17/11/2026 | Claude Code / bloqueios pré-homologação (PR #159, branch) | Agent fixado `cloud-link-782dd740` para novos tenants (`576ab1b`); UUID da câmera pelo banco (`65c8971`); `npm run check` OK; 81/82 TS (1 pulado: Docker); 38/38 Python; Potengi: 1 Agent e 1 câmera candidata (consulta só-leitura) | 6.4.2 (leitura) na VM; aprovar migração/variáveis; instalar daemon |
 
 **Regras de manutenção:** não versionar segredos, IP privado de cliente, URL RTMP de câmera ou tokens; não marcar checkbox sem evidência; especificar sempre se a alteração está na branch, `main`, preview ou produção e se a VM foi modificada de fato.

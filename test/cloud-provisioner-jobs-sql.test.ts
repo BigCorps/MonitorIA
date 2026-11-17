@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { assistedDb, uuid } from "./support/cloud-assisted-db.js";
 
-const migration = readFileSync(new URL("../supabase/migrations/20261117200000_cloud_provisioner_jobs.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261117202034_cloud_provisioner_jobs.sql", import.meta.url), "utf8");
 const VM = "datavirtua-01";
 const SIG = "a".repeat(64);
 const nonce = (n: number) => `nonce-${String(n).padStart(20, "0")}`;

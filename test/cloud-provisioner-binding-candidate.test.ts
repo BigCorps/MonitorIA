@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { assistedDb, uuid } from "./support/cloud-assisted-db.js";
 
-const migration = readFileSync(new URL("../supabase/migrations/20261117200000_cloud_provisioner_jobs.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261117202034_cloud_provisioner_jobs.sql", import.meta.url), "utf8");
 
 // Regressão do piloto Potengi: discover retornou found=1, connected=1 e connectedCameraIds=[].
 // O UUID real precisa vir do banco, restrito a organização + Agent + instalação, nunca inventado.
