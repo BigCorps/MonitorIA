@@ -70,6 +70,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
+      - name: Restore pinned dependencies after clean checkout
+        run: npm ci
+
       - name: Typecheck exact PR source
         run: npx tsc --noEmit -p agent/tsconfig.json
 
