@@ -377,7 +377,10 @@ export class GlobalVideoDiskBudget {
    * Ordem de sacrifício:
    *   1) ring-buffer;
    *   2) evidência de vídeo não pinada;
-   *   3) *.pinning, somente se ainda faltar a reserva mínima para fila/fotos.
+   *   3) *.pinning, ONLY with explicit emergency opt-in. By default
+   *      unresolved cloud clip evidence is never deleted on ENOSPC.
+   *      With MONITORIA_PINNING_DISK_GUARD enabled on the Agent, new pinned
+   *      copies pause before reaching the shared filesystem reserve.
    *
    * A fila/fotos de acontecimentos nunca fazem parte deste orçamento.
    */
@@ -400,14 +403,18 @@ export class GlobalVideoDiskBudget {
     after = await this.stats();
     if (after.filesystemFreeBytes >= after.reservedFreeBytes) return;
 
-    // Último recurso: se nem ring nem evidência comum devolveram espaço
-    // suficiente, a continuidade do recibo/fotos prevalece sobre vídeo.
-    await this.prune(
-      Number.POSITIVE_INFINITY,
-      Number.POSITIVE_INFINITY,
-      true,
-      true,
-    );
+    // Never sacrifice unresolved .pinning automatically. This is footage
+    // that may already be the only surviving source of a pending cloud clip.
+    // An operator may explicitly enable the old last-resort policy for a
+    // specific deployment, accepting potential irreversible video loss.
+    if (process.env.MONITORIA_ALLOW_PINNING_EVICTION_ON_ENOSPC === "true") {
+      await this.prune(
+        Number.POSITIVE_INFINITY,
+        Number.POSITIVE_INFINITY,
+        true,
+        true,
+      );
+    }
   }
 
   async stats() {
