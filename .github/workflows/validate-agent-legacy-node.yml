@@ -9,10 +9,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   node-legacy:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-legacy-cpu-node-fallback'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -71,6 +72,36 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable Node self-test failed' }
           "NODE_VERSION=$version" | Out-File -Append $env:GITHUB_ENV
 
+      - name: Windows service smoke test using genuine signed 1.0.6 installation
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download agent-v1.0.6 --repo BigCorps/MonitorIA-Downloads --pattern MonitorIA-Setup.exe --output "$env:RUNNER_TEMP\official-monitoria-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Official public 1.0.6 installer unavailable' }
+          $installer = "$env:RUNNER_TEMP\official-monitoria-setup.exe"
+          $sig = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($sig.Status -ne 'Valid') { throw 'Official installer signature invalid' }
+          $p = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Official 1.0.6 setup failed: $($p.ExitCode)" }
+          $service = Get-Service -Name MonitorIAAgent -ErrorAction Stop
+          if ($service.Status -ne 'Stopped') { Stop-Service -Name MonitorIAAgent -ErrorAction Stop }
+          $root = Join-Path $env:ProgramData 'MonitorIA'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $sentinel = Join-Path $root 'legacy-fallback-ci-preservation.txt'
+          'not-to-be-deleted' | Set-Content -LiteralPath $sentinel
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File compat/windows-legacy/dist/package/install-compat.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Node service compatibility install failed' }
+          if ((Get-Service MonitorIAAgent).Status -ne 'Running') { throw 'Node service did not remain running' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File compat/windows-legacy/dist/package/rollback-compat.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'XML rollback failed' }
+          if (-not (Test-Path -LiteralPath $sentinel)) { throw 'The installed Agent local data was not preserved' }
+          if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'MonitorIA\monitoria-service.xml.bun106.bak')) {
+            throw 'Rollback left an unclaimed backup'
+          }
+          Write-Host 'WinSW install, service start, diagnose, rollback, and local state preservation passed.'
+
       - name: Create immutable pilot-only archive with SHA256
         shell: pwsh
         run: |
@@ -80,12 +111,15 @@ jobs:
           "Node: $env:NODE_VERSION; pilot-only, no release, no signing of application JS, official Node signed" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           "SHA256: $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
 
-      - name: Upload private CI artifact only — NEVER public release
-        uses: actions/upload-artifact@v4
-        with:
-          name: MonitorIA-106-Node22-Legacy-Windows-PILOT
-          path: |
-            compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip
-            compat/windows-legacy/dist/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 7
+      - name: Publish draft in PRIVATE MonitorIA repository (no public download change)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "agent-v106-node22-legacy-busybee-$($env:GITHUB_SHA.Substring(0,12))"
+          $zip = 'compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip'
+          $hashes = 'compat/windows-legacy/dist/SHA256SUMS.txt'
+          gh release create $tag $zip $hashes --repo BigCorps/MonitorIA --target $env:GITHUB_SHA --draft --prerelease --title 'MonitorIA 1.0.6 Node Windows legacy - PRIVATE PILOT' --notes 'EXPERIMENTAL - Windows legacy CPU compatibility for Busy Bee only. Node22 runtime from official nodejs.org SHA256 + Authenticode verified. Service installation & rollback tested on CI Windows; real non-AVX CPU and real camera NOT yet homologated. Do not distribute publicly or merge into official release.'
+          if ($LASTEXITCODE -ne 0) { throw 'Private draft release upload failed; no public release is available' }
+          Write-Host "Private draft release created: $tag"
