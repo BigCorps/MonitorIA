@@ -1062,8 +1062,11 @@ export function installV103EarlyEvidencePinning() {
               signal: request.signal,
               requestId:
                 request.requestId,
+              // .pinning is indexed by the LOCAL Agent event ID, not the
+              // server-side event UUID. Cloud and local IDs are distinct for
+              // all current Emerson pending clip requests.
               eventId:
-                request.eventId,
+                String(request.agentEventId),
               clipStartsAt:
                 request.clipStartsAt,
               clipEndsAt:
