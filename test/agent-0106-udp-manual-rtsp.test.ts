@@ -75,7 +75,7 @@ test("v102 discovery override honors manual RTSP without LAN probing and with pr
  assert.match(entrypoint,/installV102Runtime\(\)/);
  assert.match(runtime,/proto\.runDiscovery = runDiscoveryV102/);
  assert.match(runtime,/discoverManualRtspStream\(\{/);
- assert.match(runtime,/manual \? \[await discoverManualRtspStream/);
+ assert.match(runtime,/manual\s*\?\s*\[await discoverManualRtspStream/);
  assert.match(runtime,/manual \? \[\] : await discoverDevices/);
  assert.match(runtime,/privateIpv4\(manual\.hostname\)/);
  assert.match(runtime,/manual\.username \|\| manual\.password/);
