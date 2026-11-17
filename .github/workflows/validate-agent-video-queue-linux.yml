@@ -9,6 +9,7 @@ on:
       - "test/agent-video-work-queue.test.ts"
       - "test/agent-video-source-lifetime.test.ts"
       - "test/agent-video-openh264-lab.test.ts"
+      - "test/agent-clip-backlog-safety.test.ts"
       - "agent/src/clip-buffer.ts"
       - ".github/workflows/validate-agent-video-queue-linux.yml"
   workflow_dispatch:
@@ -60,7 +61,7 @@ jobs:
       - name: Real-process FIFO test without RTSP or customer data
         run: |
           set -euo pipefail
-          node --import tsx --test test/agent-video-work-queue.test.ts test/agent-video-source-lifetime.test.ts
+          node --import tsx --test test/agent-video-work-queue.test.ts test/agent-video-source-lifetime.test.ts test/agent-clip-backlog-safety.test.ts
 
       - name: Build standard Linux v1.0.6 Agent (not PDV pilot)
         working-directory: agent
