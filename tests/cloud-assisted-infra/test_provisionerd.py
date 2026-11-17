@@ -1,0 +1,142 @@
+import copy, importlib.util, json, pathlib, sys, tempfile, time, unittest
+from unittest import mock
+BASE = pathlib.Path(__file__).resolve().parents[2] / 'infra/cloud-assisted'
+sys.path.insert(0, str(BASE))
+spec = importlib.util.spec_from_file_location('provisionerd', BASE / 'provisionerd.py')
+p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
+
+SECRET = b'k' * 32
+VM = 'datavirtua-01'
+def uid(n): return f'00000000-0000-4000-8000-{n:012d}'
+POTENGI = uid(900)
+
+def envelope(op='verify', **over):
+    now = int(time.time())
+    env = {'v': 1, 'jobId': uid(1), 'vmId': VM, 'requestId': uid(2), 'organizationId': uid(3),
+           'installationId': None if op == 'provision_rtmp_link' else uid(4), 'operation': op,
+           'args': {'recipientPublicKey': 'B' + 'A' * 86} if op == 'reveal_link' else {},
+           'issuedAt': now, 'expiresAt': now + 600}
+    env.update(over)
+    return env
+
+def settings(protected=()):
+    return {'vmId': VM, 'apiBase': p.API_BASE, 'secret': SECRET, 'protected': set(protected), 'publicHost': '45.231.133.85'}
+
+def inventory(n=1):
+    return {'sshCidr': '8.8.8.8/32', 'installations': [{
+        'installationId': uid(100 + i), 'organizationId': uid(200 + i), 'networkSlot': i + 1, 'storageGiB': 4,
+        'backend': [{'host': 'monitoria.cam', 'addresses': ['1.1.1.1']}],
+        'sources': [{'sourceId': uid(300 + i), 'protocol': 'rtmp', 'port': 1935, 'ingestMode': 'push_rtmp_link', 'ingressPort': 444 if i == 0 else 21000 + i - 1}]}
+        for i in range(n)]}
+
+class EnvelopeTests(unittest.TestCase):
+    def test_valid_signed_envelope_accepted(self):
+        env = envelope()
+        self.assertEqual(p.validate_envelope(env, p.sign_job(env, SECRET), SECRET, VM), env)
+
+    def test_tampering_wrong_vm_expiry_and_unknown_operations_rejected(self):
+        env = envelope(); sig = p.sign_job(env, SECRET)
+        for mutate in [lambda e: e.update(installationId=uid(9)), lambda e: e.update(operation='shell'),
+                       lambda e: e.update(args={'cmd': 'id'}), lambda e: e.update(extra=1)]:
+            bad = copy.deepcopy(env); mutate(bad)
+            with self.assertRaises(p.JobError): p.validate_envelope(bad, sig, SECRET, VM)
+        for bad in [envelope(vmId='other-vm'), envelope(operation='rm'), envelope(args={'x': 1}),
+                    envelope(op='provision_rtmp_link', installationId=uid(4)), envelope(installationId=None),
+                    envelope(expiresAt=int(time.time()) + 3600)]:
+            with self.assertRaises(p.JobError) as ctx: p.validate_envelope(bad, p.sign_job(bad, SECRET), SECRET, VM)
+            self.assertEqual(ctx.exception.code, 'job_rejected')
+        old = envelope(issuedAt=int(time.time()) - 700, expiresAt=int(time.time()) - 10)
+        with self.assertRaises(p.JobError) as ctx: p.validate_envelope(old, p.sign_job(old, SECRET), SECRET, VM)
+        self.assertEqual(ctx.exception.code, 'job_expired')
+        with self.assertRaises(p.JobError): p.validate_envelope(env, p.sign_job(env, b'x' * 32), SECRET, VM)
+
+    def test_canonical_json_matches_typescript_contract(self):
+        self.assertEqual(p.canonical({'b': 1, 'a': {'d': None, 'c': 'x'}}), '{"a":{"c":"x","d":null},"b":1}')
+        with self.assertRaises(ValueError): p.canonical({'a': 'ação'})
+        with self.assertRaises(ValueError): p.canonical({'a': 'x\n'})
+        with self.assertRaises(ValueError): p.canonical({'a': 1.5})
+
+class RunOnceTests(unittest.TestCase):
+    def run_job(self, env, sig=None, protected=(), extra=None, executor=None):
+        sent = []
+        job = {'envelope': env, 'signature': sig or p.sign_job(env, SECRET), **(extra or {})}
+        def transport(s, path, body):
+            sent.append((path, body)); return {'job': job} if path.endswith('/claim') else {'ok': True}
+        with tempfile.TemporaryDirectory() as d:
+            ledger = pathlib.Path(d) / 'ledger.json'
+            with mock.patch.object(p.cloudctl, 'atomic', lambda path, data, mode=0o600: pathlib.Path(path).write_text(data)):
+                first = p.run_once(settings(protected), transport, executor or (lambda e, c, s: {'installationId': e['installationId']}), ledger)
+                second = p.run_once(settings(protected), transport, executor or (lambda e, c, s: {}), ledger)
+        return first, second, sent, job
+
+    def test_replay_of_same_job_is_rejected_and_secrets_dropped(self):
+        env = envelope(op='provision_rtmp_link')
+        first, second, sent, job = self.run_job(env, extra={'installationId': uid(4), 'pairingCode': 'ABCD-1234'},
+                                                executor=lambda e, c, s: {'installationId': c['installationId']})
+        self.assertTrue(first['ok']); self.assertEqual(second, {'jobId': uid(1), 'ok': False, 'errorCode': 'job_rejected'})
+        self.assertNotIn('pairingCode', json.dumps(sent))
+        self.assertNotIn('pairingCode', job)
+
+    def test_internal_errors_never_leak_text(self):
+        def boom(e, c, s): raise RuntimeError('rtmp://secret@host/path')
+        first, _, sent, _ = self.run_job(envelope(), executor=boom)
+        self.assertEqual(first['errorCode'], 'internal'); self.assertNotIn('secret', json.dumps(sent))
+
+    def test_protected_installation_only_allows_verify(self):
+        for op in ['start', 'stop', 'reveal_link']:
+            env = envelope(op=op, installationId=POTENGI)
+            with self.assertRaises(p.JobError): p.execute(env, {}, settings([POTENGI]))
+        with self.assertRaises(p.JobError):
+            p.op_provision(envelope(op='provision_rtmp_link'), {'installationId': POTENGI, 'pairingCode': 'ABCDEF'}, settings([POTENGI]))
+
+    def test_mismatched_server_installation_rejected(self):
+        first, _, _, _ = self.run_job(envelope(), extra={'installationId': uid(77)})
+        self.assertEqual(first['errorCode'], 'installation_mismatch')
+
+class InventoryTests(unittest.TestCase):
+    def test_new_tenant_appended_without_touching_existing_rows(self):
+        spec = inventory(2); before = copy.deepcopy(spec)
+        row = p.build_link_row(spec, uid(5), uid(6))
+        self.assertEqual(spec, before)
+        self.assertEqual(row['networkSlot'], 3); self.assertEqual(row['sources'][0]['ingressPort'], 21001)
+        self.assertNotIn('address', row['sources'][0]); self.assertEqual(row['backend'], spec['installations'][0]['backend'])
+        revised = copy.deepcopy(spec); revised['installations'].append(row)
+        p.cloudctl.validate(revised)
+        self.assertEqual(revised['installations'][:2], before['installations'])
+
+    def test_capacity_limits_enforced(self):
+        with self.assertRaises(p.JobError) as ctx: p.capacity_check(inventory(6))
+        self.assertEqual(ctx.exception.code, 'capacity_unavailable')
+        spec = inventory(5); spec['installations'].append(p.build_link_row(spec, uid(5), uid(6)))
+        with self.assertRaises(ValueError): p.cloudctl.validate(spec | {'installations': spec['installations'] + [p.build_link_row(spec, uid(7), uid(8))]})
+
+    def test_link_relay_is_created_once_and_never_rotated(self):
+        row = inventory(1)['installations'][0]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(p.cloudctl, 'ROOT', pathlib.Path(d)), \
+                mock.patch.object(p.cloudctl, 'atomic', lambda path, data, mode=0o600: (pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True), pathlib.Path(path).write_text(data))):
+            p.ensure_link_relay(row); first = (pathlib.Path(d) / row['installationId'] / 'relay.json').read_text()
+            p.ensure_link_relay(row); self.assertEqual(first, (pathlib.Path(d) / row['installationId'] / 'relay.json').read_text())
+            config = json.loads(first)
+            self.assertEqual(len(p.link_paths(config)), 1); self.assertFalse(config['api']); self.assertFalse(config['hls'])
+
+class SealTests(unittest.TestCase):
+    def test_sealed_link_roundtrip_when_cryptography_available(self):
+        try:
+            from cryptography.hazmat.primitives.asymmetric import ec
+            from cryptography.hazmat.primitives import hashes
+            from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        except ImportError:
+            self.skipTest('cryptography not installed')
+        import base64
+        browser = ec.generate_private_key(ec.SECP256R1())
+        pub = base64.urlsafe_b64encode(browser.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)).decode().rstrip('=')
+        sealed = p.seal_for_browser('rtmp://45.231.133.85:21000/live/' + 'a' * 43, pub, uid(1))
+        d = lambda s: base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
+        peer = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), d(sealed['epk']))
+        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=uid(1).encode(), info=b'monitoria-cloud-link/v1').derive(browser.exchange(ec.ECDH(), peer))
+        self.assertTrue(AESGCM(key).decrypt(d(sealed['iv']), d(sealed['ct']), uid(1).encode()).decode().endswith('a' * 43))
+
+if __name__ == '__main__':
+    unittest.main()
