@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   closedPinningSourcesV103,
   mayCopyPinnedSegmentV103,
   pinnedSpaceReserveV103,
+  persistClosedPinnedSegmentV103,
 } from "../agent/src/v103/pinning-storage-safety.js";
 
 const GIB = 1024 ** 3;
@@ -64,4 +67,54 @@ test("pressão de disco não pode apagar .pinning sem opt-in explícito", async 
   assert.match(early, /requirePinnedWriteReserveV103\(session\.directory, segment\.bytes\)/);
   assert.match(early, /closedPinningSourcesV103\(segments, currentFileNames\)/);
   assert.match(early, /pinning_disk_reserve_exhausted/);
+});
+
+test("links físicos entre acontecimentos conservam TS após poda do ring e de outro pin", {
+  skip: process.platform === "win32",
+}, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "monitoria-hardlink-pinning-"));
+  try {
+    const ring = path.join(root, "ring");
+    const a = path.join(root, "a.pinning");
+    const b = path.join(root, "b.pinning");
+    await Promise.all([mkdir(ring), mkdir(a), mkdir(b)]);
+    const file = "1730000000000-000000.ts";
+    const src = path.join(ring, file);
+    const destA = path.join(a, file);
+    const destB = path.join(b, file);
+    await writeFile(src, "closed immutable synthetic TS");
+
+    assert.equal(await persistClosedPinnedSegmentV103(src, destA, true), "hardlink");
+    assert.equal(await persistClosedPinnedSegmentV103(src, destB, true), "hardlink");
+    const [stA, stB] = await Promise.all([stat(destA), stat(destB)]);
+    assert.equal(stA.ino, stB.ino);
+    assert.equal(await persistClosedPinnedSegmentV103(src, destA, true), "existing");
+
+    const other = path.join(ring, "other.ts");
+    await writeFile(other, "DIFFERENT FILE CONTENT");
+    await assert.rejects(
+      persistClosedPinnedSegmentV103(other, destA, true),
+      /pinning_destination_conflict/,
+    );
+
+    await rm(src);
+    await rm(destA);
+    assert.equal(await readFile(destB, "utf8"), "closed immutable synthetic TS");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("cópia convencional continua disponível quando hardlink está desligado", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "monitoria-copy-pinning-"));
+  try {
+    const src = path.join(root, "source.ts");
+    const dst = path.join(root, "pinned.ts");
+    await writeFile(src, "synthetic-only");
+    assert.equal(await persistClosedPinnedSegmentV103(src, dst, false), "copy");
+    await rm(src);
+    assert.equal(await readFile(dst, "utf8"), "synthetic-only");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
