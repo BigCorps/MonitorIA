@@ -10,15 +10,15 @@ $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   throw 'Abra o PowerShell como Administrador.'
 }
-$home = Join-Path $env:ProgramFiles 'MonitorIA'
+$installDir = Join-Path $env:ProgramFiles 'MonitorIA'
 $package = Split-Path -Parent $MyInvocation.MyCommand.Path
 $serviceName = 'MonitorIAAgent'
-$original = Join-Path $home 'monitoria-agent.exe'
-$winSw = Join-Path $home 'monitoria-service.exe'
-$xmlPath = Join-Path $home 'monitoria-service.xml'
-$backup = Join-Path $home 'monitoria-service.xml.bun106.bak'
-$nodePath = Join-Path $home 'monitoria-agent-node.exe'
-$scriptPath = Join-Path $home 'monitoria-agent-node.mjs'
+$original = Join-Path $installDir 'monitoria-agent.exe'
+$winSw = Join-Path $installDir 'monitoria-service.exe'
+$xmlPath = Join-Path $installDir 'monitoria-service.xml'
+$backup = Join-Path $installDir 'monitoria-service.xml.bun106.bak'
+$nodePath = Join-Path $installDir 'monitoria-agent-node.exe'
+$scriptPath = Join-Path $installDir 'monitoria-agent-node.mjs'
 foreach ($required in @($original, $winSw, $xmlPath)) {
   if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
     throw "Instalacao oficial MonitorIA incompleta: $required"
@@ -73,18 +73,29 @@ try {
   for ($i = 0; $i -lt 20; $i++) {
     Start-Sleep -Seconds 2
     if ((Get-Service -Name $serviceName).Status -eq 'Running') {
-      $ready = $true
-      break
+      $check = & $nodePath $scriptPath status 2>&1 | Out-String
+      if ($LASTEXITCODE -eq 0 -and $check -match 'MonitorIA Agent') {
+        $ready = $true
+        break
+      }
     }
   }
   if (-not $ready) { throw 'O servico nao iniciou no runtime Node.js.' }
   Write-Host "MonitorIA 1.0.6 em Node.js: servico em execucao." -ForegroundColor Green
   & $nodePath $scriptPath diagnose
+  if ($LASTEXITCODE -ne 0) { throw 'Comando de diagnostico nao respondeu pelo IPC local.' }
   Write-Host 'Agora gere novo codigo no painel e execute:' -ForegroundColor Green
   Write-Host '  & "$env:ProgramFiles\MonitorIA\monitoria-agent-node.exe" "$env:ProgramFiles\MonitorIA\monitoria-agent-node.mjs" pair'
 }
 catch {
   $failure = $_
+  try {
+    if ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue).Status -eq 'Running') {
+      Stop-Service -Name $serviceName -Force -ErrorAction Stop
+    }
+  } catch {
+    Write-Warning 'Verifique o estado do servico antes de uma nova tentativa.'
+  }
   if (Test-Path -LiteralPath $backup) {
     Copy-Item -LiteralPath $backup -Destination $xmlPath -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
