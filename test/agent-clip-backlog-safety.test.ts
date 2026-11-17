@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { uploadClipToSignedUrl } from "../agent/src/api.js";
-import { canUsePinnedEvidenceOnDemandV103 } from "../agent/src/v103/early-evidence-pinning.js";
+import { canUsePinnedEvidenceOnDemandV103, restorePinnedProtection } from "../agent/src/v103/early-evidence-pinning.js";
+import { CameraTimeline } from "../agent/src/v102/timeline.js";
 import { discardIncompleteTransientClipV103 } from "../agent/src/v103/clip-integrity.js";
 
 test("upload assinado cancelado não abre arquivo nem inicia rede", async () => {
@@ -122,4 +123,38 @@ test("invalid saved MP4 never invokes ACK cleanup, and old pinning is never TTL-
   assert.match(integrity, /discardIncompleteTransientClipV103\(built.path\)/);
   assert.doesNotMatch(pinning, /STALE_DELETE_MS/);
   assert.match(pinning, /A local event ACK is not a cloud clip ACK/);
+});
+
+test("restore de boot mantém em disco .pinning de dois dias sem ACK de clipe", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "monitoria-pinning-stale-"));
+  try {
+    const pin = path.join(root, "local-event.pinning");
+    await mkdir(pin, { recursive: true });
+    const manifest = path.join(pin, "manifest.json");
+    const source = path.join(pin, "old-segment.ts");
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+    await writeFile(manifest, JSON.stringify({
+      version: 1,
+      eventId: "local-event",
+      updatedAt: old,
+      segments: [{
+        file: "old-segment.ts",
+        name: "old-segment.ts",
+        startedAt: Date.now() - 2 * 24 * 60 * 60_000,
+        modifiedAt: Date.now() - 2 * 24 * 60 * 60_000 + 3000,
+      }],
+    }));
+    await writeFile(source, "preserved synthetic evidence");
+    const timeline = new CameraTimeline({
+      cameraId: "synthetic", cameraName: "synthetic",
+      ffmpegPath: "unused", rtspUrl: "",
+      captureIntervalSeconds: 5, log: () => undefined,
+    });
+    (timeline as any).evidenceRoot = root;
+    await restorePinnedProtection(timeline);
+    await access(manifest);
+    await access(source);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
