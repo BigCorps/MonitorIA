@@ -174,3 +174,43 @@ returns uuid language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.cloud_assisted_installation_for_request(uuid) from public, anon, authenticated;
 grant execute on function public.cloud_assisted_installation_for_request(uuid) to service_role;
+
+-- Candidato ao vínculo (somente leitura). O Agent 1.0.6 pode responder
+-- connectedCameraIds=[] mesmo com connected=1; o UUID real da câmera é obtido
+-- AQUI, com as MESMAS condições que a ação 'bind' exige: mesma organização,
+-- site dedicado da instalação, Agent Linux que consumiu o código de pareamento
+-- desta instalação e câmera pareada habilitada para esse Agent. Só devolve IDs
+-- quando há exatamente uma câmera; nunca adivinha.
+create function public.cloud_assisted_binding_candidate(p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.cloud_assisted_requests%rowtype; i private.cloud_assisted_installations%rowtype;
+  v_agent uuid; v_cameras uuid[];
+begin
+  perform private.require_monitoria_service_role();
+  select * into r from public.cloud_assisted_requests where id = p_request_id;
+  if not found then raise exception 'request_not_found'; end if;
+  select * into i from private.cloud_assisted_installations where request_id = r.id;
+  if i.id is null or i.pairing_id is null then return jsonb_build_object('status', 'not_prepared'); end if;
+  select a.id into v_agent
+    from public.agent_pairing_codes p
+    join public.agents a on a.id = p.used_by_agent_id
+   where p.id = i.pairing_id and p.used_at is not null
+     and a.organization_id = r.organization_id and a.site_id = i.site_id
+     and a.status <> 'disabled' and a.platform = 'linux';
+  if v_agent is null then return jsonb_build_object('status', 'agent_not_paired'); end if;
+  if i.agent_id is not null and i.agent_id <> v_agent then return jsonb_build_object('status', 'agent_mismatch'); end if;
+  select array_agg(c.id order by c.id) into v_cameras
+    from public.cameras c
+    join public.agent_cameras ac on ac.camera_id = c.id
+   where c.organization_id = r.organization_id and c.site_id = i.site_id
+     and c.pairing_status = 'paired' and ac.agent_id = v_agent and ac.enabled;
+  if coalesce(cardinality(v_cameras), 0) = 0 then
+    return jsonb_build_object('status', 'camera_not_registered', 'agentId', v_agent);
+  end if;
+  if cardinality(v_cameras) > 1 then
+    return jsonb_build_object('status', 'ambiguous_cameras', 'agentId', v_agent, 'cameraCount', cardinality(v_cameras));
+  end if;
+  return jsonb_build_object('status', 'ready', 'agentId', v_agent, 'cameraId', v_cameras[1], 'installationId', i.id);
+end $$;
+revoke all on function public.cloud_assisted_binding_candidate(uuid) from public, anon, authenticated;
+grant execute on function public.cloud_assisted_binding_candidate(uuid) to service_role;

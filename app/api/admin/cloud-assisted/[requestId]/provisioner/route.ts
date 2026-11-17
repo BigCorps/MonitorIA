@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { failure, principal, readBody, reply, sameOrigin } from "@/src/cloud-assisted/http";
+import { bindingCandidateSchema } from "@/src/cloud-assisted/binding-readiness";
 import { operatorJobRequestSchema } from "@/src/cloud-assisted/provisioner-protocol";
 import { defaultDeps, enqueueOperatorJob, type ProvisionerDeps } from "@/src/cloud-assisted/provisioner-server";
 export const runtime = "nodejs";
@@ -23,9 +24,15 @@ export async function GET(_request: Request, context: Context) {
   try {
     const gate = await guard(defaultDeps, context);
     if (gate.response) return gate.response;
-    const { data, error } = await defaultDeps.admin().rpc("list_cloud_provisioner_jobs", { p_request_id: gate.requestId });
-    if (error) return failure("provisioner_unavailable", 503);
-    return reply({ ok: true, jobs: data ?? [] });
+    const admin = defaultDeps.admin();
+    const [jobs, candidate] = await Promise.all([
+      admin.rpc("list_cloud_provisioner_jobs", { p_request_id: gate.requestId }),
+      // UUID real da câmera: só pelo banco, limitado a organização + Agent + instalação.
+      admin.rpc("cloud_assisted_binding_candidate", { p_request_id: gate.requestId }),
+    ]);
+    if (jobs.error) return failure("provisioner_unavailable", 503);
+    const binding = candidate.error ? null : bindingCandidateSchema.safeParse(candidate.data).data ?? null;
+    return reply({ ok: true, jobs: jobs.data ?? [], binding });
   } catch {
     return failure("provisioner_unavailable", 503);
   }

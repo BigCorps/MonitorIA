@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BINDING_BLOCK_REASON, bindingReadiness } from "@/src/cloud-assisted/binding-readiness";
 import { b64u, openSealedLink } from "@/src/cloud-assisted/sealed-link";
 import styles from "./operator-console.module.css";
 
@@ -41,6 +42,7 @@ async function send(path: string, body?: unknown) {
 
 export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow; provisionerEnabled: boolean }) {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [binding, setBinding] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -52,6 +54,7 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
     try {
       const data = await send(`${base}/provisioner`);
       setJobs(data.jobs ?? []);
+      setBinding(data.binding ?? null);
     } catch {
       setMessage("Não foi possível carregar o histórico da VM.");
     }
@@ -116,16 +119,16 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
   const provisioned = latest("provision_rtmp_link");
   const verified = latest("verify");
   const evidence = verified?.result.verification;
-  const agentId = provisioned?.result.agentId ?? row.agentId;
-  const cameraId = verified?.result.cameraId ?? row.cameraId;
-  const canBind = row.state === "conectando" && !!agentId && !!cameraId && !!evidence
-    && evidence.isolatedFirewall && evidence.persistentMount && evidence.ipc && evidence.backendTls && (verified?.result.connectedCameras ?? 0) > 0;
+  // IDs para o vínculo vêm só do banco; a VM é evidência e, se divergir, bloqueia.
+  const readiness = bindingReadiness({ state: row.state, candidate: binding, provisioned: provisioned?.result, verified: verified?.result });
+  const canBind = readiness.ok;
   const hasInstallation = ["conectando", "validando", "pronto"].includes(row.state);
   const isCloudRtmp = row.mode === "cloud_assisted" && row.protocol === "rtmp";
 
   function bind() {
     if (!window.confirm("Confirme: a VM comprovou isolamento, saída restrita, segredos locais e imagem. A reconexão da câmera também foi verificada (desligar/religar)?")) return;
-    void legacy("bind", { agentId, cameraId, verification: { isolatedRuntime: true, defaultDenyEgress: true, localSecrets: true, protocolProbePassed: true, reconnectPassed: true } });
+    if (!readiness.ok) return;
+    void legacy("bind", { agentId: readiness.agentId, cameraId: readiness.cameraId, verification: { isolatedRuntime: true, defaultDenyEgress: true, localSecrets: true, protocolProbePassed: true, reconnectPassed: true } });
   }
 
   return (
@@ -145,6 +148,9 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
           </>
         )}
         {canBind && <button disabled={busy} onClick={bind}>Confirmar vínculo</button>}
+        {provisionerEnabled && row.state === "conectando" && !readiness.ok && (
+          <small className={styles.message}>Vínculo: {BINDING_BLOCK_REASON[readiness.reason] ?? "aguardando evidências."}</small>
+        )}
         {["validando", "pronto"].includes(row.state) && <button disabled={busy} onClick={() => void legacy("validate")}>Revalidar</button>}
       </div>
       {message && <p className={styles.message} role="status">{message}</p>}
