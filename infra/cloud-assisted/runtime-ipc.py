@@ -17,9 +17,18 @@ with socket.create_connection(('127.0.0.1',int(endpoint['port'])),timeout=120) a
         chunk=sock.recv(65536)
         if not chunk or len(content)+len(chunk)>1048576: raise ValueError('ipc_limit')
         content+=chunk
-response=json.loads(content.split(b'\n')[0]);assert response.get('ok') is True and response.get('id')==identity
+response=json.loads(content.split(b'\n')[0]);assert response.get('id')==identity
+if response.get('ok') is not True:
+    code=response.get('code')
+    if code not in ('unauthorized','bad_request','unknown_command','not_paired','internal','busy'):
+        code='internal'
+    print(json.dumps({'ok':False,'errorCode':code}))
+    sys.exit(0)
 result=response.get('data',{})
 output={'ok':True}
+for key in ['found','connected','alreadyConnected','configuredTotal']:
+    if type(result.get(key)) is int and 0<=result[key]<=1000:
+        output[key]=result[key]
 for key in ['agentId','cameraId']:
     try: output[key]=str(uuid.UUID(result[key]))
     except (KeyError,ValueError,TypeError): pass
@@ -34,16 +43,27 @@ def main(identity,action):
         if not sys.stdin.isatty():raise ValueError('interactive_local_terminal_required')
         requests=[{'command':'pair','payload':{'code':getpass.getpass('One-time pairing code (hidden): '),'apiBaseUrl':'https://monitoria.cam','agentName':'MonitorIA cloud '+identity}}]
     else:
-        # Official 1.0.5 does NOT support manualRtspUrl. MediaMTX exposes only
-        # /stream0, a generic path validated by that release's real probe.
-        # The RFC1918 alias is assigned ONLY to lo inside this namespace. This
-        # allows existing Agent validation without opening discovery on the VM.
-        requests=[{'command':'discovery.configure','payload':{'username':'bridge','password':'','hosts':['10.253.0.1'],'channels':[1]}}]
+        source=row['sources'][0]
+        if source.get('ingestMode') in ('push_rtmp','push_rtmp_link'):
+            # Same approach as Dreams Foods: Agent 1.0.6 gets the native
+            # path of the Mibo publisher through private local RTSP.
+            import re
+            paths=json.loads((ROOT/identity/'relay.json').read_text())['paths']
+            selected=[path for path,settings in paths.items() if settings.get('source')=='publisher']
+            if len(selected)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){1,3}',selected[0]):
+                raise ValueError('invalid_local_publisher_path')
+            requests=[{'command':'discovery.configure','payload':{
+                'username':'bridge','password':'','manualRtspUrl':'rtsp://10.253.0.1:8554/'+selected[0],'channels':[1]}}]
+        else:
+            requests=[{'command':'discovery.configure','payload':{
+                'username':'bridge','password':'','hosts':['10.253.0.1'],'channels':[1]}}]
     for request in requests:
         result=subprocess.run(['ip','netns','exec','mc-'+identity,'runuser','-u',linux_user(identity),'--','python3','-c',CHILD,'/var/lib/monitoria-cloud/'+identity+'/state'],input=json.dumps(request).encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         if result.returncode:raise ValueError('local_agent_not_ready')
         # Child only emits an explicit UUID/status allowlist, never raw IPC data.
-        print(result.stdout.decode().strip())
+        sanitized=result.stdout.decode().strip()
+        print(sanitized)
+        if not json.loads(sanitized).get('ok'):sys.exit(1)
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['pair','discover']);parser.add_argument('--installation',required=True);args=parser.parse_args()
     try:main(args.installation,args.action)

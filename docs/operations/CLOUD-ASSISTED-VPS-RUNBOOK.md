@@ -12,20 +12,20 @@ A aplicação das migrations não liga flags, cria instalação, inicia teste ou
 
 ## Arquitetura validada contra a release oficial
 
-Fonte pública autorizada → MediaMTX1.21.1 por instalação → RTSP interno **10.253.0.1:8554/stream0** (alias somente em lo no namespace) → Agent Linux oficial **1.0.5**, sem recompilar/alterar/install.sh → APIs existentes. O backend deriva organização/site do pedido e cria connectionSiteId dedicado; não parear o site de um Agent atual.
+Fonte pública autorizada → MediaMTX1.21.1 por instalação → RTSP interno **10.253.0.1:8554/stream0** (alias somente em lo no namespace) → Agent Linux oficial **1.0.6**, sem recompilar/alterar/install.sh → APIs existentes. O backend deriva organização/site do pedido e cria connectionSiteId dedicado; não parear o site de um Agent atual.
 
-Foi inspecionada a tag1.0.5, commit3329ac8d43200819efc98e4e7b37fd5578e57a01. Ela **não suporta manualRtspUrl**. O IPC executa discovery.configure com hosts=[10.253.0.1], canal1 e credencial interna sem segredo de câmera. O catálogo genérico congelado reconhece /stream0 e sonda8554; nenhum LAN scan da VPS é permitido. O path do sourceId UUID não é oferecido ao Agent: sourceId é só identidade local no inventário.
+Foi inspecionada a tag1.0.6, commit3329ac8d43200819efc98e4e7b37fd5578e57a01. Para o RTMP push da Mibo, o Agent1.0.6 usa `manualRtspUrl` com o path interno da publicação nativa; no modo pull, a descoberta existente continua usando hosts=[10.253.0.1]. O catálogo genérico congelado reconhece /stream0 e sonda8554; nenhum LAN scan da VPS é permitido. O path do sourceId UUID não é oferecido ao Agent: sourceId é só identidade local no inventário.
 
-Uma fonte/câmera por instalação e por pedido ativo do local original. Instalações podem pertencer a organizações diferentes na mesma VM, com UUIDs/usuários/netns/HOME/cofre/filas/volumes separados. Adicionar outra câmera exige outro local original/pedido/instalação autorizado; não prometer6 câmeras cloud por causa do texto comercial do trial multicâmera. Aplicativos P2P fechados e upstreams privados não estão homologados. Piloto só RTSP/TCP ou RTMP pull tecnicamente viável; sem push público, portas de vídeo abertas, HLS/WebRTC/SRT/MoQ ou gravação contínua adicional.
+Uma fonte/câmera por instalação e por pedido ativo do local original. Instalações podem pertencer a organizações diferentes na mesma VM, com UUIDs/usuários/netns/HOME/cofre/filas/volumes separados. Adicionar outra câmera exige outro local original/pedido/instalação autorizado; não prometer6 câmeras cloud por causa do texto comercial do trial multicâmera. Aplicativos P2P fechados e upstreams privados não estão homologados. Piloto RTSP/TCP, RTMP pull ou publicação Mibo autorizada e limitada ao IPv4 da câmera na porta exclusiva; sem portas de vídeo amplamente expostas, HLS/WebRTC/SRT/MoQ ou gravação contínua adicional.
 
 ## Artefatos oficiais fixados
 
 | Artefato | SHA256 |
 | --- | --- |
-| [Agent1.0.5 Linux x64 público oficial](https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.5/monitoria-agent-linux-x64.tar.gz) | d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6 |
+| [Agent1.0.6 Linux x64 público oficial](https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6/monitoria-agent-linux-x64.tar.gz) | d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6 |
 | [MediaMTX1.21.1 amd64](https://github.com/bluenviron/mediamtx/releases/download/v1.21.1/mediamtx_v1.21.1_linux_amd64.tar.gz) | 653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee |
 
-Os dois arquivos foram baixados/verificados remotamente nesta preparação. O tar Agent possui topdir monitoria-agent-linux-x64; stage aceita somente esse layout e preserva bibliotecas, prepara ffmpeg/ffprobe em ffmpeg/ com LD_LIBRARY_PATH explícito. Não executar instalador singleton: usaria /var/lib/monitoria e substituiria serviço/pareamento comuns. Não atualizar Windows/Store nem trocar1.0.5 por1.0.6 sem homologação/autorização separadas.
+Os dois arquivos foram baixados/verificados remotamente nesta preparação. O tar Agent possui topdir monitoria-agent-linux-x64; stage aceita somente esse layout e preserva bibliotecas, prepara ffmpeg/ffprobe em ffmpeg/ com LD_LIBRARY_PATH explícito. Não executar instalador singleton: usaria /var/lib/monitoria e substituiria serviço/pareamento comuns. Não atualizar Windows/Store nem trocar1.0.6 por1.0.6 sem homologação/autorização separadas.
 
 **Comprovado em container Ubuntu22.04 descartável:** staging dos binários oficiais pelos hashes, self-test real do Core, FFmpeg/FFprobe e IPC status/camera.list/queue.stats sem pareamento e sem rede. Também transporte MediaMTX sintético RTSP/RTMP→RTSP, JPEG/MP4 limitado e reconexão. Isso não comprova PoP/enrollment, câmera real ou funcionamento comercial na VPS.
 
@@ -66,3 +66,41 @@ Sem prova de câmera/PoP/reboot/isolamento/contratação, manter atendimento ass
 ## Evidência desta preparação
 
 15/11: hashes locais iguais aos três SQL do histórico principal;8 triggers ativos/MFA RESTRICTIVE/0 instalações, consultados somente leitura. Teste offline do mapeamento e PostgreSQL17 com três nomes reconciliados, SQL real dos trials/MFA/isolamento/locais:2/2. TypeScript aprovado.8 testes Python passaram; ShellCheck/bash e units/nft/two namespaces Ubuntu22 aprovados. Artefatos oficiais pelos hashes: self-test/FFmpeg/FFprobe/IPC sem pareamento aprovados; MediaMTX sintético RTSP/RTMP/JPEG/MP4/reconnect aprovado. Não repetida a suíte inteira local já validada em a5; CI/Preview do novo SHA devem ser conferidos na entrega. Windows real, SSH, câmera, reboot, PoP/enrollment e contratação permanecem pendentes.
+
+
+## Piloto RTMP publicado pela câmera (16/11/2026) — preparação, não autorização de ativação
+
+O fluxo original `pull` permanece idêntico e não abre entrada de vídeo. Um perfil `push_rtmp` opt-in pode ser incluído no inventário guiado **somente** se a câmera publicar RTMP e seu IPv4 público de origem puder ser fixado e confirmado. O perfil reserva uma porta de entrada única da VPS (21000–21999) e direciona apenas TCP vindo do IPv4 aprovado ao MediaMTX na namespace do cliente. O Agent continua lendo somente `10.253.0.1:8554/stream0`. Cada instalação mantém segredo de publicação único, com pelo menos 32 caracteres aleatórios, guardado em `relay.json` local (0600), nunca no Supabase, frontend ou manifest. Uma origem IP diferente não consegue conectar; não fazer abertura geral de 1935/8554.
+
+**AVISO DE PRIVACIDADE:** RTMP clássico transporta imagens e credenciais sem TLS. O modo `push_rtmp` é um piloto de laboratório/consentimento expresso, não uma solução padrão comercial homologada. Não habilitar a entrada da câmera de cliente real sem aprovação específica dos envolvidos, análise jurídica de proteção de dados e prova de compatibilidade de rede. Sempre preferir RTMPS ou túnel criptografado se compatível, e não divulgar endereços/segredos no chat. Câmeras com IP dinâmico exigem outra solução: jamais afrouxar o firewall para `0.0.0.0/0`.
+
+**Pré-ativação obrigatória:** homologar `nft --check` com host/namespace de laboratório e o binário MediaMTX 1.21.1 usando exatamente o arquivo produzido por `write-source.py`; comprovar autenticação de publicação, rejeição de IP errado/credenciais erradas, isolamento cruzado, leitura local, retenção e reconexão. Sem esses testes, manter o backend em `conectando` e o target inativo. A porta host externa é a `ingressPort` do inventário; a câmera publica no caminho `/stream0` com parâmetros `user=publisher&pass=<segredo>` **apenas na configuração privada do equipamento**, nunca nos logs, textos ou URL do chat. Não criar novas instalações para contornar limite ou antifraude.
+
+**Ativação:** usa os controles existentes de SSH por chave, console e firewall deny-by-default. Não exige novo atestado artificial repetindo os testes da Dreams Foods; a ativação real da DataVirtua continua explícita e limitada à instalação selecionada.
+
+### Adaptação direta do piloto Dreams Foods — 16/11/2026
+
+A Intelbras iM3 C em modo RTMP 'Não personalizado' foi recebida na VM Dreams Foods com porta externa 444 e caminho nativo `live/liveStream_..._0_0`, H.264/AAC, RTSP local e Agent 1.0.6. Para a DataVirtua, o primeiro slot usa porta 444 externa, DNAT exclusivamente do IPv4 autorizado para 1935 na namespace; o MediaMTX recebe a mesma path nativa (digitada no prompt privado), e o Agent 1.0.6 usa `manualRtspUrl` para `rtsp://10.253.0.1:8554/<path-nativa>`. Não forçar `stream0` nem credenciais que o modo Mibo não consegue enviar. Cada instalação tem um listener, media server e Agent isolados; instalações adicionais recebem portas 21000+ diferentes. A conexão não utiliza TLS, portanto preservar o controle de origem autorizado e não divulgar os detalhes da câmera.
+
+
+## Link RTMP sem IP da câmera — piloto DataVirtua (16/11/2026)
+
+**Escopo:** modo opt-in `push_rtmp_link` da Intelbras Mibo iM3 C / caixa - Potengi, sem computador no estabelecimento. O cliente não fornece IP público, não abre porta no roteador e não instala Agent. O operador prepara uma única instalação cloud já autorizada; depois entrega a URL completa ao proprietário para colar no aplicativo Mibo Smart > Configuração RTMP > Personalizado > URL RTMP, com stream Econômica, e salva. A URL é uma credencial: nunca pôr em chat, ticket, prints públicos ou analytics.
+
+**Isolamento e proteção:** o modo antigo `push_rtmp` por IPv4 fixo continua igual. O novo modo aceita conexão na porta exclusiva por instalação e aplica limitação de conexões nas camadas nft host e namespace; MediaMTX usa permissão `publish` **somente** no caminho `live/<43 caracteres aleatórios criptográficos>`. Todas as demais publicações são recusadas; `read` é autorizado apenas na rede interna da instalação. MediaMTX grava chave apenas em `relay.json` local (0600); não a envia à Vercel, banco ou painel. O Agent 1.0.6 usa o mesmo caminho privado via RTSP sem alterar seu binário; um link não cria câmeras nem inicia testes automaticamente.
+
+**Limitações de segurança:** RTMP sem TLS transporta vídeo e caminho secreto em texto claro no trajeto e pode ser interceptado; segredo no caminho é uma **capability**, não criptografia. Portanto, este modo é apenas homologação controlada em equipamento próprio/autorizado. Para disponibilização comercial, implementar ingresso criptografado compatível, revogação/rotação automatizada, proteção contra DoS e entrega da URL com autenticação ao cliente. Não declarar a função homologada nem ligar flags Production nesta etapa.
+
+**Conversão de instalação já pareada, sem novas instalações:**
+
+1. Confirmar snapshot/console/SSH por chave; salvar estado de saúde. `systemctl stop monitoria-cloud-<UUID>.target` para somente a instalação escolhida; outros targets permanecem ativos.
+2. `sudo python3 /usr/local/lib/monitoria-cloud/convert-rtmp-link.py --installation <UUID>` cria **somente** `/root/cloud-inventory.json` revisado, sem mudar serviço ou firewall. Se houver outra revisão pendente, recusa.
+3. Conferir novo inventário com inspeção sanitizada (`sourceId`, `ingestMode=push_rtmp_link`, `ingressPort`, nenhuma origem `address`; nunca imprimir relay.json).
+4. `sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py render --spec /root/cloud-inventory.json --output /root/cloud-link-render`; depois `nft --check -f /root/cloud-link-render/etc/monitoria-cloud/network.nft`. Revisar `namespace.nft` e verificar as duas restrições de porta/caminho antes de aplicar.
+5. Com a instalação ainda parada: `sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py apply --spec /root/cloud-inventory.json`, seguido de `sudo python3 /usr/local/lib/monitoria-cloud/write-source.py --installation <UUID> --rotate`. A URL será exibida **somente** no TTY administrativo e poderá ser recuperada com `--show-link`. Os arquivos anteriores são preservados para retorno controlado.
+6. Reaplicar `sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py firewall` depois de assegurar que o `sshCidr` administrativo não foi alterado; verificar `nft` e `systemctl start monitoria-cloud-<UUID>.target`. Testar `verify-installation.py` e `runtime-ipc.py discover` após a câmera iniciar a publicação.
+7. Capturar e validar primeira imagem real, codec, reconexão, recusa de publicação em caminho errado, disponibilidade dos outros serviços e auditoria de custos. Não invocar `bind` nem `validate` até ter evidências reais.
+
+**Revogação:** parar apenas este target, rotacionar com `write-source.py --rotate`, e reiniciar somente o MediaMTX deste target após validar a configuração; a URL antiga deixa de ser aceita no novo relay. Nunca resetar o Agent ou apagar estado/câmeras.
+
+**Limite atual de experiência:** o piloto emite a URL no terminal do operador. A geração automática autenticada e apresentação direta no onboarding do cliente requer uma etapa separada de provisionamento seguro VM↔backend; não afirmar que já aparece no painel.
