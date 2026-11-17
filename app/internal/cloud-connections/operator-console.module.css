@@ -1,0 +1,29 @@
+.page{max-width:1280px;margin:0 auto;padding:32px 24px 56px;display:grid;gap:24px;color:#1b2b3b}
+.header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.header h1{margin:5px 0 8px;font-size:clamp(25px,3vw,35px);letter-spacing:-.04em}
+.header p{max-width:760px;margin:0;color:#526577;line-height:1.6}
+.eyebrow{font-size:11px;font-weight:850;letter-spacing:.14em;color:#16846f}
+.refresh{border:1px solid #a8dacc;border-radius:10px;background:#eefbf7;color:#116c5b;padding:11px 15px;text-decoration:none;font-size:13px;font-weight:750}
+.refresh:hover{background:#dcf7ed}
+.refresh:focus-visible{outline:3px solid #16846f;outline-offset:3px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.metrics article{border:1px solid #dce8e5;border-radius:14px;background:#fff;padding:16px;display:grid;gap:8px}
+.metrics span{color:#607586;font-size:12px}
+.metrics strong{font-size:29px;font-weight:850;font-variant-numeric:tabular-nums}
+.panel{border:1px solid #dae6e8;border-radius:16px;background:#fff;overflow:hidden}
+.panelHeading{padding:18px 20px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #e3edef}
+.panelHeading h2{font-size:18px;margin:0}
+.panelHeading span,.note{color:#647789;font-size:12px}
+.tableScroll{overflow-x:auto}
+.tableScroll table{border-collapse:collapse;width:100%;min-width:800px;text-align:left;font-size:13px}
+.tableScroll th{padding:12px 16px;color:#5b7180;background:#f4f9f8;font-weight:700;border-bottom:1px solid #e4ecea}
+.tableScroll td{vertical-align:top;padding:16px;border-bottom:1px solid #eef1f3}
+.tableScroll tr:last-child td{border-bottom:0}
+.tableScroll td strong,.tableScroll td small{display:block;line-height:1.55}
+.tableScroll td small{color:#637688}
+.identifier{font-size:10px;overflow-wrap:anywhere}
+.state{display:inline-block;padding:5px 9px;border-radius:8px;background:#edf7f4;color:#0d6b59;font-weight:700;white-space:nowrap}
+.empty{margin:0;padding:24px;color:#607586}
+.note{margin:0;line-height:1.7}
+@media(max-width:800px){.page{padding:24px 14px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.metrics{grid-template-columns:1fr 1fr}.metrics article{padding:12px}.metrics strong{font-size:23px}}
