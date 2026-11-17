@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { uploadClipToSignedUrl } from "../agent/src/api.js";
 import { canUsePinnedEvidenceOnDemandV103 } from "../agent/src/v103/early-evidence-pinning.js";
+import { discardIncompleteTransientClipV103 } from "../agent/src/v103/clip-integrity.js";
 
 test("upload assinado cancelado não abre arquivo nem inicia rede", async () => {
   const abort = new AbortController();
@@ -75,4 +78,48 @@ test("lazy pinning é opcional, preserva fallback e verifica cada fonte antes de
   assert.match(early, /copiesExist\.every\(Boolean\)/);
   assert.match(early, /return originalPreserveEventClip\.call\(/);
   assert.match(early, /Fontes de vídeo fixadas; codificação adiada/);
+});
+
+test("falha de integridade não apaga MP4 preservado, manifest nem fontes .pinning", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "monitoria-integrity-evidence-"));
+  try {
+    const camera = path.join(root, "event-video-evidence", "camera");
+    const pin = path.join(camera, "local-event.pinning");
+    await mkdir(pin, { recursive: true });
+    const manifest = path.join(pin, "manifest.json");
+    const source = path.join(pin, "source.ts");
+    const preserved = path.join(camera, "local-event.mp4");
+    await writeFile(manifest, '{"eventId":"local-event"}');
+    await writeFile(source, "synthetic ts source");
+    await writeFile(preserved, "incomplete synthetic mp4");
+
+    assert.equal(await discardIncompleteTransientClipV103(preserved), false);
+    await access(manifest);
+    await access(source);
+    await access(preserved);
+
+    const tempRoot = path.join(os.tmpdir(), "MonitorIA", "clips");
+    await mkdir(tempRoot, { recursive: true });
+    const temporary = await mkdtemp(path.join(tempRoot, "clip-integrity-test-"));
+    const builtPath = path.join(temporary, "clip.mp4");
+    await writeFile(builtPath, "synthetic output");
+    assert.equal(await discardIncompleteTransientClipV103(builtPath), true);
+    await assert.rejects(access(temporary));
+    await access(manifest);
+    await access(source);
+    await access(preserved);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("invalid saved MP4 never invokes ACK cleanup, and old pinning is never TTL-deleted on restart", async () => {
+  const integrity = await readFile(new URL("../agent/src/v103/clip-integrity.ts", import.meta.url), "utf8");
+  const pinning = await readFile(new URL("../agent/src/v103/early-evidence-pinning.ts", import.meta.url), "utf8");
+  const invalid = integrity.slice(integrity.indexOf("if (!assessment.accepted)"));
+  assert.match(invalid, /Keep all evidence available/);
+  assert.doesNotMatch(invalid, /await originalRemovePreservedClip.call/);
+  assert.match(integrity, /discardIncompleteTransientClipV103\(built.path\)/);
+  assert.doesNotMatch(pinning, /STALE_DELETE_MS/);
+  assert.match(pinning, /A local event ACK is not a cloud clip ACK/);
 });
