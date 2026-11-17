@@ -93,11 +93,19 @@
 
 > Continue o desenvolvimento de conexão em nuvem de `BigCorps/MonitorIA` conforme `docs/operations/CLOUD-SELF-SERVICE-HANDOFF.md`. Primeiro leia o HEAD da `main`, a PR #154 e as implementações existentes; não reimplemente dual-route, RPCs ou isolamento. Prioridade: P0/P1 — central administrativa + provisionador de saída, sem SSH pelo navegador, com segregação por tenant, segredos fora do banco e segurança de rede default-deny. Execute somente os testes necessários, preserve o piloto DataVirtua e os clientes já em produção. Faça commits numa branch/PR de escopo pequeno, sem merge para main antes de evidência e gates; peça operação manual apenas quando indispensável. Ao fim de cada rodada atualize o checklist e registre commit, testes, bloqueios e próximo comando exato neste arquivo.
 
-## 6. Diário de execução
+## 6. Implementação em andamento (não confundir com produção)
+
+- **Branch de trabalho:** `feature/cloud-operator-console-p1-20261117`; **[PR #159 DRAFT](https://github.com/BigCorps/MonitorIA/pull/159)** contra `main`.
+- **Entregue na branch:** rota interna `/internal/cloud-connections` com a fila real em modo *somente leitura*; acesso passa pelo mesmo `principal(true)` da API administrativa (sessão, MFA no banco, e-mail confirmado e allowlist); nomes de organização/local, método, estado, agent/câmera e resumo; helper `src/cloud-assisted/operator-queue.ts` e `test/cloud-operator-queue.test.ts`.
+- **Não entregue:** provisionamento remoto, operação na VM, integração de segredos, autosserviço, novos protocolos, migração Supabase, atualização de main do código. **Nenhuma ação do console cria serviços na VM.**
+- **Validação pendente:** executar `npm run check` e `node --import tsx --test test/cloud-operator-queue.test.ts` no checkout dessa branch; testar acesso operador real, usuário externo, conta sem MFA, fallback quando DB indisponível. Não marcar como pronto antes disso.
+- **Próxima tarefa exata para Codex/Work/Claude Code:** continuar a PR #159 implementando, em commits pequenos, primeiro testes de controle de acesso e ações de operador *sem SSH*, depois projetar worker de saída idempotente com allowlist fechada. Não introduzir credenciais ou execução de shell pela API Next.js. Evitar refazer front de onboarding existente; manter PR DRAFT até revisão e gates.
+
+## 7. Diário de execução
 
 | Data | Agente / entrega | Evidência | Pendência |
 |---|---|---|---|
 | 17/11/2026 | Potengi / piloto VM remoto | RTMP recebido, MediaMTX + Agent ativos, `discover found=1 connected=1`, imagem e heartbeat na API | Provisionamento ainda manual; perfil/entitlement e análise contínua não validados |
-| 17/11/2026 | Documento de continuidade | Plano, código-fonte e gates registrados; **sem alteração do runtime** | Implementar P0/P1 |
+| 17/11/2026 | Documento de continuidade | Plano, código-fonte e gates registrados na main | Implementar P0/P1 |\n| 17/11/2026 | Central P1 read-only na PR #159 (DRAFT) | 4 arquivos adicionados em branch isolada, rota + helper + CSS + testes; sem build validada | Validar typecheck/testes e criar provisionador com segurança |
 
 **Regras de manutenção:** não versionar segredos, IP privado de cliente, URL RTMP de câmera ou tokens; não marcar checkbox sem evidência; especificar sempre se a alteração está na branch, `main`, preview ou produção e se a VM foi modificada de fato.
