@@ -51,7 +51,7 @@ export async function requirePinnedWriteReserveV103(
  * filenames remain on the old path until the format can be verified.
  */
 export function closedPinningSourcesV103<T extends {
-  name: string; startedAt: number; modifiedAt: number;
+  path: string; name: string; bytes: number; startedAt: number; modifiedAt: number;
 }>(segments: T[], fileNames: string[]): T[] {
   const closed = new Set(closedSegmentsV103(segments, fileNames).map(s => s.name));
   return segments.filter(s => !STANDARD_SEGMENT_NAME.test(s.name) || closed.has(s.name));
