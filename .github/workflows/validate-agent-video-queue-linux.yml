@@ -63,6 +63,16 @@ jobs:
           set -euo pipefail
           node --import tsx --test test/agent-video-work-queue.test.ts test/agent-video-source-lifetime.test.ts test/agent-clip-backlog-safety.test.ts
 
+      - name: Checkout exact PR source before candidate build
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Typecheck exact PR source
+        run: npx tsc --noEmit -p agent/tsconfig.json
+
       - name: Build standard Linux v1.0.6 Agent (not PDV pilot)
         working-directory: agent
         run: |
@@ -76,9 +86,22 @@ jobs:
           "${{ runner.temp }}/monitoria-agent-canary" self-test | tee "${{ runner.temp }}/agent-self-test.txt"
           grep -q 'Autoteste MonitorIA Agent v1.0.6 aprovado' "${{ runner.temp }}/agent-self-test.txt"
 
-      - name: Record candidate provenance without publishing binary
+      - name: Record candidate provenance and SHA without publishing a release
         run: |
           set -euo pipefail
-          printf 'Source commit: %s\n' "$GITHUB_SHA"
+          printf 'Source HEAD: %s\n' "$(git rev-parse HEAD)"
           sha256sum "${{ runner.temp }}/monitoria-agent-canary"
-          echo "OFFLINE VALIDATION ONLY: no pairing, camera, RTSP, deployment, public release, or production VM changes."
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" > "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt"
+          sha256sum "${{ runner.temp }}/monitoria-agent-canary" >> "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt"
+          echo "Private CI artifact only: no camera, service, RTSP, PDV or VM changed."
+
+      - name: Archive private canary for controlled Emerson pilot (1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitoria-emerson-pr151-canary
+          path: |
+            ${{ runner.temp }}/monitoria-agent-canary
+            ${{ runner.temp }}/monitoria-emerson-canary-provenance.txt
+          retention-days: 1
+          if-no-files-found: error
+
