@@ -447,7 +447,12 @@ async function jsonRequest(
   });
 }
 
-async function processClip(service: V102Service, request: any) {
+const CLIP_WORKER_DEADLINE_MS = 12 * 60_000; // Shorter than the 900 s API claim lease.
+const CLIP_WORKER_WARN_MS = 2 * 60_000;
+
+async function processClip(service: V102Service, request: any, signal: AbortSignal) {
+  const startedAt = Date.now();
+  let phase = "preparing";
   const config = service.config;
   const token = service.token;
   if (!config || !token) return;
@@ -456,15 +461,25 @@ async function processClip(service: V102Service, request: any) {
   let builtFromPreservedEvidence = false;
 
   try {
+    signal.throwIfAborted();
     if (!buffer) throw new Error("clip_timeline_unavailable");
+    phase = "preserved_evidence";
     built = request.agentEventId
       ? await buffer.preservedClip(String(request.agentEventId))
       : null;
     builtFromPreservedEvidence = Boolean(built);
-    if (!built) built = await buffer.buildClip(request);
-    const uploaded = await uploadClipToSignedUrl(request.signedUrl, built.path);
+    signal.throwIfAborted();
+    if (!built) {
+      phase = "build_clip";
+      built = await buffer.buildClip({ ...request, signal });
+    }
+    signal.throwIfAborted();
+    phase = "upload_clip";
+    const uploaded = await uploadClipToSignedUrl(request.signedUrl, built.path, signal);
+    signal.throwIfAborted();
     const integrationCamera=service.cameras.find((camera: any)=>camera.id===request.cameraId);
     const timingProvenance=await integrationClipInspection({enabled:process.env.MONITORIA_INTEGRATIONS_EXPERIMENTAL === "true",assignment:integrationCamera?.integrationCaptureAssignment,cameraId:request.cameraId,filePath:built.path,runId:request.requestId,mediaSha256:uploaded.contentSha256});
+    phase = "complete_ready";
     await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
       body: JSON.stringify({
@@ -498,12 +513,19 @@ async function processClip(service: V102Service, request: any) {
     }
     service.__v102ClipsSentTotal = Number(service.__v102ClipsSentTotal ?? 0) + 1;
     if (request.agentEventId) {
-      await buffer.removePreservedClip(String(request.agentEventId)).catch(() => undefined);
+      // The cloud has acknowledged the clip: cleanup cannot hold the only worker
+      // slot forever. The protected-path mechanism keeps deletion safe for readers.
+      void buffer.removePreservedClip(String(request.agentEventId))
+        .catch((error: unknown) => service.logger.warn(
+          `Liberação de vídeo confirmado falhou: ${error instanceof Error ? error.name : "unknown"}.`,
+        ));
     }
+    phase = "ready";
     service.logger.info(`Vídeo do acontecimento ${request.eventId} enviado (${built.transcoded ? "H.264 comprimido" : "H.264 passthrough"}).`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    service.logger.warn(`Vídeo independente falhou e será tentado novamente: ${message}`);
+    const safeMessage = message.replace(/https?:\/\/[^\s]+/gi, "[URL]").slice(0, 300);
+    service.logger.warn(`Vídeo independente falhou na etapa ${phase} (${Math.round((Date.now() - startedAt) / 1000)}s; deadline=${signal.aborted}): ${safeMessage}`);
     await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
       body: JSON.stringify({
@@ -521,13 +543,27 @@ async function processClip(service: V102Service, request: any) {
         outputBitrateKbps: built?.outputBitrateKbps ?? null,
         segmentIds: Array.isArray(built?.segmentIds) ? built.segmentIds : [],
         errorCode: "clip_generation_or_upload_failed",
-        errorMessage: message.slice(0, 900),
+        errorMessage: safeMessage,
       }),
     }).catch(() => undefined);
   } finally {
     if (built?.path && !builtFromPreservedEvidence) {
-      await rm(path.dirname(built.path), { recursive: true, force: true });
+      const folder = path.resolve(path.dirname(built.path));
+      const tempPrefix = path.resolve(os.tmpdir(), "MonitorIA", "clips") + path.sep;
+      if (folder.startsWith(tempPrefix)) {
+        // Temporary cleanup is asynchronous, after the FFmpeg operation has ended.
+        // Do not hold the sole clip worker on a stuck filesystem deletion.
+        void rm(folder, { recursive: true, force: true })
+          .catch((error: unknown) => service.logger.warn(
+            `Limpeza temporária de clipe falhou: ${error instanceof Error ? error.name : "unknown"}.`,
+          ));
+      } else {
+        service.logger.warn("Limpeza temporária ignorada: caminho fora da pasta de clipes.");
+      }
     }
+    service.logger.info(
+      `Worker de clipe liberado após ${Math.round((Date.now() - startedAt) / 1000)}s; etapa=${phase}.`,
+    );
   }
 }
 
@@ -538,21 +574,48 @@ async function tickClipsV102(this: V102Service) {
   this.__v102ClipTickBusy = true;
   try {
     const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
+    const started: Map<Promise<void>, number> = this.__v102ClipWorkerStarted ??= new Map();
     const maxWorkers = Math.min(concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4), videoWorkCapacity());
     let free = Math.max(0, maxWorkers - workers.size);
+    if (free === 0 && workers.size) {
+      const oldest = Math.max(0, ...[...started.values()].map(v => Date.now() - v));
+      if (oldest >= CLIP_WORKER_WARN_MS && Date.now() - (this.__v102ClipWorkerLastWarn ?? 0) >= 60_000) {
+        this.__v102ClipWorkerLastWarn = Date.now();
+        this.logger.warn(`Worker de clipe ocupado: ${workers.size}/${maxWorkers}; espera máxima ${Math.round(oldest / 1000)}s. Não reservando novos pedidos.`);
+      }
+    }
 
     while (free > 0) {
       let payload: any;
       try {
         payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
       } catch (error) {
-        if (classify(error) === "unauthorized") this.handleUnauthorized();
+        const failure = classify(error);
+        if (failure === "unauthorized") this.handleUnauthorized();
+        if (Date.now() - (this.__v102ClipPollLastWarn ?? 0) >= 60_000) {
+          this.__v102ClipPollLastWarn = Date.now();
+          const status = error instanceof ApiError ? error.status : 0;
+          const code = error instanceof ApiError ? (error.code ?? "http_error") : failure;
+          this.logger.warn(`Consulta da fila de clipes falhou: HTTP ${status}; classe=${String(code).replace(/[^a-z0-9_-]/gi, "").slice(0, 60)}.`);
+        }
         return;
       }
       const request = payload?.request;
       if (!request) return;
-      const task = processClip(this, request).finally(() => workers.delete(task));
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(new Error("clip_worker_deadline")), CLIP_WORKER_DEADLINE_MS);
+      const task: Promise<void> = processClip(this, request, controller.signal)
+        .catch((error: unknown) => {
+          this.logger.warn(`Worker de clipe encerrou com erro inesperado: ${error instanceof Error ? error.name : "unknown"}.`);
+        })
+        .finally(() => {
+          clearTimeout(timer);
+          workers.delete(task);
+          started.delete(task);
+        });
       workers.add(task);
+      started.set(task, Date.now());
+      this.logger.info(`Worker de clipe iniciado: ativos=${workers.size}/${maxWorkers}.`);
       free -= 1;
     }
   } finally {
