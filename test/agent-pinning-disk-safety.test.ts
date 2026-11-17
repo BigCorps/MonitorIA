@@ -130,3 +130,20 @@ test("canario de captura nao reivindica backlog de clipes na nuvem", async () =>
   assert.ok(functionStart >= 0 && disabled > functionStart && polling > disabled,
     "capture-only flag must be checked before the first cloud claim");
 });
+
+test("canario dirigido reivindica só um UUID, sem consultar FIFO normal", async () => {
+  const source = await readFile(
+    new URL("../agent/src/v102/service-runtime.ts", import.meta.url), "utf8",
+  );
+  assert.match(source, /MONITORIA_SINGLE_CLIP_CANARY_REQUEST_ID/);
+  assert.match(source, /if \(this\.__v102SingleClipClaimAttempted\) return/);
+  assert.match(source, /this\.__v102SingleClipClaimAttempted = true/);
+  assert.match(source, /"\/api\/agent\/v2\/clips\/claim-one"/);
+  assert.match(source, /body: JSON\.stringify\(\{ requestId: singleCanaryRequestId \}\)/);
+  assert.match(source, /if \(singleCanaryRequestId\) return/);
+  const branch = source.slice(
+    source.indexOf("if (singleCanaryRequestId) {\n          // Exactly one"),
+    source.indexOf("} catch (error) {", source.indexOf("if (singleCanaryRequestId) {\n          // Exactly one")),
+  );
+  assert.match(branch, /\} else \{[\s\S]*"\/api\/agent\/v2\/clips\/pending"/);
+});
