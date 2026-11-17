@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { principal } from "@/src/cloud-assisted/http";
+import { provisionerConfig } from "@/src/cloud-assisted/provisioner-protocol";
+import { OperatorActions } from "./operator-actions";
 import {
   cloudOperatorStateLabel,
   summarizeCloudOperatorQueue,
@@ -45,6 +47,7 @@ export default async function CloudConnectionsOperatorPage() {
   const actor = await principal(true);
   if (actor.response) notFound();
 
+  const provisionerEnabled = provisionerConfig() !== null;
   const admin = createAdminClient();
   const { data, error } = await admin.from("cloud_assisted_requests")
     .select("id,organization_id,site_id,mode,protocol,state,revision,agent_id,camera_id,created_at,updated_at")
@@ -75,7 +78,8 @@ export default async function CloudConnectionsOperatorPage() {
         <div>
           <span className={styles.eyebrow}>MONITORIA · OPERAÇÃO INTERNA</span>
           <h1>Conexões em Nuvem</h1>
-          <p>Acompanhe solicitações reais de clientes sem computador. Nesta primeira etapa não há provisionamento remoto ou alteração de serviços.</p>
+          <p>Acompanhe e conecte clientes sem computador. As ações viram jobs assinados executados pela VM; nenhuma tela abre SSH ou mostra credenciais.</p>
+          {!provisionerEnabled && <p className={styles.note}>Provisionador da VM desligado neste ambiente: ações de VM ficam ocultas.</p>}
         </div>
         <Link href="/internal/cloud-connections" className={styles.refresh}>Atualizar solicitações</Link>
       </header>
@@ -90,7 +94,7 @@ export default async function CloudConnectionsOperatorPage() {
       <section className={styles.panel}>
         <div className={styles.panelHeading}>
           <h2>Fila de instalações</h2>
-          <span>Últimas 100 solicitações · somente leitura</span>
+          <span>Últimas 100 solicitações</span>
         </div>
         {requests.length === 0 ? (
           <p className={styles.empty}>Nenhuma solicitação encontrada.</p>
@@ -103,6 +107,7 @@ export default async function CloudConnectionsOperatorPage() {
                 <th scope="col">Andamento</th>
                 <th scope="col">Vínculo</th>
                 <th scope="col">Atualizado</th>
+                <th scope="col">Ações</th>
               </tr></thead>
               <tbody>
                 {requests.map(row => (
@@ -119,6 +124,12 @@ export default async function CloudConnectionsOperatorPage() {
                       <small>{row.agent_id ? "Agent vinculado" : "Agent pendente"}</small>
                     </td>
                     <td>{dateLabel(row.updated_at)}</td>
+                    <td>
+                      <OperatorActions
+                        provisionerEnabled={provisionerEnabled}
+                        row={{ id: row.id, state: row.state, protocol: row.protocol, mode: row.mode, revision: row.revision, agentId: row.agent_id, cameraId: row.camera_id }}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -126,7 +137,7 @@ export default async function CloudConnectionsOperatorPage() {
           </div>
         )}
       </section>
-      <p className={styles.note}>A indicação “Conexão pronta” reflete o estado do pedido, não confirma plano ativo nem monitoramento contínuo. Não use esta tela para executar comandos na VM.</p>
+      <p className={styles.note}>A indicação “Conexão pronta” reflete o estado do pedido, não confirma plano ativo nem monitoramento contínuo. A VM só executa a allowlist fechada de operações; instalações protegidas (piloto Potengi) aceitam apenas verificação.</p>
     </main>
   );
 }

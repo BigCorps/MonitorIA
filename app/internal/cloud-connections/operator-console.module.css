@@ -27,3 +27,14 @@
 .note{margin:0;line-height:1.7}
 @media(max-width:800px){.page{padding:24px 14px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.metrics{grid-template-columns:1fr 1fr}.metrics article{padding:12px}.metrics strong{font-size:23px}}
+.actions { display: grid; gap: 8px; min-width: 220px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.buttons button, .secret button { border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; padding: 6px 10px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.buttons button:disabled { opacity: 0.5; cursor: progress; }
+.message { margin: 0; font-size: 0.85rem; }
+.secret { display: grid; gap: 6px; padding: 8px; border: 1px dashed currentColor; border-radius: 8px; }
+.secret p { margin: 0; font-size: 0.8rem; }
+.secret input { width: 100%; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.evidence, .jobs { margin: 0; padding-left: 18px; font-size: 0.8rem; }
+.evidence li[data-ok="true"]::marker { content: "✓ "; }
+.evidence li[data-ok="false"]::marker { content: "✗ "; }
