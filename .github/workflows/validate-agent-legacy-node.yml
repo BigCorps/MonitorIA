@@ -1,0 +1,91 @@
+name: Validate isolated MonitorIA Node.js legacy Windows fallback
+
+on:
+  pull_request:
+    paths:
+      - "compat/windows-legacy/**"
+      - ".github/workflows/validate-agent-legacy-node.yml"
+      - "agent/src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node-legacy:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies and check Agent TypeScript
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npx tsc --noEmit -p agent/tsconfig.json
+          if ($LASTEXITCODE -ne 0) { throw 'Agent TypeScript check failed' }
+
+      - name: Bundle the unchanged Agent 1.0.6 entrypoint for Node 22
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path compat/windows-legacy/dist | Out-Null
+          & .\node_modules\.bin\esbuild.cmd agent/src/index-v106.ts --bundle --platform=node --format=esm --target=node22 --outfile=compat/windows-legacy/dist/monitoria-agent-node.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Node ESM bundling failed' }
+          & node compat/windows-legacy/dist/monitoria-agent-node.mjs self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Node 22 self-test failed' }
+          $result = & node compat/windows-legacy/dist/monitoria-agent-node.mjs self-test 2>&1 | Out-String
+          if ($result -notmatch 'v1\.0\.6 aprovado') { throw "Core did not report 1.0.6: $result" }
+
+      - name: Download and verify pristine official Node Windows x64 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (& node -p 'process.version').Trim()
+          if ($version -notmatch '^v22\.') { throw "Unexpected Node version $version" }
+          $file = "node-$version-win-x64.zip"
+          $url = "https://nodejs.org/dist/$version"
+          Invoke-WebRequest "$url/SHASUMS256.txt" -OutFile "$env:RUNNER_TEMP\SHASUMS256.txt"
+          $line = (Get-Content "$env:RUNNER_TEMP\SHASUMS256.txt" | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($file))$" } | Select-Object -First 1)
+          if (-not $line) { throw 'Official Node checksum entry not found' }
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
+          Invoke-WebRequest "$url/$file" -OutFile "$env:RUNNER_TEMP\$file"
+          $actual = (Get-FileHash "$env:RUNNER_TEMP\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'Node Windows zip SHA256 mismatch' }
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\$file" -DestinationPath "$env:RUNNER_TEMP\node-extract"
+          $originalExe = Join-Path "$env:RUNNER_TEMP\node-extract\node-$version-win-x64" 'node.exe'
+          if (-not (Test-Path $originalExe)) { throw 'Official node.exe missing' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $originalExe
+          if ($sig.Status -ne 'Valid') { throw "Official Node signature not valid: $($sig.Status)" }
+          New-Item -ItemType Directory -Force -Path compat/windows-legacy/dist/package | Out-Null
+          Copy-Item $originalExe compat/windows-legacy/dist/package/node.exe
+          Copy-Item compat/windows-legacy/dist/monitoria-agent-node.mjs compat/windows-legacy/dist/package/
+          Copy-Item compat/windows-legacy/install-compat.ps1 compat/windows-legacy/dist/package/
+          Copy-Item compat/windows-legacy/rollback-compat.ps1 compat/windows-legacy/dist/package/
+          & compat/windows-legacy/dist/package/node.exe compat/windows-legacy/dist/package/monitoria-agent-node.mjs self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Node self-test failed' }
+          "NODE_VERSION=$version" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Create immutable pilot-only archive with SHA256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path compat/windows-legacy/dist/package/* -DestinationPath compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip -Force
+          $hash = (Get-FileHash compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip" | Set-Content compat/windows-legacy/dist/SHA256SUMS.txt
+          "Node: $env:NODE_VERSION; pilot-only, no release, no signing of application JS, official Node signed" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          "SHA256: $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload private CI artifact only — NEVER public release
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonitorIA-106-Node22-Legacy-Windows-PILOT
+          path: |
+            compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip
+            compat/windows-legacy/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
