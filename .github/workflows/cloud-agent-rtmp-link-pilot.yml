@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: monitoria-cloud-agent-link-pilot
@@ -62,10 +62,18 @@ jobs:
           cp agent/dist/monitoria-agent cloud-pilot/monitoria-agent
           (cd cloud-pilot && sha256sum monitoria-agent > SHA256SUMS.txt)
           printf 'revision=%s\nusage=cloud assisted RTMP link pilot only\nrelease=false\n' "$GITHUB_SHA" > cloud-pilot/BUILD-INFO.txt
-      - name: Upload private workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: cloud-rtmp-link-agent-x64-${{ github.sha }}
-          path: cloud-pilot/
-          retention-days: 7
-          if-no-files-found: error
+      - name: Create draft release in private repository (no public release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="cloud-rtmp-link-pilot-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Pilot release already exists; refusing overwrite" >&2
+            exit 1
+          fi
+          gh release create "$tag" cloud-pilot/monitoria-agent cloud-pilot/SHA256SUMS.txt cloud-pilot/BUILD-INFO.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease \
+            --title "PRIVATE PILOT ONLY - Cloud RTMP link - ${GITHUB_SHA:0:12}" \
+            --notes "Isolated x64 pilot for DataVirtua. Not the official 1.0.6 release. Manual RTSP included, publisher path redacted. Do not deploy on customer Windows/VM or merge without verification."
