@@ -199,7 +199,6 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectKernelLogs=yes
-RestrictAddressFamilies=AF_INET AF_UNIX
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
 CapabilityBoundingSet=
@@ -217,6 +216,9 @@ StandardOutput=null
 StandardError=null
 '''
         for kind in ('agent','media'):
+            # Bun os.networkInterfaces()/getifaddrs needs AF_NETLINK on Linux.
+            # MediaMTX does not enumerate interfaces; keep its narrower sandbox.
+            address_families = 'AF_INET AF_UNIX AF_NETLINK' if kind == 'agent' else 'AF_INET AF_UNIX'
             unit=f'monitoria-cloud-{kind}-{identity}.service'
             common=f'''[Unit]
 Description=MonitorIA cloud {kind} {identity}
@@ -227,6 +229,7 @@ StartLimitIntervalSec=3600
 StartLimitBurst=30
 [Service]
 {hardening}'''
+            common += f'RestrictAddressFamilies={address_families}\n'
             extra=(f'''ExecStart={BIN}/monitoria-agent service
 Environment=MONITORIA_CONFIG_DIR={state}/state
 Environment=MONITORIA_FFMPEG_PATH={BIN}/ffmpeg/ffmpeg
