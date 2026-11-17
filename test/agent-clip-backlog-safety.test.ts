@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { uploadClipToSignedUrl } from "../agent/src/api.js";
+import { canUsePinnedEvidenceOnDemandV103 } from "../agent/src/v103/early-evidence-pinning.js";
 
 test("upload assinado cancelado não abre arquivo nem inicia rede", async () => {
   const abort = new AbortController();
@@ -49,4 +50,29 @@ test("liberação das fontes permanece posterior ao ack de upload e não apaga p
   assert.match(catchBlock, /status: "failed"/);
   assert.doesNotMatch(catchBlock, /rm\(.*\.pinning/);
   assert.match(runtime, /const tempPrefix = path\.resolve\(os\.tmpdir\(\), "MonitorIA", "clips"\) \+ path\.sep/);
+});
+
+test("modo de vídeo tardio só aceita fontes completas, contínuas e já fixadas", () => {
+  const start = Date.parse("2026-01-01T12:00:00.000Z");
+  const spans = Array.from({ length: 5 }, (_, index) => ({
+    startedAt: start + index * 3_000,
+    modifiedAt: start + (index + 1) * 3_000,
+  }));
+  assert.equal(canUsePinnedEvidenceOnDemandV103(spans, start, start + 15_000), true);
+  assert.equal(canUsePinnedEvidenceOnDemandV103(spans.slice(0, 2), start, start + 15_000), false);
+  assert.equal(canUsePinnedEvidenceOnDemandV103(spans.slice(2), start, start + 15_000), false);
+  assert.equal(canUsePinnedEvidenceOnDemandV103([
+    spans[0]!, spans[1]!, { startedAt: start + 12_000, modifiedAt: start + 15_000 },
+  ], start, start + 15_000), false);
+  assert.equal(canUsePinnedEvidenceOnDemandV103(spans, start + 15_000, start), false);
+  assert.equal(canUsePinnedEvidenceOnDemandV103([], start, start + 15_000), false);
+});
+
+test("lazy pinning é opcional, preserva fallback e verifica cada fonte antes de adiar codificação", async () => {
+  const early = await readFile(new URL("../agent/src/v103/early-evidence-pinning.ts", import.meta.url), "utf8");
+  assert.match(early, /MONITORIA_LAZY_PINNED_EVIDENCE === "true"/);
+  assert.match(early, /canUsePinnedEvidenceOnDemandV103\(/);
+  assert.match(early, /copiesExist\.every\(Boolean\)/);
+  assert.match(early, /return originalPreserveEventClip\.call\(/);
+  assert.match(early, /Fontes de vídeo fixadas; codificação adiada/);
 });
