@@ -15,7 +15,7 @@ test("apenas o Windows 24/7 usa fallback Node para CPUs sem AVX", () => {
   assert.match(setup, /monitoria-agent-node\.mjs/);
   assert.match(setup, /AgentExecArgs\('setup --file/);
   assert.match(setup, /AgentExecArgs\(Command\)/);
-  assert.match(ci, /installer\\monitoria-service-v103\.iss/);
+  assert.match(ci, /installer[\\/]monitoria-service-v103\.iss/);
   assert.doesNotMatch(ci, /monitoria-store-v103\.iss|Store-Setup\.exe/);
 });
 
