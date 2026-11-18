@@ -35,3 +35,28 @@ test("revisar cinco minutos anteriores não trava o avanço do checkpoint",()=>{
   assert.ok(Date.parse(next.to)>Date.parse(first.to));
   assert.ok(Date.parse(next.from)<Date.parse(first.to));
 });
+
+test("recupera atraso de 41 minutos numa única janela fiscal contígua",()=>{
+  const result=nextLivePdvWindow({
+    activatedAt:activation,
+    lastSuccessfulAt:"2026-11-18T18:08:31.000Z",
+    now:"2026-11-18T18:49:31.000Z",
+  });
+  assert.deepEqual(result,{
+    from:"2026-11-18T18:03:31.000Z",
+    to:"2026-11-18T18:48:31.000Z",
+    recheck:true,
+  });
+});
+test("limita a recuperação a 60 minutos e não pula lacunas após indisponibilidade",()=>{
+  const result=nextLivePdvWindow({
+    activatedAt:activation,
+    lastSuccessfulAt:"2026-11-18T12:00:00.000Z",
+    now:"2026-11-18T18:00:00.000Z",
+  });
+  assert.deepEqual(result,{
+    from:"2026-11-18T11:55:00.000Z",
+    to:"2026-11-18T12:55:00.000Z",
+    recheck:true,
+  });
+});
