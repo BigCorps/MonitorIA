@@ -51,7 +51,7 @@ OutputBaseFilename=MonitorIA-Setup
 Compression=lzma2/normal
 SolidCompression=yes
 LZMANumBlockThreads=1
-LZMADictionarySize=8MB
+LZMADictionarySize=2048
 #else
 Compression=lzma2/ultra64
 SolidCompression=yes
