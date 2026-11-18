@@ -16,8 +16,11 @@ class InfraTests(unittest.TestCase):
                 identity=row['installationId'];agent=a[f'/etc/systemd/system/monitoria-cloud-agent-{identity}.service'][0]
                 self.assertIn(cloudctl.linux_user(identity),agent);self.assertIn(f'NetworkNamespacePath=/run/netns/mc-{identity}',agent)
                 self.assertIn('MemoryMax=1024M',agent);self.assertIn('LimitCORE=0',agent)
+                self.assertIn('RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK',agent)
                 mount=a['/etc/systemd/system/'+cloudctl.mount_unit(identity)][0];self.assertIn('nodev,nosuid,noexec',mount)
                 media=a[f'/etc/systemd/system/monitoria-cloud-media-{identity}.service'][0];self.assertIn('LoadCredential=relay.json:',media);self.assertIn('StandardError=null',media)
+                self.assertIn('RestrictAddressFamilies=AF_INET AF_UNIX\n',media)
+                self.assertNotIn('AF_NETLINK',media)
             self.assertNotEqual(cloudctl.linux_user(uid(1)),cloudctl.linux_user(uid(2)))
             nft=a['/etc/monitoria-cloud/network.nft'][0];self.assertNotIn('flush ruleset',nft);self.assertIn('policy drop',nft);self.assertIn('8.8.4.4 . 554',nft)
             for identity in [uid(1),uid(2)]:
@@ -56,9 +59,9 @@ class InfraTests(unittest.TestCase):
             with self.assertRaises(ValueError):cloudctl.local_root()
 
 class PreparationTests(unittest.TestCase):
-    def test_official_105_contract_and_safety_order(self):
+    def test_official_106_contract_and_safety_order(self):
         ipc=(BASE/'runtime-ipc.py').read_text();writer_source=(BASE/'write-source.py').read_text()
-        self.assertNotIn("'manualRtspUrl':",ipc);self.assertIn("'hosts':['10.253.0.1']",ipc)
+        self.assertIn("'manualRtspUrl':",ipc);self.assertIn("'hosts':['10.253.0.1']",ipc)
         config=writer.media_config({uid(21):'rtsp://8.8.4.4:554/live'})
         self.assertEqual(set(config['paths']),{'stream0'})
         with self.assertRaises(ValueError):writer.media_config({'a':'rtsp://8.8.4.4/live','b':'rtsp://8.8.4.4/other'})
@@ -102,4 +105,167 @@ class WindowsCheckoutTests(unittest.TestCase):
                 self.assertNotIn(b'\r',actual)
                 self.assertEqual(actual,subprocess.check_output(['git','show','HEAD:'+name],cwd=repo))
 
+
+class PushRTMPPilotTests(unittest.TestCase):
+    def source(self):
+        return {'sourceId':uid(21),'protocol':'rtmp','address':'8.8.4.4',
+                'port':1935,'ingestMode':'push_rtmp','ingressPort':444}
+
+    def test_native_mibo_path_and_agent_106(self):
+        source=self.source()
+        path='live/liveStream_ROZM1807457RW_0_0'
+        config=writer.push_media_config(source,path,1)
+        self.assertTrue(config['rtmp'])
+        self.assertEqual(config['rtmpAddress'],'10.254.1.2:1935')
+        self.assertEqual(set(config['paths']),{path})
+        self.assertEqual(config['authInternalUsers'][0]['permissions'],[{'action':'publish','path':path}])
+        self.assertEqual(config['authInternalUsers'][0]['ips'],['8.8.4.4/32'])
+        self.assertEqual(config['authInternalUsers'][1]['permissions'],[{'action':'read','path':path}])
+        self.assertIn('manualRtspUrl',(BASE/'runtime-ipc.py').read_text())
+        self.assertIn("source.get('ingestMode') in ('push_rtmp','push_rtmp_link')",(BASE/'runtime-ipc.py').read_text())
+        self.assertIn("'username':'bridge','password':''",(BASE/'runtime-ipc.py').read_text())
+        self.assertNotIn("'username':'','password':''",(BASE/'runtime-ipc.py').read_text())
+        for invalid in ['stream0','../etc/passwd','live/bad?x=1','live//stream','']:
+            with self.assertRaises(ValueError):writer.validated_publish_path(invalid)
+
+    def test_dedicated_dnat_and_isolation(self):
+        data=manifest();data['installations'][0]['sources']=[self.source()]
+        with tempfile.TemporaryDirectory() as directory:
+            files=cloudctl.render(data,directory)
+        net=files['/etc/monitoria-cloud/network.nft'][0]
+        self.assertIn('ip saddr 8.8.4.4 tcp dport 444 dnat to 10.254.1.2:1935',net)
+        self.assertIn('ip saddr 8.8.4.4 ip daddr 10.254.1.2 tcp dport 1935 ct state new',net)
+        tenant=files['/etc/monitoria-cloud/'+uid(1)+'/namespace.nft'][0]
+        self.assertIn('ct state established,related accept',tenant)
+        self.assertIn('ip saddr 8.8.4.4 ip daddr 10.254.1.2 tcp dport 1935',tenant)
+        self.assertNotIn('8.8.4.4 . 1935',net)
+        self.assertNotIn('10.254.1.2',files['/etc/monitoria-cloud/'+uid(2)+'/namespace.nft'][0])
+        self.assertFalse(any('relay.json' in key for key in files))
+
+    def test_link_based_push_no_public_source_ip_and_exact_secret_path(self):
+        source={'sourceId':uid(21),'protocol':'rtmp','port':1935,
+                'ingestMode':'push_rtmp_link','ingressPort':444}
+        data=manifest();data['installations'][0]['sources']=[source]
+        cloudctl.validate(data)
+        with tempfile.TemporaryDirectory() as directory:
+            files=cloudctl.render(data,directory)
+        rules=files['/etc/monitoria-cloud/network.nft'][0]
+        self.assertIn('fib daddr type local tcp dport 444 dnat to 10.254.1.2:1935',rules)
+        self.assertNotIn('ip saddr 8.8.4.4 tcp dport 444',rules)
+        self.assertIn('ct state new limit rate 12/minute accept',rules)
+        tenant=files['/etc/monitoria-cloud/'+uid(1)+'/namespace.nft'][0]
+        self.assertIn('ip daddr 10.254.1.2 tcp dport 1935',tenant)
+        self.assertNotIn('8.8.4.4',tenant)
+        # An unrelated tenant remains IP-pinned and isolated.
+        other=files['/etc/monitoria-cloud/'+uid(2)+'/namespace.nft'][0]
+        self.assertNotIn('10.254.1.2',other)
+        secret='A'*43
+        path='live/'+secret
+        media=writer.push_link_media_config(source,path,1)
+        self.assertEqual(media['authInternalUsers'][0]['ips'],[])
+        self.assertEqual(media['authInternalUsers'][0]['permissions'],[{'action':'publish','path':path}])
+        self.assertEqual(media['authInternalUsers'][1]['permissions'],[{'action':'read','path':path}])
+        self.assertEqual(media['authInternalUsers'][1]['ips'],['127.0.0.1','10.253.0.1'])
+        self.assertEqual(set(media['paths']),{path})
+        for invalid in ['live/short','stream0','live/../escape','live/'+('A'*44),
+                        'live/'+('A'*42)+'/', 'live/a?x=1']:
+            with self.assertRaises(ValueError):writer.push_link_media_config(source,invalid,1)
+        forbidden=copy.deepcopy(data);forbidden['installations'][0]['sources'][0]['address']='8.8.4.4'
+        with self.assertRaises(ValueError):cloudctl.validate(forbidden)
+        missing=copy.deepcopy(data);missing['installations'][0]['sources'][0].pop('ingressPort')
+        with self.assertRaises(ValueError):cloudctl.validate(missing)
+
+    def test_link_mode_is_explicit_and_never_changes_legacy_publisher(self):
+        self.assertEqual(self.source()['ingestMode'],'push_rtmp')
+        old=writer.push_media_config(self.source(),'live/liveStream_ROZM1807457RW_0_0',1)
+        self.assertEqual(old['authInternalUsers'][0]['ips'],['8.8.4.4/32'])
+        self.assertIn("secrets.token_urlsafe(32)",(BASE/'write-source.py').read_text())
+        self.assertIn('existing_link_requires_explicit_rotate',(BASE/'write-source.py').read_text())
+        self.assertIn('stop_only_this_installation_before_migration',(BASE/'convert-rtmp-link.py').read_text())
+
+    def test_no_port_collision_between_clients(self):
+        data=manifest();data['installations'][0]['sources']=[self.source()]
+        data['installations'][1]['sources']=[{**self.source(),'sourceId':uid(22)}]
+        with self.assertRaises(ValueError):cloudctl.validate(data)
+        data['installations'][1]['sources'][0]['ingressPort']=21000
+        cloudctl.validate(data)
+
 if __name__=='__main__':unittest.main()
+
+class PinnedAgentRuntimeTests(unittest.TestCase):
+    """Regression: new link tenants need the pilot v2 (manualRtspUrl); existing rows stay byte-identical."""
+    POTENGI_LIKE = uid(1)
+
+    def mixed(self):
+        data = manifest()
+        data['installations'][1]['agentRuntime'] = 'cloud-link-782dd740'
+        return data
+
+    def test_existing_rows_keep_official_path_and_identical_bytes(self):
+        before, after = manifest(), self.mixed()
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            old = cloudctl.render(before, a); new = cloudctl.render(after, b)
+        for path, content in old.items():
+            if self.POTENGI_LIKE in path:
+                self.assertEqual(new[path], content, path)
+        agent = new[f'/etc/systemd/system/monitoria-cloud-agent-{self.POTENGI_LIKE}.service'][0]
+        self.assertIn('ExecStart=/opt/monitoria-cloud/agent-1.0.6/monitoria-agent service', agent)
+
+    def test_pinned_runtime_selects_dedicated_executable_with_official_ffmpeg(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = cloudctl.render(self.mixed(), d)
+        agent = files[f'/etc/systemd/system/monitoria-cloud-agent-{uid(2)}.service'][0]
+        self.assertIn('ExecStart=/opt/monitoria-cloud/agent-cloud-link-782dd740/monitoria-agent service', agent)
+        self.assertIn('MONITORIA_FFMPEG_PATH=/opt/monitoria-cloud/agent-1.0.6/ffmpeg/ffmpeg', agent)
+        self.assertIn('MemoryMax=1024M', agent); self.assertIn('CPUQuota=100%', agent)
+
+    def test_unknown_or_extra_runtime_fields_rejected(self):
+        for value in ['latest', '../agent', '', None]:
+            data = manifest(); data['installations'][0]['agentRuntime'] = value
+            with self.assertRaises(ValueError): cloudctl.validate(data)
+
+    def test_runtime_digest_owner_and_mode_verified(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / 'monitoria-agent'; exe.write_bytes(b'pilot-v2'); exe.chmod(0o755)
+            good = {'t': {'directory': d, 'sha256': cloudctl.file_sha256(exe)}}
+            with mock.patch.dict(cloudctl.AGENT_RUNTIMES, good, clear=True):
+                self.assertTrue(cloudctl.verify_agent_runtime('t'))
+                exe.chmod(0o777); self.assertFalse(cloudctl.verify_agent_runtime('t')); exe.chmod(0o755)
+                exe.write_bytes(b'official-1.0.6'); self.assertFalse(cloudctl.verify_agent_runtime('t'))
+                self.assertFalse(cloudctl.verify_agent_runtime('missing'))
+        self.assertFalse(cloudctl.verify_agent_runtime('cloud-link-782dd740', '/nonexistent'))
+
+    @unittest.skipUnless(os.geteuid() == 0, 'chown requires root')
+    def test_stage_cloud_agent_is_pinned_immutable_and_isolated(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as src:
+            official = pathlib.Path(base) / 'agent-1.0.6'; official.mkdir(); (official / 'monitoria-agent').write_bytes(b'official')
+            binary = pathlib.Path(src) / 'monitoria-agent'; binary.write_bytes(b'pilot-v2')
+            entry = {'cloud-link-test': {'directory': base + '/agent-cloud-link-test', 'sha256': cloudctl.file_sha256(binary)}}
+            with mock.patch.dict(cloudctl.AGENT_RUNTIMES, entry, clear=True), mock.patch.object(artifacts, 'local_root'):
+                with self.assertRaises(ValueError): artifacts.stage_cloud_agent('cloud-link-test', official / 'monitoria-agent', pathlib.Path(base))
+                artifacts.stage_cloud_agent('cloud-link-test', binary, pathlib.Path(base))
+                staged = pathlib.Path(base) / 'agent-cloud-link-test' / 'monitoria-agent'
+                self.assertEqual(staged.read_bytes(), b'pilot-v2'); self.assertTrue(cloudctl.verify_agent_runtime('cloud-link-test'))
+                artifacts.stage_cloud_agent('cloud-link-test', binary, pathlib.Path(base))  # idempotent
+                staged.chmod(0o644); staged.write_bytes(b'tampered'); staged.chmod(0o755)
+                with self.assertRaises(ValueError): artifacts.stage_cloud_agent('cloud-link-test', binary, pathlib.Path(base))
+            self.assertEqual((official / 'monitoria-agent').read_bytes(), b'official')
+
+class PilotRenderCompatibilityTests(unittest.TestCase):
+    PILOT_CLOUDCTL_BLOB = 'ad76696af84ab63260fccadf8b72ec710d9f70e4'  # cloudctl.py from PR #154 (caf0ecc), installed on the VM
+
+    def test_legacy_inventory_renders_byte_identical_to_installed_pilot(self):
+        try:
+            source = subprocess.check_output(['git', 'cat-file', '-p', self.PILOT_CLOUDCTL_BLOB], cwd=BASE, stderr=subprocess.DEVNULL)
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            self.skipTest('pilot blob unavailable in this checkout')
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / 'pilot_cloudctl.py'; path.write_bytes(source)
+            spec = importlib.util.spec_from_file_location('pilot_cloudctl', path); pilot = importlib.util.module_from_spec(spec); spec.loader.exec_module(pilot)
+        data = manifest()
+        data['installations'][0]['sources'][0] = {'sourceId': uid(21), 'protocol': 'rtmp', 'port': 1935, 'address': '8.8.4.4', 'ingestMode': 'push_rtmp', 'ingressPort': 444}
+        data['installations'][1]['sources'][0] = {'sourceId': uid(22), 'protocol': 'rtmp', 'port': 1935, 'ingestMode': 'push_rtmp_link', 'ingressPort': 21000}
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self.assertEqual(pilot.render(copy.deepcopy(data), a), cloudctl.render(copy.deepcopy(data), b))

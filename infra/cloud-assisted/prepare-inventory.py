@@ -16,15 +16,25 @@ def main():
  identity=checked_uuid(input('installationId returned by prepare: ').strip());organization=checked_uuid(input('organizationId verified in operator queue: ').strip())
  if any(r['installationId']==identity for r in spec['installations']):raise ValueError('already_present_use_existing_manifest')
  protocol=input('Qualified protocol (rtsp/rtmp): ').strip()
- address=public_v4(input('Approved numeric public camera IPv4 (no URL/user/password): ').strip())
- port=int(input('Approved camera port (554/8554 for RTSP,1935 for RTMP): ').strip())
+ ingest=input('Delivery (pull/push_rtmp/push_rtmp_link; link mode has no camera IP): ').strip()
+ if ingest not in ('pull','push_rtmp','push_rtmp_link'):raise ValueError('invalid_delivery')
+ if ingest in ('push_rtmp','push_rtmp_link') and protocol!='rtmp':raise ValueError('push_requires_rtmp')
+ address=(None if ingest=='push_rtmp_link' else public_v4(input('Approved public camera/publisher IPv4 (no URL/user/password): ').strip()))
+ port=1935 if ingest in ('push_rtmp','push_rtmp_link') else int(input('Approved remote source port (554/8554 for RTSP,1935 for RTMP): ').strip())
+ ingress_port=None
+ if ingest in ('push_rtmp','push_rtmp_link'):
+  used_ports={s.get('ingressPort') for old in spec['installations'] for s in old['sources']}
+  ingress_port=next(p for p in [444,*range(21000,22000)] if p not in used_ports)
  used={r['networkSlot'] for r in spec['installations']};slot=next(n for n in range(1,201) if n not in used)
  hosts=DEFAULT_BACKENDS+input('Additional VERIFIED backend HTTPS hostnames, comma-separated or blank: ').strip().split(',')
  backends=[]
  for host in dict.fromkeys(h.strip().lower() for h in hosts if h.strip()):
   ips=sorted({public_v4(a[4][0]) for a in socket.getaddrinfo(host,443,family=socket.AF_INET,type=socket.SOCK_STREAM)})
   backends.append({'host':host,'addresses':ips})
- spec['installations'].append({'installationId':identity,'organizationId':organization,'networkSlot':slot,'storageGiB':4,'backend':backends,'sources':[{'sourceId':str(uuid.uuid4()),'protocol':protocol,'address':address,'port':port}]})
+ source={'sourceId':str(uuid.uuid4()),'protocol':protocol,'port':port}
+ if address is not None:source['address']=address
+ if ingest in ('push_rtmp','push_rtmp_link'):source.update({'ingestMode':ingest,'ingressPort':ingress_port})
+ spec['installations'].append({'installationId':identity,'organizationId':organization,'networkSlot':slot,'storageGiB':4,'backend':backends,'sources':[source]})
  validate(spec);atomic(destination,json.dumps(spec,indent=2,sort_keys=True)+'\n')
  print('Manifest prepared at /root/cloud-inventory.json. Review before render/apply; no service changed.')
 if __name__=='__main__':

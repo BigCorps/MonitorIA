@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as directory:
    response=json.loads(buf.split(b'\n')[0]);assert response['ok'] is True
    if command=='status':assert response['data']['paired'] is False
   assert not pathlib.Path('/var/lib/monitoria/agent.json').exists()
-  print('Official pinned Linux1.0.5: real archive staging, self-test, FFmpeg/FFprobe and unpaired IPC passed on Ubuntu22. No pairing/camera/cloud homologation claimed.')
+  print('Official pinned Linux1.0.6: real archive staging, self-test, FFmpeg/FFprobe and unpaired IPC passed on Ubuntu22. No pairing/camera/cloud homologation claimed.')
  finally:
   core.terminate()
   try:core.wait(timeout=10)

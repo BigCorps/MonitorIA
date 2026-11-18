@@ -27,7 +27,7 @@ $allowed = @('FILES.sha256','COMMIT.txt','operator.pub','monitoria-agent-linux-x
 if (((Get-Item -LiteralPath $out).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Bundle directory must not be a link.' }
 Get-ChildItem -LiteralPath $out -Force | ForEach-Object { if ($_.PSIsContainer -or $_.Name -notin $allowed -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Unexpected bundle entry; do not copy arbitrary files or private keys.' } }
 $downloads = @(
-    @{Name='monitoria-agent-linux-x64.tar.gz'; Url='https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.5/monitoria-agent-linux-x64.tar.gz'; Sha='d1ae85835e600c7e19443ff10d6e09d0f9d38281e89e9b978590f984029e57e6'},
+    @{Name='monitoria-agent-linux-x64.tar.gz'; Url='https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6/monitoria-agent-linux-x64.tar.gz'; Sha='13dce23be54e890d407a36b1cce84b7e17075a11db3d0704fc9d990cb3a5724e'},
     @{Name='mediamtx_v1.21.1_linux_amd64.tar.gz'; Url='https://github.com/bluenviron/mediamtx/releases/download/v1.21.1/mediamtx_v1.21.1_linux_amd64.tar.gz'; Sha='653abc672a3e693f8d3b2717752492fdcfb8072291ec108d03d3dd857411b0ee'}
 )
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
