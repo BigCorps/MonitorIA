@@ -52,7 +52,7 @@ export async function GET(request:NextRequest){
     .select("branch_code,terminal_id,sale_id,opened_at,received_at")
     .eq("organization_id",agent.organizationId)
     .in("branch_code",[...new Set(authorized.map(a=>a.branchCode))])
-    .gte("received_at",new Date(now-30*60000).toISOString())
+    .gte("received_at",new Date(now-35*60000).toISOString())
     .lte("received_at",new Date(now-2000).toISOString())
     .order("received_at",{ascending:false}).limit(150);
   if(sales.error||!sales.data)return unavailable();
