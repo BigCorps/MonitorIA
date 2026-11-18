@@ -6,6 +6,7 @@ on:
       - installer/monitoria-service-node.xml
       - test/agent-0106-windows-legacy-auto.test.ts
       - .github/workflows/build-agent-v106-windows-compat.yml
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   windows-compat:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 80
     steps:
@@ -134,7 +135,18 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Modern upgrade failed: $($p.ExitCode)" }
           $xml = Get-Content (Join-Path $env:AGENT_ROOT 'monitoria-service.xml') -Raw
           if ($xml -notmatch '<executable>%BASE%\\monitoria-agent\.exe</executable>') { throw 'Modern Windows did not select original Bun' }
-          if ((Get-Service MonitorIAAgent).Status -ne 'Running') { throw 'Bun service not running' }
+          $agentSelfTest = & "$env:AGENT_ROOT\monitoria-agent.exe" self-test 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "Original Bun executable self-test failed: $agentSelfTest" }
+          $serviceStarted = $false
+          for ($i = 0; $i -lt 20; $i++) {
+            if ((Get-Service MonitorIAAgent).Status -eq 'Running') { $serviceStarted = $true; break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $serviceStarted) {
+            & sc.exe queryex MonitorIAAgent 2>&1 | Out-Host
+            & sc.exe qc MonitorIAAgent 2>&1 | Out-Host
+            throw 'Bun service not running after upgrade grace period'
+          }
           $status = & "$env:AGENT_ROOT\monitoria-agent.exe" status 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0 -or $status -notmatch 'MonitorIA Agent') { throw "Bun IPC unavailable: $status" }
           if ((Get-Content (Join-Path $env:AGENT_DATA 'legacy-compat-upgrade-sentinel.txt') -Raw).Trim() -ne 'keep-this-agent-state') { throw 'ProgramData lost during upgrade' }
@@ -142,14 +154,14 @@ jobs:
           Write-Host 'Both CPU paths passed. Store build was not invoked.'
 
       - name: Prepare signed Node helper and signing tools for Windows-only release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path sign-node | Out-Null
           Copy-Item build/monitoria-agent-node.exe sign-node/monitoria-agent-node.exe
 
       - name: Sign Windows Node helper with existing BigCorps certificate
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: sslcom/esigner-codesign@v1.3.2
         with:
           command: batch_sign
@@ -163,7 +175,7 @@ jobs:
           environment_name: PROD
 
       - name: Sign Windows-only Inno setup and uninstaller for release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
@@ -194,7 +206,7 @@ jobs:
         run: |
           $hash = (Get-FileHash dist/MonitorIA-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  MonitorIA-Setup.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
-          [ordered]@{version='1.0.6'; channel='windows-247'; compatibility='Node22 for CPUs without AVX'; publicSigned=("$env:GITHUB_EVENT_NAME" -eq 'push'); storeChanged=$false; sourceCommit=$env:GITHUB_SHA; sha256=$hash} | ConvertTo-Json | Set-Content dist/manifest.json -Encoding utf8
+          [ordered]@{version='1.0.6'; channel='windows-247'; compatibility='Node22 for CPUs without AVX'; publicSigned=("$env:GITHUB_EVENT_NAME" -in @('push','workflow_dispatch')); storeChanged=$false; sourceCommit=$env:GITHUB_SHA; sha256=$hash} | ConvertTo-Json | Set-Content dist/manifest.json -Encoding utf8
           Write-Host "SHA256: $hash"
 
       - uses: actions/upload-artifact@v4
@@ -208,7 +220,7 @@ jobs:
           retention-days: 7
 
       - name: Publish signed Windows-only release to Downloads, never overwrite agent-v1.0.6
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
