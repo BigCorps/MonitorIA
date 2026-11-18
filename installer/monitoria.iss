@@ -148,7 +148,12 @@ function IsProcessorFeaturePresent(Feature: Integer): Boolean;
   e o mesmo Core 1.0.6 ja foram homologados no piloto real. }
 function NeedsNodeLegacy(): Boolean;
 begin
+#ifdef ForceLegacyCpu
+  { Somente no smoke test da CI. Nunca definido no instalador publico. }
+  Result := True;
+#else
   Result := not IsProcessorFeaturePresent(39); { PF_AVX_INSTRUCTIONS_AVAILABLE }
+#endif
 end;
 
 function AgentExecPath(): String;
