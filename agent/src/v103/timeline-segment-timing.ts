@@ -37,6 +37,7 @@ type RunResult = {
 };
 
 let installed = false;
+const lastCoverageDiagnostic = new WeakMap<CameraTimeline, number>();
 
 function safeId(value: string) {
   return value.replace(/[^a-zA-Z0-9-]/g, "");
@@ -558,6 +559,7 @@ export function installV103TimelineSegmentTiming() {
 
     const wait =
       (this as any).waitForSegments;
+    const requestedAtMs = Date.now();
     const segments =
       (await wait.call(
         this,
@@ -569,9 +571,29 @@ export function installV103TimelineSegmentTiming() {
       targetMs,
     );
     if (!segment) {
-      throw new Error(
-        "A timeline local ainda não possui segmento para a evidência.",
-      );
+      const message = "A timeline local ainda não possui segmento para a evidência.";
+      const now = Date.now();
+      const last = lastCoverageDiagnostic.get(this);
+      if (last !== undefined && now - last < 60_000) throw new Error(message);
+      lastCoverageDiagnostic.set(this, now);
+      let endBeforeTarget: number | undefined;
+      let startAfterTarget: number | undefined;
+      for (const closed of segments) {
+        if (closed.modifiedAt < targetMs) {
+          endBeforeTarget = Math.max(endBeforeTarget ?? -Infinity, closed.modifiedAt);
+        }
+        if (closed.startedAt > targetMs) {
+          startAfterTarget = Math.min(startAfterTarget ?? Infinity, closed.startedAt);
+        }
+      }
+      throw new Error(message + " timeline_coverage " + JSON.stringify({
+        targetAt: new Date(targetMs).toISOString(),
+        targetAgeAtCaptureMs: requestedAtMs - targetMs,
+        waitMs: now - requestedAtMs,
+        closedCount: segments.length,
+        beforeMs: endBeforeTarget === undefined ? null : Math.round(targetMs - endBeforeTarget),
+        afterMs: startAfterTarget === undefined ? null : Math.round(startAfterTarget - targetMs),
+      }));
     }
 
     const offsetMs =
