@@ -51,3 +51,9 @@
 .standard-onboarding-shell section[class*="vipAssistant"] p {
   color:#628278!important;
 }
+
+/* O cliente sempre encontra a demonstração ativa mesmo ao abrir Perfil. */
+.standard-onboarding-test-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1260px;margin:12px auto 0;padding:13px 18px;border:1px solid #91dbc8;border-radius:12px;background:#e8fbf5;color:#175548;font-size:13px;line-height:1.5}
+.standard-onboarding-test-banner a{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:#0f9479;color:white;padding:9px 13px;font-weight:750;text-decoration:none}
+.standard-onboarding-test-banner a:hover{background:#087860}
+@media(max-width:650px){.standard-onboarding-test-banner{margin:12px 14px 0;flex-direction:column;align-items:stretch}.standard-onboarding-test-banner a{width:100%}}

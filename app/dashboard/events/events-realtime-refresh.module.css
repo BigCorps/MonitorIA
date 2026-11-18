@@ -70,3 +70,12 @@
     padding-inline: 7px;
   }
 }
+
+/* Atividade discreta mesmo sem eventos novos; sinaliza sincronização, não a câmera. */
+.status[data-state="live"] > span {
+  animation: realtimePulse 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status > span { animation: none !important; }
+}

@@ -34,6 +34,24 @@ test("rollout supports 1.0.4 and promotes exactly 1.0.5 when all five settings m
     assert.equal(installerUrlFor("linux-arm64"), urls("1.0.4")["linux-arm64"]);
     apply("1.0.6");
     assert.equal(installerUrlFor("windows"), urls("1.0.6").windows);
+    const windowsLegacyUrl =
+      "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6-windows-compat1/MonitorIA-Setup.exe";
+    process.env.AGENT_WINDOWS_DOWNLOAD_URL = windowsLegacyUrl;
+    assert.equal(installerUrlFor("windows"), windowsLegacyUrl, "signed legacy installer may be promoted independently");
+    assert.equal(installerUrlFor("linux-x64"), urls("1.0.6")["linux-x64"], "Linux x64 remains unchanged");
+    assert.equal(installerUrlFor("linux-arm64"), urls("1.0.6")["linux-arm64"], "Linux ARM64 remains unchanged");
+    assert.equal(storeInstallerUrlFor("1.0.6"),
+      "https://github.com/BigCorps/MonitorIA/releases/download/agent-v1.0.6/MonitorIA-Store-Setup.exe",
+      "Microsoft Store installer is not changed");
+    process.env.AGENT_LINUX_X64_DOWNLOAD_URL =
+      "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6-windows-compat1/monitoria-agent-linux-x64.tar.gz";
+    assert.equal(installerUrlFor("windows"), "", "Linux must not accept Windows-only compatibility tag");
+    apply("1.0.6");
+    process.env.AGENT_WINDOWS_DOWNLOAD_URL = windowsLegacyUrl + "?download=1";
+    assert.equal(installerUrlFor("windows"), "", "URL parameters forbidden even for compatible tag");
+    apply("1.0.6");
+    process.env.AGENT_WINDOWS_DOWNLOAD_URL = windowsLegacyUrl.replace("windows-compat1", "windows-compat2");
+    assert.equal(installerUrlFor("windows"), "", "other or future tags are not silently accepted");
     apply("1.0.5");
     assert.equal(installerUrlFor("windows"), urls("1.0.5").windows);
     assert.equal(installerUrlFor("linux-x64"), urls("1.0.5")["linux-x64"]);

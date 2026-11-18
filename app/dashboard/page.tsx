@@ -18,6 +18,7 @@ import {
   eventTypeLabel,
 } from "@/src/lib/event-labels";
 import { DashboardSidebar } from "./dashboard-sidebar";
+import { EventsRealtimeRefresh } from "./events/events-realtime-refresh";
 import { AgentStorageWarning } from "./agent-storage-warning";
 import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
 import styles from "./overview.module.css";
@@ -265,7 +266,10 @@ export default async function DashboardPage({ searchParams }: Props) {
                 <span>ACONTECIMENTOS RECENTES</span>
                 <h2>O que aconteceu</h2>
               </div>
-              <Link href="/dashboard/events">Ver linha do tempo →</Link>
+              <div className={styles.liveActions}>
+                <EventsRealtimeRefresh organizationId={organization.id} context="overview" />
+                <Link href="/dashboard/events">Ver linha do tempo →</Link>
+              </div>
             </div>
 
             {data.recentEvents.length ? (

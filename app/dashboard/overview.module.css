@@ -615,3 +615,18 @@
 @media (prefers-reduced-motion: reduce) {
   .waitingSpinner { animation-duration: 2.5s; }
 }
+
+.liveActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.liveActions > a {
+  color: var(--dashboard-accent, #087f6a);
+  font-size: 10px;
+  font-weight: 760;
+  text-decoration: none;
+}
