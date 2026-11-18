@@ -44,9 +44,29 @@ OutputBaseFilename=MonitorIA-Store-Setup
 OutputBaseFilename=MonitorIA-Setup
 #endif
 
+#if AppVersion == "1.0.6"
+#ifdef WindowsLegacyCompat
+#ifndef StoreBuild
+; O pacote Windows inclui runtime Node adicional. Evitar OOM no runner Windows.
+Compression=lzma2/normal
+SolidCompression=yes
+LZMANumBlockThreads=1
+LZMADictionarySize=8MB
+#else
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMANumBlockThreads=4
+#endif
+#else
+Compression=lzma2/ultra64
+SolidCompression=yes
+LZMANumBlockThreads=4
+#endif
+#else
+Compression=lzma2/ultra64
+SolidCompression=yes
+LZMANumBlockThreads=4
+#endif
 
 #ifdef SignCommand
 SignTool=monitoria
