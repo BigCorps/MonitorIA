@@ -210,7 +210,12 @@ def build_link_row(spec, installation_id, organization_id, backends=None):
         'organizationId': organization_id,
         'agentRuntime': CLOUD_AGENT_RUNTIME,
         'networkSlot': slot,
-        'storageGiB': 4,
+        # O Agent v1.0.6 reserva 4 GiB para acontecimentos e precisa de
+        # ~6 GiB livres para preservar segmentos de vídeo. Com 4 GiB
+        # o videoBudgetBytes fica em ZERO e nenhum clipe é produzido.
+        # 7 GiB garante uma reserva operacional para o ring sem exceder o
+        # orçamento total de 40 GiB com Potengi (4) + 5 tenants (7).
+        'storageGiB': 7,
         'backend': backends,
         'sources': [{'sourceId': str(uuid.uuid4()), 'protocol': 'rtmp', 'port': 1935,
                      'ingestMode': 'push_rtmp_link', 'ingressPort': port}],

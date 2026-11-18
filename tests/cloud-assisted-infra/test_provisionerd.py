@@ -133,6 +133,10 @@ class InventoryTests(unittest.TestCase):
         row = p.build_link_row(spec, uid(5), uid(6))
         self.assertEqual(spec, before)
         self.assertEqual(row['networkSlot'], 3); self.assertEqual(row['sources'][0]['ingressPort'], 21001)
+        # Regressão real Mercado Teste (18/11): volume de 4 GiB faz
+        # o orçamento do vídeo zerar; novas instalações devem prever ring.
+        self.assertEqual(row['storageGiB'], 7)
+        self.assertGreater(row['storageGiB'], 6)
         self.assertNotIn('address', row['sources'][0]); self.assertEqual(row['backend'], spec['installations'][0]['backend'])
         revised = copy.deepcopy(spec); revised['installations'].append(row)
         p.cloudctl.validate(revised)
@@ -167,6 +171,7 @@ class PinnedAgentProvisionTests(unittest.TestCase):
 
     def test_new_rows_always_pin_the_manual_rtsp_agent(self):
         row = p.build_link_row(inventory(1), uid(5), uid(6))
+        self.assertEqual(row['storageGiB'], 7)
         self.assertEqual(row['agentRuntime'], 'cloud-link-782dd740')
         self.assertIn(row['agentRuntime'], p.cloudctl.AGENT_RUNTIMES)
 
