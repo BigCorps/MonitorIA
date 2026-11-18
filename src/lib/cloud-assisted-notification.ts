@@ -42,12 +42,14 @@ export function cloudEmailContent(input: {
   requester: string;
   createdAt: string;
   equipment: Equipment;
+  contactWhatsapp?: string | null;
 }) {
   const rows = [
     ["Solicitação", input.id],
     ["Empresa", input.organization],
     ["Local", input.site],
     ["Solicitante", input.requester],
+    ["WhatsApp para retorno", input.contactWhatsapp ?? "Não informado"],
     ["Modalidade", input.mode === "vms_assisted" ? "VMS assistido" : "Sem computador (Cloud Assistida)"],
     ["Registrada em (UTC)", input.createdAt],
     ...equipmentDescription(input.equipment),
@@ -123,10 +125,11 @@ export async function deliverCloudAssistedAlert(requestId: string) {
   ).maybeSingle();
   if (claimError || !claimed) return { status: "in_progress" as const };
   const row = claimed as AlertRow;
-  const [organization, site, account] = await Promise.all([
+  const [organization, site, account, contact] = await Promise.all([
     admin.from("organizations").select("name").eq("id", row.organization_id).maybeSingle(),
     admin.from("sites").select("name").eq("id", row.site_id).eq("organization_id", row.organization_id).maybeSingle(),
     admin.auth.admin.getUserById(row.requested_by),
+    admin.rpc("list_cloud_assisted_whatsapps", { p_request_ids: [row.id] }),
   ]);
   const body = cloudEmailContent({
     id: row.id,
@@ -136,6 +139,7 @@ export async function deliverCloudAssistedAlert(requestId: string) {
     mode: row.mode,
     createdAt: row.created_at,
     equipment: row.equipment ?? {},
+    contactWhatsapp: contact.data?.[0]?.whatsapp_e164 ?? null,
   });
   const result = await sendToExistingIntegrationInbox(row.id, body);
   const completed = new Date().toISOString();

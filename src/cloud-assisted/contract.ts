@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WHATSAPP_E164_PATTERN } from "./whatsapp-contact";
 
 // Only non-secret equipment hints are sent to the server. Never accept
 // URLs, IP addresses, passwords, tokens, or the free-text notes field.
@@ -23,8 +24,19 @@ export const requestSchema = z
     mode: z.enum(["cloud_assisted", "vms_assisted"]),
     protocol: z.enum(["rtsp", "rtmp", "other"]),
     equipment: cloudEquipmentSchema.optional(),
+    contactWhatsapp: z.string().regex(WHATSAPP_E164_PATTERN).optional(),
+    contactConsent: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((body) => Boolean(body.contactWhatsapp) === Boolean(body.contactConsent), {
+    path: ["contactConsent"], message: "contact_consent_required",
+  });
+
+export const contactUpdateSchema = z.object({
+  requestId: z.string().uuid(),
+  contactWhatsapp: z.string().regex(WHATSAPP_E164_PATTERN),
+  contactConsent: z.literal(true),
+}).strict();
 export const idempotencySchema = z.string().uuid();
 export const operationSchema = z.discriminatedUnion("action", [
   z

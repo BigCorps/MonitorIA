@@ -110,6 +110,8 @@ export type CloudAssistedStatusSnapshot = {
   reason?: string;
   /** Quantas câmeras já mostraram imagem real. */
   camerasWithImage?: number;
+  /** Somente indicação: número real nunca é enviado à tela pública. */
+  contactProvided?: boolean;
 };
 
 export type CloudAssistedSubmitResult =

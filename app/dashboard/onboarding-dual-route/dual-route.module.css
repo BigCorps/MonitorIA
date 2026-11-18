@@ -393,3 +393,15 @@
   .dualRoute[data-route='local_computer'] .routePanel { margin: 0; }
   .cloudAlternative { margin: 0 16px; padding: 14px; }
 }
+
+/* Retorno comercial visível após o pedido; nunca anuncia conexão concluída. */
+.receivedNotice { border: 1px solid #a8e2d2; background: #ecfaf5; color: #125544; border-radius: 12px; padding: 16px; display: grid; gap: 7px; }
+.receivedNotice strong { font-size: 15px; }
+.receivedNotice p { margin: 0; font-size: 12px; line-height: 1.55; }
+.receivedNotice small { font-size: 11px; color: #436c60; }
+.contactCapture { display: grid; gap: 10px; padding: 16px; border: 1px solid #d7e6e5; background: #fbfdfd; border-radius: 12px; }
+.contactField { display: grid; gap: 6px; font-size: 12px; font-weight: 700; color: #24423e; }
+.contactField input { border: 1px solid #abcac5; background: #fff; border-radius: 8px; color: #172b35; padding: 10px 12px; width: 100%; font: inherit; font-size: 14px; }
+.contactField input:focus-visible { outline: 2px solid #24ae91; outline-offset: 2px; }
+.contactConsent { display: flex; gap: 9px; align-items: flex-start; font-size: 11px; line-height: 1.5; color: #49645f; cursor: pointer; }
+.contactConsent input { flex: 0 0 auto; margin-top: 2px; accent-color: #17846c; }

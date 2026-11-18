@@ -38,6 +38,7 @@ import {
   type KeyValueStorage,
 } from "@/src/onboarding/dual-route/persistence";
 import { createCloudAssistedGateway } from "@/src/cloud-assisted/dual-route-gateway";
+import { normalizeBrazilWhatsapp } from "@/src/cloud-assisted/whatsapp-contact";
 import { CloudStatusTimeline } from "./cloud-status-timeline";
 import styles from "./dual-route.module.css";
 
@@ -92,6 +93,10 @@ export function CloudAssistant({
   const [handoffOpened, setHandoffOpened] = useState(false);
   const [snapshot, setSnapshot] = useState<CloudAssistedStatusSnapshot | null>(null);
   const [sending, setSending] = useState(false);
+  const [contactWhatsapp, setContactWhatsapp] = useState("");
+  const [contactConsent, setContactConsent] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   /** Pedido aceito pelo serviço, mas andamento ainda não confirmado pela leitura. */
   const [receiptPending, setReceiptPending] = useState(false);
@@ -205,6 +210,11 @@ export function CloudAssistant({
   }
 
   function goToReview() {
+    if (backendEnabled && canRequest && (!normalizeBrazilWhatsapp(contactWhatsapp) || !contactConsent)) {
+      setContactError("Informe um WhatsApp válido com DDD e autorize o contato sobre esta conexão.");
+      return;
+    }
+    setContactError(null);
     const result = validateCloudIntake(intake);
     if (!result.ok) {
       setErrors(result.errors);
@@ -213,6 +223,39 @@ export function CloudAssistant({
     setErrors({});
     setIntake(result.intake);
     setStep("review");
+  }
+
+  async function saveContact() {
+    const normalized = normalizeBrazilWhatsapp(contactWhatsapp);
+    if (!normalized || !contactConsent) {
+      setContactError("Informe seu WhatsApp com DDD e confirme a autorização de contato.");
+      return;
+    }
+    const requestId = backendRef.current?.gateway.getRequestId()
+      ?? lastIntent(browserStorage(), siteId)?.requestId;
+    if (!requestId) {
+      setContactError("Não foi possível localizar a solicitação. Atualize a página.");
+      return;
+    }
+    setSavingContact(true);
+    setContactError(null);
+    try {
+      const response = await fetch("/api/onboarding/cloud-assisted", {
+        method: "PATCH",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestId, contactWhatsapp: normalized, contactConsent: true,
+        }),
+      });
+      if (!response.ok) throw new Error("contact_unavailable");
+      setSnapshot((current) => current ? { ...current, contactProvided: true } : current);
+    } catch {
+      setContactError("Não conseguimos salvar seu WhatsApp. Tente novamente.");
+    } finally {
+      setSavingContact(false);
+    }
   }
 
   async function openHandoff(message: string | null) {
@@ -235,8 +278,16 @@ export function CloudAssistant({
         await openHandoff(null);
         return;
       }
+      const normalized = normalizeBrazilWhatsapp(contactWhatsapp);
+      if (!normalized || !contactConsent) {
+        setContactError("Informe seu WhatsApp com DDD e autorize o contato sobre esta conexão.");
+        setStep("details");
+        return;
+      }
       const gateway = backendFor(modeForSystemKind(checked.intake.systemKind));
-      const result = await gateway.submit(checked.intake);
+      const result = await gateway.submit({
+        ...checked.intake, contactWhatsapp: normalized, contactConsent: true,
+      });
       if (result.kind === "registered") {
         remember();
         setSnapshot(result.snapshot);
@@ -445,6 +496,28 @@ export function CloudAssistant({
               </label>
             </div>
 
+            <div className={styles.contactCapture}>
+              <label className={styles.contactField}>
+                <span>WhatsApp para nossa equipe entrar em contato</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="(11) 99999-9999"
+                  maxLength={40}
+                  value={contactWhatsapp}
+                  aria-invalid={Boolean(contactError)}
+                  onChange={(event) => { setContactWhatsapp(event.target.value); setContactError(null); }}
+                />
+              </label>
+              <label className={styles.contactConsent}>
+                <input type="checkbox" checked={contactConsent}
+                  onChange={(event) => { setContactConsent(event.target.checked); setContactError(null); }} />
+                <span>Autorizo a MonitorIA a me contatar por WhatsApp somente sobre esta solicitação de conexão.</span>
+              </label>
+              {contactError && <p role="alert" className={styles.fieldError}>{contactError}</p>}
+            </div>
+
             <div className={styles.privacyNote} role="note">
               <strong>Sem senhas.</strong> {credentialsNotice}
             </div>
@@ -535,6 +608,39 @@ export function CloudAssistant({
             <p className={styles.fieldHint}>
               A equipe da MonitorIA cuida da conexão com você. Esta página se atualiza sozinha enquanto estiver aberta.
             </p>
+            {snapshot && snapshot.state !== "incompatible" && (
+              <div className={styles.receivedNotice} role="status">
+                <strong>Recebemos sua solicitação!</strong>
+                <p>Nossa equipe já recebeu as informações da sua câmera e vai avaliar como fazer a conexão por nuvem. {
+                  snapshot.contactProvided
+                    ? "Entraremos em contato pelo WhatsApp informado para combinar os próximos passos."
+                    : "Para combinarmos os próximos passos, informe abaixo o WhatsApp para contato."
+                }</p>
+                <small>Não precisa enviar outra solicitação. A conexão ainda está sendo preparada.</small>
+              </div>
+            )}
+            {backendEnabled && canRequest && snapshot && !snapshot.contactProvided && snapshot.state !== "incompatible" && (
+              <div className={styles.contactCapture}>
+                <label className={styles.contactField}>
+                  <span>Seu WhatsApp com DDD</span>
+                  <input type="tel" inputMode="tel" autoComplete="tel" maxLength={40}
+                    placeholder="(11) 99999-9999"
+                    aria-invalid={Boolean(contactError)}
+                    value={contactWhatsapp}
+                    onChange={(event) => { setContactWhatsapp(event.target.value); setContactError(null); }} />
+                </label>
+                <label className={styles.contactConsent}>
+                  <input type="checkbox" checked={contactConsent}
+                    onChange={(event) => { setContactConsent(event.target.checked); setContactError(null); }} />
+                  <span>Autorizo a MonitorIA a me contatar por WhatsApp sobre esta conexão.</span>
+                </label>
+                {contactError && <p role="alert" className={styles.fieldError}>{contactError}</p>}
+                <button type="button" className="panel-primary-action" disabled={savingContact}
+                  onClick={() => void saveContact()}>
+                  {savingContact ? "Salvando…" : "Salvar WhatsApp para contato"}
+                </button>
+              </div>
+            )}
             {receiptPending && !snapshot ? (
               <div className={styles.clockNote} role="status">
                 Sua solicitação foi recebida. O andamento aparece aqui em instantes; não é preciso enviar de novo.
