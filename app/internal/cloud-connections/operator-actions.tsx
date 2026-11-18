@@ -47,6 +47,7 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
   const [message, setMessage] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const revealKey = useRef<{ jobId: string; key: CryptoKey } | null>(null);
+  const awaitingJob = useRef<{ id: string; label: string } | null>(null);
   const base = `/api/admin/cloud-assisted/${row.id}`;
 
   const refresh = useCallback(async () => {
@@ -67,6 +68,24 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
     const timer = setInterval(() => void refresh(), 5000);
     return () => clearInterval(timer);
   }, [active, refresh]);
+
+  // O POST apenas enfileira. Mostrar o resultado assinado pela VM quando
+  // o GET retornar o estado terminal, em vez de manter "solicitado" para sempre.
+  useEffect(() => {
+    const pending = awaitingJob.current;
+    if (!pending) return;
+    const item = jobs.find((candidate) => candidate.id === pending.id);
+    if (!item) return;
+    if (item.state === "succeeded") {
+      setMessage(`${pending.label}: concluído na VM.`);
+      awaitingJob.current = null;
+    } else if (item.state === "failed" || item.state === "expired") {
+      setMessage(`${pending.label}: ${JOB_STATE[item.state] ?? item.state}${item.errorCode ? ` (${item.errorCode})` : ""}.`);
+      awaitingJob.current = null;
+    } else {
+      setMessage(`${pending.label}: ${JOB_STATE[item.state] ?? item.state}.`);
+    }
+  }, [jobs]);
 
   // Provisionamento roda o prepare no banco (estado/revisão mudam): recarrega a linha ao terminar.
   const watching = useRef(new Set<string>());
@@ -104,14 +123,20 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
 
   const legacy = (action: string, extra: Record<string, unknown> = {}) => run(action, () => send(base, { action, revision: row.revision, ...extra }).then(() => location.reload()));
   const job = (operation: string, extra: Record<string, unknown> = {}) =>
-    run(OPERATION_LABEL[operation] ?? operation, () => send(`${base}/provisioner`, { operation, ...extra }));
+    run(OPERATION_LABEL[operation] ?? operation, async () => {
+      const data = await send(`${base}/provisioner`, { operation, ...extra });
+      if (typeof data.jobId !== "string") throw new Error("job_id_missing");
+      awaitingJob.current = { id: data.jobId, label: OPERATION_LABEL[operation] ?? operation };
+    });
 
   async function reveal() {
     await run("Mostrar link", async () => {
       const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
       const publicKey = b64u(await crypto.subtle.exportKey("raw", pair.publicKey));
       const data = await send(`${base}/provisioner`, { operation: "reveal_link", recipientPublicKey: publicKey });
+      if (typeof data.jobId !== "string") throw new Error("job_id_missing");
       revealKey.current = { jobId: data.jobId, key: pair.privateKey };
+      awaitingJob.current = { id: data.jobId, label: "Mostrar link" };
     });
   }
 
