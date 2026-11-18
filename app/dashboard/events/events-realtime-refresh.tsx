@@ -8,9 +8,10 @@ import styles from "./events-realtime-refresh.module.css";
 type Props = {
   organizationId: string;
   autoDateRange?: boolean;
-  automaticFromDate: string;
-  automaticToDate: string;
+  automaticFromDate?: string;
+  automaticToDate?: string;
   pdvMonitoringEnabled?: boolean;
+  context?: "timeline" | "overview";
 };
 type RealtimeState = "connecting" | "live" | "updating" | "offline";
 const REFRESH_DEBOUNCE_MS = 1400;
@@ -22,6 +23,7 @@ export function EventsRealtimeRefresh({
   automaticFromDate,
   automaticToDate,
   pdvMonitoringEnabled = false,
+  context = "timeline",
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -30,6 +32,7 @@ export function EventsRealtimeRefresh({
   const [state, setState] = useState<RealtimeState>("connecting");
 
   useEffect(() => {
+    if (!automaticFromDate || !automaticToDate) return;
     const form = document.getElementById("events-filter-form") as HTMLFormElement | null;
     if (!form) return;
 
@@ -141,6 +144,7 @@ export function EventsRealtimeRefresh({
   return (
     <button
       type="button"
+      aria-label={context === "overview" ? `Acontecimentos recentes: ${label}. Clique para atualizar agora.` : undefined}
       className={styles.status}
       data-state={state}
       onClick={() => {
@@ -149,8 +153,10 @@ export function EventsRealtimeRefresh({
         window.setTimeout(() => setState("live"), 450);
       }}
       title={state === "offline"
-        ? "Clique para atualizar a linha do tempo"
-        : "A linha do tempo acompanha recebimento e conclusão das análises"}
+        ? "Conexão de atualização interrompida. Clique para consultar os acontecimentos agora."
+        : context === "overview"
+          ? "Atualizações automáticas dos acontecimentos recentes. Este indicador não informa se a câmera está online."
+          : "A linha do tempo acompanha recebimento e conclusão das análises"}
     >
       <span aria-hidden="true" />
       {label}
