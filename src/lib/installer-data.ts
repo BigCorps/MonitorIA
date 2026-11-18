@@ -122,9 +122,14 @@ function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.
     const releaseRepo = version === "1.0.5" || version === "1.0.6" ? "MonitorIA-Downloads" : "MonitorIA";
     const pathname = "/BigCorps/" + releaseRepo + "/releases/download/agent-v" +
       version + "/" + INSTALLER_FILENAMES[platform];
+    // Compatibilidade 1.0.6 só no Windows 24/7. Linux e Store conservam
+    // suas próprias releases, e nenhuma URL externa/sem versão é permitida.
+    const windowsCompatPath = platform === "windows" && version === "1.0.6"
+      ? "/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6-windows-compat1/MonitorIA-Setup.exe"
+      : null;
     if (url.protocol !== "https:" || url.origin !== "https://github.com" ||
-        url.pathname !== pathname || url.username || url.password ||
-        url.search || url.hash) return null;
+        (url.pathname !== pathname && url.pathname !== windowsCompatPath) ||
+        url.username || url.password || url.search || url.hash) return null;
     return url.toString();
   } catch {
     return null;
