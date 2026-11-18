@@ -74,7 +74,22 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Source: "..\agent\dist\monitoria-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\monitoria-dpapi.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\monitoria-service.exe"; DestDir: "{app}"; Flags: ignoreversion
+#if AppVersion == "1.0.6"
+#ifdef WindowsLegacyCompat
+#ifndef StoreBuild
+Source: "monitoria-service.xml"; DestDir: "{app}"; Flags: ignoreversion; Check: not NeedsNodeLegacy
+Source: "monitoria-service-node.xml"; DestDir: "{app}"; DestName: "monitoria-service.xml"; Flags: ignoreversion; Check: NeedsNodeLegacy
+Source: "..\build\monitoria-agent-node.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\agent\dist\monitoria-agent-node.mjs"; DestDir: "{app}"; Flags: ignoreversion
+#else
 Source: "monitoria-service.xml"; DestDir: "{app}"; Flags: ignoreversion
+#endif
+#else
+Source: "monitoria-service.xml"; DestDir: "{app}"; Flags: ignoreversion
+#endif
+#else
+Source: "monitoria-service.xml"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "..\build\ffmpeg\ffmpeg.exe"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion
 Source: "..\build\ffmpeg\ffprobe.exe"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion
 Source: "..\build\ffmpeg\*.dll"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion
@@ -121,6 +136,39 @@ const
   SAIDA_CONFIGURACAO_INCOMPLETA = 7;
   SAIDA_CAMERA_NAO_CONFIGURADA = 8;
   SAIDA_ENTRADA_INVALIDA = 9;
+
+#if AppVersion == "1.0.6"
+#ifdef WindowsLegacyCompat
+#ifndef StoreBuild
+function IsProcessorFeaturePresent(Feature: Integer): Boolean;
+  external 'IsProcessorFeaturePresent@kernel32.dll stdcall';
+
+{ Em CPUs sem AVX (Busy Bee), o Bun baseline pode encerrar com Illegal instruction.
+  A consulta do Windows ocorre ANTES de executar o Bun. O Node 22 assinado
+  e o mesmo Core 1.0.6 ja foram homologados no piloto real. }
+function NeedsNodeLegacy(): Boolean;
+begin
+  Result := not IsProcessorFeaturePresent(39); { PF_AVX_INSTRUCTIONS_AVAILABLE }
+end;
+
+function AgentExecPath(): String;
+begin
+  if NeedsNodeLegacy() then
+    Result := ExpandConstant('{app}\monitoria-agent-node.exe')
+  else
+    Result := ExpandConstant('{app}\monitoria-agent.exe');
+end;
+
+function AgentExecArgs(const Command: String): String;
+begin
+  if NeedsNodeLegacy() then
+    Result := '"' + ExpandConstant('{app}\monitoria-agent-node.mjs') + '" ' + Command
+  else
+    Result := Command;
+end;
+#endif
+#endif
+#endif
 
 function ServicoInstalado(): Boolean;
 var
@@ -275,8 +323,23 @@ var
   ResultCode: Integer;
 begin
   Result := Exec(
+#if AppVersion == "1.0.6"
+#ifdef WindowsLegacyCompat
+#ifndef StoreBuild
+    AgentExecPath(),
+    AgentExecArgs(Command),
+#else
     ExpandConstant('{app}\monitoria-agent.exe'),
     Command,
+#endif
+#else
+    ExpandConstant('{app}\monitoria-agent.exe'),
+    Command,
+#endif
+#else
+    ExpandConstant('{app}\monitoria-agent.exe'),
+    Command,
+#endif
     ExpandConstant('{app}'),
     SW_HIDE,
     ewWaitUntilTerminated,
@@ -355,8 +418,23 @@ begin
 
   try
     if not Exec(
+#if AppVersion == "1.0.6"
+#ifdef WindowsLegacyCompat
+#ifndef StoreBuild
+      AgentExecPath(),
+      AgentExecArgs('setup --file "' + SetupFile + '"'),
+#else
       ExpandConstant('{app}\monitoria-agent.exe'),
       'setup --file "' + SetupFile + '"',
+#endif
+#else
+      ExpandConstant('{app}\monitoria-agent.exe'),
+      'setup --file "' + SetupFile + '"',
+#endif
+#else
+      ExpandConstant('{app}\monitoria-agent.exe'),
+      'setup --file "' + SetupFile + '"',
+#endif
       ExpandConstant('{app}'),
       SW_HIDE,
       ewWaitUntilTerminated,
@@ -403,6 +481,20 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
     Exit;
+
+#if AppVersion == "1.0.6"
+#ifdef WindowsLegacyCompat
+#ifndef StoreBuild
+  if NeedsNodeLegacy() and (not AgentCheck('self-test')) then
+  begin
+    MsgBox('Este computador precisa do modo Windows legado, mas o autoteste nao passou. ' +
+      'A instalacao nao removeu dados nem o pareamento. Contate o suporte da MonitorIA.',
+      mbError, MB_OK);
+    Exit;
+  end;
+#endif
+#endif
+#endif
 
   ServicoPronto := IniciarServico();
 
