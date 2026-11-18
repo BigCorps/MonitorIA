@@ -9,6 +9,7 @@ import type {
   VolumeDiscountTier,
 } from "@/src/billing/types";
 import { createClient } from "@/src/lib/supabase/server";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 
 function planCode(value: unknown): CommercialPlanCode {
   const candidate = String(value ?? "basic");
@@ -356,9 +357,43 @@ export async function getCommercialFoundationData(
         }
       : null;
 
+
+  // Apenas os vínculos Cloud prontos com Agent ainda atribuído à câmera.
+  // A RPC de faturamento faz a verificação final da instalação na área privada.
+  const admin = createAdminClient();
+  const { data: cloudRequests, error: cloudError } = await admin
+    .from("cloud_assisted_requests")
+    .select("camera_id,agent_id")
+    .eq("organization_id", organizationId)
+    .eq("mode", "cloud_assisted")
+    .eq("state", "pronto")
+    .not("camera_id", "is", null)
+    .not("agent_id", "is", null);
+  if (cloudError) throw new Error("cloud_vm_pricing_unavailable");
+  const cloudCandidates = cloudRequests ?? [];
+  let cloudVmCameraIds: string[] = [];
+  if (cloudCandidates.length) {
+    const cameraIds = [...new Set(cloudCandidates.map((row) => String(row.camera_id)))];
+    const { data: assignments, error: assignmentError } = await admin
+      .from("agent_cameras")
+      .select("camera_id,agent_id")
+      .in("camera_id", cameraIds)
+      .eq("enabled", true);
+    if (assignmentError) throw new Error("cloud_vm_assignments_unavailable");
+    const active = new Set((assignments ?? []).map((row) =>
+      `${row.camera_id}:${row.agent_id}`,
+    ));
+    cloudVmCameraIds = [...new Set(
+      cloudCandidates
+        .filter((row) => active.has(`${row.camera_id}:${row.agent_id}`))
+        .map((row) => String(row.camera_id)),
+    )];
+  }
+
   return {
     plans,
     tiers,
+    cloudVmCameraIds,
     subscriptions,
     draftInvoice,
     billingAccount,
