@@ -181,8 +181,10 @@ export async function startSalesTrialAction() {
 
   refreshPaths();
   const duration = durationLabel(Number(result.durationMinutes ?? 60));
+  // Começou a contagem: conduza o cliente à tela do teste em andamento,
+  // não à home de preparação do primeiro acesso.
   redirect(
-    "/dashboard?message=" +
+    "/dashboard/trial/sales?message=" +
       encodeURIComponent(
         result.duplicate === true
           ? `Sua demonstração de ${duration} já estava em andamento.`

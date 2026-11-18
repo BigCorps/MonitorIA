@@ -23,10 +23,17 @@ export function StandardOnboardingFrame({
     { key: "plans", label: "Planos", href: "/dashboard/plans" },
     { key: "payment", label: "Pagamento", href: "/dashboard/billing" },
   ] as const;
+  // A etapa da jornada segue o estado real do trial, mesmo quando o
+  // cliente abre Perfil ou outra página auxiliar durante o teste.
+  const testRunning = state.trialStatus === "running";
+  const testFinished = ["capture_completed", "exploration", "expired", "purged", "converted"]
+    .includes(state.trialStatus ?? "");
   const active = pathname.includes("/billing") ? 4
     : pathname.includes("/plans") ? 3
     : pathname.includes("/results") || pathname.includes("/events") || pathname.includes("/search") ? 2
-    : pathname.includes("/trial") ? 1 : 0;
+    : pathname.includes("/trial") ? 1
+    : testFinished ? 2 : testRunning ? 1 : 0;
+  const showReturnToTest = testRunning && !pathname.startsWith("/dashboard/trial");
 
   return (
     <div className="standard-onboarding-shell">
@@ -49,6 +56,12 @@ export function StandardOnboardingFrame({
           </Link>
         ))}
       </nav>
+      {showReturnToTest ? (
+        <div className="standard-onboarding-test-banner" role="status">
+          <span>Seu teste está em andamento. A câmera continua sendo analisada enquanto você navega pelo painel.</span>
+          <Link href={trialLink}>Acompanhar meu teste</Link>
+        </div>
+      ) : null}
       <div className="standard-onboarding-workspace">{children}</div>
     </div>
   );
