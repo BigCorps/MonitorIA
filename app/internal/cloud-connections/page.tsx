@@ -61,17 +61,23 @@ export default async function CloudConnectionsOperatorPage() {
   const organizationIds = [...new Set(requests.map(row => row.organization_id))];
   const siteIds = [...new Set(requests.map(row => row.site_id))];
 
-  const [organizations, sites] = await Promise.all([
+  const [organizations, sites, contacts] = await Promise.all([
     organizationIds.length
       ? admin.from("organizations").select("id,name").in("id", organizationIds)
       : Promise.resolve({ data: [], error: null }),
     siteIds.length
       ? admin.from("sites").select("id,name").in("id", siteIds)
       : Promise.resolve({ data: [], error: null }),
+    requests.length
+      ? admin.rpc("list_cloud_assisted_whatsapps", { p_request_ids: requests.map(row => row.id) })
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  if (organizations.error || sites.error) throw new Error("cloud_operator_context_unavailable");
+  if (organizations.error || sites.error || contacts.error) throw new Error("cloud_operator_context_unavailable");
   const orgNames = new Map((organizations.data ?? []).map(row => [String(row.id), String(row.name)]));
   const siteNames = new Map((sites.data ?? []).map(row => [String(row.id), String(row.name)]));
+  const whatsappByRequest = new Map((contacts.data ?? []).map(row => [
+    String(row.request_id), String(row.whatsapp_e164),
+  ]));
 
   return (
     <main className={styles.page}>
@@ -116,6 +122,12 @@ export default async function CloudConnectionsOperatorPage() {
                     <td>
                       <strong>{orgNames.get(row.organization_id) ?? "Organização não identificada"}</strong>
                       <small>{siteNames.get(row.site_id) ?? "Local não identificado"}</small>
+                      {whatsappByRequest.has(row.id) ? (
+                        <a className={styles.whatsapp} target="_blank" rel="noopener noreferrer"
+                          href={`https://wa.me/${whatsappByRequest.get(row.id)!.replace(/\D/g, "")}?text=${encodeURIComponent("Olá! Aqui é da MonitorIA. Recebemos sua solicitação de conexão em nuvem e gostaríamos de combinar os próximos passos.")}`}>
+                          WhatsApp: {whatsappByRequest.get(row.id)}
+                        </a>
+                      ) : <small>WhatsApp não informado</small>}
                       <small className={styles.identifier}>Pedido: {row.id}</small>
                     </td>
                     <td><strong>{row.mode === "vms_assisted" ? "VMS" : "Nuvem"}</strong><small>{(row.resolved_protocol ?? row.protocol).toUpperCase()}</small></td>

@@ -15,6 +15,7 @@ const statusSchema = z.object({
   updatedAt: z.string().datetime({ offset: true }),
   firstImageAt: z.string().datetime({ offset: true }).nullable(),
   readiness: z.object({ ready: z.boolean(), checkedAt: z.string().nullable() }),
+  contactProvided: z.boolean().optional(),
 });
 export function cloudGatewayEnabled(
   value: string | undefined = process.env
@@ -76,6 +77,7 @@ export function createCloudAssistedGateway(options: {
         state,
         updatedAt: row.updatedAt,
         camerasWithImage: hasImage ? 1 : 0,
+        contactProvided: row.contactProvided === true,
         ...(state === "incompatible"
           ? {
               reason:
@@ -101,6 +103,8 @@ export function createCloudAssistedGateway(options: {
       providerName?: string;
       viewingPlace?: string;
       cameraCount?: number;
+      contactWhatsapp?: string;
+      contactConsent?: true;
     }) {
       const rejected = {
         kind: "rejected" as const,
@@ -135,6 +139,9 @@ export function createCloudAssistedGateway(options: {
             mode:
               intake.systemKind === "vms" ? "vms_assisted" : "cloud_assisted",
             protocol: "other",
+            ...(intake.contactWhatsapp && intake.contactConsent === true
+              ? { contactWhatsapp: intake.contactWhatsapp, contactConsent: true }
+              : {}),
             ...(typeof intake.cameraCount === "number" && typeof intake.brand === "string" &&
               typeof intake.viewingPlace === "string" ? { equipment: {
               systemKind: intake.systemKind,

@@ -1,16 +1,16 @@
-.page{max-width:1280px;margin:0 auto;padding:32px 24px 56px;display:grid;gap:24px;color:#1b2b3b}
+.page{max-width:1280px;margin:0 auto;padding:32px 24px 56px;display:grid;gap:24px;color:#e9f6f9}
 .header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap}
 .header h1{margin:5px 0 8px;font-size:clamp(25px,3vw,35px);letter-spacing:-.04em}
-.header p{max-width:760px;margin:0;color:#526577;line-height:1.6}
+.header p{max-width:760px;margin:0;color:#b5cad7;line-height:1.6}
 .eyebrow{font-size:11px;font-weight:850;letter-spacing:.14em;color:#16846f}
 .refresh{border:1px solid #a8dacc;border-radius:10px;background:#eefbf7;color:#116c5b;padding:11px 15px;text-decoration:none;font-size:13px;font-weight:750}
 .refresh:hover{background:#dcf7ed}
 .refresh:focus-visible{outline:3px solid #16846f;outline-offset:3px}
 .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.metrics article{border:1px solid #dce8e5;border-radius:14px;background:#fff;padding:16px;display:grid;gap:8px}
+.metrics article{border:1px solid #dce8e5;border-radius:14px;background:#fff;color:#1b2b3b;padding:16px;display:grid;gap:8px}
 .metrics span{color:#607586;font-size:12px}
 .metrics strong{font-size:29px;font-weight:850;font-variant-numeric:tabular-nums}
-.panel{border:1px solid #dae6e8;border-radius:16px;background:#fff;overflow:hidden}
+.panel{border:1px solid #dae6e8;border-radius:16px;background:#fff;color:#1b2b3b;overflow:hidden}
 .panelHeading{padding:18px 20px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #e3edef}
 .panelHeading h2{font-size:18px;margin:0}
 .panelHeading span,.note{color:#647789;font-size:12px}
@@ -38,3 +38,8 @@
 .evidence, .jobs { margin: 0; padding-left: 18px; font-size: 0.8rem; }
 .evidence li[data-ok="true"]::marker { content: "✓ "; }
 .evidence li[data-ok="false"]::marker { content: "✗ "; }
+
+.header h1 { color:#f3fbfd; }
+.page > .note { color:#aec2d0; }
+.whatsapp { display:block; margin-top:4px; font-size:12px; font-weight:700; color:#117964; overflow-wrap:anywhere; }
+.whatsapp:hover { text-decoration:underline; }

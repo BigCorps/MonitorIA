@@ -1,6 +1,7 @@
 import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import {
   capabilities,
+  contactUpdateSchema,
   idempotencySchema,
   publicRequest,
   requestSchema,
@@ -32,9 +33,16 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(50);
     if (error) return failure("assisted_service_unavailable", 503);
+    const rows = data ?? [];
+    // A consulta do cliente usa apenas IDs já autorizados por RLS e não devolve telefones.
+    const { data: contactRows, error: contactError } = await createAdminClient().rpc(
+      "list_cloud_assisted_whatsapps", { p_request_ids: rows.map((row) => row.id) },
+    );
+    if (contactError) return failure("assisted_service_unavailable", 503);
+    const savedContacts = new Set((contactRows ?? []).map((contact) => String(contact.request_id)));
     const requests = await Promise.all(
-      (data ?? []).map(async (row) => {
-        if (!row.camera_id) return publicRequest(row, null, null);
+      rows.map(async (row) => {
+        if (!row.camera_id) return { ...publicRequest(row, null, null), contactProvided: savedContacts.has(row.id) };
         const [readiness, entitlement, image] = await Promise.all([
           actor.db.rpc("get_monitoria_trial_readiness", {
             p_organization_id: row.organization_id,
@@ -59,12 +67,15 @@ export async function GET() {
             .limit(1)
             .maybeSingle(),
         ]);
-        return publicRequest(
-          row,
-          readiness.error ? null : readiness.data,
-          entitlement.error ? null : entitlement.data,
-          image.error ? null : (image.data?.captured_at ?? null),
-        );
+        return {
+          ...publicRequest(
+            row,
+            readiness.error ? null : readiness.data,
+            entitlement.error ? null : entitlement.data,
+            image.error ? null : (image.data?.captured_at ?? null),
+          ),
+          contactProvided: savedContacts.has(row.id),
+        };
       }),
     );
     return reply({ ok: true, capabilities, requests });
@@ -106,6 +117,16 @@ export async function POST(request: Request) {
         .eq("id", data.id).eq("email_status", "pending");
       if (equipmentError) console.error("[cloud-assisted] equipment save failed:", equipmentError.code);
     }
+    if (body.contactWhatsapp && body.contactConsent === true) {
+      const { error: contactError } = await admin.rpc("save_cloud_assisted_whatsapp", {
+        p_request_id: data.id, p_actor_id: actor.user.id, p_whatsapp_e164: body.contactWhatsapp,
+      });
+      if (contactError) {
+        console.error("[cloud-assisted] contact save failed:", contactError.code);
+        // O pedido já existe; a interface retoma o pedido e permite registrar o contato.
+        return failure("contact_unavailable", 503);
+      }
+    }
     try {
       // One reserved claim per request. Sending failure cannot undo the accepted request;
       // the guarded cron will retry failures without creating duplicate requests.
@@ -121,6 +142,33 @@ export async function POST(request: Request) {
       },
       200,
     );
+  } catch {
+    return failure("assisted_service_unavailable", 503);
+  }
+}
+
+/** Atualiza somente o WhatsApp do próprio pedido para clientes que já solicitaram conexão. */
+export async function PATCH(request: Request) {
+  if (!isCloudAssistedBackendActive()) return failure("assisted_service_disabled", 404);
+  if (!sameOrigin(request)) return failure("invalid_origin", 403);
+  try {
+    const actor = await principal();
+    if (actor.response) return actor.response;
+    let body: ReturnType<typeof contactUpdateSchema.parse>;
+    try {
+      body = await readBody(request, contactUpdateSchema);
+    } catch {
+      return failure("invalid_request", 400);
+    }
+    const { error } = await createAdminClient().rpc("save_cloud_assisted_whatsapp", {
+      p_request_id: body.requestId,
+      p_actor_id: actor.user.id,
+      p_whatsapp_e164: body.contactWhatsapp,
+    });
+    if (error) return error.message.includes("not_authorized")
+      ? failure("not_authorized", 403)
+      : failure("contact_unavailable", 503);
+    return reply({ ok: true, contactProvided: true });
   } catch {
     return failure("assisted_service_unavailable", 503);
   }
