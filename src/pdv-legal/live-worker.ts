@@ -119,18 +119,28 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
     .eq("organization_id",org).eq("branch_code",branch).maybeSingle();
   if(checkpoint.error||checkpoint.data?.status!=="enabled")return off();
 
-  const window=nextLivePdvWindow({
-    activatedAt:String(activation.data),
-    lastSuccessfulAt:checkpoint.data.last_successful_at
-      ? String(checkpoint.data.last_successful_at):null,
-    now:now.toISOString(),
-  });
-  if(window){
-    const scheduled=await admin.from("pdv_legal_sync_batches").upsert({
-      organization_id:org,branch_code:branch,
-      window_from:window.from,window_to:window.to,state:"prepared",
-    },{onConflict:"organization_id,branch_code,window_from,window_to",ignoreDuplicates:true});
-    if(scheduled.error)return {status:"manual_review",salesStored:0};
+  // Não adicionar uma janela por cron enquanto já há trabalho fiscal pendente:
+  // isso criava uma fila de janelas sobrepostas que envelhecia na mesma
+  // velocidade do relógio, atrasando a venda além dos 35 min de vídeo local.
+  // A RPC continua escolhendo o lote mais antigo; nunca pulamos uma lacuna.
+  const outstanding=await admin.from("pdv_legal_sync_batches")
+    .select("id").eq("organization_id",org).eq("branch_code",branch)
+    .neq("state","committed").limit(1);
+  if(outstanding.error)return {status:"manual_review",salesStored:0};
+  if(!outstanding.data?.length){
+    const window=nextLivePdvWindow({
+      activatedAt:String(activation.data),
+      lastSuccessfulAt:checkpoint.data.last_successful_at
+        ? String(checkpoint.data.last_successful_at):null,
+      now:now.toISOString(),
+    });
+    if(window){
+      const scheduled=await admin.from("pdv_legal_sync_batches").upsert({
+        organization_id:org,branch_code:branch,
+        window_from:window.from,window_to:window.to,state:"prepared",
+      },{onConflict:"organization_id,branch_code,window_from,window_to",ignoreDuplicates:true});
+      if(scheduled.error)return {status:"manual_review",salesStored:0};
+    }
   }
 
   let secure;
