@@ -39,7 +39,9 @@ export async function GET() {
       "list_cloud_assisted_whatsapps", { p_request_ids: rows.map((row) => row.id) },
     );
     if (contactError) return failure("assisted_service_unavailable", 503);
-    const savedContacts = new Set((contactRows ?? []).map((contact) => String(contact.request_id)));
+    const savedContacts = new Set<string>((contactRows ?? []).map(
+      (contact: { request_id: string }) => String(contact.request_id),
+    ));
     const requests = await Promise.all(
       rows.map(async (row) => {
         if (!row.camera_id) return { ...publicRequest(row, null, null), contactProvided: savedContacts.has(row.id) };

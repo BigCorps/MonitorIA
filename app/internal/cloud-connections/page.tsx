@@ -75,9 +75,11 @@ export default async function CloudConnectionsOperatorPage() {
   if (organizations.error || sites.error || contacts.error) throw new Error("cloud_operator_context_unavailable");
   const orgNames = new Map((organizations.data ?? []).map(row => [String(row.id), String(row.name)]));
   const siteNames = new Map((sites.data ?? []).map(row => [String(row.id), String(row.name)]));
-  const whatsappByRequest = new Map((contacts.data ?? []).map(row => [
-    String(row.request_id), String(row.whatsapp_e164),
-  ]));
+  const whatsappByRequest = new Map<string, string>((contacts.data ?? []).map(
+    (row: { request_id: string; whatsapp_e164: string }) => [
+      String(row.request_id), String(row.whatsapp_e164),
+    ],
+  ));
 
   return (
     <main className={styles.page}>
