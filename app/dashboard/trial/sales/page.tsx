@@ -14,7 +14,6 @@ import {
 } from "@/src/trial/status";
 import type { TrialStatus } from "@/src/trial/types";
 import { DashboardSidebar } from "../../dashboard-sidebar";
-import { DashboardSectionTabs } from "../../dashboard-section-tabs";
 import { TrialCountdown } from "../trial-countdown";
 import {
   prepareSalesTrialAction,
@@ -237,7 +236,7 @@ export default async function SalesTrialPage({ searchParams }: Props) {
           </div>
         </header>
 
-        <DashboardSectionTabs group="settings" />
+
 
         {firstValue(query.message) ? (
           <div className={styles.success}>{firstValue(query.message)}</div>

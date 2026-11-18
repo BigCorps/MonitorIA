@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getProfileData } from "@/src/lib/profile-data";
+import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import {
   createPrivacyRequest,
@@ -82,6 +83,14 @@ export default async function ProfilePage({
     redirect("/onboarding");
   }
 
+  // Durante a demonstração a navegação comercial do topo já oferece
+  // preparação, teste, resultados e contratação. Não duplicar as seis
+  // seções administrativas, que distraem do valor do teste.
+  const onboarding = await getStandardOnboardingState(profile.organization.id);
+  const focusedTrial = onboarding.required && [
+    "ready", "running", "capture_completed", "exploration",
+  ].includes(onboarding.trialStatus ?? "");
+
   const params = await searchParams;
   const message = firstValue(params.message);
   const error = firstValue(params.error);
@@ -122,7 +131,7 @@ export default async function ProfilePage({
           </div>
         </header>
 
-        <DashboardSectionTabs group="settings" />
+        {!focusedTrial && <DashboardSectionTabs group="settings" />}
 
 
         {message ? (
