@@ -9,8 +9,8 @@ def docker(*args,stdin=None,check=True):
     if check and result.returncode: raise RuntimeError(result.stderr)
     return result
 def sql(text,check=True): return docker('exec','-i',NAME,'psql','-h','127.0.0.1','-U','postgres','-v','ON_ERROR_STOP=1','-At',stdin=text,check=check)
-def pair(code='synthetic',token='token-hash',key='a'*64):
-    return f"SET ROLE service_role;SELECT * FROM public.pair_android_private_agent('{code}','{token}','{key}','-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----','armeabi-v7a','0.1.0-private');".replace("'-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----'","'-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----'")
+def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.0-private')
+    return f"SET ROLE service_role;SELECT * FROM public.pair_android_private_agent('{code}','{token}','{key}','-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----','armeabi-v7a','{version}');".replace("'-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----'","'-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----'")
 def seed(enabled=True):
     sql("TRUNCATE agent_pairing_codes,agent_installation_keys,agent_installation_nonces,agent_installation_enrollment_grants,agent_installation_recovery_grants,agent_cameras,agents,android_agent_project_authorizations CASCADE;")
     sql(f"INSERT INTO android_agent_project_authorizations(organization_id,site_id,enabled,expires_at,camera_ids) VALUES('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',{'true' if enabled else 'false'},now()+interval '1 day',ARRAY['55555555-5555-4555-8555-555555555555']::uuid[]);INSERT INTO agent_pairing_codes(organization_id,site_id,camera_id,code_hash,expires_at) VALUES('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','55555555-5555-4555-8555-555555555555','synthetic',now()+interval '15 minutes');")
@@ -19,6 +19,9 @@ class AndroidDatabase(unittest.TestCase):
     def test_version(self):self.assertTrue(sql('SHOW server_version;').stdout.startswith('17.6'))
     def test_atomic_pair_and_key(self):
         sql(pair());self.assertEqual(sql("SELECT count(*) FROM agent_installation_keys WHERE installation_platform='android';").stdout.strip(),'1')
+    def test_old_private_version_rejected_without_consuming_code(self):
+        self.assertNotEqual(sql(pair(version='0.1.0-private'),False).returncode,0)
+        self.assertEqual(sql("SELECT count(*) FROM agent_pairing_codes WHERE used_at IS NOT NULL;").stdout.strip(),'0')
     def test_off_does_not_consume_code(self):
         sql('UPDATE android_agent_project_authorizations SET enabled=false;');self.assertNotEqual(sql(pair(),False).returncode,0);self.assertEqual(sql('SELECT count(*) FROM agent_pairing_codes WHERE used_at IS NOT NULL;').stdout.strip(),'0')
     def test_project_expired(self):
