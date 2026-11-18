@@ -44,7 +44,7 @@ Ordem versionada e SHA256 (inclui retry/storage herdados da PR113; nenhum arquiv
 
 | Migration | SHA256 |
 | --- | --- |
-| `20261020193837_android_private_agent_authorization_off.sql` | `ba913100527121799eef07101e3eb03d1080b03d78d9355fbc4600053202a3f1` |
+| `20261020193837_android_private_agent_authorization_off.sql` | `4b4b3069cc248dc75fe398658584dded5380c25bd82f5617b902f460a49a6c88` |
 | `20261027190220_pdv_visual_queue_off.sql` | `98139ae78e136909c641b34966f88a61aa4d435362dba40fe27cd3cc042a9c5a` |
 | `20261027194524_pdv_visual_retry_off.sql` | `922cfad53e9dfd0971691178b683ba4aabb6d093d901f99cb2a817b7dc5eaac8` |
 | `20261028010751_pdv_visual_storage_off.sql` | `da5c87481d2e885fddef26e265280a85e591e4252111679b4f82b5f5b74364a3` |
