@@ -154,6 +154,7 @@ export default async function PlansPage({
           subscriptions={commercial.subscriptions}
           canManage={canManage}
           trialCameraIds={trialCameraIds}
+          cloudVmCameraIds={commercial.cloudVmCameraIds}
         />
 
         {commercial.draftInvoice ? (

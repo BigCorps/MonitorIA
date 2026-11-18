@@ -28,6 +28,7 @@ type Props = {
   subscriptions: CameraSubscriptionSummary[];
   canManage: boolean;
   trialCameraIds?: string[];
+  cloudVmCameraIds?: string[];
 };
 
 function SubmitButton({
@@ -119,6 +120,7 @@ export function PlanSelector({
   subscriptions,
   canManage,
   trialCameraIds = [],
+  cloudVmCameraIds = [],
 }: Props) {
   const subscriptionByCamera = useMemo(
     () =>
@@ -190,6 +192,10 @@ export function PlanSelector({
       }),
     [cameras, plans, selection, tiers],
   );
+
+  const cloudVmCameraSet = new Set(cloudVmCameraIds);
+  const cloudVmItems = pricing.items.filter((item) => cloudVmCameraSet.has(item.cameraId));
+  const cloudVmCents = cloudVmItems.length * 3990;
 
   const payload = cameras.flatMap((camera) => {
     const planCode = selection[camera.id];
@@ -493,10 +499,24 @@ export function PlanSelector({
             )}
           </div>
 
+          {cloudVmItems.length > 0 && (
+            <div className={styles.summaryItems}>
+              {cloudVmItems.map((item) => (
+                <div key={`cloud-vm-${item.cameraId}`}>
+                  <span>
+                    <strong>MonitorIA Cloud (VM)</strong>
+                    <small>{item.cameraName} · adicional por câmera</small>
+                  </span>
+                  <b>{formatBrl(3990)}</b>
+                </div>
+              ))}
+            </div>
+          )}
+
           <dl className={styles.totals}>
             <div>
               <dt>Subtotal</dt>
-              <dd>{formatBrl(pricing.subtotalCents)}</dd>
+              <dd>{formatBrl(pricing.subtotalCents + cloudVmCents)}</dd>
             </div>
             <div>
               <dt>Desconto progressivo</dt>
@@ -506,7 +526,7 @@ export function PlanSelector({
             </div>
             <div className={styles.totalRow}>
               <dt>Total a cada 30 dias</dt>
-              <dd>{formatBrl(pricing.totalCents)}</dd>
+              <dd>{formatBrl(pricing.totalCents + cloudVmCents)}</dd>
             </div>
           </dl>
 
