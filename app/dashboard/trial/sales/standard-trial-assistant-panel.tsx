@@ -5,7 +5,7 @@ import { AssistantMcpOffer } from "@/app/dashboard/search/assistant-mcp-offer";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { vipDisplayText } from "@/app/vip/onboarding/vip-display-text";
-import styles from "@/app/vip/onboarding/vip-onboarding.module.css";
+import styles from "./standard-trial-assistant.module.css";
 
 type Message = {
   id: string;
@@ -129,7 +129,7 @@ export function StandardTrialAssistantPanel({
             <article key={item.id} data-role={item.role}>
               <span>{item.role === "assistant" ? "MonitorIA" : "Você"}</span>
               <p>{vipDisplayText(item.content)}</p>
-              {item.role === "assistant" ? <AssistantMcpOffer suggested={item.mcpRecommended} dark /> : null}
+              {item.role === "assistant" ? <AssistantMcpOffer suggested={item.mcpRecommended} /> : null}
             </article>
           ))}
           {pending ? <div className={styles.vipAssistantThinking}>Consultando os dados do teste…</div> : null}

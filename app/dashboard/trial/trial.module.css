@@ -415,8 +415,9 @@
 }
 
 .liveCard {
-  background: #0f172a;
-  color: #e2e8f0;
+  border: 1px solid #b9e4d9;
+  background: linear-gradient(145deg, #f1fbf8 0%, #ffffff 65%);
+  color: #163b34;
 }
 
 .liveHeader {
@@ -427,7 +428,7 @@
 }
 
 .liveCard h2 {
-  color: #fff;
+  color: #123d32;
 }
 
 .liveDot {
@@ -451,7 +452,8 @@
 
 .countdown {
   min-width: 245px;
-  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid #cce9e0;
+  background: #e9f8f2;
   text-align: right;
 }
 
@@ -471,13 +473,13 @@
 }
 
 .countdown span {
-  color: #94a3b8;
+  color: #567d72;
 }
 
 .countdown strong {
   display: block;
   margin-top: 6px;
-  color: #fff;
+  color: #115a48;
   font-size: 1.55rem;
   letter-spacing: 0.04em;
 }
@@ -503,7 +505,8 @@
 }
 
 .liveCard .liveMetrics > div {
-  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid #d7e9e3;
+  background: #ffffff;
 }
 
 .explorationCard .liveMetrics > div {
@@ -518,18 +521,18 @@
 }
 
 .liveCard .liveMetrics strong {
-  color: #fff;
+  color: #103c32;
 }
 
 .explorationCard {
-  border: 1px solid #bfdbfe;
-  background: linear-gradient(135deg, #eff6ff, #ffffff);
-  color: #1e3a8a;
+  border: 1px solid #b9e4d9;
+  background: linear-gradient(135deg, #f1fbf8, #ffffff);
+  color: #163b34;
 }
 
 .explorationCard .countdown {
   margin-top: 20px;
-  background: #1e3a8a;
+  background: #e9f8f2;
   text-align: left;
 }
 
@@ -563,8 +566,9 @@
 }
 
 .liveCard .actionRow a {
-  border-color: #475569;
-  color: #fff;
+  border-color: #b9ddd4;
+  background: #fff;
+  color: #0f766e;
 }
 
 .actionRow .primaryLink {
@@ -730,10 +734,15 @@
 .standardEventPanel header span {font-size:10px;color:#14977b;font-weight:800;letter-spacing:.08em}
 .standardEventPanel h3 {margin:7px 0 20px;font-size:20px}
 .standardEventList {display:grid;gap:9px}
-.standardEventList a {display:grid;gap:6px;padding:14px;background:#f8fcfa;border:1px solid #e1f0eb;border-radius:12px}
+.standardEventList a {display:grid;grid-template-columns:90px minmax(0,1fr);align-items:center;gap:13px;padding:11px;background:#f8fcfa;border:1px solid #e1f0eb;border-radius:12px;color:inherit;text-decoration:none;transition:border-color .15s ease,box-shadow .15s ease}
+.standardEventList a:hover,.standardEventList a:focus-visible {border-color:#62bda6;box-shadow:0 4px 12px rgba(15,118,110,.09);outline-offset:2px}
+.standardEventThumbnail {display:block;width:90px;height:72px;overflow:hidden;border-radius:9px;background:#e9f5f0;border:1px solid #dcece6}
+.standardEventThumbnail img {display:block;width:100%;height:100%;object-fit:cover}
+.standardEventCopy {min-width:0;display:grid;gap:5px;align-content:center}
 .standardEventList small {color:#59877a;font-size:11px}
-.standardEventList strong {font-size:13px;color:#183e35}
+.standardEventList strong {font-size:13px;color:#183e35;line-height:1.35}
 .standardEventList p,.standardEventEmpty p {font-size:12px;line-height:1.5;color:#55746c;margin:0}
+@media(max-width:480px){.standardEventList a{grid-template-columns:74px minmax(0,1fr);gap:10px;padding:10px}.standardEventThumbnail{width:74px;height:64px}}
 .standardEventEmpty {padding:24px 8px;display:grid;gap:7px}
 .standardEventMore {display:inline-block;color:#08775f;font-weight:800;font-size:12px;margin-top:17px}
 @media(max-width:900px){.standardTrialWorkspace{grid-template-columns:minmax(0,1fr)}}
