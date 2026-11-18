@@ -20,7 +20,7 @@ import { resolveConfigDirectory, saveConfig } from "../config.js";
 import { classifyCameraFailure, retryDelayMs } from "../camera-failure.js";
 import { resolveFfmpeg } from "../ffmpeg.js";
 import { resolveFfprobe } from "../discovery/binaries.js";
-import { compatibilityRecordFrom, discoverDevices, discoverDeviceStreams, type DiscoveryResult } from "../discovery/index.js";
+import { compatibilityRecordFrom, discoverDevices, discoverDeviceStreams, discoverManualRtspStream, type DiscoveryResult } from "../discovery/index.js";
 import { buildCandidateUrl, candidatesFor, normalizeForRegistry } from "../discovery/catalog.js";
 import { openRtspPorts } from "../discovery/scan.js";
 import { validateStream } from "../discovery/validate.js";
@@ -809,6 +809,23 @@ async function runDiscoveryV102(this: V102Service, payload: Record<string, unkno
     : [];
   if (Array.isArray(payload.hosts) && !requestedHosts.length) throw new IpcError("bad_request", "Informe um endereço IPv4 privado válido.");
 
+  // The 1.0.2 runtime replaces AgentService.runDiscovery at startup.
+  // Respect the explicit 1.0.6 manual RTSP flow here too: otherwise cloud
+  // relays fall through to LAN discovery and always report zero cameras.
+  // A manual target must be RFC1918 and never contain credentials.
+  const rawManual = typeof payload.manualRtspUrl === "string" ? payload.manualRtspUrl : "";
+  let manual: URL | null = null;
+  if (rawManual) {
+    try { manual = new URL(rawManual); }
+    catch { throw new IpcError("bad_request", "Endereço RTSP inválido."); }
+    if (manual.protocol !== "rtsp:" || manual.username || manual.password ||
+        manual.hash || !privateIpv4(manual.hostname) ||
+        rawManual.length > 512 || !manual.pathname || manual.pathname === "/" ||
+        Array.isArray(payload.hosts)) {
+      throw new IpcError("bad_request", "Endereço RTSP privado inválido.");
+    }
+  }
+
   const explicit = Array.isArray(payload.channels)
     ? payload.channels.filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0)
     : [];
@@ -820,17 +837,28 @@ async function runDiscoveryV102(this: V102Service, payload: Record<string, unkno
       this.ffmpegPath ? Promise.resolve(this.ffmpegPath) : resolveFfmpeg(),
       resolveFfprobe(),
     ]);
-    await onProgress?.({ step: "scanning", percent: 15, message: "Procurando câmeras na rede da loja." });
-    const devices = await discoverDevices({
+    await onProgress?.({
+      step: "scanning", percent: 15,
+      message: manual ? "Validando câmera RTSP informada." : "Procurando câmeras na rede da loja.",
+    });
+    const devices = manual ? [] : await discoverDevices({
       log: (m: string) => this.logger.info(m),
       ...(requestedHosts.length ? { hosts: requestedHosts } : {}),
     });
     await onProgress?.({
-      step: "testing", percent: 45, found: devices.length,
-      message: devices.length === 1 ? "Encontramos 1 aparelho. Testando a imagem." : `Encontramos ${devices.length} aparelhos. Testando os canais.`,
+      step: "testing", percent: 45, found: manual ? 1 : devices.length,
+      message: manual ? "Testando a imagem RTSP informada." :
+        devices.length === 1 ? "Encontramos 1 aparelho. Testando a imagem." :
+        `Encontramos ${devices.length} aparelhos. Testando os canais.`,
     });
     const tools = { ffmpegPath, ffprobePath };
-    const results = await mapConcurrency(devices, 4, (device) => discoverExpanded(this, device, credentials, tools, expected));
+    const results = manual
+      ? [await discoverManualRtspStream({
+          manualRtspUrl: manual.toString(), credentials, tools,
+          log: (m: string) => this.logger.info(m),
+        })]
+      : await mapConcurrency(devices, 4, (device) =>
+          discoverExpanded(this, device, credentials, tools, expected));
     this.discovery = results;
     return { devices: results.map((entry: any) => this.summarizeDiscovery(entry)) };
   } finally {

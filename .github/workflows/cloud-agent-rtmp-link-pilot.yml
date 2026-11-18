@@ -1,0 +1,79 @@
+name: Cloud Agent RTMP link pilot binary (no release)
+on:
+  push:
+    branches:
+      - feature/cloud-assisted-rtmp-push-pilot
+    paths:
+      - .github/workflows/cloud-agent-rtmp-link-pilot.yml
+      - agent/**
+      - test/agent-0106-udp-manual-rtsp.test.ts
+      - infra/cloud-assisted/**
+      - tests/cloud-assisted-infra/**
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: monitoria-cloud-agent-link-pilot
+  cancel-in-progress: false
+
+jobs:
+  linux-x64-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact pilot revision
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Bun 1.3.14
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+          no-cache: true
+      - name: Dependencies
+        run: npm ci
+      - name: Typecheck and manual-RTSP regression test
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit -p agent/tsconfig.json
+          node --import tsx --test test/agent-0106-udp-manual-rtsp.test.ts
+          python3 -m unittest discover -s tests/cloud-assisted-infra -p 'test_*.py'
+      - name: Build Linux x64 cloud-only executable
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          bun build ./src/index-v106.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-linux-x64-baseline --outfile ./dist/monitoria-agent
+          chmod +x ./dist/monitoria-agent
+          ./dist/monitoria-agent self-test | tee ../agent-pilot-selftest.txt
+          grep -q 'v1.0.6 aprovado' ../agent-pilot-selftest.txt
+          grep -aFq 'manualRtspUrl' ./dist/monitoria-agent
+          grep -aFq 'CAMINHO_PROTEGIDO' ./dist/monitoria-agent
+      - name: Prepare immutable pilot artifact
+        run: |
+          set -euo pipefail
+          mkdir -p cloud-pilot
+          cp agent/dist/monitoria-agent cloud-pilot/monitoria-agent
+          (cd cloud-pilot && sha256sum monitoria-agent > SHA256SUMS.txt)
+          printf 'revision=%s\nusage=cloud assisted RTMP link pilot only\nrelease=false\n' "$GITHUB_SHA" > cloud-pilot/BUILD-INFO.txt
+      - name: Create draft release in private repository (no public release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="cloud-rtmp-link-pilot-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Pilot release already exists; refusing overwrite" >&2
+            exit 1
+          fi
+          gh release create "$tag" cloud-pilot/monitoria-agent cloud-pilot/SHA256SUMS.txt cloud-pilot/BUILD-INFO.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease \
+            --title "PRIVATE PILOT ONLY - Cloud RTMP link - ${GITHUB_SHA:0:12}" \
+            --notes "Isolated x64 pilot for DataVirtua. Not the official 1.0.6 release. Manual RTSP included, publisher path redacted. Do not deploy on customer Windows/VM or merge without verification."

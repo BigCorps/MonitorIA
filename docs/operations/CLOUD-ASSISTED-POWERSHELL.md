@@ -99,7 +99,7 @@ sudo --preserve-env=SSH_CONNECTION bash ./bootstrap-host.sh --confirmed-provider
 sudo python3 ./stage-artifacts.py --agent ./monitoria-agent-linux-x64.tar.gz --mediamtx ./mediamtx_v1.21.1_linux_amd64.tar.gz
 ```
 
-Bootstrap instala dependências e ferramentas, mas não abre portas nem mascara firewall. Stage verifica os hashes fixos, aceita o diretório superior real do pacote1.0.5, prepara bibliotecas/FFmpeg/FFprobe e não executa install.sh. Ainda não há runtime pareado/ativo.
+Bootstrap instala dependências e ferramentas, mas não abre portas nem mascara firewall. Stage verifica os hashes fixos, aceita o diretório superior real do pacote1.0.6, prepara bibliotecas/FFmpeg/FFprobe e não executa install.sh. Ainda não há runtime pareado/ativo.
 
 ## 5. Solicitação real e manifesto por instalação
 
@@ -140,7 +140,7 @@ sudo python3 /usr/local/lib/monitoria-cloud/write-source.py --installation UUID_
 sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py activate --installation UUID_REAL
 ```
 
-confirm-firewall exige outra conexão SSH após harden. Só então activate pode mascarar loaders inativos nftables/UFW e aplicar regras próprias; firewall preexistente ativo impede a operação. URL autorizada é digitada no prompt oculto local de write-source: nunca em argv, PowerShell, chat ou backend. Fonte pública única é pinada; relay local usa /stream0 reconhecido pelo Agent1.0.5, não manualRtspUrl/1.0.6. O Agent ainda está sem pareamento.
+confirm-firewall exige outra conexão SSH após harden. Só então activate pode mascarar loaders inativos nftables/UFW e aplicar regras próprias; firewall preexistente ativo impede a operação. URL autorizada é digitada no prompt oculto local de write-source: nunca em argv, PowerShell, chat ou backend. Fonte pública única é pinada; o RTMP push Mibo usa seu path de publicação real com manualRtspUrl do Agent1.0.6; o RTSP/RTMP pull conserva /stream0. O Agent ainda está sem pareamento.
 
 ## 7. Parear, configurar e homologar
 
@@ -151,7 +151,7 @@ sudo python3 /usr/local/lib/monitoria-cloud/verify-installation.py --installatio
 sudo python3 /usr/local/lib/monitoria-cloud/cloudctl.py health
 ```
 
-Pair solicita o código ocultamente. Discover sonda somente o alias lo10.253.0.1 do namespace; catálogo1.0.5 valida /stream0 com vídeo real antes de cadastrar a câmera e iniciar a primeira imagem. Se pair/enrollment ou descoberta falhar, parar e diagnosticar — não trocar versão, remover PoP ou fabricar prontidão. Guardar agentId/cameraId reais; não criar IDs manualmente.
+Pair solicita o código ocultamente. Discover sonda somente o alias lo10.253.0.1 do namespace; catálogo1.0.6 valida /stream0 com vídeo real antes de cadastrar a câmera e iniciar a primeira imagem. Se pair/enrollment ou descoberta falhar, parar e diagnosticar — não trocar versão, remover PoP ou fabricar prontidão. Guardar agentId/cameraId reais; não criar IDs manualmente.
 
 1. Confirmar no Preview primeira imagem/captured_at privada, câmera/perfil corretos e ausência de running antes da confirmação. Cliente conclui Contexto, se pendente; acompanhamento permanece após reload.
 2. Medir baseline CPU/RAM/disco/tráfego/filas; verificar health/latest.json e connectivity.json (último em até90s após boot e a cada15min). verify é somente leitura, TLS apenas aos destinos aprovados e IPC sem imprimir token/URL.
@@ -180,3 +180,10 @@ Para/desabilita somente o target; mantém volume, fila, cofre, fonte, identidade
 - Comercial: primeira imagem/captured_at, acontecimento/vídeo autorizado, ready antes/depois e confirmação do usuário, continuidade pós-contratação, contagens de IA/armazenamento e segunda organização isolada.
 
 Não enviar senhas, chave privada, token de pareamento, API/service key, URL credenciada, relay.json, agent.json, ipc.json ou evidência de cliente sem autorização. Se um gate falhar, manter atendimento assistido real e registrar o impedimento; nunca simular conexão.
+
+
+### Continuar diretamente com a configuração Mibo já homologada na Dreams Foods
+
+O primeiro perfil `push_rtmp` da VPS recebe a porta **444** de fora, somente do IPv4 público de origem autorizado no inventário, e faz DNAT para 1935 dentro da namespace exclusiva. Na câmera Intelbras Mibo, usar a configuração RTMP **Não personalizado** (IP público da DataVirtua e porta 444). O MediaMTX lê o caminho nativo `live/liveStream_..._0_0` inserido **somente no prompt local** do `write-source.py`; o Agent Linux **1.0.6** recebe o mesmo caminho via `manualRtspUrl` local, sem LAN discovery. Não exigir usuário/senha de publicação que o firmware não suporta. O firewall rejeita publishers de outros IPs; outros clientes recebem outras portas.
+
+O `prepare` do banco já retornou `installationId=5f9eb4c2-d720-43b8-a29e-8d022db1d1a1` e `connectionSiteId=5eeab32d-e4ea-48ed-9001-575d81d36a26`. Não gerar novo request nem instalar no local da Dreams Foods. Continuar a partir do inventário/SSH da DataVirtua, sem reaplicar migrations e sem tocar a outra VM. Código de pareamento expira em 15 minutos; gere um novo prepare somente quando o runtime estiver pronto para parear, sem criar nova instalação.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { resolveFfmpeg } from "../ffmpeg.js";
 import { resolveFfprobe } from "./binaries.js";
 import {
@@ -769,7 +770,8 @@ export async function discoverManualRtspStream(options:{
   encoded.password=options.credentials.password;
   const rtspUrl=encoded.toString();
   const device:DiscoveredDevice={
-    id:`manual:${source.hostname}:${source.port || "554"}${source.pathname}${source.search}`,
+    // Never expose a publisher capability token in discovery IDs sent to the dashboard.
+    id:`manual:${source.hostname}:${source.port || "554"}:${createHash("sha256").update(source.pathname+source.search).digest("hex").slice(0,24)}`,
     host:source.hostname,
     source:"manual",serviceUrls:[],scopes:[],vendorHint:null,
     nameHint:"Câmera informada manualmente",hardwareHint:null,
@@ -780,7 +782,8 @@ export async function discoverManualRtspStream(options:{
   return {
     device,information:null,vendor:null,onvifSupported:false,
     streams:[{
-      rtspUrl,displayPath:displayPath(rtspUrl),
+      // The private RTSP path may contain the RTMP publishing credential.
+      rtspUrl,displayPath:`rtsp://{USUARIO}:{SENHA}@{IP}:${source.port || "554"}/[CAMINHO_PROTEGIDO]`,
       port:Number(source.port || 554),stream:"main",level:"runtime_validated",
       profileToken:null,channel:1,sourceKey:null,validation,
     }],

@@ -16,7 +16,7 @@ import uuid
 
 HOST = 'vm-monitoria-cloud-01.vps.datavirtua.com.br'
 ROOT = Path('/etc/monitoria-cloud')
-BIN = '/opt/monitoria-cloud/agent-1.0.5'
+BIN = '/opt/monitoria-cloud/agent-1.0.6'
 MEDIA = '/opt/monitoria-cloud/mediamtx-1.21.1/mediamtx'
 SPECIAL = [ipaddress.ip_network(x) for x in ['192.0.0.0/24','192.31.196.0/24','192.52.193.0/24','192.88.99.0/24','192.175.48.0/24','198.18.0.0/15','224.0.0.0/3']]
 
@@ -45,7 +45,7 @@ def validate(spec):
     public_v4(str(network.network_address))
     rows=spec['installations']
     if not isinstance(rows,list) or not 1<=len(rows)<=6: raise ValueError('installation_limit')
-    ids=set(); slots=set(); cameras=set(); disk=0
+    ids=set(); slots=set(); cameras=set(); ingress_ports=set(); disk=0
     for row in rows:
         strict(row,['installationId','organizationId','networkSlot','storageGiB','backend','sources'])
         checked_uuid(row['installationId']);checked_uuid(row['organizationId'])
@@ -63,11 +63,22 @@ def validate(spec):
             for address in backend['addresses']: public_v4(address)
         if not isinstance(row['sources'],list) or len(row['sources'])!=1: raise ValueError('source_limit')
         for source in row['sources']:
-            strict(source,['sourceId','protocol','address','port'])
-            checked_uuid(source['sourceId']);public_v4(source['address'])
+            if set(source) not in ({'sourceId','protocol','address','port'}, {'sourceId','protocol','address','port','ingestMode','ingressPort'}, {'sourceId','protocol','port','ingestMode','ingressPort'}):
+                raise ValueError('invalid_source_contract')
+            checked_uuid(source['sourceId'])
+            if source.get('ingestMode')=='push_rtmp_link':
+                if 'address' in source: raise ValueError('link_mode_never_pins_camera_ip')
+            else: public_v4(source['address'])
             if source['sourceId'] in cameras: raise ValueError('duplicate_camera')
             cameras.add(source['sourceId'])
             if source['protocol'] not in ('rtsp','rtmp') or type(source['port'])!=int or source['port'] not in ([554,8554] if source['protocol']=='rtsp' else [1935]): raise ValueError('unsupported_protocol_or_port')
+            if 'ingestMode' in source:
+                if source['ingestMode'] not in ('push_rtmp','push_rtmp_link') or source['protocol'] != 'rtmp' or source['port'] != 1935: raise ValueError('push_mode_requires_rtmp')
+                if source['ingestMode']=='push_rtmp_link' and 'address' in source: raise ValueError('link_mode_never_pins_camera_ip')
+                if source['ingestMode']=='push_rtmp' and 'address' not in source: raise ValueError('push_ip_required')
+                ingress_port=source['ingressPort']
+                if type(ingress_port)!=int or not (ingress_port==444 or 21000<=ingress_port<=21999) or ingress_port in ingress_ports: raise ValueError('invalid_or_duplicate_ingress')
+                ingress_ports.add(ingress_port)
     if disk>40: raise ValueError('host_storage_budget')
     return spec
 
@@ -91,7 +102,7 @@ def render(spec, destination):
     spec=validate(spec);destination=Path(destination)
     files={}
     def put(path,content,mode=0o600): files[path]=(content,mode)
-    interfaces=[];forward=[];nat=[]
+    interfaces=[];forward=[];nat=[];ingress_forward=[];ingress_dnat=[]
     for row in spec['installations']:
         identity=row['installationId'];slot=row['networkSlot'];user=linux_user(identity)
         ns='mc-'+identity;interface='mch'+str(slot);peer='mcn'+str(slot)
@@ -99,7 +110,17 @@ def render(spec, destination):
         network_unit='monitoria-cloud-network-'+identity+'.service'
         mount=mount_unit(identity);target='monitoria-cloud-'+identity+'.target'
         interfaces.append('"'+interface+'"')
-        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|{(s['address'],s['port']) for s in row['sources']})
+        source=row['sources'][0]
+        is_push=source.get('ingestMode') in ('push_rtmp','push_rtmp_link')
+        is_link=source.get('ingestMode')=='push_rtmp_link'
+        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|({(source['address'],source['port'])} if not is_push else set()))
+        if is_push:
+            # Link-based RTMP has a high-entropy, exact-path publishing capability.
+            # The ingress is public but stays installation/port isolated and rate limited.
+            # Legacy source-IP-pinned installations remain untouched.
+            origin='' if is_link else f"ip saddr {source['address']} "
+            ingress_forward.append(f"    {origin}ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept")
+            ingress_dnat.append(f"    fib daddr type local {origin}tcp dport {source['ingressPort']} dnat to 10.254.{slot}.2:1935")
         elements=', '.join(a+' . '+str(p) for a,p in pairs)
         forward.append(f'  set allow_{slot} {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}')
         forward.append(f'  chain out_{slot} {{ ip saddr 10.254.{slot}.2 ip daddr . tcp dport @allow_{slot} accept; drop; }}')
@@ -178,7 +199,6 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectKernelLogs=yes
-RestrictAddressFamilies=AF_INET AF_UNIX
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
 CapabilityBoundingSet=
@@ -196,6 +216,9 @@ StandardOutput=null
 StandardError=null
 '''
         for kind in ('agent','media'):
+            # Bun os.networkInterfaces()/getifaddrs needs AF_NETLINK on Linux.
+            # MediaMTX does not enumerate interfaces; keep its narrower sandbox.
+            address_families = 'AF_INET AF_UNIX AF_NETLINK' if kind == 'agent' else 'AF_INET AF_UNIX'
             unit=f'monitoria-cloud-{kind}-{identity}.service'
             common=f'''[Unit]
 Description=MonitorIA cloud {kind} {identity}
@@ -206,6 +229,7 @@ StartLimitIntervalSec=3600
 StartLimitBurst=30
 [Service]
 {hardening}'''
+            common += f'RestrictAddressFamilies={address_families}\n'
             extra=(f'''ExecStart={BIN}/monitoria-agent service
 Environment=MONITORIA_CONFIG_DIR={state}/state
 Environment=MONITORIA_FFMPEG_PATH={BIN}/ffmpeg/ffmpeg
@@ -227,15 +251,19 @@ After={network_unit}
 [Install]
 WantedBy=multi-user.target
 ''',0o644)
+        tenant_origin='' if is_link else (f"ip saddr {source['address']} " if is_push else '')
+        tenant_input=(f"    {tenant_origin}ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept\n" if is_push else '')
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
     oifname lo accept
+    ct state established,related accept
     ip daddr . tcp dport @approved accept
   }}
   chain input {{ type filter hook input priority 0; policy drop;
     iifname lo accept
     ct state established,related accept
+{tenant_input.rstrip()}
   }}
   chain forward {{ type filter hook forward priority 0; policy drop; }}
 }}
@@ -258,10 +286,14 @@ WantedBy=multi-user.target
   chain forward {{ type filter hook forward priority -10; policy drop;
     ct state invalid drop
     ct state established,related accept
+{chr(10).join(ingress_forward)}
 {outbound}
   }}
 }}
 table ip monitoria_cloud_nat {{
+  chain prerouting {{ type nat hook prerouting priority dstnat; policy accept;
+{chr(10).join(ingress_dnat)}
+  }}
   chain postrouting {{ type nat hook postrouting priority srcnat; policy accept;
 {chr(10).join(nat)}
   }}
