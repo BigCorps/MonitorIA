@@ -64,7 +64,7 @@ DECLARE
   paired record;
   camera uuid;
 BEGIN
-  IF p_version <> '0.1.0-private' OR p_key_id !~ '^[a-f0-9]{64}$' OR length(p_public_key_pem) NOT BETWEEN 80 AND 1024 THEN
+  IF p_version <> '0.2.0-private' OR p_key_id !~ '^[a-f0-9]{64}$' OR length(p_public_key_pem) NOT BETWEEN 80 AND 1024 THEN
     RAISE EXCEPTION 'invalid android identity';
   END IF;
   -- Pairing is rare. Coordinate with unchanged legacy UPDATE/INSERT statements,
