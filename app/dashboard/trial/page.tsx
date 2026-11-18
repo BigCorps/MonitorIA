@@ -18,7 +18,6 @@ import type {
   TrialRun,
 } from "@/src/trial/types";
 import { DashboardSidebar } from "../dashboard-sidebar";
-import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import {
   prepareTrialAction,
   refreshTrialAction,
@@ -248,8 +247,6 @@ export default async function TrialPage({ searchParams }: Props) {
             <strong>1 câmera grátis</strong>
           </div>
         </header>
-
-        <DashboardSectionTabs group="settings" />
 
         {query.message ? (
           <div className={styles.successNotice}>{query.message}</div>
