@@ -210,6 +210,7 @@ jobs:
           Write-Host "SHA256: $hash"
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         with:
           name: MonitorIA-Windows-1.0.6-Legacy-Compatible
           path: |
