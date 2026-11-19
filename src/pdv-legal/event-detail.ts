@@ -6,7 +6,7 @@ import { matchPdvSalesByTime } from "./monitoring-match";
 export type PdvLinkedSaleDetails = Readonly<{
   sale:PdvMonitoringSale;
   items:readonly Readonly<{
-    reference:string|null; productCode:string|null;
+    reference:string|null; productCode:string|null; productName:string|null;
     quantity:number; cancelled:boolean;
   }>[];
 }>;
@@ -48,7 +48,7 @@ export async function loadPdvEventSaleDetails(input:Readonly<{
      fields[1]!==sale.branchCode||fields[2]!==sale.terminalId)return null;
   const {data,error}=await createAdminClient()
     .from("pdv_legal_sale_items")
-    .select("product_code,sale_reference,quantity,is_cancelled")
+    .select("product_code,product_name,sale_reference,quantity,is_cancelled")
     .eq("organization_id",input.organizationId)
     .eq("branch_code",sale.branchCode)
     .eq("terminal_id",sale.terminalId)
@@ -61,6 +61,7 @@ export async function loadPdvEventSaleDetails(input:Readonly<{
     items:data.map(row=>({
       reference:typeof row.sale_reference==="string"?row.sale_reference:null,
       productCode:typeof row.product_code==="string"?row.product_code:null,
+      productName:typeof row.product_name==="string"?row.product_name:null,
       quantity:Number(row.quantity),
       cancelled:row.is_cancelled===true,
     })),
