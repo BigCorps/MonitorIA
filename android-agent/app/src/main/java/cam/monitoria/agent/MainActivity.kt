@@ -64,7 +64,7 @@ class MainActivity:Activity(){
         }
     }
     private fun configured(){
-        text("As credenciais ficam somente neste equipamento. Use o fluxo secundário H.264 de até 640×360; 5–10 quadros/s recomendados.")
+        text("As credenciais ficam somente neste equipamento. O vídeo H.264 e o MP4 usam os codecs do próprio Android. Resolução e quadros são negociados conforme a capacidade real do SK-210; a aplicação protege os recursos necessários ao PDV.")
         val cameras=mutableListOf<Pair<String,String>>()
         val camera=Spinner(this).apply {this@MainActivity.layout.addView(this)}
         fun displayCameras(array:org.json.JSONArray){cameras.clear();for(i in 0 until array.length()){val row=array.getJSONObject(i);cameras.add(row.getString("id") to row.getString("name"))};camera.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,if(cameras.isEmpty())listOf("Nenhuma câmera autorizada") else cameras.map {it.second})}
@@ -88,7 +88,7 @@ class MainActivity:Activity(){
         button("Pausar • preservar fila") {stopService(Intent(this,CameraService::class.java));status.text="Pausado. Evidências pendentes preservadas."}
         button("Diagnóstico sem credenciais") {
             val ram=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
-            val codecs=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {!it.isEncoder&&it.supportedTypes.contains("video/avc")}.map {"${it.name}: hardware=${it.isHardwareAccelerated}"}
+            val codecs=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {it.supportedTypes.contains("video/avc")}.map {"${it.name}: "+(if(it.isEncoder)"ENCODER" else "DECODER")+" hardware=${it.isHardwareAccelerated}"}
             val power=getSystemService(PowerManager::class.java)
             android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
         }
