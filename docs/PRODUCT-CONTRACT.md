@@ -1,7 +1,7 @@
 # MonitorIA — contrato atual do produto
 
 **Fonte humana canônica para regras comerciais e funcionais.**  
-Última consolidação: 5 de outubro de 2026.
+Última consolidação: 18 de novembro de 2026.
 
 O runtime continua sendo protegido por código, testes, catálogo do Supabase e migrations. Uma mudança comercial só está completa quando esses contratos e este documento permanecem alinhados.
 
@@ -38,6 +38,8 @@ Catálogo verificado em produção em 5/10/2026:
 | Detalhado | `intensive` | R$ 149,90 | 365 dias | 3 | sim, até 310 s, retenção 30 dias |
 
 A gravação contínua permanece local. O vídeo preservado é evidência do acontecimento, não uma cópia contínua da câmera.
+
+**Regra de inadimplência (18/11/2026):** após mais de 30 dias do encerramento da cobertura paga de cada câmera, sem renovação ou cobertura válida, a MonitorIA elimina os arquivos de mídia preservados (fotos/keyframes e clipes) por meio da API do Storage. O processo preserva os dados leves de acontecimentos e o histórico financeiro/auditoria até o prazo próprio contratado (referência de 365 dias para metadados). Não se aplica às câmeras com período pago vigente e não altera o expurgo do teste gratuito.
 
 ## 3.3 Trial Standard
 

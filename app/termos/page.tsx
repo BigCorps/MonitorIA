@@ -13,7 +13,7 @@ export default function TermosPage() {
     <MarketingPage
       eyebrow="Termos de uso"
       title="Condições gerais para utilização da MonitorIA.cam."
-      lead="Última atualização: 7 de agosto de 2026. Ao contratar ou utilizar o serviço, a organização declara ter lido e aceito estes termos e as condições comerciais aplicáveis."
+      lead="Última atualização: 18 de novembro de 2026. Ao contratar ou utilizar o serviço, a organização declara ter lido e aceito estes termos e as condições comerciais aplicáveis."
     >
       <ContentSection label="Termos" title="Regras gerais do serviço.">
         <Prose>
@@ -48,7 +48,7 @@ export default function TermosPage() {
           <p>O software, marca, interface, documentação, modelos de dados e componentes da MonitorIA.cam pertencem à BigCorps ou a seus licenciadores. O cliente mantém os direitos sobre os dados e conteúdos que legitimamente fornece.</p>
 
           <h2>11. Suspensão e encerramento</h2>
-          <p>O acesso pode ser suspenso por inadimplência, risco de segurança, abuso, violação destes termos ou exigência legal. O tratamento dos dados após encerramento seguirá a política de privacidade e as condições contratadas.</p>
+          <p>O acesso pode ser suspenso por inadimplência, risco de segurança, abuso, violação destes termos ou exigência legal. Após mais de 30 dias do término da cobertura paga, sem renovação ou cobertura válida, imagens e vídeos preservados na nuvem podem ser eliminados, mantendo-se os metadados leves pelos prazos contratados. O tratamento dos dados após encerramento seguirá a <a href="/retencao">política de retenção</a>, a política de privacidade e as condições contratadas.</p>
 
           <h2>12. Alterações</h2>
           <p>Os termos podem ser atualizados para refletir mudanças no serviço ou na legislação. Mudanças relevantes poderão ser comunicadas pelos canais cadastrados.</p>

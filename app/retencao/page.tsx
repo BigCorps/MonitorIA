@@ -19,7 +19,7 @@ export default function RetencaoPage() {
     <MarketingPage
       eyebrow="Retenção e exclusão"
       title="Guardamos cada categoria somente pelo período necessário."
-      lead="Versão de 29 de agosto de 2026. Os prazos efetivos dependem do plano, da configuração da organização, de obrigação legal e de preservação formalmente justificada."
+      lead="Versão de 18 de novembro de 2026. Os prazos efetivos dependem do plano, da configuração da organização, de obrigação legal e de preservação formalmente justificada."
     >
       <ContentSection label="Ciclo de vida" title="Prazos por categoria e critérios de descarte.">
         <Prose>
@@ -83,7 +83,24 @@ export default function RetencaoPage() {
             contratos aplicáveis.
           </p>
 
-          <h2>8. Exclusão e expurgo</h2>
+          <h2>8. Falta de pagamento e fim da cobertura</h2>
+          <p>
+            Após mais de <strong>30 dias</strong> do fim do período pago da
+            câmera, se não houver renovação ou cobertura válida, vídeos e
+            imagens preservados pela MonitorIA em nuvem tornam-se elegíveis à
+            exclusão física. A contagem parte do fim da cobertura da câmera,
+            não da data de emissão da fatura. Durante o período de teste
+            gratuito, vale o ciclo próprio do trial.
+          </p>
+          <p>
+            A remoção antecipada de arquivos de mídia não antecipa o descarte
+            dos dados leves dos acontecimentos, como datas, descrições e
+            interpretações. Esses metadados seguem a retenção do plano,
+            normalmente de <strong>365 dias</strong>, e as obrigações legais
+            e contratuais aplicáveis.
+          </p>
+
+          <h2>9. Exclusão e expurgo</h2>
           <p>
             A exclusão lógica retira conteúdo das consultas normais. Objetos de
             armazenamento e registros elegíveis são removidos pelo processo de
@@ -92,14 +109,14 @@ export default function RetencaoPage() {
             o período de trial e a janela operacional de limpeza.
           </p>
 
-          <h2>9. Preservação excepcional</h2>
+          <h2>10. Preservação excepcional</h2>
           <p>
             Uma solicitação de preservação, disputa, investigação, prevenção de
             fraude ou obrigação legal pode suspender o descarte somente do escopo
             necessário. O acesso permanece restrito e auditado.
           </p>
 
-          <h2>10. Solicitações</h2>
+          <h2>11. Solicitações</h2>
           <p>
             Usuários autenticados podem abrir protocolo em {" "}
             <Link href="/dashboard/profile">Perfil e empresa</Link>. Titulares
