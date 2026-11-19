@@ -315,7 +315,32 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 </select>
               </label>
               <CameraMultiSelect cameras={cameras} selectedIds={cameraIds} />
-              <label>
+              {pdv.connected?<>
+                <label><span>Caixa</span>
+                  <select name="pdv_terminal" defaultValue={pdvTerminal}>
+                    <option value="">Todos os caixas</option>
+                    {(pdv.terminals??[]).map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+                  </select>
+                </label>
+                <label><span>Situação fiscal</span>
+                  <select name="pdv_fiscal" defaultValue={pdvFiscal}>
+                    <option value="all">Todas as vendas</option>
+                    <option value="cancelled">Com itens cancelados</option>
+                    <option value="reversed">Vendas estornadas</option>
+                    <option value="regular">Sem cancelamentos ou estornos</option>
+                  </select>
+                </label>
+                <label><span>Conferência visual</span>
+                  <select name="pdv_review" defaultValue={pdvReview}>
+                    <option value="all">Todas as situações</option>
+                    <option value="difference">Possível inconsistência</option>
+                    <option value="review">Precisam de revisão</option>
+                    <option value="missing">Vídeo indisponível ou incompleto</option>
+                    <option value="apparently_ok">Sem diferença aparente</option>
+                  </select>
+                </label>
+              </>:null}
+              {!pdv.connected?<><label>
                 <span>Tipo</span>
                 <select name="type" defaultValue={eventType}>
                   <option value="">Todos os tipos</option>
@@ -345,6 +370,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   <option value="irrelevant">Marcados como irrelevantes</option>
                 </select>
               </label>
+              </>:null}
               <button type="submit">Aplicar filtros</button>
             </form>
           </div>
