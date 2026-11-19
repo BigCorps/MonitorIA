@@ -27,6 +27,21 @@ internal object LocalCameraTestPlan {
         "/stream1" to "Perfil de rede"
     )
 
+    fun withCredentials(raw: String, user: String, key: String): String {
+        require(LocalCameraAddress.valid(raw)) { "invalid_local_camera_url" }
+        if (user.isEmpty() && key.isEmpty()) return raw
+        require(user.isNotBlank() && key.isNotEmpty()) { "incomplete_camera_credentials" }
+        val uri = URI(raw)
+        fun encode(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+        val authority = encode(user.trim()) + ":" + encode(key) + "@" + uri.host +
+            (if (uri.port >= 0) ":" + uri.port else "")
+        val path = (uri.rawPath?.ifBlank { "/" } ?: "/") +
+            (uri.rawQuery?.let { "?$it" } ?: "")
+        return ("rtsp://" + authority + path).also {
+            require(LocalCameraAddress.valid(it)) { "invalid_private_camera_target" }
+        }
+    }
+
     fun trials(raw: String, exhaustive: Boolean): List<LocalCameraTrial> {
         require(LocalCameraAddress.valid(raw)) { "invalid_local_camera_url" }
         val uri = URI(raw)
