@@ -279,8 +279,19 @@ internal object AndroidMp4Assembler {
                             }
                             if (firstEpochUs < 0L) firstEpochUs = absoluteUs
                             val pts = max(lastMuxerPts + 1L, absoluteUs - firstEpochUs)
+                            // MediaExtractor flags are NOT MediaCodec buffer flags.
+                            // Preserve only full clear AVC samples and map the
+                            // extractor sync marker to the actual codec keyframe marker.
+                            val extractedFlags = extractor.sampleFlags
+                            require(extractedFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED == 0 &&
+                                extractedFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME == 0) {
+                                "video_segment_unsupported_sample_flags"
+                            }
                             val info = MediaCodec.BufferInfo().apply {
-                                set(0, size, pts, extractor.sampleFlags)
+                                if (extractedFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
+                                    set(0, size, pts, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                                else
+                                    set(0, size, pts, 0)
                             }
                             muxer.writeSampleData(track, buffer, info)
                             lastMuxerPts = pts
