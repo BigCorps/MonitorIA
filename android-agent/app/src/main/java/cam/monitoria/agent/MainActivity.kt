@@ -173,13 +173,34 @@ class MainActivity:Activity(){
         button("Testar imagem real (sem salvar)") { previewCamera(false) }
         button("Tentar outros caminhos e transmissão (sem salvar)") { previewCamera(true) }
         button("Salvar câmera neste equipamento") {
-            try {require(cameras.isNotEmpty());val id=cameras[camera.selectedItemPosition].first;require(id.matches(Regex("[a-fA-F0-9-]{36}")))
-                val url=preparedUrl();require(LocalCameraAddress.valid(url))
-                require(verifiedUrl==url) { "preview_required" }
-                vault.update {state->val cams=state.optJSONObject("cameras")?:JSONObject();require(cams.has(id)||cams.length()<2);cams.put(id,url);state.put("cameras",cams)}
-                address.text.clear();cameraUser.text.clear();cameraKey.text.clear();verifiedUrl=null
-                status.text="Câmera validada e salva localmente. A autorização será conferida ao iniciar."
-            }catch(_:Exception){status.text="Antes de salvar, teste e confirme a imagem real. Confira os dados e o limite de duas câmeras."}
+            try {
+                val choice=cameras.getOrNull(camera.selectedItemPosition) ?: error("camera_not_authorized")
+                val id=choice.first
+                require(id.matches(Regex("[a-fA-F0-9-]{36}")))
+                val url=preparedUrl()
+                require(LocalCameraAddress.valid(url) && verifiedUrl==url) { "preview_required" }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Confirmar câmera correta")
+                    .setMessage("A imagem conferida corresponde mesmo a \""+choice.second+"\"? Se você testou outra câmera (como prateleiras), NÃO associe esse endereço ao cadastro do caixa. O teste pode ser encerrado sem salvar.")
+                    .setNegativeButton("Não salvar",null)
+                    .setPositiveButton("Confirmar e salvar") { _, _ ->
+                        if (cameras.getOrNull(camera.selectedItemPosition)?.first!=id || verifiedUrl!=url) {
+                            status.text="Seleção alterada. Teste novamente a imagem antes de salvar."
+                        } else try {
+                            vault.update {state->
+                                val cams=state.optJSONObject("cameras")?:JSONObject()
+                                require(cams.has(id)||cams.length()<2)
+                                cams.put(id,url);state.put("cameras",cams)
+                            }
+                            address.text.clear();cameraUser.text.clear();cameraKey.text.clear();verifiedUrl=null
+                            status.text="Câmera confirmada e salva localmente. A autorização será conferida ao iniciar."
+                        }catch(_:Exception){
+                            status.text="Não foi possível salvar a câmera. Confira a autorização e o limite permitido."
+                        }
+                    }.show()
+            }catch(_:Exception){
+                status.text="Antes de salvar, confirme uma imagem real e a câmera autorizada correta."
+            }
         }
         button("Iniciar monitoramento") {
             if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210);status.text="Autorize a notificação e toque em iniciar novamente."}
