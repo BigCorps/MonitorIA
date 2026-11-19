@@ -3,7 +3,7 @@ import { requireInternalOperator } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { androidPilotEnabled } from "@/src/lib/android-agent-policy";
 import { AdminShell } from "../admin-shell";
-import { DREAMS_ANDROID_SCOPE } from "./actions";
+import { DREAMS_ANDROID_SCOPE } from "./constants";
 import { DreamsAndroidPairingForm } from "./pairing-form";
 
 export const dynamic="force-dynamic";
