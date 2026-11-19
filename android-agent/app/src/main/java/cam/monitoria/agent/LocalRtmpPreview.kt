@@ -82,9 +82,7 @@ internal class LocalRtmpPreview(private val activity:Activity) {
             textSize=15f
         }
         val addr=TextView(activity).apply {
-            text="PDV na rede: $ip
-Porta: ${listener.localPort}
-Chave temporária de transmissão: oculta"
+            text="PDV na rede: $ip\nPorta: ${listener.localPort}\nChave temporária de transmissão: oculta"
             textSize=14f
         }
         val copy=Button(activity).apply {
@@ -99,9 +97,7 @@ Chave temporária de transmissão: oculta"
             text="Mostrar endereço completo (uso temporário)"
             setOnClickListener {
                 AlertDialog.Builder(activity).setTitle("Destino temporário do vídeo")
-                    .setMessage(endpoint+"
-
-Use somente no aplicativo autorizado da câmera. O endereço deixa de funcionar ao fechar o teste.")
+                    .setMessage(endpoint+"\n\nUse somente no aplicativo autorizado da câmera. O endereço deixa de funcionar ao fechar o teste.")
                     .setPositiveButton("Fechar",null).show()
             }
         }
@@ -155,9 +151,9 @@ Use somente no aplicativo autorizado da câmera. O endereço deixa de funcionar 
                         runCatching{
                             RtmpIngestProtocol(key,
                                 onAvc={v->cfg=v;status("Vídeo H.264 identificado. Preparando imagem no Android…")},
-                                onFrame={video,_->
-                                    if(closed.get())return@RtmpIngestProtocol
-                                    val c=cfg?:return@RtmpIngestProtocol
+                                onFrame=frame@{video,_->
+                                    if(closed.get())return@frame
+                                    val c=cfg?:return@frame
                                     if(!begun){
                                         val target=surface
                                         if(target!=null){
