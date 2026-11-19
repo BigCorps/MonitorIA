@@ -391,6 +391,30 @@ export async function POST(
   }
 
   if (parsed.data.status === "ready") {
+    // Android's new MP4 producer is only allowed to ACK durable evidence.
+    // Do not affect the existing Linux/Windows completion behavior.
+    if (agent.androidAuthorization) {
+      if (!parsed.data.contentSha256 ||
+          !integrity.accepted ||
+          !parsed.data.byteSize ||
+          String(clipRequest.bucket) !== "event-clips") {
+        return NextResponse.json(
+          { ok: false, error: "android_clip_integrity_unverified" },
+          { status: 422, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      const stored = await supabase.storage
+        .from("event-clips")
+        .info(String(clipRequest.storage_path));
+      if (stored.error || !stored.data ||
+          Number(stored.data.size) !== parsed.data.byteSize ||
+          String(stored.data.contentType ?? "").split(";")[0] !== "video/mp4") {
+        return NextResponse.json(
+          { ok: false, error: "android_clip_storage_missing" },
+          { status: 409, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+    }
     const { error: assetError } =
       await supabase
         .from("storage_assets")
