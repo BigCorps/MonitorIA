@@ -6,12 +6,13 @@ NAME='monitoria-android-test-'+uuid.uuid4().hex[:10]
 MIGRATION=next((ROOT/'supabase/migrations').glob('*_android_private_agent_authorization_off.sql'))
 CODE3_COMPAT=ROOT/'supabase/migrations/20261119170100_android_sk210_code3_pairing_compat.sql'
 CODE4_COMPAT=ROOT/'supabase/migrations/20261119194000_android_sk210_code4_pairing_compat.sql'
+CODE5_COMPAT=ROOT/'supabase/migrations/20261119211500_android_local_discovery_code5_pairing.sql'
 def docker(*args,stdin=None,check=True):
     result=subprocess.run(['docker','--host=unix:///var/run/docker.sock',*args],input=stdin,text=True,capture_output=True)
     if check and result.returncode: raise RuntimeError(result.stderr)
     return result
 def sql(text,check=True): return docker('exec','-i',NAME,'psql','-h','127.0.0.1','-U','postgres','-v','ON_ERROR_STOP=1','-At',stdin=text,check=check)
-def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.2-private'):
+def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.3-private'):
     return f"SET ROLE service_role;SELECT * FROM public.pair_android_private_agent('{code}','{token}','{key}','-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----','armeabi-v7a','{version}');".replace("'-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----'","'-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----'")
 def seed(enabled=True):
     sql("TRUNCATE agent_pairing_codes,agent_installation_keys,agent_installation_nonces,agent_installation_enrollment_grants,agent_installation_recovery_grants,agent_cameras,agents,android_agent_project_authorizations CASCADE;")
@@ -95,7 +96,7 @@ class AndroidDatabase(unittest.TestCase):
         sql(pair());sql("INSERT INTO agent_installation_nonces SELECT id,repeat('a',32),1700000000000,now() FROM agents;")
         self.assertNotEqual(sql("INSERT INTO agent_installation_nonces SELECT id,repeat('a',32),1700000000000,now() FROM agents;",False).returncode,0)
     def test_reapply_preserves_data(self):
-        sql(pair());sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());self.assertEqual(sql('SELECT count(*) FROM agent_installation_keys;').stdout.strip(),'1')
+        sql(pair());sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());sql(CODE5_COMPAT.read_text());self.assertEqual(sql('SELECT count(*) FROM agent_installation_keys;').stdout.strip(),'1')
 if __name__=='__main__':
     docker('run','--rm','-d','--name',NAME,'--network','none','-e','POSTGRES_HOST_AUTH_METHOD=trust','postgres:17.6-alpine')
     try:
@@ -105,5 +106,5 @@ if __name__=='__main__':
         sql((ROOT/'android-agent/tools/postgres-fixture.sql').read_text())
         sql((ROOT/'supabase/migrations/20260828195500_repair_pairing_preserves_cameras.sql').read_text())
         sql((ROOT/'supabase/migrations/20261018152120_agent_v104_installation_proof.sql').read_text())
-        sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());unittest.main(verbosity=2)
+        sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());sql(CODE5_COMPAT.read_text());unittest.main(verbosity=2)
     finally:docker('stop',NAME,check=False)
