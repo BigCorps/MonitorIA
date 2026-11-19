@@ -1,0 +1,106 @@
+package cam.monitoria.agent
+
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
+
+/**
+ * Mirrors the already deployed fiscal-sale MP4 protocol. Every job originates
+ * from the backend; no client-side sale/window/terminal is invented.
+ *
+ * A clip is deleted ONLY after durable server completion; an uncertain upload
+ * keeps its immutable local output so the next lease can retry safely.
+ */
+internal class PdvSaleVideoWorker(private val root:File) {
+    private val uuid=Regex("[a-fA-F0-9-]{36}")
+    init {require(root.isDirectory || root.mkdirs()){"video_jobs_directory_unavailable"}}
+
+    fun once(client:AgentTransport, sources:Map<String,RtspCamera>):String {
+        val payload=client.request("/api/agent/pdv/sale-clips/pending")
+        require(payload.optBoolean("ok")){"video_jobs_unavailable"}
+        val job=payload.optJSONObject("request")?:return "idle"
+        val requestId=job.getString("requestId")
+        val token=job.getString("claimToken")
+        val cameraId=job.getString("cameraId")
+        require(uuid.matches(requestId)&&uuid.matches(token)&&uuid.matches(cameraId))
+        val start=Instant.parse(job.getString("clipStartsAt")).toEpochMilli()
+        val end=Instant.parse(job.getString("clipEndsAt")).toEpochMilli()
+        require(start>0 && end>start && end-start<=180_000)
+        val source=sources[cameraId] ?: return reportFailure(client,requestId,token,"video_camera_inactive")
+        val work=File(root,requestId)
+        check(work.isDirectory || work.mkdirs())
+        val mp4=File(work,"clip.mp4")
+        val preview=File(work,"preview.jpg")
+        try {
+            if(!mp4.isFile)source.buildSaleMp4(start,end,requestId,work)
+            val retriever=MediaMetadataRetriever()
+            val actual=try {
+                retriever.setDataSource(mp4.absolutePath)
+                val durationMs=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    ?: error("video_duration_unknown")
+                if(!preview.isFile || preview.length()<1024) {
+                    val bitmap=retriever.getFrameAtTime(
+                        min(500_000L,durationMs*500L),MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    ) ?: error("video_preview_unavailable")
+                    try {
+                        val w=min(640,bitmap.width)
+                        val h=(bitmap.height.toDouble()*w/bitmap.width).toInt().coerceAtLeast(2)
+                        val scaled=Bitmap.createScaledBitmap(bitmap,w,h,true)
+                        try {
+                            FileOutputStream(preview).use {out ->
+                                check(scaled.compress(Bitmap.CompressFormat.JPEG,80,out))
+                                out.fd.sync()
+                            }
+                        } finally {if(scaled!==bitmap)scaled.recycle()}
+                    } finally {bitmap.recycle()}
+                }
+                durationMs/1000.0
+            } finally {retriever.release()}
+            val requested=(end-start)/1000.0
+            require(mp4.length() in 10000L..(100L*1024*1024) &&
+                preview.length() in 1024L..524288L && actual/requested>=0.94 &&
+                actual+maxOf(2.0,minOf(5.0,requested*.06))>=requested){"video_incomplete_coverage"}
+            val uploaded=client.uploadSigned(job.getString("signedUrl"),mp4,"video/mp4")
+            val thumbnail=client.uploadSigned(job.getString("previewSignedUrl"),preview,"image/jpeg")
+            // The separate temporal AI sequence is verified independently;
+            // never report visualSubmitted=true without its durable ACK.
+            val completion=client.request(
+                "/api/agent/pdv/sale-clips/$requestId/complete",
+                JSONObject().put("claimToken",token).put("status","ready")
+                    .put("byteSize",uploaded.first).put("contentSha256",uploaded.second)
+                    .put("previewByteSize",thumbnail.first).put("previewSha256",thumbnail.second)
+                    .put("actualDurationSeconds",actual).put("visualSubmitted",false)
+                    .put("errorCode",JSONObject.NULL)
+            )
+            if(!completion.optBoolean("ok"))return "video_completion_unconfirmed"
+            // The backend has confirmed complete, including Storage existence.
+            check(mp4.delete()){"video_local_cleanup_failed"}
+            preview.delete()
+            work.delete()
+            return "ready"
+        } catch(e:SecurityException){throw e}
+        catch(_:Exception){
+            // Keep the finished MP4 on disk if the HTTP outcome is unknown;
+            // the next claimed lease is idempotent and the same request UUID.
+            return reportFailure(client,requestId,token,"video_capture_or_upload_failed")
+        }
+    }
+
+    private fun reportFailure(client:AgentTransport,id:String,token:String,reason:String):String {
+        runCatching {
+            client.request("/api/agent/pdv/sale-clips/$id/complete",JSONObject()
+                .put("claimToken",token).put("status","failed")
+                .put("byteSize",0).put("contentSha256",JSONObject.NULL)
+                .put("previewByteSize",0).put("previewSha256",JSONObject.NULL)
+                .put("actualDurationSeconds",JSONObject.NULL)
+                .put("visualSubmitted",false).put("errorCode",reason))
+        }
+        return "retry"
+    }
+}
