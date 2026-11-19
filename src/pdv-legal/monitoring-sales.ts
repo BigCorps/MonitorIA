@@ -39,6 +39,7 @@ export type PdvMonitoringSnapshot = Readonly<{
   selectedDaySalesCount?: number | null;
   /** Authorized dedicated-PDV cameras, even when the period contains no sale. */
   cameraIds?:readonly string[];
+  terminals?:readonly Readonly<{id:string;label:string}>[];
 }>;
 
 const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:[] });
@@ -46,6 +47,8 @@ const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:
 export async function loadPdvMonitoringSales(input: Readonly<{
   organizationId: string;
   selectedCameraIds?: readonly string[];
+  terminalFilter?: string;
+  fiscalFilter?: "all"|"cancelled"|"reversed"|"regular";
   /** Enables exact counts on the monitoring page; detail and navigation callers avoid extra queries. */
   countDayFromIso?: string;
   /** Ascending is used only for the next fiscal occurrence cursor. */
@@ -151,8 +154,15 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   ).map(camera=>[String(camera.id),String(camera.name)]));
   if(!authorizedCameras.size)return inactiveSnapshot();
 
+  // Select only verified authorized terminals, never arbitrary POS identifiers.
+  const allowedBindings=cameras.filter(c=>authorizedCameras.has(c.cameraId));
+  const terminals=allowedBindings.map(c=>({id:c.terminalId,label:zoneNames.get(c.zoneId)??"Caixa "+c.terminalId.slice(-4)}))
+    .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i);
+  const terminalFilter=typeof input.terminalFilter==="string"&&
+    terminals.some(t=>t.id===input.terminalFilter)?input.terminalFilter:null;
+  const fiscalFilter=["cancelled","reversed","regular"].includes(input.fiscalFilter??"")?input.fiscalFilter:"all";
   // Nunca carregar vendas de outros terminais ou de outras filiais.
-  const results=await Promise.all(cameras.filter(c=>authorizedCameras.has(c.cameraId)).map(async camera=>{
+  const results=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(async camera=>{
     let query=admin.from("pdv_legal_sale_records")
       .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed")
       .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
@@ -160,6 +170,9 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       .gte("received_at",effectiveFrom).lt("received_at",toIso);
     // Both fiscal creation and receipt times must follow the verified cutoff.
     if(visibleFrom)query=query.gte("opened_at",visibleFrom);
+    if(fiscalFilter==="cancelled")query=query.eq("has_item_cancellation",true);
+    if(fiscalFilter==="reversed")query=query.eq("is_reversed",true);
+    if(fiscalFilter==="regular")query=query.eq("has_item_cancellation",false).eq("is_reversed",false);
     // A contagem usa as mesmas permissões e limites temporais da listagem,
     // mas não transfere registros, imagens nem cupons para calcular o total.
     async function countSales(startIso:string):Promise<number|null>{
@@ -169,6 +182,9 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         .eq("terminal_id",camera.terminalId)
         .gte("received_at",startIso).lt("received_at",toIso);
       if(visibleFrom)countQuery=countQuery.gte("opened_at",visibleFrom);
+      if(fiscalFilter==="cancelled")countQuery=countQuery.eq("has_item_cancellation",true);
+      if(fiscalFilter==="reversed")countQuery=countQuery.eq("is_reversed",true);
+      if(fiscalFilter==="regular")countQuery=countQuery.eq("has_item_cancellation",false).eq("is_reversed",false);
       const {count,error}=await countQuery;
       return error||typeof count!=="number"?null:count;
     }
@@ -203,6 +219,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   return {
     connected:true,
     cameraIds:[...authorizedCameras.keys()],
+    terminals,
     sales:results.flatMap(row=>row.sales).sort((a,b)=>sortDirection==="ascending"
       ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
       :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key)).slice(0,60),
