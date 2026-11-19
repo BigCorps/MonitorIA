@@ -24,6 +24,7 @@ class MainActivity:Activity(){
     private val ui=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor()
     private var alive=false
     private var localPreview:LocalCameraPreviewTester?=null
+    private var rtmpPreview:LocalRtmpPreview?=null
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);BootState.refresh(this)
         // FLAG_SECURE hides this Activity from screenshots and remote support
         // (including AnyDesk). This setup UI is intentionally viewable during
@@ -172,6 +173,61 @@ class MainActivity:Activity(){
         }
         button("Testar imagem real (sem salvar)") { previewCamera(false) }
         button("Tentar outros caminhos e transmissão (sem salvar)") { previewCamera(true) }
+        text("Alternativas adicionais (teste seguro): obter endereços diretamente da câmera ou receber o vídeo publicado por ela no próprio PDV. Esses testes não alteram a VM nem criam evidências.")
+        button("Consultar perfis e endereço da câmera automaticamente") {
+            val prepared=runCatching { preparedUrl() }.getOrNull()
+            val camHost=prepared?.let {runCatching { URI(it).host }.getOrNull()}
+            if(camHost==null || !LanSubnet.privateIp(camHost)){
+                discoveryNote.text="Informe o IP privado da câmera que deseja consultar."
+                return@button
+            }
+            val userFromUrl=runCatching {URI(prepared).userInfo?.substringBefore(':')}.getOrNull()
+            val secretFromUrl=runCatching {URI(prepared).userInfo?.substringAfter(':',"")}.getOrNull()
+            val user=cameraUser.text.toString().ifBlank {userFromUrl.orEmpty()}
+            val password=cameraKey.text.toString().ifBlank {secretFromUrl.orEmpty()}
+            discoveryNote.text="Consultando os endereços que a própria câmera informa. Nada será salvo."
+            io.execute {
+                val probe=OnvifLocalProbe(applicationContext)
+                val result=runCatching {probe.probe(camHost,user,password)}.getOrElse {
+                    OnvifLocalProbe.Result(emptyList(),emptyList(),"A câmera não respondeu à consulta. Confira a rede e as credenciais locais.")
+                }
+                val snapshot=if(result.streams.isEmpty()&&result.snapshots.isNotEmpty())
+                    runCatching{probe.fetchSnapshot(camHost,result.snapshots.first(),user,password)}.getOrNull()
+                else null
+                runOnUiThread {
+                    if(isFinishing||isDestroyed){snapshot?.recycle();return@runOnUiThread}
+                    discoveryNote.text=result.notice
+                    when {
+                        result.streams.isNotEmpty()->{
+                            verifiedUrl=null
+                            localPreview?.close()
+                            localPreview=LocalCameraPreviewTester(this) {goodUrl->
+                                address.setText(goodUrl)
+                                cameraUser.text.clear();cameraKey.text.clear()
+                                verifiedUrl=goodUrl
+                                discoveryNote.text="Imagem confirmada pelo endereço informado pela própria câmera. Confira visualmente o local."
+                            }
+                            localPreview?.startUrls(result.streams)
+                        }
+                        snapshot!=null->{
+                            val image=ImageView(this).apply{
+                                setImageBitmap(snapshot)
+                                adjustViewBounds=true
+                                minimumHeight=180
+                            }
+                            android.app.AlertDialog.Builder(this).setTitle("Imagem avulsa encontrada")
+                                .setMessage("Esta imagem comprova acesso à câmera, mas não confirma vídeo contínuo. Nenhuma câmera foi salva.")
+                                .setView(image).setPositiveButton("Fechar"){_,_->snapshot.recycle()}.show()
+                        }
+                    }
+                }
+            }
+        }
+        button("Receber transmissão diretamente neste PDV (sem VM)") {
+            rtmpPreview?.close()
+            rtmpPreview=LocalRtmpPreview(this)
+            rtmpPreview?.show()
+        }
         button("Salvar câmera neste equipamento") {
             try {
                 val choice=cameras.getOrNull(camera.selectedItemPosition) ?: error("camera_not_authorized")
@@ -220,5 +276,5 @@ class MainActivity:Activity(){
     private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
     override fun onResume(){super.onResume();alive=true;ui.post(refresh)}
     override fun onPause(){alive=false;ui.removeCallbacks(refresh);super.onPause()}
-    override fun onDestroy(){localPreview?.close();io.shutdown();super.onDestroy()}
+    override fun onDestroy(){localPreview?.close();rtmpPreview?.close();io.shutdown();super.onDestroy()}
 }
