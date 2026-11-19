@@ -119,6 +119,7 @@ def fetch_asset(asset,folder,repo=DEST):
     return path
 
 def preflight():
+    checkpoint('source')
     sha=head();require(os.environ.get('GITHUB_REPOSITORY')==DEST and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_REF')=='refs/heads/main','manual destination only')
     require(api(SOURCE,token=os.environ['SOURCE_TOKEN']).get('private') is True,'source must be private')
     require(api(DEST).get('private') is False,'expected public Downloads destination')
@@ -129,6 +130,7 @@ def preflight():
         folder=pathlib.Path(tempfile.mkdtemp(prefix='baseline-',dir=private_dir()))
         return json.loads(fetch_asset(asset,folder).read_text())
     baseline(releases,cert(),int(os.environ['EXPECTED_VERSION_CODE']),sha,manifest)
+    checkpoint('ci_driver',expected=41)
     run('preview-driver-tests',['python3','android-agent/tools/test-downloads-preview.py'])
 
 def validate():
