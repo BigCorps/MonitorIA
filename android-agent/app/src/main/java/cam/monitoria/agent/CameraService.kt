@@ -31,6 +31,7 @@ class CameraService:Service() {
     private val videoBusy=AtomicBoolean(false)
     private var lastVideoPoll=0L
     private lateinit var saleVideoWorker:PdvSaleVideoWorker
+    private lateinit var eventVideoWorker:EventVideoWorker
     private val busy=AtomicBoolean(false)
     private val sessionIds=mutableMapOf<String,String>() // IO executor only
     private val cameraStatuses=java.util.concurrent.ConcurrentHashMap<String,JSONObject>()
@@ -49,6 +50,7 @@ class CameraService:Service() {
         startForeground(ID,notification("Preparando verificação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         vault=Vault(this);queue=OfflineQueue(this,vault);if(!queue.recover())resourcePause=true
         saleVideoWorker=PdvSaleVideoWorker(File(noBackupFilesDir,"sale-mp4-work"))
+        eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
         runCatching {val state=vault.read();backend=if(BuildConfig.DEBUG && testTransport!=null)testTransport!!.invoke() else if(state.has("agentId"))Backend(state) else null}
     }
     private fun channel(){getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))}
@@ -151,7 +153,10 @@ class CameraService:Service() {
         videoIo.execute {
             try {
                 val remote=backend?:return@execute
+                // One video worker thread; neither fiscal nor ordinary MP4 requests
+                // may block the JSON/JPEG upload queue or camera heartbeat.
                 saleVideoWorker.once(remote,available)
+                eventVideoWorker.once(remote,available)
             } catch(_:SecurityException) {
                 main.post {authorizationPause=true;stopLanes();state("Autorização Android suspensa. Fila preservada.")}
             } catch(_:Exception) {
