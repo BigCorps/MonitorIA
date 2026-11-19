@@ -83,21 +83,9 @@ class MainActivity:Activity(){
         var verifiedUrl:String?=null
         // Credentials stay in this Activity; only an explicitly saved, verified
         // URL reaches the existing encrypted Vault. Never send them to backend.
-        fun preparedUrl():String {
-            val raw=address.text.toString().trim()
-            if(!LocalCameraAddress.valid(raw))return raw
-            val user=cameraUser.text.toString().trim()
-            val secret=cameraKey.text.toString()
-            if(user.isEmpty()&&secret.isEmpty())return raw
-            require(user.isNotEmpty()&&secret.isNotEmpty())
-            val uri=URI(raw)
-            fun encode(value:String)=java.net.URLEncoder.encode(value,"UTF-8").replace("+","%20")
-            val authority=encode(user)+":"+encode(secret)+"@"+uri.host+
-                (if(uri.port>=0)":"+uri.port else "")
-            val suffix=(uri.rawPath?.ifBlank{"/"}?: "/")+
-                (if(uri.rawQuery!=null)"?"+uri.rawQuery else "")
-            return "rtsp://"+authority+suffix
-        }
+        fun preparedUrl()=LocalCameraTestPlan.withCredentials(
+            address.text.toString().trim(),cameraUser.text.toString().trim(),cameraKey.text.toString())
+
         val discoveryNote=text("Localizar câmeras na mesma rede do PDV, ou informar RTSP manualmente.")
         val found=mutableListOf<LocalDeviceCandidate>()
         val foundSpinner=Spinner(this).apply {
