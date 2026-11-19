@@ -49,7 +49,8 @@ class AndroidDatabase(unittest.TestCase):
     def test_platform_binding_immutable(self):
         sql(pair());self.assertNotEqual(sql("UPDATE agent_installation_keys SET installation_platform='desktop',android_authorization_id=NULL;",False).returncode,0)
     def test_no_silent_desktop_replacement(self):
-        desktop_id=sql("INSERT INTO agents(organization_id,site_id,status,platform) VALUES('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','online','win32') RETURNING id;").stdout.strip()
+        desktop_id='99999999-9999-4999-8999-999999999999'
+        sql("INSERT INTO agents(id,organization_id,site_id,status,platform) VALUES('"+desktop_id+"','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','online','win32');")
         sql("INSERT INTO agent_cameras(agent_id,camera_id,enabled) VALUES('"+desktop_id+"','55555555-5555-4555-8555-555555555555',true);")
         self.assertNotEqual(sql(pair(),False).returncode,0)
         self.assertEqual(sql("SELECT count(*) FROM agents WHERE id='"+desktop_id+"' AND status='online';").stdout.strip(),'1')
