@@ -28,6 +28,8 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
+from urllib.parse import urlsplit
 import subprocess
 import sys
 import time
@@ -50,7 +52,7 @@ source_writer = _load('source_writer', 'write-source.py')
 runtime_ipc = _load('runtime_ipc', 'runtime-ipc.py')
 
 PROTOCOL_VERSION = 1
-OPERATIONS = ('provision_rtmp_link', 'verify', 'start', 'stop', 'reveal_link')
+OPERATIONS = ('provision_rtmp_link', 'provision_rtsp_pull', 'verify', 'start', 'stop', 'reveal_link')
 PROTECTED_ALLOWED = ('verify',)
 JOB_TTL = 15 * 60
 CONFIG = Path('/etc/monitoria-cloud/provisioner.json')
@@ -140,7 +142,7 @@ def validate_envelope(envelope, signature, secret, vm_id, now=None):
     for key in ('jobId', 'requestId', 'organizationId', 'createdBy'):
         if not is_uuid(envelope[key]):
             raise JobError('job_rejected')
-    provision = envelope['operation'] == 'provision_rtmp_link'
+    provision = envelope['operation'] in ('provision_rtmp_link', 'provision_rtsp_pull')
     if provision != (envelope['installationId'] is None):
         raise JobError('job_rejected')
     revision = envelope['expectedRevision']
@@ -151,6 +153,16 @@ def validate_envelope(envelope, signature, secret, vm_id, now=None):
     args = envelope['args']
     if envelope['operation'] == 'reveal_link':
         if not isinstance(args, dict) or set(args) != {'recipientPublicKey'} or not B64URL_KEY.fullmatch(str(args['recipientPublicKey'])):
+            raise JobError('job_rejected')
+    elif envelope['operation'] == 'provision_rtsp_pull':
+        if not isinstance(args, dict) or set(args) != {'sealedSource'}:
+            raise JobError('job_rejected')
+        source = args['sealedSource']
+        if (not isinstance(source, dict) or set(source) != {'v', 'iv', 'ct'}
+                or source['v'] != 1 or not isinstance(source['iv'], str)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{16}', source['iv'])
+                or not isinstance(source['ct'], str)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{24,4096}', source['ct'])):
             raise JobError('job_rejected')
     elif args != {}:
         raise JobError('job_rejected')
@@ -335,6 +347,100 @@ def seal_for_browser(plaintext, recipient_b64, job_id):
             'iv': b64(iv), 'ct': b64(ciphertext)}
 
 
+
+def decode_rtsp_source(envelope, secret):
+    """Reject tampering, DNS rebinding/private IPs and malformed URLs.
+    Never expose the plaintext through stdout, stderr or job result.
+    """
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        raise JobError('crypto_unavailable')
+    sealed = envelope['args']['sealedSource']
+    try:
+        iv = base64.urlsafe_b64decode(sealed['iv'] + '=' * (-len(sealed['iv']) % 4))
+        ct = base64.urlsafe_b64decode(sealed['ct'] + '=' * (-len(sealed['ct']) % 4))
+        if len(iv) != 12 or not 16 < len(ct) <= 3072:
+            raise ValueError('invalid_ciphertext')
+        key = hmac.new(secret, b'monitoria-cloud-provisioner/v1/rtsp-source-aes256gcm', hashlib.sha256).digest()
+        aad = ('monitoria-cloud-rtsp-source/v1:' + envelope['jobId'] + ':' + envelope['requestId']).encode('ascii')
+        plain = AESGCM(key).decrypt(iv, ct, aad).decode('ascii')
+        if not 13 <= len(plain) <= 1024 or any(ord(ch) < 33 or ord(ch) > 126 for ch in plain) or chr(92) in plain:
+            raise ValueError('invalid_source')
+        parsed = urlsplit(plain)
+        if parsed.scheme != 'rtsp' or parsed.fragment or not parsed.hostname:
+            raise ValueError('invalid_source')
+        port = parsed.port or 554
+        if port not in (554, 8554):
+            raise ValueError('invalid_port')
+        # Resolve only once, pin the single public IPv4 in the allowlisted
+        # tenant firewall, then use that numeric endpoint in MediaMTX.
+        answers = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+        addresses = {cloudctl.public_v4(answer[4][0]) for answer in answers}
+        if len(addresses) != 1:
+            raise ValueError('dns_mixed')
+        address = next(iter(addresses))
+        source = {'sourceId': str(uuid.uuid4()), 'protocol': 'rtsp', 'address': address, 'port': port}
+        pinned = source_writer.pinned_url(plain, source, resolver=lambda *a, **kw: answers)
+        return source, pinned
+    except (ValueError, KeyError, TypeError, UnicodeError, socket.gaierror, OverflowError):
+        raise JobError('job_rejected')
+
+
+def op_provision_rtsp(envelope, context, settings):
+    """One new isolated installation; existing tenants are never rewritten."""
+    installation_id, pairing_code = context.get('installationId'), context.get('pairingCode')
+    if not is_uuid(installation_id) or not isinstance(pairing_code, str) or not 6 <= len(pairing_code) <= 64:
+        raise JobError('job_rejected')
+    if installation_id in settings['protected']:
+        raise JobError('job_rejected')
+    spec = current_inventory()
+    if find_row(spec, installation_id) is not None:
+        raise JobError('installation_mismatch')
+    if not cloudctl.verify_agent_runtime(CLOUD_AGENT_RUNTIME):
+        raise JobError('agent_artifact_unavailable')
+    capacity_check(spec)
+    source, pinned_url = decode_rtsp_source(envelope, settings['secret'])
+    new_row = build_link_row(spec, installation_id, envelope['organizationId'])
+    new_row['sources'] = [source]
+    revised = copy.deepcopy(spec)
+    revised['installations'].append(new_row)
+    try:
+        cloudctl.validate(revised)
+        cloudctl.apply(revised)
+    except (ValueError, OSError, subprocess.CalledProcessError):
+        raise JobError('apply_failed')
+    # A source with credentials is stored only in the new tenant's root-owned
+    # relay file (0600), as a credential-fed MediaMTX service.
+    try:
+        relay = relay_path(installation_id)
+        if relay.exists():
+            raise ValueError('relay_already_exists')
+        config = source_writer.media_config({source['sourceId']: pinned_url})
+        cloudctl.atomic(relay, json.dumps(config, sort_keys=True) + '\n')
+    except (ValueError, OSError):
+        raise JobError('apply_failed')
+    result = {'installationId': installation_id, 'sourceReady': True}
+    try:
+        cloudctl.runtime(installation_id)
+    except (ValueError, OSError, subprocess.CalledProcessError):
+        raise JobError('runtime_failed', result)
+    result['runtimeActive'] = True
+    if not wait_for_ipc(installation_id):
+        raise JobError('runtime_failed', result)
+    checks = verification(installation_id)
+    if checks['paired'] is not True:
+        response = ipc(installation_id, {'command': 'pair', 'payload': {
+            'code': pairing_code, 'apiBaseUrl': API_BASE, 'agentName': 'MonitorIA cloud ' + installation_id}})
+        if not response or response.get('ok') is not True:
+            raise JobError('pairing_failed', result)
+        if is_uuid(response.get('agentId')):
+            result['agentId'] = response['agentId']
+        checks = verification(installation_id)
+    result['verification'] = checks
+    return result
+
+
 # -------------------------------------------------------------- operations --
 
 def op_provision(envelope, context, settings):
@@ -391,10 +497,10 @@ def op_verify(envelope, context, settings):
         raise JobError('unknown_installation')
     result = {'installationId': identity, 'runtimeActive': target_active(identity)}
     link_mode = row['sources'][0].get('ingestMode') == 'push_rtmp_link' and relay_path(identity).is_file()
-    # Read-only for protected and legacy (IP-pinned/pull) tenants: never reconfigure their Agent.
-    if result['runtimeActive'] and link_mode and identity not in settings['protected']:
-        # Agent 1.0.6 receives the private local RTSP of this tenant only.
-        paths = link_paths(json.loads(relay_path(identity).read_text()))
+    rtsp_mode = row['sources'][0].get('protocol') == 'rtsp' and relay_path(identity).is_file()
+    # Protected pilots keep read-only verification, without Agent changes.
+    if result['runtimeActive'] and (link_mode or rtsp_mode) and identity not in settings['protected']:
+        paths = link_paths(json.loads(relay_path(identity).read_text())) if link_mode else ['stream0']
         if len(paths) == 1:
             response = ipc(identity, {'command': 'discovery.configure', 'payload': {
                 'username': 'bridge', 'password': '', 'manualRtspUrl': 'rtsp://10.253.0.1:8554/' + paths[0], 'channels': [1]}})
@@ -444,6 +550,8 @@ def execute(envelope, context, settings):
         raise JobError('job_rejected')
     if operation == 'provision_rtmp_link':
         return op_provision(envelope, context, settings)
+    if operation == 'provision_rtsp_pull':
+        return op_provision_rtsp(envelope, context, settings)
     if operation == 'verify':
         return op_verify(envelope, context, settings)
     if operation in ('start', 'stop'):
@@ -534,7 +642,7 @@ def run_once(settings, transport=post, executor=execute, ledger=LEDGER):
         expected = delivery_mac(job_id, context['installationId'], context['pairingCode'], settings['secret'])
         if not isinstance(job.get('delivery'), str) or not hmac.compare_digest(expected, job['delivery']):
             raise JobError('job_rejected')
-        if envelope['operation'] != 'provision_rtmp_link' and context.get('installationId') != envelope['installationId']:
+        if envelope['operation'] not in ('provision_rtmp_link', 'provision_rtsp_pull') and context.get('installationId') != envelope['installationId']:
             raise JobError('installation_mismatch')
         completion = {'jobId': job_id, 'ok': True, 'result': executor(envelope, context, settings)}
     except JobError as error:

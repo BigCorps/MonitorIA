@@ -54,6 +54,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/potengi-retirement",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/cron/avisos",
       "schedule": "* * * * *"
     },

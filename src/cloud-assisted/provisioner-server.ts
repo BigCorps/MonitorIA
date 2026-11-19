@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sealRtspSource } from "@/src/cloud-assisted/rtsp-source-seal";
 import { z } from "zod";
 import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { failure, reply } from "@/src/cloud-assisted/http";
@@ -93,7 +94,7 @@ export async function handleClaim(request: Request, deps: ProvisionerDeps = defa
     const e = job.envelope;
     if (!verifyJob(e, job.signature, vm.config.secret) || e.jobId !== job.id || e.vmId !== vm.config.vmId
       || e.requestId !== job.requestId || e.createdBy !== job.createdBy || e.expectedRevision !== job.expectedRevision
-      || (e.operation !== "provision_rtmp_link" && e.installationId !== job.installationId)) {
+      || (!["provision_rtmp_link", "provision_rtsp_pull"].includes(e.operation) && e.installationId !== job.installationId)) {
       await failJob(admin, vm.config.vmId, job.id, "job_rejected");
       return reply({ job: null });
     }
@@ -104,7 +105,7 @@ export async function handleClaim(request: Request, deps: ProvisionerDeps = defa
       await failJob(admin, vm.config.vmId, job.id, "job_rejected");
       return reply({ job: null });
     }
-    if (e.operation !== "provision_rtmp_link") {
+    if (!["provision_rtmp_link", "provision_rtsp_pull"].includes(e.operation)) {
       return reply({ job: { envelope: e, signature: job.signature, installationId: e.installationId,
         delivery: deliveryMac(e.jobId, e.installationId, null, vm.config.secret) } });
     }
@@ -161,26 +162,37 @@ export async function enqueueOperatorJob(
   config: Config,
   actorId: string,
   requestId: string,
-  body: { operation: JobEnvelope["operation"]; revision?: number; recipientPublicKey?: string },
+  body: { operation: JobEnvelope["operation"]; revision?: number; recipientPublicKey?: string; sourceUrl?: string },
 ) {
   const { data: row, error } = await admin.from("cloud_assisted_requests")
     .select("id,organization_id,revision").eq("id", requestId).maybeSingle();
   if (error) return { error: "provisioner_unavailable" } as const;
   if (!row) return { error: "request_not_found" } as const;
   let installationId: string | null = null;
-  if (body.operation !== "provision_rtmp_link") {
+  if (!["provision_rtmp_link", "provision_rtsp_pull"].includes(body.operation)) {
     const installation = await admin.rpc("cloud_assisted_installation_for_request", { p_request_id: requestId });
     if (installation.error) return { error: "provisioner_unavailable" } as const;
     if (typeof installation.data !== "string") return { error: "installation_not_prepared" } as const;
     installationId = installation.data;
   }
   const issuedAt = Math.floor(Date.now() / 1000);
+  const jobId = randomUUID();
+  let sealedSource: ReturnType<typeof sealRtspSource> | undefined;
+  if (body.operation === "provision_rtsp_pull") {
+    if (process.env.MONITORIA_CLOUD_RTSP_ENABLED !== "true") return { error: "rtsp_disabled" } as const;
+    try {
+      sealedSource = sealRtspSource(body.sourceUrl, config.secret, jobId, requestId);
+    } catch {
+      return { error: "invalid_rtsp_source" } as const;
+    }
+  }
   const envelope: JobEnvelope = {
-    v: 1, jobId: randomUUID(), vmId: config.vmId, requestId, organizationId: String(row.organization_id),
+    v: 1, jobId, vmId: config.vmId, requestId, organizationId: String(row.organization_id),
     installationId, createdBy: actorId,
-    expectedRevision: body.operation === "provision_rtmp_link" ? body.revision ?? null : null,
+    expectedRevision: ["provision_rtmp_link", "provision_rtsp_pull"].includes(body.operation) ? body.revision ?? null : null,
     operation: body.operation,
-    args: body.operation === "reveal_link" ? { recipientPublicKey: String(body.recipientPublicKey) } : {},
+    args: body.operation === "reveal_link" ? { recipientPublicKey: String(body.recipientPublicKey) } :
+      body.operation === "provision_rtsp_pull" && sealedSource ? { sealedSource } : {},
     issuedAt, expiresAt: issuedAt + JOB_TTL_SECONDS,
   };
   const signature = signJob(envelope, config.secret);

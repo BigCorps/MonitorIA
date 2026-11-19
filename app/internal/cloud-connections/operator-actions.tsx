@@ -24,7 +24,7 @@ export type OperatorRow = {
 };
 
 const OPERATION_LABEL: Record<string, string> = {
-  provision_rtmp_link: "Preparar na nuvem", verify: "Verificar imagem", start: "Iniciar", stop: "Parar", reveal_link: "Mostrar link",
+  provision_rtmp_link: "Preparar na nuvem", provision_rtsp_pull: "Preparar RTSP", verify: "Verificar imagem", start: "Iniciar", stop: "Parar", reveal_link: "Mostrar link",
 };
 const JOB_STATE: Record<string, string> = {
   queued: "Na fila", claimed: "Em execução na VM", succeeded: "Concluído", failed: "Falhou", expired: "Expirado",
@@ -40,12 +40,13 @@ async function send(path: string, body?: unknown) {
   return data;
 }
 
-export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow; provisionerEnabled: boolean }) {
+export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row: OperatorRow; provisionerEnabled: boolean; rtspEnabled: boolean }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [binding, setBinding] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  const [rtspUrl, setRtspUrl] = useState("");
   const revealKey = useRef<{ jobId: string; key: CryptoKey } | null>(null);
   const awaitingJob = useRef<{ id: string; label: string } | null>(null);
   const base = `/api/admin/cloud-assisted/${row.id}`;
@@ -91,7 +92,7 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
   const watching = useRef(new Set<string>());
   useEffect(() => {
     for (const item of jobs) {
-      if (item.operation !== "provision_rtmp_link") continue;
+      if (item.operation !== "provision_rtmp_link" && item.operation !== "provision_rtsp_pull") continue;
       if (item.state === "queued" || item.state === "claimed") watching.current.add(item.id);
       else if (watching.current.has(item.id)) { watching.current.clear(); location.reload(); return; }
     }
@@ -141,7 +142,7 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
   }
 
   const latest = (operation: string) => jobs.find((item) => item.operation === operation && item.state === "succeeded");
-  const provisioned = latest("provision_rtmp_link");
+  const provisioned = latest("provision_rtsp_pull") ?? latest("provision_rtmp_link");
   const verified = latest("verify");
   const evidence = verified?.result.verification;
   // IDs para o vínculo vêm só do banco; a VM é evidência e, se divergir, bloqueia.
@@ -149,6 +150,7 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
   const canBind = readiness.ok;
   const hasInstallation = ["conectando", "validando", "pronto"].includes(row.state);
   const isCloudRtmp = row.mode === "cloud_assisted" && row.protocol === "rtmp";
+  const isCloudRtsp = row.mode === "cloud_assisted" && row.protocol === "rtsp";
 
   function bind() {
     if (!window.confirm("Confirme: a VM comprovou isolamento, saída restrita, segredos locais e imagem. A reconexão da câmera também foi verificada (desligar/religar)?")) return;
@@ -161,8 +163,22 @@ export function OperatorActions({ row, provisionerEnabled }: { row: OperatorRow;
       <div className={styles.buttons}>
         {row.state === "aguardando" && <button disabled={busy} onClick={() => void legacy("diagnose")}>Iniciar diagnóstico</button>}
         {row.state === "diagnosticando" && row.protocol === "other" && <button disabled={busy} onClick={() => void legacy("qualify", { protocol: "rtmp" })}>Qualificar RTMP</button>}
+        {row.state === "diagnosticando" && row.protocol === "other" && rtspEnabled && <button disabled={busy} onClick={() => void legacy("qualify", { protocol: "rtsp" })}>Qualificar RTSP</button>}
         {provisionerEnabled && isCloudRtmp && ["diagnosticando", "conectando"].includes(row.state) && (
           <button disabled={busy || active} onClick={() => void job("provision_rtmp_link", { revision: row.revision })}>Preparar na nuvem</button>
+        )}
+        {provisionerEnabled && rtspEnabled && isCloudRtsp && ["diagnosticando", "conectando"].includes(row.state) && !latest("provision_rtsp_pull") && (
+          <div className={styles.secret}>
+            <p>RTSP externo autorizado (usuário e senha, se houver). O endereço será cifrado antes do job; nunca será exibido no histórico.</p>
+            <input type="password" autoComplete="off" spellCheck={false} aria-label="URL RTSP privada"
+              value={rtspUrl} placeholder="rtsp://servidor-publico:554/caminho"
+              disabled={busy || active} onChange={(event) => setRtspUrl(event.target.value)} />
+            <button disabled={busy || active || !rtspUrl} onClick={() => {
+              const sourceUrl = rtspUrl;
+              setRtspUrl("");
+              void job("provision_rtsp_pull", { revision: row.revision, sourceUrl });
+            }}>Preparar RTSP na VM</button>
+          </div>
         )}
         {provisionerEnabled && hasInstallation && (
           <>

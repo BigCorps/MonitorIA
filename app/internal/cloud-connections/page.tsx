@@ -142,6 +142,7 @@ export default async function CloudConnectionsOperatorPage() {
                     <td>
                       <OperatorActions
                         provisionerEnabled={provisionerEnabled}
+                        rtspEnabled={provisionerEnabled && process.env.MONITORIA_CLOUD_RTSP_ENABLED === "true"}
                         row={{ id: row.id, state: row.state, protocol: row.resolved_protocol ?? row.protocol, mode: row.mode, revision: row.revision, agentId: row.agent_id, cameraId: row.camera_id }}
                       />
                     </td>
