@@ -100,7 +100,7 @@ export default async function AdminPage() {
       </section>
 
       <section aria-label="Conexões em nuvem" className={styles.primaryGrid}>
-        <article className={styles.panel}>
+        <article className={styles.panel} style={{ gridColumn: "1 / -1" }}>
           <div className={styles.panelHeader}>
             <div>
               <span>MONITORIA CLOUD</span>
