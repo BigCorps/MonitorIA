@@ -50,7 +50,11 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         })
         // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
         val origin=java.net.URI(url)
-        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(forceTcp).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
+        val lan=LocalLanDiscovery(context).networkForCamera(origin.host)
+        // Synthetic loopback in debug instrumentation is the only exception:
+        // production may never send camera credentials over a non-LAN route.
+        require(lan!=null || (BuildConfig.DEBUG && origin.host=="127.0.0.1")) { "camera_not_on_local_lan" }
+        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554,lan?.socketFactory)).setDebugLoggingEnabled(false).setForceUseRtpTcp(forceTcp).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
         }catch(e:Exception){activePlayer?.release();surface.release();throw e}
     }
     // Video rate/resolution are constrained by the device's *hardware codec*,
