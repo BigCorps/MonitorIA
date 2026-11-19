@@ -63,9 +63,32 @@ const protectionChanged = new Set<() => void>();
 function overlaps(left: string, right: string) {
   return left === right || left.startsWith(right + path.sep) || right.startsWith(left + path.sep);
 }
+// Index descendants by directory so a scan of pinned files does not compare
+// every file with every live lease. Root paths overlap only on an exact match,
+// as in overlaps(), because their normalized key already ends in a separator.
+const protectedDescendantCounts = new Map<string, number>();
+
+function* videoAncestors(full: string) {
+  for (let parent = path.dirname(full); !parent.endsWith(path.sep); parent = path.dirname(parent)) {
+    yield parent;
+  }
+}
+
+function indexProtectedPath(full: string, delta: 1 | -1) {
+  for (const parent of videoAncestors(full)) {
+    const count = (protectedDescendantCounts.get(parent) ?? 0) + delta;
+    if (count === 0) protectedDescendantCounts.delete(parent);
+    else protectedDescendantCounts.set(parent, count);
+  }
+}
+
 export function isVideoPathProtected(file: string) {
   const full = videoPathKey(file);
-  return [...runtimeProtectedPaths.keys()].some(protectedPath => overlaps(full, protectedPath));
+  if (runtimeProtectedPaths.has(full) || protectedDescendantCounts.has(full)) return true;
+  for (const parent of videoAncestors(full)) {
+    if (runtimeProtectedPaths.has(parent)) return true;
+  }
+  return false;
 }
 
 /** Reserve synchronously before the first await, so a new lease cannot race rm. */
@@ -106,7 +129,9 @@ export function protectVideoFiles(paths: string[]) {
     throw new Error("video_source_removing");
   }
   for (const file of unique) {
-    runtimeProtectedPaths.set(file, (runtimeProtectedPaths.get(file) ?? 0) + 1);
+    const previous = runtimeProtectedPaths.get(file) ?? 0;
+    if (previous === 0) indexProtectedPath(file, 1);
+    runtimeProtectedPaths.set(file, previous + 1);
   }
   let released = false;
   return () => {
@@ -114,8 +139,12 @@ export function protectVideoFiles(paths: string[]) {
     released = true;
     for (const file of unique) {
       const remaining = (runtimeProtectedPaths.get(file) ?? 1) - 1;
-      if (remaining <= 0) runtimeProtectedPaths.delete(file);
-      else runtimeProtectedPaths.set(file, remaining);
+      if (remaining <= 0) {
+        runtimeProtectedPaths.delete(file);
+        indexProtectedPath(file, -1);
+      } else {
+        runtimeProtectedPaths.set(file, remaining);
+      }
     }
     for (const notify of [...protectionChanged]) notify();
   };
