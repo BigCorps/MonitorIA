@@ -68,14 +68,22 @@ internal class PdvSaleVideoWorker(private val root:File) {
                 actual+maxOf(2.0,minOf(5.0,requested*.06))>=requested){"video_incomplete_coverage"}
             val uploaded=client.uploadSigned(job.getString("signedUrl"),mp4,"video/mp4")
             val thumbnail=client.uploadSigned(job.getString("previewSignedUrl"),preview,"image/jpeg")
-            // The separate temporal AI sequence is verified independently;
-            // never report visualSubmitted=true without its durable ACK.
+            // The JPEG sequence comes from this *exact MP4 sale clip*, not from
+            // a different camera or arbitrary 4fps checkout window. A 202 +
+            // matching session UUID is a durable temporal receipt; otherwise
+            // the video is still saved but analysis stays inconclusive.
+            val visualSubmitted=runCatching {
+                val evidence=AndroidFiscalVideoFrames.build(mp4,job)
+                val ack=client.request("/api/agent/pdv/sequences",evidence)
+                ack.optBoolean("ok") && ack.optString("status")=="queued" &&
+                    ack.optString("sessionId")==requestId
+            }.getOrDefault(false)
             val completion=client.request(
                 "/api/agent/pdv/sale-clips/$requestId/complete",
                 JSONObject().put("claimToken",token).put("status","ready")
                     .put("byteSize",uploaded.first).put("contentSha256",uploaded.second)
                     .put("previewByteSize",thumbnail.first).put("previewSha256",thumbnail.second)
-                    .put("actualDurationSeconds",actual).put("visualSubmitted",false)
+                    .put("actualDurationSeconds",actual).put("visualSubmitted",visualSubmitted)
                     .put("errorCode",JSONObject.NULL)
             )
             if(!completion.optBoolean("ok"))return "video_completion_unconfirmed"
