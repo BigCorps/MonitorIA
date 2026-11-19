@@ -15,7 +15,7 @@ const raw={venda_id:123,loja_id:37766,terminal_id:ref.terminalId,valortotal:8,va
   iscancelado:true,isestornado:false,dtabertura:"2026-10-19T06:00:00",dtrecebimento:"2026-10-19T06:01:17",dtestorno:"0001-01-01T00:00:00",
   clientes:[{cpf_cnpj:"PRIVATE_CPF",email:"PRIVATE_EMAIL"}],tokenParceiro:"PRIVATE_TOKEN",notas:[{xml:"PRIVATE_XML"}],
   formaPgtos:[{detalhes:[{numcartao:"PRIVATE_CARD"}]}],itens:[
-    {codproduto:7,codigoVenda:"1204",quantidade:2,iscancelado:false,dtmovimento:"2026-10-19T06:00:03"},
+    {codproduto:7,codigoVenda:"1204",nomeProduto:"Pastel de frango",quantidade:2,iscancelado:false,dtmovimento:"2026-10-19T06:00:03"},
     {codproduto:8,codigoVenda:"1205",quantidade:1,iscancelado:true,dtmovimento:"2026-10-19T06:00:11",dtcancelamento:"2026-10-19T06:00:25"},
   ]};
 const page={current_page:1,total_pages:1,total_records:1,total_on_this_page:1,data:[raw]};
@@ -41,7 +41,7 @@ test("native field projection preserves partial cancellation without personal or
   const minimal=projectTabletCloudSale(raw,ref), sale=normalizePdvLegalSale(minimal);
   assert.equal(sale.registeredUnits,2);assert.equal(sale.cancelledUnits,1);assert.equal(sale.hasCancellation,true);
   assert.equal(sale.totalAmount,8);assert.equal(sale.cancelledAmount,4);assert.equal(sale.paymentRecorded,true);
-  assert.equal(sale.items[0]?.reference,"1204");assert.equal(sale.items[1]?.cancelledAt,"2026-10-19T06:00:25");
+  assert.equal(sale.items[0]?.reference,"1204");assert.equal(sale.items[0]?.productName,"Pastel de frango");assert.equal(sale.items[1]?.cancelledAt,"2026-10-19T06:00:25");
   assert.equal(sale.reversedAt,null);assert.doesNotMatch(JSON.stringify(minimal),/PRIVATE|clientes|notas|detalhes|tokenParceiro/);
   assert.throws(()=>preparePdvAuditStorageRows("00000000-0000-4000-8000-000000000001",sale),/timezone_required/);
   assert.throws(()=>projectTabletCloudSale({...raw,loja_id:37651},ref),/mismatch/);
