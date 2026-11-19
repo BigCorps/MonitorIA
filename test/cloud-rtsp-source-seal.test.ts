@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { execFileSync } from "node:child_process";
 import { openRtspSource, sealRtspSource, validateRtspSource, rtspSealedSourceSchema } from "../src/cloud-assisted/rtsp-source-seal";
 
 const job = "00000000-0000-4000-8000-000000000001";
@@ -29,4 +30,27 @@ test("sem SSRF em IP privado, metadados, IPv6, localhost ou porta arbitrária", 
     "rtsp://camera.example.com/live#fragment", "rtsp://camera.example.com/live\nsecret",
     "rtsp://camera.example.com/live\\nsecret", "rtsp://camera.example.com/",
   ]) assert.throws(() => validateRtspSource(input), input);
+});
+
+test("envelope cifrado JS é decifrado pelo daemon Python, DNS público fixado", () => {
+  const source = "rtsp://operator:pass@camera.example.com:554/Streaming/Channels/102";
+  const sealed = sealRtspSource(source, secret, job, request);
+  const script = `
+import importlib.util,json,sys
+from unittest.mock import patch
+spec=importlib.util.spec_from_file_location('p','infra/cloud-assisted/provisionerd.py')
+p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
+data=json.load(sys.stdin)
+env={'jobId':data['job'],'requestId':data['request'],'args':{'sealedSource':data['sealed']}}
+addr=[(2,1,6,'',('8.8.4.4',554))]
+with patch.object(p.socket,'getaddrinfo',return_value=addr):
+  source,pinned=p.decode_rtsp_source(env,bytes.fromhex(data['secret']))
+print(json.dumps({'source':source,'pinned':pinned}))
+`;
+  const data = { job, request, secret: secret.toString("hex"), sealed };
+  const stdout = execFileSync("python3", ["-c", script], { input: JSON.stringify(data) }).toString();
+  const result = JSON.parse(stdout);
+  assert.equal(result.source.address, "8.8.4.4");
+  assert.equal(result.source.port, 554);
+  assert.equal(result.pinned, "rtsp://operator:pass@8.8.4.4:554/Streaming/Channels/102");
 });
