@@ -19,7 +19,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null,forceTcp:Boolean=true) {
+class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null,forceTcp:Boolean=true,onPlaybackError:(PlaybackException)->Unit={}) {
     @Volatile var lastFrame=0L;private set
     @Volatile var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
@@ -41,7 +41,7 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         activePlayer=player
         player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
         player.addListener(object:Player.Listener {
-            override fun onPlayerError(error:PlaybackException){failure()}
+            override fun onPlayerError(error:PlaybackException){onPlaybackError(error);failure()}
             override fun onVideoSizeChanged(videoSize:VideoSize){
                 val format=player.videoFormat
                 val rate=(format?.frameRate ?: 15f).let {if(it.isFinite()&&it>0f)it.roundToInt() else 15}
