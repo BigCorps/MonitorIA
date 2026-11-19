@@ -138,7 +138,8 @@ class CameraService:Service() {
             cameraStatuses[id]=JSONObject().put("status",if(real)"online" else "offline").put("metadata",JSONObject().put("continuousMonitoring",real).put("captureMode",if(lanes[id]?.window is PdvTemporalWindow)"pdv_temporal" else "ordinary").put("temporalSampleIntervalMs",lanes[id]?.window?.intervalMs?:1000).put("temporalTimingVerified",false).put("temporalCoverageState",lanes[id]?.window?.coverageState?:"paused").put("framesObserved",live?.framesObserved?:0).put("videoRecorderState",live?.videoState()?:"offline").put("activeProfileVersion",config.optInt("activeProfileVersion")).put("planCode",config.optString("plan")))
         }
         val healthy=lanes.values.count {it.rtsp?.lastFrame?.let {t->t>0&&now-t<15_000}==true}
-        state(if(healthy>0)"$healthy câmera(s) com quadros recentes • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)" else "Sem quadros confirmados. Verifique a conexão da câmera.")
+        val recording=lanes.values.count { it.rtsp?.videoState()=="recording" }
+        state(if(healthy>0)"$healthy câmera(s) com quadros recentes • $recording gravando MP4 • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)" else "Sem quadros confirmados. Verifique a conexão da câmera.")
     }
     private fun disconnect(id:String,now:Long){lanes[id]?.let {it.rtsp?.release();it.rtsp=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
     private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.rtsp?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
