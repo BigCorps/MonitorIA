@@ -50,6 +50,11 @@ function scalar(value: unknown): string | null {
   const result = String(value).trim();
   return result.length && result.length <= 120 ? result : null;
 }
+function fiscalProductName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/[\u0000-\u001f\u007f\ud800-\udfff]/gu, " ").replace(/\s+/g, " ").trim();
+  return Array.from(cleaned).slice(0, 150).join("").trimEnd() || null;
+}
 function number(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())) {
@@ -87,8 +92,7 @@ export function normalizePdvLegalSale(payload: unknown, branchHint?: string): Pd
     return {
       reference: scalar(first(item, "codRef")),
       productCode: scalar(first(item, "codProduto")),
-      productName: typeof first(item,"nomeProduto")==="string"
-        ? String(first(item,"nomeProduto")).replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim().slice(0,150)||null : null,
+      productName: fiscalProductName(item.nomeProduto),
       quantity: positiveQuantity(first(item, "quantidade")),
       cancelled: yes(first(item, "isCancelado")),
       movedAt: pdvDate(first(item, "dtMovimento")),

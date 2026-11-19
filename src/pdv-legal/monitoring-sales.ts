@@ -158,10 +158,14 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const allowedBindings=cameras.filter(c=>authorizedCameras.has(c.cameraId));
   const terminals=allowedBindings.map(c=>({id:c.terminalId,label:zoneNames.get(c.zoneId)??"Caixa "+c.terminalId.slice(-4)}))
     .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i);
-  const terminalFilter=typeof input.terminalFilter==="string"&&
-    terminals.some(t=>t.id===input.terminalFilter)?input.terminalFilter:null;
-  const fiscalFilter=["cancelled","reversed","regular"].includes(input.fiscalFilter??"")?input.fiscalFilter:"all";
-  // Nunca carregar vendas de outros terminais ou de outras filiais.
+  const {terminalFilter, fiscalFilter}=input;
+  function applyFiscalFilter<T extends {eq(column: string, value: boolean): T}>(query: T): T {
+    if(fiscalFilter==="cancelled")return query.eq("has_item_cancellation",true);
+    if(fiscalFilter==="reversed")return query.eq("is_reversed",true);
+    if(fiscalFilter==="regular")return query.eq("has_item_cancellation",false).eq("is_reversed",false);
+    return query;
+  }
+  // Filter the authorized bindings directly. Unknown terminals match no bindings.
   const results=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(async camera=>{
     let query=admin.from("pdv_legal_sale_records")
       .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed")
@@ -170,9 +174,6 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       .gte("received_at",effectiveFrom).lt("received_at",toIso);
     // Both fiscal creation and receipt times must follow the verified cutoff.
     if(visibleFrom)query=query.gte("opened_at",visibleFrom);
-    if(fiscalFilter==="cancelled")query=query.eq("has_item_cancellation",true);
-    if(fiscalFilter==="reversed")query=query.eq("is_reversed",true);
-    if(fiscalFilter==="regular")query=query.eq("has_item_cancellation",false).eq("is_reversed",false);
     // A contagem usa as mesmas permissões e limites temporais da listagem,
     // mas não transfere registros, imagens nem cupons para calcular o total.
     async function countSales(startIso:string):Promise<number|null>{
@@ -182,14 +183,11 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         .eq("terminal_id",camera.terminalId)
         .gte("received_at",startIso).lt("received_at",toIso);
       if(visibleFrom)countQuery=countQuery.gte("opened_at",visibleFrom);
-      if(fiscalFilter==="cancelled")countQuery=countQuery.eq("has_item_cancellation",true);
-      if(fiscalFilter==="reversed")countQuery=countQuery.eq("is_reversed",true);
-      if(fiscalFilter==="regular")countQuery=countQuery.eq("has_item_cancellation",false).eq("is_reversed",false);
-      const {count,error}=await countQuery;
+      const {count,error}=await applyFiscalFilter(countQuery);
       return error||typeof count!=="number"?null:count;
     }
     const [listResult,periodCount,dayCount]=await Promise.all([
-      query.order("received_at",{ascending:sortDirection==="ascending"}).limit(50),
+      applyFiscalFilter(query).order("received_at",{ascending:sortDirection==="ascending"}).limit(50),
       requestedDayFrom?countSales(effectiveFrom):Promise.resolve(null),
       requestedDayFrom&&dayLowerBound!==effectiveFrom?countSales(dayLowerBound):Promise.resolve(null),
     ]);

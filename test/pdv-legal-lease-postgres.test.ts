@@ -198,3 +198,63 @@ test("ativação do PDV exige câmera online recente e não consulta vendas retr
     assert.deepEqual(roles.rows[0],{a:false,s:true});
   }finally{await db.close();}
 });
+
+test("migração de nome fiscal preserva lotes legados, escopo, privilégios e atomicidade", async () => {
+  const db = await database();
+  const migration = readFileSync("supabase/migrations/20261119010000_pdv_product_name_from_fiscal_item.sql", "utf8");
+  try {
+    await db.query("insert into public.organizations(id) values($1),($2)", [ORG, OTHER]);
+    await enabled(db);
+    const first = await claim(db);
+    assert.ok(first);
+    await commit(db, first);
+
+    await db.exec(migration);
+    await db.exec(migration);
+    const existing = await db.query("select product_name from public.pdv_legal_sale_items");
+    assert.deepEqual(existing.rows, [{product_name: null}]);
+    const signature = "public.pdv_legal_commit_prepared_batch(uuid,text,uuid,uuid,jsonb,jsonb)";
+    const permissions = await db.query(
+      "select rolname, has_function_privilege(rolname, $1, 'execute') as permitted " +
+      "from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname",
+      [signature],
+    );
+    assert.deepEqual(permissions.rows, [
+      {rolname: "anon", permitted: false},
+      {rolname: "authenticated", permitted: false},
+      {rolname: "service_role", permitted: true},
+    ]);
+    const security = await db.query(
+      "select not p.prosecdef as invoker, p.proconfig, c.relrowsecurity " +
+      "from pg_proc p cross join pg_class c where p.oid=$1::regprocedure " +
+      "and c.oid='public.pdv_legal_sale_items'::regclass",
+      [signature],
+    );
+    assert.deepEqual(security.rows, [{invoker: true, proconfig: ['search_path=""'], relrowsecurity: true}]);
+
+    const second = await claim(db);
+    assert.ok(second);
+    const write = (item: Record<string, unknown>, tenant = ORG) => db.query(
+      "select public.pdv_legal_commit_prepared_batch($1::uuid,'37651',$2::uuid,$3::uuid,$4::jsonb,$5::jsonb) as total",
+      [tenant, second.out_batch_id, second.out_lease_token, JSON.stringify([rows.sale]), JSON.stringify([item])],
+    );
+    await db.exec("set role service_role");
+    await assert.rejects(() => write(rows.items[0]!, OTHER), /pdv_batch_lease_invalid/);
+    await assert.rejects(() => write({...rows.items[0], terminal_id: "other"}), /pdv_batch_item_scope_or_time_invalid/);
+    await assert.rejects(() => write({...rows.items[0], product_name: "x".repeat(151)}), /pdv_batch_item_scope_or_time_invalid/);
+    await assert.rejects(() => write({...rows.items[0], product_name: {name: "Café"}}), /pdv_batch_item_scope_or_time_invalid/);
+    await assert.rejects(() => write({...rows.items[0], product_name: ""}), /pdv_sale_item_product_name_length/);
+    const unchanged = await db.query(
+      "select i.product_name, b.state from public.pdv_legal_sale_items i " +
+      "join public.pdv_legal_sync_batches b on b.organization_id=i.organization_id where b.id=$1",
+      [second.out_batch_id],
+    );
+    assert.deepEqual(unchanged.rows, [{product_name: null, state: "leased"}]);
+    assert.deepEqual((await write({...rows.items[0], product_name: "Café com leite"})).rows, [{total: 1}]);
+    assert.deepEqual((await db.query("select product_name from public.pdv_legal_sale_items")).rows,
+      [{product_name: "Café com leite"}]);
+    await assert.rejects(() => write(rows.items[0]!), /pdv_batch_lease_invalid/);
+  } finally {
+    await db.close();
+  }
+});

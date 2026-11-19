@@ -62,18 +62,22 @@ test("native pages accept 100 maximum, reject unexpected filial and wrong page b
 });
 test("401 retry budgets OAuth and every GET; batch contains minimized native detail",async()=>{
   let tokens=0,slots=0,calls=0;
+  const detailPaths:string[]=[];
   const request=(async(url,init)=>{
     calls++;const path=new URL(String(url)).pathname;
     assert.equal(new URL(String(url)).origin,"https://api.tabletcloud.com.br");
     if(path==="/token") {tokens++;return Response.json({access_token:"jwt-"+tokens,token_type:"bearer",expires_in:43199});}
     assert.equal(init?.method,"GET");assert.equal((init?.headers as Record<string,string>).clientid,undefined);
     if(path.startsWith("/cupom/get/")) return tokens===1?new Response("PRIVATE",{status:401}):Response.json(page);
+    detailPaths.push(path);
     return Response.json(raw);
   }) as typeof fetch;
   const source=createTabletCloudSource({organizationId:"org-a",authorizedOrganizationId:"org-a",branchId:"37766",terminalIds:[ref.terminalId],supplierScopeVerified:true,verifiedTimeZone:"America/Sao_Paulo",credentials,
     async beforeRequest(){},async reserveRequestSlot(){slots++;},request});
   const result=await preparePdvLegalBatch({organizationId:"org-a",branchId:"37766",window,source});
   assert.equal(result.sales.length,1);assert.equal(tokens,2);assert.equal(calls,5);assert.equal(slots,calls);
+  assert.deepEqual(detailPaths,[`/cupom/getByMac/${ref.vendaId}/${ref.branchId}/${ref.terminalId}`]);
+  assert.equal(result.sales[0]?.items[0]?.productName,"Pastel de frango");
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
   await assert.rejects(()=>source.details({...ref,terminalId:"FC77706E2048"}),/branch/);
   await assert.rejects(()=>source.list(window,"37651",null),/branch/);

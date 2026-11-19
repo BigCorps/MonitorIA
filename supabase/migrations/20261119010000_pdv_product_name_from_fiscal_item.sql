@@ -4,6 +4,9 @@
 begin;
 alter table public.pdv_legal_sale_items add column if not exists product_name text null;
 do $$ begin
+ if to_regprocedure('public.pdv_legal_commit_prepared_batch(uuid,text,uuid,uuid,jsonb,jsonb)') is null then
+  raise exception 'pdv_leased_sync_migration_required';
+ end if;
  if not exists (select 1 from pg_constraint where conrelid='public.pdv_legal_sale_items'::regclass and conname='pdv_sale_item_product_name_length') then
   alter table public.pdv_legal_sale_items add constraint pdv_sale_item_product_name_length
     check (product_name is null or (length(product_name) between 1 and 150));
@@ -11,7 +14,7 @@ do $$ begin
 end $$;
 CREATE OR REPLACE FUNCTION public.pdv_legal_commit_prepared_batch(p_organization_id uuid, p_branch_code text, p_batch_id uuid, p_lease_token uuid, p_sales jsonb, p_items jsonb)
  RETURNS integer
- LANGUAGE plpgsql
+ LANGUAGE plpgsql SECURITY INVOKER
  SET search_path TO ''
 AS $function$
 declare
@@ -98,6 +101,7 @@ begin
          where s.value->>'terminal_id' = item->>'terminal_id'
            and s.value->>'sale_id' = item->>'sale_id'
        )
+       or coalesce(jsonb_typeof(item->'product_name'),'null') not in ('null','string')
        or coalesce(length(item->>'product_name'),0)>150
        or (item->>'moved_at' is not null and
           (item->>'moved_at') !~ '([zZ]|[+-][0-9]{2}:[0-9]{2})$')
@@ -132,6 +136,6 @@ begin
     and lease_token=p_lease_token;
   return count_sales;
 end;
-$function$
+$function$;
 
 commit;

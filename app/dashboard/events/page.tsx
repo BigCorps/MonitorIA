@@ -148,8 +148,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   // experience: each sale is the occurrence, never a duplicate camera event.
   const pdvCameras=new Set(pdv.connected
     ?(pdv.cameraIds??pdv.sales.map(sale=>sale.cameraId)):[]);
-  const visibleCameraRows=(pdv.connected&&(pdvReview!=="all"||pdvFiscal!=="all"||pdvTerminal)
-    ?[]:result.rows.filter(row=>!pdvCameras.has(row.cameraId)));
+  const pdvFiltersActive = pdv.connected && (pdvReview !== "all" || pdvFiscal !== "all" || Boolean(pdvTerminal));
+  const visibleCameraRows = pdvFiltersActive ? [] : result.rows.filter(row => !pdvCameras.has(row.cameraId));
   const pdvVisual=pdv.sales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
     :new Map();
@@ -159,15 +159,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
-  const pdvHeading=pdvReview!=="all"
-    ?pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+(pdvVisibleSales.length===1?"":"s")+" com esse filtro"
-    :pdvCountKnown
+  const pdvHeading=pdvCountKnown
     ?pdvTotal+" venda"+(pdvTotal===1?"":"s")+" do PDV"+
       (fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
     :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
-      (pdvVisibleSales.length===1?"":"s")+" do PDV";
+      (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
     ...(customDateRange
@@ -178,9 +176,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(eventType ? { type: eventType } : {}),
     ...(ageGroup ? { age: ageGroup } : {}),
     ...(review !== "all" ? { review } : {}),
-    ...(pdvFiscal !== "all" ? { pdv_fiscal: pdvFiscal } : {}),
-    ...(pdvReview !== "all" ? { pdv_review: pdvReview } : {}),
-    ...(pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
+    ...(pdv.connected && pdvFiscal !== "all" ? { pdv_fiscal: pdvFiscal } : {}),
+    ...(pdv.connected && pdvReview !== "all" ? { pdv_review: pdvReview } : {}),
+    ...(pdv.connected && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
   };
   const optionalFilterCount = [
     customDateRange ? "datas" : "",
@@ -289,7 +287,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               <input
                 type="hidden"
                 name="range"
-                value="custom"
+                value={customDateRange ? "custom" : "auto"}
               />
               <label>
                 <span>De</span>
@@ -400,7 +398,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               {pdv.connected
                 ?"Cada venda reúne os dados do caixa e as imagens registradas no mesmo período. Abra a venda para revisar a análise e o vídeo disponível."
                 :"Acompanhe os acontecimentos da câmera e suas evidências visuais."}
-              {pdv.connected&&pdvCountKnown&&pdvTotal>pdvVisibleSales.length
+              {pdv.connected&&pdvCountKnown&&pdvTotal>pdv.sales.length
                 ?" Exibindo "+pdvVisibleSales.length+" vendas recentes, sem limitar a contagem total.":""}
               {pdv.connected&&pdvReview!=="all"
                 ?" A conferência visual é filtrada entre as vendas recentes carregadas (até 60), não todo o período.":""}
@@ -409,7 +407,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             </p>
           </div>
           <div className={realtimeStyles.headingMeta}>
-            <small>{pdv.connected?"Vendas recentes":`Página ${page} de ${totalPages}`}</small>
+            <small>{pdvFiltersActive || fiscalOnly ? "Vendas recentes" : `Página ${page} de ${totalPages}`}</small>
             <EventsRealtimeRefresh
               organizationId={organization.id}
               autoDateRange={!customDateRange}
@@ -476,7 +474,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           />
         )}
 
-        {totalPages > 1 && !pdv.connected ? (
+        {totalPages > 1 && !pdvFiltersActive ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">
             {page > 1 ? (
               <Link className={styles.paginationDirection} href={pageHref(preserved, page - 1)}>

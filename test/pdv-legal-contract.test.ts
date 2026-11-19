@@ -95,3 +95,14 @@ test("texto livre de cancelamento com PII não é retido",()=>{
   assert.equal(sensitive.items[0]?.cancellationReason,null);
   assert.doesNotMatch(JSON.stringify(sensitive),/SENSITIVE_PERSON|CPF/);
 });
+
+test("nome do cupom aceita texto e trunca sem dividir caracteres Unicode", () => {
+  const normalizeName = (nomeProduto: unknown) => normalizePdvLegalSale({
+    ...paidWithCancellation,
+    itens: [{nomeProduto, quantidade: 1}],
+  }).items[0]?.productName;
+  assert.equal(normalizeName("  Café\n com  leite\u0000 "), "Café com leite");
+  assert.equal(normalizeName("A".repeat(149) + "🍫B"), "A".repeat(149) + "🍫");
+  assert.equal(normalizeName({name: "Café"}), null);
+  assert.equal(normalizeName(" \t "), null);
+});

@@ -22,3 +22,9 @@ test("PDV filter preserves the original data and ordering",()=>{
   assert.deepEqual(keys(filterRecentPdvSales(list,visuals,"review")),["pending","missing"]);
   assert.deepEqual(keys(list),["pending","difference","missing"]);
 });
+
+test("filtros visuais retornam uma lista vazia quando nenhuma venda corresponde",()=>{
+  const onlyComplete=sales.slice(0,1);
+  for(const filter of ["difference","review","missing"] as const)
+    assert.deepEqual(filterRecentPdvSales(onlyComplete,visuals,filter),[]);
+});
