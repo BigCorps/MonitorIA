@@ -27,6 +27,7 @@ function authorized(request: NextRequest) {
   );
 }
 
+
 export async function GET(request: NextRequest) {
   if (!authorized(request)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -41,6 +42,7 @@ export async function GET(request: NextRequest) {
   let analysisJobsDeleted = 0;
   let assetRowsDeleted = 0;
   const failures: Array<{ bucket: string; message: string }> = [];
+  let metadataPurgeError: string | null = null;
 
   for (let batch = 0; batch < MAX_STORAGE_BATCHES; batch += 1) {
     const { data: rows, error: listError } = await supabase
@@ -111,12 +113,10 @@ export async function GET(request: NextRequest) {
       { p_limit: 500 },
     );
     if (purgeError) {
+      metadataPurgeError = purgeError.message;
       console.error("Falha ao expurgar metadados:", purgeError.message);
-      return NextResponse.json({
-        ok: false,
-        error: "metadata_purge_failed",
-        storageObjectsDeleted,
-      }, { status: 500 });
+      failures.push({ bucket: "metadata", message: purgeError.message });
+      break; // Other cleanup phases must still run.
     }
 
     const purge = Array.isArray(purgeRows) ? purgeRows[0] : purgeRows;
@@ -156,18 +156,14 @@ export async function GET(request: NextRequest) {
     );
     if (nonceError) {
       console.error("Falha ao limpar nonces expirados do Agent 1.0.4:", nonceError.message);
-      return NextResponse.json(
-        { ok: false, error: "agent_proof_nonce_purge_failed" },
-        { status: 500, headers: { "Cache-Control": "no-store" } },
-      );
+      failures.push({ bucket: "agent_nonces", message: nonceError.message });
+      break; // Other cleanup phases must still run.
     }
     const count = Number(removed);
     if (!Number.isSafeInteger(count) || count < 0 || count > AGENT_NONCE_PURGE_BATCH) {
       console.error("Falha ao limpar nonces do Agent 1.0.4: retorno inconsistente da função.");
-      return NextResponse.json(
-        { ok: false, error: "agent_proof_nonce_purge_invalid_result" },
-        { status: 500, headers: { "Cache-Control": "no-store" } },
-      );
+      failures.push({ bucket: "agent_nonces", message: "invalid_result" });
+      break;
     }
     agentProofNoncesDeleted += count;
     if (count < AGENT_NONCE_PURGE_BATCH) break;
@@ -179,8 +175,16 @@ export async function GET(request: NextRequest) {
 
   const pdvTemporalRetention=await cleanupCurrentPdvTemporalFrames(supabase);
   const pdvSaleClipRetention=await cleanupPdvSaleClips(supabase);
+  if (pdvTemporalRetention.status === "unavailable") {
+    failures.push({ bucket: "pdv-temporal-frames", message: "cleanup_unavailable" });
+  }
+  if (pdvSaleClipRetention.status === "unavailable") {
+    failures.push({ bucket: "pdv-sale-clips", message: "cleanup_unavailable" });
+  }
   return NextResponse.json({
-    ok: true,
+    ok: failures.length === 0,
+    partial: failures.length > 0,
+    metadataPurgeError,
     pdvTemporalRetention,
     pdvSaleClipRetention,
     scanned,
@@ -194,5 +198,8 @@ export async function GET(request: NextRequest) {
     keyframeMismatches,
     failedBuckets: failures,
     executedAt: now,
-  }, { headers: { "Cache-Control": "no-store" } });
+  }, {
+    status: failures.length > 0 ? 207 : 200,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
