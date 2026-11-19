@@ -112,8 +112,11 @@ internal class LocalLanDiscovery(private val context: Context) {
             }
             executor.invokeAll(tasks,12,TimeUnit.SECONDS)
         } finally { executor.shutdownNow() }
+        // A reachable TCP port alone is not evidence of a camera. Keep only
+        // authenticated-independent RTSP responders or ONVIF discovery results.
         val result = found.values.filter { candidate ->
-            lanes.any { LanSubnet.contains(it.ip,it.prefix,candidate.host) }
+            (candidate.onvif || candidate.rtspReplied) &&
+                lanes.any { LanSubnet.contains(it.ip,it.prefix,candidate.host) }
         }.sortedWith(compareByDescending<LocalDeviceCandidate> { it.rtspReplied }
             .thenByDescending { it.onvif }.thenBy { it.host }).take(40)
         val message = if(result.isEmpty())
