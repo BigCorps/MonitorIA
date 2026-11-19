@@ -407,7 +407,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             </p>
           </div>
           <div className={realtimeStyles.headingMeta}>
-            <small>{pdvFiltersActive || fiscalOnly ? "Vendas recentes" : `Página ${page} de ${totalPages}`}</small>
+            <small>{pdvFiltersActive || (pdv.connected && fiscalOnly) ? "Vendas recentes" : `Página ${page} de ${totalPages}`}</small>
             <EventsRealtimeRefresh
               organizationId={organization.id}
               autoDateRange={!customDateRange}

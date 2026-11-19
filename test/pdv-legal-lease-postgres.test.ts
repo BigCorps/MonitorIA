@@ -201,7 +201,7 @@ test("ativação do PDV exige câmera online recente e não consulta vendas retr
 
 test("migração de nome fiscal preserva lotes legados, escopo, privilégios e atomicidade", async () => {
   const db = await database();
-  const migration = readFileSync("supabase/migrations/20261119010000_pdv_product_name_from_fiscal_item.sql", "utf8");
+  const migration = readFileSync("supabase/migrations/20261119115603_pdv_product_name_from_fiscal_item.sql", "utf8");
   try {
     await db.query("insert into public.organizations(id) values($1),($2)", [ORG, OTHER]);
     await enabled(db);
