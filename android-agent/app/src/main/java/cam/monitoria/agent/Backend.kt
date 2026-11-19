@@ -1,6 +1,12 @@
 package cam.monitoria.agent
 
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.MultipartBody
+import java.io.File
+import java.io.FileInputStream
+import java.net.URI
+import java.security.MessageDigest
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -11,6 +17,8 @@ import java.util.concurrent.TimeUnit
 interface AgentTransport {
     fun request(path:String,payload:JSONObject?=null):JSONObject
     fun upload(item:OfflineQueue.Item):JSONObject
+    /** Signed uploads are only for server-issued video jobs, never arbitrary URLs. */
+    fun uploadSigned(url:String,file:File,mime:String):Pair<Long,String> = error("signed_upload_unavailable")
 }
 class Backend(private val identity:JSONObject):AgentTransport {
     companion object {
@@ -39,6 +47,36 @@ class Backend(private val identity:JSONObject):AgentTransport {
     override fun request(path:String,payload:JSONObject?):JSONObject {
         val bytes=payload?.toString()?.toByteArray() ?: ByteArray(0)
         return exchange(origin,path,if(payload==null)null else bytes,identity.getString("token"),Proof.header(seed,agent,if(payload==null)"GET" else "POST",origin+path,bytes))
+    }
+    override fun uploadSigned(url:String,file:File,mime:String):Pair<Long,String> {
+        require(mime=="video/mp4" || mime=="image/jpeg")
+        val uri=URI(url)
+        val bucket=if(mime=="video/mp4")"pdv-sale-clips" else "pdv-sale-frames"
+        require(uri.scheme=="https" && uri.host=="xwejfayeackbrilipgrj.supabase.co" &&
+            uri.port==-1 && uri.userInfo==null && uri.fragment==null &&
+            uri.path.startsWith("/storage/v1/object/upload/sign/$bucket/") &&
+            uri.rawQuery?.split("&")?.any {it.startsWith("token=")}==true) { "invalid_signed_upload_target" }
+        require(file.isFile && file.length() > 0 && file.length() <= if(mime=="video/mp4")100L*1024*1024 else 524288L)
+        val length=file.length()
+        val digest=MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use {input->
+            val block=ByteArray(65536)
+            while(true) {
+                val n=input.read(block)
+                if(n<0)break
+                digest.update(block,0,n)
+            }
+        }
+        val sha=digest.digest().joinToString(""){"%02x".format(it)}
+        val form=MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file",file.name,file.asRequestBody(mime.toMediaType()))
+            .addFormDataPart("cacheControl","3600").build()
+        val videoClient=client.newBuilder().callTimeout(4,TimeUnit.MINUTES)
+            .writeTimeout(4,TimeUnit.MINUTES).readTimeout(45,TimeUnit.SECONDS).build()
+        val request=Request.Builder().url(url).put(form).header("x-upsert","true").build()
+        videoClient.newCall(request).execute().use {require(it.isSuccessful){"signed_upload_failed"}}
+        require(file.length()==length){"video_file_changed_during_upload"}
+        return length to sha
     }
     override fun upload(item:OfflineQueue.Item):JSONObject {
         val path=if(item.kind=="pdv")"/api/agent/android/cameras/${item.camera}/pdv/sequences" else "/api/agent/android/cameras/${item.camera}/events"
