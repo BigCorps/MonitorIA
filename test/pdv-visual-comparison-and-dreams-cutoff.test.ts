@@ -54,6 +54,10 @@ test("product count differs only when visual evidence has sufficient coverage",(
  assert.equal(comparePdvSaleItems({...base,possibleItems:null,limited:false}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...base,hasPaymentRecord:false,limited:false}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...base,registeredUnits:3.5,limited:false}).status,"inconclusive");
+ // registeredUnits is already net of cancelled lines: do not subtract twice.
+ const partialCancel=comparePdvSaleItems({registeredUnits:2,cancelledUnits:1,possibleItems:2,limited:false,videoReady:true});
+ assert.equal(partialCancel.fiscalUnits,2);
+ assert.equal(partialCancel.status,"no_clear_difference");
  assert.equal(comparePdvSaleItems({...base,possibleItems:2,limited:true,videoReady:true}).recommendVideo,false);
 });
 test("Dreams Food noon cutoff is service-only and applied before customer sales queries",()=>{
