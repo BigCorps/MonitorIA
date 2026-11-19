@@ -80,6 +80,7 @@ internal class LocalCameraPreviewTester(
     private var generation = 0
     private var closed = false
     private var result: String? = null
+    private var lastIssue = "A câmera não enviou um quadro de vídeo compatível."
     private lateinit var note: TextView
     private lateinit var preview: ImageView
 
@@ -89,6 +90,7 @@ internal class LocalCameraPreviewTester(
         index = 0
         closed = false
         result = null
+        lastIssue = "A câmera não enviou um quadro de vídeo compatível."
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 20, 28, 12)
@@ -119,7 +121,7 @@ internal class LocalCameraPreviewTester(
     private fun beginNext() {
         if (closed || dialog?.isShowing != true || result != null) return
         if (index >= trials.size) {
-            note.text = "Nenhuma imagem foi decodificada. Confirme a chave, a rede e o vídeo H.264 na câmera. Este teste não altera o monitoramento existente."
+            note.text = "Nenhuma imagem foi confirmada. $lastIssue Confira também a chave, o caminho de vídeo e o formato H.264. Nenhuma configuração foi alterada."
             return
         }
         val trial = trials[index++]
@@ -147,7 +149,15 @@ internal class LocalCameraPreviewTester(
                 },
                 { activity.runOnUiThread { fail(attempt) } },
                 sampleIntervalMs = 1000,
-                forceTcp = trial.tcpOnly
+                forceTcp = trial.tcpOnly,
+                onPlaybackError = { error ->
+                    // Never display/log raw exception text, URI or secrets.
+                    if (attempt == generation) lastIssue = when (error.errorCode) {
+                        in 4000..4999 -> "O Android não conseguiu decodificar o formato do vídeo."
+                        in 2000..2999 -> "Houve um erro de comunicação com o serviço de vídeo."
+                        else -> "O serviço recusou ou interrompeu a reprodução."
+                    }
+                }
             )
         } catch (_: Exception) {
             fail(attempt)
@@ -163,7 +173,7 @@ internal class LocalCameraPreviewTester(
         camera = null
         handler.removeCallbacksAndMessages(null)
         // FrameSurface releases its bounded hardware-decoder permit asynchronously.
-        handler.postDelayed({ beginNext() }, 450)
+        handler.postDelayed({ beginNext() }, 900)
     }
 
     fun close() {
