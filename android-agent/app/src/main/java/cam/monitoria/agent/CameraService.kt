@@ -153,6 +153,11 @@ class CameraService:Service() {
         videoIo.execute {
             try {
                 val remote=backend?:return@execute
+                // Private video work retention: ACK removes immediately; unknown
+                // delivery is retained, then expires with an explicit tombstone.
+                // Cleanup runs on the same worker thread; never while uploading.
+                VideoWorkRetention.prune(File(noBackupFilesDir,"sale-mp4-work"))
+                VideoWorkRetention.prune(File(noBackupFilesDir,"event-mp4-work"))
                 // One video worker thread; neither fiscal nor ordinary MP4 requests
                 // may block the JSON/JPEG upload queue or camera heartbeat.
                 saleVideoWorker.once(remote,available)
