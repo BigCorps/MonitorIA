@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { rtspSealedSourceSchema } from "@/src/cloud-assisted/rtsp-source-seal";
 
 /**
  * Protocolo do provisionador de SAÍDA da VM (P1).
@@ -15,6 +16,7 @@ import { z } from "zod";
 export const PROVISIONER_PROTOCOL_VERSION = 1;
 export const PROVISIONER_OPERATIONS = [
   "provision_rtmp_link",
+  "provision_rtsp_pull",
   "verify",
   "start",
   "stop",
@@ -43,13 +45,17 @@ export const jobEnvelopeSchema = z.object({
   args: z.union([
     z.object({}).strict(),
     z.object({ recipientPublicKey: recipientKeySchema }).strict(),
+    z.object({ sealedSource: rtspSealedSourceSchema }).strict(),
   ]),
   issuedAt: z.number().int().positive(),
   expiresAt: z.number().int().positive(),
 }).strict().superRefine((job, ctx) => {
   const reveal = job.operation === "reveal_link";
-  if (reveal !== "recipientPublicKey" in job.args) ctx.addIssue({ code: "custom", message: "invalid_args" });
-  const provision = job.operation === "provision_rtmp_link";
+  const rtsp = job.operation === "provision_rtsp_pull";
+  if (reveal !== ("recipientPublicKey" in job.args) || rtsp !== ("sealedSource" in job.args)) {
+    ctx.addIssue({ code: "custom", message: "invalid_args" });
+  }
+  const provision = job.operation === "provision_rtmp_link" || rtsp;
   if (provision !== (job.installationId === null) || provision !== (job.expectedRevision !== null)) {
     ctx.addIssue({ code: "custom", message: "invalid_installation" });
   }
@@ -181,6 +187,7 @@ export const jobResultSchema = z.object({
   cameraId: uuid.optional(),
   runtimeActive: z.boolean().optional(),
   linkReady: z.boolean().optional(),
+  sourceReady: z.boolean().optional(),
   connectedCameras: z.number().int().min(0).max(64).optional(),
   verification: verification.optional(),
   sealedLink: z.object({
@@ -198,6 +205,8 @@ export const completionSchema = z.discriminatedUnion("ok", [
 
 export const operatorJobRequestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("provision_rtmp_link"), revision: z.number().int().nonnegative() }).strict(),
+  z.object({ operation: z.literal("provision_rtsp_pull"), revision: z.number().int().nonnegative(),
+    sourceUrl: z.string().min(13).max(2048) }).strict(),
   z.object({ operation: z.enum(["verify", "start", "stop"]) }).strict(),
   z.object({ operation: z.literal("reveal_link"), recipientPublicKey: recipientKeySchema }).strict(),
 ]);

@@ -51,6 +51,9 @@ export async function POST(request: Request, context: Context) {
     } catch {
       return failure("invalid_request", 400);
     }
+    if (body.operation === "provision_rtsp_pull" && process.env.MONITORIA_CLOUD_RTSP_ENABLED !== "true") {
+      return failure("rtsp_disabled", 404);
+    }
     const result = await enqueueOperatorJob(defaultDeps.admin(), gate.config, gate.actor.user.id, gate.requestId, body);
     if ("error" in result) {
       const status = result.error === "request_not_found" ? 404 : result.error === "provisioner_unavailable" ? 503 : 409;
