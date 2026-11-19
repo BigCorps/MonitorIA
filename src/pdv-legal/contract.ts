@@ -6,6 +6,8 @@
 export type PdvLegalSaleItem = {
   reference: string | null;
   productCode: string | null;
+  /** Descrição de item do próprio cupom; nunca inferida pela IA. */
+  productName?: string | null;
   quantity: number;
   cancelled: boolean;
   movedAt: string | null;
@@ -85,6 +87,8 @@ export function normalizePdvLegalSale(payload: unknown, branchHint?: string): Pd
     return {
       reference: scalar(first(item, "codRef")),
       productCode: scalar(first(item, "codProduto")),
+      productName: typeof first(item,"nomeProduto")==="string"
+        ? String(first(item,"nomeProduto")).replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim().slice(0,150)||null : null,
       quantity: positiveQuantity(first(item, "quantidade")),
       cancelled: yes(first(item, "isCancelado")),
       movedAt: pdvDate(first(item, "dtMovimento")),
