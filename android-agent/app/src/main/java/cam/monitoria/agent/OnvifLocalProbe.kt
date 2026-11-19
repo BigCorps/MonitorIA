@@ -71,7 +71,7 @@ internal class OnvifLocalProbe(private val context:Context) {
     private fun digestHeader(challenge:String,method:String,path:String,user:String,pass:String):String? {
         if(!challenge.startsWith("Digest ",true))return null
         val values=Regex("""(\w+)=(?:"([^"]*)"|([^,\s]+))""")
-            .findAll(challenge.substringAfter(' ')).associate {it.groupValues[1].lowercase() to (it.groupValues[2].ifEmpty{_->it.groupValues[3]})}
+            .findAll(challenge.substringAfter(' ')).associate {it.groupValues[1].lowercase() to (it.groupValues[2].ifEmpty { it.groupValues[3] })}
         val realm=values["realm"]?:return null
         val nonce=values["nonce"]?:return null
         if(realm.length>256||nonce.length>256)return null
