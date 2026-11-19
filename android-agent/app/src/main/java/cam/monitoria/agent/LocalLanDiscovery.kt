@@ -74,9 +74,9 @@ internal class LocalLanDiscovery(private val context: Context) {
     private data class Lane(val network: Network, val ip: String, val prefix: Int, val wifi: Boolean)
     private val ports = listOf(554,8554)
     private val probeMatch = Regex("""<(?:(?:[\w-]+):)?ProbeMatch(?:\s|>)""")
-    fun scan(): LocalDiscoveryReport {
+    private fun localLanes(): List<Lane> {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        val lanes = cm.allNetworks.flatMap { network ->
+        return cm.allNetworks.flatMap { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@flatMap emptyList()
             val wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
             if (!wifi && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return@flatMap emptyList()
@@ -87,6 +87,10 @@ internal class LocalLanDiscovery(private val context: Context) {
                 if (LanSubnet.privateIp(ip)) Lane(network,ip,link.prefixLength,wifi) else null
             }
         }.distinctBy { Triple(it.network,it.ip,it.prefix) }.take(4)
+    }
+
+    fun scan(): LocalDiscoveryReport {
+        val lanes = localLanes()
         if (lanes.isEmpty()) return LocalDiscoveryReport(emptyList(),
             "Nenhuma rede Wi-Fi/Ethernet IPv4 privada encontrada. Confira a rede do PDV.")
         val found = ConcurrentHashMap<String,LocalDeviceCandidate>()
@@ -116,6 +120,58 @@ internal class LocalLanDiscovery(private val context: Context) {
             "Nenhuma câmera encontrada. Confira isolamento de rede e RTSP ou use o endereço manual."
         else "Encontrados " + result.size + " candidato(s). Selecione e valide a imagem da câmera correta."
         return LocalDiscoveryReport(result,message)
+    }
+
+    /**
+     * Diagnoses one explicit operator-provided URL without ever transmitting
+     * its username or password. Auth-required is not an auth failure.
+     * A 200 DESCRIBE proves SDP availability, not decoded H264 frames.
+     */
+    fun diagnose(url: String): String {
+        if(!LocalCameraAddress.valid(url)) return "URL RTSP privada inválida."
+        val uri = java.net.URI(url)
+        val host = uri.host ?: return "IP privado inválido."
+        val port = if(uri.port > 0)uri.port else 554
+        val lane = localLanes().firstOrNull { LanSubnet.contains(it.ip,it.prefix,host) }
+            ?: return "A câmera não está na sub-rede Wi-Fi/Ethernet deste Android. Verifique isolamento ou IP atual."
+        val path = (uri.rawPath?.ifBlank { "/" } ?: "/") +
+            (if(uri.rawQuery != null) "?" + uri.rawQuery else "")
+        val target = "rtsp://" + host + ":" + port + path
+        val socket = lane.network.socketFactory.createSocket()
+        try {
+            val number = LanSubnet.value(host) ?: return "IP inválido."
+            val ip = InetAddress.getByAddress(byteArrayOf(
+                (number ushr 24).toByte(),(number ushr 16).toByte(),
+                (number ushr 8).toByte(),number.toByte()))
+            try {
+                socket.connect(InetSocketAddress(ip,port),1800)
+            } catch (_: SocketTimeoutException) {
+                return "Tempo esgotado para " + host + ":" + port + ". IP antigo, rede isolada ou câmera inacessível."
+            } catch (_: java.net.ConnectException) {
+                return "Conexão recusada por " + host + ":" + port + ". Confira porta RTSP."
+            } catch (_: Exception) {
+                return "O Android não consegue alcançar o IP da câmera nesta rede."
+            }
+            socket.soTimeout=1600
+            // RTSP URL in request excludes userinfo; never probe with secrets.
+            val request = "DESCRIBE " + target +
+                " RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\nUser-Agent: MonitorIA-Android-Discovery\r\n\r\n"
+            socket.getOutputStream().write(request.toByteArray(StandardCharsets.US_ASCII))
+            val line = java.io.BufferedReader(java.io.InputStreamReader(
+                socket.getInputStream(),StandardCharsets.US_ASCII)).readLine()
+            return when {
+                line?.startsWith("RTSP/1.0 200") == true -> "RTSP respondeu: caminho válido (SDP). Inicie para confirmar quadros."
+                line?.startsWith("RTSP/1.0 401") == true -> "Câmera alcançada: autenticação exigida. Credenciais ainda não foram testadas."
+                line?.startsWith("RTSP/1.0 403") == true -> "Câmera alcançada: acesso negado. Verifique credenciais/permissões."
+                line?.startsWith("RTSP/1.0 404") == true -> "Câmera alcançada: caminho do vídeo não existe. Ajuste perfil/canal."
+                line?.startsWith("RTSP/") == true -> "RTSP respondeu: " + (line.take(40)) + ". Vídeo ainda não validado."
+                else -> "Porta acessível, mas resposta RTSP não reconhecida. Verifique o serviço."
+            }
+        } catch (_: SocketTimeoutException) {
+            return "Porta acessível, mas sem resposta RTSP ao DESCRIBE."
+        } catch (_: Exception) {
+            return "Falha no teste de RTSP. Verifique rede, endereço e câmera."
+        } finally { runCatching { socket.close() } }
     }
 
     /** RTSP OPTIONS has no credentials; open TCP is not proof of a usable stream. */
