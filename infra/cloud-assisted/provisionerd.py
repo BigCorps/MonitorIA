@@ -365,7 +365,7 @@ def decode_rtsp_source(envelope, secret):
         key = hmac.new(secret, b'monitoria-cloud-provisioner/v1/rtsp-source-aes256gcm', hashlib.sha256).digest()
         aad = ('monitoria-cloud-rtsp-source/v1:' + envelope['jobId'] + ':' + envelope['requestId']).encode('ascii')
         plain = AESGCM(key).decrypt(iv, ct, aad).decode('ascii')
-        if not 13 <= len(plain) <= 2048 or any(ord(ch) < 33 or ord(ch) > 126 for ch in plain) or '\\\\' in plain:
+        if not 13 <= len(plain) <= 1024 or any(ord(ch) < 33 or ord(ch) > 126 for ch in plain) or '\\\\' in plain:
             raise ValueError('invalid_source')
         parsed = urlsplit(plain)
         if parsed.scheme != 'rtsp' or parsed.fragment or not parsed.hostname:

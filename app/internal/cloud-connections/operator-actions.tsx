@@ -167,7 +167,7 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
         {provisionerEnabled && isCloudRtmp && ["diagnosticando", "conectando"].includes(row.state) && (
           <button disabled={busy || active} onClick={() => void job("provision_rtmp_link", { revision: row.revision })}>Preparar na nuvem</button>
         )}
-        {provisionerEnabled && rtspEnabled && isCloudRtsp && ["diagnosticando", "conectando"].includes(row.state) && !hasInstallation && (
+        {provisionerEnabled && rtspEnabled && isCloudRtsp && ["diagnosticando", "conectando"].includes(row.state) && (
           <div className={styles.secret}>
             <p>RTSP externo autorizado (usuário e senha, se houver). O endereço será cifrado antes do job; nunca será exibido no histórico.</p>
             <input type="password" autoComplete="off" spellCheck={false} aria-label="URL RTSP privada"

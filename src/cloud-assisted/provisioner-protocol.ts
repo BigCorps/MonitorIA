@@ -206,7 +206,7 @@ export const completionSchema = z.discriminatedUnion("ok", [
 export const operatorJobRequestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("provision_rtmp_link"), revision: z.number().int().nonnegative() }).strict(),
   z.object({ operation: z.literal("provision_rtsp_pull"), revision: z.number().int().nonnegative(),
-    sourceUrl: z.string().min(13).max(2048) }).strict(),
+    sourceUrl: z.string().min(13).max(1024) }).strict(),
   z.object({ operation: z.enum(["verify", "start", "stop"]) }).strict(),
   z.object({ operation: z.literal("reveal_link"), recipientPublicKey: recipientKeySchema }).strict(),
 ]);

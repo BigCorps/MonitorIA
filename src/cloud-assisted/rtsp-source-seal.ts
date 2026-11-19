@@ -10,7 +10,7 @@ import { z } from "zod";
  * This module is not yet connected to the operator UI or live provisioner.
  */
 export const SEALED_RTSP_VERSION = 1 as const;
-export const MAX_RTSP_URL_LENGTH = 2048;
+export const MAX_RTSP_URL_LENGTH = 1024;
 export const rtspSealedSourceSchema = z.object({
   v: z.literal(SEALED_RTSP_VERSION),
   iv: z.string().regex(/^[A-Za-z0-9_-]{16}$/),
