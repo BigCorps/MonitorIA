@@ -130,6 +130,7 @@ export async function GET(request:NextRequest){
     }
     const durationSeconds=(Date.parse(item.requested_end_at)-Date.parse(item.requested_start_at))/1000;
     return response({ok:true,request:{requestId:item.id,claimToken,cameraId:item.camera_id,
+      organizationId:agent.organizationId,
       branchCode:item.branch_code,terminalId:item.terminal_id,zoneId:item.zone_id,
       partIndex:item.part_index,partCount:item.part_count,estimatedStart:item.estimated_start,
       clipStartsAt:item.requested_start_at,clipEndsAt:item.requested_end_at,durationSeconds,
