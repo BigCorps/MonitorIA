@@ -20,9 +20,17 @@ class FrameDetector {
 object ResourceBudget {
     fun cpuPercent(cpuDelta:Long,elapsed:Long):Double = if(cpuDelta<0||elapsed<0)Double.POSITIVE_INFINITY else if(elapsed<1000)0.0 else cpuDelta*100.0/elapsed
     const val MIN_DISK = 512L*1024*1024
-    const val MAX_PSS = 160L*1024*1024
-    fun mayCapture(disk:Long,pss:Long,thermal:Int,cpuOneCorePercent:Double,queueAge:Long):Boolean =
-        disk>=MIN_DISK && pss<=MAX_PSS && thermal<3 && cpuOneCorePercent<=25 && queueAge<=7L*86400*1000
+    // The old 160 MiB / 25%-of-one-core pilot gates prevented video encoding
+    // on a 4 GiB PDV even when the Android OS had ample free memory.
+    // Use the *actual device* RAM and process pressure. Never take the last
+    // OS/PDV memory, ignore thermal severity or fill the device storage.
+    fun mayCapture(disk:Long,pss:Long,thermal:Int,cpuOneCorePercent:Double,queueAge:Long,
+                   totalRam:Long=4L*1024*1024*1024,availableRam:Long=1024L*1024*1024):Boolean {
+        val maximumPss = (totalRam*45/100).coerceAtLeast(256L*1024*1024)
+        return disk>=MIN_DISK && availableRam>=128L*1024*1024 &&
+            pss<=maximumPss && thermal<3 && cpuOneCorePercent<=85 &&
+            queueAge<=7L*86400*1000
+    }
 }
 
 /** No RTSP credentials are sent outside an RFC1918 IPv4 LAN by this private pilot. */

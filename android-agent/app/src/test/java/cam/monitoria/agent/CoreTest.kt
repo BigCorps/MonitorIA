@@ -30,7 +30,14 @@ class CoreTest {
     @Test fun cameraWatchdogsAreIndependent(){val a=FrameDetector();val b=FrameDetector();a.frame(byteArrayOf(0),20_000);assertFalse(a.stalled(21_000,1));assertTrue(b.stalled(21_000,1))}
     @Test fun ignoreZonesCannotBecomeMotion(){val d=FrameDetector();d.frame(byteArrayOf(0,0),1);assertEquals(0.0,d.frame(byteArrayOf(100,0),2,booleanArrayOf(true,false))!!,0.01)}
     @Test fun cpuWindowDoesNotTreatStartupAsOneMillisecondOfSustainedLoad(){assertEquals(0.0,ResourceBudget.cpuPercent(1,1),0.01);assertEquals(10.0,ResourceBudget.cpuPercent(200,2000),0.01);assertTrue(ResourceBudget.cpuPercent(-1,2000).isInfinite())}
-    @Test fun resourceLimitsFailClosed(){assertTrue(ResourceBudget.mayCapture(ResourceBudget.MIN_DISK,ResourceBudget.MAX_PSS,2,25.0,100));assertFalse(ResourceBudget.mayCapture(0,1,0,0.0,0));assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,Long.MAX_VALUE,0,0.0,0));assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,0.0,0));assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,0,26.0,0))}
+    @Test fun resourceLimitsFailClosed(){
+        assertTrue(ResourceBudget.mayCapture(ResourceBudget.MIN_DISK,450L*1024*1024,2,70.0,100,totalRam=4L*1024*1024*1024,availableRam=2L*1024*1024*1024))
+        assertFalse(ResourceBudget.mayCapture(0,1,0,0.0,0))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,Long.MAX_VALUE,0,0.0,0))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,0.0,0))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,0,90.0,0))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,0,0.0,0,availableRam=10L*1024*1024))
+    }
     private val event="11111111-1111-4111-8111-111111111111";private val camera="22222222-2222-4222-8222-222222222222"
     private fun ack()=JSONObject().put("ok",true).put("analysisJobId",event).put("pending",true).put("ingestionId",camera).put("acceptedAgentEventId",event).put("acceptedCameraId",camera)
     @Test fun rtspOnlyAcceptsPrivateLanWithoutExportingCredentials(){assertTrue(LocalCameraAddress.valid("rtsp://synthetic:synthetic@192.168.1.10:554/sub"));assertTrue(LocalCameraAddress.valid("rtsp://10.0.0.2/sub"));assertFalse(LocalCameraAddress.valid("rtsp://8.8.8.8/sub"));assertFalse(LocalCameraAddress.valid("https://192.168.0.1/sub"));assertFalse(LocalCameraAddress.valid("rtsp://192.168.0.1/sub#secret"));assertFalse(LocalCameraAddress.valid("rtsp://192.168.999.1/sub"))}

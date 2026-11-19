@@ -1,6 +1,8 @@
 package cam.monitoria.agent
 
 import android.content.Context
+import java.io.File
+import kotlin.math.roundToInt
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -17,14 +19,14 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true}) {
+class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null) {
     @Volatile var lastFrame=0L;private set
     @Volatile var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
     private var activePlayer:ExoPlayer?=null
     private val surface=FrameSurface(onFrame,{lastFrame=it;framesObserved++},failure,{target->
         activePlayer?.let {player->player.setVideoSurface(target);player.prepare();player.playWhenReady=true}
-    },sampleIntervalMs,onSampleTimestamp,shouldSample)
+    },sampleIntervalMs,onSampleTimestamp,shouldSample,videoRoot)
     init {
         androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF)
         androidx.media3.common.util.Log.setLogStackTraces(false)
@@ -40,14 +42,23 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
         player.addListener(object:Player.Listener {
             override fun onPlayerError(error:PlaybackException){failure()}
-            override fun onVideoSizeChanged(videoSize:VideoSize){if(videoSize.width>640||videoSize.height>480||videoSize.width*videoSize.height>640*360)failure()}
+            override fun onVideoSizeChanged(videoSize:VideoSize){
+                val format=player.videoFormat
+                val rate=(format?.frameRate ?: 15f).let {if(it.isFinite()&&it>0f)it.roundToInt() else 15}
+                surface.updateVideoSize(videoSize.width,videoSize.height,rate)
+            }
         })
         // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
         val origin=java.net.URI(url)
         player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
         }catch(e:Exception){activePlayer?.release();surface.release();throw e}
     }
-    fun excessiveFrameRate()=(activePlayer?.videoFormat?.frameRate ?: 0f)>15f
+    // Video rate/resolution are constrained by the device's *hardware codec*,
+    // available memory and thermal headroom, not a fixed 15fps/640x360 pilot ceiling.
+    fun excessiveFrameRate()=false
+    fun videoState()=surface.videoState()
+    internal fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
+        surface.assembleVideoClip(startMs,endMs,requestId,workdir)
     fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
     fun awaitRelease(timeout:Long)=surface.awaitReleased(timeout)
     fun release(){activePlayer?.release();activePlayer=null;surface.release()}

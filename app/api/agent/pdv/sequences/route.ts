@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {z} from "zod";
 import {parseAndroidTemporalEnvelope} from '@/src/pdv-legal/android-temporal-upload';
 import {authorizeAndroidTemporalSession,androidTemporalConfig} from '@/src/pdv-legal/android-temporal';
 import {after,NextResponse,type NextRequest} from "next/server";
@@ -12,6 +13,14 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=120;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+const androidFiscalVideoSchema=z.object({
+ sequence:z.unknown(),
+ images:z.array(z.unknown()).min(2).max(64),
+ androidFiscalVideo:z.object({
+  source:z.literal("recorded_mp4"),timingVerified:z.literal(false),
+  requestId:z.string().uuid(),claimToken:z.string().uuid()
+ }).strict(),
+}).strict();
 async function boundedJson(request:Request){
  if(!request.body)throw new Error();
  const reader=request.body.getReader(),chunks:Uint8Array[]=[];let bytes=0;
@@ -35,9 +44,25 @@ export async function POST(request:NextRequest){
  const cameraId=raw&&typeof raw==="object"&&"sequence" in raw&&(raw as {sequence?:unknown}).sequence&&typeof (raw as {sequence:unknown}).sequence==="object"?((raw as {sequence:{cameraId?:unknown}}).sequence.cameraId):null;
  if(typeof cameraId!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(cameraId))return reply({error:"invalid_sequence"},400);
  let android:ReturnType<typeof parseAndroidTemporalEnvelope>["android"]|null=null;
- if(agent.androidAuthorization){try{const parsed=parseAndroidTemporalEnvelope(raw);android=parsed.android;raw={sequence:parsed.sequence,images:parsed.images};}catch{return reply({error:"invalid_sequence"},400);}}
+ let fiscal:z.infer<typeof androidFiscalVideoSchema>["androidFiscalVideo"]|null=null;
+ const isFiscalVideoPath=new URL(request.url).pathname==="/api/agent/pdv/sequences";
+ if(agent.androidAuthorization){
+  try{
+   if(isFiscalVideoPath){
+    // Recorded MP4 is a DIFFERENT evidence source from SurfaceTexture; never
+    // label fiscal clip samples as live 4fps frames to bypass admission.
+    const parsed=androidFiscalVideoSchema.parse(raw);
+    fiscal=parsed.androidFiscalVideo;
+    raw={sequence:parsed.sequence,images:parsed.images};
+   }else{
+    const parsed=parseAndroidTemporalEnvelope(raw);
+    android=parsed.android;
+    raw={sequence:parsed.sequence,images:parsed.images};
+   }
+  }catch{return reply({error:"invalid_sequence"},400);}
+ }
  const pathCamera=new URL(request.url).pathname.match(/^\/api\/agent\/android\/cameras\/([^/]+)\/pdv\/sequences$/)?.[1];
- if(agent.androidAuthorization&&pathCamera!==cameraId)return reply({error:'invalid_sequence'},400);
+ if(agent.androidAuthorization&&!fiscal&&pathCamera!==cameraId)return reply({error:'invalid_sequence'},400);
  const admin=createAdminClient(),signal=AbortSignal.timeout(5000);
  const [link,camera]=await Promise.all([
   admin.from("agent_cameras").select("camera_id").eq("agent_id",agent.id).eq("camera_id",cameraId).eq("enabled",true).abortSignal(signal).maybeSingle(),
@@ -46,6 +71,28 @@ export async function POST(request:NextRequest){
  if(link.error||camera.error||!link.data||!camera.data)return reply({error:"pdv_unavailable"},404);
  let parsed:ReturnType<typeof parseTemporalSubmission>;
  try{parsed=parseTemporalSubmission(raw,agent.organizationId,cameraId);}catch{return reply({error:"invalid_sequence"},400);}
+ if(agent.androidAuthorization&&fiscal){
+  // Explicit, short-lived claim is the ONLY Android permission to submit
+  // visual evidence for a fiscal MP4 on the legacy temporal endpoint.
+  // No arbitrary Android device can submit sequences outside a claimed sale.
+  if(fiscal.requestId!==parsed.sequence.sessionId ||
+      parsed.sequence.coverage.sessionComplete ||
+      !agent.androidAuthorization.cameraIds.includes(cameraId))return reply({error:"invalid_sequence"},400);
+  const item=await admin.from("pdv_sale_clips")
+    .select("id,status,organization_id,camera_id,zone_id,branch_code,terminal_id,agent_id,claim_token,lease_expires_at,requested_start_at,requested_end_at")
+    .eq("id",fiscal.requestId).eq("agent_id",agent.id)
+    .eq("organization_id",agent.organizationId).maybeSingle();
+  if(item.error)return reply({error:"pdv_unavailable"},503);
+  const sale=item.data;
+  if(!sale || sale.status!=="claimed" || sale.claim_token!==fiscal.claimToken ||
+     Date.parse(sale.lease_expires_at??"")<=Date.now() ||
+     sale.camera_id!==cameraId || sale.zone_id!==parsed.sequence.zoneId ||
+     sale.branch_code!==parsed.sequence.branchId ||
+     String(sale.terminal_id).toUpperCase()!==parsed.sequence.terminalId.toUpperCase() ||
+     Date.parse(sale.requested_start_at)!==Date.parse(parsed.sequence.startedAt) ||
+     Date.parse(sale.requested_end_at)!==Date.parse(parsed.sequence.endedAt))
+     return reply({error:"pdv_unavailable"},403);
+ }
  if(agent.androidAuthorization&&android){
   const prior=await admin.from('android_pdv_sequence_receipts').select('agent_id,camera_id,capture_session_id,body_sha256,context').eq('organization_id',agent.organizationId).eq('sequence_id',parsed.sequence.sessionId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
   if(prior.error)return reply({error:'pdv_unavailable'},503);
@@ -54,7 +101,7 @@ export async function POST(request:NextRequest){
    return reply({ok:true,status:'queued',sessionId:parsed.sequence.sessionId,durable:true,submissionSha256,acceptedCameraId:cameraId,organizationId:agent.organizationId,captureSessionId:android.captureSessionId},202);
   }
  }
- if(agent.androidAuthorization){
+ if(agent.androidAuthorization&&!fiscal){
   const config=await androidTemporalConfig(admin,agent,cameraId);
   if(!android||!config||config.scopeRevision!==android.scopeRevision||!await authorizeAndroidTemporalSession(admin,agent,cameraId,android.captureSessionId,parsed.sequence.startedAt,parsed.sequence.endedAt))return reply({error:'pdv_unavailable'},404);
   // The Android upload never certifies timing/coverage/quantities.
