@@ -29,6 +29,7 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
+import {filterRecentPdvSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -107,7 +108,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvFiscalParam=scalar(rawParams.pdv_fiscal);
   const pdvFiscal=(["cancelled","reversed","regular"].includes(pdvFiscalParam)?pdvFiscalParam:"all") as "all"|"cancelled"|"reversed"|"regular";
   const pdvReviewParam=scalar(rawParams.pdv_review);
-  const pdvReview=["difference","review","apparently_ok","missing"].includes(pdvReviewParam)?pdvReviewParam:"all";
+  const pdvReview=(["difference","review","apparently_ok","missing"].includes(pdvReviewParam)?pdvReviewParam:"all") as PdvReviewFilter;
   const pdvTerminal=scalar(rawParams.pdv_terminal);
   const page = fiscalOnly ? 1 : Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
   const limit = 24;
@@ -154,14 +155,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     :new Map();
 
   // The fiscal list is capped for responsiveness; never use its length as a total.
-  const pdvVisibleSales=pdv.sales.filter(sale=>{
-    if(pdvReview==="all")return true;
-    const evidence=pdvVisual.get(sale.key);
-    if(pdvReview==="difference")return evidence?.comparison?.status==="possible_difference";
-    if(pdvReview==="missing")return !evidence||evidence.videoStatus!=="ready";
-    if(pdvReview==="apparently_ok")return evidence?.comparison?.status==="no_clear_difference";
-    return !evidence||evidence.comparison?.status==="inconclusive"||evidence.status==="inconclusive";
-  });
+  const pdvVisibleSales=filterRecentPdvSales(pdv.sales,pdvVisual,pdvReview);
   const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
