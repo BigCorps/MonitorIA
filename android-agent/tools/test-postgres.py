@@ -9,7 +9,7 @@ def docker(*args,stdin=None,check=True):
     if check and result.returncode: raise RuntimeError(result.stderr)
     return result
 def sql(text,check=True): return docker('exec','-i',NAME,'psql','-h','127.0.0.1','-U','postgres','-v','ON_ERROR_STOP=1','-At',stdin=text,check=check)
-def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.0-private'):
+def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.1-private'):
     return f"SET ROLE service_role;SELECT * FROM public.pair_android_private_agent('{code}','{token}','{key}','-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----','armeabi-v7a','{version}');".replace("'-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----'","'-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----'")
 def seed(enabled=True):
     sql("TRUNCATE agent_pairing_codes,agent_installation_keys,agent_installation_nonces,agent_installation_enrollment_grants,agent_installation_recovery_grants,agent_cameras,agents,android_agent_project_authorizations CASCADE;")
@@ -22,6 +22,9 @@ class AndroidDatabase(unittest.TestCase):
     def test_old_private_version_rejected_without_consuming_code(self):
         self.assertNotEqual(sql(pair(version='0.1.0-private'),False).returncode,0)
         self.assertEqual(sql("SELECT count(*) FROM agent_pairing_codes WHERE used_at IS NOT NULL;").stdout.strip(),'0')
+        # Existing code2 remains supported, but code1 is rejected.
+        sql(pair(version='0.2.0-private'))
+        self.assertEqual(sql("SELECT version FROM agents WHERE platform='android';").stdout.strip(),'0.2.0-private')
     def test_off_does_not_consume_code(self):
         sql('UPDATE android_agent_project_authorizations SET enabled=false;');self.assertNotEqual(sql(pair(),False).returncode,0);self.assertEqual(sql('SELECT count(*) FROM agent_pairing_codes WHERE used_at IS NOT NULL;').stdout.strip(),'0')
     def test_project_expired(self):
@@ -45,8 +48,12 @@ class AndroidDatabase(unittest.TestCase):
     def test_platform_binding_immutable(self):
         sql(pair());self.assertNotEqual(sql("UPDATE agent_installation_keys SET installation_platform='desktop',android_authorization_id=NULL;",False).returncode,0)
     def test_no_silent_desktop_replacement(self):
-        sql("INSERT INTO agents(organization_id,site_id,status,platform) VALUES('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','online','win32');")
-        self.assertNotEqual(sql(pair(),False).returncode,0);self.assertEqual(sql("SELECT count(*) FROM agents WHERE status='online';").stdout.strip(),'1')
+        desktop_id=sql("INSERT INTO agents(organization_id,site_id,status,platform) VALUES('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','online','win32') RETURNING id;").stdout.strip()
+        sql("INSERT INTO agent_cameras(agent_id,camera_id,enabled) VALUES('"+desktop_id+"','55555555-5555-4555-8555-555555555555',true);")
+        self.assertNotEqual(sql(pair(),False).returncode,0)
+        self.assertEqual(sql("SELECT count(*) FROM agents WHERE id='"+desktop_id+"' AND status='online';").stdout.strip(),'1')
+        self.assertEqual(sql("SELECT count(*) FROM agent_cameras WHERE agent_id='"+desktop_id+"' AND enabled;").stdout.strip(),'1')
+        self.assertEqual(sql("SELECT count(*) FROM agent_pairing_codes WHERE used_at IS NOT NULL;").stdout.strip(),'0')
     def test_expired_pair(self):
         sql("UPDATE agent_pairing_codes SET expires_at=now()-interval '1 second';");self.assertNotEqual(sql(pair(),False).returncode,0)
     def test_rollback_on_duplicate_key(self):
