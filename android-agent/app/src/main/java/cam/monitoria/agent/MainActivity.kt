@@ -23,6 +23,7 @@ class MainActivity:Activity(){
     private lateinit var vault:Vault;private lateinit var layout:LinearLayout;private lateinit var status:TextView
     private val ui=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor()
     private var alive=false
+    private var localPreview:LocalCameraPreviewTester?=null
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);BootState.refresh(this)
         // FLAG_SECURE hides this Activity from screenshots and remote support
         // (including AnyDesk). This setup UI is intentionally viewable during
@@ -76,7 +77,27 @@ class MainActivity:Activity(){
         // Local-first onboarding, as on Windows/Linux. Search runs only on
         // explicit operator action; found devices do not change the fiscal
         // camera_id or cause a capture until the user confirms.
-        val address=input("Endereço de conexão privado da câmera (alternativa manual)",true)
+        val address=input("Endereço privado da câmera (encontrado ou manual)",true)
+        val cameraUser=input("Usuário da câmera (ex.: admin)",true)
+        val cameraKey=input("Chave de acesso da câmera",true)
+        var verifiedUrl:String?=null
+        // Credentials stay in this Activity; only an explicitly saved, verified
+        // URL reaches the existing encrypted Vault. Never send them to backend.
+        fun preparedUrl():String {
+            val raw=address.text.toString().trim()
+            if(!LocalCameraAddress.valid(raw))return raw
+            val user=cameraUser.text.toString().trim()
+            val secret=cameraKey.text.toString()
+            if(user.isEmpty()&&secret.isEmpty())return raw
+            require(user.isNotEmpty()&&secret.isNotEmpty())
+            val uri=URI(raw)
+            fun encode(value:String)=java.net.URLEncoder.encode(value,"UTF-8").replace("+","%20")
+            val authority=encode(user)+":"+encode(secret)+"@"+uri.host+
+                (if(uri.port>=0)":"+uri.port else "")
+            val suffix=(uri.rawPath?.ifBlank{"/"}?: "/")+
+                (if(uri.rawQuery!=null)"?"+uri.rawQuery else "")
+            return "rtsp://"+authority+suffix
+        }
         val discoveryNote=text("Localizar câmeras na mesma rede do PDV, ou informar RTSP manualmente.")
         val found=mutableListOf<LocalDeviceCandidate>()
         val foundSpinner=Spinner(this).apply {
@@ -115,6 +136,7 @@ class MainActivity:Activity(){
                 // Same verified operator-configured destination: reuse local
                 // credentials only for exactly the same IP, never across hosts.
                 address.setText(previous)
+                verifiedUrl=null
                 discoveryNote.text="IP encontrado coincide com o salvo. Use Testar conexão e Iniciar para confirmar imagem."
             } else {
                 val port=candidate.ports.firstOrNull()?:554
@@ -123,10 +145,11 @@ class MainActivity:Activity(){
                         (if(p.rawQuery!=null)"?"+p.rawQuery else "")
                 } ?: "/"
                 address.setText("rtsp://" + candidate.host + ":" + port + suffix)
+                verifiedUrl=null
                 discoveryNote.text="IP encontrado. Complete usuário, chave e caminho do vídeo no campo acima; nenhum dado foi enviado ao servidor."
             }
         }
-        button("Testar conexão RTSP local (sem senha)") {
+        button("Verificar rede (sem usar a chave)") {
             val value=address.text.toString().trim()
             if(!LocalCameraAddress.valid(value)) {
                 discoveryNote.text="Informe uma URL RTSP privada válida para testar."
@@ -141,11 +164,34 @@ class MainActivity:Activity(){
                 }
             }
         }
+        text("Teste primeiro a imagem real. Use a câmera das prateleiras sem vincular a câmera fiscal. O teste não inicia monitoramento nem envia evidências.")
+        fun previewCamera(allProfiles:Boolean) {
+            val url=runCatching { preparedUrl() }.getOrNull()
+            if(url==null || !LocalCameraAddress.valid(url)){
+                discoveryNote.text="Informe endereço local, usuário e chave completos antes do teste."
+                return
+            }
+            verifiedUrl=null
+            localPreview?.close()
+            localPreview=LocalCameraPreviewTester(this) { goodUrl ->
+                address.setText(goodUrl)
+                cameraUser.text.clear()
+                cameraKey.text.clear()
+                verifiedUrl=goodUrl
+                discoveryNote.text="Imagem real confirmada neste dispositivo. Confira se é a câmera correta e só então salve."
+            }
+            localPreview?.start(url,allProfiles)
+        }
+        button("Testar imagem real (sem salvar)") { previewCamera(false) }
+        button("Tentar outros caminhos e transmissão (sem salvar)") { previewCamera(true) }
         button("Salvar câmera neste equipamento") {
             try {require(cameras.isNotEmpty());val id=cameras[camera.selectedItemPosition].first;require(id.matches(Regex("[a-fA-F0-9-]{36}")))
-                val url=address.text.toString().trim();val uri=URI(url);require(LocalCameraAddress.valid(url))
-                vault.update {state->val cams=state.optJSONObject("cameras")?:JSONObject();require(cams.has(id)||cams.length()<2);cams.put(id,url);state.put("cameras",cams)};address.text.clear();status.text="Câmera salva localmente. A autorização será conferida ao iniciar."
-            }catch(_:Exception){status.text="Não foi possível salvar. Confira os dados e o limite de duas câmeras."}
+                val url=preparedUrl();require(LocalCameraAddress.valid(url))
+                require(verifiedUrl==url) { "preview_required" }
+                vault.update {state->val cams=state.optJSONObject("cameras")?:JSONObject();require(cams.has(id)||cams.length()<2);cams.put(id,url);state.put("cameras",cams)}
+                address.text.clear();cameraUser.text.clear();cameraKey.text.clear();verifiedUrl=null
+                status.text="Câmera validada e salva localmente. A autorização será conferida ao iniciar."
+            }catch(_:Exception){status.text="Antes de salvar, teste e confirme a imagem real. Confira os dados e o limite de duas câmeras."}
         }
         button("Iniciar monitoramento") {
             if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210);status.text="Autorize a notificação e toque em iniciar novamente."}
@@ -165,5 +211,5 @@ class MainActivity:Activity(){
     private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
     override fun onResume(){super.onResume();alive=true;ui.post(refresh)}
     override fun onPause(){alive=false;ui.removeCallbacks(refresh);super.onPause()}
-    override fun onDestroy(){io.shutdown();super.onDestroy()}
+    override fun onDestroy(){localPreview?.close();io.shutdown();super.onDestroy()}
 }
