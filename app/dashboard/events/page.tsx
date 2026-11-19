@@ -141,7 +141,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
         countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined,
       })
-    : {connected:false,sales:[],cameraIds:[],totalSalesCount:null,selectedDaySalesCount:null};
+    : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null};
 
   // Cameras configured exclusively for fiscal integrations have one customer
   // experience: each sale is the occurrence, never a duplicate camera event.
@@ -396,7 +396,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         <div className={styles.resultHeading}>
           <div>
-            <span>ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS</span>
+            <span>{pdv.connected?"VENDAS · INTEGRAÇÃO PDV":"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
             <h2>{pdv.connected
               ? pdvHeading+
                 (visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos de outras câmeras nesta página":"")
