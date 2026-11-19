@@ -73,7 +73,74 @@ class MainActivity:Activity(){
             status.text="Consultando configuração autorizada…"
             io.execute {try {val config=Backend(vault.read()).request("/api/agent/android/config");val rows=config.getJSONArray("cameras");vault.update {it.put("authorizedCameras",rows)};runOnUiThread {displayCameras(rows);status.text="Selecione uma câmera autorizada."}}catch(_:Exception){runOnUiThread {status.text="Não foi possível confirmar as câmeras. Verifique autorização do projeto e conexão."}}}
         }
-        val address=input("Endereço de conexão privado da câmera",true)
+        // Local-first onboarding, as on Windows/Linux. Search runs only on
+        // explicit operator action; found devices do not change the fiscal
+        // camera_id or cause a capture until the user confirms.
+        val address=input("Endereço de conexão privado da câmera (alternativa manual)",true)
+        val discoveryNote=text("Localizar câmeras na mesma rede do PDV, ou informar RTSP manualmente.")
+        val found=mutableListOf<LocalDeviceCandidate>()
+        val foundSpinner=Spinner(this).apply {
+            adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,
+                listOf("Ainda não buscou câmeras na rede"))
+            this@MainActivity.layout.addView(this)
+        }
+        var discovering=false
+        button("Buscar câmeras automaticamente na rede") {
+            if(discovering)return@button
+            discovering=true
+            discoveryNote.text="Buscando ONVIF e portas RTSP somente na rede local…"
+            io.execute {
+                val report=runCatching {LocalLanDiscovery(applicationContext).scan()}.getOrElse {
+                    LocalDiscoveryReport(emptyList(),"Não foi possível buscar nesta rede. Use o endereço manual.")
+                }
+                runOnUiThread {
+                    if(isFinishing||isDestroyed)return@runOnUiThread
+                    discovering=false
+                    found.clear();found.addAll(report.candidates)
+                    foundSpinner.adapter=ArrayAdapter(this@MainActivity,
+                        android.R.layout.simple_spinner_dropdown_item,
+                        if(found.isEmpty())listOf("Nenhuma câmera encontrada")
+                        else found.map{it.label()})
+                    discoveryNote.text=report.notice
+                }
+            }
+        }
+        button("Selecionar câmera encontrada") {
+            if(found.isEmpty()) {discoveryNote.text="Faça a busca primeiro ou informe o endereço manual.";return@button}
+            val candidate=found.getOrNull(foundSpinner.selectedItemPosition)?:return@button
+            val id=cameras.getOrNull(camera.selectedItemPosition)?.first?:return@button
+            val previous=vault.read().optJSONObject("cameras")?.optString(id).orEmpty()
+            val priorUri=runCatching {URI(previous)}.getOrNull()
+            if(priorUri?.host==candidate.host) {
+                // Same verified operator-configured destination: reuse local
+                // credentials only for exactly the same IP, never across hosts.
+                address.setText(previous)
+                discoveryNote.text="IP encontrado coincide com o salvo. Use Testar conexão e Iniciar para confirmar imagem."
+            } else {
+                val port=candidate.ports.firstOrNull()?:554
+                val suffix=priorUri?.let { p ->
+                    (p.rawPath?.ifBlank { "/" } ?: "/") +
+                        (if(p.rawQuery!=null)"?"+p.rawQuery else "")
+                } ?: "/"
+                address.setText("rtsp://" + candidate.host + ":" + port + suffix)
+                discoveryNote.text="IP encontrado. Complete usuário, chave e caminho do vídeo no campo acima; nenhum dado foi enviado ao servidor."
+            }
+        }
+        button("Testar conexão RTSP local (sem senha)") {
+            val value=address.text.toString().trim()
+            if(!LocalCameraAddress.valid(value)) {
+                discoveryNote.text="Informe uma URL RTSP privada válida para testar."
+                return@button
+            }
+            discoveryNote.text="Verificando acesso e resposta RTSP, sem transmitir credenciais…"
+            io.execute {
+                val message=runCatching {LocalLanDiscovery(applicationContext).diagnose(value)}
+                    .getOrDefault("Falha ao verificar acesso local.")
+                runOnUiThread {
+                    if(!isFinishing&&!isDestroyed)discoveryNote.text=message
+                }
+            }
+        }
         button("Salvar câmera neste equipamento") {
             try {require(cameras.isNotEmpty());val id=cameras[camera.selectedItemPosition].first;require(id.matches(Regex("[a-fA-F0-9-]{36}")))
                 val url=address.text.toString().trim();val uri=URI(url);require(LocalCameraAddress.valid(url))
