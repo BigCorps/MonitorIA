@@ -10,6 +10,7 @@ export type AdminSectionKey =
   | "video-lab"
   | "operations"
   | "infrastructure"
+  | "cloud"
   | "attention"
   | "launch"
   | "audit";
@@ -31,6 +32,7 @@ const NAV: Array<{
   { key: "video-lab", label: "Vídeo Lab", href: "/dashboard/admin/video-lab", icon: "▶" },
   { key: "operations", label: "Operação", href: "/dashboard/admin/operations", icon: "◉" },
   { key: "infrastructure", label: "Infraestrutura", href: "/dashboard/admin/infrastructure", icon: "⌘" },
+  { key: "cloud", label: "Conexões Cloud", href: "/internal/cloud-connections", icon: "☁" },
   { key: "attention", label: "Atenção", href: "/dashboard/admin/attention", icon: "!" },
   { key: "launch", label: "Release", href: "/dashboard/admin/launch", icon: "✓" },
   { key: "audit", label: "Auditoria", href: "/dashboard/admin/audit", icon: "◇" },
