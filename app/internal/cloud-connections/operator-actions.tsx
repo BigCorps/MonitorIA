@@ -142,7 +142,7 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
   }
 
   const latest = (operation: string) => jobs.find((item) => item.operation === operation && item.state === "succeeded");
-  const provisioned = latest("provision_rtmp_link");
+  const provisioned = latest("provision_rtsp_pull") ?? latest("provision_rtmp_link");
   const verified = latest("verify");
   const evidence = verified?.result.verification;
   // IDs para o vínculo vêm só do banco; a VM é evidência e, se divergir, bloqueia.
