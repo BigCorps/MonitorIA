@@ -99,6 +99,9 @@ internal class HardwareMp4Ring(private val root: File, width: Int, height: Int, 
     private var startedUs = 0L
     private var lastUs = 0L
     private var lastPrune = 0L
+    /** Real MP4 health: a decoder frame is not proof of a closed video segment. */
+    @Volatile var lastFinalizedAtMs = 0L
+        private set
     private var closed = false
 
     init {
@@ -186,6 +189,7 @@ internal class HardwareMp4Ring(private val root: File, width: Int, height: Int, 
         startedUs = ptsUs
         lastUs = ptsUs
         val timestamp = (anchorUs + ptsUs) / 1000L
+        require(abs(timestamp - System.currentTimeMillis()) <= 15_000) { "video_pts_clock_unverified" }
         writing = File(root, "seg-$timestamp.writing")
         val opened = MediaMuxer(writing!!.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try { track = opened.addTrack(current); opened.start(); muxer = opened }
@@ -195,14 +199,14 @@ internal class HardwareMp4Ring(private val root: File, width: Int, height: Int, 
         val active = muxer ?: return
         muxer = null
         try {
-            active.stop()
-            active.release()
+            try { active.stop() } finally { active.release() }
             val source = writing ?: error("video_segment_path_missing")
             val from = (anchorUs + startedUs) / 1000L
             val to = (anchorUs + lastUs) / 1000L + 1
             if (to > from) {
                 val dest = File(root, "seg-$from-$to.mp4")
                 check(source.renameTo(dest)) { "video_segment_rename_failed" }
+                lastFinalizedAtMs = System.currentTimeMillis()
             } else source.delete()
         } finally { writing = null; track = -1 }
     }

@@ -86,10 +86,13 @@ internal class PdvSaleVideoWorker(private val root:File) {
                     .put("actualDurationSeconds",actual).put("visualSubmitted",visualSubmitted)
                     .put("errorCode",JSONObject.NULL)
             )
-            if(!completion.optBoolean("ok"))return "video_completion_unconfirmed"
-            // The backend has confirmed complete, including Storage existence.
-            check(mp4.delete()){"video_local_cleanup_failed"}
-            preview.delete()
+            if(!completion.optBoolean("ok") ||
+               (completion.optString("status")!="ready" && !completion.optBoolean("duplicate")))
+                return "video_completion_unconfirmed"
+            // The server confirmed the MP4 and JPEG in Storage. A failed local
+            // deletion is not a failed upload; don't send a false failure ACK.
+            if(!mp4.delete())return "video_cleanup_pending"
+            if(!preview.delete())return "video_cleanup_pending"
             work.delete()
             return "ready"
         } catch(e:SecurityException){throw e}
