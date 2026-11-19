@@ -14,7 +14,7 @@ const paidWithCancellation = {
   formaPgtos: [{ forma: "PIX", numCartao: "NUNCA_PERSISTIR" }],
   nomeCliente: "NUNCA_PERSISTIR",
   itens: [
-    { codProduto: "7", codRef: "789000000", quantidade: 2, isCancelado: false, dtMovimento: "2026-10-15T09:02:24-03:00" },
+    { codProduto: "7", codRef: "789000000", nomeProduto: "  Coxinha de frango  ", quantidade: 2, isCancelado: false, dtMovimento: "2026-10-15T09:02:24-03:00" },
     { codProduto: "8", codRef: "COD_INTERNO", quantidade: 1, isCancelado: true,
       dtMovimento: "2026-10-15T09:02:39-03:00", dtCancelamento: "2026-10-15T09:02:53-03:00", motivo: "" },
   ],
@@ -27,6 +27,8 @@ test("item cancelado mantém histórico e não cancela a venda inteira", () => {
   assert.equal(sale.cancelledUnits, 1);
   assert.equal(sale.items[1]?.cancelledAt, "2026-10-15T09:02:53-03:00");
   assert.equal(sale.items[1]?.reference, "COD_INTERNO");
+  assert.equal(sale.items[0]?.productName,"Coxinha de frango");
+  assert.equal(sale.items[1]?.productName,null);
   assert.equal(sale.reversedAt, null);
   assert.equal(sale.paymentRecorded, true);
   assert.doesNotMatch(JSON.stringify(sale), /NUNCA_PERSISTIR|numCartao|nomeCliente/);
