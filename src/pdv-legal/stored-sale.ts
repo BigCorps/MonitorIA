@@ -11,7 +11,7 @@ export function storedSaleForConference(row:Record<string,unknown>,items:readonl
     zeroTotalCandidate:row.total_amount===0,totalAmount:row.total_amount==null?null:Number(row.total_amount),
     cancelledAmount:row.cancelled_amount==null?null:Number(row.cancelled_amount),paymentRecorded:row.has_payment_record===true,
     registeredUnits:Number(row.registered_units),cancelledUnits:Number(row.cancelled_units),
-    items:items.map(item=>({reference:text(item.sale_reference),productCode:text(item.product_code),quantity:Number(item.quantity),
+    items:items.map(item=>({reference:text(item.sale_reference),productCode:text(item.product_code),productName:text(item.product_name),quantity:Number(item.quantity),
       cancelled:item.is_cancelled===true,movedAt:text(item.moved_at),cancelledAt:text(item.cancelled_at),cancellationReason:null})),
   });
 }

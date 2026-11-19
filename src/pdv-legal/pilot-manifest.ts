@@ -3,7 +3,7 @@ import { z } from "zod";
 const instant=z.string().datetime({offset:true});
 const id=z.string().regex(/^[a-zA-Z0-9:_-]{1,120}$/);
 const point=z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)}).strict();
-const item=z.object({reference:z.string().max(120).nullable(),productCode:z.string().max(120).nullable(),quantity:z.number().min(0).max(100000),cancelled:z.boolean(),movedAt:instant.nullable(),cancelledAt:instant.nullable(),cancellationReason:z.null()}).strict();
+const item=z.object({reference:z.string().max(120).nullable(),productCode:z.string().max(120).nullable(),productName:z.string().max(150).nullable().optional(),quantity:z.number().min(0).max(100000),cancelled:z.boolean(),movedAt:instant.nullable(),cancelledAt:instant.nullable(),cancellationReason:z.null()}).strict();
 export const saleSchema=z.object({externalKey:z.string().max(400),saleId:id,branchId:id,terminalId:id,pointOfSaleId:id.nullable(),openedAt:instant.nullable(),receivedAt:instant.nullable(),reversedAt:instant.nullable(),hasCancellation:z.boolean(),reversed:z.boolean(),zeroTotalCandidate:z.boolean(),totalAmount:z.number().nonnegative().nullable(),cancelledAmount:z.number().nonnegative().nullable(),paymentRecorded:z.boolean(),items:z.array(item).max(2500),registeredUnits:z.number().nonnegative(),cancelledUnits:z.number().nonnegative()}).strict();
 /** Local operator export, never a remote authorization token. No URLs, credentials or raw supplier DTO. */
 export const pilotManifestSchema=z.object({

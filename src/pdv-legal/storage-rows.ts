@@ -26,6 +26,7 @@ export type PdvAuditStorageRows = Readonly<{
     line_position: number;
     product_code: string | null;
     sale_reference: string | null;
+    product_name: string | null;
     quantity: number;
     is_cancelled: boolean;
     moved_at: string | null;
@@ -92,6 +93,7 @@ export function preparePdvAuditStorageRows(
       line_position,
       product_code: item.productCode,
       sale_reference: item.reference,
+      product_name: item.productName??null,
       quantity: requireAmount(item.quantity, "quantity")!,
       is_cancelled: item.cancelled,
       moved_at: safeDate(item.movedAt),

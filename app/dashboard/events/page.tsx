@@ -29,6 +29,7 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
+import {filterRecentPdvSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -104,6 +105,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       ? requestedAgeGroup
       : "";
   const review = scalar(rawParams.review) || "all";
+  const pdvFiscalParam=scalar(rawParams.pdv_fiscal);
+  const pdvFiscal=(["cancelled","reversed","regular"].includes(pdvFiscalParam)?pdvFiscalParam:"all") as "all"|"cancelled"|"reversed"|"regular";
+  const pdvReviewParam=scalar(rawParams.pdv_review);
+  const pdvReview=(["difference","review","apparently_ok","missing"].includes(pdvReviewParam)?pdvReviewParam:"all") as PdvReviewFilter;
+  const pdvTerminal=scalar(rawParams.pdv_terminal);
   const page = fiscalOnly ? 1 : Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
   const limit = 24;
 
@@ -130,23 +136,27 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ? await loadPdvMonitoringSales({
         organizationId:organization.id,
         selectedCameraIds:eligibleCameras,
+         fiscalFilter:pdvFiscal,
+         terminalFilter:pdvTerminal,
         fromIso:dateOnlyToIso(fromDate,timeZone),
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
         countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined,
       })
-    : {connected:false,sales:[],cameraIds:[],totalSalesCount:null,selectedDaySalesCount:null};
+    : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null};
 
   // Cameras configured exclusively for fiscal integrations have one customer
   // experience: each sale is the occurrence, never a duplicate camera event.
   const pdvCameras=new Set(pdv.connected
     ?(pdv.cameraIds??pdv.sales.map(sale=>sale.cameraId)):[]);
-  const visibleCameraRows=result.rows.filter(row=>!pdvCameras.has(row.cameraId));
+  const pdvFiltersActive = pdv.connected && (pdvReview !== "all" || pdvFiscal !== "all" || Boolean(pdvTerminal));
+  const visibleCameraRows = pdvFiltersActive ? [] : result.rows.filter(row => !pdvCameras.has(row.cameraId));
   const pdvVisual=pdv.sales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
     :new Map();
 
   // The fiscal list is capped for responsiveness; never use its length as a total.
-  const pdvTotal=pdv.totalSalesCount;
+  const pdvVisibleSales=filterRecentPdvSales(pdv.sales,pdvVisual,pdvReview);
+  const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
   const pdvHeading=pdvCountKnown
@@ -154,8 +164,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       (fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
-    :pdv.sales.length+" venda"+(pdv.sales.length===1?"":"s")+" recente"+
-      (pdv.sales.length===1?"":"s")+" do PDV";
+    :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
+      (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
     ...(customDateRange
@@ -166,6 +176,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(eventType ? { type: eventType } : {}),
     ...(ageGroup ? { age: ageGroup } : {}),
     ...(review !== "all" ? { review } : {}),
+    ...(pdv.connected && pdvFiscal !== "all" ? { pdv_fiscal: pdvFiscal } : {}),
+    ...(pdv.connected && pdvReview !== "all" ? { pdv_review: pdvReview } : {}),
+    ...(pdv.connected && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
   };
   const optionalFilterCount = [
     customDateRange ? "datas" : "",
@@ -174,6 +187,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     eventType,
     ageGroup,
     review !== "all" ? review : "",
+    pdv.connected && pdvFiscal!=="all" ? pdvFiscal : "",
+    pdv.connected && pdvReview!=="all" ? pdvReview : "",
+    pdv.connected ? pdvTerminal : "",
   ].filter(Boolean).length;
   const visiblePages = paginationWindow(page, totalPages, 5);
   const activeTrialCameraIds = new Set(trialState.cameraIds);
@@ -291,7 +307,32 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 </select>
               </label>
               <CameraMultiSelect cameras={cameras} selectedIds={cameraIds} />
-              <label>
+              {pdv.connected?<>
+                <label><span>Caixa</span>
+                  <select name="pdv_terminal" defaultValue={pdvTerminal}>
+                    <option value="">Todos os caixas</option>
+                    {(pdv.terminals??[]).map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+                  </select>
+                </label>
+                <label><span>Situação fiscal</span>
+                  <select name="pdv_fiscal" defaultValue={pdvFiscal}>
+                    <option value="all">Todas as vendas</option>
+                    <option value="cancelled">Com itens cancelados</option>
+                    <option value="reversed">Vendas estornadas</option>
+                    <option value="regular">Sem cancelamentos ou estornos</option>
+                  </select>
+                </label>
+                <label><span>Conferência visual</span>
+                  <select name="pdv_review" defaultValue={pdvReview}>
+                    <option value="all">Todas as situações</option>
+                    <option value="difference">Possível inconsistência</option>
+                    <option value="review">Precisam de revisão</option>
+                    <option value="missing">Vídeo indisponível ou incompleto</option>
+                    <option value="apparently_ok">Sem diferença aparente</option>
+                  </select>
+                </label>
+              </>:null}
+              {!pdv.connected?<><label>
                 <span>Tipo</span>
                 <select name="type" defaultValue={eventType}>
                   <option value="">Todos os tipos</option>
@@ -321,12 +362,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   <option value="irrelevant">Marcados como irrelevantes</option>
                 </select>
               </label>
+              </>:null}
               <button type="submit">Aplicar filtros</button>
             </form>
           </div>
         </details>
 
-        <EventExportButtons
+        {!pdv.connected?<EventExportButtons
           total={result.total}
           filters={{
             from: fromDate,
@@ -342,11 +384,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               ? "A exportação por classificação visual será habilitada depois da validação deste filtro. Remova esse filtro para exportar o período completo."
               : null
           }
-        />
+        />:null}
 
         <div className={styles.resultHeading}>
           <div>
-            <span>ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS</span>
+            <span>{pdv.connected?"VENDAS · INTEGRAÇÃO PDV":"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
             <h2>{pdv.connected
               ? pdvHeading+
                 (visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos de outras câmeras nesta página":"")
@@ -357,13 +399,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 ?"Cada venda reúne os dados do caixa e as imagens registradas no mesmo período. Abra a venda para revisar a análise e o vídeo disponível."
                 :"Acompanhe os acontecimentos da câmera e suas evidências visuais."}
               {pdv.connected&&pdvCountKnown&&pdvTotal>pdv.sales.length
-                ?" Exibindo "+pdv.sales.length+" vendas recentes, sem limitar a contagem total.":""}
-              {pdv.connected&&!pdvCountKnown
+                ?" Exibindo "+pdvVisibleSales.length+" vendas recentes, sem limitar a contagem total.":""}
+              {pdv.connected&&pdvReview!=="all"
+                ?" A conferência visual é filtrada entre as vendas recentes carregadas (até 60), não todo o período.":""}
+              {pdv.connected&&pdvReview==="all"&&!pdvCountKnown
                 ?" A contagem total está temporariamente indisponível.":""}
             </p>
           </div>
           <div className={realtimeStyles.headingMeta}>
-            <small>Página {page} de {totalPages}</small>
+            <small>{pdvFiltersActive || (pdv.connected && fiscalOnly) ? "Vendas recentes" : `Página ${page} de ${totalPages}`}</small>
             <EventsRealtimeRefresh
               organizationId={organization.id}
               autoDateRange={!customDateRange}
@@ -374,16 +418,16 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
-        {visibleCameraRows.length || pdv.sales.length ? (
+        {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
             rows={visibleCameraRows}
-            pdvSales={pdv.sales}
+            pdvSales={pdvVisibleSales}
             pdvVisual={pdvVisual}
             pdvClockCalibrated={process.env.PDV_LEGAL_CLOCK_CALIBRATED==="true"}
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page) }}
           />
-        ) : starterFrame ? (
+        ) : !pdv.connected&&starterFrame ? (
           <section className={styles.card}>
             <div className={styles.thumbnail}>
               <img src={starterFrame.url} alt={`Imagem inicial da câmera ${starterFrame.cameraName}`} />
@@ -426,11 +470,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <EventList
             rows={[]}
             timezone={timeZone}
-            emptyMessage="A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."
+            emptyMessage={pdv.connected?"Nenhuma venda recente corresponde aos filtros. Confira um período maior ou outra situação.":"A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."}
           />
         )}
 
-        {totalPages > 1 ? (
+        {totalPages > 1 && !pdvFiltersActive ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">
             {page > 1 ? (
               <Link className={styles.paginationDirection} href={pageHref(preserved, page - 1)}>

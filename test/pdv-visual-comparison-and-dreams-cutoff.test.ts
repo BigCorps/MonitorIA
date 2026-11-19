@@ -33,6 +33,8 @@ test("counts each distinct product sitting on checkout counter exactly once",()=
    {possibleItems:2,uncertainTracks:0,limited:true});
  assert.equal(countProbablePdvItems(sameProduct,{sessionComplete:false,maximumGapMs:1300})?.possibleItems,1);
  const unknown={...twoSimilar,tracks:[onCounter("recognized"),onCounter("unidentifiable","unknown",.95)]};
+ const personal={...twoSimilar,tracks:[onCounter("phone","other_object",.99)]};
+ assert.equal(countProbablePdvItems(personal,{sessionComplete:true,maximumGapMs:100})?.possibleItems,0);
  assert.equal(countProbablePdvItems(unknown,{sessionComplete:false,maximumGapMs:1300})?.possibleItems,1);
  assert.equal(countProbablePdvItems({...twoSimilar,tracks:[onCounter("no-confidence","packaged_item",.3)]},
    {sessionComplete:false,maximumGapMs:1300})?.possibleItems,0);
@@ -54,6 +56,10 @@ test("product count differs only when visual evidence has sufficient coverage",(
  assert.equal(comparePdvSaleItems({...base,possibleItems:null,limited:false}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...base,hasPaymentRecord:false,limited:false}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...base,registeredUnits:3.5,limited:false}).status,"inconclusive");
+ // registeredUnits is already net of cancelled lines: do not subtract twice.
+ const partialCancel=comparePdvSaleItems({registeredUnits:2,cancelledUnits:1,possibleItems:2,limited:false,videoReady:true});
+ assert.equal(partialCancel.fiscalUnits,2);
+ assert.equal(partialCancel.status,"no_clear_difference");
  assert.equal(comparePdvSaleItems({...base,possibleItems:2,limited:true,videoReady:true}).recommendVideo,false);
 });
 test("Dreams Food noon cutoff is service-only and applied before customer sales queries",()=>{

@@ -88,6 +88,7 @@ export function projectTabletCloudSale(payload: unknown, ref: PdvSaleReference) 
       const item = record(value);
       if (typeof item.iscancelado !== "boolean") throw new Error("pdv_payload_invalid");
       return { codProduto: item.codproduto, codRef: item.codRef ?? item.codigoVenda,
+        nomeProduto: item.nomeProduto,
         quantidade: item.quantidade, isCancelado: item.iscancelado,
         dtMovimento: item.dtmovimento, dtCancelamento: item.dtcancelamento };
     }),

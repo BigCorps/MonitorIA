@@ -41,8 +41,10 @@ export function comparePdvSaleItems(input:{
   registeredUnits:number;cancelledUnits:number;possibleItems:number|null;
   limited:boolean;videoReady:boolean;isReversed?:boolean;hasPaymentRecord?:boolean;
 }):PdvVisualComparison {
-  const net=input.registeredUnits-input.cancelledUnits;
-  const countValid=Number.isSafeInteger(net)&&net>=0&&net<=1000;
+  // registeredUnits is already NET of cancelled item lines at ingestion; never subtract twice.
+  const net=input.registeredUnits;
+  const countValid=Number.isSafeInteger(net)&&net>=0&&net<=1000&&
+    Number.isFinite(input.cancelledUnits)&&input.cancelledUnits>=0;
   const fiscalUnits=countValid?net:null;
   const base={possibleItems:input.possibleItems,fiscalUnits};
   if(input.possibleItems===null||!Number.isInteger(input.possibleItems)||input.possibleItems<0||

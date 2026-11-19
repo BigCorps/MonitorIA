@@ -26,8 +26,8 @@ test("grouped sequence makes one request and preserves actual provider usage",as
  assert.match(PDV_COUNTER_PROMPT,/NÃO recebe cupom/);
  assert.match(PDV_COUNTER_PROMPT,/NÃO deve inferir SKU/);
  assert.match(PDV_COUNTER_PROMPT,/NÃO o número máximo simultâneo/);
- assert.match(PDV_COUNTER_PROMPT,/NÃO deve inferir SKU/);
- assert.match(PDV_COUNTER_PROMPT,/NÃO deve inferir SKU/);
+ assert.match(PDV_COUNTER_PROMPT,/celulares pessoais.*PIX.*maquininhas de cartão.*other_object/);
+ assert.match(PDV_COUNTER_PROMPT,/Na dúvida, use unknown/);
 });
 test("malformed model output is inconclusive while paid usage remains known",async()=>{
  const invalid={...output,tracks:[{trackId:"a",confidence:.99,probableClass:"packaged_item",movements:[{movement:"bagged",confidence:.99,evidenceIds:[id,"00000000-0000-4000-8000-000000000099"]}]}]};

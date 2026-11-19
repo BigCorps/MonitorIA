@@ -66,7 +66,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
 
  const [itemsResult,visualMap,navigation]=await Promise.all([
   createAdminClient().from("pdv_legal_sale_items")
-   .select("product_code,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
+   .select("product_code,product_name,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
    .eq("organization_id",org.id).eq("branch_code",sale.branchCode)
    .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
    .order("line_position",{ascending:true}).limit(251),
@@ -204,7 +204,8 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      items.length===0?<p>Não há itens detalhados disponíveis neste cupom.</p>:
      <div className={styles.itemList}>
       {items.map((item,index)=><div className={styles.item} key={index}>
-       <strong>{item.sale_reference||item.product_code||`Item ${index+1}`}</strong>
+       <strong>{item.product_name||item.sale_reference||item.product_code||`Item ${index+1}`}</strong>
+        {item.product_name&&(item.sale_reference||item.product_code)?<small>Código: {item.sale_reference||item.product_code}</small>:null}
        <span>{Number.isFinite(Number(item.quantity))?`${units(Number(item.quantity))} unidade(s)`:"Quantidade não informada"}</span>
        <span>{item.is_cancelled?"Item cancelado":"Registro fiscal"}</span>
       </div>)}
