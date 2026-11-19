@@ -85,8 +85,22 @@ internal class LocalCameraPreviewTester(
     private lateinit var preview: ImageView
 
     fun start(address: String, exhaustive: Boolean) {
+        startTrials(LocalCameraTestPlan.trials(address, exhaustive))
+    }
+
+    /** Addresses returned by authenticated ONVIF on the same selected camera. */
+    fun startUrls(urls: List<String>) {
+        val planned=urls.distinct().take(4).onEach{require(LocalCameraAddress.valid(it))}
+            .map {LocalCameraTrial(it,"Perfil informado pela câmera",true)}
+        require(planned.isNotEmpty())
+        val firstHost=java.net.URI(planned.first().url).host
+        require(planned.all { java.net.URI(it.url).host==firstHost })
+        startTrials(planned)
+    }
+
+    private fun startTrials(planned:List<LocalCameraTrial>) {
         check(Looper.myLooper() == Looper.getMainLooper())
-        trials = LocalCameraTestPlan.trials(address, exhaustive)
+        trials = planned
         index = 0
         closed = false
         result = null
