@@ -75,4 +75,11 @@ class RtmpIngestProtocolTest {
         assertEquals(0,frames)
         assertEquals(0,configs)
     }
+    @Test fun incompatibleH265PacketsAreRejectedWithoutDecoding(){
+        val h265=ByteArray(24).apply { this[0]=0x1c.toByte();this[1]=0 }
+        assertNull(FlvAvc.sequence(h265))
+        val payload=byteArrayOf(0x1c,1,0,0,0,0,0,0,3,0x65,0x12,0x34)
+        assertNull(FlvAvc.frame(payload,4))
+    }
+
 }
