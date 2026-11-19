@@ -2,7 +2,7 @@
 export function androidPilotEnabled(value = process.env.MONITORIA_ANDROID_PRIVATE_AGENT_ENABLED): boolean {
   return value === "true";
 }
-export const ANDROID_AGENT_VERSION = "0.2.0-private";
+export const ANDROID_AGENT_VERSION = "0.2.1-private";
 export function androidPathAllowed(path: string): boolean {
   return /^\/api\/agent\/android\/cameras\/[a-f0-9-]{36}\/pdv\/sequences$/i.test(path) || path === "/api/agent/android/config" || path === "/api/agent/heartbeat" ||
     /^\/api\/agent\/cameras\/[a-f0-9-]{36}\/(session|status)$/i.test(path) ||
