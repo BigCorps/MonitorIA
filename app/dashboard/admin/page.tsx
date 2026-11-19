@@ -99,6 +99,19 @@ export default async function AdminPage() {
         </article>
       </section>
 
+      <section aria-label="Conexões em nuvem" className={styles.primaryGrid}>
+        <article className={styles.panel} style={{ gridColumn: "1 / -1" }}>
+          <div className={styles.panelHeader}>
+            <div>
+              <span>MONITORIA CLOUD</span>
+              <h2>Central de Conexões Cloud</h2>
+              <p>Acompanhe solicitações, instalações, status do provisionamento e vínculos com os clientes.</p>
+            </div>
+            <Link href="/internal/cloud-connections">Abrir Central Cloud →</Link>
+          </div>
+        </article>
+      </section>
+
       <section className={styles.secondaryGrid}>
         <article className={styles.panel}>
           <div className={styles.panelHeader}><div><span>ATENÇÃO</span><h2>Prioridades acionáveis</h2><p>O que merece revisão primeiro.</p></div><Link href="/dashboard/admin/attention">Ver tudo →</Link></div>
