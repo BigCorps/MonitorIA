@@ -33,6 +33,8 @@ test("counts each distinct product sitting on checkout counter exactly once",()=
    {possibleItems:2,uncertainTracks:0,limited:true});
  assert.equal(countProbablePdvItems(sameProduct,{sessionComplete:false,maximumGapMs:1300})?.possibleItems,1);
  const unknown={...twoSimilar,tracks:[onCounter("recognized"),onCounter("unidentifiable","unknown",.95)]};
+ const personal={...twoSimilar,tracks:[onCounter("phone","other_object",.99)]};
+ assert.equal(countProbablePdvItems(personal,{sessionComplete:true,maximumGapMs:100})?.possibleItems,0);
  assert.equal(countProbablePdvItems(unknown,{sessionComplete:false,maximumGapMs:1300})?.possibleItems,1);
  assert.equal(countProbablePdvItems({...twoSimilar,tracks:[onCounter("no-confidence","packaged_item",.3)]},
    {sessionComplete:false,maximumGapMs:1300})?.possibleItems,0);
