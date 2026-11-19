@@ -49,6 +49,7 @@ test("Android HTTP auth enforces authoritative platform, project, camera, PoP, r
     await db.exec(await readFile(new URL("../supabase/migrations/20261020193837_android_private_agent_authorization_off.sql",import.meta.url),"utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261119170100_android_sk210_code3_pairing_compat.sql",import.meta.url),"utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261119194000_android_sk210_code4_pairing_compat.sql",import.meta.url),"utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261119211500_android_local_discovery_code5_pairing.sql",import.meta.url),"utf8"));
     await db.exec("CREATE TABLE camera_entitlements(organization_id uuid,camera_id uuid,plan_code text,monitoring_allowed boolean);CREATE TABLE capture_sessions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,camera_id uuid,agent_id uuid,started_at timestamptz,ended_at timestamptz,ended_reason text,metadata jsonb,frames_observed integer DEFAULT 0,events_created integer DEFAULT 0);");
     const identity=generateInstallationIdentity();
     await db.query("INSERT INTO agents(id,organization_id,site_id,name,status,agent_token_hash,android_private) VALUES($1,'11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','Synthetic Android','online',$2,true)",[agentId,hashAgentToken(token)]);
