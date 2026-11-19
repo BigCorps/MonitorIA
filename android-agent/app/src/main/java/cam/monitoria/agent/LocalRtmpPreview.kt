@@ -39,14 +39,14 @@ internal class LocalRtmpPreview(private val activity:Activity) {
     private val key=Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
     private var socket:ServerSocket?=null
     private var publisher:Socket?=null
-    private var decoder:MediaCodec?=null
+    @Volatile private var decoder:MediaCodec?=null
     private var frameSurface:FrameSurface?=null
-    private var surface:Surface?=null
+    @Volatile private var surface:Surface?=null
     private var previewBitmap:Bitmap?=null
     private var dialog:AlertDialog?=null
     private lateinit var note:TextView
     private lateinit var preview:ImageView
-    private var frames=0
+    @Volatile private var frames=0
     private val deadline=SystemClock.elapsedRealtime()+300_000L
     private lateinit var endpoint:String
     private fun status(message:String) {
@@ -177,7 +177,7 @@ internal class LocalRtmpPreview(private val activity:Activity) {
             }finally{runCatching{listener.close()}}
         }
         ui.postDelayed({
-            if(!closed.get() && frames==0 && SystemClock.elapsedRealtime()>=deadline) {
+            if(!closed.get() && SystemClock.elapsedRealtime()>=deadline) {
                 status("Tempo do teste encerrado. Inicie novamente para gerar um novo endereço temporário.")
                 runCatching{socket?.close()};runCatching{publisher?.close()}
             }
