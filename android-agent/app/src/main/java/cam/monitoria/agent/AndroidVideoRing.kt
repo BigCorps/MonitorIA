@@ -220,6 +220,17 @@ internal class HardwareMp4Ring(private val root: File, width: Int, height: Int, 
 /** Stream-copy finalized AVC/MP4 segments into one validated MP4. No JPEG timelapse. */
 internal object AndroidMp4Assembler {
     data class Clip(val file: File, val actualDurationSeconds: Double)
+    fun probe(file: File):Double {
+        require(file.isFile && file.length() >= 10_000) { "video_clip_missing" }
+        val retriever=android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val milliseconds=retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: error("video_duration_missing")
+            require(milliseconds>0 && milliseconds<=310_000) { "video_duration_invalid" }
+            milliseconds / 1000.0
+        } finally {retriever.release()}
+    }
     fun assemble(store: VideoSegmentStore, startMs: Long, endMs: Long, output: File): Clip {
         require(endMs > startMs && endMs - startMs <= 310_000)
         store.protect(startMs, endMs).use { snapshot ->
