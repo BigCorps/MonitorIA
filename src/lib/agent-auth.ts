@@ -1,3 +1,4 @@
+import { androidPathAllowed, androidPilotEnabled, validAndroidAuthorization } from "@/src/lib/android-agent-policy";
 import type { NextRequest } from "next/server";
 import { hashAgentToken } from "@/src/lib/agent-security";
 import { verifyInstallationHttpRequest } from "@/src/lib/agent-proof-request";
@@ -10,6 +11,7 @@ export type AuthenticatedAgent = {
   name: string;
   version: string;
   metadata: Record<string, unknown>;
+  androidAuthorization?: { id: string; maximumCameras: number; cameraIds: string[] };
 };
 
 export async function authenticateAgent(request: NextRequest): Promise<AuthenticatedAgent | null> {
@@ -29,7 +31,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("agents")
-    .select("id,organization_id,site_id,name,version,metadata")
+    .select("*")
     .eq("agent_token_hash", tokenHash)
     .neq("status", "disabled")
     .maybeSingle();
@@ -41,10 +43,27 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   // Legacy 1.0.3 permanece compatível enquanto não existir chave registrada.
   const { data: installation, error: installationError } = await supabase
     .from("agent_installation_keys")
-    .select("key_id,public_key_pem")
+    .select("*")
     .eq("agent_id", data.id)
     .maybeSingle();
   if (installationError) return null; // schema ausente: fail closed, nunca bypass
+
+  // Separate immutable agent marker prevents deletion of a key row from enabling legacy bearer auth.
+  if (data.android_private === true && installation?.installation_platform !== "android") return null;
+  if (installation?.installation_platform === "android" && data.android_private !== true) return null;
+  let androidAuthorization: AuthenticatedAgent["androidAuthorization"];
+  // The marker is on a service-owned immutable key row, never agent telemetry.
+  if (installation?.installation_platform === "android") {
+    if (!androidPilotEnabled() || !androidPathAllowed(new URL(request.url).pathname)) return null;
+    const { data: policy, error: policyError } = await supabase.from("android_agent_project_authorizations")
+      .select("id,organization_id,site_id,enabled,expires_at,maximum_cameras,camera_ids,second_camera_validated_at")
+      .eq("id", installation.android_authorization_id).maybeSingle();
+    if (policyError || !policy || policy.organization_id !== data.organization_id || policy.site_id !== data.site_id || !validAndroidAuthorization(policy)) return null;
+    const { data: scopedCameras, error: cameraScopeError } = await supabase.from("cameras").select("id")
+      .in("id", policy.camera_ids).eq("organization_id", data.organization_id).eq("site_id", data.site_id);
+    if (cameraScopeError || !scopedCameras || scopedCameras.length !== policy.camera_ids.length) return null;
+    androidAuthorization = { id: String(policy.id), maximumCameras: Number(policy.maximum_cameras), cameraIds: policy.camera_ids as string[] };
+  }
 
   if (installation) {
     const allowed = await verifyInstallationHttpRequest(
@@ -65,6 +84,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
         // UNIQUE(agent_id,nonce) torna a rejeição de replay atômica.
         return !nonceError;
       },
+      androidAuthorization ? {maxBodyBytes:4*1024*1024,maxReadMs:10000} : {},
     );
     if (!allowed) return null;
   }
@@ -80,5 +100,6 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
     name: String(data.name),
     version: String(data.version ?? ""),
     metadata,
+    ...(androidAuthorization ? { androidAuthorization } : {}),
   };
 }
