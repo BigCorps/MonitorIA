@@ -32,6 +32,6 @@ export default async function DreamsAndroidPilotPage() {
     <p style={{marginTop:24}}>Após gerar o código, pare exclusivamente o serviço Linux da Dreams na VM,
       confira que a captura terminou e conclua a transferência administrativa.
       O Emerson e a MediaMTX compartilhada devem permanecer ativos.
-      O APK 0.2.1-private ainda não gera MP4s fiscais equivalentes aos da VM.</p>
+      O APK 0.2.2-private já inclui geração e envio de MP4 fiscal e de acontecimentos, mas requer validação física no SK-210 antes do corte definitivo. Não desligue a VM antes da instalação e da conferência do vídeo.</p>
   </AdminShell>;
 }
