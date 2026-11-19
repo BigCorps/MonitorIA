@@ -19,7 +19,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null) {
+class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null,forceTcp:Boolean=true) {
     @Volatile var lastFrame=0L;private set
     @Volatile var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
@@ -50,7 +50,7 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         })
         // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
         val origin=java.net.URI(url)
-        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
+        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(forceTcp).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
         }catch(e:Exception){activePlayer?.release();surface.release();throw e}
     }
     // Video rate/resolution are constrained by the device's *hardware codec*,
