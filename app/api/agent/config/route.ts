@@ -277,7 +277,7 @@ export async function GET(request: NextRequest) {
   const cameraRows = (data ?? []).flatMap((row: any) => {
     const relation = row.camera;
     const camera = Array.isArray(relation) ? relation[0] : relation;
-    return camera ? [camera] : [];
+    return camera && (!agent.androidAuthorization || agent.androidAuthorization.cameraIds.includes(String(camera.id))) ? [camera] : [];
   });
 
   const cameraIds = cameraRows.map((camera: any) => String(camera.id));
@@ -479,14 +479,25 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const integrationAssignments=await loadIntegrationAssignmentGroups(supabase,agent.organizationId,cameras.map(camera=>camera.id));
-  const integrationSlots=await loadIntegrationCaptureSlots(supabase,agent.organizationId,integrationAssignments);
-  const discovery = await claimDiscoveryRequest(supabase, agent.id);
+  // Only cameras authorized to the Android key are visible. Never deliver
+  // Linux/Windows integration capture assignments or discovery credentials to Android.
+  if(agent.androidAuthorization && process.env.PDV_TEMPORAL_ANDROID_CAPTURE_ENABLED==='true'){
+    const {androidTemporalConfig}=await import('@/src/pdv-legal/android-temporal');
+    for(const camera of cameras)Object.assign(camera,{pdvTemporal:await androidTemporalConfig(supabase,agent,camera.id)});
+  }
+  const integrationAssignments=agent.androidAuthorization
+    ? ({} as Awaited<ReturnType<typeof loadIntegrationAssignmentGroups>>)
+    : await loadIntegrationAssignmentGroups(supabase,agent.organizationId,cameras.map(camera=>camera.id));
+  const integrationSlots=agent.androidAuthorization
+    ? ({} as Awaited<ReturnType<typeof loadIntegrationCaptureSlots>>)
+    : await loadIntegrationCaptureSlots(supabase,agent.organizationId,integrationAssignments);
+  const discovery = agent.androidAuthorization ? {pending:null,active:false} : await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
     {
       ok: true,
       configVersion: 4,
+      ...(agent.androidAuthorization ? {maximumCameras: agent.androidAuthorization.maximumCameras} : {}),
       agent: { id: agent.id, name: agent.name },
       cameras: cameras.map(camera=>{
         const slots=integrationSlots[camera.id]??[];
