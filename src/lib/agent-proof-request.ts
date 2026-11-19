@@ -39,7 +39,7 @@ export async function verifyInstallationHttpRequest(
   request: Request,
   key: RegisteredInstallationKey,
   claimNonce: (agentId: string, nonce: string, timestampMs: number) => Promise<boolean>,
-  options: { nowMs?: number; maxBodyBytes?: number } = {},
+  options: { nowMs?: number; maxBodyBytes?: number; maxReadMs?: number } = {},
 ): Promise<boolean> {
   const proof = decodeInstallationProofHeader(request.headers.get(INSTALLATION_PROOF_HEADER));
   if (!proof || proof.agentId !== key.agentId || proof.keyId !== key.keyId) return false;
@@ -73,14 +73,22 @@ export async function verifyInstallationHttpRequest(
   const length = request.headers.get("content-length");
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return false;
 
+  if (options.maxReadMs !== undefined && (!Number.isSafeInteger(options.maxReadMs) || options.maxReadMs < 1 || options.maxReadMs > 60_000)) return false;
   const hash = createHash("sha256");
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let readDeadline: AbortSignal | undefined;
+  const cancelRead = () => { void reader?.cancel().catch(() => undefined); };
   try {
     reader = request.clone().body?.getReader();
+    if (reader && options.maxReadMs !== undefined) {
+      readDeadline = AbortSignal.timeout(options.maxReadMs);
+      readDeadline.addEventListener("abort", cancelRead, { once: true });
+    }
     let size = 0;
     if (reader) {
       while (true) {
         const chunk = await reader.read();
+        if (readDeadline?.aborted) return false;
         if (chunk.done) break;
         size += chunk.value.byteLength;
         if (size > maxBytes) {
@@ -93,6 +101,7 @@ export async function verifyInstallationHttpRequest(
   } catch {
     return false;
   } finally {
+    readDeadline?.removeEventListener("abort", cancelRead);
     reader?.releaseLock();
   }
   if (hash.digest("hex") !== proof.bodySha256) return false;
