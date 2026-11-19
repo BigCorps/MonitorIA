@@ -58,7 +58,7 @@ begin
   return jsonb_build_object('jobId', p_job_id, 'state', 'queued');
 exception when unique_violation then
   raise exception 'job_already_active';
-end $$;
+end; $;
 
 create or replace function public.claim_cloud_provisioner_job(p_vm_id text, p_nonce text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -85,4 +85,4 @@ begin
   return jsonb_build_object('job', jsonb_build_object('id', j.id, 'requestId', j.request_id, 'operation', j.operation,
     'expectedRevision', j.expected_revision, 'createdBy', j.created_by, 'installationId', j.installation_id,
     'envelope', j.envelope, 'signature', j.signature));
-end $$;
+end; $;
