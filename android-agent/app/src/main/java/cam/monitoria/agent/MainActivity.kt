@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.text.InputType
-import android.view.WindowManager
 import android.widget.*
 import org.json.JSONObject
 import java.net.URI
@@ -24,10 +23,15 @@ class MainActivity:Activity(){
     private lateinit var vault:Vault;private lateinit var layout:LinearLayout;private lateinit var status:TextView
     private val ui=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor()
     private var alive=false
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);BootState.refresh(this);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);BootState.refresh(this)
+        // FLAG_SECURE hides this Activity from screenshots and remote support
+        // (including AnyDesk). This setup UI is intentionally viewable during
+        // owner-authorized support. Never display plaintext credentials, tokens
+        // or private keys; keep sensitive inputs masked and persisted in Vault.
         layout=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)};setContentView(ScrollView(this).apply {addView(layout)})
         try {vault=Vault(this);vault.read()}catch(_:Exception){text("Não foi possível recuperar a identidade protegida. Piloto bloqueado. Solicite ao responsável reparo do vínculo; não remova evidências pendentes.");return}
         text("MonitorIA • Piloto privado SK210",22f);text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")
+        text("Suporte remoto: esta tela pode ser compartilhada. Códigos e endereços de câmera ficam ocultos nos campos. Encerre o acesso remoto ao concluir.")
         status=text("Pausado")
         if(!vault.read().has("agentId"))pairing() else configured()
     }
