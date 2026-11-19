@@ -148,7 +148,7 @@ def summary():
     for path in suites:
         r=ET.parse(path).getroot();require(all(int(r.get(k,'0'))==0 for k in ('failures','errors','skipped')),'JVM failures');total+=int(r.get('tests','0'))
     checkpoint('jvm',observed=total,expected=37)
-    require(total==33,'JVM count')
+    require(total==37,'JVM count')
     device=0
     for name,count in [('permission-denied',1),('device',24),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
         gate={'permission-denied':'android_permission','device':'android_device','remote-support':'android_device','upgrade-seed':'android_upgrade_seed','upgrade-verify':'android_upgrade_verify','boot':'android_boot'}[name]
