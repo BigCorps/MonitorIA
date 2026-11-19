@@ -1,0 +1,54 @@
+package cam.monitoria.agent
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.MediaItem
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true}) {
+    @Volatile var lastFrame=0L;private set
+    @Volatile var framesObserved=0L;private set
+    val startedAt=SystemClock.elapsedRealtime()
+    private var activePlayer:ExoPlayer?=null
+    private val surface=FrameSurface(onFrame,{lastFrame=it;framesObserved++},failure,{target->
+        activePlayer?.let {player->player.setVideoSurface(target);player.prepare();player.playWhenReady=true}
+    },sampleIntervalMs,onSampleTimestamp,shouldSample)
+    init {
+        androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF)
+        androidx.media3.common.util.Log.setLogStackTraces(false)
+        require(hardwareRequired || BuildConfig.DEBUG)
+        require(Looper.myLooper()==Looper.getMainLooper())
+        val renderer=DefaultRenderersFactory(context).setEnableDecoderFallback(false).setMediaCodecSelector { mime,secure,tunnel ->
+            MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunnel).filter {(it.hardwareAccelerated || !hardwareRequired) && mime=="video/avc"}
+        }
+        val buffers=DefaultLoadControl.Builder().setBufferDurationsMs(500,1500,250,500).setTargetBufferBytes(2*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build()
+        try {
+        val player=ExoPlayer.Builder(context,renderer).setLoadControl(buffers).build()
+        activePlayer=player
+        player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
+        player.addListener(object:Player.Listener {
+            override fun onPlayerError(error:PlaybackException){failure()}
+            override fun onVideoSizeChanged(videoSize:VideoSize){if(videoSize.width>640||videoSize.height>480||videoSize.width*videoSize.height>640*360)failure()}
+        })
+        // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
+        val origin=java.net.URI(url)
+        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
+        }catch(e:Exception){activePlayer?.release();surface.release();throw e}
+    }
+    fun excessiveFrameRate()=(activePlayer?.videoFormat?.frameRate ?: 0f)>15f
+    fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
+    fun awaitRelease(timeout:Long)=surface.awaitReleased(timeout)
+    fun release(){activePlayer?.release();activePlayer=null;surface.release()}
+}

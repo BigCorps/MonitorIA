@@ -1,0 +1,37 @@
+import Link from "next/link";
+import { requireInternalOperator } from "@/src/lib/internal-operator";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { androidPilotEnabled } from "@/src/lib/android-agent-policy";
+import { AdminShell } from "../admin-shell";
+import { DREAMS_ANDROID_SCOPE } from "./constants";
+import { DreamsAndroidPairingForm } from "./pairing-form";
+
+export const dynamic="force-dynamic";
+
+export default async function DreamsAndroidPilotPage() {
+  const operator=await requireInternalOperator();
+  const db=createAdminClient();
+  const {organizationId,siteId,cameraId}=DREAMS_ANDROID_SCOPE;
+  const [policy,camera]=await Promise.all([
+    db.from("android_agent_project_authorizations").select("enabled,expires_at,maximum_cameras,camera_ids")
+      .eq("organization_id",organizationId).eq("site_id",siteId).maybeSingle(),
+    db.from("cameras").select("id,organization_id,site_id").eq("id",cameraId)
+      .eq("organization_id",organizationId).eq("site_id",siteId).maybeSingle(),
+  ]);
+  const p=policy.data;
+  const ready=androidPilotEnabled()&&!policy.error&&!camera.error&&!!camera.data&&!!p&&
+    p.enabled===true&&p.maximum_cameras===1&&Array.isArray(p.camera_ids)&&
+    p.camera_ids.length===1&&p.camera_ids[0]===cameraId&&
+    Date.parse(p.expires_at??"")>Date.now();
+  return <AdminShell admin={{email:operator.email}} active="customers"
+    eyebrow="PILOTO ANDROID · DREAMS FOODS"
+    title="Transferência do caixa Ideal Life para Android"
+    description="Emissão limitada ao SK-210 autorizado. Nenhum serviço ou câmera será trocado pela emissão do código."
+    actions={<Link href="/dashboard/admin/customers">Voltar a Clientes</Link>}>
+    <DreamsAndroidPairingForm ready={ready}/>
+    <p style={{marginTop:24}}>Após gerar o código, pare exclusivamente o serviço Linux da Dreams na VM,
+      confira que a captura terminou e conclua a transferência administrativa.
+      O Emerson e a MediaMTX compartilhada devem permanecer ativos.
+      O APK 0.2.1-private ainda não gera MP4s fiscais equivalentes aos da VM.</p>
+  </AdminShell>;
+}

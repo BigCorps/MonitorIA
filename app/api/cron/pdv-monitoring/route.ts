@@ -22,10 +22,16 @@ export async function GET(request:NextRequest) {
     return NextResponse.json({status:"off"},{headers:{"Cache-Control":"no-store"}});
   try{
     const result=await runPdvMonitoringCycle();
-    const temporal=await runCurrentPdvTemporalCycle();
-    const reconciliation=await runCurrentPdvTemporalReconciliationCycle();
+    // Android temporal pilot is OFF independently of the production fiscal flow.
+    let temporalStatus="off", reconciliationStatus="off";
+    if(process.env.PDV_TEMPORAL_API_ENABLED==='true'){
+      const temporal=await runCurrentPdvTemporalCycle();
+      const reconciliation=await runCurrentPdvTemporalReconciliationCycle();
+      temporalStatus=temporal.status;
+      reconciliationStatus=reconciliation.status;
+    }
     const receipts=await snapshotPdvSaleAnalysis();
-    return NextResponse.json({status:result.status,temporalStatus:temporal.status,reconciliationStatus:reconciliation.status,receiptVideoAnalysisStatus:receipts.status},
+    return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,receiptVideoAnalysisStatus:receipts.status},
       {headers:{"Cache-Control":"no-store"}});
   }catch {
     // Não emitir credenciais, cupons ou o erro bruto do fornecedor nos logs.
