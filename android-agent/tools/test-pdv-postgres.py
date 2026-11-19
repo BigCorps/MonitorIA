@@ -98,7 +98,14 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO service_role
   migrations=['20260828195500_repair_pairing_preserves_cameras.sql','20261018152120_agent_v104_installation_proof.sql','20261020193837_android_private_agent_authorization_off.sql','20261027190220_pdv_visual_queue_off.sql','20261028013121_pdv_visual_calibration_off.sql','20261028134816_pdv_temporal_sessions_off.sql','20261028190243_pdv_temporal_reconciliation_off.sql','20261030180410_android_pdv_temporal_receipts_off.sql']
   # Sale history is required by real reconciliation RPCs; use the unchanged schema migration.
   sql((ROOT/'supabase/migrations/20261016020000_pdv_legal_minimal_storage_off.sql').read_text())
-  for m in migrations:sql((ROOT/'supabase/migrations'/m).read_text())
+  # These frozen October fixtures were deliberately removed from Supabase's
+  # executable migration directory when Android was integrated into main.
+  # Rehearse the exact historical contracts in this throwaway PG17 container
+  # without ever making legacy OFF scripts deployable via db push.
+  frozen=set(["20261027190220_pdv_visual_queue_off.sql","20261028013121_pdv_visual_calibration_off.sql","20261028134816_pdv_temporal_sessions_off.sql","20261028190243_pdv_temporal_reconciliation_off.sql","20261030180410_android_pdv_temporal_receipts_off.sql"])
+  for m in migrations:
+   prefix='android-agent/tools/fixtures/pdv-temporal-legacy' if m in frozen else 'supabase/migrations'
+   sql((ROOT/prefix/m).read_text())
   sql(f"insert into agents(id,organization_id,site_id,name,status,android_private) values('{agent}','{org}','{site}','Synthetic Android','online',true);insert into android_agent_project_authorizations(id,organization_id,site_id,enabled,expires_at,camera_ids) values('{agent}','{org}','{site}',true,now()+interval '1 day',ARRAY['{camera}']::uuid[]);insert into agent_installation_keys(agent_id,key_id,public_key_pem,installation_platform,android_authorization_id) values('{agent}','{'a'*64}','-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----','android','{agent}');insert into agent_cameras values('{agent}','{camera}',true,now());insert into capture_sessions values('{capture}','{org}','{camera}','{agent}',now()-interval '1 hour',null);insert into camera_profiles values('{profile}','{org}','{camera}',true);insert into camera_zones values('{zone}','{org}','{profile}','[{{\"x\":0,\"y\":0}},{{\"x\":1,\"y\":0}},{{\"x\":0,\"y\":1}}]');insert into pdv_legal_camera_bindings(organization_id,camera_id,zone_id,branch_code,terminal_id,status) values('{org}','{camera}','{zone}','37766','8CFE728B0857','draft');update android_agent_project_authorizations set pdv_camera_id='{camera}';insert into pdv_temporal_gates(organization_id,enabled) values('{org}',true);")
   unittest.main()
  finally:docker('rm','-f',NAME,check=False)
