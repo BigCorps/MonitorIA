@@ -36,7 +36,7 @@ internal object VideoRingPolicy {
         val match = name.matchEntire(file.name) ?: return null
         val start = match.groupValues[1].toLongOrNull() ?: return null
         val end = match.groupValues[2].toLongOrNull() ?: return null
-        return if (start in 1..end && end - start < 120_000 && file.isFile) VideoSegment(file, start, end) else null
+        return if (start > 0 && start <= end && end - start < 120_000 && file.isFile) VideoSegment(file, start, end) else null
     }
     fun expired(segment: VideoSegment, now: Long) = segment.endMs < now - RETENTION_MS
 }
