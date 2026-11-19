@@ -49,4 +49,27 @@ class LocalCameraTestPlanTest {
         assertEquals("rtsp://192.168.0.8:8554/", trials.first().url)
         assertTrue(trials.all { URI(it.url).host == "192.168.0.8" && URI(it.url).port == 8554 })
     }
+    @Test fun credentialsAreEscapedAndStayOnChosenCamera() {
+        val url = LocalCameraTestPlan.withCredentials(
+            "rtsp://192.168.0.2:554/cam/realmonitor?channel=1&subtype=1",
+            "admin", "A@b: 7%")
+        val parsed = URI(url)
+        assertEquals("192.168.0.2", parsed.host)
+        assertEquals(554, parsed.port)
+        assertEquals("admin:A%40b%3A%207%25", parsed.rawUserInfo)
+        assertEquals("/cam/realmonitor", parsed.path)
+        assertEquals("channel=1&subtype=1", parsed.rawQuery)
+        assertEquals(url, LocalCameraTestPlan.withCredentials(url, "", ""))
+    }
+
+    @Test fun partialCredentialsAreRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalCameraTestPlan.withCredentials("rtsp://192.168.0.2:554/", "admin", "")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalCameraTestPlan.withCredentials("rtsp://192.168.0.2:554/", "", "secret")
+        }
+    }
+
+
 }
