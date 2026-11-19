@@ -10,6 +10,8 @@ export const maxDuration = 300;
 const BATCH_SIZE = 100;
 const MAX_STORAGE_BATCHES = 20;
 const MAX_METADATA_BATCHES = 8;
+const MAX_ORPHAN_BATCHES = 10;
+const MAX_UNPAID_BATCHES = 5;
 const ALLOWED_BUCKETS = new Set([
   "analysis-frames",
   "event-keyframes",
@@ -27,6 +29,94 @@ function authorized(request: NextRequest) {
   );
 }
 
+
+type OrphanCandidate = { bucket: string; storage_path: string };
+type UnpaidCandidate = OrphanCandidate & { id: string; camera_id: string };
+
+async function cleanupOrphanMedia(admin: ReturnType<typeof createAdminClient>) {
+  let deleted = 0;
+  let batches = 0;
+  let failure: string | null = null;
+  for (let batch = 0; batch < MAX_ORPHAN_BATCHES; batch += 1) {
+    // Service-role-only SQL rechecks age, missing owner/camera, no registered
+    // asset and no clip request. Never DELETE storage.objects directly.
+    const { data, error } = await admin.rpc("monitoria_legacy_orphan_media_candidates", {
+      p_limit: 100,
+    });
+    if (error) { failure = error.message; break; }
+    const rows = (data ?? []) as OrphanCandidate[];
+    if (!rows.length) break;
+    batches += 1;
+    const groups = new Map<string, string[]>();
+    for (const row of rows) {
+      if (!["event-clips", "event-keyframes"].includes(row.bucket)) {
+        failure = "unexpected_orphan_bucket"; break;
+      }
+      const paths = groups.get(row.bucket) ?? [];
+      paths.push(row.storage_path);
+      groups.set(row.bucket, paths);
+    }
+    if (failure) break;
+    for (const [bucket, paths] of groups) {
+      const { error: deleteError } = await admin.storage.from(bucket).remove(paths);
+      if (deleteError) { failure = deleteError.message; break; }
+      deleted += paths.length;
+    }
+    if (failure || rows.length < 100) break;
+  }
+  return { deleted, batches, failure };
+}
+
+async function cleanupUnpaidMedia(admin: ReturnType<typeof createAdminClient>, now: string) {
+  let deleted = 0;
+  let batches = 0;
+  let failure: string | null = null;
+  for (let batch = 0; batch < MAX_UNPAID_BATCHES; batch += 1) {
+    // Based on the camera's paid coverage end + 30 full days. Trials, recent
+    // paid invoices and grace coverage are excluded in the SQL predicate.
+    // Does not remove event/analysis/billing metadata.
+    const { data, error } = await admin.rpc("monitoria_unpaid_media_candidates", {
+      p_limit: 100,
+    });
+    if (error) { failure = error.message; break; }
+    const rows = (data ?? []) as UnpaidCandidate[];
+    if (!rows.length) break;
+    batches += 1;
+    const groups = new Map<string, UnpaidCandidate[]>();
+    for (const row of rows) {
+      if (!ALLOWED_BUCKETS.has(row.bucket)) {
+        failure = "unexpected_unpaid_bucket"; break;
+      }
+      groups.set(row.bucket, [...(groups.get(row.bucket) ?? []), row]);
+    }
+    if (failure) break;
+    const completed: string[] = [];
+    for (const [bucket, group] of groups) {
+      // Recheck eligibility immediately before irreversible deletion.
+      const { data: fresh, error: freshError } = await admin.rpc(
+        "monitoria_unpaid_media_candidates", { p_limit: 100 },
+      );
+      if (freshError) { failure = freshError.message; break; }
+      const stillEligible = new Set(((fresh ?? []) as UnpaidCandidate[]).map((x) => x.id));
+      const safeGroup = group.filter((x) => stillEligible.has(x.id));
+      if (!safeGroup.length) continue;
+      const { error: deleteError } = await admin.storage.from(bucket)
+        .remove(safeGroup.map((x) => x.storage_path));
+      if (deleteError) { failure = deleteError.message; break; }
+      completed.push(...safeGroup.map((x) => x.id));
+      deleted += safeGroup.length;
+    }
+    if (completed.length) {
+      const { error: markError } = await admin.from("storage_assets")
+        .update({ status: "deleted", deleted_at: now })
+        .in("id", completed).is("deleted_at", null);
+      if (markError) { failure = "unpaid_asset_mark_failed:" + markError.message; break; }
+    }
+    if (failure || rows.length < 100) break;
+  }
+  return { deleted, batches, failure };
+}
+
 export async function GET(request: NextRequest) {
   if (!authorized(request)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -41,6 +131,7 @@ export async function GET(request: NextRequest) {
   let analysisJobsDeleted = 0;
   let assetRowsDeleted = 0;
   const failures: Array<{ bucket: string; message: string }> = [];
+  let metadataPurgeError: string | null = null;
 
   for (let batch = 0; batch < MAX_STORAGE_BATCHES; batch += 1) {
     const { data: rows, error: listError } = await supabase
@@ -111,12 +202,10 @@ export async function GET(request: NextRequest) {
       { p_limit: 500 },
     );
     if (purgeError) {
+      metadataPurgeError = purgeError.message;
       console.error("Falha ao expurgar metadados:", purgeError.message);
-      return NextResponse.json({
-        ok: false,
-        error: "metadata_purge_failed",
-        storageObjectsDeleted,
-      }, { status: 500 });
+      failures.push({ bucket: "metadata", message: purgeError.message });
+      break; // Other cleanup phases must still run.
     }
 
     const purge = Array.isArray(purgeRows) ? purgeRows[0] : purgeRows;
@@ -156,18 +245,14 @@ export async function GET(request: NextRequest) {
     );
     if (nonceError) {
       console.error("Falha ao limpar nonces expirados do Agent 1.0.4:", nonceError.message);
-      return NextResponse.json(
-        { ok: false, error: "agent_proof_nonce_purge_failed" },
-        { status: 500, headers: { "Cache-Control": "no-store" } },
-      );
+      failures.push({ bucket: "agent_nonces", message: nonceError.message });
+      break; // Other cleanup phases must still run.
     }
     const count = Number(removed);
     if (!Number.isSafeInteger(count) || count < 0 || count > AGENT_NONCE_PURGE_BATCH) {
       console.error("Falha ao limpar nonces do Agent 1.0.4: retorno inconsistente da função.");
-      return NextResponse.json(
-        { ok: false, error: "agent_proof_nonce_purge_invalid_result" },
-        { status: 500, headers: { "Cache-Control": "no-store" } },
-      );
+      failures.push({ bucket: "agent_nonces", message: "invalid_result" });
+      break;
     }
     agentProofNoncesDeleted += count;
     if (count < AGENT_NONCE_PURGE_BATCH) break;
@@ -179,8 +264,22 @@ export async function GET(request: NextRequest) {
 
   const pdvTemporalRetention=await cleanupCurrentPdvTemporalFrames(supabase);
   const pdvSaleClipRetention=await cleanupPdvSaleClips(supabase);
+  if (pdvTemporalRetention.status === "unavailable") {
+    failures.push({ bucket: "pdv-temporal-frames", message: "cleanup_unavailable" });
+  }
+  if (pdvSaleClipRetention.status === "unavailable") {
+    failures.push({ bucket: "pdv-sale-clips", message: "cleanup_unavailable" });
+  }
+  const orphanCleanup = await cleanupOrphanMedia(supabase);
+  const unpaidMediaCleanup = await cleanupUnpaidMedia(supabase, now);
+  if (orphanCleanup.failure) failures.push({ bucket: "legacy_orphans", message: orphanCleanup.failure });
+  if (unpaidMediaCleanup.failure) failures.push({ bucket: "unpaid_media", message: unpaidMediaCleanup.failure });
   return NextResponse.json({
-    ok: true,
+    ok: failures.length === 0,
+    partial: failures.length > 0,
+    metadataPurgeError,
+    orphanCleanup,
+    unpaidMediaCleanup,
     pdvTemporalRetention,
     pdvSaleClipRetention,
     scanned,
@@ -194,5 +293,8 @@ export async function GET(request: NextRequest) {
     keyframeMismatches,
     failedBuckets: failures,
     executedAt: now,
-  }, { headers: { "Cache-Control": "no-store" } });
+  }, {
+    status: failures.length > 0 ? 207 : 200,
+    headers: { "Cache-Control": "no-store" },
+  });
 }

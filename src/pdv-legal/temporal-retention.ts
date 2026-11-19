@@ -16,7 +16,7 @@ export async function cleanupCurrentPdvTemporalFrames(admin?:SupabaseClient){
  if(process.env.PDV_TEMPORAL_RETENTION_ENABLED!=="true"||!org||!uuid.test(org))return {status:"off",removed:0};
  const db=admin??createAdminClient(),now=Date.now(),signal=AbortSignal.timeout(60000);let removed=0;
  try{
-  const rows=await db.from("pdv_temporal_upload_reservations").select("session_id,digest,frames").eq("organization_id",org).lt("created_at",new Date(now-86400000).toISOString()).is("frames_deleted_at",null).order("created_at").limit(500).abortSignal(signal);
+  const rows=await db.from("pdv_temporal_upload_reservations").select("session_id,digest,frames").eq("organization_id",org).lt("created_at",new Date(now-86400000).toISOString()).is("frames_deleted_at",null).order("created_at").limit(80).abortSignal(signal);
   if(rows.error)throw new Error();
   for(const row of rows.data??[]){
    const active=await db.from("pdv_temporal_sessions").select("session_id").eq("organization_id",org).eq("session_id",row.session_id).gt("expires_at",new Date(now).toISOString()).abortSignal(signal).maybeSingle();
