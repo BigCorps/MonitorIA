@@ -150,8 +150,8 @@ def summary():
     checkpoint('jvm',observed=total,expected=31)
     require(total==31,'JVM count')
     device=0
-    for name,count in [('permission-denied',1),('device',24),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
-        gate={'permission-denied':'android_permission','device':'android_device','upgrade-seed':'android_upgrade_seed','upgrade-verify':'android_upgrade_verify','boot':'android_boot'}[name]
+    for name,count in [('permission-denied',1),('device',24),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
+        gate={'permission-denied':'android_permission','device':'android_device','remote-support':'android_device','upgrade-seed':'android_upgrade_seed','upgrade-verify':'android_upgrade_verify','boot':'android_boot'}[name]
         checkpoint(gate,expected=count)
         text=(APP/f'app/build/reports/instrumented/{name}.txt').read_text()
         checkpoint(gate,observed=observed_count(text,r'OK \((\d+) tests?\)'),expected=count)
@@ -161,13 +161,13 @@ def summary():
     node=(private_dir()/'node-interop.log').read_text()
     checkpoint('node',observed=observed_count(node,r'^# tests (\d+)$'),expected=22,passed=observed_count(node,r'^# pass (\d+)$'),failed=observed_count(node,r'^# fail (\d+)$'),skipped=observed_count(node,r'^# skipped (\d+)$'))
     require(re.search(r'^# tests 22$',node,re.M) and re.search(r'^# pass 22$',node,re.M) and re.search(r'^# fail 0$',node,re.M) and re.search(r'^# skipped 0$',node,re.M),'Node interop report')
-    checkpoint('postgres',expected=38)
+    checkpoint('postgres',expected=39)
     pg=(private_dir()/'postgres.log').read_text()
-    checkpoint('postgres',observed=observed_count(pg,r'Ran (\d+) tests'),expected=21)
-    require(re.search(r'Ran 21 tests',pg) and re.search(r'^OK$',pg,re.M) and 'skipped=' not in pg,'PostgreSQL report')
+    checkpoint('postgres',observed=observed_count(pg,r'Ran (\d+) tests'),expected=22)
+    require(re.search(r'Ran 22 tests',pg) and re.search(r'^OK$',pg,re.M) and 'skipped=' not in pg,'PostgreSQL report')
     pg_pdv=(private_dir()/'postgres-pdv.log').read_text()
     require(re.search(r'Ran 17 tests',pg_pdv) and re.search(r'^OK$',pg_pdv,re.M) and 'skipped=' not in pg_pdv,'PostgreSQL temporal report')
-    checkpoint('postgres',observed=38,expected=38)
+    checkpoint('postgres',observed=39,expected=39)
     checkpoint('licenses',expected=21)
     licenses=(private_dir()/'licenses.log').read_text()
     checkpoint('licenses',observed=observed_count(licenses,r'(\d+) release dependencies inventoried'),expected=21,failed=observed_count(licenses,r'; (\d+) need license review'))
@@ -176,7 +176,7 @@ def summary():
     driver=(private_dir()/'preview-driver-tests.log').read_text()
     checkpoint('ci_driver',observed=observed_count(driver,r'Ran (\d+) tests'),expected=41)
     require(re.search(r'Ran 41 tests',driver) and re.search(r'^OK$',driver,re.M) and 'skipped=' not in driver,'CI driver report')
-    return {'ciDriverUnit':41,'jvm':total,'nodeInteropAndAuth':22,'postgres17_6Synthetic':38,'android13Synthetic':device,'releaseLicenses':21}
+    return {'ciDriverUnit':41,'jvm':total,'nodeInteropAndAuth':22,'postgres17_6Synthetic':39,'android13Synthetic':device,'releaseLicenses':21}
 def check_apk_contents(apk):
     with zipfile.ZipFile(apk) as z:
         for name in z.namelist():

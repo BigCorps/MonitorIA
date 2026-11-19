@@ -9,7 +9,7 @@ def docker(*args,stdin=None,check=True):
     if check and result.returncode: raise RuntimeError(result.stderr)
     return result
 def sql(text,check=True): return docker('exec','-i',NAME,'psql','-h','127.0.0.1','-U','postgres','-v','ON_ERROR_STOP=1','-At',stdin=text,check=check)
-def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.0-private')
+def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.0-private'):
     return f"SET ROLE service_role;SELECT * FROM public.pair_android_private_agent('{code}','{token}','{key}','-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----','armeabi-v7a','{version}');".replace("'-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----'","'-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----'")
 def seed(enabled=True):
     sql("TRUNCATE agent_pairing_codes,agent_installation_keys,agent_installation_nonces,agent_installation_enrollment_grants,agent_installation_recovery_grants,agent_cameras,agents,android_agent_project_authorizations CASCADE;")

@@ -10,7 +10,7 @@ class Preview(unittest.TestCase):
   with zipfile.ZipFile(self.apk,'w') as z:z.writestr('classes.dex',b'synthetic-dex');z.writestr('AndroidManifest.xml',b'synthetic-manifest')
   sdk=self.root/'sdk/build-tools/35.0.0';sdk.mkdir(parents=True);(sdk/'apksigner').touch();(sdk/'zipalign').touch();os.environ['ANDROID_HOME']=str(self.root/'sdk')
   self.report={'sourceCommit':self.sha,'package':p.PACKAGE,'versionCode':1,'versionName':'0.1.0-private','certificateSha256':self.fp,'sha256':p.digest(self.apk),'privateUnapprovedField':'must-not-publish'}
-  self.tests={'ciDriverUnit':41,'jvm':31,'nodeInteropAndAuth':22,'postgres17_6Synthetic':38,'android13Synthetic':28,'releaseLicenses':21}
+  self.tests={'ciDriverUnit':41,'jvm':31,'nodeInteropAndAuth':22,'postgres17_6Synthetic':39,'android13Synthetic':29,'releaseLicenses':21}
  def packaged(self):return p.package(self.apk,self.report,self.tests)
  def test_manifest_whitelist_and_three_assets(self):
   m=self.packaged();self.assertNotIn('privateUnapprovedField',m);self.assertFalse(m['physicalSK210Validated']);self.assertFalse(m['changesProductionConfiguration']);self.assertEqual(len(p.inventory(p.out_dir(),m)),3)
@@ -91,10 +91,10 @@ class Preview(unittest.TestCase):
   app=self.root/'appfixture';reports=app/'app/build/test-results/testDebugUnitTest';reports.mkdir(parents=True)
   (reports/'TEST-Core.xml').write_text('<testsuite tests="31" failures="0" errors="0" skipped="0"/>')
   reports=app/'app/build/reports/instrumented';reports.mkdir(parents=True)
-  for name,n in [('permission-denied',1),('device',24),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
+  for name,n in [('permission-denied',1),('device',24),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
   (p.private_dir()/'preview-driver-tests.log').write_text('Ran 41 tests in 1s\n\nOK\n')
   (p.private_dir()/'node-interop.log').write_text('# tests 22\n# pass 22\n# fail 0\n# skipped 0\n')
-  (p.private_dir()/'postgres.log').write_text('Ran 21 tests in 1s\n\nOK\n')
+  (p.private_dir()/'postgres.log').write_text('Ran 22 tests in 1s\n\nOK\n')
   (p.private_dir()/'postgres-pdv.log').write_text('Ran 17 tests in 1s\n\nOK\n')
   (p.private_dir()/'licenses.log').write_text('21 release dependencies inventoried; 0 need license review')
   return app
@@ -110,7 +110,7 @@ class Preview(unittest.TestCase):
   app=self.reports();(app/'app/build/reports/instrumented/boot.txt').write_text('OK (1 test)\nProcess crashed')
   with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
  def test_pg_skips_cannot_be_reported_as_success(self):
-  app=self.reports();(p.private_dir()/'postgres.log').write_text('Ran 21 tests\nOK (skipped=1)')
+  app=self.reports();(p.private_dir()/'postgres.log').write_text('Ran 22 tests\nOK (skipped=1)')
   with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
  def test_signing_copy_removed_even_on_failure(self):
   for name in p.SECRETS:os.environ[name]='synthetic-only'
