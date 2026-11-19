@@ -1,18 +1,20 @@
--- Extend the closed P1 job allowlist for RTSP pull P2 (feature flag remains OFF).
--- Ciphertext only in envelope; never persist raw camera credentials.
+-- RTSP P2 stays off until VM provisioning daemon is upgraded and flagged on.
+-- The database persists AES-GCM ciphertext only, never camera URL or password.
 alter table private.cloud_provisioner_jobs
-  drop constraint cloud_provisioner_jobs_operation_check,
-  add constraint cloud_provisioner_jobs_operation_check check
-  (operation in ('provision_rtmp_link','provision_rtsp_pull','verify','start','stop','reveal_link'));
+drop constraint cloud_provisioner_jobs_operation_check,
+add constraint cloud_provisioner_jobs_operation_check check
+(operation in ('provision_rtmp_link','provision_rtsp_pull','verify','start','stop','reveal_link'));
 alter table private.cloud_provisioner_jobs
-  drop constraint cloud_provisioner_jobs_check1,
-  add constraint cloud_provisioner_jobs_check1 check
-  ((operation in ('provision_rtmp_link','provision_rtsp_pull')) = (expected_revision is not null));
+drop constraint cloud_provisioner_jobs_check1,
+add constraint cloud_provisioner_jobs_check1 check
+((operation in ('provision_rtmp_link','provision_rtsp_pull'))=(expected_revision is not null));
 
-create or replace function public.enqueue_cloud_provisioner_job(
-  p_job_id uuid, p_request_id uuid, p_actor_id uuid, p_vm_id text, p_operation text,
-  p_expected_revision integer, p_envelope jsonb, p_signature text, p_expires_at timestamptz
-) returns jsonb language plpgsql security definer set search_path = '' as $$
+CREATE OR REPLACE FUNCTION public.enqueue_cloud_provisioner_job(p_job_id uuid, p_request_id uuid, p_actor_id uuid, p_vm_id text, p_operation text, p_expected_revision integer, p_envelope jsonb, p_signature text, p_expires_at timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare r public.cloud_assisted_requests%rowtype; i private.cloud_assisted_installations%rowtype;
 begin
   perform private.require_monitoria_service_role();
@@ -32,12 +34,11 @@ begin
     or p_envelope->>'operation' is distinct from p_operation then raise exception 'invalid_request'; end if;
   if p_operation in ('provision_rtmp_link','provision_rtsp_pull') then
     if r.mode <> 'cloud_assisted' or
-       coalesce(r.resolved_protocol, r.protocol) <> case when p_operation='provision_rtsp_pull' then 'rtsp' else 'rtmp' end
-    then raise exception 'protocol_unsupported'; end if;
-    if p_operation = 'provision_rtsp_pull' and (
-        p_envelope->'args'->'sealedSource' is null or
-        (p_envelope->'args'->'sealedSource'->>'v') is distinct from '1'
-      ) then raise exception 'invalid_request'; end if;
+       (p_operation='provision_rtmp_link' and coalesce(r.resolved_protocol,r.protocol)<>'rtmp') or
+       (p_operation='provision_rtsp_pull' and coalesce(r.resolved_protocol,r.protocol)<>'rtsp')
+      then raise exception 'protocol_unsupported'; end if;
+    if p_operation='provision_rtsp_pull' and coalesce(p_envelope->'args'->'sealedSource'->>'v','')<>'1'
+      then raise exception 'invalid_request'; end if;
     if r.state not in ('diagnosticando','conectando') then raise exception 'invalid_transition'; end if;
     if p_expected_revision is distinct from r.revision then raise exception 'revision_conflict'; end if;
     if p_envelope->'installationId' is distinct from 'null'::jsonb then raise exception 'invalid_request'; end if;
@@ -58,10 +59,13 @@ begin
   return jsonb_build_object('jobId', p_job_id, 'state', 'queued');
 exception when unique_violation then
   raise exception 'job_already_active';
-end; $$;
-
-create or replace function public.claim_cloud_provisioner_job(p_vm_id text, p_nonce text)
-returns jsonb language plpgsql security definer set search_path = '' as $$
+end $function$;
+CREATE OR REPLACE FUNCTION public.claim_cloud_provisioner_job(p_vm_id text, p_nonce text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare j private.cloud_provisioner_jobs%rowtype;
 begin
   perform private.require_monitoria_service_role();
@@ -85,4 +89,4 @@ begin
   return jsonb_build_object('job', jsonb_build_object('id', j.id, 'requestId', j.request_id, 'operation', j.operation,
     'expectedRevision', j.expected_revision, 'createdBy', j.created_by, 'installationId', j.installation_id,
     'envelope', j.envelope, 'signature', j.signature));
-end; $$;
+end $function$;
