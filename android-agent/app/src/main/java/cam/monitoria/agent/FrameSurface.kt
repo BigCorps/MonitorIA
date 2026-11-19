@@ -162,7 +162,7 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
             "recording"
         else "video_awaiting_closed_segment"
     }
-    fun assembleVideoClip(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip {
+    internal fun assembleVideoClip(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip {
         require(requestId.matches(Regex("[a-fA-F0-9-]{36}")))
         // Request an immediate sync-frame, then wait for the final closed MP4;
         // never read the active .writing file or create a fabricated coverage.

@@ -57,7 +57,7 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
     // available memory and thermal headroom, not a fixed 15fps/640x360 pilot ceiling.
     fun excessiveFrameRate()=false
     fun videoState()=surface.videoState()
-    fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
+    internal fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
         surface.assembleVideoClip(startMs,endMs,requestId,workdir)
     fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
     fun awaitRelease(timeout:Long)=surface.awaitReleased(timeout)
