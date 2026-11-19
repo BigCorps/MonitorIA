@@ -51,7 +51,9 @@ class Backend(private val identity:JSONObject):AgentTransport {
     override fun uploadSigned(url:String,file:File,mime:String):Pair<Long,String> {
         require(mime=="video/mp4" || mime=="image/jpeg")
         val uri=URI(url)
-        val bucket=if(mime=="video/mp4")"pdv-sale-clips" else "pdv-sale-frames"
+        val bucket=when { mime=="image/jpeg" -> "pdv-sale-frames"
+            uri.path.startsWith("/storage/v1/object/upload/sign/event-clips/") -> "event-clips"
+            else -> "pdv-sale-clips" }
         require(uri.scheme=="https" && uri.host=="xwejfayeackbrilipgrj.supabase.co" &&
             uri.port==-1 && uri.userInfo==null && uri.fragment==null &&
             uri.path.startsWith("/storage/v1/object/upload/sign/$bucket/") &&
