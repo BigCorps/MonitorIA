@@ -89,6 +89,10 @@ internal class LocalLanDiscovery(private val context: Context) {
         }.distinctBy { Triple(it.network,it.ip,it.prefix) }.take(4)
     }
 
+    /** Bind video sockets to the same permitted LAN where discovery found the IP. */
+    fun networkForCamera(host: String): Network? =
+        localLanes().firstOrNull { LanSubnet.contains(it.ip, it.prefix, host) }?.network
+
     fun scan(): LocalDiscoveryReport {
         val lanes = localLanes()
         if (lanes.isEmpty()) return LocalDiscoveryReport(emptyList(),
