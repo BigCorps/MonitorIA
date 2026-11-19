@@ -596,64 +596,60 @@ export function installV103TimelineSegmentTiming() {
       }));
     }
 
-    const offsetMs =
-      segmentSeekOffsetMsV103(
-        segment,
-        targetMs,
+    // Acquire before the first asynchronous filesystem operation after selection.
+    const releaseSegment = protectVideoFiles([segment.path]);
+    try {
+      const offsetMs =
+        segmentSeekOffsetMsV103(
+          segment,
+          targetMs,
+        );
+
+      const runtime = this as any;
+      const runtimeOptions =
+        runtime.options as TimelineOptionsLike;
+      const layout =
+        await resolvePaths();
+      const dataRoot =
+        String(runtime.dataRoot || layout.root);
+      const directory = path.join(
+        dataRoot,
+        "pending-event-frames",
+        safeId(runtimeOptions.cameraId),
+      );
+      await mkdir(directory, {
+        recursive: true,
+      });
+
+      const safePrefix = String(
+        options.prefix ?? "timeline",
+      )
+        .replace(/[^A-Za-z0-9_-]/g, "-")
+        .slice(0, 80);
+      const output = path.join(
+        directory,
+        `${safeId(
+          runtimeOptions.cameraId,
+        )}-${safePrefix}-${Date.now()}.jpg`,
+      );
+      const maxWidth = Math.max(
+        320,
+        Math.min(
+          1920,
+          Math.floor(
+            options.maxWidth ?? 1280,
+          ),
+        ),
+      );
+      const quality = Math.max(
+        2,
+        Math.min(
+          12,
+          Math.floor(options.quality ?? 3),
+        ),
       );
 
-    const runtime = this as any;
-    const runtimeOptions =
-      runtime.options as TimelineOptionsLike;
-    const layout =
-      await resolvePaths();
-    const dataRoot =
-      String(runtime.dataRoot || layout.root);
-    const directory = path.join(
-      dataRoot,
-      "pending-event-frames",
-      safeId(runtimeOptions.cameraId),
-    );
-    await mkdir(directory, {
-      recursive: true,
-    });
-
-    const safePrefix = String(
-      options.prefix ?? "timeline",
-    )
-      .replace(/[^A-Za-z0-9_-]/g, "-")
-      .slice(0, 80);
-    const output = path.join(
-      directory,
-      `${safeId(
-        runtimeOptions.cameraId,
-      )}-${safePrefix}-${Date.now()}.jpg`,
-    );
-    const maxWidth = Math.max(
-      320,
-      Math.min(
-        1920,
-        Math.floor(
-          options.maxWidth ?? 1280,
-        ),
-      ),
-    );
-    const quality = Math.max(
-      2,
-      Math.min(
-        12,
-        Math.floor(options.quality ?? 3),
-      ),
-    );
-
-    const releaseSegment =
-      protectVideoFiles([segment.path]);
-    let extracted: Awaited<
-      ReturnType<typeof extractJpegWithRetry>
-    >;
-
-    try {
-      extracted = await extractJpegWithRetry({
+      const extracted = await extractJpegWithRetry({
         ffmpegPath: runtimeOptions.ffmpegPath,
         segment,
         output,
@@ -661,39 +657,39 @@ export function installV103TimelineSegmentTiming() {
         maxWidth,
         quality,
       });
+
+      const sha = createHash("sha256")
+        .update(extracted.bytes)
+        .digest("hex");
+      const capturedAtMs =
+        segment.startedAt + extracted.offsetMs;
+
+      return {
+        path: output,
+        width: null,
+        height: null,
+        byteSize: extracted.info.size,
+        capturedAt: new Date(
+          capturedAtMs,
+        ).toISOString(),
+        timeline: {
+          source: "rtsp_timeline",
+          segmentId: segment.name,
+          segmentStartedAt: new Date(
+            segment.startedAt,
+          ).toISOString(),
+          sourceTimestamp: new Date(
+            capturedAtMs,
+          ).toISOString(),
+          offsetMs: Math.round(
+            extracted.offsetMs,
+          ),
+          contentSha256: sha,
+        },
+      };
     } finally {
       releaseSegment();
     }
-
-    const sha = createHash("sha256")
-      .update(extracted.bytes)
-      .digest("hex");
-    const capturedAtMs =
-      segment.startedAt + extracted.offsetMs;
-
-    return {
-      path: output,
-      width: null,
-      height: null,
-      byteSize: extracted.info.size,
-      capturedAt: new Date(
-        capturedAtMs,
-      ).toISOString(),
-      timeline: {
-        source: "rtsp_timeline",
-        segmentId: segment.name,
-        segmentStartedAt: new Date(
-          segment.startedAt,
-        ).toISOString(),
-        sourceTimestamp: new Date(
-          capturedAtMs,
-        ).toISOString(),
-        offsetMs: Math.round(
-          extracted.offsetMs,
-        ),
-        contentSha256: sha,
-      },
-    };
   };
 
   installed = true;

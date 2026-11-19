@@ -171,3 +171,25 @@ test("falha de cobertura registra alvo e distância dos TS fechados sem divulgar
     return true;
   });
 });
+
+test("JPEG protege o TS durante o preparo do diretório e libera após erro", async () => {
+  const { CameraTimeline } = await import("../agent/src/v102/timeline.js");
+  const { isVideoPathProtected } = await import("../agent/src/v102/disk-budget.js");
+  const { installV103TimelineSegmentTiming } = await import("../agent/src/v103/timeline-segment-timing.js");
+  installV103TimelineSegmentTiming();
+  const timeline = new CameraTimeline({
+    cameraId: "synthetic", cameraName: "synthetic", ffmpegPath: "unused", rtspUrl: "",
+    captureIntervalSeconds: 1, log: () => {},
+  });
+  const target = Date.now();
+  const source = "/synthetic/jpeg-capture-source.ts";
+  Object.assign(timeline, { waitForSegments: async () => [
+    { path: source, startedAt: target - 1_500, modifiedAt: target + 1_500 },
+  ] });
+  Object.defineProperty(timeline, "dataRoot", { get() {
+    assert.equal(isVideoPathProtected(source), true);
+    throw new Error("synthetic setup failure");
+  } });
+  await assert.rejects(timeline.captureAt(new Date(target).toISOString()), /synthetic setup failure/);
+  assert.equal(isVideoPathProtected(source), false);
+});
