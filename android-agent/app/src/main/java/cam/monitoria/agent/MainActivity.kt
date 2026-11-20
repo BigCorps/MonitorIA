@@ -32,7 +32,7 @@ class MainActivity:Activity(){
         // or private keys; keep sensitive inputs masked and persisted in Vault.
         layout=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)};setContentView(ScrollView(this).apply {addView(layout)})
         try {vault=Vault(this);vault.read()}catch(_:Exception){text("Não foi possível recuperar a identidade protegida. Piloto bloqueado. Solicite ao responsável reparo do vínculo; não remova evidências pendentes.");return}
-        text("MonitorIA • Piloto privado SK210",22f);text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")
+        text("MonitorIA Agent Android",22f);text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")
         text("Suporte remoto: esta tela pode ser compartilhada. Códigos e endereços de câmera ficam ocultos nos campos. Encerre o acesso remoto ao concluir.")
         status=text("Pausado")
         if(!vault.read().has("agentId"))pairing() else configured()
@@ -223,9 +223,53 @@ class MainActivity:Activity(){
                 }
             }
         }
+        text("Conexão permanente: primeiro confirme uma imagem real da câmera correta. Só depois de selecionar o cadastro autorizado é possível preparar a fonte RTMP para o monitoramento. A VM continuará ativa até aprovação da troca.")
         button("Receber transmissão diretamente neste PDV (sem VM)") {
             rtmpPreview?.close()
-            rtmpPreview=LocalRtmpPreview(this)
+            rtmpPreview=LocalRtmpPreview(this) { receivedUrl, publisherIp ->
+                val selection=cameras.getOrNull(camera.selectedItemPosition)
+                if(selection==null){
+                    discoveryNote.text="Sem câmera autorizada para o vínculo. O teste de vídeo foi concluído sem salvar."
+                }else if(getSharedPreferences("ui",MODE_PRIVATE).getBoolean("requested",false)){
+                    discoveryNote.text="Pause o Agent preservando a fila antes de substituir a câmera vinculada. O teste não foi salvo."
+                }else{
+                    val id=selection.first
+                    val name=selection.second
+                    val binding=runCatching{RtmpLocalBinding.parse(receivedUrl,publisherIp)}.getOrNull()
+                    if(binding==null) discoveryNote.text="O endereço recebido não é uma fonte local permitida."
+                    else {
+                        val typed=EditText(this).apply {
+                            hint="Digite exatamente: $name"
+                            inputType=InputType.TYPE_CLASS_TEXT
+                        }
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Confirmar imagem da câmera autorizada")
+                            .setMessage("A imagem recebida corresponde de verdade à câmera \"$name\"? NÃO vincule Prateleiras ao cadastro CAIXA. Esta ação apenas prepara a conexão; não inicia o monitoramento nem desativa a VM. Digite o nome exato para confirmar.")
+                            .setView(typed)
+                            .setNegativeButton("Não vincular",null)
+                            .setPositiveButton("Preparar conexão local") {_,_->
+                                val current=cameras.getOrNull(camera.selectedItemPosition)
+                                if(typed.text.toString().trim()!=name ||
+                                    current?.first!=id ||
+                                    getSharedPreferences("ui",MODE_PRIVATE).getBoolean("requested",false)){
+                                    discoveryNote.text="Confirmação não corresponde à câmera autorizada. Nada foi salvo."
+                                }else try{
+                                    vault.update {state->
+                                        val stored=state.optJSONObject("cameras")?:JSONObject()
+                                        val peers=state.optJSONObject("rtmpPeers")?:JSONObject()
+                                        require(stored.has(id)||stored.length()<2)
+                                        stored.put(id,binding.url)
+                                        peers.put(id,binding.publisherIp)
+                                        state.put("cameras",stored).put("rtmpPeers",peers)
+                                    }
+                                    discoveryNote.text="Conexão RTMP local da câmera autorizada preparada. A VM foi preservada. Após autorização da troca, toque em Iniciar monitoramento."
+                                }catch(_:Exception){
+                                    discoveryNote.text="Não foi possível proteger esta configuração. Nenhuma câmera foi alterada."
+                                }
+                            }.show()
+                    }
+                }
+            }
             rtmpPreview?.show()
         }
         button("Salvar câmera neste equipamento") {
@@ -247,6 +291,7 @@ class MainActivity:Activity(){
                                 val cams=state.optJSONObject("cameras")?:JSONObject()
                                 require(cams.has(id)||cams.length()<2)
                                 cams.put(id,url);state.put("cameras",cams)
+                                state.optJSONObject("rtmpPeers")?.remove(id)
                             }
                             address.text.clear();cameraUser.text.clear();cameraKey.text.clear();verifiedUrl=null
                             status.text="Câmera confirmada e salva localmente. A autorização será conferida ao iniciar."
