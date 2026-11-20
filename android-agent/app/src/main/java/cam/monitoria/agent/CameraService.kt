@@ -9,6 +9,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Debug
 import android.os.Handler
 import android.os.IBinder
@@ -24,7 +28,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CameraService:Service() {
-    companion object {const val CHANNEL="monitoria.private.capture";const val ID=210; @Volatile internal var testTransport:(()->AgentTransport)?=null}
+    companion object {
+        const val CHANNEL="monitoria.private.capture"
+        const val ID=210
+        const val BOOT_RESUME_ACTION="cam.monitoria.agent.RESUME_AUTHORIZED_BOOT"
+        @Volatile internal var testTransport:(()->AgentTransport)?=null
+    }
     private val main=Handler(Looper.getMainLooper())
     private val io=Executors.newSingleThreadExecutor()
     private val videoIo=Executors.newSingleThreadExecutor()
@@ -41,21 +50,52 @@ class CameraService:Service() {
     private var backend:AgentTransport?=null
     private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
     private var resourcePause=false;private var safeTicks=0;private var cpuHighWindows=0
+    private var lastProtectionNotice=0L
+    private var networkRegistered=false
+    private var lastNetworkRecovery=0L
+    private val networkCallback=object:ConnectivityManager.NetworkCallback(){
+        override fun onAvailable(network:Network){scheduleNetworkRecovery()}
+        override fun onLost(network:Network){scheduleNetworkRecovery()}
+    }
+    /** If Wi-Fi/Ethernet changes, throw away the bound socket and re-authorize
+     * against the latest server lease before reopening RTMP/RTSP. This does
+     * not alter the pinned publisher IP, camera identity or stream key.
+     */
+    private fun scheduleNetworkRecovery(){
+        main.post {
+            if(stopped)return@post
+            val now=SystemClock.elapsedRealtime()
+            if(now-lastNetworkRecovery<1500)return@post
+            lastNetworkRecovery=now
+            stopLanes()
+            lastConfig=0L;lastPoll=0L
+            runCatching {state("Rede Wi-Fi/Ethernet mudou. Reconectando com a fonte autorizada; fila preservada.")}
+        }
+    }
     private var resourcePauseReason:String?=null
     private var authorizationPause=false;private var stopped=false
     private var configs=listOf<JSONObject>();private var maxCameras=1
-    private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,var retryAt:Long=0,var failures:Int=0,var generation:Int=0)
+    private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,
+        var retryAt:Long=0,var failures:Int=0,var generation:Int=0,var sourceError:String?=null)
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){
         super.onCreate();channel()
         // A startForegroundService request MUST be promoted even if enrollment is absent;
         // promote immediately, then fail closed/stop in onStartCommand. No camera runs before authorization.
         startForeground(ID,notification("Preparando verificação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        vault=Vault(this);queue=OfflineQueue(this,vault);if(!queue.recover())resourcePause=true
+        vault=Vault(this);queue=OfflineQueue(this,vault)
+        if(!queue.recover()){resourcePause=true;resourcePauseReason="queue_recovery"}
         saleVideoWorker=PdvSaleVideoWorker(File(noBackupFilesDir,"sale-mp4-work"))
         eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
         evidenceEnricher=AndroidEventEvidenceEnricher(File(noBackupFilesDir,"video-ring"))
         runCatching {val state=vault.read();backend=if(BuildConfig.DEBUG && testTransport!=null)testTransport!!.invoke() else if(state.has("agentId"))Backend(state) else null}
+        runCatching {
+            val request=NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
+            getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request,networkCallback)
+            networkRegistered=true
+        }
     }
     private fun channel(){getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))}
     private fun notification(text:String):Notification {
@@ -67,7 +107,20 @@ class CameraService:Service() {
         // Every startForegroundService request needs promotion, even on an existing
         // instance or when rejected. onCreate alone cannot acknowledge later starts.
         startForeground(ID,notification("Verificando solicitação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        if(intent?.action=="pause"){stopSelfResult(startId);return START_NOT_STICKY}
+        val prefs=getSharedPreferences("ui",MODE_PRIVATE)
+        if(intent?.action=="pause"){
+            prefs.edit().putBoolean("autoResumeArmed",false).apply()
+            stopSelfResult(startId);return START_NOT_STICKY
+        }
+        if(intent?.action==BOOT_RESUME_ACTION){
+            val saved=runCatching {vault.read()}.getOrNull()
+            val allowed=BootState.autoResumeAllowed(
+                prefs.getBoolean("autoResumeEnabled",false),
+                prefs.getBoolean("autoResumeArmed",false),
+                saved?.has("agentId")==true,
+                (saved?.optJSONObject("cameras")?.length()?:0)>0)
+            if(!allowed){stopSelfResult(startId);return START_NOT_STICKY}
+        }
         if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED||backend==null){stopSelfResult(startId);return START_NOT_STICKY}
         startForeground(ID,notification("Validando autorização e câmeras…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",true).apply()
@@ -77,7 +130,12 @@ class CameraService:Service() {
     private fun state(message:String){val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
     private val tick=object:Runnable { override fun run(){
         if(stopped)return
-        queue.quarantineExpired();val now=SystemClock.elapsedRealtime();val cpu=Process.getElapsedCpuTime();val elapsed=(now-lastTick).coerceAtLeast(1)
+        var stage="recuperação da fila"
+        try {
+        // Never run SQLite maintenance on the UI / RTMP control thread.
+        // The IO poll already performs the bounded retention pass.
+        val now=SystemClock.elapsedRealtime();val cpu=Process.getElapsedCpuTime();val elapsed=(now-lastTick).coerceAtLeast(1)
+        stage="proteção de recursos"
         val cpuPercent=ResourceBudget.cpuPercent(cpu-lastCpu,elapsed);lastCpu=cpu;lastTick=now
         val pss=Debug.getPss()*1024L;val thermal=getSystemService(PowerManager::class.java).currentThermalStatus
         val memory=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
@@ -103,15 +161,38 @@ class CameraService:Service() {
                 resourcePause=false;resourcePauseReason=null;safeTicks=0
             }
         }
+        stage="autorização e vídeo"
         val lease=lastConfig>0 && now-lastConfig<600_000
         if(!lease || authorizationPause){stopLanes();state(if(authorizationPause)"Autorização suspensa. Fila preservada." else "Aguardando configuração autorizada. Fila preservada.")}
-        if(lease&&!resourcePause&&!authorizationPause){if(lanes.isEmpty()&&!queue.recover()){resourcePause=true;state("Não foi possível recuperar a fila. Captura pausada.")}else reconcile(now)}
+        if(lease&&!resourcePause&&!authorizationPause){
+            if(lanes.isEmpty()&&!queue.recover()){
+                resourcePause=true;resourcePauseReason="queue_recovery"
+                state("Fila protegida indisponível. Captura pausada; dados preservados.")
+            }else reconcile(now)
+        }
+        if(lease&&resourcePause&&!authorizationPause&&now-lastProtectionNotice>10_000){
+            val detail=if(resourcePauseReason=="queue_recovery")
+                "Fila local protegida não recuperada" else "Proteção de recursos do PDV"
+            state("$detail. Monitoramento pausado; fila preservada.")
+            lastProtectionNotice=now
+        }
         if(!busy.get() && now-lastPoll>=20_000){lastPoll=now;work()}
         // Fiscal MP4 encoding/assembly must never stall heartbeat or JPEG outbox.
         if(lease&&!resourcePause&&!authorizationPause&&now-lastVideoPoll>=20_000){
             lastVideoPoll=now;pollFiscalVideo()
         }
-        main.postDelayed(this,2000)
+        } catch(_:Exception) {
+            // Never leave an indefinitely stale "Validando autorização..." banner.
+            // Preserve the durable outbox and release only the affected capture.
+            runCatching {stopLanes()}
+            val reason="Falha interna no estágio $stage. Captura pausada; fila preservada."
+            runCatching {state(reason)}.onFailure {
+                getSharedPreferences("ui",MODE_PRIVATE).edit()
+                    .putString("state",reason).putLong("stateAt",System.currentTimeMillis()).apply()
+            }
+        } finally {
+            if(!stopped)main.postDelayed(this,2000)
+        }
     }}
     private fun scheduled(config:JSONObject):Boolean {
         val schedule=config.optJSONObject("monitoringSchedule") ?: return false
@@ -177,7 +258,18 @@ class CameraService:Service() {
                     else RtspCamera(this,url,onSample,onError,
                             sampleIntervalMs=current.window.intervalMs,
                             onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring)
-                }catch(_:Exception){disconnect(id,now)}
+                }catch(error:Exception){
+                    val category=when {
+                        error is java.net.BindException -> "Porta RTMP em uso por outro receptor."
+                        error.message=="local_receiver_ip_changed" ->
+                            "O IP local do SK210 mudou. Confirme a rede Wi-Fi/Ethernet e o destino RTMP salvo."
+                        error.message=="local_receiver_network_missing" ->
+                            "Wi-Fi/Ethernet local indisponível. Receptor aguarda a rede voltar."
+                        else -> "Receptor de vídeo não iniciou. Confira rede, autorização e recursos do PDV."
+                    }
+                    current.sourceError=category
+                    disconnect(id,now)
+                }
             }
         }
         for(config in configs){val id=config.getString("id");val live=lanes[id]?.source
@@ -203,9 +295,10 @@ class CameraService:Service() {
         val explanation=when {
             healthy>0->"$healthy câmera(s) com quadros recentes • $videoLabel • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)"
             !hasAllowed->"Servidor ainda não autorizou a captura desta câmera. Consulte autorização e vigência; fila preservada."
+            eligible.isEmpty()->"Configuração fiscal ou sessão autorizada ainda não está pronta. Fila preservada; aguardando nova verificação."
             !hasLocalSource->"Sem fonte de vídeo salva para a câmera autorizada. Pause e confirme a imagem antes de iniciar."
-            rtmpPresent->lanes.values.asSequence().mapNotNull {it.source?.connectionHint()}.firstOrNull()
-                ?: "Fonte RTMP salva, mas ainda não há receptor autorizado ativo. Verifique o vínculo e a autorização."
+            rtmpPresent->lanes.values.asSequence().mapNotNull {it.source?.connectionHint()?:it.sourceError}.firstOrNull()
+                ?: "Fonte RTMP salva, mas receptor ainda não iniciou. Confira a rede local e a sessão autorizada."
             else->"Sem quadros confirmados. Verifique a conexão da câmera."
         }
         state(explanation)
@@ -256,6 +349,7 @@ class CameraService:Service() {
         if(!busy.compareAndSet(false,true))return
         io.execute {try {
             if(stopped)return@execute
+            queue.quarantineExpired()
             val client=backend ?: return@execute
             val config=client.request("/api/agent/android/config")
             require(config.optBoolean("ok"))
@@ -320,5 +414,9 @@ class CameraService:Service() {
         catch(_:Exception){main.post {state("Conexão indisponível. Fila preservada; autorização com prazo limitado.")}}
         finally{busy.set(false)} }
     }
-    override fun onDestroy(){stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend)Backend.cancelPending();main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null)for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();videoIo.shutdownNow();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",false).putString("state","Pausado. Fila preservada.").apply();super.onDestroy()}
+    override fun onDestroy(){
+        if(networkRegistered)runCatching {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend)Backend.cancelPending();main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null)for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();videoIo.shutdownNow();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",false).putString("state","Pausado. Fila preservada.").apply();super.onDestroy()}
 }

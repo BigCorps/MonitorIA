@@ -330,6 +330,21 @@ class MainActivity:Activity(){
                     "Esse botão é somente para RTSP após confirmar imagem real. Para Intelbras RTMP, use Receber transmissão diretamente e depois Usar esta fonte para a câmera autorizada.")
             }
         }
+        val autoPreferences=getSharedPreferences("ui",MODE_PRIVATE)
+        val autoRestart=CheckBox(this).apply {
+            text="Retomar automaticamente após falta de energia ou reinício do Android (quando permitido)"
+            isChecked=autoPreferences.getBoolean("autoResumeEnabled",false)
+            setOnCheckedChangeListener {_,checked->
+                autoPreferences.edit().putBoolean("autoResumeEnabled",checked)
+                    .putBoolean("autoResumeArmed",checked &&
+                        autoPreferences.getBoolean("requested",false)).apply()
+                feedback(if(checked)
+                    "Retomada ativada. Será aplicada após iniciar o Agent; depende da permissão de inicialização do Android/PDV."
+                    else "Retomada automática desativada.")
+            }
+        }
+        layout.addView(autoRestart)
+        text("Recuperação de rede: o Agent retenta autorização e reabre o receptor RTMP. Mantenha o SK210 na mesma rede da Intelbras e reserve seu IP no roteador; a câmera precisa publicar novamente após interrupção.")
         button("Iniciar monitoramento") {
             val selected=cameras.getOrNull(camera.selectedItemPosition)
             val saved=selected?.let{vault.read().optJSONObject("cameras")?.optString(it.first)}.orEmpty()
@@ -350,6 +365,8 @@ class MainActivity:Activity(){
                 }
                 else->runCatching{
                     startForegroundService(Intent(this,CameraService::class.java))
+                    autoPreferences.edit().putBoolean("autoResumeArmed",
+                        autoPreferences.getBoolean("autoResumeEnabled",false)).apply()
                     feedback("Início solicitado. A câmera só estará online após receber quadros e autorização do servidor.")
                 }.onFailure{
                     showNotice("Monitoramento não iniciado",
@@ -383,6 +400,8 @@ class MainActivity:Activity(){
      * be reset safely. For a running Service, await its onDestroy checkpoint.
      */
     private fun pauseForBinding(whenStopped:()->Unit){
+        // Explicit operator pause must prevent an unintended restart on power-up.
+        getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("autoResumeArmed",false).apply()
         val wasRunning=stopService(Intent(this,CameraService::class.java))
         val preferences=getSharedPreferences("ui",MODE_PRIVATE)
         if(!wasRunning){
@@ -406,7 +425,20 @@ class MainActivity:Activity(){
         }
         ui.postDelayed({check(0)},200)
     }
-    private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);if(android.os.SystemClock.elapsedRealtime()>=feedbackUntilMs)status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
+    private val refresh=object:Runnable{
+        override fun run(){
+            if(!alive || !::status.isInitialized)return
+            val p=getSharedPreferences("ui",MODE_PRIVATE)
+            val stamp=p.getLong("stateAt",0)
+            val last=p.getString("state","Pausado. Fila preservada.").orEmpty()
+            if(android.os.SystemClock.elapsedRealtime()>=feedbackUntilMs){
+                status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)
+                    "Sem atualização recente. Último diagnóstico: "+last.take(180)
+                    else last
+            }
+            ui.postDelayed(this,2000)
+        }
+    }
     override fun onResume(){super.onResume();alive=true;ui.post(refresh)}
     override fun onPause(){alive=false;ui.removeCallbacks(refresh);super.onPause()}
     override fun onDestroy(){localPreview?.close();rtmpPreview?.close();io.shutdown();super.onDestroy()}
