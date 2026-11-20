@@ -80,5 +80,13 @@ test("Android preview uses the same server authorization and a pinned APK target
   assert.match(route, /Vary: "Cookie"/);
   assert.doesNotMatch(route, /searchParams|request\.url|releases\/latest|fetch\(/);
   assert.equal(INTEGRATION_ANDROID_APK_URL,
-    "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-0713c27d52e0-41110925489/MonitorIA-Android-Preview-0.2.0-private-0713c27d52e0.apk");
+    "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-c37ddd359b60-44767619565/MonitorIA-Android-Preview-0.2.11-private-c37ddd359b60.apk");
+});
+
+
+test("download de integração aparece em Integrações, mas não na visão geral", () => {
+  const overview = readFileSync("app/dashboard/page.tsx", "utf8");
+  const integrations = readFileSync("app/dashboard/integrations/page.tsx", "utf8");
+  assert.doesNotMatch(overview, /IntegrationInstallerBanner/);
+  assert.match(integrations, /<IntegrationInstallerBanner\s*\/>/);
 });

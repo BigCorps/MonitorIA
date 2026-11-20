@@ -19,7 +19,7 @@ export async function IntegrationInstallerBanner() {
           APK para PDV
         </a>
         <small id="integration-android-preview" className={styles.preview}>
-          Android 13 ou superior · Prévia. Pareamento e conferência PDV ainda dependem de liberação.
+          Android 13 ou superior · Versão piloto validada na Ideal Life. Instalação nas demais lojas mediante autorização.
         </small>
       </div>
     </aside>
