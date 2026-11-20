@@ -19,14 +19,17 @@ internal object BoundedEvidenceJpeg {
     fun encode(frame: Bitmap, maxWidth: Int, maxBytes: Int): Encoded {
         require(maxWidth in 320..1920 && maxBytes in 16_384..256*1024)
         require(frame.width > 0 && frame.height > 0)
-        val widths = listOf(maxWidth, maxWidth, maxWidth * 3 / 4,
-            maxWidth * 3 / 4, 640, 480).map { min(it, frame.width) }.distinct()
+        // Dense fiscal timelines may need 36 KiB per frame. Keep the
+        // original high-resolution attempt first; progressively shrink only
+        // exceptionally complex frames instead of losing the entire sale.
+        val widths = listOf(maxWidth, maxWidth * 3 / 4, 640, 480, 384, 320)
+            .map { min(it, frame.width) }.distinct()
         for (w in widths) {
             val h = (frame.height.toLong() * w / frame.width).toInt().coerceAtLeast(1)
             val scaled = if (w == frame.width && h == frame.height) frame
                 else Bitmap.createScaledBitmap(frame,w,h,true)
             try {
-                for (quality in listOf(82,72,60)) {
+                for (quality in listOf(82,72,60,50)) {
                     val bytes = ByteArrayOutputStream().use { out ->
                         check(scaled.compress(Bitmap.CompressFormat.JPEG,quality,out))
                         out.toByteArray()
