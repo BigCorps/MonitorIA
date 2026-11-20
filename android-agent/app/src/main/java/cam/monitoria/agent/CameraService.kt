@@ -39,7 +39,9 @@ class CameraService:Service() {
     private lateinit var vault:Vault;private lateinit var queue:OfflineQueue
     private var backend:AgentTransport?=null
     private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
-    private var resourcePause=false;private var safeTicks=0;private var authorizationPause=false;private var stopped=false
+    private var resourcePause=false;private var safeTicks=0;private var cpuHighWindows=0
+    private var resourcePauseReason:String?=null
+    private var authorizationPause=false;private var stopped=false
     private var configs=listOf<JSONObject>();private var maxCameras=1
     private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,var retryAt:Long=0,var failures:Int=0,var generation:Int=0)
     override fun onBind(intent:Intent?):IBinder?=null
@@ -77,9 +79,28 @@ class CameraService:Service() {
         val cpuPercent=ResourceBudget.cpuPercent(cpu-lastCpu,elapsed);lastCpu=cpu;lastTick=now
         val pss=Debug.getPss()*1024L;val thermal=getSystemService(PowerManager::class.java).currentThermalStatus
         val memory=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
-        val allowed=ResourceBudget.mayCapture(filesDir.usableSpace,pss,thermal,cpuPercent,queue.oldestAge(),memory.totalMem,memory.availMem)
-        if(!allowed){resourcePause=true;safeTicks=0;stopLanes();state("Cobertura pausada: limite de recursos. Fila preservada.")}
-        else if(resourcePause){if(++safeTicks>=30){resourcePause=false;safeTicks=0}}
+        val reason=ResourceBudget.pauseReason(filesDir.usableSpace,pss,thermal,cpuPercent,queue.oldestAge(),memory.totalMem,memory.availMem)
+        cpuHighWindows=if(reason=="cpu") (cpuHighWindows+1).coerceAtMost(CapturePausePolicy.REQUIRED_CPU_WINDOWS) else 0
+        if(CapturePausePolicy.shouldPause(reason,cpuHighWindows)){
+            val detail=when(reason){
+                "cpu" -> "CPU elevada por vários ciclos (${cpuPercent.toInt()}% de um núcleo)"
+                "disk" -> "espaço livre insuficiente"
+                "ram" -> "memória livre insuficiente para o PDV"
+                "process_memory" -> "memória usada pelo Agent acima do limite"
+                "thermal" -> "temperatura acima do limite seguro"
+                "queue" -> "evidências antigas na fila"
+                else -> "proteção de recursos"
+            }
+            if(!resourcePause || resourcePauseReason!=reason)
+                state("Cobertura pausada: $detail. Fila preservada.")
+            resourcePause=true;resourcePauseReason=reason;safeTicks=0;stopLanes()
+        }else if(resourcePause){
+            // Require consecutive truly safe windows to restart a source.
+            if(reason!=null)safeTicks=0
+            else if(++safeTicks>=30){
+                resourcePause=false;resourcePauseReason=null;safeTicks=0
+            }
+        }
         val lease=lastConfig>0 && now-lastConfig<600_000
         if(!lease || authorizationPause){stopLanes();state(if(authorizationPause)"Autorização suspensa. Fila preservada." else "Aguardando configuração autorizada. Fila preservada.")}
         if(lease&&!resourcePause&&!authorizationPause){if(lanes.isEmpty()&&!queue.recover()){resourcePause=true;state("Não foi possível recuperar a fila. Captura pausada.")}else reconcile(now)}
@@ -115,8 +136,10 @@ class CameraService:Service() {
                 RtmpLocalBinding.parse(url,rtmpPeers.optString(id))
             }.getOrNull() else null
             if(url.startsWith("rtmp://") && rtmp==null)continue
-            val fingerprintConfig=JSONObject(config.toString());fingerprintConfig.optJSONObject("pdvTemporal")?.let {it.remove("expiresAt");it.remove("leaseDeadlineMonotonicMs")}
-            val fingerprint=fingerprintConfig.toString()+Proof.sha((url+rtmpPeers.optString(id)).toByteArray())
+            // Camera status changes every time real frames start/stop. It is
+            // telemetry, NOT a capture configuration revision. Never close
+            // the RTMP publish port when status flips online/offline.
+            val fingerprint=CameraConfigFingerprint.from(config,url,rtmpPeers.optString(id))
             var lane=lanes[id]
             if(lane!=null&&lane.fingerprint!=fingerprint){lane.source?.release();lane.window.discontinuity(now);lanes.remove(id);lane=null}
             if(lane==null){
@@ -164,8 +187,17 @@ class CameraService:Service() {
         val hasAllowed=configs.any {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")}
         val hasLocalSource=configs.any { local.has(it.optString("id")) }
         val rtmpPresent=configs.any { local.optString(it.optString("id")).startsWith("rtmp://") }
+        val videoHint=lanes.values.asSequence().mapNotNull {it.source?.videoState()}.firstOrNull()
+        val videoLabel=when(videoHint){
+            "recording" -> "$recording MP4 com segmentos confirmados"
+            "video_awaiting_closed_segment" -> "MP4 aguardando primeiro segmento completo"
+            "video_hardware_unavailable","video_encoder_failed" -> "MP4 indisponível no codificador do Android"
+            "video_clock_discontinuity" -> "MP4 reiniciando por descontinuidade de relógio"
+            null -> "MP4 sem fonte ativa"
+            else -> "MP4: $videoHint"
+        }
         val explanation=when {
-            healthy>0->"$healthy câmera(s) com quadros recentes • $recording gravando MP4 • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)"
+            healthy>0->"$healthy câmera(s) com quadros recentes • $videoLabel • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)"
             !hasAllowed->"Servidor ainda não autorizou a captura desta câmera. Consulte autorização e vigência; fila preservada."
             !hasLocalSource->"Sem fonte de vídeo salva para a câmera autorizada. Pause e confirme a imagem antes de iniciar."
             rtmpPresent->lanes.values.asSequence().mapNotNull {it.source?.connectionHint()}.firstOrNull()
