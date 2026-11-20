@@ -189,7 +189,7 @@ internal class RtmpCamera(
         runCatching{codec?.stop()};runCatching{codec?.release()}
     }
     private fun condition(now:Long)=RtmpReceiverRecovery.condition(
-        receiverFailed,publisher!=null,now-(if(lastFrame==0L)startedAt else lastFrame))
+        receiverFailed,publisher!=null,lastFrame>0,now-(if(lastFrame==0L)startedAt else lastFrame))
     /** Keep listener bound across temporary frame gaps. CameraService still
      * marks this camera offline once frames exceed 15 s without data.
      */
