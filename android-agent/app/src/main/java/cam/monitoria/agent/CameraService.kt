@@ -168,7 +168,8 @@ class CameraService:Service() {
             healthy>0->"$healthy câmera(s) com quadros recentes • $recording gravando MP4 • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)"
             !hasAllowed->"Servidor ainda não autorizou a captura desta câmera. Consulte autorização e vigência; fila preservada."
             !hasLocalSource->"Sem fonte de vídeo salva para a câmera autorizada. Pause e confirme a imagem antes de iniciar."
-            rtmpPresent->"Fonte RTMP salva, mas nenhum quadro foi recebido. Confirme destino na Intelbras e IP do SK210."
+            rtmpPresent->lanes.values.asSequence().mapNotNull {it.source?.connectionHint()}.firstOrNull()
+                ?: "Fonte RTMP salva, mas ainda não há receptor autorizado ativo. Verifique o vínculo e a autorização."
             else->"Sem quadros confirmados. Verifique a conexão da câmera."
         }
         state(explanation)

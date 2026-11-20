@@ -37,4 +37,22 @@ class RtmpLocalBindingTest {
         assertThrows(Exception::class.java){RtmpLocalBinding.parse(url,"10.0.0.999")}
         assertThrows(Exception::class.java){RtmpLocalBinding.parse(url,"1.1.1.1")}
     }
+    @Test fun videoGapDoesNotRestartListeningSocket(){
+        assertEquals(RtmpReceiverCondition.AWAITING_CAMERA,
+            RtmpReceiverRecovery.condition(false,false,false,60_000))
+        assertEquals(RtmpReceiverCondition.CAMERA_CONNECTED_NO_FRAMES,
+            RtmpReceiverRecovery.condition(false,true,true,120_000))
+        assertEquals(RtmpReceiverCondition.FRAMES_RECENT,
+            RtmpReceiverRecovery.condition(false,true,true,5_000))
+        assertEquals(RtmpReceiverCondition.CAMERA_CONNECTED_NO_FRAMES,
+            RtmpReceiverRecovery.condition(false,true,false,5_000))
+    }
+
+    @Test fun genuineReceiverFailureStillRequiresRecovery(){
+        assertEquals(RtmpReceiverCondition.RECEIVER_FAILED,
+            RtmpReceiverRecovery.condition(true,true,true,500))
+        assertEquals(RtmpReceiverCondition.RECEIVER_FAILED,
+            RtmpReceiverRecovery.condition(true,false,false,120_000))
+    }
+
 }

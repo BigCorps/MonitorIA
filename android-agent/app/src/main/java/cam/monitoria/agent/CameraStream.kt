@@ -12,5 +12,7 @@ internal interface CameraStream {
     fun excessiveFrameRate(): Boolean
     fun videoState(): String
     fun buildSaleMp4(startMs: Long, endMs: Long, requestId: String, workdir: File): AndroidMp4Assembler.Clip
+    /** Credential-free diagnosis while the authorized source is offline. */
+    fun connectionHint():String? = null
     fun release()
 }
