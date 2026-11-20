@@ -136,7 +136,7 @@ internal class RtmpAvcCopyRing(private val root:File,
         try{
             active.stop()
             active.release()
-            if(file!=null && file.length()>=10_000 && lastMonoMs>fromMonoMs){
+            if(file!=null && file.length()>=512 && lastMonoMs>fromMonoMs){
                 val to=fromWallMs+(lastMonoMs-fromMonoMs)+1
                 val dest=File(root,"seg-$fromWallMs-$to.mp4")
                 check(file.renameTo(dest)){"video_segment_rename_failed"}
