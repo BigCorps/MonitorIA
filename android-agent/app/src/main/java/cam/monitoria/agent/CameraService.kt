@@ -161,7 +161,17 @@ class CameraService:Service() {
         }
         val healthy=lanes.values.count {it.source?.lastFrame?.let {t->t>0&&now-t<15_000}==true}
         val recording=lanes.values.count { it.source?.videoState()=="recording" }
-        state(if(healthy>0)"$healthy câmera(s) com quadros recentes • $recording gravando MP4 • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)" else "Sem quadros confirmados. Verifique a conexão da câmera.")
+        val hasAllowed=configs.any {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")}
+        val hasLocalSource=configs.any { local.has(it.optString("id")) }
+        val rtmpPresent=configs.any { local.optString(it.optString("id")).startsWith("rtmp://") }
+        val explanation=when {
+            healthy>0->"$healthy câmera(s) com quadros recentes • $recording gravando MP4 • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)"
+            !hasAllowed->"Servidor ainda não autorizou a captura desta câmera. Consulte autorização e vigência; fila preservada."
+            !hasLocalSource->"Sem fonte de vídeo salva para a câmera autorizada. Pause e confirme a imagem antes de iniciar."
+            rtmpPresent->"Fonte RTMP salva, mas nenhum quadro foi recebido. Confirme destino na Intelbras e IP do SK210."
+            else->"Sem quadros confirmados. Verifique a conexão da câmera."
+        }
+        state(explanation)
     }
     private fun disconnect(id:String,now:Long){lanes[id]?.let {it.source?.release();it.source=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
     private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.source?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
