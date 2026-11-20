@@ -22,21 +22,48 @@ internal object BoundedEvidenceJpeg {
         // Dense fiscal timelines may need 36 KiB per frame. Keep the
         // original high-resolution attempt first; progressively shrink only
         // exceptionally complex frames instead of losing the entire sale.
-        val widths = listOf(maxWidth, maxWidth * 3 / 4, 640, 480, 384, 320)
-            .map { min(it, frame.width) }.distinct()
-        for (w in widths) {
-            val h = (frame.height.toLong() * w / frame.width).toInt().coerceAtLeast(1)
-            val scaled = if (w == frame.width && h == frame.height) frame
-                else Bitmap.createScaledBitmap(frame,w,h,true)
-            try {
-                for (quality in listOf(82,72,60,50)) {
-                    val bytes = ByteArrayOutputStream().use { out ->
-                        check(scaled.compress(Bitmap.CompressFormat.JPEG,quality,out))
-                        out.toByteArray()
-                    }
-                    if (bytes.size in 1024..maxBytes) return Encoded(bytes,w,h)
+        // On an SK210 the old nested loop could JPEG-encode the same
+        // 640-960px bitmap 16-24 times per sale sample. Use a deterministic
+        // bounded search of 5-8 attempts, keeping the original best-quality
+        // 960/1280px attempts for the three gallery/event stills.
+        //
+        // Tracking stills are 640px rather than the 320px legacy capture;
+        // their smaller 36 KiB cap is met with a short quality/size ladder.
+        val target=min(maxWidth,frame.width)
+        val choices=if(maxBytes<=40*1024) listOf(
+            target to 82, target to 65,
+            min(target,480) to 68,
+            min(target,384) to 60,
+            min(target,320) to 50
+        ) else listOf(
+            target to 82, target to 72, target to 60,
+            min(target,target*3/4) to 72,
+            min(target,640) to 67,
+            min(target,480) to 60,
+            min(target,384) to 55,
+            min(target,320) to 50
+        )
+        var current:Bitmap?=null
+        var currentWidth=-1
+        try {
+            for ((w,quality) in choices.distinct()) {
+                if(w!=currentWidth) {
+                    if(current!=null && current!==frame)current.recycle()
+                    val h=(frame.height.toLong()*w/frame.width).toInt().coerceAtLeast(1)
+                    current=if(w==frame.width && h==frame.height)frame
+                        else Bitmap.createScaledBitmap(frame,w,h,true)
+                    currentWidth=w
                 }
-            } finally { if (scaled !== frame) scaled.recycle() }
+                val scaled=current?:error("jpeg_scale_unavailable")
+                val bytes=ByteArrayOutputStream().use { out->
+                    check(scaled.compress(Bitmap.CompressFormat.JPEG,quality,out))
+                    out.toByteArray()
+                }
+                if(bytes.size in 1024..maxBytes)
+                    return Encoded(bytes,w,scaled.height)
+            }
+        } finally {
+            if(current!=null && current!==frame)current.recycle()
         }
         error("evidence_jpeg_budget_exceeded")
     }
