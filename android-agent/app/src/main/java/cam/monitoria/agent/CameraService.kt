@@ -57,7 +57,7 @@ class CameraService:Service() {
     private fun notification(text:String):Notification {
         val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         val stop=PendingIntent.getService(this,1,Intent(this,CameraService::class.java).setAction("pause"),PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA • Piloto privado").setContentText(text).setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null,"Pausar",stop).build()).build()
+        return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA Agent Android").setContentText(text).setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null,"Pausar",stop).build()).build()
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         // Every startForegroundService request needs promotion, even on an existing
