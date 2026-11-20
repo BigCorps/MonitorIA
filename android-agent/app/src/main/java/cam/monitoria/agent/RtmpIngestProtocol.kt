@@ -13,6 +13,30 @@ import kotlin.math.min
 /** Only the stage is exposed: never transmit credentials, RTMP stream names or raw errors. */
 internal enum class RtmpProgress { TCP, HANDSHAKE, CONNECT, PUBLISH, AVC, FRAME, HEVC }
 
+/** Strictly allowlisted explanations. Never surface Throwable.message or RTMP URLs. */
+internal object RtmpFailureGuide {
+    fun explain(phase:RtmpProgress, failure:Throwable):String = when {
+        failure.message=="publish_key_invalid" ->
+            "A câmera respondeu, mas a chave temporária da publicação não conferiu. Gere outro endereço e salve-o novamente na Intelbras."
+        phase==RtmpProgress.TCP ->
+            "A conexão TCP chegou ao PDV, mas a negociação RTMP não começou ou foi encerrada pela câmera."
+        phase==RtmpProgress.HANDSHAKE ->
+            "A negociação inicial RTMP passou, mas a câmera não completou o comando de conexão."
+        phase==RtmpProgress.CONNECT ->
+            "RTMP conectado, mas a publicação do vídeo não foi confirmada. Confira o destino personalizado e o endereço temporário completo."
+        phase==RtmpProgress.PUBLISH ->
+            "Publicação RTMP autorizada, mas o PDV não recebeu a configuração de vídeo H.264."
+        phase==RtmpProgress.AVC ->
+            "O PDV recebeu a configuração H.264, mas não recebeu quadros de vídeo válidos."
+        phase==RtmpProgress.HEVC ->
+            "A câmera anunciou vídeo H.265. Configure a transmissão em H.264, quando disponível."
+        phase==RtmpProgress.FRAME ->
+            "Quadros H.264 chegaram ao Android, mas ainda não foi confirmada uma imagem decodificada."
+        else ->
+            "Não foi possível concluir a recepção. Repita a sessão local com um novo endereço."
+    }
+}
+
 /** Bounded RTMP/FLV AVC ingest for one operator-started, local-only test. */
 internal data class AvcSequence(val sps:ByteArray,val pps:ByteArray,val nalLength:Int)
 internal object FlvAvc {
