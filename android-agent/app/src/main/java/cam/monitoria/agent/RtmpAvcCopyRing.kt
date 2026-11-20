@@ -70,6 +70,7 @@ internal class RtmpAvcCopyRing(private val root:File,
     private var fromMonoMs=0L
     private var lastMonoMs=0L
     private var lastWallMs=0L
+    private var lastPruneAtMs=0L
     private var closed=false
     @Volatile var lastFinalizedAtMs:Long=0L
         private set
@@ -100,7 +101,7 @@ internal class RtmpAvcCopyRing(private val root:File,
             muxer!!.writeSampleData(track,ByteBuffer.wrap(sample.bytes),info)
             lastMonoMs=monoMs
             lastWallMs=System.currentTimeMillis()
-            if(lastWallMs-lastFinalizedAtMs>30_000)store.prune(lastWallMs)
+            if(lastWallMs-lastPruneAtMs>30_000){store.prune(lastWallMs);lastPruneAtMs=lastWallMs}
         }catch(_:Exception){
             failureState="video_copy_muxer_failed"
             releaseWriterWithoutPublishing()
