@@ -1,10 +1,8 @@
 package cam.monitoria.agent
 
-import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Instant
 import java.util.Base64
@@ -48,14 +46,11 @@ internal object AndroidFiscalVideoFrames {
                 val targetMs=((i+1L)*duration/(count+1L)).coerceIn(1L,duration)
                 val frame=retriever.getFrameAtTime(targetMs*1000L,MediaMetadataRetriever.OPTION_CLOSEST)
                     ?:error("video_visual_frame_missing")
+                // AI receives source-detail stills; 320x180 remains only for
+                // local movement detection. Cap each image to 80 KiB, so the
+                // existing 24-frame/2.5 MiB fiscal request budget is respected.
                 val bytes=try {
-                    val scaled=Bitmap.createScaledBitmap(frame,320,180,true)
-                    try {
-                        ByteArrayOutputStream().use {out->
-                            check(scaled.compress(Bitmap.CompressFormat.JPEG,70,out))
-                            out.toByteArray()
-                        }
-                    } finally {if(scaled!==frame)scaled.recycle()}
+                    BoundedEvidenceJpeg.encode(frame,960,80*1024).bytes
                 } finally {frame.recycle()}
                 require(bytes.size in 1024..(256*1024)){"video_visual_image_invalid"}
                 total+=bytes.size
