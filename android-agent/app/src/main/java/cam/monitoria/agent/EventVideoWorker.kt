@@ -46,7 +46,7 @@ internal class EventVideoWorker(private val root:File) {
                     .put("contentSha256",uploaded.second).put("durationSeconds",info)
                     .put("generationMs",durationMs.coerceIn(0L,30L*60_000L))
                     .put("cpuTimeMs",0).put("segmentsUsed",0)
-                    .put("transcoded",true).put("errorCode",JSONObject.NULL)
+                    .put("transcoded",false).put("errorCode",JSONObject.NULL)
                     .put("errorMessage",JSONObject.NULL))
             if(!confirmation.optBoolean("ok") || confirmation.optBoolean("retryScheduled") ||
                 confirmation.optBoolean("integrityRejected") ||
@@ -67,7 +67,7 @@ internal class EventVideoWorker(private val root:File) {
                 .put("claimToken",claim).put("byteSize",0)
                 .put("contentSha256",JSONObject.NULL).put("durationSeconds",JSONObject.NULL)
                 .put("generationMs",0).put("cpuTimeMs",0).put("segmentsUsed",0)
-                .put("transcoded",true).put("errorCode",reason).put("errorMessage",JSONObject.NULL))}
+               .put("transcoded",false).put("errorCode",reason).put("errorMessage",JSONObject.NULL))}
         return "retry"
     }
 }
