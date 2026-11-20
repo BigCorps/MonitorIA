@@ -49,7 +49,8 @@ class CameraService:Service() {
     private lateinit var vault:Vault;private lateinit var queue:OfflineQueue
     private var backend:AgentTransport?=null
     private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
-    private var resourcePause=false;private var safeTicks=0;private var cpuHighWindows=0
+    @Volatile private var resourcePause=false
+    private var safeTicks=0;private var cpuHighWindows=0
     private var lastProtectionNotice=0L
     @Volatile private var lastThermalLevel=0
     @Volatile private var supervisedThermal=false
@@ -77,7 +78,8 @@ class CameraService:Service() {
         }
     }
     private var resourcePauseReason:String?=null
-    private var authorizationPause=false;private var stopped=false
+    @Volatile private var authorizationPause=false
+    @Volatile private var stopped=false
     private var configs=listOf<JSONObject>();private var maxCameras=1
     private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,
         var retryAt:Long=0,var failures:Int=0,var generation:Int=0,var sourceError:String?=null)
@@ -351,7 +353,10 @@ class CameraService:Service() {
                 // A failed fiscal clip must not starve ordinary event videos.
                 // Drain at most two ordinary clips per cycle, without touching
                 // the JPEG event outbox or the camera's live RTMP receiver.
-                try {saleVideoWorker.once(remote,available)}
+                try {saleVideoWorker.once(remote,available,
+                    supervisedThermal=supervisedThermal,
+                    keepWorking={ !stopped && !resourcePause &&
+                        !authorizationPause && lastThermalLevel<4 })}
                 catch(e:SecurityException){throw e}
                 catch(_:Exception) {}
                 val first=try {eventVideoWorker.once(remote,available)}
