@@ -9,6 +9,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Debug
 import android.os.Handler
 import android.os.IBinder
@@ -47,6 +51,27 @@ class CameraService:Service() {
     private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
     private var resourcePause=false;private var safeTicks=0;private var cpuHighWindows=0
     private var lastProtectionNotice=0L
+    private var networkRegistered=false
+    private var lastNetworkRecovery=0L
+    private val networkCallback=object:ConnectivityManager.NetworkCallback(){
+        override fun onAvailable(network:Network){scheduleNetworkRecovery()}
+        override fun onLost(network:Network){scheduleNetworkRecovery()}
+    }
+    /** If Wi-Fi/Ethernet changes, throw away the bound socket and re-authorize
+     * against the latest server lease before reopening RTMP/RTSP. This does
+     * not alter the pinned publisher IP, camera identity or stream key.
+     */
+    private fun scheduleNetworkRecovery(){
+        main.post {
+            if(stopped)return@post
+            val now=SystemClock.elapsedRealtime()
+            if(now-lastNetworkRecovery<1500)return@post
+            lastNetworkRecovery=now
+            stopLanes()
+            lastConfig=0L;lastPoll=0L
+            runCatching {state("Rede Wi-Fi/Ethernet mudou. Reconectando com a fonte autorizada; fila preservada.")}
+        }
+    }
     private var resourcePauseReason:String?=null
     private var authorizationPause=false;private var stopped=false
     private var configs=listOf<JSONObject>();private var maxCameras=1
@@ -64,6 +89,13 @@ class CameraService:Service() {
         eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
         evidenceEnricher=AndroidEventEvidenceEnricher(File(noBackupFilesDir,"video-ring"))
         runCatching {val state=vault.read();backend=if(BuildConfig.DEBUG && testTransport!=null)testTransport!!.invoke() else if(state.has("agentId"))Backend(state) else null}
+        runCatching {
+            val request=NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
+            getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request,networkCallback)
+            networkRegistered=true
+        }
     }
     private fun channel(){getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))}
     private fun notification(text:String):Notification {
@@ -382,5 +414,9 @@ class CameraService:Service() {
         catch(_:Exception){main.post {state("Conexão indisponível. Fila preservada; autorização com prazo limitado.")}}
         finally{busy.set(false)} }
     }
-    override fun onDestroy(){stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend)Backend.cancelPending();main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null)for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();videoIo.shutdownNow();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",false).putString("state","Pausado. Fila preservada.").apply();super.onDestroy()}
+    override fun onDestroy(){
+        if(networkRegistered)runCatching {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend)Backend.cancelPending();main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null)for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();videoIo.shutdownNow();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",false).putString("state","Pausado. Fila preservada.").apply();super.onDestroy()}
 }
