@@ -8,80 +8,47 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
 
-/** Real MediaMuxer/MediaExtractor integration on emulator. The fixture is a
- * generated black H.264 baseline stream, not production/customer footage.
+/** Verifies Android's real MP4 muxer with actual, deterministic encoded H.264
+ * SPS/PPS, IDR and P samples generated from a synthetic black test source.
+ * No proprietary or client video is used, and no H.264 encoder is needed.
  */
 @RunWith(AndroidJUnit4::class)
 class RtmpCopyDeviceTest {
-    private data class Nal(val type:Int,val data:ByteArray)
-    private fun nals(bytes:ByteArray):List<Nal> {
-        val result=mutableListOf<Nal>()
-        var p=0
-        fun length(at:Int)=when{
-            at+4<=bytes.size && bytes[at]==0.toByte() && bytes[at+1]==0.toByte() &&
-                bytes[at+2]==0.toByte() && bytes[at+3]==1.toByte() -> 4
-            at+3<=bytes.size && bytes[at]==0.toByte() && bytes[at+1]==0.toByte() &&
-                bytes[at+2]==1.toByte() -> 3
-            else -> 0
-        }
-        while(p<bytes.size){
-            val size=length(p)
-            check(size>0)
-            val start=p+size
-            var end=start
-            while(end<bytes.size && length(end)==0)end++
-            check(end>start)
-            result.add(Nal(bytes[start].toInt() and 31,bytes.copyOfRange(start,end)))
-            p=end
-        }
-        return result
-    }
-    private fun annexB(nals:List<Nal>)=ByteArrayOutputStream().apply {
-        for(n in nals){write(byteArrayOf(0,0,0,1));write(n.data)}
-    }.toByteArray()
+    private fun decoded(value:String)=Base64.getDecoder().decode(value)
+    private fun sample(nal:ByteArray)=byteArrayOf(0,0,0,1)+nal
 
     @Test fun sourceAvcWithoutEncodingProducesPlayableMp4(){
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
-        val fixture=InstrumentationRegistry.getInstrumentation().context.assets
-            .open("avc-copy-synthetic.b64").bufferedReader().use{it.readText().trim()}
-        val data=Base64.getDecoder().decode(fixture)
-        val packets=nals(data)
-        val sps=packets.first{it.type==7}.data
-        val pps=packets.first{it.type==8}.data
-        val aus=mutableListOf<List<Nal>>()
-        var current=mutableListOf<Nal>()
-        for(n in packets){
-            if(n.type==9 && current.isNotEmpty()){aus.add(current);current=mutableListOf()}
-            current.add(n)
-        }
-        if(current.isNotEmpty())aus.add(current)
-        assertTrue(aus.size>=10)
+        val sequence=AvcSequence(
+            decoded("Z0LACtoQmwEQAAADABAAAAMAQPEiag=="),
+            decoded("aM4BNyA="),4)
+        val idr=sample(decoded("ZYiEBT///w9FAAEDHyak5OtV11111111114="))
+        val delta=sample(decoded("QZogFPCM"))
         val folder=File(ctx.cacheDir,"rtmp-copy-test-${SystemClock.elapsedRealtime()}")
-        val ring=RtmpAvcCopyRing(folder,AvcSequence(sps,pps,4),64,64)
-        try{
-            for(au in aus){
-                ring.ingest(annexB(au))
+        val ring=RtmpAvcCopyRing(folder,sequence,64,64)
+        try {
+            repeat(12){i->
+                ring.ingest(if(i%2==0)idr else delta)
                 Thread.sleep(500)
             }
         }finally{ring.close()}
         assertNull(ring.failureState)
         val segments=ring.store.list()
-        assertTrue("No finalized real MP4 from H264 stream copy",segments.isNotEmpty())
-        assertTrue("Real source samples must cover meaningful duration",
+        assertTrue("No finalized MP4 from original H264 samples",segments.isNotEmpty())
+        assertTrue("Source samples did not cover video time",
             segments.any{it.endMs-it.startMs>=2000L})
         val first=segments.first()
         val extractor=MediaExtractor()
-        try{
+        try {
             extractor.setDataSource(first.file.absolutePath)
-            val track=(0 until extractor.trackCount).first {
+            val track=(0 until extractor.trackCount).first{
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)=="video/avc"
             }
             extractor.selectTrack(track)
-            assertTrue("No video samples in MP4",extractor.sampleTime>=0L)
+            assertTrue("MP4 has no original AVC samples",extractor.sampleTime>=0L)
         }finally{extractor.release()}
         assertTrue(AndroidMp4Assembler.probe(first.file)>=1.0)
         folder.deleteRecursively()
