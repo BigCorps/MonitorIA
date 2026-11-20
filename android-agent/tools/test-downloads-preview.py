@@ -91,7 +91,7 @@ class Preview(unittest.TestCase):
   app=self.root/'appfixture';reports=app/'app/build/test-results/testDebugUnitTest';reports.mkdir(parents=True)
   (reports/'TEST-Core.xml').write_text('<testsuite tests="64" failures="0" errors="0" skipped="0"/>')
   reports=app/'app/build/reports/instrumented';reports.mkdir(parents=True)
-  for name,n in [('permission-denied',1),('device',24),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
+  for name,n in [('permission-denied',1),('device',25),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
   (p.private_dir()/'preview-driver-tests.log').write_text('Ran 41 tests in 1s\n\nOK\n')
   (p.private_dir()/'node-interop.log').write_text('# tests 22\n# pass 22\n# fail 0\n# skipped 0\n')
   (p.private_dir()/'postgres.log').write_text('Ran 31 tests in 1s\n\nOK\n')
