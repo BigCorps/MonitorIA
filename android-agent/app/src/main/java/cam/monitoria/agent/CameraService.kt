@@ -50,7 +50,8 @@ class CameraService:Service() {
     private var resourcePauseReason:String?=null
     private var authorizationPause=false;private var stopped=false
     private var configs=listOf<JSONObject>();private var maxCameras=1
-    private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,var retryAt:Long=0,var failures:Int=0,var generation:Int=0)
+    private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,
+        var retryAt:Long=0,var failures:Int=0,var generation:Int=0,var sourceError:String?=null)
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){
         super.onCreate();channel()
@@ -225,7 +226,18 @@ class CameraService:Service() {
                     else RtspCamera(this,url,onSample,onError,
                             sampleIntervalMs=current.window.intervalMs,
                             onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring)
-                }catch(_:Exception){disconnect(id,now)}
+                }catch(error:Exception){
+                    val category=when {
+                        error is java.net.BindException -> "Porta RTMP em uso por outro receptor."
+                        error.message=="local_receiver_ip_changed" ->
+                            "O IP local do SK210 mudou. Confirme a rede Wi-Fi/Ethernet e o destino RTMP salvo."
+                        error.message=="local_receiver_network_missing" ->
+                            "Wi-Fi/Ethernet local indisponível. Receptor aguarda a rede voltar."
+                        else -> "Receptor de vídeo não iniciou. Confira rede, autorização e recursos do PDV."
+                    }
+                    current.sourceError=category
+                    disconnect(id,now)
+                }
             }
         }
         for(config in configs){val id=config.getString("id");val live=lanes[id]?.source
@@ -251,9 +263,10 @@ class CameraService:Service() {
         val explanation=when {
             healthy>0->"$healthy câmera(s) com quadros recentes • $videoLabel • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)"
             !hasAllowed->"Servidor ainda não autorizou a captura desta câmera. Consulte autorização e vigência; fila preservada."
+            eligible.isEmpty()->"Configuração fiscal ou sessão autorizada ainda não está pronta. Fila preservada; aguardando nova verificação."
             !hasLocalSource->"Sem fonte de vídeo salva para a câmera autorizada. Pause e confirme a imagem antes de iniciar."
-            rtmpPresent->lanes.values.asSequence().mapNotNull {it.source?.connectionHint()}.firstOrNull()
-                ?: "Fonte RTMP salva, mas ainda não há receptor autorizado ativo. Verifique o vínculo e a autorização."
+            rtmpPresent->lanes.values.asSequence().mapNotNull {it.source?.connectionHint()?:it.sourceError}.firstOrNull()
+                ?: "Fonte RTMP salva, mas receptor ainda não iniciou. Confira a rede local e a sessão autorizada."
             else->"Sem quadros confirmados. Verifique a conexão da câmera."
         }
         state(explanation)
