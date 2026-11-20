@@ -23,6 +23,7 @@ class MainActivity:Activity(){
     private lateinit var vault:Vault;private lateinit var layout:LinearLayout;private lateinit var status:TextView
     private val ui=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor()
     private var alive=false
+    private var feedbackUntilMs=0L
     private var localPreview:LocalCameraPreviewTester?=null
     private var rtmpPreview:LocalRtmpPreview?=null
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);BootState.refresh(this)
@@ -229,44 +230,69 @@ class MainActivity:Activity(){
             rtmpPreview=LocalRtmpPreview(this) { receivedUrl, publisherIp ->
                 val selection=cameras.getOrNull(camera.selectedItemPosition)
                 if(selection==null){
-                    discoveryNote.text="Sem câmera autorizada para o vínculo. O teste de vídeo foi concluído sem salvar."
-                }else if(getSharedPreferences("ui",MODE_PRIVATE).getBoolean("requested",false)){
-                    discoveryNote.text="Pause o Agent preservando a fila antes de substituir a câmera vinculada. O teste não foi salvo."
+                    showNotice("Câmera não selecionada",
+                        "Atualize a lista de câmeras autorizadas antes de associar esta imagem. Nenhuma fonte foi salva.")
                 }else{
                     val id=selection.first
                     val name=selection.second
                     val binding=runCatching{RtmpLocalBinding.parse(receivedUrl,publisherIp)}.getOrNull()
-                    if(binding==null) discoveryNote.text="O endereço recebido não é uma fonte local permitida."
-                    else {
-                        val typed=EditText(this).apply {
-                            hint="Digite exatamente: $name"
-                            inputType=InputType.TYPE_CLASS_TEXT
-                        }
-                        android.app.AlertDialog.Builder(this)
-                            .setTitle("Confirmar imagem da câmera autorizada")
-                            .setMessage("A imagem recebida corresponde de verdade à câmera \"$name\"? NÃO vincule Prateleiras ao cadastro CAIXA. Esta ação apenas prepara a conexão; não inicia o monitoramento nem desativa a VM. Digite o nome exato para confirmar.")
-                            .setView(typed)
-                            .setNegativeButton("Não vincular",null)
-                            .setPositiveButton("Preparar conexão local") {_,_->
-                                val current=cameras.getOrNull(camera.selectedItemPosition)
-                                if(typed.text.toString().trim()!=name ||
-                                    current?.first!=id ||
-                                    getSharedPreferences("ui",MODE_PRIVATE).getBoolean("requested",false)){
-                                    discoveryNote.text="Confirmação não corresponde à câmera autorizada. Nada foi salvo."
-                                }else try{
-                                    vault.update {state->
-                                        val stored=state.optJSONObject("cameras")?:JSONObject()
-                                        val peers=state.optJSONObject("rtmpPeers")?:JSONObject()
-                                        require(stored.has(id)||stored.length()<2)
-                                        stored.put(id,binding.url)
-                                        peers.put(id,binding.publisherIp)
-                                        state.put("cameras",stored).put("rtmpPeers",peers)
+                    if(binding==null){
+                        showNotice("Fonte RTMP inválida",
+                            "Não foi possível validar o endereço local e a origem da imagem. Nenhuma câmera foi alterada.")
+                    }else{
+                        fun askToConfirm(){
+                            if(isFinishing||isDestroyed)return
+                            val typed=EditText(this).apply{
+                                hint="Digite exatamente: $name"
+                                inputType=InputType.TYPE_CLASS_TEXT
+                                setSingleLine(true)
+                            }
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("Confirmar câmera autorizada")
+                                .setMessage("A imagem recebida corresponde à câmera \"$name\"? Não associe Prateleiras ao cadastro CAIXA. Digite o nome exatamente como aparece. Isto só prepara a conexão, sem iniciar o monitoramento.")
+                                .setView(typed)
+                                .setNegativeButton("Cancelar",null)
+                                .setPositiveButton("Preparar conexão local"){_,_->
+                                    val current=cameras.getOrNull(camera.selectedItemPosition)
+                                    val active=getSharedPreferences("ui",MODE_PRIVATE).getBoolean("requested",false)
+                                    when{
+                                        active->showNotice("Agent ainda em execução",
+                                            "Toque em Pausar • preservar fila e confirme novamente a imagem. Nenhum vínculo foi alterado.")
+                                        typed.text.toString().trim()!=name || current?.first!=id->
+                                            showNotice("Confirmação não corresponde",
+                                                "O nome informado não corresponde à câmera autorizada. Nada foi salvo.")
+                                        else->try{
+                                            vault.update {state->
+                                                val stored=state.optJSONObject("cameras")?:JSONObject()
+                                                val peers=state.optJSONObject("rtmpPeers")?:JSONObject()
+                                                require(stored.has(id)||stored.length()<2)
+                                                stored.put(id,binding.url)
+                                                peers.put(id,binding.publisherIp)
+                                                state.put("cameras",stored).put("rtmpPeers",peers)
+                                            }
+                                            address.text.clear()
+                                            cameraUser.text.clear()
+                                            cameraKey.text.clear()
+                                            verifiedUrl=null
+                                            discoveryNote.text="RTMP local preparado para $name. Sem transmissão fiscal até iniciar o Agent."
+                                            showNotice("Conexão local preparada",
+                                                "A fonte RTMP da câmera $name foi salva neste equipamento. O monitoramento ainda não foi confirmado; verifique o estado do Agent ao iniciar.")
+                                        }catch(_:Exception){
+                                            showNotice("Não foi possível salvar",
+                                                "Falha ao proteger o vínculo da câmera. Nenhuma alteração foi confirmada. Preserve a fila e repita o teste de imagem.")
+                                        }
                                     }
-                                    discoveryNote.text="Conexão RTMP local da câmera autorizada preparada. A VM foi preservada. Após autorização da troca, toque em Iniciar monitoramento."
-                                }catch(_:Exception){
-                                    discoveryNote.text="Não foi possível proteger esta configuração. Nenhuma câmera foi alterada."
-                                }
-                            }.show()
+                                }.show()
+                        }
+                        if(getSharedPreferences("ui",MODE_PRIVATE).getBoolean("requested",false)){
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("O Agent precisa ser pausado")
+                                .setMessage("A imagem foi recebida, mas o monitoramento está marcado como iniciado. Podemos pausar preservando a fila e continuar a confirmação sem repetir o vídeo?")
+                                .setNegativeButton("Cancelar",null)
+                                .setPositiveButton("Pausar e continuar"){_,_->
+                                    pauseForBinding {askToConfirm()}
+                                }.show()
+                        }else askToConfirm()
                     }
                 }
             }
@@ -304,11 +330,34 @@ class MainActivity:Activity(){
             }
         }
         button("Iniciar monitoramento") {
-            if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210);status.text="Autorize a notificação e toque em iniciar novamente."}
-            else runCatching {startForegroundService(Intent(this,CameraService::class.java))}.onFailure {status.text="O sistema bloqueou o início. Verifique as políticas do equipamento com o responsável."}
+            val selected=cameras.getOrNull(camera.selectedItemPosition)
+            val saved=selected?.let{vault.read().optJSONObject("cameras")?.optString(it.first)}.orEmpty()
+            val peer=selected?.let{vault.read().optJSONObject("rtmpPeers")?.optString(it.first)}.orEmpty()
+            when{
+                selected==null->showNotice("Nenhuma câmera autorizada",
+                    "Atualize as câmeras autorizadas e selecione o cadastro correto.")
+                saved.isBlank()->showNotice("Conexão não preparada",
+                    "A imagem de teste não salva a câmera automaticamente. Use esta fonte e confirme o nome da câmera antes de iniciar.")
+                saved.startsWith("rtmp://")&&runCatching{RtmpLocalBinding.parse(saved,peer)}.isFailure->
+                    showNotice("Fonte RTMP incompleta",
+                        "A fonte não contém um IP local e chave de publicação válidos. Preserve a fila e confirme uma nova imagem.")
+                !saved.startsWith("rtmp://")&&!LocalCameraAddress.valid(saved)->
+                    showNotice("Fonte RTSP inválida","Faça o teste de imagem e salve a câmera correta.")
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED->{
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210)
+                    feedback("Autorize as notificações e toque em Iniciar novamente.")
+                }
+                else->runCatching{
+                    startForegroundService(Intent(this,CameraService::class.java))
+                    feedback("Início solicitado. A câmera só estará online após receber quadros e autorização do servidor.")
+                }.onFailure{
+                    showNotice("Monitoramento não iniciado",
+                        "O Android bloqueou o serviço. Confira notificações e política de energia do equipamento.")
+                }
+            }
         }
         button("Ajustes de energia do equipamento") {runCatching {startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}.onFailure {status.text="As políticas do equipamento impedem abrir os ajustes. Solicite orientação ao responsável pelo MDM."}}
-        button("Pausar • preservar fila") {stopService(Intent(this,CameraService::class.java));status.text="Pausado. Evidências pendentes preservadas."}
+        button("Pausar • preservar fila") {pauseForBinding {showNotice("Agent pausado", "O monitoramento foi pausado. A fila e as evidências pendentes foram preservadas.")}}
         button("Diagnóstico sem credenciais") {
             val ram=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
             val codecs=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {it.supportedTypes.contains("video/avc")}.map {"${it.name}: "+(if(it.isEncoder)"ENCODER" else "DECODER")+" hardware=${it.isHardwareAccelerated}"}
@@ -318,7 +367,45 @@ class MainActivity:Activity(){
         button("Licenças de componentes") {android.app.AlertDialog.Builder(this).setTitle("Licenças").setMessage(assets.open("THIRD-PARTY-NOTICES.txt").bufferedReader().use {it.readText()}).setPositiveButton("Fechar",null).show()}
         text("Piloto acompanhado: nenhuma garantia de operação ininterrupta ou compatibilidade com o PDV antes da validação física. Não remova o aplicativo enquanto houver evidências na fila.")
     }
-    private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
+    private fun showNotice(title:String,message:String){
+        if(isFinishing||isDestroyed)return
+        feedback(message)
+        android.app.AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton("Entendi",null).show()
+    }
+    private fun feedback(message:String){
+        feedbackUntilMs=android.os.SystemClock.elapsedRealtime()+12_000L
+        if(::status.isInitialized)status.text=message
+    }
+    /** Pause must not rely solely on the stale "requested" preference.
+     * stopService(false) means no Service is running and stale UI state may
+     * be reset safely. For a running Service, await its onDestroy checkpoint.
+     */
+    private fun pauseForBinding(whenStopped:()->Unit){
+        val wasRunning=stopService(Intent(this,CameraService::class.java))
+        val preferences=getSharedPreferences("ui",MODE_PRIVATE)
+        if(!wasRunning){
+            preferences.edit().putBoolean("requested",false)
+                .putString("state","Pausado. Fila preservada.")
+                .putLong("stateAt",System.currentTimeMillis()).apply()
+            feedback("Agent pausado. Configuração da câmera liberada.")
+            whenStopped()
+            return
+        }
+        feedback("Pausando o Agent e preservando a fila…")
+        fun check(attempt:Int){
+            if(isFinishing||isDestroyed)return
+            if(!preferences.getBoolean("requested",false)){
+                feedback("Agent pausado. Configuração da câmera liberada.")
+                whenStopped()
+            }else if(attempt>=30){
+                showNotice("Pausa ainda não confirmada",
+                    "O serviço ainda está encerrando. Não salve a fonte nem inicie outro monitoramento. Confira a notificação do Agent.")
+            }else ui.postDelayed({check(attempt+1)},200)
+        }
+        ui.postDelayed({check(0)},200)
+    }
+    private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);if(android.os.SystemClock.elapsedRealtime()>=feedbackUntilMs)status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
     override fun onResume(){super.onResume();alive=true;ui.post(refresh)}
     override fun onPause(){alive=false;ui.removeCallbacks(refresh);super.onPause()}
     override fun onDestroy(){localPreview?.close();rtmpPreview?.close();io.shutdown();super.onDestroy()}
