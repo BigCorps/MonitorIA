@@ -51,6 +51,10 @@ class CameraService:Service() {
     private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
     private var resourcePause=false;private var safeTicks=0;private var cpuHighWindows=0
     private var lastProtectionNotice=0L
+    @Volatile private var lastThermalLevel=0
+    @Volatile private var supervisedThermal=false
+    @Volatile private var observedAgentCpuPercent=-1
+    @Volatile private var lastAvailableRamBytes=0L
     private var networkRegistered=false
     private var lastNetworkRecovery=0L
     private val networkCallback=object:ConnectivityManager.NetworkCallback(){
@@ -139,7 +143,17 @@ class CameraService:Service() {
         val cpuPercent=ResourceBudget.cpuPercent(cpu-lastCpu,elapsed);lastCpu=cpu;lastTick=now
         val pss=Debug.getPss()*1024L;val thermal=getSystemService(PowerManager::class.java).currentThermalStatus
         val memory=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
-        val reason=ResourceBudget.pauseReason(filesDir.usableSpace,pss,thermal,cpuPercent,queue.oldestAge(),memory.totalMem,memory.availMem)
+        // Consent is per installation, OFF by default. Android itself still
+        // controls device throttling; this never changes the OS thermal HAL.
+        val allowSevere=getSharedPreferences("ui",MODE_PRIVATE)
+            .getBoolean("thermalSupervisedPilot",false)
+        lastThermalLevel=thermal
+        supervisedThermal=(thermal==3 && allowSevere)
+        observedAgentCpuPercent=if(cpuPercent.isFinite())cpuPercent.coerceIn(0.0,1000.0).toInt() else -1
+        lastAvailableRamBytes=memory.availMem
+        val reason=ResourceBudget.pauseReason(filesDir.usableSpace,pss,thermal,cpuPercent,
+            queue.oldestAge(),memory.totalMem,memory.availMem,
+            allowSupervisedSevere=allowSevere)
         cpuHighWindows=if(reason=="cpu") (cpuHighWindows+1).coerceAtMost(CapturePausePolicy.REQUIRED_CPU_WINDOWS) else 0
         if(CapturePausePolicy.shouldPause(reason,cpuHighWindows)){
             val detail=when(reason){
@@ -147,7 +161,7 @@ class CameraService:Service() {
                 "disk" -> "espaço livre insuficiente"
                 "ram" -> "memória livre insuficiente para o PDV"
                 "process_memory" -> "memória usada pelo Agent acima do limite"
-                "thermal" -> "temperatura acima do limite seguro"
+                "thermal" -> "estado térmico do Android $thermal; captura protegida"
                 "queue" -> "evidências antigas na fila"
                 else -> "proteção de recursos"
             }
@@ -171,14 +185,23 @@ class CameraService:Service() {
             }else reconcile(now)
         }
         if(lease&&resourcePause&&!authorizationPause&&now-lastProtectionNotice>10_000){
-            val detail=if(resourcePauseReason=="queue_recovery")
-                "Fila local protegida não recuperada" else "Proteção de recursos do PDV"
+            val detail=when(resourcePauseReason){
+                "queue_recovery"->"Fila local protegida não recuperada"
+                "thermal"->"Proteção térmica do Android: estado $thermal"
+                "cpu"->"CPU do Agent acima do limite; reduzindo carga"
+                "disk"->"Espaço livre insuficiente"
+                "ram"->"RAM disponível insuficiente"
+                "process_memory"->"Memória do Agent elevada"
+                "queue"->"Fila de evidências com retenção vencida"
+                else->"Proteção de recursos do PDV"
+            }
             state("$detail. Monitoramento pausado; fila preservada.")
             lastProtectionNotice=now
         }
         if(!busy.get() && now-lastPoll>=20_000){lastPoll=now;work()}
         // Fiscal MP4 encoding/assembly must never stall heartbeat or JPEG outbox.
-        if(lease&&!resourcePause&&!authorizationPause&&now-lastVideoPoll>=20_000){
+        if(lease&&!resourcePause&&!authorizationPause&&
+            now-lastVideoPoll>=(if(supervisedThermal)60_000L else 20_000L)){
             lastVideoPoll=now;pollFiscalVideo()
         }
         } catch(_:Exception) {
@@ -301,7 +324,9 @@ class CameraService:Service() {
                 ?: "Fonte RTMP salva, mas receptor ainda não iniciou. Confira a rede local e a sessão autorizada."
             else->"Sem quadros confirmados. Verifique a conexão da câmera."
         }
-        state(explanation)
+        state(if(supervisedThermal)
+            "$explanation • Operação térmica supervisionada (estado 3); vídeo fiscal em cadência reduzida."
+            else explanation)
     }
     private fun disconnect(id:String,now:Long){lanes[id]?.let {it.source?.release();it.source=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
     private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.source?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
@@ -374,7 +399,11 @@ class CameraService:Service() {
             }
             main.post {configs=next;maxCameras=cap;lastConfig=SystemClock.elapsedRealtime();authorizationPause=false}
             if(stopped)return@execute
-            client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",true)))
+            client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",true)
+                .put("thermalStatus",lastThermalLevel)
+                .put("supervisedThermal",supervisedThermal)
+                .put("agentCpuOneCorePercent",observedAgentCpuPercent)
+                .put("availableRamBytes",lastAvailableRamBytes)))
             for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id})client.request("/api/agent/cameras/$id/status",status)
             if(stopped)return@execute
             // Up to 3 bounded uploads per poll (>5 temporal windows/min for ONE authorized PDV camera).
