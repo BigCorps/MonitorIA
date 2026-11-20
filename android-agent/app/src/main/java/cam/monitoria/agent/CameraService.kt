@@ -32,6 +32,7 @@ class CameraService:Service() {
     private var lastVideoPoll=0L
     private lateinit var saleVideoWorker:PdvSaleVideoWorker
     private lateinit var eventVideoWorker:EventVideoWorker
+    private lateinit var evidenceEnricher:AndroidEventEvidenceEnricher
     private val busy=AtomicBoolean(false)
     private val sessionIds=mutableMapOf<String,String>() // IO executor only
     private val cameraStatuses=java.util.concurrent.ConcurrentHashMap<String,JSONObject>()
@@ -53,6 +54,7 @@ class CameraService:Service() {
         vault=Vault(this);queue=OfflineQueue(this,vault);if(!queue.recover())resourcePause=true
         saleVideoWorker=PdvSaleVideoWorker(File(noBackupFilesDir,"sale-mp4-work"))
         eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
+        evidenceEnricher=AndroidEventEvidenceEnricher(File(noBackupFilesDir,"video-ring"))
         runCatching {val state=vault.read();backend=if(BuildConfig.DEBUG && testTransport!=null)testTransport!!.invoke() else if(state.has("agentId"))Backend(state) else null}
     }
     private fun channel(){getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))}
@@ -228,8 +230,20 @@ class CameraService:Service() {
                 VideoWorkRetention.prune(File(noBackupFilesDir,"event-mp4-work"))
                 // One video worker thread; neither fiscal nor ordinary MP4 requests
                 // may block the JSON/JPEG upload queue or camera heartbeat.
-                saleVideoWorker.once(remote,available)
-                eventVideoWorker.once(remote,available)
+                // A failed fiscal clip must not starve ordinary event videos.
+                // Drain at most two ordinary clips per cycle, without touching
+                // the JPEG event outbox or the camera's live RTMP receiver.
+                try {saleVideoWorker.once(remote,available)}
+                catch(e:SecurityException){throw e}
+                catch(_:Exception) {}
+                val first=try {eventVideoWorker.once(remote,available)}
+                catch(e:SecurityException){throw e}
+                catch(_:Exception) {"retry"}
+                if(first=="ready"){
+                    try {eventVideoWorker.once(remote,available)}
+                    catch(e:SecurityException){throw e}
+                    catch(_:Exception) {}
+                }
             } catch(_:SecurityException) {
                 main.post {authorizationPause=true;stopLanes();state("Autorização Android suspensa. Fila preservada.")}
             } catch(_:Exception) {
@@ -277,7 +291,27 @@ class CameraService:Service() {
                 var item=queue.next()
                 if(item?.kind=="pdv"&&!vault.reservePdvUpload(SystemClock.elapsedRealtime(),getSharedPreferences("ui",MODE_PRIVATE).getInt("bootCount",-1)))item=queue.next(includePdv=false)
                 if(item==null)break
-                if(item!=null && item.created>System.currentTimeMillis()-(if(item.kind=="pdv")86400_000L else 7L*86400*1000)){
+                // Motion thumbnails (320x180) are only for local detection.
+                // Before first HTTP send, upgrade the three evidence images
+                // from finalized original-H264 MP4 segments, atomically.
+                // A short delay lets the active segment close; after 35s use
+                // the durable original rather than lose an event.
+                if(item.kind=="event" && item.attempt==0){
+                    val age=System.currentTimeMillis()-item.created
+                    if(age in 0..7_999){
+                        queue.deferUnsentEvent(item,8_000)
+                        continue
+                    }
+                    val enhanced=runCatching{evidenceEnricher.enrich(item)}.getOrNull()
+                    if(enhanced!=null){
+                        val upgraded=queue.upgradeUnsentEvent(item,enhanced)
+                        if(upgraded!=null)item=upgraded
+                    }else if(age in 8_000..35_000){
+                        queue.deferUnsentEvent(item,8_000)
+                        continue
+                    }
+                }
+                if(item.created>System.currentTimeMillis()-(if(item.kind=="pdv")86400_000L else 7L*86400*1000)){
                     try{if(!queue.acknowledge(item,client.upload(item)))queue.retry(item)}catch(e:SecurityException){throw e}catch(_:Exception){queue.retry(item)}
                 }
             }
