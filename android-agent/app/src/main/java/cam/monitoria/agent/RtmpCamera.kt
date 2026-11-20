@@ -31,7 +31,7 @@ internal class RtmpCamera(
     sampleIntervalMs:Long=1000,
     onSampleTimestamp:(Long,Long)->Unit={_,_->},
     shouldSample:(Long)->Boolean={true},
-    videoRoot:File?=null
+    private val videoRoot:File?=null
 ):CameraStream {
     @Volatile override var lastFrame=0L;private set
     @Volatile override var framesObserved=0L;private set
@@ -48,6 +48,9 @@ internal class RtmpCamera(
     @Volatile private var protocolMessage="Receptor local preparado; aguardando publicação da câmera."
     @Volatile private var inputSurface:Surface?=null
     private var decoder:MediaCodec?=null // worker thread only
+    private var decodedWidth=0;private var decodedHeight=0
+    @Volatile private var videoCopy:RtmpAvcCopyRing?=null
+    @Volatile private var videoCopyState="video_copy_awaiting_decoded_dimensions"
     private val frameSurface:FrameSurface
 
     init {
@@ -68,7 +71,9 @@ internal class RtmpCamera(
             frameSurface=FrameSurface(onFrame,
                 {mono->lastFrame=mono;framesObserved++},failure,
                 {surface->inputSurface=surface},sampleIntervalMs,
-                onSampleTimestamp,shouldSample,videoRoot)
+                // H.264 comes pre-encoded from Intelbras: remux the actual
+                // AVC packet stream; do NOT invoke the SK210 video encoder.
+                onSampleTimestamp,shouldSample,null)
         }catch(t:Throwable){runCatching{server.close()};throw t}
         worker.execute {
             try {
@@ -90,7 +95,22 @@ internal class RtmpCamera(
                         candidate.use {camera->
                             var current:AvcSequence?=null
                             val protocol=RtmpIngestProtocol(binding.streamKey,
-                                onAvc={current=it},
+                                onAvc={seq->
+                                    // Repeated identical AVC configuration is normal
+                                    // on some Intelbras RTMP firmwares. Only a real
+                                    // parameter-set change closes the current MP4.
+                                    val unchanged=current?.let {
+                                        it.sps.contentEquals(seq.sps) &&
+                                        it.pps.contentEquals(seq.pps) &&
+                                        it.nalLength==seq.nalLength
+                                    } ?:false
+                                    if(!unchanged){
+                                        videoCopy?.close();videoCopy=null
+                                        decodedWidth=0;decodedHeight=0
+                                        videoCopyState="video_copy_awaiting_decoded_dimensions"
+                                    }
+                                    current=seq
+                                },
                                 onFrame=frame@{packet,_->
                                     if(closed.get())return@frame
                                     val seq=current?:return@frame
@@ -99,6 +119,16 @@ internal class RtmpCamera(
                                         if(!openDecoder(seq,target))return@frame
                                     }
                                     process(packet)
+                                    if(videoRoot!=null && decodedWidth>0 && decodedHeight>0){
+                                        if(videoCopy==null && videoCopyState!="video_copy_muxer_failed"){
+                                            try{
+                                                videoCopy=RtmpAvcCopyRing(videoRoot,seq,decodedWidth,decodedHeight)
+                                                videoCopyState="video_awaiting_closed_segment"
+                                            }catch(_:Exception){videoCopyState="video_copy_muxer_failed"}
+                                        }
+                                        videoCopy?.ingest(packet)
+                                        videoCopy?.failureState?.let{videoCopyState=it}
+                                    }
                                 },
                                 onProgress={progress->
                                     rtmpProgress=progress
@@ -126,6 +156,7 @@ internal class RtmpCamera(
                             else -> RtmpFailureGuide.explain(rtmpProgress,error)
                         }
                     }finally{
+                        videoCopy?.close();videoCopy=null
                         closeDecoder()
                         publisher=null
                     }
@@ -175,8 +206,9 @@ internal class RtmpCamera(
                 if(output>=0) codec.releaseOutputBuffer(output,info.size>0)
                 else if(output==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
                     val fmt=codec.outputFormat
-                    frameSurface.updateVideoSize(fmt.getInteger(MediaFormat.KEY_WIDTH),
-                        fmt.getInteger(MediaFormat.KEY_HEIGHT),15)
+                    decodedWidth=fmt.getInteger(MediaFormat.KEY_WIDTH)
+                    decodedHeight=fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                    frameSurface.updateVideoSize(decodedWidth,decodedHeight,15)
                 }
             }
         }catch(_:Exception) {
@@ -203,9 +235,11 @@ internal class RtmpCamera(
         RtmpReceiverCondition.FRAMES_RECENT -> "Quadros RTMP chegando ao Android."
     }
     override fun excessiveFrameRate()=false
-    override fun videoState()=frameSurface.videoState()
-    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File)=
-        frameSurface.assembleVideoClip(startMs,endMs,requestId,workdir)
+    override fun videoState():String=videoCopy?.state()?:videoCopyState
+    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip {
+        val ring=videoCopy?:error("video_copy_not_ready")
+        return ring.clip(startMs,endMs,requestId,workdir)
+    }
     override fun release(){
         if(!closed.compareAndSet(false,true))return
         runCatching{publisher?.close()}

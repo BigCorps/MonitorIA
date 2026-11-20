@@ -192,6 +192,8 @@ class CameraService:Service() {
             "recording" -> "$recording MP4 com segmentos confirmados"
             "video_awaiting_closed_segment" -> "MP4 aguardando primeiro segmento completo"
             "video_hardware_unavailable","video_encoder_failed" -> "MP4 indisponível no codificador do Android"
+            "video_copy_awaiting_decoded_dimensions" -> "MP4 H.264 direto aguardando dimensões reais do vídeo"
+            "video_copy_muxer_failed" -> "Falha ao finalizar MP4 H.264 direto; quadros continuam protegidos"
             "video_clock_discontinuity" -> "MP4 reiniciando por descontinuidade de relógio"
             null -> "MP4 sem fonte ativa"
             else -> "MP4: $videoHint"

@@ -225,7 +225,7 @@ internal class HardwareMp4Ring(private val root: File, width: Int, height: Int, 
 internal object AndroidMp4Assembler {
     data class Clip(val file: File, val actualDurationSeconds: Double)
     fun probe(file: File):Double {
-        require(file.isFile && file.length() >= 10_000) { "video_clip_missing" }
+        require(file.isFile && file.length() >= 512) { "video_clip_missing" }
         val retriever=android.media.MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
