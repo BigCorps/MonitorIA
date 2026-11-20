@@ -27,10 +27,12 @@ internal class PdvSaleVideoWorker(private val root:File) {
              keepWorking:()->Boolean={true},
              onStage:(String)->Unit={}):String {
         onStage("sale_poll")
+        // Conservative lease anchor: start before HTTP GET because the server
+        // creates the claim during this request, not when the body arrives.
+        val claimedAt=SystemClock.elapsedRealtime()
         val payload=client.request("/api/agent/pdv/sale-clips/pending")
         require(payload.optBoolean("ok")){"video_jobs_unavailable"}
         val job=payload.optJSONObject("request")?:return "idle"
-        val claimedAt=SystemClock.elapsedRealtime()
         onStage("sale_claimed")
         val requestId=job.getString("requestId")
         val token=job.getString("claimToken")
@@ -109,25 +111,25 @@ internal class PdvSaleVideoWorker(private val root:File) {
             stage="sale_visual"
             onStage(stage)
             val visualStartedAt=SystemClock.elapsedRealtime()
-            val canAttemptVisual=visualStartedAt-claimedAt<
-                FiscalMediaWorkPolicy.CLAIM_LEASE_MS -
-                FiscalMediaWorkPolicy.ACK_RESERVE_MS -
-                FiscalMediaWorkPolicy.VISUAL_BUDGET_MS
-            val visualSubmitted=if(!canAttemptVisual || !keepWorking()) false
-            else runCatching {
-                val evidence=AndroidFiscalVideoFrames.build(mp4,job,
-                    paceMs=if(supervisedThermal)100L else 0L,
-                    keepWorking={
-                        keepWorking() && FiscalMediaWorkPolicy.visualAllowed(
-                            claimedAt,visualStartedAt,SystemClock.elapsedRealtime())
+            val visualSubmitted=try {
+                FiscalMediaWorkPolicy.submitOptionalVisual(
+                    claimedAtMs=claimedAt,visualStartMs=visualStartedAt,
+                    expectedSessionId=requestId,
+                    nowMs={SystemClock.elapsedRealtime()},
+                    keepWorking=keepWorking,
+                    build={stillAllowed ->
+                        AndroidFiscalVideoFrames.build(mp4,job,
+                            paceMs=if(supervisedThermal)100L else 0L,
+                            keepWorking=stillAllowed)
+                    },
+                    post={evidence,timeoutMs ->
+                        // The HTTP time is accounted for BEFORE final MP4 ACK.
+                        // If the lease is too old the POST is omitted and the
+                        // uploaded MP4 is confirmed with inconclusive analysis.
+                        client.submitFiscalVisual(evidence,timeoutMs)
                     })
-                // Recheck deadline after a potentially slow native decoder.
-                check(FiscalMediaWorkPolicy.visualAllowed(
-                    claimedAt,visualStartedAt,SystemClock.elapsedRealtime()))
-                val ack=client.request("/api/agent/pdv/sequences",evidence)
-                ack.optBoolean("ok") && ack.optString("status")=="queued" &&
-                    ack.optString("sessionId")==requestId
-            }.getOrDefault(false)
+            } catch(e:SecurityException){throw e}
+              catch(_:Exception){false}
             stage="sale_complete"
             onStage(stage)
             val completion=client.request(
