@@ -10,6 +10,31 @@ import org.junit.runner.RunWith
 /** Real Android JPEG encode/decode at the exact bounded evidence budgets. */
 @RunWith(AndroidJUnit4::class)
 class EvidenceQualityDeviceTest {
+    @Test fun linuxFiscalCadenceRespectsPayloadBudgetAndKeepsGalleryCrisp() {
+        // Previously 116s => 23 low-density frames (~5s apart).
+        // Match the Linux ~1.5s cadence, with at most 64 frames per sale.
+        assertEquals(64,AndroidFiscalSamplingPolicy.frameCount(116_000))
+        assertEquals(60,AndroidFiscalSamplingPolicy.frameCount(90_000))
+        assertEquals(20,AndroidFiscalSamplingPolicy.frameCount(30_000))
+        assertEquals(64,AndroidFiscalSamplingPolicy.frameCount(180_000))
+        for (duration in listOf(30_000L,90_000L,116_000L,180_000L)) {
+            val n=AndroidFiscalSamplingPolicy.frameCount(duration)
+            var prev=0L;var maxGap=0L
+            for(i in 0 until n) {
+                val at=AndroidFiscalSamplingPolicy.offsetMs(i,n,duration)
+                assertTrue("frame offsets must be increasing",at>prev)
+                maxGap=maxOf(maxGap,at-prev);prev=at
+            }
+            maxGap=maxOf(maxGap,duration-prev)
+            assertTrue("64-frame video gap exceeds bounded target",maxGap<=2900L)
+            assertTrue(AndroidFiscalSamplingPolicy.totalBytesCap(n)<=
+                AndroidFiscalSamplingPolicy.REQUEST_BUDGET_BYTES)
+            assertEquals(960,AndroidFiscalSamplingPolicy.maxWidth(0,n))
+            assertEquals(960,AndroidFiscalSamplingPolicy.maxWidth((n-1)/2,n))
+            assertEquals(960,AndroidFiscalSamplingPolicy.maxWidth(n-1,n))
+            if(n>5)assertEquals(640,AndroidFiscalSamplingPolicy.maxWidth(1,n))
+        }
+    }
     @Test fun highResolutionStillsStayBoundedAndNeverUpscale() {
         val source=Bitmap.createBitmap(1920,1080,Bitmap.Config.ARGB_8888)
         try {
