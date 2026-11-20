@@ -19,9 +19,9 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null,forceTcp:Boolean=true,onPlaybackError:(PlaybackException)->Unit={}) {
-    @Volatile var lastFrame=0L;private set
-    @Volatile var framesObserved=0L;private set
+internal class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null,forceTcp:Boolean=true,onPlaybackError:(PlaybackException)->Unit={}) : CameraStream {
+    @Volatile override var lastFrame=0L;private set
+    @Volatile override var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
     private var activePlayer:ExoPlayer?=null
     private val surface=FrameSurface(onFrame,{lastFrame=it;framesObserved++},failure,{target->
@@ -59,11 +59,11 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
     }
     // Video rate/resolution are constrained by the device's *hardware codec*,
     // available memory and thermal headroom, not a fixed 15fps/640x360 pilot ceiling.
-    fun excessiveFrameRate()=false
-    fun videoState()=surface.videoState()
-    internal fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
+    override fun excessiveFrameRate()=false
+    override fun videoState()=surface.videoState()
+    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
         surface.assembleVideoClip(startMs,endMs,requestId,workdir)
-    fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
+    override fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
     fun awaitRelease(timeout:Long)=surface.awaitReleased(timeout)
-    fun release(){activePlayer?.release();activePlayer=null;surface.release()}
+    override fun release(){activePlayer?.release();activePlayer=null;surface.release()}
 }
