@@ -137,7 +137,12 @@ class CameraService:Service() {
                 prefs.getBoolean("autoResumeArmed",false),
                 saved?.has("agentId")==true,
                 (saved?.optJSONObject("cameras")?.length()?:0)>0)
-            if(!allowed){stopSelfResult(startId);return START_NOT_STICKY}
+            val safe=FiscalMediaWorkPolicy.mayResumeAfterBoot(
+                prefs.getBoolean("autoResumeEnabled",false),
+                prefs.getBoolean("autoResumeArmed",false),
+                prefs.getString("autoResumeApprovedVersion","").orEmpty(),
+                BuildConfig.VERSION_NAME)
+            if(!allowed || !safe){stopSelfResult(startId);return START_NOT_STICKY}
         }
         if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED||backend==null){stopSelfResult(startId);return START_NOT_STICKY}
         startForeground(ID,notification("Validando autorização e câmeras…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
