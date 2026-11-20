@@ -330,6 +330,20 @@ class MainActivity:Activity(){
                     "Esse botão é somente para RTSP após confirmar imagem real. Para Intelbras RTMP, use Receber transmissão diretamente e depois Usar esta fonte para a câmera autorizada.")
             }
         }
+        val autoPreferences=getSharedPreferences("ui",MODE_PRIVATE)
+        val autoRestart=CheckBox(this).apply {
+            text="Retomar automaticamente após falta de energia ou reinício do Android (quando permitido)"
+            isChecked=autoPreferences.getBoolean("autoResumeEnabled",false)
+            setOnCheckedChangeListener {_,checked->
+                autoPreferences.edit().putBoolean("autoResumeEnabled",checked)
+                    .putBoolean("autoResumeArmed",checked &&
+                        autoPreferences.getBoolean("requested",false)).apply()
+                feedback(if(checked)
+                    "Retomada ativada. Será aplicada após iniciar o Agent; depende da permissão de inicialização do Android/PDV."
+                    else "Retomada automática desativada.")
+            }
+        }
+        layout.addView(autoRestart)
         button("Iniciar monitoramento") {
             val selected=cameras.getOrNull(camera.selectedItemPosition)
             val saved=selected?.let{vault.read().optJSONObject("cameras")?.optString(it.first)}.orEmpty()
@@ -350,6 +364,8 @@ class MainActivity:Activity(){
                 }
                 else->runCatching{
                     startForegroundService(Intent(this,CameraService::class.java))
+                    autoPreferences.edit().putBoolean("autoResumeArmed",
+                        autoPreferences.getBoolean("autoResumeEnabled",false)).apply()
                     feedback("Início solicitado. A câmera só estará online após receber quadros e autorização do servidor.")
                 }.onFailure{
                     showNotice("Monitoramento não iniciado",
@@ -383,6 +399,8 @@ class MainActivity:Activity(){
      * be reset safely. For a running Service, await its onDestroy checkpoint.
      */
     private fun pauseForBinding(whenStopped:()->Unit){
+        // Explicit operator pause must prevent an unintended restart on power-up.
+        getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("autoResumeArmed",false).apply()
         val wasRunning=stopService(Intent(this,CameraService::class.java))
         val preferences=getSharedPreferences("ui",MODE_PRIVATE)
         if(!wasRunning){
