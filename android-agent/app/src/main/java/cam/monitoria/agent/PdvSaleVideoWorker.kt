@@ -21,7 +21,9 @@ internal class PdvSaleVideoWorker(private val root:File) {
     private val uuid=Regex("[a-fA-F0-9-]{36}")
     init {require(root.isDirectory || root.mkdirs()){"video_jobs_directory_unavailable"}}
 
-    fun once(client:AgentTransport, sources:Map<String,CameraStream>):String {
+    fun once(client:AgentTransport, sources:Map<String,CameraStream>,
+             supervisedThermal:Boolean=false,
+             keepWorking:()->Boolean={true}):String {
         val payload=client.request("/api/agent/pdv/sale-clips/pending")
         require(payload.optBoolean("ok")){"video_jobs_unavailable"}
         val job=payload.optJSONObject("request")?:return "idle"
@@ -88,7 +90,9 @@ internal class PdvSaleVideoWorker(private val root:File) {
             // matching session UUID is a durable temporal receipt; otherwise
             // the video is still saved but analysis stays inconclusive.
             val visualSubmitted=runCatching {
-                val evidence=AndroidFiscalVideoFrames.build(mp4,job)
+                val evidence=AndroidFiscalVideoFrames.build(mp4,job,
+                    paceMs=if(supervisedThermal)100L else 0L,
+                    keepWorking=keepWorking)
                 val ack=client.request("/api/agent/pdv/sequences",evidence)
                 ack.optBoolean("ok") && ack.optString("status")=="queued" &&
                     ack.optString("sessionId")==requestId
