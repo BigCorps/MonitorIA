@@ -13,16 +13,13 @@ class EvidenceQualityDeviceTest {
     @Test fun highResolutionStillsStayBoundedAndNeverUpscale() {
         val source=Bitmap.createBitmap(1920,1080,Bitmap.Config.ARGB_8888)
         try {
-            for(y in 0 until 1080 step 20) {
-                for(x in 0 until 1920 step 20) {
-                    val value=0xff000000.toInt() or
-                        (((x*255/1920) and 255) shl 16) or
-                        (((y*255/1080) and 255) shl 8) or ((x+y) and 255)
-                    for(yy in y until (y+20).coerceAtMost(1080))
-                        for(xx in x until (x+20).coerceAtMost(1920))
-                            source.setPixel(xx,yy,value)
-                }
+            val pixels=IntArray(1920*1080) { i ->
+                val x=i%1920; val y=i/1920
+                0xff000000.toInt() or
+                    (((x*255/1920) and 255) shl 16) or
+                    (((y*255/1080) and 255) shl 8) or ((x+y) and 255)
             }
+            source.setPixels(pixels,0,1920,0,0,1920,1080)
             val event=BoundedEvidenceJpeg.encode(source,1280,120_000)
             val fiscal=BoundedEvidenceJpeg.encode(source,960,80*1024)
             assertTrue(event.width in 480..1280)
