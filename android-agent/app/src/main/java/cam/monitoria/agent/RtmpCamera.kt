@@ -43,6 +43,9 @@ internal class RtmpCamera(
     private val main=Handler(Looper.getMainLooper())
     private var listener:ServerSocket?=null
     @Volatile private var publisher:Socket?=null
+    @Volatile private var receiverFailed=false
+    @Volatile private var rtmpProgress=RtmpProgress.TCP
+    @Volatile private var protocolMessage="Receptor local preparado; aguardando publicação da câmera."
     @Volatile private var inputSurface:Surface?=null
     private var decoder:MediaCodec?=null // worker thread only
     private val frameSurface:FrameSurface
@@ -78,8 +81,12 @@ internal class RtmpCamera(
                         candidate.close();continue
                     }
                     publisher=candidate
+                    rtmpProgress=RtmpProgress.TCP
+                    protocolMessage="Câmera conectou à porta RTMP; negociando transmissão."
                     try {
-                        candidate.soTimeout=12_000
+                        // Embedded publishers may pause output while keeping the
+                        // same socket. Do not kill them after only 12 seconds.
+                        candidate.soTimeout=60_000
                         candidate.use {camera->
                             var current:AvcSequence?=null
                             val protocol=RtmpIngestProtocol(binding.streamKey,
@@ -92,19 +99,43 @@ internal class RtmpCamera(
                                         if(!openDecoder(seq,target))return@frame
                                     }
                                     process(packet)
+                                },
+                                onProgress={progress->
+                                    rtmpProgress=progress
+                                    protocolMessage=when(progress){
+                                        RtmpProgress.TCP->"Câmera conectada ao receptor RTMP."
+                                        RtmpProgress.HANDSHAKE->"Negociação RTMP concluída."
+                                        RtmpProgress.CONNECT->"RTMP conectado; aguardando publicação autorizada."
+                                        RtmpProgress.PUBLISH->"Publicação RTMP aceita; aguardando H.264."
+                                        RtmpProgress.AVC->"Configuração de vídeo H.264 recebida."
+                                        RtmpProgress.FRAME->"Quadros RTMP chegando; aguardando decodificação."
+                                        RtmpProgress.HEVC->"A câmera anunciou H.265, ainda não homologado neste PDV."
+                                    }
                                 })
                             protocol.run(camera.getInputStream(),camera.getOutputStream())
                         }
-                    }catch(_:Exception){
-                        // Socket loss or camera reconnection, never log a private URL
-                        // or leak the stream key into service status.
+                    }catch(error:Exception){
+                        // Expose only a fixed classification; never show the raw
+                        // camera stream key, URL, exception or user credentials.
+                        protocolMessage=when {
+                            closed.get()->"Monitoramento RTMP pausado."
+                            rtmpProgress==RtmpProgress.FRAME ->
+                                "O envio de vídeo parou. Receptor aberto para a câmera retomar."
+                            error is java.net.SocketTimeoutException ->
+                                "A câmera não enviou dados RTMP por 60 s. Receptor continua aberto."
+                            else -> RtmpFailureGuide.explain(rtmpProgress,error)
+                        }
                     }finally{
                         closeDecoder()
                         publisher=null
                     }
                 }
             }catch(_:Exception){
-                if(!closed.get())main.post { if(!closed.get())failure() }
+                if(!closed.get()){
+                    receiverFailed=true
+                    protocolMessage="Receptor RTMP interrompido; tentando recuperar a porta."
+                    main.post {if(!closed.get())failure()}
+                }
             }finally{runCatching{server.close()}}
         }
     }
@@ -157,7 +188,20 @@ internal class RtmpCamera(
         val codec=decoder;decoder=null
         runCatching{codec?.stop()};runCatching{codec?.release()}
     }
-    override fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
+    private fun condition(now:Long)=RtmpReceiverRecovery.condition(
+        receiverFailed,publisher!=null,now-(if(lastFrame==0L)startedAt else lastFrame))
+    /** Keep listener bound across temporary frame gaps. CameraService still
+     * marks this camera offline once frames exceed 15 s without data.
+     */
+    override fun stalled(now:Long)=condition(now)==RtmpReceiverCondition.RECEIVER_FAILED
+    override fun connectionHint():String = when(condition(SystemClock.elapsedRealtime())){
+        RtmpReceiverCondition.RECEIVER_FAILED ->
+            "O receptor RTMP falhou; aguardando reinício controlado do Agent."
+        RtmpReceiverCondition.AWAITING_CAMERA ->
+            "Receptor RTMP ativo, mas a Intelbras não está publicando. Confira a transmissão no Mibo Smart."
+        RtmpReceiverCondition.CAMERA_CONNECTED_NO_FRAMES -> protocolMessage
+        RtmpReceiverCondition.FRAMES_RECENT -> "Quadros RTMP chegando ao Android."
+    }
     override fun excessiveFrameRate()=false
     override fun videoState()=frameSurface.videoState()
     override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File)=
