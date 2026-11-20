@@ -51,6 +51,14 @@ class RtmpCopyDeviceTest {
             assertTrue("MP4 has no original AVC samples",extractor.sampleTime>=0L)
         }finally{extractor.release()}
         assertTrue(AndroidMp4Assembler.probe(first.file)>=1.0)
+        // Regression guard for the actual fiscal-video path, not only the
+        // individual 3-second ring segments. A sale is only ready after
+        // the MP4 assembler produces a complete, probeable file.
+        val assembled=AndroidMp4Assembler.assemble(
+            ring.store,first.startMs,segments.last().endMs,File(folder,"sale.mp4"))
+        assertTrue(assembled.file.isFile && assembled.file.length()>=512L)
+        assertTrue(assembled.actualDurationSeconds>0.0)
+        assertTrue(AndroidMp4Assembler.probe(assembled.file)>0.0)
         folder.deleteRecursively()
     }
 }
