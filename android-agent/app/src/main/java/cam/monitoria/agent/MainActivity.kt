@@ -344,6 +344,7 @@ class MainActivity:Activity(){
             }
         }
         layout.addView(autoRestart)
+        text("Recuperação de rede: o Agent retenta autorização e reabre o receptor RTMP. Mantenha o SK210 na mesma rede da Intelbras e reserve seu IP no roteador; a câmera precisa publicar novamente após interrupção.")
         button("Iniciar monitoramento") {
             val selected=cameras.getOrNull(camera.selectedItemPosition)
             val saved=selected?.let{vault.read().optJSONObject("cameras")?.optString(it.first)}.orEmpty()
@@ -424,7 +425,20 @@ class MainActivity:Activity(){
         }
         ui.postDelayed({check(0)},200)
     }
-    private val refresh=object:Runnable{override fun run(){if(!alive || !::status.isInitialized)return;val p=getSharedPreferences("ui",MODE_PRIVATE);val stamp=p.getLong("stateAt",0);if(android.os.SystemClock.elapsedRealtime()>=feedbackUntilMs)status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)"Sem atualização recente. Monitoramento não confirmado." else p.getString("state","Pausado. Fila preservada.");ui.postDelayed(this,2000)}}
+    private val refresh=object:Runnable{
+        override fun run(){
+            if(!alive || !::status.isInitialized)return
+            val p=getSharedPreferences("ui",MODE_PRIVATE)
+            val stamp=p.getLong("stateAt",0)
+            val last=p.getString("state","Pausado. Fila preservada.").orEmpty()
+            if(android.os.SystemClock.elapsedRealtime()>=feedbackUntilMs){
+                status.text=if(p.getBoolean("requested",false)&&System.currentTimeMillis()-stamp>45_000)
+                    "Sem atualização recente. Último diagnóstico: "+last.take(180)
+                    else last
+            }
+            ui.postDelayed(this,2000)
+        }
+    }
     override fun onResume(){super.onResume();alive=true;ui.post(refresh)}
     override fun onPause(){alive=false;ui.removeCallbacks(refresh);super.onPause()}
     override fun onDestroy(){localPreview?.close();rtmpPreview?.close();io.shutdown();super.onDestroy()}
