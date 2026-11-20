@@ -15,7 +15,7 @@ run_test() {
 adb shell pm revoke cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
 run_test 'cam.monitoria.agent.PermissionTest' android-agent/app/build/reports/instrumented/permission-denied.txt
 adb shell pm grant cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
-run_test 'cam.monitoria.agent.DeviceTest,cam.monitoria.agent.RtspTest,cam.monitoria.agent.RtmpCopyDeviceTest' android-agent/app/build/reports/instrumented/device.txt
+run_test 'cam.monitoria.agent.DeviceTest,cam.monitoria.agent.RtspTest,cam.monitoria.agent.RtmpCopyDeviceTest,cam.monitoria.agent.EvidenceQualityDeviceTest' android-agent/app/build/reports/instrumented/device.txt
 # Owner-authorized remote support must render the setup UI while sensitive fields stay masked.
 run_test 'cam.monitoria.agent.RemoteSupportVisibilityTest' android-agent/app/build/reports/instrumented/remote-support.txt
 run_test 'cam.monitoria.agent.UpgradeTest#seed' android-agent/app/build/reports/instrumented/upgrade-seed.txt
