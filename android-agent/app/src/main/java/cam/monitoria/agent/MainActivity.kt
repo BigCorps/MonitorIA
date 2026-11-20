@@ -298,7 +298,7 @@ class MainActivity:Activity(){
             }
             rtmpPreview?.show()
         }
-        button("Salvar câmera neste equipamento") {
+        button("Salvar câmera RTSP (após imagem confirmada)") {
             try {
                 val choice=cameras.getOrNull(camera.selectedItemPosition) ?: error("camera_not_authorized")
                 val id=choice.first
@@ -326,7 +326,8 @@ class MainActivity:Activity(){
                         }
                     }.show()
             }catch(_:Exception){
-                status.text="Antes de salvar, confirme uma imagem real e a câmera autorizada correta."
+                showNotice("Salvar RTSP indisponível",
+                    "Esse botão é somente para RTSP após confirmar imagem real. Para Intelbras RTMP, use Receber transmissão diretamente e depois Usar esta fonte para a câmera autorizada.")
             }
         }
         button("Iniciar monitoramento") {
