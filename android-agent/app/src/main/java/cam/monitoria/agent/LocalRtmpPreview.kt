@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Standalone, explicitly started 5-minute local RTMP preview.
  * No CameraService, tenant, site, media upload, SQLite, AI or paid backend call.
  */
-internal class LocalRtmpPreview(private val activity:Activity) {
+internal class LocalRtmpPreview(private val activity:Activity, private val onUseVerified:(String,String)->Unit={_,_->}) {
     private val ui=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
     private val closed=AtomicBoolean(false)
@@ -46,6 +46,8 @@ internal class LocalRtmpPreview(private val activity:Activity) {
     private var dialog:AlertDialog?=null
     private lateinit var note:TextView
     private lateinit var preview:ImageView
+    private lateinit var confirmButton:Button
+    @Volatile private var verifiedPublisherIp:String?=null
     @Volatile private var frames=0
     @Volatile private var decoderProblem=false
     private val deadline=SystemClock.elapsedRealtime()+300_000L
@@ -107,8 +109,22 @@ internal class LocalRtmpPreview(private val activity:Activity) {
             adjustViewBounds=true
             scaleType=ImageView.ScaleType.FIT_CENTER
         }
+        confirmButton=Button(activity).apply{
+            text="Usar esta fonte para a câmera autorizada"
+            isEnabled=false
+            setOnClickListener{
+                val peer=verifiedPublisherIp
+                if(frames>0 && peer!=null && !closed.get()){
+                    // The MainActivity independently requires explicit camera-name
+                    // matching and pausing the existing service before persisting.
+                    close()
+                    onUseVerified(endpoint,peer)
+                }
+            }
+        }
         root.addView(note);root.addView(addr);root.addView(copy);root.addView(showLink)
         root.addView(preview,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,230))
+        root.addView(confirmButton)
         dialog=AlertDialog.Builder(activity).setTitle("Vídeo direto no Android • teste local")
             .setView(root)
             .setNegativeButton("Encerrar sem salvar",null)
@@ -122,6 +138,8 @@ internal class LocalRtmpPreview(private val activity:Activity) {
                         if(closed.get()||frames>0)bitmap.recycle()
                         else{
                             frames++
+                            verifiedPublisherIp=publisher?.inetAddress?.hostAddress
+                            confirmButton.isEnabled=verifiedPublisherIp!=null
                             previewBitmap=bitmap
                             preview.setImageBitmap(bitmap)
                             note.text="Imagem real recebida no PDV por transmissão local! Confirme visualmente que é a câmera correta. Nenhum cadastro fiscal foi alterado."
