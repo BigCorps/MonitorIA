@@ -9,12 +9,13 @@ CODE4_COMPAT=ROOT/'supabase/migrations/20261119194000_android_sk210_code4_pairin
 CODE5_COMPAT=ROOT/'supabase/migrations/20261119211500_android_local_discovery_code5_pairing.sql'
 CODE6_COMPAT=ROOT/'supabase/migrations/20261119230000_android_sk210_local_preview_code6_pairing.sql'
 CODE7_COMPAT=ROOT/'supabase/migrations/20261119234500_android_sk210_onvif_rtmp_code7_pairing.sql'
+CODE8_COMPAT=ROOT/'supabase/migrations/20261120003000_android_sk210_rtmp_diagnostics_code8_pairing.sql'
 def docker(*args,stdin=None,check=True):
     result=subprocess.run(['docker','--host=unix:///var/run/docker.sock',*args],input=stdin,text=True,capture_output=True)
     if check and result.returncode: raise RuntimeError(result.stderr)
     return result
 def sql(text,check=True): return docker('exec','-i',NAME,'psql','-h','127.0.0.1','-U','postgres','-v','ON_ERROR_STOP=1','-At',stdin=text,check=check)
-def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.5-private'):
+def pair(code='synthetic',token='token-hash',key='a'*64,version='0.2.6-private'):
     return f"SET ROLE service_role;SELECT * FROM public.pair_android_private_agent('{code}','{token}','{key}','-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----','armeabi-v7a','{version}');".replace("'-----BEGIN PUBLIC KEY-----'+repeat('A',60)+'-----END PUBLIC KEY-----'","'-----BEGIN PUBLIC KEY-----'||repeat('A',60)||'-----END PUBLIC KEY-----'")
 def seed(enabled=True):
     sql("TRUNCATE agent_pairing_codes,agent_installation_keys,agent_installation_nonces,agent_installation_enrollment_grants,agent_installation_recovery_grants,agent_cameras,agents,android_agent_project_authorizations CASCADE;")
@@ -24,6 +25,9 @@ class AndroidDatabase(unittest.TestCase):
     def test_version(self):self.assertTrue(sql('SHOW server_version;').stdout.startswith('17.6'))
     def test_atomic_pair_and_key(self):
         sql(pair());self.assertEqual(sql("SELECT count(*) FROM agent_installation_keys WHERE installation_platform='android';").stdout.strip(),'1')
+    def test_code7_remains_allowed_after_code8_upgrade(self):
+        sql(pair(version='0.2.5-private'))
+        self.assertEqual(sql("SELECT version FROM agents WHERE platform='android';").stdout.strip(),'0.2.5-private')
     def test_code6_remains_allowed_after_code7_upgrade(self):
         sql(pair(version='0.2.4-private'))
         self.assertEqual(sql("SELECT version FROM agents WHERE platform='android';").stdout.strip(),'0.2.4-private')
@@ -104,7 +108,7 @@ class AndroidDatabase(unittest.TestCase):
         sql(pair());sql("INSERT INTO agent_installation_nonces SELECT id,repeat('a',32),1700000000000,now() FROM agents;")
         self.assertNotEqual(sql("INSERT INTO agent_installation_nonces SELECT id,repeat('a',32),1700000000000,now() FROM agents;",False).returncode,0)
     def test_reapply_preserves_data(self):
-        sql(pair());sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());sql(CODE5_COMPAT.read_text());sql(CODE6_COMPAT.read_text());sql(CODE7_COMPAT.read_text());self.assertEqual(sql('SELECT count(*) FROM agent_installation_keys;').stdout.strip(),'1')
+        sql(pair());sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());sql(CODE5_COMPAT.read_text());sql(CODE6_COMPAT.read_text());sql(CODE7_COMPAT.read_text());sql(CODE8_COMPAT.read_text());self.assertEqual(sql('SELECT count(*) FROM agent_installation_keys;').stdout.strip(),'1')
 if __name__=='__main__':
     docker('run','--rm','-d','--name',NAME,'--network','none','-e','POSTGRES_HOST_AUTH_METHOD=trust','postgres:17.6-alpine')
     try:
@@ -114,5 +118,5 @@ if __name__=='__main__':
         sql((ROOT/'android-agent/tools/postgres-fixture.sql').read_text())
         sql((ROOT/'supabase/migrations/20260828195500_repair_pairing_preserves_cameras.sql').read_text())
         sql((ROOT/'supabase/migrations/20261018152120_agent_v104_installation_proof.sql').read_text())
-        sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());sql(CODE5_COMPAT.read_text());sql(CODE6_COMPAT.read_text());sql(CODE7_COMPAT.read_text());unittest.main(verbosity=2)
+        sql(MIGRATION.read_text());sql(CODE3_COMPAT.read_text());sql(CODE4_COMPAT.read_text());sql(CODE5_COMPAT.read_text());sql(CODE6_COMPAT.read_text());sql(CODE7_COMPAT.read_text());sql(CODE8_COMPAT.read_text());unittest.main(verbosity=2)
     finally:docker('stop',NAME,check=False)

@@ -10,6 +10,33 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import kotlin.math.min
 
+/** Only the stage is exposed: never transmit credentials, RTMP stream names or raw errors. */
+internal enum class RtmpProgress { TCP, HANDSHAKE, CONNECT, PUBLISH, AVC, FRAME, HEVC }
+
+/** Strictly allowlisted explanations. Never surface Throwable.message or RTMP URLs. */
+internal object RtmpFailureGuide {
+    fun explain(phase:RtmpProgress, failure:Throwable):String = when {
+        failure.message=="publish_key_invalid" ->
+            "A câmera respondeu, mas a chave temporária da publicação não conferiu. Gere outro endereço e salve-o novamente na Intelbras."
+        phase==RtmpProgress.TCP ->
+            "A conexão TCP chegou ao PDV, mas a negociação RTMP não começou ou foi encerrada pela câmera."
+        phase==RtmpProgress.HANDSHAKE ->
+            "A negociação inicial RTMP passou, mas a câmera não completou o comando de conexão."
+        phase==RtmpProgress.CONNECT ->
+            "RTMP conectado, mas a publicação do vídeo não foi confirmada. Confira o destino personalizado e o endereço temporário completo."
+        phase==RtmpProgress.PUBLISH ->
+            "Publicação RTMP autorizada, mas o PDV não recebeu a configuração de vídeo H.264."
+        phase==RtmpProgress.AVC ->
+            "O PDV recebeu a configuração H.264, mas não recebeu quadros de vídeo válidos."
+        phase==RtmpProgress.HEVC ->
+            "A câmera anunciou vídeo H.265. Configure a transmissão em H.264, quando disponível."
+        phase==RtmpProgress.FRAME ->
+            "Quadros H.264 chegaram ao Android, mas ainda não foi confirmada uma imagem decodificada."
+        else ->
+            "Não foi possível concluir a recepção. Repita a sessão local com um novo endereço."
+    }
+}
+
 /** Bounded RTMP/FLV AVC ingest for one operator-started, local-only test. */
 internal data class AvcSequence(val sps:ByteArray,val pps:ByteArray,val nalLength:Int)
 internal object FlvAvc {
@@ -59,7 +86,8 @@ internal class RtmpIngestProtocol(
     private val publishKey:String,
     private val onAvc:(AvcSequence)->Unit,
     private val onFrame:(ByteArray,Long)->Unit,
-    private val onState:(String)->Unit={}
+    private val onState:(String)->Unit={},
+    private val onProgress:(RtmpProgress)->Unit={}
 ) {
     private data class Chunk(
         var len:Int=0,var type:Int=0,var stream:Int=0,var delta:Long=0,
@@ -175,8 +203,10 @@ internal class RtmpIngestProtocol(
                 0->{require(p+8<=bytes.size);ByteBuffer.wrap(bytes,p,8).double.also{p+=8}}
                 1->{require(p<bytes.size);bytes[p++].toInt()!=0}
                 2->readString(count())
-                3,8->{
+                3,8,16->{
+                    // AMF0 typed objects occur in some camera firmwares.
                     if(kind==8){require(p+4<=bytes.size);p+=4}
+                    if(kind==16)readString(count())
                     val map=mutableMapOf<String,Any?>();var n=0
                     while(true){
                         val len=count()
@@ -213,6 +243,7 @@ internal class RtmpIngestProtocol(
                 sentChunkSize=true
                 result(out,txn,obj("level" to str("status"),"code" to str("NetConnection.Connect.Success"),
                     "description" to str("Connection succeeded"),"objectEncoding" to number(0.0)),true)
+                onProgress(RtmpProgress.CONNECT)
                 onState("Conectada à rede. Aguardando autorização da publicação…")
             }
             "createStream"->{result(out,txn,number(1.0));send(out,4,byteArrayOf(0,0,0,0,0,1))}
@@ -222,6 +253,7 @@ internal class RtmpIngestProtocol(
                     supplied.toByteArray(StandardCharsets.US_ASCII),publishKey.toByteArray(StandardCharsets.US_ASCII)))
                     {"publish_key_invalid"}
                 accepted=true
+                onProgress(RtmpProgress.PUBLISH)
                 status(out)
                 onState("Publicação autenticada. Aguardando vídeo da câmera…")
             }
@@ -232,9 +264,16 @@ internal class RtmpIngestProtocol(
         require(publishKey.matches(Regex("[A-Za-z0-9_-]{24,128}")))
         require(u8(input)==3) {"rtmp_version_unsupported"}
         val c1=bytes(input,1536)
-        val s1=ByteArray(1536).also{java.security.SecureRandom().nextBytes(it)}
+        // RTMP simple handshake: S1 starts with timestamp (4 bytes) and zero
+        // (4 bytes), followed by random bytes. Some embedded publishers reject
+        // fully-random S1 headers despite accepting TCP and S0 version 3.
+        val s1=ByteArray(1536).also{
+            java.security.SecureRandom().nextBytes(it)
+            java.util.Arrays.fill(it,0,8,0.toByte())
+        }
         output.write(3);output.write(s1);output.write(c1);output.flush()
         bytes(input,1536) // C2
+        onProgress(RtmpProgress.HANDSHAKE)
         onState("Conexão RTMP recebida. Autenticando transmissão…")
         while(true) {
             val (type,data,time)=next(input)
@@ -249,15 +288,17 @@ internal class RtmpIngestProtocol(
                     if(data.size>1 && (data[0].toInt() and 15)==7){
                         if(data[1].toInt()==0) {
                             avc=FlvAvc.sequence(data)
-                            avc?.let(onAvc)
+                            avc?.let { onProgress(RtmpProgress.AVC); onAvc(it) }
                         } else if(data[1].toInt()==1) {
                             val config=avc?:continue
                             FlvAvc.frame(data,config.nalLength)?.let {sample->
+                                onProgress(RtmpProgress.FRAME)
                                 onFrame(sample,time)
                                 if(++frameCount>=10_000) return
                             }
                         }
                     }else if(data.isNotEmpty() && (data[0].toInt() and 15)==12){
+                        onProgress(RtmpProgress.HEVC)
                         onState("A câmera envia H.265. Selecione H.264 para testar neste PDV.")
                     }
                 }

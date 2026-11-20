@@ -82,4 +82,32 @@ class RtmpIngestProtocolTest {
         assertNull(FlvAvc.frame(payload,4))
     }
 
+    @Test fun handshakeAndPublishEmitPhasesWithoutSecrets(){
+        val phases=mutableListOf<RtmpProgress>()
+        val output=ByteArrayOutputStream()
+        runCatching {
+            RtmpIngestProtocol(token,{}, {_,_->},onProgress={phases.add(it)})
+                .run(ByteArrayInputStream(payload(token)),output)
+        }
+        assertEquals(listOf(RtmpProgress.HANDSHAKE,RtmpProgress.CONNECT,RtmpProgress.PUBLISH,
+            RtmpProgress.AVC,RtmpProgress.FRAME),phases)
+        val handshake=output.toByteArray()
+        assertEquals(3,handshake[0].toInt())
+        assertArrayEquals(ByteArray(8),handshake.copyOfRange(1,9))
+    }
+
+    @Test fun failureGuidanceDistinguishesStagesWithoutExposingRawErrors(){
+        assertTrue(RtmpFailureGuide.explain(RtmpProgress.TCP,RuntimeException("rtmp://secret"))
+            .contains("negociação RTMP"))
+        assertTrue(RtmpFailureGuide.explain(RtmpProgress.CONNECT,RuntimeException("raw-password"))
+            .contains("publicação"))
+        assertTrue(RtmpFailureGuide.explain(RtmpProgress.PUBLISH,RuntimeException("secret"))
+            .contains("configuração"))
+        val failed=RtmpFailureGuide.explain(RtmpProgress.CONNECT,
+            IllegalArgumentException("publish_key_invalid"))
+        assertTrue(failed.contains("chave temporária"))
+        assertFalse(failed.contains(token))
+        assertFalse(failed.contains("raw-password"))
+    }
+
 }
