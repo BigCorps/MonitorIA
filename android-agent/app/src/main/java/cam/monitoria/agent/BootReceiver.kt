@@ -28,9 +28,15 @@ class BootReceiver:BroadcastReceiver() {
             saved?.has("agentId")==true,
             (saved?.optJSONObject("cameras")?.length()?:0)>0
         )
+        val safeForThisVersion=FiscalMediaWorkPolicy.mayResumeAfterBoot(
+            prefs.getBoolean("autoResumeEnabled",false),
+            prefs.getBoolean("autoResumeArmed",false),
+            prefs.getString("autoResumeApprovedVersion","").orEmpty(),
+            BuildConfig.VERSION_NAME
+        )
         val hasNotifications=context.checkSelfPermission(
             Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
-        if(canResume && hasNotifications) {
+        if(canResume && safeForThisVersion && hasNotifications) {
             val started=runCatching {
                 context.startForegroundService(Intent(context,CameraService::class.java)
                     .setAction(CameraService.BOOT_RESUME_ACTION))
@@ -42,7 +48,7 @@ class BootReceiver:BroadcastReceiver() {
         if(!hasNotifications)return
         val open=PendingIntent.getActivity(context,0,Intent(context,MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val message=if(canResume)
+        val message=if(canResume && safeForThisVersion)
             "A retomada automática foi bloqueada pelo Android. Toque para iniciar."
             else "Abra a MonitorIA para retomar o monitoramento autorizado."
         manager.notify(CameraService.ID,Notification.Builder(context,CameraService.CHANNEL)
