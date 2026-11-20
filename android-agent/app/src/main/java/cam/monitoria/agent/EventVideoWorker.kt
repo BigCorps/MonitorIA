@@ -15,7 +15,7 @@ internal class EventVideoWorker(private val root:File) {
     private val uuid=Regex("[a-fA-F0-9-]{36}")
     init { check(root.isDirectory || root.mkdirs()) }
 
-    fun once(client:AgentTransport,sources:Map<String,RtspCamera>):String {
+    fun once(client:AgentTransport,sources:Map<String,CameraStream>):String {
         val response=client.request("/api/agent/v2/clips/pending")
         require(response.optBoolean("ok")){"event_video_poll_failed"}
         val request=response.optJSONObject("request")?:return "idle"

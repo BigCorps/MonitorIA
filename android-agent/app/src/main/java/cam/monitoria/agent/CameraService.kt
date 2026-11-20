@@ -41,7 +41,7 @@ class CameraService:Service() {
     private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
     private var resourcePause=false;private var safeTicks=0;private var authorizationPause=false;private var stopped=false
     private var configs=listOf<JSONObject>();private var maxCameras=1
-    private data class Lane(val fingerprint:String,val window:CaptureWindow,var rtsp:RtspCamera?,var retryAt:Long=0,var failures:Int=0,var generation:Int=0)
+    private data class Lane(val fingerprint:String,val window:CaptureWindow,var source:CameraStream?,var retryAt:Long=0,var failures:Int=0,var generation:Int=0)
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){
         super.onCreate();channel()
@@ -57,7 +57,7 @@ class CameraService:Service() {
     private fun notification(text:String):Notification {
         val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         val stop=PendingIntent.getService(this,1,Intent(this,CameraService::class.java).setAction("pause"),PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA • Piloto privado").setContentText(text).setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null,"Pausar",stop).build()).build()
+        return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA Agent Android").setContentText(text).setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null,"Pausar",stop).build()).build()
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         // Every startForegroundService request needs promotion, even on an existing
@@ -103,16 +103,22 @@ class CameraService:Service() {
         };return false
     }
     private fun reconcile(now:Long){
-        val local=vault.read().optJSONObject("cameras") ?: JSONObject()
+        val saved=vault.read()
+        val local=saved.optJSONObject("cameras") ?: JSONObject()
+        val rtmpPeers=saved.optJSONObject("rtmpPeers") ?: JSONObject()
         val eligible=configs.take(maxCameras).filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&it.has("captureSessionId")&&scheduled(it)&&(!it.has("pdvTemporal")||it.isNull("pdvTemporal")||PdvCapturePolicy.valid(it,System.currentTimeMillis()))&&
             (it.optString("captureEndsAt").isBlank() || it.optString("captureEndsAt")=="null" || Instant.parse(it.getString("captureEndsAt")).isAfter(Instant.now()))}
         val ids=eligible.map {it.getString("id")}.toSet()
-        for(id in lanes.keys.toList())if(id !in ids){lanes.remove(id)?.let {it.rtsp?.release();it.window.discontinuity(now)}}
+        for(id in lanes.keys.toList())if(id !in ids){lanes.remove(id)?.let {it.source?.release();it.window.discontinuity(now)}}
         for(config in eligible){val id=config.getString("id");val url=local.optString(id);if(url.isBlank())continue
+            val rtmp=if(url.startsWith("rtmp://"))runCatching{
+                RtmpLocalBinding.parse(url,rtmpPeers.optString(id))
+            }.getOrNull() else null
+            if(url.startsWith("rtmp://") && rtmp==null)continue
             val fingerprintConfig=JSONObject(config.toString());fingerprintConfig.optJSONObject("pdvTemporal")?.let {it.remove("expiresAt");it.remove("leaseDeadlineMonotonicMs")}
-            val fingerprint=fingerprintConfig.toString()+Proof.sha(url.toByteArray())
+            val fingerprint=fingerprintConfig.toString()+Proof.sha((url+rtmpPeers.optString(id)).toByteArray())
             var lane=lanes[id]
-            if(lane!=null&&lane.fingerprint!=fingerprint){lane.rtsp?.release();lane.window.discontinuity(now);lanes.remove(id);lane=null}
+            if(lane!=null&&lane.fingerprint!=fingerprint){lane.source?.release();lane.window.discontinuity(now);lanes.remove(id);lane=null}
             if(lane==null){
                 val pdv=PdvCapturePolicy.valid(config,System.currentTimeMillis());val kind=if(pdv)"pdv" else "event"
                 val emit:(JSONObject)->Boolean={payload->try{
@@ -127,28 +133,44 @@ class CameraService:Service() {
                 val window=if(pdv)PdvTemporalWindow(config,emit,checkpoint){mono->vault.reservePdvWindow(mono,getSharedPreferences("ui",MODE_PRIVATE).getInt("bootCount",-1))} else EventWindow(config,emit,checkpoint)
                 lane=Lane(fingerprint,window,null);lanes[id]=lane
             }else if(lane.window is PdvTemporalWindow){lane.window.refresh(config)}
-            if(lane.rtsp?.stalled(now)==true || lane.rtsp?.excessiveFrameRate()==true){disconnect(id,now)}
-            if(lane.rtsp==null && now>=lane.retryAt){val current=lane;current.generation++;val generation=current.generation
-                try {current.rtsp=RtspCamera(this,url,{bitmap,time->current.window.sample(bitmap,time)},{main.post {if(lanes[id]===current && current.generation==generation)disconnect(id,SystemClock.elapsedRealtime())}},sampleIntervalMs=current.window.intervalMs,onSampleTimestamp={mono,pts->current.window.sourceTimestamp(mono,pts)},shouldSample={mono->current.window.maySample(mono)},
-                    videoRoot=File(noBackupFilesDir,"video-ring/$id"))}catch(_:Exception){disconnect(id,now)}
+            if(lane.source?.stalled(now)==true || lane.source?.excessiveFrameRate()==true){disconnect(id,now)}
+            if(lane.source==null && now>=lane.retryAt){
+                val current=lane;current.generation++;val generation=current.generation
+                val onError:()->Unit={main.post {
+                    if(lanes[id]===current && current.generation==generation)
+                        disconnect(id,SystemClock.elapsedRealtime())
+                }}
+                val onSample:(android.graphics.Bitmap,Long)->Unit={bitmap,time->current.window.sample(bitmap,time)}
+                val onTimestamp:(Long,Long)->Unit={mono,pts->current.window.sourceTimestamp(mono,pts)}
+                val canSample:(Long)->Boolean={mono->current.window.maySample(mono)}
+                val ring=File(noBackupFilesDir,"video-ring/$id")
+                try {
+                    current.source=if(rtmp!=null)
+                        RtmpCamera(this,rtmp,onSample,onError,
+                            sampleIntervalMs=current.window.intervalMs,
+                            onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring)
+                    else RtspCamera(this,url,onSample,onError,
+                            sampleIntervalMs=current.window.intervalMs,
+                            onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring)
+                }catch(_:Exception){disconnect(id,now)}
             }
         }
-        for(config in configs){val id=config.getString("id");val live=lanes[id]?.rtsp
+        for(config in configs){val id=config.getString("id");val live=lanes[id]?.source
             val real=live?.lastFrame?.let {it>0&&now-it<15_000}==true
-            cameraStatuses[id]=JSONObject().put("status",if(real)"online" else "offline").put("metadata",JSONObject().put("continuousMonitoring",real).put("captureMode",if(lanes[id]?.window is PdvTemporalWindow)"pdv_temporal" else "ordinary").put("temporalSampleIntervalMs",lanes[id]?.window?.intervalMs?:1000).put("temporalTimingVerified",false).put("temporalCoverageState",lanes[id]?.window?.coverageState?:"paused").put("framesObserved",live?.framesObserved?:0).put("videoRecorderState",live?.videoState()?:"offline").put("activeProfileVersion",config.optInt("activeProfileVersion")).put("planCode",config.optString("plan")))
+            cameraStatuses[id]=JSONObject().put("status",if(real)"online" else "offline").put("metadata",JSONObject().put("continuousMonitoring",real).put("sourceProtocol",if(local.optString(id).startsWith("rtmp://"))"rtmp_local" else "rtsp_local").put("captureMode",if(lanes[id]?.window is PdvTemporalWindow)"pdv_temporal" else "ordinary").put("temporalSampleIntervalMs",lanes[id]?.window?.intervalMs?:1000).put("temporalTimingVerified",false).put("temporalCoverageState",lanes[id]?.window?.coverageState?:"paused").put("framesObserved",live?.framesObserved?:0).put("videoRecorderState",live?.videoState()?:"offline").put("activeProfileVersion",config.optInt("activeProfileVersion")).put("planCode",config.optString("plan")))
         }
-        val healthy=lanes.values.count {it.rtsp?.lastFrame?.let {t->t>0&&now-t<15_000}==true}
-        val recording=lanes.values.count { it.rtsp?.videoState()=="recording" }
+        val healthy=lanes.values.count {it.source?.lastFrame?.let {t->t>0&&now-t<15_000}==true}
+        val recording=lanes.values.count { it.source?.videoState()=="recording" }
         state(if(healthy>0)"$healthy câmera(s) com quadros recentes • $recording gravando MP4 • ${queue.count()} na fila (${queue.heldCount()} retido(s) por idade)" else "Sem quadros confirmados. Verifique a conexão da câmera.")
     }
-    private fun disconnect(id:String,now:Long){lanes[id]?.let {it.rtsp?.release();it.rtsp=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
-    private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.rtsp?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
+    private fun disconnect(id:String,now:Long){lanes[id]?.let {it.source?.release();it.source=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
+    private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.source?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
 
     private fun pollFiscalVideo(){
         if(!videoBusy.compareAndSet(false,true))return
         // Capture a main-thread snapshot: do not read mutable lanes from IO.
         val available=lanes.mapNotNull { (id,lane)->
-            lane.rtsp?.takeIf { it.videoState()=="recording" }?.let { id to it }
+            lane.source?.takeIf { it.videoState()=="recording" }?.let { id to it }
         }.toMap()
         if(available.isEmpty()){videoBusy.set(false);return}
         videoIo.execute {
