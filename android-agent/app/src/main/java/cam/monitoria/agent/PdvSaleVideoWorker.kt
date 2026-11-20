@@ -2,6 +2,7 @@ package cam.monitoria.agent
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -23,10 +24,14 @@ internal class PdvSaleVideoWorker(private val root:File) {
 
     fun once(client:AgentTransport, sources:Map<String,CameraStream>,
              supervisedThermal:Boolean=false,
-             keepWorking:()->Boolean={true}):String {
+             keepWorking:()->Boolean={true},
+             onStage:(String)->Unit={}):String {
+        onStage("sale_poll")
         val payload=client.request("/api/agent/pdv/sale-clips/pending")
         require(payload.optBoolean("ok")){"video_jobs_unavailable"}
         val job=payload.optJSONObject("request")?:return "idle"
+        val claimedAt=SystemClock.elapsedRealtime()
+        onStage("sale_claimed")
         val requestId=job.getString("requestId")
         val token=job.getString("claimToken")
         val cameraId=job.getString("cameraId")
@@ -39,8 +44,12 @@ internal class PdvSaleVideoWorker(private val root:File) {
         check(work.isDirectory || work.mkdirs())
         val mp4=File(work,"clip.mp4")
         val preview=File(work,"preview.jpg")
+        var stage="sale_assemble"
         try {
+            onStage(stage)
             if(!mp4.isFile)source.buildSaleMp4(start,end,requestId,work)
+            stage="sale_preview"
+            onStage(stage)
             val retriever=MediaMetadataRetriever()
             val actual=try {
                 retriever.setDataSource(mp4.absolutePath)
@@ -83,20 +92,44 @@ internal class PdvSaleVideoWorker(private val root:File) {
             require(mp4.length() in 10000L..(100L*1024*1024) &&
                 preview.length() in 1024L..524288L && actual/requested>=0.94 &&
                 actual+maxOf(2.0,minOf(5.0,requested*.06))>=requested){"video_incomplete_coverage"}
+            stage="sale_upload_mp4"
+            onStage(stage)
             val uploaded=client.uploadSigned(job.getString("signedUrl"),mp4,"video/mp4")
+            stage="sale_upload_preview"
+            onStage(stage)
             val thumbnail=client.uploadSigned(job.getString("previewSignedUrl"),preview,"image/jpeg")
             // The JPEG sequence comes from this *exact MP4 sale clip*, not from
             // a different camera or arbitrary 4fps checkout window. A 202 +
             // matching session UUID is a durable temporal receipt; otherwise
             // the video is still saved but analysis stays inconclusive.
-            val visualSubmitted=runCatching {
+            // Preserve the paid sale and its VIDEO first. Complex camera
+            // scenes can take a long time to decode 64 high-resolution images.
+            // Stop optional visual work before the server's 5-min claim
+            // expires. Failure of the AI path must never invalidate an MP4.
+            stage="sale_visual"
+            onStage(stage)
+            val visualStartedAt=SystemClock.elapsedRealtime()
+            val canAttemptVisual=visualStartedAt-claimedAt<
+                FiscalMediaWorkPolicy.CLAIM_LEASE_MS -
+                FiscalMediaWorkPolicy.ACK_RESERVE_MS -
+                FiscalMediaWorkPolicy.VISUAL_BUDGET_MS
+            val visualSubmitted=if(!canAttemptVisual || !keepWorking()) false
+            else runCatching {
                 val evidence=AndroidFiscalVideoFrames.build(mp4,job,
                     paceMs=if(supervisedThermal)100L else 0L,
-                    keepWorking=keepWorking)
+                    keepWorking={
+                        keepWorking() && FiscalMediaWorkPolicy.visualAllowed(
+                            claimedAt,visualStartedAt,SystemClock.elapsedRealtime())
+                    })
+                // Recheck deadline after a potentially slow native decoder.
+                check(FiscalMediaWorkPolicy.visualAllowed(
+                    claimedAt,visualStartedAt,SystemClock.elapsedRealtime()))
                 val ack=client.request("/api/agent/pdv/sequences",evidence)
                 ack.optBoolean("ok") && ack.optString("status")=="queued" &&
                     ack.optString("sessionId")==requestId
             }.getOrDefault(false)
+            stage="sale_complete"
+            onStage(stage)
             val completion=client.request(
                 "/api/agent/pdv/sale-clips/$requestId/complete",
                 JSONObject().put("claimToken",token).put("status","ready")
@@ -113,12 +146,23 @@ internal class PdvSaleVideoWorker(private val root:File) {
             if(!mp4.delete())return "video_cleanup_pending"
             if(!preview.delete())return "video_cleanup_pending"
             work.delete()
+            onStage("sale_ready")
             return "ready"
         } catch(e:SecurityException){throw e}
         catch(_:Exception){
-            // Keep the finished MP4 on disk if the HTTP outcome is unknown;
-            // the next claimed lease is idempotent and the same request UUID.
-            return reportFailure(client,requestId,token,"video_capture_or_upload_failed")
+            // Restricted stage codes make problems diagnosable without
+            // revealing receipts, video URLs, tokens or customer identities.
+            // Keep the finished MP4 for idempotent retry.
+            val reason=when(stage){
+                "sale_assemble"->"video_assembly_failed"
+                "sale_preview"->"video_preview_failed"
+                "sale_upload_mp4"->"video_upload_failed"
+                "sale_upload_preview"->"video_preview_upload_failed"
+                "sale_complete"->"video_completion_failed"
+                else->"video_capture_or_upload_failed"
+            }
+            onStage(reason)
+            return reportFailure(client,requestId,token,reason)
         }
     }
 
