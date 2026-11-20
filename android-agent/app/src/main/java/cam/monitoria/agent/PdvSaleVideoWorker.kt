@@ -21,7 +21,7 @@ internal class PdvSaleVideoWorker(private val root:File) {
     private val uuid=Regex("[a-fA-F0-9-]{36}")
     init {require(root.isDirectory || root.mkdirs()){"video_jobs_directory_unavailable"}}
 
-    fun once(client:AgentTransport, sources:Map<String,RtspCamera>):String {
+    fun once(client:AgentTransport, sources:Map<String,CameraStream>):String {
         val payload=client.request("/api/agent/pdv/sale-clips/pending")
         require(payload.optBoolean("ok")){"video_jobs_unavailable"}
         val job=payload.optJSONObject("request")?:return "idle"
