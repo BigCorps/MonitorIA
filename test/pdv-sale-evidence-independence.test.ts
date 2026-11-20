@@ -18,6 +18,10 @@ test("receipt-led PDV media is independent from temporary AI lookups",async()=>{
    "dedicated PDV mode must not query unrelated camera-video assets");
  assert.match(src,/const displays=receiptMode\?exact:related/,
    "legacy temporal sessions must never be substituted for fiscal evidence");
+ // A paid sale is first-class even when its fiscal MP4 / Luna analysis
+ // has not arrived. Never replace the fiscal row with a generic event.
+ assert.match(route,/const awaitingSales=pdvSales;/);
+ assert.match(route,/kind==="sale"/);
  const sale=route.split("function SaleCard(")[1]?.split("export function EventList(")[0];
  assert.ok(sale);
  assert.match(sale,/visual\?\.status==="analyzed"&&visual.description\?visual.description:event.summary/);

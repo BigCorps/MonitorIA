@@ -73,8 +73,11 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val form=MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file",file.name,file.asRequestBody(mime.toMediaType()))
             .addFormDataPart("cacheControl","3600").build()
-        val videoClient=client.newBuilder().callTimeout(4,TimeUnit.MINUTES)
-            .writeTimeout(4,TimeUnit.MINUTES).readTimeout(45,TimeUnit.SECONDS).build()
+        // A five-minute server clip claim must leave time for the immutable
+        // completion ACK and optional bounded analysis; the SK210 must not
+        // spend four minutes blocked on one signed storage upload.
+        val videoClient=client.newBuilder().callTimeout(120,TimeUnit.SECONDS)
+            .writeTimeout(120,TimeUnit.SECONDS).readTimeout(40,TimeUnit.SECONDS).build()
         val request=Request.Builder().url(url).put(form).header("x-upsert","true").build()
         videoClient.newCall(request).execute().use {require(it.isSuccessful){"signed_upload_failed"}}
         require(file.length()==length){"video_file_changed_during_upload"}

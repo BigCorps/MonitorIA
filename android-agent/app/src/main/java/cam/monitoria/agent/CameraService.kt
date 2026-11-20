@@ -39,6 +39,18 @@ class CameraService:Service() {
     private val videoIo=Executors.newSingleThreadExecutor()
     private val videoBusy=AtomicBoolean(false)
     private var lastVideoPoll=0L
+    @Volatile private var videoWorkStage="not_started"
+    @Volatile private var videoStageAtMs=0L
+    @Volatile private var videoCycleStartAtMs=0L
+    private fun videoEnabled():Boolean {
+        val p=getSharedPreferences("ui",MODE_PRIVATE)
+        return p.getBoolean("videoPipelineEnabled",false) &&
+            p.getString("videoPipelineApprovedVersion","")==BuildConfig.VERSION_NAME
+    }
+    private fun videoStage(stage:String){
+        videoWorkStage=stage
+        videoStageAtMs=SystemClock.elapsedRealtime()
+    }
     private lateinit var saleVideoWorker:PdvSaleVideoWorker
     private lateinit var eventVideoWorker:EventVideoWorker
     private lateinit var evidenceEnricher:AndroidEventEvidenceEnricher
@@ -125,7 +137,12 @@ class CameraService:Service() {
                 prefs.getBoolean("autoResumeArmed",false),
                 saved?.has("agentId")==true,
                 (saved?.optJSONObject("cameras")?.length()?:0)>0)
-            if(!allowed){stopSelfResult(startId);return START_NOT_STICKY}
+            val safe=FiscalMediaWorkPolicy.mayResumeAfterBoot(
+                prefs.getBoolean("autoResumeEnabled",false),
+                prefs.getBoolean("autoResumeArmed",false),
+                prefs.getString("autoResumeApprovedVersion","").orEmpty(),
+                BuildConfig.VERSION_NAME)
+            if(!allowed || !safe){stopSelfResult(startId);return START_NOT_STICKY}
         }
         if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED||backend==null){stopSelfResult(startId);return START_NOT_STICKY}
         startForeground(ID,notification("Validando autorização e câmeras…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -202,8 +219,17 @@ class CameraService:Service() {
         }
         if(!busy.get() && now-lastPoll>=20_000){lastPoll=now;work()}
         // Fiscal MP4 encoding/assembly must never stall heartbeat or JPEG outbox.
-        if(lease&&!resourcePause&&!authorizationPause&&
-            now-lastVideoPoll>=(if(supervisedThermal)60_000L else 20_000L)){
+        // The SK210 is a payment terminal. After each APK update, video
+        // processing requires an explicit approval for THIS exact version.
+        // A stuck native decode/upload automatically disarms further jobs.
+        if(videoBusy.get() && videoEnabled() && videoStageAtMs>0L &&
+            (now-videoStageAtMs>150_000L || now-videoCycleStartAtMs>265_000L)) {
+            getSharedPreferences("ui",MODE_PRIVATE).edit()
+                .putBoolean("videoPipelineEnabled",false).apply()
+            state("Vídeos pausados por proteção de desempenho do caixa. Fotos e fila preservadas.")
+        }
+        if(lease&&!resourcePause&&!authorizationPause&&videoEnabled() &&
+            now-lastVideoPoll>=FiscalMediaWorkPolicy.pollInterval(supervisedThermal)){
             lastVideoPoll=now;pollFiscalVideo()
         }
         } catch(_:Exception) {
@@ -335,11 +361,17 @@ class CameraService:Service() {
 
     private fun pollFiscalVideo(){
         if(!videoBusy.compareAndSet(false,true))return
+        videoCycleStartAtMs=SystemClock.elapsedRealtime()
+        videoStage("video_source_check")
         // Capture a main-thread snapshot: do not read mutable lanes from IO.
         val available=lanes.mapNotNull { (id,lane)->
             lane.source?.takeIf { it.videoState()=="recording" }?.let { id to it }
         }.toMap()
-        if(available.isEmpty()){videoBusy.set(false);return}
+        if(available.isEmpty()){
+            videoStage("waiting_finalized_mp4")
+            videoBusy.set(false)
+            return
+        }
         videoIo.execute {
             try {
                 val remote=backend?:return@execute
@@ -356,17 +388,22 @@ class CameraService:Service() {
                 try {saleVideoWorker.once(remote,available,
                     supervisedThermal=supervisedThermal,
                     keepWorking={ !stopped && !resourcePause &&
-                        !authorizationPause && lastThermalLevel<4 })}
+                        !authorizationPause && lastThermalLevel<4 &&
+                        videoEnabled() },
+                    onStage={videoStage(it)})}
                 catch(e:SecurityException){throw e}
-                catch(_:Exception) {}
+                catch(_:Exception) {videoStage("sale_worker_error")}
+                if(!videoEnabled()){videoStage("video_operator_paused");return@execute}
+                videoStage("event_poll")
                 val first=try {eventVideoWorker.once(remote,available)}
                 catch(e:SecurityException){throw e}
                 catch(_:Exception) {"retry"}
-                if(first=="ready"){
+                if(first=="ready" && videoEnabled()){
                     try {eventVideoWorker.once(remote,available)}
                     catch(e:SecurityException){throw e}
                     catch(_:Exception) {}
                 }
+                videoStage("cycle_complete")
             } catch(_:SecurityException) {
                 main.post {authorizationPause=true;stopLanes();state("Autorização Android suspensa. Fila preservada.")}
             } catch(_:Exception) {
@@ -408,7 +445,13 @@ class CameraService:Service() {
                 .put("thermalStatus",lastThermalLevel)
                 .put("supervisedThermal",supervisedThermal)
                 .put("agentCpuOneCorePercent",observedAgentCpuPercent)
-                .put("availableRamBytes",lastAvailableRamBytes)))
+                .put("availableRamBytes",lastAvailableRamBytes)
+                .put("videoProcessingEnabled",videoEnabled())
+                .put("videoWorkStage",if(videoEnabled())videoWorkStage else "operator_off")
+                .put("videoWorkBusy",videoBusy.get())
+                .put("videoWorkStageAgeSeconds",
+                    if(videoStageAtMs>0L) ((SystemClock.elapsedRealtime()-videoStageAtMs)/1000L)
+                        .coerceIn(0L,3600L) else 0L)))
             for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id})client.request("/api/agent/cameras/$id/status",status)
             if(stopped)return@execute
             // Up to 3 bounded uploads per poll (>5 temporal windows/min for ONE authorized PDV camera).

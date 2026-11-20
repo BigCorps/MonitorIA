@@ -14,6 +14,13 @@ class EvidenceQualityDeviceTest {
         // Previously 116s => 23 low-density frames (~5s apart).
         // Match the Linux ~1.5s cadence, with at most 64 frames per sale.
         assertEquals(64,AndroidFiscalSamplingPolicy.frameCount(116_000))
+        // Fiscal frames stay high resolution but have a hard optional
+        // deadline before the sale's five-minute claim expires.
+        assertEquals(75_000L,FiscalMediaWorkPolicy.VISUAL_BUDGET_MS)
+        assertTrue(FiscalMediaWorkPolicy.visualAllowed(1000L,2000L,76_999L))
+        assertFalse(FiscalMediaWorkPolicy.visualAllowed(1000L,2000L,77_000L))
+        assertFalse(FiscalMediaWorkPolicy.mayResumeAfterBoot(
+            true,true,"0.2.16-private",BuildConfig.VERSION_NAME))
         assertEquals(60,AndroidFiscalSamplingPolicy.frameCount(90_000))
         assertEquals(20,AndroidFiscalSamplingPolicy.frameCount(30_000))
         assertEquals(64,AndroidFiscalSamplingPolicy.frameCount(180_000))

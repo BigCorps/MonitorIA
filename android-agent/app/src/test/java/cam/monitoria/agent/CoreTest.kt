@@ -36,6 +36,19 @@ class CoreTest {
         assertFalse(BootState.autoResumeAllowed(true,true,false,true))
         assertFalse(BootState.autoResumeAllowed(true,true,true,false))
         assertTrue(BootState.autoResumeAllowed(true,true,true,true))
+        // An installed update must never restart a previously unstable
+        // Android build without a new explicit operator launch.
+        assertFalse(FiscalMediaWorkPolicy.mayResumeAfterBoot(true,true,"0.2.16-private","0.2.17-private"))
+        assertFalse(FiscalMediaWorkPolicy.mayResumeAfterBoot(true,true,"","0.2.17-private"))
+        assertFalse(FiscalMediaWorkPolicy.mayResumeAfterBoot(true,false,"0.2.17-private","0.2.17-private"))
+        assertTrue(FiscalMediaWorkPolicy.mayResumeAfterBoot(true,true,"0.2.17-private","0.2.17-private"))
+        assertEquals(30_000L,FiscalMediaWorkPolicy.pollInterval(true))
+        assertEquals(20_000L,FiscalMediaWorkPolicy.pollInterval(false))
+        assertEquals(176_000L,FiscalMediaWorkPolicy.visualDeadline(1000L,101_000L))
+        assertTrue(FiscalMediaWorkPolicy.visualAllowed(1000L,101_000L,175_999L))
+        assertFalse(FiscalMediaWorkPolicy.visualAllowed(1000L,101_000L,176_000L))
+        assertEquals(266_000L,FiscalMediaWorkPolicy.visualDeadline(1000L,250_000L))
+        assertFalse(FiscalMediaWorkPolicy.visualAllowed(1000L,250_000L,266_000L))
     }
     @Test fun watchdogUsesFramesNotServiceTicks(){val d=FrameDetector();assertTrue(d.stalled(16_001,1));d.frame(byteArrayOf(1),20_000);assertFalse(d.stalled(22_000,1));assertTrue(d.stalled(36_000,1))}
     @Test fun reconnectResetsTemporalReference(){val d=FrameDetector();assertNull(d.frame(byteArrayOf(1,1),1000));assertEquals(100.0,d.frame(byteArrayOf(100,100),2000)!!,0.01);d.reset();assertNull(d.frame(byteArrayOf(255.toByte(),255.toByte()),40_000))}
