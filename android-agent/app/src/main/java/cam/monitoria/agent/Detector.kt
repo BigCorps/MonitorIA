@@ -24,13 +24,22 @@ object ResourceBudget {
     // on a 4 GiB PDV even when the Android OS had ample free memory.
     // Use the *actual device* RAM and process pressure. Never take the last
     // OS/PDV memory, ignore thermal severity or fill the device storage.
-    fun mayCapture(disk:Long,pss:Long,thermal:Int,cpuOneCorePercent:Double,queueAge:Long,
-                   totalRam:Long=4L*1024*1024*1024,availableRam:Long=1024L*1024*1024):Boolean {
+    fun pauseReason(disk:Long,pss:Long,thermal:Int,cpuOneCorePercent:Double,queueAge:Long,
+                    totalRam:Long=4L*1024*1024*1024,availableRam:Long=1024L*1024*1024):String? {
         val maximumPss = (totalRam*45/100).coerceAtLeast(256L*1024*1024)
-        return disk>=MIN_DISK && availableRam>=128L*1024*1024 &&
-            pss<=maximumPss && thermal<3 && cpuOneCorePercent<=85 &&
-            queueAge<=7L*86400*1000
+        return when {
+            disk<MIN_DISK -> "disk"
+            availableRam<128L*1024*1024 -> "ram"
+            pss>maximumPss -> "process_memory"
+            thermal>=3 -> "thermal"
+            queueAge>7L*86400*1000 -> "queue"
+            cpuOneCorePercent>85 -> "cpu"
+            else -> null
+        }
     }
+    fun mayCapture(disk:Long,pss:Long,thermal:Int,cpuOneCorePercent:Double,queueAge:Long,
+                   totalRam:Long=4L*1024*1024*1024,availableRam:Long=1024L*1024*1024):Boolean =
+        pauseReason(disk,pss,thermal,cpuOneCorePercent,queueAge,totalRam,availableRam)==null
 }
 
 /** No RTSP credentials are sent outside an RFC1918 IPv4 LAN by this private pilot. */
