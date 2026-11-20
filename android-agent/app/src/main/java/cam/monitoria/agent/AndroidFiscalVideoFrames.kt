@@ -34,9 +34,16 @@ internal object AndroidFiscalVideoFrames {
             val duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 ?: error("video_visual_duration_unknown")
             require(duration>0 && duration>=requested*94/100){"video_visual_incomplete"}
-            // Use actual decoded frames; do not upsample 1fps JPEG snapshots.
-            // Avoid an extra expensive decoder running at 4fps on the PDV.
-            val count=(requested/5000L).toInt().coerceIn(4,24)
+            // Mirror the Linux fiscal timeline (~1.5s, at most 64 frames).
+            // The existing backend still selects only 16 for ONE AI request.
+            // Motion detection and source H264 recording are left unchanged.
+            val count=AndroidFiscalSamplingPolicy.frameCount(requested)
+            require(AndroidFiscalSamplingPolicy.totalBytesCap(count)<=2500*1024)
+            val videoWidth=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                ?: error("video_visual_width_unknown")
+            val videoHeight=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                ?: error("video_visual_height_unknown")
+            require(videoWidth in 32..3840 && videoHeight in 32..2160)
             val rows=JSONArray()
             val images=JSONArray()
             var previous=-1L
@@ -44,19 +51,26 @@ internal object AndroidFiscalVideoFrames {
             var total=0
             for (i in 0 until count) {
                 val targetMs=((i+1L)*duration/(count+1L)).coerceIn(1L,duration)
-                val frame=retriever.getFrameAtTime(targetMs*1000L,MediaMetadataRetriever.OPTION_CLOSEST)
-                    ?:error("video_visual_frame_missing")
-                // AI receives source-detail stills; 320x180 remains only for
-                // local movement detection. Cap each image to 80 KiB, so the
-                // existing 24-frame/2.5 MiB fiscal request budget is respected.
+                val width=AndroidFiscalSamplingPolicy.maxWidth(i,count)
+                val maxBytes=AndroidFiscalSamplingPolicy.maxBytes(i,count)
+                // Android 13's scaled decoder avoids creating 64 full HD
+                // bitmaps and keeps the SK210's memory footprint bounded.
+                val decodeWidth=minOf(videoWidth,width)
+                val decodeHeight=(videoHeight.toLong()*decodeWidth/videoWidth).toInt().coerceAtLeast(2)
+                val frame=runCatching {
+                    retriever.getScaledFrameAtTime(targetMs*1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST,decodeWidth,decodeHeight)
+                }.getOrNull() ?: retriever.getFrameAtTime(
+                    targetMs*1000L,MediaMetadataRetriever.OPTION_CLOSEST
+                ) ?:error("video_visual_frame_missing")
                 val bytes=try {
-                    BoundedEvidenceJpeg.encode(frame,960,80*1024).bytes
+                    BoundedEvidenceJpeg.encode(frame,width,maxBytes).bytes
                 } finally {frame.recycle()}
-                require(bytes.size in 1024..(256*1024)){"video_visual_image_invalid"}
+                require(bytes.size in 1024..maxBytes){"video_visual_image_invalid"}
                 total+=bytes.size
-                require(total<=2500*1024){"video_visual_payload_exceeded"}
+                require(total<=AndroidFiscalSamplingPolicy.REQUEST_BUDGET_BYTES){"video_visual_payload_exceeded"}
                 // Offset is a sampling request, not a verified source frame PTS.
-                val offset=((i+1L)*requested/(count+1L))
+                val offset=AndroidFiscalSamplingPolicy.offsetMs(i,count,requested)
                 require(offset>previous && offset<=requested)
                 gap=maxOf(gap,offset-previous)
                 previous=offset
