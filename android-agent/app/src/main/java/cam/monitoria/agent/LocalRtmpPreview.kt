@@ -48,6 +48,7 @@ internal class LocalRtmpPreview(private val activity:Activity, private val onUse
     private lateinit var preview:ImageView
     private lateinit var confirmButton:Button
     @Volatile private var verifiedPublisherIp:String?=null
+    @Volatile private var connectedPublisherIp:String?=null
     @Volatile private var frames=0
     @Volatile private var decoderProblem=false
     private val deadline=SystemClock.elapsedRealtime()+300_000L
@@ -138,7 +139,7 @@ internal class LocalRtmpPreview(private val activity:Activity, private val onUse
                         if(closed.get()||frames>0)bitmap.recycle()
                         else{
                             frames++
-                            verifiedPublisherIp=publisher?.inetAddress?.hostAddress
+                            verifiedPublisherIp=connectedPublisherIp
                             confirmButton.isEnabled=verifiedPublisherIp!=null
                             previewBitmap=bitmap
                             preview.setImageBitmap(bitmap)
@@ -163,6 +164,7 @@ internal class LocalRtmpPreview(private val activity:Activity, private val onUse
                         client.close();continue
                     }
                     publisher=client
+                    connectedPublisherIp=client.inetAddress.hostAddress
                     client.soTimeout=12_000
                     client.use {incoming ->
                         var cfg:AvcSequence?=null
