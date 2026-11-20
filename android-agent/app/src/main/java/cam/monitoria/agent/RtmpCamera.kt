@@ -96,10 +96,19 @@ internal class RtmpCamera(
                             var current:AvcSequence?=null
                             val protocol=RtmpIngestProtocol(binding.streamKey,
                                 onAvc={seq->
-                                    // SPS/PPS changes require a new MP4 track.
-                                    videoCopy?.close();videoCopy=null
-                                    decodedWidth=0;decodedHeight=0
-                                    videoCopyState="video_copy_awaiting_decoded_dimensions"
+                                    // Repeated identical AVC configuration is normal
+                                    // on some Intelbras RTMP firmwares. Only a real
+                                    // parameter-set change closes the current MP4.
+                                    val unchanged=current?.let {
+                                        it.sps.contentEquals(seq.sps) &&
+                                        it.pps.contentEquals(seq.pps) &&
+                                        it.nalLength==seq.nalLength
+                                    } ?:false
+                                    if(!unchanged){
+                                        videoCopy?.close();videoCopy=null
+                                        decodedWidth=0;decodedHeight=0
+                                        videoCopyState="video_copy_awaiting_decoded_dimensions"
+                                    }
                                     current=seq
                                 },
                                 onFrame=frame@{packet,_->
