@@ -154,6 +154,9 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
             }
         }
     }
+    /** CPU-free snapshot: writer timestamp is volatile and does not
+     * traverse disk or block the UI/event loop. */
+    fun hasFinalizedSegment():Boolean=(videoRecorder?.lastFinalizedAtMs ?: 0L)>0L
     fun videoState():String {
         val current = videoRecorder ?: return recordingState
         val last = current.lastFinalizedAtMs

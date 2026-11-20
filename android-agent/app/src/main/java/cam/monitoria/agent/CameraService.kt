@@ -32,6 +32,7 @@ class CameraService:Service() {
         const val CHANNEL="monitoria.private.capture"
         const val ID=210
         const val BOOT_RESUME_ACTION="cam.monitoria.agent.RESUME_AUTHORIZED_BOOT"
+        const val MANUAL_START_ACTION="cam.monitoria.agent.START_FROM_ACTIVITY"
         @Volatile internal var testTransport:(()->AgentTransport)?=null
     }
     private val main=Handler(Looper.getMainLooper())
@@ -130,6 +131,14 @@ class CameraService:Service() {
             prefs.edit().putBoolean("autoResumeArmed",false).apply()
             stopSelfResult(startId);return START_NOT_STICKY
         }
+        // No implicit replay after Android kills the process: a null Intent
+        // from START_STICKY is never evidence of operator approval.
+        // Manual and verified current-version BOOT intents are the only
+        // two ways to start a retail-terminal capture.
+        if(intent?.action!=MANUAL_START_ACTION &&
+            intent?.action!=BOOT_RESUME_ACTION){
+            stopSelfResult(startId);return START_NOT_STICKY
+        }
         if(intent?.action==BOOT_RESUME_ACTION){
             val saved=runCatching {vault.read()}.getOrNull()
             val allowed=BootState.autoResumeAllowed(
@@ -148,7 +157,7 @@ class CameraService:Service() {
         startForeground(ID,notification("Validando autorização e câmeras…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",true).apply()
         if(lastTick==0L){lastTick=SystemClock.elapsedRealtime();lastCpu=Process.getElapsedCpuTime();main.post(tick)}
-        return START_STICKY
+        return START_NOT_STICKY
     }
     private fun state(message:String){val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
     private val tick=object:Runnable { override fun run(){
@@ -365,7 +374,7 @@ class CameraService:Service() {
         videoStage("video_source_check")
         // Capture a main-thread snapshot: do not read mutable lanes from IO.
         val available=lanes.mapNotNull { (id,lane)->
-            lane.source?.takeIf { it.videoState()=="recording" }?.let { id to it }
+            lane.source?.takeIf { it.canProvideClip() }?.let { id to it }
         }.toMap()
         if(available.isEmpty()){
             videoStage("waiting_finalized_mp4")
