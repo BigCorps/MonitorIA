@@ -15,7 +15,9 @@ import java.util.UUID
  * certified item count. The server validates claim + camera + terminal + zone.
  */
 internal object AndroidFiscalVideoFrames {
-    fun build(clip:File, job:JSONObject):JSONObject {
+    fun build(clip:File, job:JSONObject, paceMs:Long=0L,
+              keepWorking:()->Boolean={true}):JSONObject {
+        require(paceMs in 0L..120L)
         require(clip.isFile && clip.length()>=10_000)
         val start=Instant.parse(job.getString("clipStartsAt")).toEpochMilli()
         val end=Instant.parse(job.getString("clipEndsAt")).toEpochMilli()
@@ -50,6 +52,9 @@ internal object AndroidFiscalVideoFrames {
             var gap=1L
             var total=0
             for (i in 0 until count) {
+                // A thermal-critical / manual-stop transition interrupts
+                // optional visual extraction, never the durable MP4 or outbox.
+                check(keepWorking()){"fiscal_image_generation_suspended"}
                 val targetMs=((i+1L)*duration/(count+1L)).coerceIn(1L,duration)
                 val width=AndroidFiscalSamplingPolicy.maxWidth(i,count)
                 val maxBytes=AndroidFiscalSamplingPolicy.maxBytes(i,count)
@@ -78,6 +83,10 @@ internal object AndroidFiscalVideoFrames {
                 rows.put(JSONObject().put("evidenceId",evidenceId).put("sequence",i).put("offsetMs",offset))
                 images.put(JSONObject().put("evidenceId",evidenceId)
                     .put("imageBase64",Base64.getEncoder().encodeToString(bytes)).put("byteSize",bytes.size))
+                // During THERMAL_STATUS_SEVERE, spread 64 decode/JPEG operations
+                // across the five-minute lease. Keep the same 64 timestamps,
+                // image sizes, quality budget and single AI request.
+                if(paceMs>0 && i+1<count)Thread.sleep(paceMs)
             }
             gap=maxOf(gap,requested-previous)
             val sequence=JSONObject()

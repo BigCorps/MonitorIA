@@ -21,7 +21,9 @@ internal class PdvSaleVideoWorker(private val root:File) {
     private val uuid=Regex("[a-fA-F0-9-]{36}")
     init {require(root.isDirectory || root.mkdirs()){"video_jobs_directory_unavailable"}}
 
-    fun once(client:AgentTransport, sources:Map<String,CameraStream>):String {
+    fun once(client:AgentTransport, sources:Map<String,CameraStream>,
+             supervisedThermal:Boolean=false,
+             keepWorking:()->Boolean={true}):String {
         val payload=client.request("/api/agent/pdv/sale-clips/pending")
         require(payload.optBoolean("ok")){"video_jobs_unavailable"}
         val job=payload.optJSONObject("request")?:return "idle"
@@ -45,13 +47,28 @@ internal class PdvSaleVideoWorker(private val root:File) {
                 val durationMs=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     ?: error("video_duration_unknown")
                 if(!preview.isFile || preview.length()<1024) {
-                    val bitmap=retriever.getFrameAtTime(
-                        min(500_000L,durationMs*500L),MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    val frameAt=min(500_000L,durationMs*500L)
+                    // Preview is only 640px. Decode at that size on Android 13;
+                    // avoid allocating and scaling a full 1920x1080 frame.
+                    val originalW=retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?:0
+                    val originalH=retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?:0
+                    val previewW=if(originalW>0)min(640,originalW) else 640
+                    val previewH=if(originalW>0&&originalH>0)
+                        (originalH.toLong()*previewW/originalW).toInt().coerceAtLeast(2)
+                        else 360
+                    val bitmap=runCatching {
+                        retriever.getScaledFrameAtTime(frameAt,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,previewW,previewH)
+                    }.getOrNull() ?: retriever.getFrameAtTime(
+                        frameAt,MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                     ) ?: error("video_preview_unavailable")
                     try {
                         val w=min(640,bitmap.width)
-                        val h=(bitmap.height.toDouble()*w/bitmap.width).toInt().coerceAtLeast(2)
-                        val scaled=Bitmap.createScaledBitmap(bitmap,w,h,true)
+                        val h=(bitmap.height.toLong()*w/bitmap.width).toInt().coerceAtLeast(2)
+                        val scaled=if(w==bitmap.width && h==bitmap.height)bitmap
+                            else Bitmap.createScaledBitmap(bitmap,w,h,true)
                         try {
                             FileOutputStream(preview).use {out ->
                                 check(scaled.compress(Bitmap.CompressFormat.JPEG,80,out))
@@ -73,7 +90,9 @@ internal class PdvSaleVideoWorker(private val root:File) {
             // matching session UUID is a durable temporal receipt; otherwise
             // the video is still saved but analysis stays inconclusive.
             val visualSubmitted=runCatching {
-                val evidence=AndroidFiscalVideoFrames.build(mp4,job)
+                val evidence=AndroidFiscalVideoFrames.build(mp4,job,
+                    paceMs=if(supervisedThermal)100L else 0L,
+                    keepWorking=keepWorking)
                 val ack=client.request("/api/agent/pdv/sequences",evidence)
                 ack.optBoolean("ok") && ack.optString("status")=="queued" &&
                     ack.optString("sessionId")==requestId
