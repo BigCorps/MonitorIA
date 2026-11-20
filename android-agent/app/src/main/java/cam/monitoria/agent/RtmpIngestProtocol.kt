@@ -96,7 +96,6 @@ internal class RtmpIngestProtocol(
     private val channels=mutableMapOf<Int,Chunk>()
     private var chunkSize=128
     private var accepted=false
-    private var frameCount=0
     private var avc:AvcSequence?=null
     private var app="live"
     private var sentChunkSize=false
@@ -294,7 +293,6 @@ internal class RtmpIngestProtocol(
                             FlvAvc.frame(data,config.nalLength)?.let {sample->
                                 onProgress(RtmpProgress.FRAME)
                                 onFrame(sample,time)
-                                if(++frameCount>=10_000) return
                             }
                         }
                     }else if(data.isNotEmpty() && (data[0].toInt() and 15)==12){
