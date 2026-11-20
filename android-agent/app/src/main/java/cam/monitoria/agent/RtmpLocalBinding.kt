@@ -2,6 +2,22 @@ package cam.monitoria.agent
 
 import java.net.URI
 
+/** Decoder frame gaps must not tear down the TCP listening port.
+ * A camera that pushes to the old socket may not retry after the listener
+ * is removed. Only a failed listener itself should be recreated.
+ */
+internal enum class RtmpReceiverCondition {
+    RECEIVER_FAILED, AWAITING_CAMERA, CAMERA_CONNECTED_NO_FRAMES, FRAMES_RECENT
+}
+internal object RtmpReceiverRecovery {
+    fun condition(receiverFailed:Boolean, publisherConnected:Boolean, lastFrameAgeMs:Long):RtmpReceiverCondition =
+        when {
+            receiverFailed -> RtmpReceiverCondition.RECEIVER_FAILED
+            lastFrameAgeMs in 0..14_999 -> RtmpReceiverCondition.FRAMES_RECENT
+            publisherConnected -> RtmpReceiverCondition.CAMERA_CONNECTED_NO_FRAMES
+            else -> RtmpReceiverCondition.AWAITING_CAMERA
+        }
+}
 /** Local-only RTMP source. Configured after a decoded preview and kept in AES-GCM Vault. */
 internal data class RtmpLocalBinding(
     val receiverIp: String,
