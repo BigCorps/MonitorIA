@@ -374,7 +374,7 @@ class CameraService:Service() {
         videoStage("video_source_check")
         // Capture a main-thread snapshot: do not read mutable lanes from IO.
         val available=lanes.mapNotNull { (id,lane)->
-            lane.source?.takeIf { it.videoState()=="recording" }?.let { id to it }
+            lane.source?.takeIf { it.canProvideClip() }?.let { id to it }
         }.toMap()
         if(available.isEmpty()){
             videoStage("waiting_finalized_mp4")
