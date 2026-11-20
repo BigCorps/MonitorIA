@@ -47,6 +47,7 @@ internal class LocalRtmpPreview(private val activity:Activity) {
     private lateinit var note:TextView
     private lateinit var preview:ImageView
     @Volatile private var frames=0
+    @Volatile private var decoderProblem=false
     private val deadline=SystemClock.elapsedRealtime()+300_000L
     private lateinit var endpoint:String
     private fun status(message:String) {
@@ -148,6 +149,9 @@ internal class LocalRtmpPreview(private val activity:Activity) {
                     client.use {incoming ->
                         var cfg:AvcSequence?=null
                         var begun=false
+                        var stage=RtmpProgress.TCP
+                        decoderProblem=false
+                        status("A conexão chegou ao PDV. Verificando negociação RTMP…")
                         runCatching{
                             RtmpIngestProtocol(key,
                                 onAvc={v->cfg=v;status("Vídeo H.264 identificado. Preparando imagem no Android…")},
@@ -162,10 +166,16 @@ internal class LocalRtmpPreview(private val activity:Activity) {
                                     }
                                     if(begun)decode(video)
                                 },
-                                onState={status(it)}
+                                onState={status(it)},
+                                onProgress={stage=it}
                             ).run(incoming.getInputStream(),incoming.getOutputStream())
-                        }.onFailure {
-                            if(!closed.get()&&frames==0)status("A conexão chegou ao PDV, mas não entregou vídeo H.264 válido. Confira a chave e o formato na câmera.")
+                        }.onFailure { error ->
+                            if(!closed.get()&&frames==0) {
+                                val cause=if(decoderProblem)
+                                    "O vídeo chegou, mas houve falha no decodificador H.264 deste Android."
+                                else RtmpFailureGuide.explain(stage,error)
+                                status(cause)
+                            }
                         }
                         releaseDecoder()
                     }
@@ -196,6 +206,7 @@ internal class LocalRtmpPreview(private val activity:Activity) {
             selected.configure(format,target,null,0);selected.start();decoder=selected;true
         }catch(e:Exception){selected.release();throw e}
     }catch (_:Exception) {
+        decoderProblem=true
         status("A câmera enviou H.264, mas o decodificador do PDV não aceitou o vídeo. Tente o perfil de baixa resolução.")
         false
     }
@@ -221,6 +232,7 @@ internal class LocalRtmpPreview(private val activity:Activity) {
                 }
             }
         }catch (_:Exception) {
+            decoderProblem=true
             status("A transmissão chegou, mas a reprodução não foi concluída. Confira se o vídeo é H.264.")
             releaseDecoder()
         }
