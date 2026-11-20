@@ -152,7 +152,7 @@ def summary():
     checkpoint('jvm',observed=total,expected=64)
     require(total==64,'JVM count')
     device=0
-    for name,count in [('permission-denied',1),('device',26),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
+    for name,count in [('permission-denied',1),('device',27),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
         gate={'permission-denied':'android_permission','device':'android_device','remote-support':'android_device','upgrade-seed':'android_upgrade_seed','upgrade-verify':'android_upgrade_verify','boot':'android_boot'}[name]
         checkpoint(gate,expected=count)
         text=(APP/f'app/build/reports/instrumented/{name}.txt').read_text()

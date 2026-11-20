@@ -7,8 +7,8 @@ android {
         applicationId = "cam.monitoria.agent.privatepilot"
         minSdk = 33
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.2.12-private"
+        versionCode = 15
+        versionName = "0.2.13-private"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val signingPath = providers.environmentVariable("MONITORIA_ANDROID_SIGNING_STORE").orNull
