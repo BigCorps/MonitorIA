@@ -61,6 +61,7 @@ internal class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit
     // available memory and thermal headroom, not a fixed 15fps/640x360 pilot ceiling.
     override fun excessiveFrameRate()=false
     override fun videoState()=surface.videoState()
+    override fun canProvideClip()=surface.hasFinalizedSegment()
     override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
         surface.assembleVideoClip(startMs,endMs,requestId,workdir)
     override fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
