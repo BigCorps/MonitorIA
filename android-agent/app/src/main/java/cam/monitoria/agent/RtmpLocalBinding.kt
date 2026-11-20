@@ -10,10 +10,10 @@ internal enum class RtmpReceiverCondition {
     RECEIVER_FAILED, AWAITING_CAMERA, CAMERA_CONNECTED_NO_FRAMES, FRAMES_RECENT
 }
 internal object RtmpReceiverRecovery {
-    fun condition(receiverFailed:Boolean, publisherConnected:Boolean, lastFrameAgeMs:Long):RtmpReceiverCondition =
+    fun condition(receiverFailed:Boolean, publisherConnected:Boolean, hasDecodedFrame:Boolean, lastFrameAgeMs:Long):RtmpReceiverCondition =
         when {
             receiverFailed -> RtmpReceiverCondition.RECEIVER_FAILED
-            lastFrameAgeMs in 0..14_999 -> RtmpReceiverCondition.FRAMES_RECENT
+            hasDecodedFrame && lastFrameAgeMs in 0..14_999 -> RtmpReceiverCondition.FRAMES_RECENT
             publisherConnected -> RtmpReceiverCondition.CAMERA_CONNECTED_NO_FRAMES
             else -> RtmpReceiverCondition.AWAITING_CAMERA
         }
