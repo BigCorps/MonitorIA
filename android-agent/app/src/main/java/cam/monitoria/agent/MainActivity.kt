@@ -391,7 +391,8 @@ class MainActivity:Activity(){
                     feedback("Autorize as notificações e toque em Iniciar novamente.")
                 }
                 else->runCatching{
-                    startForegroundService(Intent(this,CameraService::class.java))
+                    startForegroundService(Intent(this,CameraService::class.java)
+                        .setAction(CameraService.MANUAL_START_ACTION))
                     autoPreferences.edit()
                         .putBoolean("autoResumeArmed",
                             autoPreferences.getBoolean("autoResumeEnabled",false))
