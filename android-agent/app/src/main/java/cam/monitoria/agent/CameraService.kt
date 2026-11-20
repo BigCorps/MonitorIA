@@ -139,7 +139,7 @@ class CameraService:Service() {
             intent?.action!=BOOT_RESUME_ACTION){
             stopSelfResult(startId);return START_NOT_STICKY
         }
-        if(intent.action==BOOT_RESUME_ACTION){
+        if(intent?.action==BOOT_RESUME_ACTION){
             val saved=runCatching {vault.read()}.getOrNull()
             val allowed=BootState.autoResumeAllowed(
                 prefs.getBoolean("autoResumeEnabled",false),
