@@ -47,6 +47,21 @@ class CoreTest {
         assertFalse(ResourceBudget.mayCapture(0,1,0,0.0,0))
         assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,Long.MAX_VALUE,0,0.0,0))
         assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,0.0,0))
+        // Supervised severe (3) is opt-in. Android critical/emergency/shutdown
+        // (4..6) and every memory/disk/queue guard are never bypassed.
+        assertTrue(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,55.0,0,
+            allowSupervisedSevere=true))
+        for(level in 4..6)assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,
+            level,0.0,0,allowSupervisedSevere=true))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,70.0,0,
+            allowSupervisedSevere=true))
+        assertFalse(ResourceBudget.mayCapture(0,1,3,0.0,0,allowSupervisedSevere=true))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,Long.MAX_VALUE,3,
+            0.0,0,allowSupervisedSevere=true))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,0.0,0,
+            availableRam=10L*1024*1024,allowSupervisedSevere=true))
+        assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,3,0.0,
+            8L*86400*1000,allowSupervisedSevere=true))
         assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,0,90.0,0))
         assertFalse(ResourceBudget.mayCapture(Long.MAX_VALUE,1,0,0.0,0,availableRam=10L*1024*1024))
     }

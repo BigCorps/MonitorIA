@@ -344,6 +344,17 @@ class MainActivity:Activity(){
             }
         }
         layout.addView(autoRestart)
+        val thermalPilot=CheckBox(this).apply {
+            text="Piloto SK210: operar com carga reduzida no estado térmico 3 (severo). Proteção crítica 4+ permanece ativa."
+            isChecked=autoPreferences.getBoolean("thermalSupervisedPilot",false)
+            setOnCheckedChangeListener {_,checked->
+                autoPreferences.edit().putBoolean("thermalSupervisedPilot",checked).apply()
+                feedback(if(checked)
+                    "Modo térmico supervisionado ativado neste PDV. CPU acima do limite reduzido e estados 4+ continuam pausando a captura. Observe se o caixa fica lento."
+                    else "Modo térmico supervisionado desativado. Captura voltará a pausar no estado 3.")
+            }
+        }
+        layout.addView(thermalPilot)
         text("Recuperação de rede: o Agent retenta autorização e reabre o receptor RTMP. Mantenha o SK210 na mesma rede da Intelbras e reserve seu IP no roteador; a câmera precisa publicar novamente após interrupção.")
         button("Iniciar monitoramento") {
             val selected=cameras.getOrNull(camera.selectedItemPosition)
@@ -380,7 +391,7 @@ class MainActivity:Activity(){
             val ram=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
             val codecs=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {it.supportedTypes.contains("video/avc")}.map {"${it.name}: "+(if(it.isEncoder)"ENCODER" else "DECODER")+" hardware=${it.isHardwareAccelerated}"}
             val power=getSystemService(PowerManager::class.java)
-            android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
+            android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\nModo térmico supervisionado=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("thermalSupervisedPilot",false)}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
         }
         button("Licenças de componentes") {android.app.AlertDialog.Builder(this).setTitle("Licenças").setMessage(assets.open("THIRD-PARTY-NOTICES.txt").bufferedReader().use {it.readText()}).setPositiveButton("Fechar",null).show()}
         text("Piloto acompanhado: nenhuma garantia de operação ininterrupta ou compatibilidade com o PDV antes da validação física. Não remova o aplicativo enquanto houver evidências na fila.")
