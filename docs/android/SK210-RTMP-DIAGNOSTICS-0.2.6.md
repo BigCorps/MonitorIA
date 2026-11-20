@@ -39,3 +39,9 @@ dependências; mesmos certificados, Gradle e testes PostgreSQL isolados,
 Android instrumentado, integridade APK/manifesto. Migration code8 apenas
 preparada, NÃO aplicada. Nenhum merge, flag, câmera, RTMP da VM ou serviço
 de produção alterado.
+
+## Controle de publicação
+A primeira execução code8 chegou ao gate `android-gates`, porém o canal privado
+não mostrou detalhes do compilador. Reexecutar somente com diagnóstico público
+sanitizado (categoria e linha, sem código/credenciais) e sem publicar APK
+quando houver qualquer falha. Nenhum comportamento da câmera foi alterado.
