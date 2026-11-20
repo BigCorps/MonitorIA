@@ -18,6 +18,6 @@ class BootReceiver:BroadcastReceiver(){
         val manager=context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(android.app.NotificationChannel(CameraService.CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))
         val open=PendingIntent.getActivity(context,0,Intent(context,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(CameraService.ID,Notification.Builder(context,CameraService.CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA pausado após reinício").setContentText("Abra o aplicativo para retomar o piloto.").setContentIntent(open).setAutoCancel(true).build())
+        manager.notify(CameraService.ID,Notification.Builder(context,CameraService.CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA Agent Android pausado").setContentText("Abra o aplicativo para retomar o piloto.").setContentIntent(open).setAutoCancel(true).build())
     }
 }
