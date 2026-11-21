@@ -260,6 +260,8 @@ test("Push, WhatsApp and SMS: one dispatch per channel and sale, paid only with 
   await activeRule(db, otherRule, "whatsapp");
   await activeRule(db, smsRule, "sms");
   await db.exec("UPDATE private.aviso_runtime SET paid_enabled=true");
+  // Coordinated release: paid channels of this kind open only after minhAi is live.
+  await db.exec("UPDATE private.aviso_pdv_paid_channels SET enabled=true");
   // Verified WhatsApp consent only: SMS has no consent yet.
   await db.exec(`INSERT INTO public.aviso_recipient_consents VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','${org}','${user}','whatsapp',NULL,now()-interval '1 day',now()-interval '1 day')`);
   await sale(db, { id: "three-channels", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
@@ -282,6 +284,44 @@ test("Push, WhatsApp and SMS: one dispatch per channel and sale, paid only with 
   await db.query("SELECT public.aviso_scan(10)");
   const channels = (await db.query<{ channel: string; n: number }>("SELECT channel,count(*)::int n FROM public.aviso_dispatches GROUP BY channel ORDER BY channel")).rows;
   assert.deepEqual(channels, [{ channel: "push", n: 2 }, { channel: "sms", n: 1 }, { channel: "whatsapp", n: 1 }]);
+});
+
+test("an SMS-only rule receives the notice; paid channels wait for the coordinated release switch", async () => {
+  const db = await fixture(); await asService(db);
+  await activeRule(db, rule, "sms");
+  await db.exec(`UPDATE private.aviso_runtime SET paid_enabled=true;
+    INSERT INTO public.aviso_recipient_consents VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','${org}','${user}','sms',NULL,now()-interval '1 day',now()-interval '1 day')`);
+  await sale(db, { id: "sms-only", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
+  // Switch closed: the candidate exists but no paid dispatch or credit reservation is created.
+  const closed = (await db.query<{ r: { enqueued: number; skipped: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r;
+  assert.deepEqual(closed, { enqueued: 0, skipped: 1 });
+  assert.equal((await db.query<{ n: number }>("SELECT count(*)::int n FROM public.intelligent_alerts WHERE alert_code='pdv_item_difference'")).rows[0]!.n, 1);
+  assert.equal((await db.query<{ n: number }>("SELECT count(*)::int n FROM public.aviso_dispatches")).rows[0]!.n, 0);
+  await db.exec("UPDATE private.aviso_pdv_paid_channels SET enabled=true");
+  const open = (await db.query<{ r: { enqueued: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r;
+  assert.equal(open.enqueued, 1);
+  assert.deepEqual((await db.query<{ channel: string }>("SELECT channel FROM public.aviso_dispatches")).rows, [{ channel: "sms" }]);
+});
+
+test("Push is never held by the paid release switch", async () => {
+  const db = await fixture(); await asService(db);
+  await activeRule(db, rule, "push");
+  await sale(db, { id: "push-only", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
+  assert.equal((await db.query<{ r: { enqueued: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r.enqueued, 1);
+});
+
+test("a rule activated after the sale never notifies that sale, even if another older rule exists", async () => {
+  const db = await fixture(); await asService(db);
+  const insertRule = (ruleId: string, activatedAgo: string) => db.exec(`UPDATE private.aviso_runtime SET delivery_enabled=true;
+    INSERT INTO public.aviso_rules(id,organization_id,name,source_kind,alert_code,camera_scope,camera_id,channel,status,created_at,activated_at)
+    VALUES('${ruleId}','${org}','Regra','intelligent','pdv_item_difference','all',NULL,'push','active',now()-interval '${activatedAgo}',now()-interval '${activatedAgo}');
+    INSERT INTO public.aviso_rule_recipients VALUES('${ruleId}','${org}','${user}',NULL);`);
+  await insertRule(rule, "1 hour");                 // old rule
+  await sale(db, { id: "before-new-rule", units: 1, seen: 4, ageMinutes: 0.5, analysisAgeMinutes: 0 }); // sale 30s ago, analysis now
+  await insertRule(otherRule, "10 seconds");        // activated AFTER the sale, BEFORE analysis and alert
+  await db.query("SELECT public.aviso_scan(10)");
+  const rules = (await db.query<{ rule_ref_id: string }>("SELECT rule_ref_id FROM public.aviso_dispatches")).rows.map(r => r.rule_ref_id);
+  assert.deepEqual(rules, [rule]);
 });
 
 test("schema accepts the kind on Push, WhatsApp and SMS and patches the opt-in RPC", async () => {

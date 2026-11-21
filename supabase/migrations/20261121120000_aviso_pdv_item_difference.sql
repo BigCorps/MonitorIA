@@ -45,8 +45,20 @@ ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_code_kind CHECK (
 -- Same channels as every other notice: Push (free), WhatsApp and SMS (1 credit
 -- each, verified phone + consent). The paid channels reuse the approved
 -- template monitoria_aviso_operacional_v1 and the existing gateway contract;
--- the minhAi gateway must accept 'pdv_item_difference' BEFORE this migration
--- is applied (see publication order in the PR).
+-- paid sends of this kind start only after the coordinated release switch
+-- private.aviso_pdv_paid_channels (below) is opened, once minhAi is live.
+
+-- Paid channels (WhatsApp/SMS) of THIS kind are released by ONE operator
+-- switch in the coordinated publication, after the minhAi gateway that
+-- accepts 'pdv_item_difference' is live. Until then no paid dispatch is
+-- enqueued (no credit reserved). Push never depends on it; other kinds never
+-- read it. Opening: UPDATE private.aviso_pdv_paid_channels SET enabled=true.
+CREATE TABLE private.aviso_pdv_paid_channels(
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ enabled boolean NOT NULL DEFAULT false,
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp());
+INSERT INTO private.aviso_pdv_paid_channels(singleton) VALUES(true);
+REVOKE ALL ON private.aviso_pdv_paid_channels FROM PUBLIC,anon,authenticated;
 
 -- 2. Idempotency: one notice candidate per fiscal receipt, forever.
 CREATE UNIQUE INDEX intelligent_alerts_pdv_item_difference_once
@@ -151,6 +163,28 @@ $$;
 REVOKE ALL ON FUNCTION private.aviso_pdv_notice_detail(text,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.aviso_pdv_notice_detail(text,uuid,uuid) TO service_role;
 
+-- Per-rule eligibility of a PDV notice at enqueue time: the SALE must follow
+-- THIS rule's creation/activation (not just any rule's), and paid channels
+-- require the coordinated release switch. Returns an existing scan skip code.
+CREATE FUNCTION private.aviso_pdv_enqueue_block(p_rule uuid, p_source uuid, p_org uuid)
+RETURNS text LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT CASE
+  WHEN NOT EXISTS(SELECT 1 FROM public.intelligent_alerts a WHERE a.id=p_source AND a.organization_id=p_org
+    AND a.alert_code='pdv_item_difference') THEN NULL
+  WHEN r.channel<>'push' AND NOT coalesce((SELECT g.enabled FROM private.aviso_pdv_paid_channels g WHERE g.singleton),false)
+    THEN 'paid_off'
+  WHEN NOT EXISTS(SELECT 1 FROM public.intelligent_alerts a
+    JOIN public.pdv_sale_clips c ON c.id=a.source_entity_id AND c.organization_id=a.organization_id
+    JOIN public.pdv_legal_sale_records s ON s.organization_id=c.organization_id AND s.branch_code=c.branch_code
+      AND s.terminal_id=c.terminal_id AND s.sale_id=c.sale_id
+    WHERE a.id=p_source AND a.organization_id=p_org
+      AND s.received_at>=greatest(r.created_at,coalesce(r.activated_at,r.created_at))) THEN 'source_stale'
+  ELSE NULL END
+ FROM public.aviso_rules r WHERE r.id=p_rule AND r.organization_id=p_org
+$$;
+REVOKE ALL ON FUNCTION private.aviso_pdv_enqueue_block(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.aviso_pdv_enqueue_block(uuid,uuid,uuid) TO service_role;
+
 -- 4. Materializer. Mirrors the dashboard visibility gates of
 -- loadPdvMonitoringSales (connection, read budget, enabled branch checkpoint,
 -- unique active binding of branch+terminal, paired camera, valid entitlement,
@@ -237,7 +271,7 @@ BEGIN
        AND upper(other.terminal_id)=upper(b.terminal_id) AND other.id<>b.id)
    AND EXISTS (SELECT 1 FROM public.aviso_rules r WHERE r.organization_id=c.organization_id
      AND r.alert_code='pdv_item_difference' AND r.source_kind='intelligent'
-     AND r.channel IN ('push','whatsapp') AND r.status='active'
+     AND r.channel IN ('push','whatsapp','sms') AND r.status='active'
      AND (r.camera_scope='all' OR (r.camera_scope='camera' AND r.camera_id=c.camera_id))
      -- No retroactive notice: both the sale and its analysis follow activation.
      AND s.received_at>=greatest(r.created_at,coalesce(r.activated_at,r.created_at))
@@ -300,6 +334,16 @@ $$||target);
  IF (length(definition)-length(replace(definition,target,'')))/length(target)<>1 THEN RAISE EXCEPTION 'pdv_notice_begin_send_patch_target_mismatch'; END IF;
  EXECUTE replace(definition,target,$$'consentReference',q.consent_id,
  'detail',private.aviso_pdv_notice_detail(d.source_kind,d.source_id,d.organization_id))$$);
+
+
+ -- Enqueue (PDV kind only): per-rule "sale after activation" and paid release switch.
+ definition:=pg_get_functiondef('public.aviso_enqueue(uuid,uuid,uuid)'::regprocedure);
+ target:=$$if not private.aviso_evidence_valid(r.source_kind,p_source,r.organization_id,s.camera_id) then raise exception 'evidence_unavailable'; end if;$$;
+ IF (length(definition)-length(replace(definition,target,'')))/length(target)<>1 THEN RAISE EXCEPTION 'pdv_notice_enqueue_patch_target_mismatch'; END IF;
+ EXECUTE replace(definition,target,target||$$
+ if r.alert_code='pdv_item_difference' and private.aviso_pdv_enqueue_block(r.id,p_source,r.organization_id) is not null then
+  raise exception '%',private.aviso_pdv_enqueue_block(r.id,p_source,r.organization_id);
+ end if;$$);
 
  -- Customer opt-in RPC: accept the new kind on Push, WhatsApp or SMS.
  definition:=pg_get_functiondef('public.aviso_create_and_activate_self(uuid,text,text,text,uuid,text,text,integer,integer)'::regprocedure);
