@@ -1,5 +1,4 @@
 import {
-  copyFile,
   mkdir,
   readFile,
   readdir,
@@ -13,10 +12,12 @@ import path from "node:path";
 import { CircularClipBuffer } from "../clip-buffer.js";
 import {
   CameraTimeline,
+  withEvidenceWorker,
   type TimelineBuiltClip,
   type TimelineClipRequest,
 } from "../v102/timeline.js";
-import { protectVideoFiles } from "../v102/disk-budget.js";
+import { protectVideoFiles, withProtectedVideoFiles, removeVideoPathWhenUnused } from "../v102/disk-budget.js";
+import { closedPinningSourcesV103, persistClosedPinnedSegmentV103, requirePinnedWriteReserveV103 } from "./pinning-storage-safety.js";
 
 type TimelineSegmentLike = {
   path: string;
@@ -59,7 +60,6 @@ type PinSession = {
 
 const PIN_INTERVAL_MS = 4_000;
 const PIN_KEEP_MS = 2 * 60 * 60_000;
-const STALE_DELETE_MS = 24 * 60 * 60_000;
 const SEGMENT_MARGIN_MS = 5_000;
 
 const eligibleTimelines = new WeakSet<CameraTimeline>();
@@ -69,6 +69,7 @@ const restoredReleases =
   new WeakMap<CameraTimeline, Map<string, Array<() => void>>>();
 
 let installed = false;
+let lastDiskReserveWarningMs = 0;
 
 function safeId(value: string) {
   return value.replace(/[^a-zA-Z0-9-]/g, "");
@@ -180,6 +181,29 @@ function manifestFromSession(
         left.startedAt - right.startedAt,
     ),
   };
+}
+
+export function canUsePinnedEvidenceOnDemandV103(
+  segments: ReadonlyArray<Pick<PinnedSegment, "startedAt" | "modifiedAt">>,
+  clipStartsAtMs: number,
+  clipEndsAtMs: number,
+): boolean {
+  if (!Number.isFinite(clipStartsAtMs) || !Number.isFinite(clipEndsAtMs) ||
+      clipEndsAtMs <= clipStartsAtMs) return false;
+  const selected = segments.filter(s =>
+    Number.isFinite(s.startedAt) && Number.isFinite(s.modifiedAt) &&
+    s.modifiedAt > s.startedAt &&
+    segmentBelongsToEventWindowV103(s, clipStartsAtMs, clipEndsAtMs),
+  ).sort((a,b) => a.startedAt - b.startedAt);
+  if (!selected.length) return false;
+  if (selected[0]!.startedAt > clipStartsAtMs + SEGMENT_MARGIN_MS) return false;
+  if (selected[selected.length - 1]!.modifiedAt < clipEndsAtMs - 1_000) return false;
+  let through = selected[0]!.modifiedAt;
+  for (const segment of selected.slice(1)) {
+    if (segment.startedAt > through + SEGMENT_MARGIN_MS) return false;
+    through = Math.max(through, segment.modifiedAt);
+  }
+  return true;
 }
 
 async function timelineSegments(
@@ -299,65 +323,77 @@ async function pinThrough(
     return;
   }
 
-  const segments =
-    await timelineSegments(timeline);
+  return withProtectedVideoFiles([String((timeline as any).directory ?? ""), session.directory].filter(Boolean), async () => {
+    const segments =
+      await timelineSegments(timeline);
+    const sourceDir = String((timeline as any).directory ?? "");
+    const currentFileNames = sourceDir
+      ? await readdir(sourceDir).catch(() => [] as string[])
+      : [] as string[];
+    const closed = closedPinningSourcesV103(segments, currentFileNames);
 
-  const selected = segments.filter(
-    (segment) =>
-      segmentBelongsToEventWindowV103(
-        segment,
-        startMs,
-        throughMs,
-      ),
-  );
-
-  for (const segment of selected) {
-    const key = `${segment.startedAt}:${segment.name}`;
-    if (session.copied.has(key)) continue;
-
-    const destination = path.join(
-      session.directory,
-      path.basename(segment.name),
+    const selected = closed.filter(
+      (segment) =>
+        segmentBelongsToEventWindowV103(
+          segment,
+          startMs,
+          throughMs,
+        ),
     );
 
-    const releaseSource =
-      protectVideoFiles([segment.path]);
+    for (const segment of selected) {
+      const key = `${segment.startedAt}:${segment.name}`;
+      if (session.copied.has(key)) continue;
 
-    try {
-      await copyFile(
-        segment.path,
-        destination,
+      const destination = path.join(
+        session.directory,
+        path.basename(segment.name),
       );
-      const info = await stat(destination);
 
-      const pinned: PinnedSegment = {
-        file: path.basename(destination),
-        name: segment.name,
-        bytes: info.size,
-        modifiedAt: segment.modifiedAt,
-        startedAt: segment.startedAt,
-      };
+      const releaseSource =
+        protectVideoFiles([segment.path]);
 
-      session.copied.set(key, pinned);
+      try {
+        if (process.env.MONITORIA_PINNING_DISK_GUARD === "true") {
+          await requirePinnedWriteReserveV103(session.directory, segment.bytes);
+        }
+        await persistClosedPinnedSegmentV103(
+          segment.path,
+          destination,
+          process.env.MONITORIA_PINNING_USE_HARDLINKS === "true" &&
+            /^\d{13}-\d{6}\.ts$/i.test(segment.name),
+        );
+        const info = await stat(destination);
 
-      const releaseDestination =
-        protectVideoFiles([destination]);
-      session.releases.set(
-        destination,
-        releaseDestination,
-      );
-    } finally {
-      releaseSource();
+        const pinned: PinnedSegment = {
+          file: path.basename(destination),
+          name: segment.name,
+          bytes: info.size,
+          modifiedAt: segment.modifiedAt,
+          startedAt: segment.startedAt,
+        };
+
+        session.copied.set(key, pinned);
+
+        const releaseDestination =
+          protectVideoFiles([destination]);
+        session.releases.set(
+          destination,
+          releaseDestination,
+        );
+      } finally {
+        releaseSource();
+      }
     }
-  }
 
-  await atomicJson(
-    session.manifestPath,
-    manifestFromSession(
-      session,
-      throughAt,
-    ),
-  );
+    await atomicJson(
+      session.manifestPath,
+      manifestFromSession(
+        session,
+        throughAt,
+      ),
+    );
+  });
 }
 
 function queuePin(
@@ -375,13 +411,18 @@ function queuePin(
       ),
     )
     .catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message === "pinning_disk_reserve_exhausted") {
+        // One warning per minute across active sessions, not one per event
+        // every four seconds while the shared filesystem is under pressure.
+        if (Date.now() - lastDiskReserveWarningMs < 60_000) return;
+        lastDiskReserveWarningMs = Date.now();
+        timelineLog(timeline, "Espaço reservado da VM atingido; novas cópias de vídeo fixado pausadas. Evidências antigas preservadas.");
+        return;
+      }
       timelineLog(
         timeline,
-        `Proteção antecipada ${session.eventId} será tentada novamente: ${
-          error instanceof Error
-            ? error.message
-            : String(error)
-        }`,
+        `Proteção antecipada ${session.eventId} será tentada novamente: ${message}`,
       );
     });
 
@@ -536,80 +577,84 @@ async function buildFromPinnedSources(
   timeline: CameraTimeline,
   request: TimelineClipRequest,
 ): Promise<TimelineBuiltClip | null> {
-  const loaded =
-    await readPinnedManifest(
+  return withProtectedVideoFiles([pinDirectory(timeline, request.eventId)], async () => {
+    timeline.videoWorkSignal(request.signal).throwIfAborted();
+    const loaded =
+      await readPinnedManifest(
+        timeline,
+        request.eventId,
+      );
+    if (!loaded) return null;
+
+    const startMs =
+      Date.parse(request.clipStartsAt);
+    const endMs =
+      Date.parse(request.clipEndsAt);
+
+    const selected: TimelineSegmentLike[] = [];
+
+    for (const segment of loaded.manifest.segments) {
+      if (
+        !segmentBelongsToEventWindowV103(
+          segment,
+          startMs,
+          endMs,
+        )
+      ) {
+        continue;
+      }
+
+      const full = path.join(
+        loaded.directory,
+        path.basename(segment.file),
+      );
+
+      try {
+        const info = await stat(full);
+        if (info.size <= 0) continue;
+
+        selected.push({
+          path: full,
+          name: segment.name,
+          bytes: info.size,
+          modifiedAt: segment.modifiedAt,
+          startedAt: segment.startedAt,
+        });
+      } catch {
+        // Uma cópia incompleta não invalida as outras.
+      }
+    }
+
+    selected.sort(
+      (left, right) =>
+        left.startedAt - right.startedAt,
+    );
+
+    if (!selected.length) {
+      return null;
+    }
+
+    const builder =
+      (timeline as any).buildClipFromSegments;
+
+    if (typeof builder !== "function") {
+      throw new Error(
+        "v103_build_clip_from_segments_contract_missing",
+      );
+    }
+
+    timelineLog(
       timeline,
-      request.eventId,
-    );
-  if (!loaded) return null;
-
-  const startMs =
-    Date.parse(request.clipStartsAt);
-  const endMs =
-    Date.parse(request.clipEndsAt);
-
-  const selected: TimelineSegmentLike[] = [];
-
-  for (const segment of loaded.manifest.segments) {
-    if (
-      !segmentBelongsToEventWindowV103(
-        segment,
-        startMs,
-        endMs,
-      )
-    ) {
-      continue;
-    }
-
-    const full = path.join(
-      loaded.directory,
-      path.basename(segment.file),
+      `Gerando vídeo ${request.eventId} a partir de ${selected.length} segmento(s) fixados durante o acontecimento.`,
     );
 
-    try {
-      const info = await stat(full);
-      if (info.size <= 0) continue;
-
-      selected.push({
-        path: full,
-        name: segment.name,
-        bytes: info.size,
-        modifiedAt: segment.modifiedAt,
-        startedAt: segment.startedAt,
-      });
-    } catch {
-      // Uma cópia incompleta não invalida as outras.
-    }
-  }
-
-  selected.sort(
-    (left, right) =>
-      left.startedAt - right.startedAt,
-  );
-
-  if (!selected.length) {
-    return null;
-  }
-
-  const builder =
-    (timeline as any).buildClipFromSegments;
-
-  if (typeof builder !== "function") {
-    throw new Error(
-      "v103_build_clip_from_segments_contract_missing",
-    );
-  }
-
-  timelineLog(
-    timeline,
-    `Gerando vídeo ${request.eventId} a partir de ${selected.length} segmento(s) fixados durante o acontecimento.`,
-  );
-
-  return builder.call(
-    timeline,
-    request,
-    selected,
-  ) as Promise<TimelineBuiltClip>;
+    // Pinned evidence uses the same FIFO admission control as normal clip jobs.
+    return withProtectedVideoFiles(selected.map(segment => segment.path), () => withEvidenceWorker(() => builder.call(
+      timeline,
+      request,
+      selected,
+    ) as Promise<TimelineBuiltClip>, timeline.videoWorkSignal(request.signal)));
+  });
 }
 
 async function releaseSession(
@@ -655,20 +700,21 @@ async function releaseSession(
 
   if (removeDirectory) {
     try {
-      await rm(
-        pinDirectory(timeline, eventId),
+      const directory = pinDirectory(timeline, eventId);
+      await removeVideoPathWhenUnused(directory, () => rm(
+        directory,
         {
           recursive: true,
           force: true,
         },
-      );
+      ));
     } catch {
       // Diretório já removido.
     }
   }
 }
 
-async function restorePinnedProtection(
+export async function restorePinnedProtection(
   timeline: CameraTimeline,
 ) {
   const root = evidenceRoot(timeline);
@@ -729,14 +775,10 @@ async function restorePinnedProtection(
       ? Date.now() - updatedAt
       : Number.POSITIVE_INFINITY;
 
-    if (ageMs > STALE_DELETE_MS) {
-      await rm(directory, {
-        recursive: true,
-        force: true,
-      }).catch(() => undefined);
-      continue;
-    }
-
+    // A local event ACK is not a cloud clip ACK. A stale manifest can still
+    // be the only surviving footage for a pending clip. Never delete durable
+    // .pinning from this startup recovery path. It is removed on successful
+    // clip completion, or by a separately audited evidence lifecycle.
     if (ageMs > PIN_KEEP_MS) {
       continue;
     }
@@ -941,6 +983,37 @@ export function installV103EarlyEvidencePinning() {
           session,
           window.clipEndsAt,
         );
+
+        // Opt-in only: when durable .pinning already covers the complete video
+        // window, defer encoding until the cloud claims the clip. This avoids
+        // encoding every event twice and lets clip delivery catch up. No source
+        // is deleted and incomplete pinning continues through the old path.
+        if (process.env.MONITORIA_LAZY_PINNED_EVIDENCE === "true") {
+          const stored = await readPinnedManifest(this, eventId);
+          const chosen = stored?.manifest.segments.filter(segment =>
+            segmentBelongsToEventWindowV103(
+              segment,
+              Date.parse(window.clipStartsAt),
+              Date.parse(window.clipEndsAt),
+            ),
+          ) ?? [];
+          if (stored && canUsePinnedEvidenceOnDemandV103(
+            chosen,
+            Date.parse(window.clipStartsAt),
+            Date.parse(window.clipEndsAt),
+          )) {
+            const copiesExist = await Promise.all(chosen.map(async segment => {
+              try {
+                const info = await stat(path.join(stored.directory, path.basename(segment.file)));
+                return info.isFile() && info.size > 0;
+              } catch { return false; }
+            }));
+            if (copiesExist.every(Boolean)) {
+              timelineLog(this, "Fontes de vídeo fixadas; codificação adiada até o pedido de upload.");
+              return;
+            }
+          }
+        }
       }
 
       // O builder homologado da 1.0.2 continua sendo a primeira escolha.
@@ -997,10 +1070,14 @@ export function installV103EarlyEvidencePinning() {
           await buildFromPinnedSources(
             timeline,
             {
+              signal: request.signal,
               requestId:
                 request.requestId,
+              // .pinning is indexed by the LOCAL Agent event ID, not the
+              // server-side event UUID. Cloud and local IDs are distinct for
+              // all current Emerson pending clip requests.
               eventId:
-                request.eventId,
+                String(request.agentEventId),
               clipStartsAt:
                 request.clipStartsAt,
               clipEndsAt:

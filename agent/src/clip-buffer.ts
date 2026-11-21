@@ -50,7 +50,8 @@ export class CircularClipBuffer {
     return this.timeline.preservedClip(agentEventId);
   }
 
-  async buildClip(request: ClipUploadRequest | (ClipUploadRequest & { claimToken?: string; agentEventId?: string })) {
+  async buildClip(request: ClipUploadRequest & { signal?: AbortSignal; claimToken?: string; agentEventId?: string }) {
+    request.signal?.throwIfAborted();
     if (!this.timeline) throw new Error("A timeline de vídeo não está disponível.");
     const agentEventId = "agentEventId" in request ? request.agentEventId : undefined;
     if (agentEventId) {
@@ -58,6 +59,7 @@ export class CircularClipBuffer {
       if (preserved) return preserved;
     }
     return this.timeline.buildClip({
+      signal: request.signal,
       requestId: request.requestId,
       eventId: request.eventId,
       clipStartsAt: request.clipStartsAt,

@@ -445,13 +445,16 @@ export async function submitCameraEvent(
 export async function uploadClipToSignedUrl(
   signedUrl: string,
   filePath: string,
+  signal?: AbortSignal,
 ) {
   const target = new URL(signedUrl);
   if (target.protocol !== "https:") {
     throw new Error("A URL assinada do clipe não usa HTTPS.");
   }
 
-  const bytes = await readFile(filePath);
+  signal?.throwIfAborted();
+  const bytes = await readFile(filePath, signal ? { signal } : undefined);
+  signal?.throwIfAborted();
   const body = new FormData();
   body.append(
     "file",
@@ -461,14 +464,17 @@ export async function uploadClipToSignedUrl(
   body.append("cacheControl", "3600");
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 300_000);
+  const timer = setTimeout(() => controller.abort(new Error("clip_upload_timeout")), 300_000);
+  const uploadSignal = signal
+    ? AbortSignal.any([signal, controller.signal])
+    : controller.signal;
 
   try {
     const response = await fetch(target, {
       method: "PUT",
       headers: { "x-upsert": "true" },
       body,
-      signal: controller.signal,
+      signal: uploadSignal,
     });
 
     if (!response.ok) {

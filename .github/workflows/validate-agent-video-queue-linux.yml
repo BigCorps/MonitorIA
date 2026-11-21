@@ -1,0 +1,163 @@
+name: Validate Agent video queue Linux (isolated)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent/src/v102/**"
+      - "agent/src/v103/**"
+      - "test/agent-video-work-queue.test.ts"
+      - "test/agent-video-source-lifetime.test.ts"
+      - "test/agent-video-openh264-lab.test.ts"
+      - "test/agent-clip-backlog-safety.test.ts"
+      - "test/agent-pinning-disk-safety.test.ts"
+      - "agent/src/clip-buffer.ts"
+      - ".github/workflows/validate-agent-video-queue-linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-queue-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-standard-agent:
+    name: Standard Agent v1.0.6 offline, FIFO and FFmpeg
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout without retained credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Bun 1.3.14
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+          no-cache: true
+
+      - name: Install pinned project dependencies
+        run: npm ci
+
+      - name: Typecheck complete Agent
+        run: npx tsc --noEmit -p agent/tsconfig.json
+
+      - name: Install sandbox FFmpeg for synthetic test only
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+          command -v ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: Real-process FIFO test without RTSP or customer data
+        run: |
+          set -euo pipefail
+          node --import tsx --test test/agent-video-work-queue.test.ts test/agent-video-source-lifetime.test.ts test/agent-clip-backlog-safety.test.ts test/agent-pinning-disk-safety.test.ts
+
+      - name: Checkout exact PR source before candidate build
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Restore pinned dependencies after clean checkout
+        run: npm ci
+
+      - name: Typecheck exact PR source
+        run: npx tsc --noEmit -p agent/tsconfig.json
+
+      - name: Build standard Linux v1.0.6 Agent (not PDV pilot)
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          bun build ./src/index-v106.ts --compile \
+            --no-compile-autoload-dotenv \
+            --no-compile-autoload-bunfig \
+            --target=bun-linux-x64-baseline \
+            --outfile "${{ runner.temp }}/monitoria-agent-canary"
+          chmod +x "${{ runner.temp }}/monitoria-agent-canary"
+          "${{ runner.temp }}/monitoria-agent-canary" self-test | tee "${{ runner.temp }}/agent-self-test.txt"
+          grep -q 'Autoteste MonitorIA Agent v1.0.6 aprovado' "${{ runner.temp }}/agent-self-test.txt"
+
+      - name: Record candidate provenance and SHA without publishing a release
+        run: |
+          set -euo pipefail
+          printf 'Source HEAD: %s\n' "$(git rev-parse HEAD)"
+          sha256sum "${{ runner.temp }}/monitoria-agent-canary"
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" > "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt"
+          sha256sum "${{ runner.temp }}/monitoria-agent-canary" >> "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt"
+          echo "Offline CI only: no camera, service, RTSP, PDV or VM changed."
+
+
+  private-emerson-canary:
+    name: Private draft canary (only trusted PR #151 branch)
+    needs: offline-standard-agent
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/agent-video-concurrency-gate' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact, trusted PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Bun 1.3.14
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+          no-cache: true
+
+      - name: Install pinned dependencies
+        run: npm ci
+
+      - name: Compile and self-test private Linux candidate
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          bun build ./src/index-v106.ts --compile \
+            --no-compile-autoload-dotenv \
+            --no-compile-autoload-bunfig \
+            --target=bun-linux-x64-baseline \
+            --outfile "${{ runner.temp }}/monitoria-agent-emerson"
+          chmod +x "${{ runner.temp }}/monitoria-agent-emerson"
+          "${{ runner.temp }}/monitoria-agent-emerson" self-test | tee "${{ runner.temp }}/agent-self-test.txt"
+          grep -q 'Autoteste MonitorIA Agent v1.0.6 aprovado' "${{ runner.temp }}/agent-self-test.txt"
+
+      - name: Private draft release for manual Emerson pilot only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          head_sha="$(git rev-parse HEAD)"
+          test "$head_sha" = "${{ github.event.pull_request.head.sha }}"
+          tag="emerson-pr151-${head_sha:0:12}"
+          printf 'source_commit=%s\n' "$head_sha" > "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt"
+          sha256sum "${{ runner.temp }}/monitoria-agent-emerson" >> "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Private draft already exists for exact commit $head_sha"
+          else
+            gh release create "$tag" \
+              "${{ runner.temp }}/monitoria-agent-emerson#monitoria-agent-emerson" \
+              "${{ runner.temp }}/monitoria-emerson-canary-provenance.txt#provenance.txt" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --target "$head_sha" \
+              --title "PRIVATE - Emerson PR151 canary $head_sha" \
+              --notes "PRIVATE draft for isolated Emerson VM pilot only. Not public, not a production rollout, not for Dreams Food. Download only after checking SHA256 and preserving rollback."
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,url,tagName
+          echo "No VM touched; no Vercel production deployment; no public release."
