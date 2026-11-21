@@ -145,3 +145,51 @@ test("contrato da timeline 1.0.3 mantém GOP variável e JPEG somente após fech
   assert.ok(contract.jpegRetryAttempts >= 2);
   assert.ok(contract.extendedWaitMs >= 15_000);
 });
+
+test("falha de cobertura registra alvo e distância dos TS fechados sem divulgar caminhos", async () => {
+  const { CameraTimeline } = await import("../agent/src/v102/timeline.js");
+  const { installV103TimelineSegmentTiming } = await import("../agent/src/v103/timeline-segment-timing.js");
+  installV103TimelineSegmentTiming();
+  const timeline = new CameraTimeline({
+    cameraId: "synthetic", cameraName: "synthetic", ffmpegPath: "unused", rtspUrl: "",
+    captureIntervalSeconds: 1, log: () => {},
+  });
+  const target = Date.now() - 5_000;
+  Object.assign(timeline, { waitForSegments: async () => [
+    { path: "/private/source.ts", startedAt: target - 7_000, modifiedAt: target - 4_000 },
+    { path: "/private/source.ts", startedAt: target + 3_000, modifiedAt: target + 6_000 },
+  ] });
+  const at = new Date(target).toISOString();
+  await assert.rejects(timeline.captureAt(at), (error: Error) => {
+    assert.ok(error.message.includes(at));
+    assert.match(error.message, /"closedCount":2,"beforeMs":4000,"afterMs":3000/);
+    assert.doesNotMatch(error.message, /private|source\.ts/);
+    return true;
+  });
+  await assert.rejects(timeline.captureAt(at), (error: Error) => {
+    assert.doesNotMatch(error.message, /timeline_coverage/);
+    return true;
+  });
+});
+
+test("JPEG protege o TS durante o preparo do diretório e libera após erro", async () => {
+  const { CameraTimeline } = await import("../agent/src/v102/timeline.js");
+  const { isVideoPathProtected } = await import("../agent/src/v102/disk-budget.js");
+  const { installV103TimelineSegmentTiming } = await import("../agent/src/v103/timeline-segment-timing.js");
+  installV103TimelineSegmentTiming();
+  const timeline = new CameraTimeline({
+    cameraId: "synthetic", cameraName: "synthetic", ffmpegPath: "unused", rtspUrl: "",
+    captureIntervalSeconds: 1, log: () => {},
+  });
+  const target = Date.now();
+  const source = "/synthetic/jpeg-capture-source.ts";
+  Object.assign(timeline, { waitForSegments: async () => [
+    { path: source, startedAt: target - 1_500, modifiedAt: target + 1_500 },
+  ] });
+  Object.defineProperty(timeline, "dataRoot", { get() {
+    assert.equal(isVideoPathProtected(source), true);
+    throw new Error("synthetic setup failure");
+  } });
+  await assert.rejects(timeline.captureAt(new Date(target).toISOString()), /synthetic setup failure/);
+  assert.equal(isVideoPathProtected(source), false);
+});
