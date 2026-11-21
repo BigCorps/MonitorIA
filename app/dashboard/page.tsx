@@ -25,6 +25,8 @@ import { getOrganizationSourceContext } from "@/src/lib/source-context";
 import { FirstRunSetup } from "./first-run-setup";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
+import { getDashboardPeriodNotice } from "@/src/lib/dashboard-period";
+import { DashboardPeriodRemaining } from "./dashboard-period-remaining";
 import {
   getFirstRunStatusAction,
 } from "./first-run-status";
@@ -130,6 +132,9 @@ export default async function DashboardPage({ searchParams }: Props) {
     }
   }
 
+  const periodNotice = await getDashboardPeriodNotice(organization.id);
+  const periodRenderedAt = new Date().toISOString();
+
   // A página comercial apresenta apenas o monitoramento contínuo.
   // A análise avulsa permanece exclusiva da jornada de primeiro acesso.
   const progress = [true, sourceContext.liveCameraCount > 0, sourceContext.agentCount > 0];
@@ -209,6 +214,39 @@ export default async function DashboardPage({ searchParams }: Props) {
               </Link>
             ) : null}
           </div>
+        ) : null}
+
+        {periodNotice ? (
+          <section
+            className={styles.periodBanner}
+            data-urgent={Date.parse(periodNotice.expiresAt) - Date.now() <= 24 * 60 * 60 * 1000}
+            aria-label="Vencimento do seu período"
+          >
+            <div className={styles.periodBannerCopy}>
+              <span>{periodNotice.title}</span>
+              <p>
+                Vencimento em{" "}
+                {new Intl.DateTimeFormat("pt-BR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: site.timezone,
+                }).format(new Date(periodNotice.expiresAt))}
+              </p>
+            </div>
+            <div className={styles.periodBannerActions}>
+              <div className={styles.periodTimer}>
+                <small>Tempo restante</small>
+                <DashboardPeriodRemaining
+                  expiresAt={periodNotice.expiresAt}
+                  renderedAt={periodRenderedAt}
+                />
+              </div>
+              <Link href={periodNotice.detailsHref}>Ver plano</Link>
+            </div>
+          </section>
         ) : null}
 
         <AgentStorageWarning warnings={diskWarnings} />
