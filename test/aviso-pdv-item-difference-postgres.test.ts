@@ -239,12 +239,9 @@ test("scan enqueues once per sale and recipient, with clip-based evidence, recei
     `SELECT public.aviso_evidence_receipt('${dispatches[0]!.evidence_receipt_id}','${org}') r`)).rows[0]!.r, null);
 });
 
-test("existing limits and paid gates still apply: daily limit and WhatsApp without paid gate", async () => {
+test("existing limits and paid gates still apply: daily limit and paid channels without paid gate", async () => {
   const db = await fixture(); await asService(db);
   await activeRule(db, rule, "push", "1");
-  // WhatsApp for this kind is closed until the gateway receiver is confirmed.
-  await assert.rejects(activeRule(db, otherRule, "whatsapp"), /aviso_pdv_whatsapp_not_ready/);
-  await db.exec("UPDATE private.aviso_pdv_notice_gate SET whatsapp_enabled=true");
   await activeRule(db, otherRule, "whatsapp");
   await sale(db, { id: "a", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
   await sale(db, { id: "b", units: 2, seen: 5, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
@@ -256,19 +253,53 @@ test("existing limits and paid gates still apply: daily limit and WhatsApp witho
   assert.deepEqual(rows.map(r => r.channel), ["push"]);
 });
 
-test("schema accepts the kind only for Push/WhatsApp and patches the opt-in RPC", async () => {
+test("Push, WhatsApp and SMS: one dispatch per channel and sale, paid only with verified consent", async () => {
+  const db = await fixture(); await asService(db);
+  const smsRule = "88888888-8888-4888-8888-8888888888cc";
+  await activeRule(db, rule, "push");
+  await activeRule(db, otherRule, "whatsapp");
+  await activeRule(db, smsRule, "sms");
+  await db.exec("UPDATE private.aviso_runtime SET paid_enabled=true");
+  // Verified WhatsApp consent only: SMS has no consent yet.
+  await db.exec(`INSERT INTO public.aviso_recipient_consents VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','${org}','${user}','whatsapp',NULL,now()-interval '1 day',now()-interval '1 day')`);
+  await sale(db, { id: "three-channels", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
+  const first = (await db.query<{ r: { enqueued: number; skipped: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r;
+  assert.deepEqual(first, { enqueued: 2, skipped: 1 }, "SMS skipped: consent_missing");
+  await db.exec(`INSERT INTO public.aviso_recipient_consents VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','${org}','${user}','sms',NULL,now()-interval '1 day',now()-interval '1 day')`);
+  const second = (await db.query<{ r: { enqueued: number; skipped: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r;
+  assert.equal(second.enqueued, 1);
+  const third = (await db.query<{ r: { enqueued: number; skipped: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r;
+  assert.equal(third.enqueued, 0, "never duplicated");
+  const rows = (await db.query<{ channel: string; consent_id: string | null; binding_id: string | null }>(
+    `SELECT d.channel,o.consent_id,o.binding_id FROM public.aviso_dispatches d JOIN private.aviso_outbox o ON o.dispatch_id=d.id ORDER BY d.channel`)).rows;
+  assert.deepEqual(rows.map(r => r.channel), ["push", "sms", "whatsapp"]);
+  assert.ok(rows.find(r => r.channel === "push")!.binding_id && !rows.find(r => r.channel === "push")!.consent_id);
+  assert.equal(rows.find(r => r.channel === "whatsapp")!.consent_id, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  assert.equal(rows.find(r => r.channel === "sms")!.consent_id, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+  // Revoked consent blocks a NEW paid dispatch.
+  await db.exec("UPDATE public.aviso_recipient_consents SET revoked_at=now()");
+  await sale(db, { id: "after-revocation", units: 1, seen: 3, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
+  await db.query("SELECT public.aviso_scan(10)");
+  const channels = (await db.query<{ channel: string; n: number }>("SELECT channel,count(*)::int n FROM public.aviso_dispatches GROUP BY channel ORDER BY channel")).rows;
+  assert.deepEqual(channels, [{ channel: "push", n: 2 }, { channel: "sms", n: 1 }, { channel: "whatsapp", n: 1 }]);
+});
+
+test("schema accepts the kind on Push, WhatsApp and SMS and patches the opt-in RPC", async () => {
   const db = await fixture();
-  await assert.rejects(db.exec(`INSERT INTO public.aviso_rules(organization_id,name,source_kind,alert_code,camera_scope,channel,status)
-    VALUES('${org}','sms','intelligent','pdv_item_difference','all','sms','draft')`), /aviso_pdv_item_difference_push_or_whatsapp/);
+  for (const channel of ["push", "whatsapp", "sms"])
+    await db.exec(`INSERT INTO public.aviso_rules(organization_id,name,source_kind,alert_code,camera_scope,channel,status)
+      VALUES('${org}','${channel}','intelligent','pdv_item_difference','all','${channel}','draft')`);
   await assert.rejects(db.exec(`INSERT INTO public.aviso_rules(organization_id,name,source_kind,alert_code,camera_scope,channel,status)
     VALUES('${org}','op','operational','pdv_item_difference','all','push','draft')`), /aviso_code_kind/);
   await db.exec(`SELECT set_config('test.uid','${user}',false)`);
-  await assert.rejects(db.query(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','whatsapp',0,0)`), /aviso_pdv_whatsapp_not_ready/);
-  const created = (await db.query<{ r: { status: string } }>(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','push',0,0) r`)).rows[0]!.r;
-  assert.ok(["active", "draft"].includes(created.status));
-  await assert.rejects(db.query(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','sms',0,0)`), /aviso_rule_invalid/);
+  for (const channel of ["push", "whatsapp", "sms"]) {
+    const created = (await db.query<{ r: { status: string } }>(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','${channel}',0,0) r`)).rows[0]!.r;
+    assert.ok(["active", "draft"].includes(created.status));
+  }
+  // probable_child keeps its existing SMS prohibition.
+  await assert.rejects(db.query(`SELECT public.aviso_create_and_activate_self('${org}','Criança','probable_child','intelligent',NULL,'all','sms',0,0)`), /aviso_rule_invalid/);
   // Rules start as draft: the RPC never activates without the existing authorization path.
-  assert.equal((await db.query<{ status: string }>("SELECT status FROM public.aviso_rules")).rows[0]!.status, "draft");
+  assert.deepEqual((await db.query<{ status: string }>("SELECT DISTINCT status FROM public.aviso_rules")).rows, [{ status: "draft" }]);
 });
 
 test("server-environment authorization is fail-closed for generation and delivery of PDV notices only", async () => {

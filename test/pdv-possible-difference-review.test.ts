@@ -198,15 +198,16 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
   assert.ok(leftOnly.sales.length > 0 && leftOnly.sales.every(s => s.terminalId === left));
 });
 
-test("Avisos catalog offers the PDV difference kind by Push/WhatsApp with a data-minimal Push text and authorized link", () => {
+test("Avisos catalog offers the PDV difference kind by Push/WhatsApp/SMS with a data-minimal Push text and authorized link", () => {
   const kind = getAvisoKind("pdv_item_difference");
   assert.equal(kind?.label, "Possível diferença entre produtos observados e registrados no caixa");
   assert.equal(kind?.source, "intelligent");
-  assert.equal(AVISO_LABELS.pdv_item_difference, kind?.label);
+  // WhatsApp/SMS template {{1}}: identical in MonitorIA and minhAi, marked as an estimate.
+  assert.equal(AVISO_LABELS.pdv_item_difference, "Possível diferença no caixa (estimativa visual)");
   const base = { name: "Diferença no caixa", alertCode: "pdv_item_difference", cameraId: "all", cooldownMinutes: 0, dailyLimit: 0, monthlyCreditLimit: 0 };
   assert.equal(AvisoRuleInput.safeParse({ ...base, channel: "push" }).success, true);
   assert.equal(AvisoRuleInput.safeParse({ ...base, channel: "whatsapp" }).success, true);
-  assert.equal(AvisoRuleInput.safeParse({ ...base, channel: "sms" }).success, false);
+  assert.equal(AvisoRuleInput.safeParse({ ...base, channel: "sms" }).success, true);
   const detail = "Possível inconsistência — revisar vídeo. PDV direito · 21/11 01:43. Caixa: 1 unidade registrada. IA: até 4 possíveis produtos observados.";
   assert.equal(pushText(kind!.label, { alertCode: "pdv_item_difference", detail }), detail);
   assert.equal(pushText(kind!.label, { alertCode: "pdv_item_difference", detail: "bad\u0000" }), kind!.label);

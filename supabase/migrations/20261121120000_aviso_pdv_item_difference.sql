@@ -42,31 +42,11 @@ ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_code_kind CHECK (
  'process_incomplete','session_long','object_removed','opening_late','queue_excessive',
  'establishment_opened','establishment_closed','probable_child','pdv_item_difference')) OR
  (source_kind='operational' AND alert_code IN ('camera_offline','agent_offline','storage_pressure','clip_failing','analysis_failing')));
--- Push (free) or WhatsApp (1 credit, verified opt-in). No SMS for this kind.
-ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_pdv_item_difference_push_or_whatsapp
- CHECK (alert_code <> 'pdv_item_difference' OR channel IN ('push','whatsapp'));
-
--- WhatsApp for this kind stays CLOSED until the external signed gateway
--- receiver accepts the new alert code; otherwise a reserved credit could sit
--- in manual review without a delivery. Opening it later is an explicit
--- operator UPDATE of this private row, never a customer action.
-CREATE TABLE private.aviso_pdv_notice_gate(
- singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
- whatsapp_enabled boolean NOT NULL DEFAULT false,
- updated_at timestamptz NOT NULL DEFAULT clock_timestamp());
-INSERT INTO private.aviso_pdv_notice_gate(singleton) VALUES(true);
-REVOKE ALL ON private.aviso_pdv_notice_gate FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION private.aviso_pdv_notice_channel_gate() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-BEGIN
- IF NEW.alert_code='pdv_item_difference' AND NEW.channel='whatsapp'
-  AND NOT coalesce((SELECT whatsapp_enabled FROM private.aviso_pdv_notice_gate WHERE singleton),false)
- THEN RAISE EXCEPTION 'aviso_pdv_whatsapp_not_ready' USING ERRCODE='23514'; END IF;
- RETURN NEW;
-END $$;
-REVOKE ALL ON FUNCTION private.aviso_pdv_notice_channel_gate() FROM PUBLIC,anon,authenticated;
-CREATE TRIGGER aviso_pdv_notice_channel_gate BEFORE INSERT OR UPDATE OF alert_code,channel ON public.aviso_rules
- FOR EACH ROW EXECUTE FUNCTION private.aviso_pdv_notice_channel_gate();
+-- Same channels as every other notice: Push (free), WhatsApp and SMS (1 credit
+-- each, verified phone + consent). The paid channels reuse the approved
+-- template monitoria_aviso_operacional_v1 and the existing gateway contract;
+-- the minhAi gateway must accept 'pdv_item_difference' BEFORE this migration
+-- is applied (see publication order in the PR).
 
 -- 2. Idempotency: one notice candidate per fiscal receipt, forever.
 CREATE UNIQUE INDEX intelligent_alerts_pdv_item_difference_once
@@ -321,15 +301,11 @@ $$||target);
  EXECUTE replace(definition,target,$$'consentReference',q.consent_id,
  'detail',private.aviso_pdv_notice_detail(d.source_kind,d.source_id,d.organization_id))$$);
 
- -- Customer opt-in RPC: accept the new kind (Push or WhatsApp only).
+ -- Customer opt-in RPC: accept the new kind on Push, WhatsApp or SMS.
  definition:=pg_get_functiondef('public.aviso_create_and_activate_self(uuid,text,text,text,uuid,text,text,integer,integer)'::regprocedure);
  target:=$$'establishment_closed','probable_child']))$$;
  replacement:=$$'establishment_closed','probable_child','pdv_item_difference']))$$;
  IF (length(definition)-length(replace(definition,target,'')))/length(target)<>1 THEN RAISE EXCEPTION 'pdv_notice_create_codes_patch_target_mismatch'; END IF;
- definition:=replace(definition,target,replacement);
- target:=$$(p_code='probable_child' AND p_channel='sms')$$;
- replacement:=$$(p_code IN ('probable_child','pdv_item_difference') AND p_channel='sms')$$;
- IF (length(definition)-length(replace(definition,target,'')))/length(target)<>1 THEN RAISE EXCEPTION 'pdv_notice_create_channel_patch_target_mismatch'; END IF;
  EXECUTE replace(definition,target,replacement);
 END $patch$;
 
