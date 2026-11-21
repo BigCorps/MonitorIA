@@ -1,6 +1,6 @@
 package cam.monitoria.agent
 
-import android.app.NotificationManager
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -39,11 +39,16 @@ class VideoServiceSafetyTest {
         }
     }
 
-    private fun waitUntil(condition:()->Boolean){
+    private fun waitUntil(description:String,condition:()->Boolean){
         val deadline=SystemClock.elapsedRealtime()+10_000
         while(!condition() && SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
-        assertTrue(condition())
+        assertTrue(description,condition())
     }
+
+    @Suppress("DEPRECATION") // Android still reports services belonging to the caller.
+    private fun serviceIsRunning():Boolean =
+        context.getSystemService(ActivityManager::class.java).getRunningServices(100)
+            .any {it.service.className==CameraService::class.java.name}
 
     private fun fakeTransport(onRequest:(String)->Unit){
         CameraService.testTransport={object:AgentTransport {
@@ -62,7 +67,6 @@ class VideoServiceSafetyTest {
         val seen=AtomicInteger()
         val config=CountDownLatch(1)
         fakeTransport {path->if(path.endsWith("/config")){seen.incrementAndGet();config.countDown()}}
-        val manager=context.getSystemService(NotificationManager::class.java)
         val intent=Intent(context,CameraService::class.java)
         try {
             foreground()
@@ -73,7 +77,7 @@ class VideoServiceSafetyTest {
             for(action in listOf(null,"test.unknown",CameraService.BOOT_RESUME_ACTION)){
                 start(action)
                 Thread.sleep(550)
-                waitUntil{manager.activeNotifications.none {it.id==CameraService.ID}}
+                waitUntil("Service stopped after rejecting action $action"){!serviceIsRunning()}
                 assertFalse(prefs.getBoolean("requested",false))
             }
             assertEquals(0,seen.get())
@@ -84,11 +88,11 @@ class VideoServiceSafetyTest {
         } finally {
             context.stopService(intent)
             CameraService.testTransport=null
-            waitUntil {manager.activeNotifications.none {it.id==CameraService.ID}}
             prefs.edit().remove("autoResumeEnabled").remove("autoResumeArmed")
                 .remove("autoResumeApprovedVersion").apply()
             vault.write(original)
         }
+        waitUntil("Authorized service stopped after test cleanup"){!serviceIsRunning()}
     }
 
     @Test fun retentionRunsWithHeavyVideoDisabledAndDoesNotClaimWork(){
@@ -114,7 +118,7 @@ class VideoServiceSafetyTest {
             foreground()
             start(CameraService.MANUAL_START_ACTION)
             assertTrue(config.await(10,TimeUnit.SECONDS))
-            waitUntil {roots.none {File(context.noBackupFilesDir,"$it/$id").exists()}}
+            waitUntil("Both expired jobs were removed"){roots.none {File(context.noBackupFilesDir,"$it/$id").exists()}}
             for(root in roots){
                 assertTrue(File(context.noBackupFilesDir,"$root/$pending/clip.mp4").isFile)
                 assertTrue(File(context.noBackupFilesDir,"$root/expired-video-jobs.log")

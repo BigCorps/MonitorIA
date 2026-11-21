@@ -91,7 +91,7 @@ class CameraService:Service() {
      */
     private fun scheduleNetworkRecovery(){
         main.post {
-            if(stopped)return@post
+            if(stopped || lastTick==0L)return@post
             val now=SystemClock.elapsedRealtime()
             if(now-lastNetworkRecovery<1500)return@post
             lastNetworkRecovery=now
@@ -169,7 +169,7 @@ class CameraService:Service() {
         if(lastTick==0L){lastTick=SystemClock.elapsedRealtime();lastCpu=Process.getElapsedCpuTime();main.post(tick)}
         return START_NOT_STICKY
     }
-    private fun state(message:String){val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
+    private fun state(message:String){if(stopped)return;val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
     private val tick=object:Runnable { override fun run(){
         if(stopped)return
         var stage="recuperação da fila"
@@ -544,6 +544,8 @@ class CameraService:Service() {
         finally{busy.set(false)} }
     }
     override fun onDestroy(){
+        stopped=true
+        getSystemService(NotificationManager::class.java).cancel(ID)
         if(networkRegistered)runCatching {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         }
