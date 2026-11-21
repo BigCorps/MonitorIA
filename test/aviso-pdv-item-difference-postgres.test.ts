@@ -414,7 +414,16 @@ test("migration patches fail closed on drift and never edit history", () => {
     "pdv_notice_evidence_patch_target_mismatch", "pdv_notice_receipt_patch_target_mismatch",
     "pdv_notice_begin_send_patch_target_mismatch", "pdv_notice_create_codes_patch_target_mismatch"])
     assert.ok(migration.includes(marker), marker);
-  assert.doesNotMatch(migration, /\b(UPDATE|DELETE FROM)\s+public\.(aviso_rules|aviso_rule_recipients|aviso_recipient_consents|aviso_dispatches|intelligent_alerts)\b/i);
+  // What the migration itself executes (outside dollar-quoted function/DO bodies)
+  // never edits customer data.
+  const dataGuard = /\b(UPDATE|DELETE FROM)\s+public\.(aviso_rules|aviso_rule_recipients|aviso_recipient_consents|aviso_dispatches|intelligent_alerts)\b/gi;
+  const topLevel = migration.replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "");
+  assert.doesNotMatch(topLevel, dataGuard);
+  // Inside function bodies, the ONLY such statement is the send-time block of a
+  // closed paid switch in aviso_claim (runtime code, not a migration-time edit).
+  const bodies = [...migration.matchAll(dataGuard)].map(m => migration.slice(m.index!, m.index! + 140));
+  assert.equal(bodies.length, 1);
+  assert.match(bodies[0]!, /^update public\.aviso_dispatches set status='blocked',reason_code='paid_channel_closed'/);
   assert.doesNotMatch(migration, /reserve_assistant_interaction|openai|storage\.objects/i);
   assert.doesNotMatch(migration, /fraude|furto/i);
 });

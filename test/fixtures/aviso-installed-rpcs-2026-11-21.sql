@@ -1,5 +1,6 @@
--- Read-only snapshot (2026-11-21) of the INSTALLED Avisos RPCs (create/begin_send are
--- abbreviated to their patched anchors; source/evidence/enqueue/scan/receipt verbatim)
+-- Read-only snapshot (2026-11-21) of the INSTALLED Avisos RPCs (create/begin_send/claim
+-- abbreviated to their patched anchors and revalidate stubbed; source/evidence/enqueue/
+-- scan/receipt verbatim). The verbatim send path lives in aviso-installed-send-rpcs-2026-11-21.sql.
 -- patched by 20261121120000_aviso_pdv_item_difference.sql, copied from
 -- pg_get_functiondef. Used only by PGlite tests to prove that the anchored
 -- patches apply to the real installed code and that delivery gates remain.
@@ -229,6 +230,7 @@ begin
  perform private.require_monitoria_service_role();
  select * into q from private.aviso_outbox where dispatch_id=p_dispatch;
  select * into d from public.aviso_dispatches where id=p_dispatch;
+ if not coalesce((select delivery_enabled from private.aviso_runtime where singleton),false) or not private.aviso_revalidate(p_dispatch) then return null; end if;
  destination:='00000000-0000-4000-8000-0000000000aa';
  return jsonb_build_object('claimToken',p_token,'dispatchId',d.id,'channel',d.channel,'destination',destination,'appId',app,'origin',v_origin,
  'receiptId',d.evidence_receipt_id,'idempotencyKey',d.id,'organizationId',d.organization_id,'ruleId',d.rule_ref_id,
@@ -237,4 +239,26 @@ begin
  'consentReference',q.consent_id)
  || case when d.channel='push' then jsonb_build_object('pushDestinations',to_jsonb(push_destinations))
          else '{}'::jsonb end;
+end $function$;
+
+-- Stub: the dispatch revalidation is exercised verbatim in the send-path fixture.
+CREATE OR REPLACE FUNCTION private.aviso_revalidate(p_dispatch uuid)
+ RETURNS boolean LANGUAGE sql STABLE SET search_path TO '' AS $function$ SELECT true $function$;
+
+-- Abbreviated claim keeping the exact installed revalidation anchor.
+CREATE OR REPLACE FUNCTION public.aviso_claim()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare d public.aviso_dispatches%rowtype;
+begin
+ perform private.require_monitoria_service_role();
+ select * into d from public.aviso_dispatches where status='pending' order by created_at,id limit 1;
+ if not found then return null; end if;
+ if not private.aviso_revalidate(d.id) then
+  return jsonb_build_object('blocked',true,'dispatchId',d.id);
+ end if;
+ return jsonb_build_object('dispatchId',d.id);
 end $function$;

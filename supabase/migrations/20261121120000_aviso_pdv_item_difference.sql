@@ -185,6 +185,22 @@ $$;
 REVOKE ALL ON FUNCTION private.aviso_pdv_enqueue_block(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.aviso_pdv_enqueue_block(uuid,uuid,uuid) TO service_role;
 
+-- Send-time revalidation of the paid release switch. TRUE for Push and for
+-- every other notice kind; for WhatsApp/SMS of this kind, TRUE only while
+-- private.aviso_pdv_paid_channels is open. Used before reserving a credit
+-- (claim) and right before the provider call (begin_send). Reconciliation of
+-- already transmitted messages never calls it.
+CREATE FUNCTION private.aviso_pdv_paid_allowed(p_dispatch uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT NOT EXISTS(SELECT 1 FROM public.aviso_dispatches d
+   JOIN public.intelligent_alerts a ON a.id=d.source_id AND a.organization_id=d.organization_id
+   WHERE d.id=p_dispatch AND d.channel<>'push' AND d.source_kind='intelligent'
+     AND a.alert_code='pdv_item_difference')
+  OR coalesce((SELECT g.enabled FROM private.aviso_pdv_paid_channels g WHERE g.singleton),false)
+$$;
+REVOKE ALL ON FUNCTION private.aviso_pdv_paid_allowed(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.aviso_pdv_paid_allowed(uuid) TO service_role;
+
 -- 4. Materializer. Mirrors the dashboard visibility gates of
 -- loadPdvMonitoringSales (connection, read budget, enabled branch checkpoint,
 -- unique active binding of branch+terminal, paired camera, valid entitlement,
@@ -344,6 +360,30 @@ $$||target);
  if r.alert_code='pdv_item_difference' and private.aviso_pdv_enqueue_block(r.id,p_source,r.organization_id) is not null then
   raise exception '%',private.aviso_pdv_enqueue_block(r.id,p_source,r.organization_id);
  end if;$$);
+
+
+ -- Claim: a closed paid switch blocks the dispatch BEFORE any credit reservation,
+ -- with its own reason. Blocking is final (a pending row would stall the queue
+ -- head); the source stays fresh only 15 minutes anyway.
+ definition:=pg_get_functiondef('public.aviso_claim()'::regprocedure);
+ target:='if not private.aviso_revalidate(d.id) then';
+ IF (length(definition)-length(replace(definition,target,'')))/length(target)<>1 THEN RAISE EXCEPTION 'pdv_notice_claim_patch_target_mismatch'; END IF;
+ EXECUTE replace(definition,target,$$if not private.aviso_pdv_paid_allowed(d.id) then
+  update public.aviso_dispatches set status='blocked',reason_code='paid_channel_closed',updated_at=clock_timestamp() where id=d.id;
+  update private.aviso_outbox set reconciled_at=clock_timestamp(),outcome='cancelled' where dispatch_id=d.id;
+  return jsonb_build_object('blocked',true,'dispatchId',d.id);
+ end if;
+ $$||target);
+
+ -- Begin send: re-checked immediately before the provider call; a NULL permit
+ -- makes the worker cancel the unsent dispatch and release its reservation.
+ -- Deliberately NOT re-checked in aviso_gateway_prepare: once send_started_at
+ -- is set, raising there would turn the result into 'unknown' and park the
+ -- reserved credit in manual review. That millisecond window is settled normally.
+ definition:=pg_get_functiondef('public.aviso_begin_send(uuid,uuid)'::regprocedure);
+ target:='or not private.aviso_revalidate(p_dispatch) then return null; end if;';
+ IF (length(definition)-length(replace(definition,target,'')))/length(target)<>1 THEN RAISE EXCEPTION 'pdv_notice_begin_send_gate_patch_target_mismatch'; END IF;
+ EXECUTE replace(definition,target,'or not private.aviso_revalidate(p_dispatch) or not private.aviso_pdv_paid_allowed(p_dispatch) then return null; end if;');
 
  -- Customer opt-in RPC: accept the new kind on Push, WhatsApp or SMS.
  definition:=pg_get_functiondef('public.aviso_create_and_activate_self(uuid,text,text,text,uuid,text,text,integer,integer)'::regprocedure);
