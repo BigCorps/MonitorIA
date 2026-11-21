@@ -4,6 +4,70 @@
   gap: 24px;
 }
 
+
+/* Discreet commercial deadline; shown only for the authenticated organization. */
+.periodBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 64px;
+  padding: 12px 17px;
+  border: 1px solid var(--dashboard-border, #cdebe4);
+  border-radius: 13px;
+  background: var(--dashboard-surface-muted, #f6fbf9);
+}
+.periodBanner[data-urgent="true"] {
+  border-color: #e9d09a;
+  background: #fffbf0;
+}
+.periodBannerCopy { min-width: 0; }
+.periodBannerCopy > span {
+  display: block;
+  color: var(--dashboard-text-strong, #253746);
+  font-size: 11px;
+  font-weight: 800;
+}
+.periodBannerCopy p {
+  margin: 3px 0 0;
+  color: var(--dashboard-muted, #6b7d8f);
+  font-size: 10px;
+}
+.periodBannerActions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 18px;
+}
+.periodTimer { display: grid; gap: 2px; text-align: right; }
+.periodTimer small {
+  font-size: 9px;
+  color: var(--dashboard-muted, #6b7d8f);
+}
+.periodRemaining {
+  color: var(--dashboard-accent, #087f6a);
+  font-size: 15px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.periodBanner[data-urgent="true"] .periodRemaining { color: #985e10; }
+.periodBannerActions > a {
+  color: var(--dashboard-accent, #087f6a);
+  font-size: 10px;
+  font-weight: 760;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.periodBannerActions > a:hover { text-decoration: underline; }
+
+@media (max-width: 580px) {
+  .periodBanner { align-items: flex-start; padding: 12px; }
+  .periodBannerActions { gap: 10px; }
+  .periodBannerActions > a { align-self: center; }
+  .periodRemaining { font-size: 13px; }
+}
+
 .firstRunCard {
   overflow: hidden;
   border: 1px solid var(--dashboard-border, #cdebe4);
