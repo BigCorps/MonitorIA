@@ -160,14 +160,16 @@ internal class RtmpAvcCopyRing(private val root:File,
         lastFinalizedAtMs>0 && System.currentTimeMillis()-lastFinalizedAtMs in 0..15_000 -> "recording"
         else -> "video_awaiting_closed_segment"
     }
-    fun clip(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip {
+    fun clip(startMs:Long,endMs:Long,requestId:String,workdir:File,
+             keepWorking:()->Boolean):AndroidMp4Assembler.Clip {
         require(requestId.matches(Regex("[a-fA-F0-9-]{36}")))
         val deadline=SystemClock.elapsedRealtime()+12_000
         while(SystemClock.elapsedRealtime()<deadline) {
+            if(!keepWorking())throw VideoWorkPaused()
             if((store.list().lastOrNull()?.endMs ?: 0)>=endMs-1500)break
             Thread.sleep(150)
         }
-        return AndroidMp4Assembler.assemble(store,startMs,endMs,File(workdir,"clip.mp4"))
+        return AndroidMp4Assembler.assemble(store,startMs,endMs,File(workdir,"clip.mp4"),keepWorking)
     }
     override fun close(){
         if(closed)return

@@ -70,7 +70,8 @@ internal object BoundedEvidenceJpeg {
 }
 
 internal class AndroidEventEvidenceEnricher(private val videoRoot: File) {
-    private fun still(segments: List<VideoSegment>, at: Long): BoundedEvidenceJpeg.Encoded? {
+    private fun still(segments: List<VideoSegment>, at: Long,
+                      keepWorking:()->Boolean): BoundedEvidenceJpeg.Encoded? {
         val candidate = segments
             .filter { at >= it.startMs-1500 && at <= it.endMs+1500 }
             .minByOrNull { s ->
@@ -82,16 +83,17 @@ internal class AndroidEventEvidenceEnricher(private val videoRoot: File) {
         return try {
             retriever.setDataSource(candidate.file.absolutePath)
             val offsetUs = ((at - candidate.startMs).coerceAtLeast(0L) * 1000L)
+            if(!keepWorking())return null
             val bitmap = retriever.getFrameAtTime(offsetUs,MediaMetadataRetriever.OPTION_CLOSEST)
                 ?: return null
-            try { BoundedEvidenceJpeg.encode(bitmap,1280,120_000) }
+            try { if(keepWorking())BoundedEvidenceJpeg.encode(bitmap,1280,120_000) else null }
             finally { bitmap.recycle() }
         } catch (_: Exception) { null }
         finally { retriever.release() }
     }
 
-    fun enrich(item: OfflineQueue.Item): ByteArray? {
-        if (item.kind != "event" || item.attempt != 0) return null
+    fun enrich(item: OfflineQueue.Item,keepWorking:()->Boolean={true}): ByteArray? {
+        if (item.kind != "event" || item.attempt != 0 || !keepWorking()) return null
         val original = JSONObject(String(item.payload,Charsets.UTF_8))
         val frames = original.optJSONArray("frames") ?: return null
         if (frames.length() !in 1..3) return null
@@ -100,9 +102,10 @@ internal class AndroidEventEvidenceEnricher(private val videoRoot: File) {
         val segments = VideoSegmentStore(cameraRoot).list()
         if (segments.isEmpty()) return null
         for (i in 0 until frames.length()) {
+            if(!keepWorking())return null
             val evidence = frames.getJSONObject(i)
             val at = Instant.parse(evidence.getString("capturedAt")).toEpochMilli()
-            val jpeg = still(segments,at) ?: return null
+            val jpeg = still(segments,at,keepWorking) ?: return null
             evidence.put("imageBase64",Base64.getEncoder().encodeToString(jpeg.bytes))
                 .put("byteSize",jpeg.bytes.size).put("width",jpeg.width).put("height",jpeg.height)
         }

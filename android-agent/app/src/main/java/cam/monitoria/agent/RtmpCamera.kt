@@ -237,9 +237,10 @@ internal class RtmpCamera(
     override fun excessiveFrameRate()=false
     override fun videoState():String=videoCopy?.state()?:videoCopyState
     override fun canProvideClip():Boolean=(videoCopy?.lastFinalizedAtMs ?: 0L)>0L
-    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip {
+    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File,
+                              keepWorking:()->Boolean):AndroidMp4Assembler.Clip {
         val ring=videoCopy?:error("video_copy_not_ready")
-        return ring.clip(startMs,endMs,requestId,workdir)
+        return ring.clip(startMs,endMs,requestId,workdir,keepWorking)
     }
     override fun release(){
         if(!closed.compareAndSet(false,true))return

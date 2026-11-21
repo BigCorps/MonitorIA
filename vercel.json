@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "git": {
+    "deploymentEnabled": {
+      "fix/android-sk210-final-code22": false
+    }
+  },
   "regions": [
     "pdx1"
   ],

@@ -24,7 +24,9 @@ import org.json.JSONObject
 import java.time.Instant
 import java.io.File
 import java.time.ZoneId
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CameraService:Service() {
@@ -40,28 +42,36 @@ class CameraService:Service() {
     private val videoIo=Executors.newSingleThreadExecutor()
     private val videoBusy=AtomicBoolean(false)
     private var lastVideoPoll=0L
-    @Volatile private var videoWorkStage="not_started"
-    @Volatile private var videoStageAtMs=0L
-    @Volatile private var videoCycleStartAtMs=0L
+    private var lastVideoPrune:Long?=null
+    private val videoProgress=VideoWorkProgress()
     private fun videoEnabled():Boolean {
         val p=getSharedPreferences("ui",MODE_PRIVATE)
         return p.getBoolean("videoPipelineEnabled",false) &&
             p.getString("videoPipelineApprovedVersion","")==BuildConfig.VERSION_NAME
     }
     private fun videoStage(stage:String){
-        videoWorkStage=stage
-        videoStageAtMs=SystemClock.elapsedRealtime()
+        videoProgress.update(stage,SystemClock.elapsedRealtime())
+    }
+    private fun mayProcessVideo():Boolean {
+        val configAt=lastConfig
+        return !stopped && !resourcePause && !authorizationPause &&
+            configAt>0 && SystemClock.elapsedRealtime()-configAt<600_000 &&
+            lastThermalLevel<=3 && (lastThermalLevel<3 || supervisedThermal) && videoEnabled()
     }
     private lateinit var saleVideoWorker:PdvSaleVideoWorker
     private lateinit var eventVideoWorker:EventVideoWorker
     private lateinit var evidenceEnricher:AndroidEventEvidenceEnricher
+    private data class EventEnrichment(val id:String,val expiresAt:Long,
+                                       val result:CompletableFuture<ByteArray?>)
+    private var eventEnrichment:EventEnrichment?=null // IO executor only
     private val busy=AtomicBoolean(false)
     private val sessionIds=mutableMapOf<String,String>() // IO executor only
     private val cameraStatuses=java.util.concurrent.ConcurrentHashMap<String,JSONObject>()
     private val lanes=mutableMapOf<String,Lane>()
     private lateinit var vault:Vault;private lateinit var queue:OfflineQueue
     private var backend:AgentTransport?=null
-    private var lastConfig=0L;private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
+    @Volatile private var lastConfig=0L
+    private var lastPoll=0L;private var lastCpu=0L;private var lastTick=0L
     @Volatile private var resourcePause=false
     private var safeTicks=0;private var cpuHighWindows=0
     private var lastProtectionNotice=0L
@@ -81,7 +91,7 @@ class CameraService:Service() {
      */
     private fun scheduleNetworkRecovery(){
         main.post {
-            if(stopped)return@post
+            if(stopped || lastTick==0L)return@post
             val now=SystemClock.elapsedRealtime()
             if(now-lastNetworkRecovery<1500)return@post
             lastNetworkRecovery=now
@@ -159,7 +169,7 @@ class CameraService:Service() {
         if(lastTick==0L){lastTick=SystemClock.elapsedRealtime();lastCpu=Process.getElapsedCpuTime();main.post(tick)}
         return START_NOT_STICKY
     }
-    private fun state(message:String){val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
+    private fun state(message:String){if(stopped)return;val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
     private val tick=object:Runnable { override fun run(){
         if(stopped)return
         var stage="recuperação da fila"
@@ -231,16 +241,12 @@ class CameraService:Service() {
         // The SK210 is a payment terminal. After each APK update, video
         // processing requires an explicit approval for THIS exact version.
         // A stuck native decode/upload automatically disarms further jobs.
-        if(videoBusy.get() && videoEnabled() && videoStageAtMs>0L &&
-            (now-videoStageAtMs>150_000L || now-videoCycleStartAtMs>265_000L)) {
+        if(videoBusy.get() && videoEnabled() && videoProgress.stalled(now)) {
             getSharedPreferences("ui",MODE_PRIVATE).edit()
                 .putBoolean("videoPipelineEnabled",false).apply()
             state("Vídeos pausados por proteção de desempenho do caixa. Fotos e fila preservadas.")
         }
-        if(lease&&!resourcePause&&!authorizationPause&&videoEnabled() &&
-            now-lastVideoPoll>=FiscalMediaWorkPolicy.pollInterval(supervisedThermal)){
-            lastVideoPoll=now;pollFiscalVideo()
-        }
+        scheduleVideoWork(now)
         } catch(_:Exception) {
             // Never leave an indefinitely stale "Validando autorização..." banner.
             // Preserve the durable outbox and release only the affected capture.
@@ -368,57 +374,90 @@ class CameraService:Service() {
     private fun disconnect(id:String,now:Long){lanes[id]?.let {it.source?.release();it.source=null;it.window.discontinuity(now);it.failures++;it.retryAt=now+(2000L shl it.failures.coerceAtMost(5)).coerceAtMost(60_000)}}
     private fun stopLanes(){for(id in cameraStatuses.keys)cameraStatuses[id]=JSONObject().put("status","offline");for(lane in lanes.values){lane.source?.release();lane.window.discontinuity(SystemClock.elapsedRealtime())};lanes.clear()}
 
-    private fun pollFiscalVideo(){
+    private fun scheduleVideoWork(now:Long){
+        val prune=lastVideoPrune?.let {now-it>=60_000L}?:true
+        val poll=mayProcessVideo() &&
+            now-lastVideoPoll>=FiscalMediaWorkPolicy.pollInterval(supervisedThermal)
+        if(!prune && !poll)return
         if(!videoBusy.compareAndSet(false,true))return
-        videoCycleStartAtMs=SystemClock.elapsedRealtime()
-        videoStage("video_source_check")
+        videoStage("video_work_scheduled")
         // Capture a main-thread snapshot: do not read mutable lanes from IO.
-        val available=lanes.mapNotNull { (id,lane)->
+        val available=if(poll)lanes.mapNotNull { (id,lane)->
             lane.source?.takeIf { it.canProvideClip() }?.let { id to it }
-        }.toMap()
-        if(available.isEmpty()){
-            videoStage("waiting_finalized_mp4")
-            videoBusy.set(false)
-            return
-        }
+        }.toMap() else emptyMap()
+        if(poll)lastVideoPoll=now
         videoIo.execute {
             try {
-                val remote=backend?:return@execute
-                // Private video work retention: ACK removes immediately; unknown
-                // delivery is retained, then expires with an explicit tombstone.
-                // Cleanup runs on the same worker thread; never while uploading.
-                VideoWorkRetention.prune(File(noBackupFilesDir,"sale-mp4-work"))
-                VideoWorkRetention.prune(File(noBackupFilesDir,"event-mp4-work"))
-                // One video worker thread; neither fiscal nor ordinary MP4 requests
-                // may block the JSON/JPEG upload queue or camera heartbeat.
-                // A failed fiscal clip must not starve ordinary event videos.
-                // Drain at most two ordinary clips per cycle, without touching
-                // the JPEG event outbox or the camera's live RTMP receiver.
-                try {saleVideoWorker.once(remote,available,
-                    supervisedThermal=supervisedThermal,
-                    keepWorking={ !stopped && !resourcePause &&
-                        !authorizationPause && lastThermalLevel<4 &&
-                        videoEnabled() },
-                    onStage={videoStage(it)})}
-                catch(e:SecurityException){throw e}
-                catch(_:Exception) {videoStage("sale_worker_error")}
-                if(!videoEnabled()){videoStage("video_operator_paused");return@execute}
-                videoStage("event_poll")
-                val first=try {eventVideoWorker.once(remote,available)}
-                catch(e:SecurityException){throw e}
-                catch(_:Exception) {"retry"}
-                if(first=="ready" && videoEnabled()){
-                    try {eventVideoWorker.once(remote,available)}
-                    catch(e:SecurityException){throw e}
-                    catch(_:Exception) {}
+                val completedPrune=LocalVideoWork.tryRun {
+                    val saleRoot=File(noBackupFilesDir,"sale-mp4-work")
+                    val eventRoot=File(noBackupFilesDir,"event-mp4-work")
+                    if(prune){
+                        videoStage("video_retention")
+                        runCatching {VideoWorkRetention.prune(saleRoot)}
+                        runCatching {VideoWorkRetention.prune(eventRoot)}
+                    }
+                    if(poll && mayProcessVideo()){
+                        backend?.let { remote->
+                            val saleReady=available.isNotEmpty() || VideoWorkRetention.hasFinalizedClip(saleRoot)
+                            val eventReady=available.isNotEmpty() || VideoWorkRetention.hasFinalizedClip(eventRoot)
+                            pollVideoClips(remote,available,saleReady,eventReady)
+                        }
+                    }
+                    prune
                 }
-                videoStage("cycle_complete")
+                if(completedPrune==true)main.post {lastVideoPrune=now}
             } catch(_:SecurityException) {
-                main.post {authorizationPause=true;stopLanes();state("Autorização Android suspensa. Fila preservada.")}
+                authorizationPause=true
+                main.post {stopLanes();state("Autorização Android suspensa. Fila preservada.")}
             } catch(_:Exception) {
                 // Video errors must not stop ordinary event delivery or fiscal sync.
             } finally {videoBusy.set(false)}
         }
+    }
+
+    private fun pollVideoClips(remote:AgentTransport,available:Map<String,CameraStream>,
+                               saleReady:Boolean,eventReady:Boolean){
+        if(!saleReady && !eventReady){videoStage("waiting_finalized_mp4");return}
+        if(saleReady)try {
+            saleVideoWorker.once(remote,available,supervisedThermal={supervisedThermal},
+                keepWorking=::mayProcessVideo,onStage=::videoStage)
+        } catch(e:SecurityException){throw e}
+        catch(_:Exception){videoStage("sale_worker_error")}
+        if(eventReady)repeat(2) {
+            if(!mayProcessVideo())return
+            val result=eventVideoWorker.once(remote,available,::mayProcessVideo,::videoStage)
+            if(result!="ready")return
+        }
+        videoStage("cycle_complete")
+    }
+
+    private fun startEventEnrichment(item:OfflineQueue.Item):Boolean {
+        val previous=eventEnrichment
+        if(previous!=null && SystemClock.elapsedRealtime()<previous.expiresAt)return false
+        if(!videoBusy.compareAndSet(false,true))return false
+        val result=CompletableFuture<ByteArray?>()
+        videoStage("event_jpegs")
+        try {
+            videoIo.execute {
+                try {
+                    result.complete(LocalVideoWork.tryRun {
+                        evidenceEnricher.enrich(item) {
+                            !result.isCancelled && mayProcessVideo() && !supervisedThermal
+                        }
+                    })
+                } catch(_:Exception) {
+                    result.complete(null)
+                } finally {
+                    videoBusy.set(false)
+                }
+            }
+        } catch(_:RejectedExecutionException) {
+            videoBusy.set(false)
+            return false
+        }
+        previous?.result?.cancel(false)
+        eventEnrichment=EventEnrichment(item.id,SystemClock.elapsedRealtime()+35_000,result)
+        return true
     }
 
     private fun work(){
@@ -456,11 +495,10 @@ class CameraService:Service() {
                 .put("agentCpuOneCorePercent",observedAgentCpuPercent)
                 .put("availableRamBytes",lastAvailableRamBytes)
                 .put("videoProcessingEnabled",videoEnabled())
-                .put("videoWorkStage",if(videoEnabled())videoWorkStage else "operator_off")
+                .put("videoWorkStage",if(videoEnabled())videoProgress.name() else "operator_off")
                 .put("videoWorkBusy",videoBusy.get())
                 .put("videoWorkStageAgeSeconds",
-                    if(videoStageAtMs>0L) ((SystemClock.elapsedRealtime()-videoStageAtMs)/1000L)
-                        .coerceIn(0L,3600L) else 0L)))
+                    (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L))))
             for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id})client.request("/api/agent/cameras/$id/status",status)
             if(stopped)return@execute
             // Up to 3 bounded uploads per poll (>5 temporal windows/min for ONE authorized PDV camera).
@@ -478,17 +516,22 @@ class CameraService:Service() {
                 // the durable original rather than lose an event.
                 if(item.kind=="event" && item.attempt==0){
                     val age=System.currentTimeMillis()-item.created
-                    if(age in 0..7_999){
+                    val enhancement=eventEnrichment?.takeIf {it.id==item.id}
+                    val mayEnrich=mayProcessVideo() && !supervisedThermal
+                    if(enhancement?.result?.isDone==true){
+                        eventEnrichment=null
+                        val enhanced=enhancement.result.getNow(null)
+                        if(enhanced!=null)item=queue.upgradeUnsentEvent(item,enhanced)?:item
+                    }else if(mayEnrich && age in 0..7_999){
                         queue.deferUnsentEvent(item,8_000)
                         continue
-                    }
-                    val enhanced=runCatching{evidenceEnricher.enrich(item)}.getOrNull()
-                    if(enhanced!=null){
-                        val upgraded=queue.upgradeUnsentEvent(item,enhanced)
-                        if(upgraded!=null)item=upgraded
-                    }else if(age in 8_000..35_000){
+                    }else if(mayEnrich && age in 8_000..35_000 &&
+                        (enhancement!=null || startEventEnrichment(item))){
                         queue.deferUnsentEvent(item,8_000)
                         continue
+                    }else if(enhancement!=null){
+                        enhancement.result.cancel(false)
+                        eventEnrichment=null
                     }
                 }
                 if(item.created>System.currentTimeMillis()-(if(item.kind=="pdv")86400_000L else 7L*86400*1000)){
@@ -501,6 +544,8 @@ class CameraService:Service() {
         finally{busy.set(false)} }
     }
     override fun onDestroy(){
+        stopped=true
+        getSystemService(NotificationManager::class.java).cancel(ID)
         if(networkRegistered)runCatching {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         }

@@ -15,6 +15,8 @@ internal object FiscalMediaWorkPolicy {
     // Backend ACK can legally consume up to 50s. Add 15s for Android
     // scheduling, server clock skew, and work cleanup before the 5min lease.
     const val ACK_RESERVE_MS=65_000L
+    const val MAX_UPLOAD_MS=120_000L
+    private const val PREVIEW_UPLOAD_RESERVE_MS=20_000L
     const val VISUAL_BUDGET_MS=75_000L
     const val POST_DISPATCH_MARGIN_MS=5_000L
     const val VISUAL_POST_MIN_MS=5_000L
@@ -24,6 +26,13 @@ internal object FiscalMediaWorkPolicy {
 
     fun pollInterval(supervisedThermal:Boolean):Long =
         if(supervisedThermal) THERMAL_POLL_MS else NORMAL_POLL_MS
+
+    fun mandatoryUploadTimeoutMs(claimedAtMs:Long,nowMs:Long,preview:Boolean):Long {
+        if(nowMs<claimedAtMs)return 0L
+        val remaining=CLAIM_LEASE_MS-ACK_RESERVE_MS-(nowMs-claimedAtMs)
+        return (remaining-if(preview)0L else PREVIEW_UPLOAD_RESERVE_MS)
+            .coerceIn(0L,MAX_UPLOAD_MS)
+    }
 
     fun visualDeadline(claimedAtMs:Long,visualStartMs:Long):Long =
         minOf(claimedAtMs+CLAIM_LEASE_MS-ACK_RESERVE_MS,

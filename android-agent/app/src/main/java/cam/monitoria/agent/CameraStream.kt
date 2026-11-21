@@ -15,7 +15,8 @@ internal interface CameraStream {
      * health badge is temporarily stale. Never claim a video with no
      * finalized segment in the active source. */
     fun canProvideClip():Boolean = videoState()=="recording"
-    fun buildSaleMp4(startMs: Long, endMs: Long, requestId: String, workdir: File): AndroidMp4Assembler.Clip
+    fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File,
+                    keepWorking:()->Boolean={true}):AndroidMp4Assembler.Clip
     /** Credential-free diagnosis while the authorized source is offline. */
     fun connectionHint():String? = null
     fun release()
