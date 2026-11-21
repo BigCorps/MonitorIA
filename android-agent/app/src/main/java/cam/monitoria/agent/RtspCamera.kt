@@ -62,8 +62,9 @@ internal class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit
     override fun excessiveFrameRate()=false
     override fun videoState()=surface.videoState()
     override fun canProvideClip()=surface.hasFinalizedSegment()
-    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip =
-        surface.assembleVideoClip(startMs,endMs,requestId,workdir)
+    override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File,
+                              keepWorking:()->Boolean):AndroidMp4Assembler.Clip =
+        surface.assembleVideoClip(startMs,endMs,requestId,workdir,keepWorking)
     override fun stalled(now:Long)=now-(if(lastFrame==0L)startedAt else lastFrame)>15_000
     fun awaitRelease(timeout:Long)=surface.awaitReleased(timeout)
     override fun release(){activePlayer?.release();activePlayer=null;surface.release()}

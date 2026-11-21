@@ -165,20 +165,22 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
             "recording"
         else "video_awaiting_closed_segment"
     }
-    internal fun assembleVideoClip(startMs:Long,endMs:Long,requestId:String,workdir:File):AndroidMp4Assembler.Clip {
+    internal fun assembleVideoClip(startMs:Long,endMs:Long,requestId:String,workdir:File,
+                                  keepWorking:()->Boolean):AndroidMp4Assembler.Clip {
         require(requestId.matches(Regex("[a-fA-F0-9-]{36}")))
         // Request an immediate sync-frame, then wait for the final closed MP4;
         // never read the active .writing file or create a fabricated coverage.
         val recorder=videoRecorder?:error("video_recorder_unavailable")
         val posted=java.util.concurrent.CountDownLatch(1)
-        handler.post {runCatching {recorder.requestSegmentBoundary()};posted.countDown()}
+        handler.post {runCatching {if(keepWorking())recorder.requestSegmentBoundary()};posted.countDown()}
         check(posted.await(3,TimeUnit.SECONDS)){"video_encoder_not_responding"}
         val deadline=SystemClock.elapsedRealtime()+7000
         while(SystemClock.elapsedRealtime()<deadline) {
+            if(!keepWorking())throw VideoWorkPaused()
             if(recorder.store.list().lastOrNull()?.endMs ?: 0 >= endMs-1500)break
             Thread.sleep(150)
         }
-        return AndroidMp4Assembler.assemble(recorder.store,startMs,endMs,File(workdir,"clip.mp4"))
+        return AndroidMp4Assembler.assemble(recorder.store,startMs,endMs,File(workdir,"clip.mp4"),keepWorking)
     }
 
     fun release(){

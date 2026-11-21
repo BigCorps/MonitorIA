@@ -42,14 +42,19 @@ internal object VideoRingPolicy {
 }
 
 /** This class must not be used for device-wide cleanup, only its private directory. */
-internal class VideoSegmentStore(private val directory: File) {
-    private val leases = mutableMapOf<String, Int>()
+internal class VideoSegmentStore(directory:File) {
+    companion object {
+        // A reconnect may open a new writer for the same directory while the
+        // original writer's finalized segments are still being assembled.
+        private val leases=mutableMapOf<File,Int>()
+    }
+    private val directory=directory.canonicalFile
     init { check(directory.isDirectory || directory.mkdirs()) { "video_ring_directory_unavailable" } }
 
     @Synchronized fun list(): List<VideoSegment> =
         directory.listFiles().orEmpty().mapNotNull(VideoRingPolicy::parse).sortedBy { it.startMs }
 
-    @Synchronized fun protect(startMs: Long, endMs: Long): Snapshot {
+    fun protect(startMs:Long,endMs:Long):Snapshot = synchronized(leases) {
         require(startMs > 0 && endMs > startMs && endMs - startMs <= 310_000)
         val selection = list().filter { it.endMs >= startMs - 1000 && it.startMs <= endMs + 1000 }
         require(selection.isNotEmpty()) { "video_ring_no_segments" }
@@ -59,20 +64,20 @@ internal class VideoSegmentStore(private val directory: File) {
         for (i in 1 until selection.size) {
             require(selection[i].startMs - selection[i - 1].endMs <= 1500) { "video_ring_gap" }
         }
-        selection.forEach { leases[it.file.name] = (leases[it.file.name] ?: 0) + 1 }
-        return Snapshot(selection) {
-            synchronized(this) {
+        selection.forEach { leases[it.file] = (leases[it.file] ?: 0) + 1 }
+        Snapshot(selection) {
+            synchronized(leases) {
                 selection.forEach {
-                    val count = leases[it.file.name] ?: 1
-                    if (count <= 1) leases.remove(it.file.name) else leases[it.file.name] = count - 1
+                    val count = leases[it.file] ?: 1
+                    if (count <= 1) leases.remove(it.file) else leases[it.file] = count - 1
                 }
             }
         }
     }
-    @Synchronized fun prune(nowMs: Long = System.currentTimeMillis()) {
+    fun prune(nowMs:Long=System.currentTimeMillis()) = synchronized(leases) {
         // Retain the full 35-minute timeline; if storage runs low, pause capture
         // rather than silently deleting footage requested by the backend.
-        list().filter { VideoRingPolicy.expired(it, nowMs) && !leases.containsKey(it.file.name) }
+        list().filter { VideoRingPolicy.expired(it, nowMs) && !leases.containsKey(it.file) }
             .forEach { it.file.delete() }
         // An interrupted .writing file was never a usable MP4; it is removed
         // only on a fresh process startup by discardAbandonedPartialFiles().
@@ -235,9 +240,11 @@ internal object AndroidMp4Assembler {
             milliseconds / 1000.0
         } finally {retriever.release()}
     }
-    fun assemble(store: VideoSegmentStore, startMs: Long, endMs: Long, output: File): Clip {
+    fun assemble(store:VideoSegmentStore,startMs:Long,endMs:Long,output:File,
+                 keepWorking:()->Boolean={true}):Clip {
         require(endMs > startMs && endMs - startMs <= 310_000)
         store.protect(startMs, endMs).use { snapshot ->
+            if(!keepWorking())throw VideoWorkPaused()
             check(output.parentFile?.isDirectory == true || output.parentFile?.mkdirs() == true)
             val temp = File(output.parentFile, output.name + ".writing")
             temp.delete()
@@ -250,6 +257,7 @@ internal object AndroidMp4Assembler {
             val buffer = ByteBuffer.allocateDirect(2 * 1024 * 1024)
             try {
                 for (segment in snapshot.segments) {
+                    if(!keepWorking())throw VideoWorkPaused()
                     val extractor = MediaExtractor()
                     try {
                         extractor.setDataSource(segment.file.absolutePath)

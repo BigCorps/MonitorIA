@@ -5,6 +5,12 @@ tests=android-agent/app/build/outputs/apk/androidTest/debug/app-debug-androidTes
 adb install -r "$app"
 adb install -r "$tests"
 mkdir -p android-agent/app/build/reports/instrumented
+fixture=$(mktemp -d)
+trap 'rm -rf -- "$fixture"' EXIT
+ffmpeg -v error -f lavfi -i 'testsrc2=size=640x360:rate=4' -t 8 -an \
+  -c:v libx264 -threads 1 -pix_fmt yuv420p -movflags +faststart "$fixture/fiscal.mp4"
+adb shell -T "run-as cam.monitoria.agent.privatepilot sh -c 'mkdir -p cache && cat > cache/fiscal-worker-fixture.mp4'" \
+  < "$fixture/fiscal.mp4"
 run_test() {
   local class_name="$1"
   local result_file="$2"
@@ -15,7 +21,7 @@ run_test() {
 adb shell pm revoke cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
 run_test 'cam.monitoria.agent.PermissionTest' android-agent/app/build/reports/instrumented/permission-denied.txt
 adb shell pm grant cam.monitoria.agent.privatepilot android.permission.POST_NOTIFICATIONS
-run_test 'cam.monitoria.agent.DeviceTest,cam.monitoria.agent.RtspTest,cam.monitoria.agent.RtmpCopyDeviceTest,cam.monitoria.agent.EvidenceQualityDeviceTest' android-agent/app/build/reports/instrumented/device.txt
+run_test 'cam.monitoria.agent.DeviceTest,cam.monitoria.agent.RtspTest,cam.monitoria.agent.RtmpCopyDeviceTest,cam.monitoria.agent.EvidenceQualityDeviceTest,cam.monitoria.agent.VideoServiceSafetyTest,cam.monitoria.agent.FiscalVideoWorkerDeviceTest' android-agent/app/build/reports/instrumented/device.txt
 # Owner-authorized remote support must render the setup UI while sensitive fields stay masked.
 run_test 'cam.monitoria.agent.RemoteSupportVisibilityTest' android-agent/app/build/reports/instrumented/remote-support.txt
 run_test 'cam.monitoria.agent.UpgradeTest#seed' android-agent/app/build/reports/instrumented/upgrade-seed.txt
