@@ -168,21 +168,26 @@ export async function scanPdvDifferenceTerminal<R extends PdvScanRow, T extends 
     return true;
   };
   let upperMs = toMs;
+  // On any failure, report the last fully processed point as the floor so
+  // the next page resumes there: nothing older than it is ever skipped.
+  let floor: PdvSalesCursor | null = null;
+  const failedAt = () => ({ sales: found, failed: true,
+    floor: floor ?? input.cursor ?? { receivedAt: new Date(toMs).toISOString(), key: "" } });
   if (input.cursor) {
     const cursorMs = Date.parse(input.cursor.receivedAt);
     if (cursorMs < toMs) {
-      if (!(await bucket(cursorMs))) return { sales: found, floor: null, failed: true };
+      if (!(await bucket(cursorMs))) return failedAt();
       upperMs = cursorMs;
+      floor = { receivedAt: new Date(cursorMs).toISOString(), key: "" };
     }
   }
-  let floor: PdvSalesCursor | null = null;
   for (let batch = 0; batch < maxBatches && found.length <= pageSize; batch++) {
     const rows = await input.fetchBefore(new Date(upperMs).toISOString(), batchRows);
-    if (!rows || rows.some(row => !Number.isFinite(msOf(row)))) return { sales: found, floor: null, failed: true };
+    if (!rows || rows.some(row => !Number.isFinite(msOf(row)))) return failedAt();
     if (rows.length < batchRows) { rows.forEach(take); return { sales: found, floor: null, failed: false }; }
     const lastMs = msOf(rows[rows.length - 1]!);
     rows.filter(row => msOf(row) > lastMs).forEach(take);
-    if (!(await bucket(lastMs))) return { sales: found, floor: null, failed: true };
+    if (!(await bucket(lastMs))) return failedAt();
     upperMs = lastMs;
     // Everything at or after this bucket is fully processed; key "" sorts first.
     floor = { receivedAt: new Date(lastMs).toISOString(), key: "" };

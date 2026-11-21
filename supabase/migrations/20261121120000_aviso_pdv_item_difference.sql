@@ -130,7 +130,7 @@ CREATE FUNCTION private.aviso_pdv_terminal_authorized(p_org uuid, p_branch text,
 RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM private.aviso_pdv_authorization_state st
    JOIN private.aviso_pdv_authorized_terminals t ON t.organization_id=p_org
-     AND t.branch_code=p_branch AND t.terminal_id=upper(p_terminal)
+     AND t.branch_code=p_branch AND t.terminal_id=p_terminal
    WHERE st.singleton AND st.monitoring_enabled AND st.synced_at IS NOT NULL
      AND (NOT p_require_fresh OR st.synced_at BETWEEN clock_timestamp()-interval '5 minutes' AND clock_timestamp()+interval '1 minute'))
 $$;
@@ -241,7 +241,7 @@ BEGIN
    AND c.analysis_saved_at BETWEEN clock_timestamp()-interval '15 minutes' AND clock_timestamp()+interval '1 minute'
    AND s.is_reversed=false AND s.has_payment_record=true
    -- Same identifier formats the dashboard accepts for a connected terminal.
-   AND c.branch_code ~ '^[1-9][0-9]{0,9}$' AND c.terminal_id ~ '^[A-Fa-f0-9]{12}$'
+   AND c.branch_code ~ '^[1-9][0-9]{0,9}$' AND c.terminal_id ~ '^[A-F0-9]{12}$'
    -- Server-environment authorization mirror: fresh, enabled, exact terminal.
    AND private.aviso_pdv_terminal_authorized(c.organization_id,c.branch_code,c.terminal_id,true)
    AND s.registered_units BETWEEN 0 AND 1000 AND s.registered_units=trunc(s.registered_units)

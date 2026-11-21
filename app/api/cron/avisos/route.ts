@@ -23,7 +23,7 @@ export async function GET(request:NextRequest){
  // any scan or send. Failure is non-fatal for every other notice kind and
  // fail-closed for PDV ones (the previous snapshot simply expires).
  try{
-  if(await syncPdvNoticeAuthorization(createAdminClient(),process.env)!=="synced")
+  if(await syncPdvNoticeAuthorization(createAdminClient(),process.env)==="unavailable")
    console.warn("avisos_pdv_authorization_unavailable",{category:"internal_failure"});
  }catch{console.warn("avisos_pdv_authorization_unavailable",{category:"internal_failure"});}
  if(process.env.MONITORIA_AVISOS_WORKER_ENABLED!=="true" ||

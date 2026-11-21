@@ -171,7 +171,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         limited:sale.visualEstimate.limited,videoReady:true,isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
       const current=pdvVisual.get(sale.key);
-      pdvVisual.set(sale.key,current?{...current,comparison,videoStatus:"ready"}:{
+      pdvVisual.set(sale.key,current?{...current,comparison,videoStatus:current.videoStatus??"ready"}:{
         image:null,images:[],videos:[],description:comparison.summary,movements:[],
         shared:false,status:"analyzed",videoStatus:"ready",comparison,
       });

@@ -241,7 +241,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const liveCount=onePart?bySession.get(onePart.id)?.count:null;
       // The persisted snapshot is the single source used by the server-side
       // review filter and by Avisos; the temporary session is only a fallback.
-      const persistedCount=onePart&&Number.isInteger(onePart.analysis_probable_items)?onePart.analysis_probable_items:null;
+      // A saved 0 is not evidence of zero products: keep the live count then.
+      const persistedCount=onePart&&Number.isInteger(onePart.analysis_probable_items)&&
+        Number(onePart.analysis_probable_items)>0?onePart.analysis_probable_items:null;
       const probableItems=persistedCount??liveCount?.possibleItems??null;
       // Zero identified candidate tracks is *not* evidence that no items moved:
       // the camera may simply have missed/obscured all products.

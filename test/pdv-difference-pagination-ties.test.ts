@@ -140,3 +140,47 @@ test("PDV notice authorization snapshot mirrors the dashboard environment gates 
   const batch = route.indexOf("runAvisoBatch(");
   assert.ok(secret > 0 && sync > secret && batch > sync);
 });
+
+test("a transient database failure on one terminal never makes later pages skip its sales", async () => {
+  const rows: Row[] = [];
+  for (let i = 0; i < 500; i++) rows.push({ received_at: new Date(Date.parse("2026-11-20T00:00:00Z") + i * 60_000).toISOString(), sale_id: "a" + i, terminal: "A", candidate: i % 7 === 0 });
+  for (let i = 0; i < 500; i++) rows.push({ received_at: new Date(Date.parse("2026-11-20T00:00:30Z") + i * 60_000).toISOString(), sale_id: "b" + i, terminal: "B", candidate: true });
+  const a = fakeDb(rows.filter(r => r.terminal === "A"), 3), b = fakeDb(rows.filter(r => r.terminal === "B"), 5);
+  let aCalls = 0;
+  // Terminal A fails on its 1st and 4th database round-trip, then recovers.
+  const flakyA = { ...a, fetchBefore: async (u: string, l: number) => (++aCalls === 1 || aCalls === 4) ? null : a.fetchBefore(u, l) };
+  const seen: string[] = [];
+  let cursor: PdvSalesCursor | null = null, pages = 0, failures = 0;
+  do {
+    const results = await Promise.all([flakyA, b].map(db => scanPdvDifferenceTerminal<Row, { receivedAt: string; key: string }>({
+      cursor, toIso: "2026-12-01T00:00:00Z", ...db, batchRows: 50, maxBatches: 3,
+      toSale: r => ({ receivedAt: r.received_at, key: `org:37766:${r.terminal}:${r.sale_id}` }), isCandidate: r => r.candidate,
+    })));
+    failures += results.filter(r => r.failed).length;
+    const page = pdvDifferencePage(results, 30);
+    seen.push(...page.sales.map(s => s.key));
+    cursor = page.nextCursor; pages++;
+  } while (cursor && pages < 500);
+  assert.ok(failures >= 1, "the failure path was exercised");
+  assert.equal(new Set(seen).size, seen.length);
+  assert.deepEqual([...seen].sort(), rows.filter(r => r.candidate).map(r => `org:37766:${r.terminal}:${r.sale_id}`).sort());
+});
+
+test("pilot organization uses the dashboard's exact raw comparison and sync only runs in production", async () => {
+  const org = "551ce365-83ed-40b4-9b28-574e0adb228f";
+  const list = JSON.stringify([{ organizationId: org, branchId: "37766", terminalIds: ["FC77706E2048"] }]);
+  for (const pilot of [" ", org + "\n", " " + org])
+    assert.deepEqual(pdvNoticeAuthorizationFromEnv({ PDV_LEGAL_MONITORING_ENABLED: "true", PDV_LEGAL_PILOT_ORGANIZATION_ID: pilot,
+      PDV_LEGAL_VERIFIED_TERMINALS_JSON: list }).terminals, [], JSON.stringify(pilot));
+  const { syncPdvNoticeAuthorization } = await import("../src/avisos/pdv-notice-authorization");
+  const calls: unknown[] = [];
+  const db = { rpc: async (name: string, args: Record<string, unknown>) => { calls.push([name, args]); return { error: null }; } };
+  const env = { PDV_LEGAL_MONITORING_ENABLED: "true", PDV_LEGAL_VERIFIED_TERMINALS_JSON: list };
+  assert.equal(await syncPdvNoticeAuthorization(db, { ...env, VERCEL_ENV: "preview" }), "skipped");
+  assert.equal(await syncPdvNoticeAuthorization(db, env), "skipped");
+  assert.equal(calls.length, 0);
+  assert.equal(await syncPdvNoticeAuthorization(db, { ...env, VERCEL_ENV: "production" }), "synced");
+  assert.deepEqual(calls, [["aviso_pdv_sync_authorization", { p_enabled: true,
+    p_terminals: [{ organizationId: org, branchCode: "37766", terminalId: "FC77706E2048" }] }]]);
+  assert.equal(await syncPdvNoticeAuthorization({ rpc: async () => ({ error: { message: "x" } }) }, { ...env, VERCEL_ENV: "production" }), "unavailable");
+});
