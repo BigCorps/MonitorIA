@@ -60,6 +60,8 @@ export async function saveAvisoRuleAction(formData:FormData) {
       p_scope:data.cameraId==="all"?"all":"camera",p_channel:data.channel,
       p_cooldown:data.cooldownMinutes,p_daily:data.dailyLimit,
     });
+    if(error?.message?.includes("aviso_pdv_whatsapp_not_ready"))
+      throw Error("O WhatsApp para o aviso de possível diferença no caixa ainda está em homologação. Escolha notificação no aparelho.");
     if(error || !created || !["active","draft"].includes(created.status))
       throw Error("Não foi possível criar o aviso. Confira a configuração e tente novamente.");
     revalidatePath("/dashboard/avisos");
@@ -73,6 +75,8 @@ export async function saveAvisoRuleAction(formData:FormData) {
   // channel, type or camera revokes recipient opt-in per the DB audit trigger.
   const result=await supabase.from("aviso_rules").update(values).eq("id",data.id)
     .eq("organization_id",actor.organizationId).select("id").single();
+  if(result.error?.message?.includes("aviso_pdv_whatsapp_not_ready"))
+    throw Error("O WhatsApp para o aviso de possível diferença no caixa ainda está em homologação. Escolha notificação no aparelho.");
   if(result.error)throw Error("Não foi possível salvar o aviso. Confira seus dados e tente novamente.");
   revalidatePath("/dashboard/avisos");
   return "Alterações salvas. Confira o recebimento autorizado se alterou o aviso.";
@@ -140,6 +144,7 @@ async function resultOf(
       "Confira os limites de créditos e de mensagens.",
       "Confirme seu celular para este canal antes de autorizar o aviso.",
       "Não foi possível atualizar sua autorização para este aviso.",
+      "O WhatsApp para o aviso de possível diferença no caixa ainda está em homologação. Escolha notificação no aparelho.",
     ].includes(error.message);
     return {ok:false,message:safe?(error as Error).message:"Não foi possível concluir. Atualize a página e tente novamente."};
   }

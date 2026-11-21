@@ -63,11 +63,13 @@ export function decodePdvSalesCursor(raw: string | null | undefined): PdvSalesCu
     return { receivedAt: new Date(Date.parse(receivedAt)).toISOString(), key };
   } catch { return null; }
 }
+/** Code-point order: deterministic, independent of locale. */
+function compareKeys(a: string, b: string) { return a < b ? -1 : a > b ? 1 : 0; }
 /** Same total order used by the listing (received time, then fiscal key), descending. */
 export function pdvSaleIsBeforeCursor(sale: Readonly<{receivedAt:string;key:string}>, cursor: PdvSalesCursor | null): boolean {
   if (!cursor) return true;
   const at = Date.parse(sale.receivedAt), limit = Date.parse(cursor.receivedAt);
-  return at < limit || (at === limit && sale.key.localeCompare(cursor.key) < 0);
+  return at < limit || (at === limit && compareKeys(sale.key, cursor.key) < 0);
 }
 
 /**
@@ -80,7 +82,7 @@ export function pdvDifferencePage<T extends Readonly<{receivedAt:string;key:stri
   pageSize = PDV_DIFFERENCE_PAGE_SIZE,
 ): {sales:T[];nextCursor:PdvSalesCursor|null} {
   const desc=(a:{receivedAt:string;key:string},b:{receivedAt:string;key:string})=>
-    Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key);
+    Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||compareKeys(b.key,a.key);
   const floor=pages.map(p=>p.floor).filter((f):f is PdvSalesCursor=>!!f).sort(desc)[0]??null;
   const eligible=pages.flatMap(p=>p.sales)
     .filter(sale=>!floor||!pdvSaleIsBeforeCursor(sale,floor)).sort(desc);

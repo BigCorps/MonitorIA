@@ -210,7 +210,9 @@ test("scan enqueues once per sale and recipient, with clip-based evidence, recei
   assert.equal(dispatches.length, 1);
   const permit = (await db.query<{ p: Record<string, unknown> }>(`SELECT public.aviso_begin_send('${dispatches[0]!.id}',gen_random_uuid()) p`)).rows[0]!.p;
   assert.equal(permit.alertCode, "pdv_item_difference");
-  assert.match(String(permit.detail), /Caixa: 1 unidade registrada\. IA: até 4 possíveis produtos observados/);
+  assert.equal(permit.detail, "Revisar vídeo; estimativa que não comprova diferença. PDV direito · " +
+    String(permit.detail).match(/\d{2}:\d{2}/)?.[0] + ": caixa 1 un., IA até 4 possíveis produtos.");
+  assert.ok(String(permit.detail).length < 200);
   assert.doesNotMatch(String(permit.detail), /1611213617|R\$/);
 
   await db.exec(`UPDATE public.aviso_dispatches SET status='accepted';
@@ -234,6 +236,9 @@ test("scan enqueues once per sale and recipient, with clip-based evidence, recei
 test("existing limits and paid gates still apply: daily limit and WhatsApp without paid gate", async () => {
   const db = await fixture(); await asService(db);
   await activeRule(db, rule, "push", "1");
+  // WhatsApp for this kind is closed until the gateway receiver is confirmed.
+  await assert.rejects(activeRule(db, otherRule, "whatsapp"), /aviso_pdv_whatsapp_not_ready/);
+  await db.exec("UPDATE private.aviso_pdv_notice_gate SET whatsapp_enabled=true");
   await activeRule(db, otherRule, "whatsapp");
   await sale(db, { id: "a", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
   await sale(db, { id: "b", units: 2, seen: 5, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
@@ -252,6 +257,7 @@ test("schema accepts the kind only for Push/WhatsApp and patches the opt-in RPC"
   await assert.rejects(db.exec(`INSERT INTO public.aviso_rules(organization_id,name,source_kind,alert_code,camera_scope,channel,status)
     VALUES('${org}','op','operational','pdv_item_difference','all','push','draft')`), /aviso_code_kind/);
   await db.exec(`SELECT set_config('test.uid','${user}',false)`);
+  await assert.rejects(db.query(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','whatsapp',0,0)`), /aviso_pdv_whatsapp_not_ready/);
   const created = (await db.query<{ r: { status: string } }>(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','push',0,0) r`)).rows[0]!.r;
   assert.ok(["active", "draft"].includes(created.status));
   await assert.rejects(db.query(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','sms',0,0)`), /aviso_rule_invalid/);
@@ -266,4 +272,5 @@ test("migration patches fail closed on drift and never edit history", () => {
     assert.ok(migration.includes(marker), marker);
   assert.doesNotMatch(migration, /\b(UPDATE|DELETE FROM)\s+public\.(aviso_rules|aviso_rule_recipients|aviso_recipient_consents|aviso_dispatches|intelligent_alerts)\b/i);
   assert.doesNotMatch(migration, /reserve_assistant_interaction|openai|storage\.objects/i);
+  assert.doesNotMatch(migration, /fraude|furto/i);
 });

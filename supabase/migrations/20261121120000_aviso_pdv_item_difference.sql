@@ -46,6 +46,28 @@ ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_code_kind CHECK (
 ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_pdv_item_difference_push_or_whatsapp
  CHECK (alert_code <> 'pdv_item_difference' OR channel IN ('push','whatsapp'));
 
+-- WhatsApp for this kind stays CLOSED until the external signed gateway
+-- receiver accepts the new alert code; otherwise a reserved credit could sit
+-- in manual review without a delivery. Opening it later is an explicit
+-- operator UPDATE of this private row, never a customer action.
+CREATE TABLE private.aviso_pdv_notice_gate(
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ whatsapp_enabled boolean NOT NULL DEFAULT false,
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp());
+INSERT INTO private.aviso_pdv_notice_gate(singleton) VALUES(true);
+REVOKE ALL ON private.aviso_pdv_notice_gate FROM PUBLIC,anon,authenticated;
+CREATE FUNCTION private.aviso_pdv_notice_channel_gate() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.alert_code='pdv_item_difference' AND NEW.channel='whatsapp'
+  AND NOT coalesce((SELECT whatsapp_enabled FROM private.aviso_pdv_notice_gate WHERE singleton),false)
+ THEN RAISE EXCEPTION 'aviso_pdv_whatsapp_not_ready' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.aviso_pdv_notice_channel_gate() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER aviso_pdv_notice_channel_gate BEFORE INSERT OR UPDATE OF alert_code,channel ON public.aviso_rules
+ FOR EACH ROW EXECUTE FUNCTION private.aviso_pdv_notice_channel_gate();
+
 -- 2. Idempotency: one notice candidate per fiscal receipt, forever.
 CREATE UNIQUE INDEX intelligent_alerts_pdv_item_difference_once
  ON public.intelligent_alerts(organization_id,dedupe_key) WHERE alert_code='pdv_item_difference';
@@ -75,11 +97,12 @@ $$;
 REVOKE ALL ON FUNCTION private.aviso_pdv_sale_evidence(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.aviso_pdv_sale_evidence(uuid,uuid) TO service_role;
 
--- Short, data-minimal Push text (terminal label, time, fiscal units and
--- visual estimate). NULL for every other notice kind.
+-- Short, data-minimal Push text built at materialization with the caveat
+-- first (terminal label, time, fiscal units, visual estimate; < 200 chars).
+-- NULL for every other notice kind.
 CREATE FUNCTION private.aviso_pdv_notice_detail(p_kind text, p_source uuid, p_org uuid)
 RETURNS text LANGUAGE sql STABLE SET search_path='' AS $$
- SELECT left(a.summary,240) FROM public.intelligent_alerts a
+ SELECT a.condition->>'pushDetail' FROM public.intelligent_alerts a
  WHERE p_kind='intelligent' AND a.id=p_source AND a.organization_id=p_org
    AND a.alert_code='pdv_item_difference'
 $$;
@@ -119,10 +142,14 @@ BEGIN
    0.50,
    'Estimativa visual de produtos maior que as unidades registradas no PDV; sujeita a revisão humana.',
    jsonb_build_object('rule','visual_estimate_greater_than_fiscal_units','singlePartOnly',true),
-   'Revise o vídeo da venda antes de qualquer conclusão. Não indica fraude ou irregularidade.',
+   'Revise o vídeo da venda antes de qualquer conclusão. A estimativa visual não comprova diferença.',
    jsonb_build_object('saleClipId',c.id,'fiscalUnits',trunc(s.registered_units)::bigint,
      'possibleItems',c.analysis_probable_items,'partialEvidence',coalesce(c.analysis_count_limited,true),
      'hasItemCancellation',(s.has_item_cancellation OR s.cancelled_units>0),
+     'pushDetail','Revisar vídeo; estimativa que não comprova diferença. '||
+       coalesce(nullif(left(trim(z.name),40),''),'Caixa '||right(c.terminal_id,4))||' · '||
+       to_char(s.received_at AT TIME ZONE tz.name,'HH24:MI')||': caixa '||trunc(s.registered_units)::bigint::text||
+       ' un., IA até '||c.analysis_probable_items::text||' possíveis produtos.',
      'requiresHumanReview',true,'additionalModelCalls',0),
    '{}'::uuid[],'pdv_sale_clip',c.id,
    c.analysis_saved_at,c.analysis_saved_at,c.analysis_saved_at,
@@ -151,6 +178,8 @@ BEGIN
    AND c.analysis_probable_items BETWEEN 1 AND 100
    AND c.analysis_saved_at BETWEEN clock_timestamp()-interval '15 minutes' AND clock_timestamp()+interval '1 minute'
    AND s.is_reversed=false AND s.has_payment_record=true
+   -- Same identifier formats the dashboard accepts for a connected terminal.
+   AND c.branch_code ~ '^[1-9][0-9]{0,9}$' AND c.terminal_id ~ '^[A-Fa-f0-9]{12}$'
    AND s.registered_units BETWEEN 0 AND 1000 AND s.registered_units=trunc(s.registered_units)
    AND s.cancelled_units>=0
    -- Strictly MORE products seen than registered; never fewer or equal.
