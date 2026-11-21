@@ -6,7 +6,10 @@ const Permit = z.object({ claimToken:z.string().uuid(),dispatchId:z.string().uui
  /** A single logical Push dispatch may target every verified device of this same user. */
  pushDestinations:z.array(z.string().uuid()).min(1).max(2000).optional(),
  receiptId:z.string().uuid(),idempotencyKey:z.string().uuid(),appId:z.string().uuid().nullable(),origin:z.string().nullable(),organizationId:z.string().uuid(),ruleId:z.string().uuid(),alertCode:z.string(),
- observedAt:z.string().datetime({offset:true}),consentReference:z.string().uuid().nullable(),cameraId:z.string().uuid().nullable() });
+ observedAt:z.string().datetime({offset:true}),consentReference:z.string().uuid().nullable(),cameraId:z.string().uuid().nullable(),
+ /** Data-minimal text built in SQL for PDV notices only (terminal, time, units, estimate). */
+ // Never let an optional display text invalidate an authorized permit.
+ detail:z.string().max(240).nullable().optional().catch(null) });
 export type SendPermit = z.infer<typeof Permit>;
 export type ProviderOutcome = { outcome:"accepted"; receipt:string } | { outcome:"rejected"; receipt:string } | { outcome:"unknown" } | { outcome:"reconciled"; status:"accepted"|"rejected"|"unknown" };
 export interface AvisoDatabase { rpc(name:string,args?:Record<string,unknown>):Promise<{data:unknown;error:unknown}> }

@@ -21,3 +21,12 @@ export function filterRecentPdvSales<T extends {key:string}>(
     return !evidence||evidence.status!=="analyzed"||evidence.comparison?.status==="inconclusive";
   });
 }
+
+/**
+ * Server-side "possible inconsistency" pages are already the authoritative
+ * candidate set: never discard them again. Their displayed comparison is
+ * derived from the SAME persisted estimate that qualified them.
+ */
+export function pdvServerReviewSales<T extends {key:string}>(sales:readonly T[]):T[]{
+  return [...sales];
+}

@@ -6,7 +6,8 @@ const root=process.cwd();
 const read=(p:string)=>readFileSync(root+"/"+p,"utf8");
 
 test("catalog uses real alert codes and source kinds, without invented event interpretation",()=>{
-  assert.equal(AVISO_KINDS.length,15);
+  assert.equal(AVISO_KINDS.length,16);
+  assert.equal(AVISO_KINDS.find(a=>a.code==="pdv_item_difference")?.source,"intelligent");
   assert.equal(AVISO_KINDS.find(a=>a.code==="establishment_closed")?.source,"intelligent");
   assert.equal(AVISO_KINDS.find(a=>a.code==="probable_child")?.source,"intelligent");
   assert.equal(AVISO_KINDS.find(a=>a.code==="establishment_opened")?.source,"intelligent");

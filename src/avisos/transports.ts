@@ -17,6 +17,12 @@ async function smallJson(response:Response):Promise<Record<string,unknown>>{
  if(!value || typeof value!=="object" || Array.isArray(value))throw Error("provider_response_invalid");return value as Record<string,unknown>;
 }
 const unknown=():ProviderOutcome=>({outcome:"unknown"});
+/** Only PDV notices carry a short detail; every other kind keeps its label. */
+export function pushText(label:string,permit:Readonly<{alertCode:string;detail?:string|null}>){
+ const detail=permit.detail?.trim();
+ return permit.alertCode==="pdv_item_difference"&&detail&&detail.length>=3&&detail.length<=240&&
+  !/[\x00-\x1f\x7f]/.test(detail)?detail:label;
+}
 export function createOneSignalTransport(input:{approved?:boolean;keyForApp:(appId:string)=>string|undefined;fetch?:typeof fetch}):AvisoTransport{
  return {async send(permit,signal){
   if(!input.approved)return {outcome:"rejected",receipt:"local:transport-off"};
@@ -35,7 +41,7 @@ export function createOneSignalTransport(input:{approved?:boolean;keyForApp:(app
    const r=await (input.fetch??fetch)("https://api.onesignal.com/notifications",{method:"POST",redirect:"error",cache:"no-store",
     signal:AbortSignal.any([signal,AbortSignal.timeout(5000)]),headers:{Authorization:"Key "+key,"Content-Type":"application/json"},
     body:JSON.stringify({app_id:app.appId,include_subscription_ids:destinations,idempotency_key:permit.idempotencyKey,
-     headings:{en:"MonitorIA",pt:"MonitorIA"},contents:{en:kind.label,pt:kind.label},url:app.origin+"/avisos/e/"+permit.receiptId})});
+     headings:{en:"MonitorIA",pt:"MonitorIA"},contents:{en:pushText(kind.label,permit),pt:pushText(kind.label,permit)},url:app.origin+"/avisos/e/"+permit.receiptId})});
    const data=await smallJson(r);
    if(r.ok && typeof data.id==="string" && /^[0-9a-f-]{36}$/i.test(data.id))return {outcome:"accepted",receipt:data.id};
    // Explicit provider validation/auth refusal is definitive. Timeout, conflict,

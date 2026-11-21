@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { analysisPlanDisplayName } from "@/src/lib/analysis-plans";
 import { notFound, redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
@@ -194,6 +195,7 @@ function localMetricLabel(key: string) {
 }
 
 function localMetricValue(key: string, value: unknown) {
+  if (key === "planCode") return analysisPlanDisplayName(value);
   if (
     key.toLowerCase().includes("percent") &&
     Number.isFinite(Number(value))

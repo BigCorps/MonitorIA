@@ -27,9 +27,11 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
-import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
+import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
-import {filterRecentPdvSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
+import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
+import {comparePdvSaleItems} from "@/src/pdv-legal/sale-visual-comparison";
+import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -110,6 +112,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvReviewParam=scalar(rawParams.pdv_review);
   const pdvReview=(["difference","review","apparently_ok","missing"].includes(pdvReviewParam)?pdvReviewParam:"all") as PdvReviewFilter;
   const pdvTerminal=scalar(rawParams.pdv_terminal);
+  // "Possível inconsistência" is searched on the server across the whole
+  // authorized range, one bounded keyset page at a time.
+  const pdvServerReview=pdvReview==="difference"&&process.env.PDV_SALE_CLIPS_ENABLED==="true";
+  const pdvCursor=pdvServerReview?decodePdvSalesCursor(scalar(rawParams.pdv_cursor)):null;
   const page = fiscalOnly ? 1 : Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
   const limit = 24;
 
@@ -140,7 +146,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
          terminalFilter:pdvTerminal,
         fromIso:dateOnlyToIso(fromDate,timeZone),
         toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
-        countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined,
+        // Exact totals are not computed for the server-side review page.
+        ...(pdvServerReview?{}:{countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined}),
+        ...(pdvServerReview?{visualReview:"difference" as const,cursor:pdvCursor}:{}),
       })
     : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null};
 
@@ -150,12 +158,30 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ?(pdv.cameraIds??pdv.sales.map(sale=>sale.cameraId)):[]);
   const pdvFiltersActive = pdv.connected && (pdvReview !== "all" || pdvFiscal !== "all" || Boolean(pdvTerminal));
   const visibleCameraRows = pdvFiltersActive ? [] : result.rows.filter(row => !pdvCameras.has(row.cameraId));
-  const pdvVisual=pdv.sales.length
+  const pdvVisual:Map<string,PdvSaleVisualInfo>=pdv.sales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
     :new Map();
+  if(pdvServerReview){
+    // Display the same persisted estimate that qualified each candidate,
+    // even if temporary media/analysis lookups are unavailable.
+    for(const sale of pdv.sales){
+      if(!sale.visualEstimate)continue;
+      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
+        cancelledUnits:sale.cancelledUnits,possibleItems:sale.visualEstimate.possibleItems,
+        limited:sale.visualEstimate.limited,videoReady:true,isReversed:sale.isReversed,
+        hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
+      const current=pdvVisual.get(sale.key);
+      pdvVisual.set(sale.key,current?{...current,comparison,videoStatus:current.videoStatus??"ready"}:{
+        image:null,images:[],videos:[],description:comparison.summary,movements:[],
+        shared:false,status:"analyzed",videoStatus:"ready",comparison,
+      });
+    }
+  }
 
   // The fiscal list is capped for responsiveness; never use its length as a total.
-  const pdvVisibleSales=filterRecentPdvSales(pdv.sales,pdvVisual,pdvReview);
+  const pdvVisibleSales=pdvServerReview
+    ?pdvServerReviewSales(pdv.sales)
+    :filterRecentPdvSales(pdv.sales,pdvVisual,pdvReview);
   const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
@@ -164,6 +190,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       (fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
+    :pdvServerReview
+      ?pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+
+        " com possível inconsistência"+(pdvCursor||pdv.nextCursor?" nesta página":" no período")
     :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
       (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
@@ -180,6 +209,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(pdv.connected && pdvReview !== "all" ? { pdv_review: pdvReview } : {}),
     ...(pdv.connected && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
   };
+  // Keyset links keep every authorized filter; the cursor itself is opaque.
+  const pdvNextHref=pdvServerReview&&pdv.nextCursor
+    ?"/dashboard/events?"+new URLSearchParams({...preserved,pdv_cursor:encodePdvSalesCursor(pdv.nextCursor)}).toString()
+    :null;
+  const pdvFirstHref=pdvServerReview&&pdvCursor
+    ?"/dashboard/events?"+new URLSearchParams(preserved).toString():null;
   const optionalFilterCount = [
     customDateRange ? "datas" : "",
     siteId,
@@ -400,7 +435,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 :"Acompanhe os acontecimentos da câmera e suas evidências visuais."}
               {pdv.connected&&pdvCountKnown&&pdvTotal>pdv.sales.length
                 ?" Exibindo "+pdvVisibleSales.length+" vendas recentes, sem limitar a contagem total.":""}
-              {pdv.connected&&pdvReview!=="all"
+              {pdv.connected&&pdvServerReview
+                ?(pdv.reviewScope==="recent_only"
+                  ?" Não foi possível consultar todo o período agora; a lista pode estar incompleta. Tente novamente em instantes."
+                  :" A busca considera todo o período e os caixas selecionados. Somente vendas em que a IA estimou mais produtos do que as unidades registradas aparecem aqui. É uma estimativa visual para revisão do vídeo, não uma comprovação de diferença.")
+                :""}
+              {pdv.connected&&pdvReview!=="all"&&!pdvServerReview
                 ?" A conferência visual é filtrada entre as vendas recentes carregadas (até 60), não todo o período.":""}
               {pdv.connected&&pdvReview==="all"&&!pdvCountKnown
                 ?" A contagem total está temporariamente indisponível.":""}
@@ -473,6 +513,21 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             emptyMessage={pdv.connected?"Nenhuma venda recente corresponde aos filtros. Confira um período maior ou outra situação.":"A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."}
           />
         )}
+
+        {pdvNextHref||pdvFirstHref ? (
+          <nav className={styles.pagination} aria-label="Paginação das vendas com possível inconsistência">
+            {pdvFirstHref ? (
+              <Link className={styles.paginationDirection} href={pdvFirstHref}>← Mais recentes</Link>
+            ) : (
+              <span className={styles.paginationDirectionDisabled}>← Mais recentes</span>
+            )}
+            {pdvNextHref ? (
+              <Link className={styles.paginationDirection} href={pdvNextHref}>Vendas mais antigas →</Link>
+            ) : (
+              <span className={styles.paginationDirectionDisabled}>Vendas mais antigas →</span>
+            )}
+          </nav>
+        ) : null}
 
         {totalPages > 1 && !pdvFiltersActive ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">

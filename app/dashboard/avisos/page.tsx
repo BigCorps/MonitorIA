@@ -59,6 +59,7 @@ function ruleEditor(input: {
         <input type="hidden" name="monthlyCreditLimit" value="0"/>
       </div>
       <p className={styles.hint}>Ao criar, você autoriza o recebimento deste aviso no canal escolhido. Se seu Push ou celular já estiver confirmado, o aviso ficará ativo automaticamente. WhatsApp e SMS usam 1 crédito por mensagem aceita. Para avisos de possível criança a cada novo acontecimento, escolha intervalo 0; os limites de créditos e envios continuam valendo. A classificação é aproximada e exige revisão humana.</p>
+      <p className={styles.hint}><strong>Possível diferença no caixa (PDV):</strong> disponível por notificação no aparelho (grátis), WhatsApp ou SMS (1 crédito por mensagem, com celular confirmado). Você recebe um aviso quando uma nova venda, registrada depois da ativação, tiver mais possíveis produtos nas imagens do que unidades registradas no caixa. No aparelho, o aviso informa o caixa, o horário, as unidades registradas e a estimativa visual; no WhatsApp e no SMS, informa a câmera, o caixa e o horário da venda, e os detalhes ficam no painel. Todos trazem link para a venda e o vídeo. É uma estimativa para revisão e não comprova diferença. Cada venda gera no máximo um aviso e nenhuma análise adicional de IA é feita.</p>
       <div className={styles.ruleActions}>
         <button type="submit">{id?"Salvar alterações":"Criar aviso e ativar"}</button>
       </div>
@@ -141,7 +142,7 @@ export default async function AvisosPage() {
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
         {workspace.rules.length?<div className={styles.ruleList}>{workspace.rules.map(rule=><article key={rule.id} className={styles.ruleItem}>
           <div className={styles.ruleHeader}><div><strong>{rule.name}</strong><small>{getAvisoKind(rule.alert_code)?.label??"Acontecimento"} · {rule.camera_scope==="all"?"Todas as câmeras":rule.camera_id?cameraName.get(rule.camera_id)??"Câmera selecionada":"Câmera removida — aviso pausado"}</small></div><span className={styles.pill}>{rule.status==="active"?"Ativo":rule.status==="paused"?"Pausado":"Aguardando ativação"}</span></div>
-          <p>{channelLabel(rule.channel)} · {rule.daily_limit===0?"sem teto diário":`máximo ${rule.daily_limit}/dia`} · {rule.alert_code==="probable_child" && (rule.channel==="push" || rule.cooldown_minutes===0)?"por novo acontecimento elegível":`intervalo ${rule.cooldown_minutes} min`}</p>
+          <p>{channelLabel(rule.channel)} · {rule.daily_limit===0?"sem teto diário":`máximo ${rule.daily_limit}/dia`} · {(rule.alert_code==="probable_child" && (rule.channel==="push" || rule.cooldown_minutes===0)) || (rule.alert_code==="pdv_item_difference" && rule.cooldown_minutes===0)?(rule.alert_code==="pdv_item_difference"?"por nova venda elegível":"por novo acontecimento elegível"):`intervalo ${rule.cooldown_minutes} min`}</p>
           <div className={styles.ruleActions}>
             <details className={styles.ruleSettings}>
               <summary>Gerenciar recebimento, editar ou desativar</summary>

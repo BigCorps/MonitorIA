@@ -80,9 +80,12 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     }>;
     let receiptClips:ReceiptClip[]=[];
     if(receiptMode){
+      // Exact receipts only: a sparse page (e.g. the server-side review
+      // filter over 31 days) must not lose older clips to a time-window cap.
+      const saleIds=[...new Set(sales.map(sale=>decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
         .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited")
-        .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+        .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
         .order("requested_start_at",{ascending:false}).limit(480);
@@ -236,15 +239,20 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       if(!images.length&&!videos.length&&!parts.length)continue;
       const onePart=parts.length===1&&parts[0]?.part_count===1&&parts[0].status==="ready"?parts[0]:null;
       const liveCount=onePart?bySession.get(onePart.id)?.count:null;
-      const probableItems=liveCount?.possibleItems??(onePart&&Number.isInteger(onePart.analysis_probable_items)?onePart.analysis_probable_items:null);
+      // The persisted snapshot is the single source used by the server-side
+      // review filter and by Avisos; the temporary session is only a fallback.
+      // A saved 0 is not evidence of zero products: keep the live count then.
+      const persistedCount=onePart&&Number.isInteger(onePart.analysis_probable_items)&&
+        Number(onePart.analysis_probable_items)>0?onePart.analysis_probable_items:null;
+      const probableItems=persistedCount??liveCount?.possibleItems??null;
       // Zero identified candidate tracks is *not* evidence that no items moved:
       // the camera may simply have missed/obscured all products.
       const reportableItems=typeof probableItems==="number"&&probableItems>0?probableItems:null;
-      const limited=liveCount?.limited??(onePart?.analysis_count_limited??true);
+      const limited=persistedCount!==null?(onePart?.analysis_count_limited??true):(liveCount?.limited??true);
       const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
         cancelledUnits:sale.cancelledUnits,possibleItems:reportableItems,
         limited,videoReady:complete==="ready",isReversed:sale.isReversed,
-        hasPaymentRecord:sale.hasPaymentRecord});
+        hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
         // Interpret the existing OpenAI tracks as a concrete narrative, not

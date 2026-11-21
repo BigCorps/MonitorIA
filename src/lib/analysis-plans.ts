@@ -51,3 +51,14 @@ export function normalizeAnalysisPlan(value: unknown): AnalysisPlanCode {
     ? (candidate as AnalysisPlanCode)
     : "standard";
 }
+
+/**
+ * Customer-facing plan name. Technical codes (basic/standard/intensive) are
+ * never shown to the customer; unknown codes get a neutral label.
+ */
+export function analysisPlanDisplayName(value: unknown): string {
+  const code = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return code in CAMERA_ANALYSIS_PLANS
+    ? CAMERA_ANALYSIS_PLANS[code as AnalysisPlanCode].label
+    : "Personalizado";
+}
