@@ -76,10 +76,71 @@ CREATE INDEX pdv_sale_clips_recent_single_analysis
  ON public.pdv_sale_clips(analysis_saved_at)
  WHERE part_count=1 AND status='ready' AND analysis_probable_items IS NOT NULL;
 
+-- 2b. PDV authorization mirror (fail closed). PDV_LEGAL_MONITORING_ENABLED,
+-- PDV_LEGAL_PILOT_ORGANIZATION_ID and PDV_LEGAL_VERIFIED_TERMINALS_JSON exist
+-- only in the server environment. The Avisos cron (the only producer and
+-- sender of these notices) publishes them here every cycle through a
+-- service_role RPC. Generation and delivery of THIS kind require a fresh,
+-- enabled snapshot that contains the exact terminal; a missing, disabled or
+-- stale snapshot blocks it. No other notice kind reads this state.
+CREATE TABLE private.aviso_pdv_authorization_state(
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ monitoring_enabled boolean NOT NULL DEFAULT false,
+ synced_at timestamptz NULL);
+INSERT INTO private.aviso_pdv_authorization_state(singleton) VALUES(true);
+CREATE TABLE private.aviso_pdv_authorized_terminals(
+ organization_id uuid NOT NULL,
+ branch_code text NOT NULL CHECK(branch_code ~ '^[1-9][0-9]{0,9}$'),
+ terminal_id text NOT NULL CHECK(terminal_id ~ '^[A-F0-9]{12}$'),
+ PRIMARY KEY(organization_id,branch_code,terminal_id));
+REVOKE ALL ON private.aviso_pdv_authorization_state FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON private.aviso_pdv_authorized_terminals FROM PUBLIC,anon,authenticated;
+
+CREATE FUNCTION public.aviso_pdv_sync_authorization(p_enabled boolean, p_terminals jsonb) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $$
+DECLARE n integer;
+BEGIN
+ PERFORM private.require_monitoria_service_role();
+ IF p_enabled IS NULL OR p_terminals IS NULL OR jsonb_typeof(p_terminals)<>'array'
+  OR jsonb_array_length(p_terminals)>2000 THEN RAISE EXCEPTION 'pdv_authorization_invalid'; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_terminals) t WHERE jsonb_typeof(t)<>'object'
+   OR coalesce(t->>'organizationId','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   OR coalesce(t->>'branchCode','') !~ '^[1-9][0-9]{0,9}$'
+   OR coalesce(t->>'terminalId','') !~ '^[A-F0-9]{12}$')
+ THEN RAISE EXCEPTION 'pdv_authorization_invalid'; END IF;
+ -- Atomic replacement: revocations take effect in the same transaction.
+ PERFORM 1 FROM private.aviso_pdv_authorization_state WHERE singleton FOR UPDATE;
+ DELETE FROM private.aviso_pdv_authorized_terminals WHERE true;
+ IF p_enabled THEN
+  INSERT INTO private.aviso_pdv_authorized_terminals(organization_id,branch_code,terminal_id)
+  SELECT DISTINCT (t->>'organizationId')::uuid,t->>'branchCode',t->>'terminalId'
+  FROM jsonb_array_elements(p_terminals) t;
+ END IF;
+ GET DIAGNOSTICS n=ROW_COUNT;
+ UPDATE private.aviso_pdv_authorization_state
+  SET monitoring_enabled=p_enabled,synced_at=clock_timestamp() WHERE singleton;
+ RETURN CASE WHEN p_enabled THEN n ELSE 0 END;
+END $$;
+REVOKE ALL ON FUNCTION public.aviso_pdv_sync_authorization(boolean,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.aviso_pdv_sync_authorization(boolean,jsonb) TO service_role;
+
+-- p_require_fresh: generation and delivery demand a snapshot <= 5 minutes old.
+-- Receipt links only require current membership; the sale page re-checks env.
+CREATE FUNCTION private.aviso_pdv_terminal_authorized(p_org uuid, p_branch text, p_terminal text, p_require_fresh boolean)
+RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM private.aviso_pdv_authorization_state st
+   JOIN private.aviso_pdv_authorized_terminals t ON t.organization_id=p_org
+     AND t.branch_code=p_branch AND t.terminal_id=upper(p_terminal)
+   WHERE st.singleton AND st.monitoring_enabled AND st.synced_at IS NOT NULL
+     AND (NOT p_require_fresh OR st.synced_at BETWEEN clock_timestamp()-interval '5 minutes' AND clock_timestamp()+interval '1 minute'))
+$$;
+REVOKE ALL ON FUNCTION private.aviso_pdv_terminal_authorized(uuid,text,text,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.aviso_pdv_terminal_authorized(uuid,text,text,boolean) TO service_role;
+
 -- 3. Evidence of a PDV notice: the SAME ready, unexpired receipt clip of the
 -- SAME organization and camera. Returns only the fiscal key needed to open
 -- the authorized sale page; never media paths, amounts or personal data.
-CREATE FUNCTION private.aviso_pdv_sale_evidence(p_source uuid, p_org uuid)
+CREATE FUNCTION private.aviso_pdv_sale_evidence(p_source uuid, p_org uuid, p_require_fresh boolean)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT jsonb_build_object('branchCode',c.branch_code,'terminalId',c.terminal_id,
    'saleId',c.sale_id,'receivedAt',s.received_at)
@@ -92,10 +153,11 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
    AND a.source_entity_type='pdv_sale_clip'
    AND c.part_count=1 AND c.status='ready' AND c.expires_at>clock_timestamp()
    AND s.received_at IS NOT NULL AND s.is_reversed=false
+   AND private.aviso_pdv_terminal_authorized(c.organization_id,c.branch_code,c.terminal_id,p_require_fresh)
  LIMIT 1
 $$;
-REVOKE ALL ON FUNCTION private.aviso_pdv_sale_evidence(uuid,uuid) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION private.aviso_pdv_sale_evidence(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION private.aviso_pdv_sale_evidence(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.aviso_pdv_sale_evidence(uuid,uuid,boolean) TO service_role;
 
 -- Short, data-minimal Push text built at materialization with the caveat
 -- first (terminal label, time, fiscal units, visual estimate; < 200 chars).
@@ -180,6 +242,8 @@ BEGIN
    AND s.is_reversed=false AND s.has_payment_record=true
    -- Same identifier formats the dashboard accepts for a connected terminal.
    AND c.branch_code ~ '^[1-9][0-9]{0,9}$' AND c.terminal_id ~ '^[A-Fa-f0-9]{12}$'
+   -- Server-environment authorization mirror: fresh, enabled, exact terminal.
+   AND private.aviso_pdv_terminal_authorized(c.organization_id,c.branch_code,c.terminal_id,true)
    AND s.registered_units BETWEEN 0 AND 1000 AND s.registered_units=trunc(s.registered_units)
    AND s.cancelled_units>=0
    -- Strictly MORE products seen than registered; never fewer or equal.
@@ -234,7 +298,7 @@ BEGIN
  EXECUTE replace(definition,target,target||$$
  if exists(select 1 from public.intelligent_alerts pa where pa.id=p_source and pa.organization_id=p_org and pa.alert_code='pdv_item_difference') then
   return exists(select 1 from public.intelligent_alerts pa where pa.id=p_source and pa.organization_id=p_org
-   and (p_camera is null or pa.camera_id=p_camera)) and private.aviso_pdv_sale_evidence(p_source,p_org) is not null;
+   and (p_camera is null or pa.camera_id=p_camera)) and private.aviso_pdv_sale_evidence(p_source,p_org,true) is not null;
  end if;$$);
 
  -- Receipt link: same authenticated recipient/MFA/status checks as before;
@@ -246,7 +310,7 @@ BEGIN
    where pa.id=d.source_id and pa.organization_id=p_org and pa.alert_code='pdv_item_difference') then
   return (select case when x.sale is null then null else jsonb_build_object('eventIds','[]'::jsonb,
     'sourceKind',d.source_kind,'pdvSale',x.sale) end
-   from (select private.aviso_pdv_sale_evidence(d.source_id,p_org) sale) x);
+   from (select private.aviso_pdv_sale_evidence(d.source_id,p_org,false) sale) x);
  end if;
 $$||target);
 

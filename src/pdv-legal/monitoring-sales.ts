@@ -22,6 +22,8 @@ export type PdvMonitoringSale = Readonly<{
   hasItemCancellation: boolean;
   hasPaymentRecord?: boolean;
   isReversed?: boolean;
+  /** Persisted visual estimate that qualified the sale in the server-side review filter. */
+  visualEstimate?: Readonly<{ possibleItems: number; limited: boolean }>;
 }>;
 
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -96,9 +98,10 @@ export function pdvDifferencePage<T extends Readonly<{receivedAt:string;key:stri
 export const PDV_DIFFERENCE_PAGE_SIZE = 30;
 const DIFFERENCE_SCAN_ROWS = 200;
 const DIFFERENCE_SCAN_PAGES = 10;
+const DIFFERENCE_BUCKET_ROWS = 1000;
 type DifferenceClip = Readonly<{
   camera_id: string; zone_id: string; part_count: number; status: string;
-  analysis_probable_items: number | null; expires_at: string;
+  analysis_probable_items: number | null; analysis_count_limited?: boolean | null; expires_at: string;
 }>;
 /**
  * Pure selection used after the database already restricted the rows to the
@@ -124,6 +127,67 @@ export function isPdvDifferenceCandidate(row: Readonly<{
     cancelledUnits: Number(row.cancelled_units),
     hasItemCancellation: row.has_item_cancellation === true,
   });
+}
+
+/**
+ * Tie-safe keyset scan of ONE authorized terminal. Total order: received
+ * time (millisecond bucket) descending, then fiscal key in code-point order
+ * descending, computed here and never delegated to database collation.
+ * Each batch uses a STRICT upper bound; when a batch is full, the whole
+ * millisecond bucket of its last row is fetched separately, so any number of
+ * sales sharing the same received_at is processed exactly once.
+ */
+export type PdvScanRow = Readonly<{ received_at: unknown }>;
+export async function scanPdvDifferenceTerminal<R extends PdvScanRow, T extends Readonly<{receivedAt:string;key:string}>>(input: Readonly<{
+  cursor: PdvSalesCursor | null; toIso: string;
+  fetchBefore(upperExclusiveIso: string, limit: number): Promise<readonly R[] | null>;
+  fetchBucket(fromIso: string, toExclusiveIso: string, limit: number): Promise<readonly R[] | null>;
+  toSale(row: R): T | null; isCandidate(row: R): boolean;
+  pageSize?: number; batchRows?: number; maxBatches?: number; maxBucketRows?: number;
+}>): Promise<{ sales: T[]; floor: PdvSalesCursor | null; failed: boolean }> {
+  const pageSize = input.pageSize ?? PDV_DIFFERENCE_PAGE_SIZE;
+  const batchRows = input.batchRows ?? DIFFERENCE_SCAN_ROWS;
+  const maxBatches = input.maxBatches ?? DIFFERENCE_SCAN_PAGES;
+  const maxBucketRows = input.maxBucketRows ?? DIFFERENCE_BUCKET_ROWS;
+  const toMs = Date.parse(input.toIso);
+  const found: T[] = [];
+  const seen = new Set<string>();
+  const take = (row: R) => {
+    const sale = input.toSale(row);
+    if (!sale || seen.has(sale.key)) return;
+    seen.add(sale.key);
+    if (!(Date.parse(sale.receivedAt) < toMs) || !pdvSaleIsBeforeCursor(sale, input.cursor)) return;
+    if (input.isCandidate(row)) found.push(sale);
+  };
+  const msOf = (row: R) => Math.floor(Date.parse(String(row.received_at ?? "")));
+  const bucket = async (ms: number) => {
+    const rows = await input.fetchBucket(new Date(ms).toISOString(), new Date(ms + 1).toISOString(), maxBucketRows + 1);
+    // Never guess inside an oversized bucket: report failure instead of skipping.
+    if (!rows || rows.length > maxBucketRows) return false;
+    rows.forEach(take);
+    return true;
+  };
+  let upperMs = toMs;
+  if (input.cursor) {
+    const cursorMs = Date.parse(input.cursor.receivedAt);
+    if (cursorMs < toMs) {
+      if (!(await bucket(cursorMs))) return { sales: found, floor: null, failed: true };
+      upperMs = cursorMs;
+    }
+  }
+  let floor: PdvSalesCursor | null = null;
+  for (let batch = 0; batch < maxBatches && found.length <= pageSize; batch++) {
+    const rows = await input.fetchBefore(new Date(upperMs).toISOString(), batchRows);
+    if (!rows || rows.some(row => !Number.isFinite(msOf(row)))) return { sales: found, floor: null, failed: true };
+    if (rows.length < batchRows) { rows.forEach(take); return { sales: found, floor: null, failed: false }; }
+    const lastMs = msOf(rows[rows.length - 1]!);
+    rows.filter(row => msOf(row) > lastMs).forEach(take);
+    if (!(await bucket(lastMs))) return { sales: found, floor: null, failed: true };
+    upperMs = lastMs;
+    // Everything at or after this bucket is fully processed; key "" sorts first.
+    floor = { receivedAt: new Date(lastMs).toISOString(), key: "" };
+  }
+  return { sales: found, floor, failed: false };
 }
 
 const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:[] });
@@ -284,17 +348,12 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   };
   if(differenceMode){
     const nowIso=new Date().toISOString(),nowMs=Date.parse(nowIso);
-    const upperBound=cursor&&Date.parse(cursor.receivedAt)<Date.parse(toIso)?cursor.receivedAt:null;
-    const pages=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(async camera=>{
-      const found:PdvMonitoringSale[]=[];
-      const seen=new Set<string>();
-      let upper=upperBound;
-      let scanFloor:PdvSalesCursor|null=null;
-      for(let page=0;page<DIFFERENCE_SCAN_PAGES&&found.length<=PDV_DIFFERENCE_PAGE_SIZE;page++){
-        // Same organization/branch/terminal/time/visibility limits as the
-        // listing; the clip must belong to this exact receipt, camera and zone.
+    const pages=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(camera=>{
+      // Same organization/branch/terminal/time/visibility limits as the
+      // listing; the clip must belong to this exact receipt, camera and zone.
+      const base=()=>{
         let query=admin.from("pdv_legal_sale_records")
-          .select(saleSelect+",pdv_sale_clips!inner(camera_id,zone_id,part_count,status,analysis_probable_items,expires_at)")
+          .select(saleSelect+",pdv_sale_clips!inner(camera_id,zone_id,part_count,status,analysis_probable_items,analysis_count_limited,expires_at)")
           .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
           .eq("terminal_id",camera.terminalId)
           .eq("is_reversed",false).eq("has_payment_record",true)
@@ -302,30 +361,28 @@ export async function loadPdvMonitoringSales(input: Readonly<{
           .eq("pdv_sale_clips.part_count",1).eq("pdv_sale_clips.status","ready")
           .gt("pdv_sale_clips.analysis_probable_items",0).gt("pdv_sale_clips.expires_at",nowIso)
           .gte("received_at",effectiveFrom);
-        query=upper?query.lte("received_at",upper):query.lt("received_at",toIso);
         if(visibleFrom)query=query.gte("opened_at",visibleFrom);
-        const {data,error}=await applyFiscalFilter(query)
-          .order("received_at",{ascending:false}).order("sale_id",{ascending:false})
-          .limit(DIFFERENCE_SCAN_ROWS);
-        if(error||!data)return {sales:found,failed:true,floor:null};
-        const rows=data as unknown as (SaleRow&{pdv_sale_clips?:unknown})[];
-        for(const row of rows){
+        return applyFiscalFilter(query);
+      };
+      type Row=SaleRow&{pdv_sale_clips?:unknown};
+      const rows=async(query:PromiseLike<{data:unknown;error:unknown}>)=>{
+        const {data,error}=await query;
+        return error||!Array.isArray(data)?null:data as Row[];
+      };
+      return scanPdvDifferenceTerminal<Row,PdvMonitoringSale>({
+        cursor,toIso,
+        fetchBefore:(upper,limit)=>rows(base().lt("received_at",upper)
+          .order("received_at",{ascending:false}).limit(limit)),
+        fetchBucket:(from,to,limit)=>rows(base().gte("received_at",from).lt("received_at",to).limit(limit)),
+        toSale:row=>{
           const [sale]=toSale(camera,row);
-          if(!sale||seen.has(sale.key))continue;
-          seen.add(sale.key);
-          if(Date.parse(sale.receivedAt)>=Date.parse(toIso)||!pdvSaleIsBeforeCursor(sale,cursor))continue;
-          if(isPdvDifferenceCandidate(row,camera,nowMs))found.push(sale);
-        }
-        if(rows.length<DIFFERENCE_SCAN_ROWS)return {sales:found,failed:false,floor:null};
-        const lastRow=rows[rows.length-1]!;
-        const [lastSale]=toSale(camera,lastRow);
-        if(!lastSale||lastSale.receivedAt===upper)return {sales:found,failed:false,floor:null};
-        upper=lastSale.receivedAt;
-        scanFloor={receivedAt:lastSale.receivedAt,key:lastSale.key};
-      }
-      // Scan budget exhausted: everything older than the last scanned row is
-      // left for the next page, never silently skipped.
-      return {sales:found,failed:false,floor:found.length>PDV_DIFFERENCE_PAGE_SIZE?null:scanFloor};
+          if(!sale)return null;
+          const clip=Array.isArray(row.pdv_sale_clips)?row.pdv_sale_clips[0] as DifferenceClip|undefined:undefined;
+          return clip?{...sale,visualEstimate:{possibleItems:Number(clip.analysis_probable_items),
+            limited:clip.analysis_count_limited!==false}}:sale;
+        },
+        isCandidate:row=>isPdvDifferenceCandidate(row,camera,nowMs),
+      });
     }));
     const page=pdvDifferencePage(pages);
     return {

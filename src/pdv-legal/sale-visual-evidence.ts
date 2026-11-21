@@ -239,11 +239,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       if(!images.length&&!videos.length&&!parts.length)continue;
       const onePart=parts.length===1&&parts[0]?.part_count===1&&parts[0].status==="ready"?parts[0]:null;
       const liveCount=onePart?bySession.get(onePart.id)?.count:null;
-      const probableItems=liveCount?.possibleItems??(onePart&&Number.isInteger(onePart.analysis_probable_items)?onePart.analysis_probable_items:null);
+      // The persisted snapshot is the single source used by the server-side
+      // review filter and by Avisos; the temporary session is only a fallback.
+      const persistedCount=onePart&&Number.isInteger(onePart.analysis_probable_items)?onePart.analysis_probable_items:null;
+      const probableItems=persistedCount??liveCount?.possibleItems??null;
       // Zero identified candidate tracks is *not* evidence that no items moved:
       // the camera may simply have missed/obscured all products.
       const reportableItems=typeof probableItems==="number"&&probableItems>0?probableItems:null;
-      const limited=liveCount?.limited??(onePart?.analysis_count_limited??true);
+      const limited=persistedCount!==null?(onePart?.analysis_count_limited??true):(liveCount?.limited??true);
       const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
         cancelledUnits:sale.cancelledUnits,possibleItems:reportableItems,
         limited,videoReady:complete==="ready",isReversed:sale.isReversed,

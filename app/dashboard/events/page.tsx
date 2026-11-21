@@ -29,7 +29,9 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
-import {filterRecentPdvSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
+import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
+import {comparePdvSaleItems} from "@/src/pdv-legal/sale-visual-comparison";
+import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -156,12 +158,30 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ?(pdv.cameraIds??pdv.sales.map(sale=>sale.cameraId)):[]);
   const pdvFiltersActive = pdv.connected && (pdvReview !== "all" || pdvFiscal !== "all" || Boolean(pdvTerminal));
   const visibleCameraRows = pdvFiltersActive ? [] : result.rows.filter(row => !pdvCameras.has(row.cameraId));
-  const pdvVisual=pdv.sales.length
+  const pdvVisual:Map<string,PdvSaleVisualInfo>=pdv.sales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:pdv.sales})
     :new Map();
+  if(pdvServerReview){
+    // Display the same persisted estimate that qualified each candidate,
+    // even if temporary media/analysis lookups are unavailable.
+    for(const sale of pdv.sales){
+      if(!sale.visualEstimate)continue;
+      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
+        cancelledUnits:sale.cancelledUnits,possibleItems:sale.visualEstimate.possibleItems,
+        limited:sale.visualEstimate.limited,videoReady:true,isReversed:sale.isReversed,
+        hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
+      const current=pdvVisual.get(sale.key);
+      pdvVisual.set(sale.key,current?{...current,comparison,videoStatus:"ready"}:{
+        image:null,images:[],videos:[],description:comparison.summary,movements:[],
+        shared:false,status:"analyzed",videoStatus:"ready",comparison,
+      });
+    }
+  }
 
   // The fiscal list is capped for responsiveness; never use its length as a total.
-  const pdvVisibleSales=filterRecentPdvSales(pdv.sales,pdvVisual,pdvReview);
+  const pdvVisibleSales=pdvServerReview
+    ?pdvServerReviewSales(pdv.sales)
+    :filterRecentPdvSales(pdv.sales,pdvVisual,pdvReview);
   const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";

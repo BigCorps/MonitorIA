@@ -5,6 +5,7 @@ import { createOneSignalTransport, createGatewayTransport } from "@/src/avisos/t
 import { reconcileGatewayBatch } from "@/src/avisos/gateway-client";
 import { runAdminPushTest } from "@/src/avisos/admin-push-test";
 import { avisoPilotRuntimeAuthorized } from "@/src/avisos/worker-state";
+import { syncPdvNoticeAuthorization } from "@/src/avisos/pdv-notice-authorization";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -18,6 +19,13 @@ export async function GET(request:NextRequest){
  const secret=process.env.CRON_SECRET?.trim();
  if(!secret || secret.length<16 ||
   request.headers.get("authorization")!==`Bearer ${secret}`)return response({ok:false,error:"unauthorized"},401);
+ // PDV notices only: publish the server-environment authorization before
+ // any scan or send. Failure is non-fatal for every other notice kind and
+ // fail-closed for PDV ones (the previous snapshot simply expires).
+ try{
+  if(await syncPdvNoticeAuthorization(createAdminClient(),process.env)!=="synced")
+   console.warn("avisos_pdv_authorization_unavailable",{category:"internal_failure"});
+ }catch{console.warn("avisos_pdv_authorization_unavailable",{category:"internal_failure"});}
  if(process.env.MONITORIA_AVISOS_WORKER_ENABLED!=="true" ||
     process.env.MONITORIA_AVISOS_DELIVERY_ENABLED!=="true")
   return response({ok:true,status:"off",processed:0});

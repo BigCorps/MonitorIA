@@ -155,7 +155,8 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
     assert.equal(q.get("pdv_sale_clips.status"), "eq.ready");
     assert.equal(q.get("is_reversed"), "eq.false");
     const limit = Number(q.get("limit"));
-    assert.ok(limit > 0 && limit <= 200, "bounded scan");
+    // 200-row batches; a same-millisecond tie bucket is bounded at 1000 (+1 to detect overflow).
+    assert.ok(limit > 0 && (limit <= 200 || limit === 1001), "bounded scan");
     const received = q.getAll("received_at");
     const pass = (value: string, cond: string) => {
       const [op, ...rest] = cond.split("."); const ref = Date.parse(rest.join("."));

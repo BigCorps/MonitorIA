@@ -105,7 +105,13 @@ async function fixture() {
     INSERT INTO public.aviso_push_bindings VALUES('${session}','${org}','https://monitoria.cam','${user}',NULL,now()+interval '1 day','${session}',1,now());
     INSERT INTO private.aviso_push_devices VALUES('https://monitoria.cam','${session}','${session}','${user}','${org}',NULL,1);
   `);
+  // Default: the Avisos cron published the server-environment authorization.
+  await authorize(db, true, [{ organizationId: org, branchCode: "37766", terminalId: terminal }]);
   return db;
+}
+async function authorize(db: PGlite, enabled: boolean, terminals: unknown[]) {
+  await db.exec("SELECT set_config('test.role','service_role',false)");
+  await db.query("SELECT public.aviso_pdv_sync_authorization($1,$2::jsonb)", [enabled, JSON.stringify(terminals)]);
 }
 const asService = (db: PGlite) => db.exec("SELECT set_config('test.role','service_role',false)");
 async function sale(db: PGlite, input: {
@@ -263,6 +269,73 @@ test("schema accepts the kind only for Push/WhatsApp and patches the opt-in RPC"
   await assert.rejects(db.query(`SELECT public.aviso_create_and_activate_self('${org}','Diferença no caixa','pdv_item_difference','intelligent',NULL,'all','sms',0,0)`), /aviso_rule_invalid/);
   // Rules start as draft: the RPC never activates without the existing authorization path.
   assert.equal((await db.query<{ status: string }>("SELECT status FROM public.aviso_rules")).rows[0]!.status, "draft");
+});
+
+test("server-environment authorization is fail-closed for generation and delivery of PDV notices only", async () => {
+  const db = await fixture(); await asService(db);
+  await activeRule(db);
+  const materialize = async () => (await db.query<{ n: number }>("SELECT private.aviso_materialize_pdv_item_differences(50) n")).rows[0]!.n;
+  // Monitoring disabled in the environment: nothing is generated.
+  await authorize(db, false, [{ organizationId: org, branchCode: "37766", terminalId: terminal }]);
+  await sale(db, { id: "env-off", units: 1, seen: 4, ageMinutes: -0.5, analysisAgeMinutes: -0.5 });
+  assert.equal(await materialize(), 0);
+  // Terminal not in the verified list (or another organization's): nothing.
+  await authorize(db, true, [{ organizationId: other, branchCode: "37766", terminalId: terminal },
+    { organizationId: org, branchCode: "37766", terminalId: "8CFE728B0857" }]);
+  assert.equal(await materialize(), 0);
+  // Stale snapshot (cron stopped publishing): nothing.
+  await authorize(db, true, [{ organizationId: org, branchCode: "37766", terminalId: terminal }]);
+  await db.exec("UPDATE private.aviso_pdv_authorization_state SET synced_at=clock_timestamp()-interval '6 minutes'");
+  assert.equal(await materialize(), 0);
+  // Fresh and authorized: exactly one notice, then enqueued for the opted-in device.
+  await authorize(db, true, [{ organizationId: org, branchCode: "37766", terminalId: terminal }]);
+  assert.equal(await materialize(), 1);
+  assert.equal((await db.query<{ r: { enqueued: number } }>("SELECT public.aviso_scan(10) r")).rows[0]!.r.enqueued, 1);
+  const [{ source_id: source, evidence_receipt_id: receipt }] = (await db.query<{ source_id: string; evidence_receipt_id: string }>(
+    "SELECT source_id,evidence_receipt_id FROM public.aviso_dispatches")).rows;
+  const deliverable = async () => (await db.query<{ ok: boolean }>(
+    `SELECT private.aviso_evidence_valid('intelligent','${source}','${org}','${camera}') ok`)).rows[0]!.ok;
+  assert.equal(await deliverable(), true);
+  // Revoked after enqueue (terminal removed / env disabled / stale): delivery revalidation fails.
+  await authorize(db, true, []);
+  assert.equal(await deliverable(), false);
+  await authorize(db, false, [{ organizationId: org, branchCode: "37766", terminalId: terminal }]);
+  assert.equal(await deliverable(), false);
+  await authorize(db, true, [{ organizationId: org, branchCode: "37766", terminalId: terminal }]);
+  await db.exec("UPDATE private.aviso_pdv_authorization_state SET synced_at=clock_timestamp()-interval '6 minutes'");
+  assert.equal(await deliverable(), false);
+  // Receipt link: needs current membership (not freshness); disabled => no link.
+  await db.exec(`UPDATE public.aviso_dispatches SET status='accepted';
+    SELECT set_config('test.uid','${user}',false); SELECT set_config('test.session','${session}',false);`);
+  const open = async () => (await db.query<{ r: unknown }>(`SELECT public.aviso_evidence_receipt('${receipt}','${org}') r`)).rows[0]!.r;
+  assert.notEqual(await open(), null);
+  await authorize(db, false, []);
+  await db.exec(`SELECT set_config('test.uid','${user}',false)`);
+  assert.equal(await open(), null);
+  // Other notice kinds never read the PDV mirror.
+  await asService(db);
+  const eventId = "99999999-9999-4999-8999-999999999999";
+  await db.exec(`INSERT INTO public.events VALUES('${eventId}','${org}','${camera}',NULL,now()+interval '1 day');
+    INSERT INTO public.intelligent_alerts(id,organization_id,camera_id,alert_code,severity,dedupe_key,title,summary,confidence,reason,recommendation,evidence_event_ids,source_entity_type,source_entity_id,observed_at)
+    VALUES('99999999-9999-4999-8999-99999999aaaa','${org}','${camera}','restricted_access','info','x:1','Acesso','Resumo do acesso',0.9,'motivo','recomendação',ARRAY['${eventId}']::uuid[],'event','${eventId}',now())`);
+  assert.equal((await db.query<{ ok: boolean }>(`SELECT private.aviso_evidence_valid('intelligent','99999999-9999-4999-8999-99999999aaaa','${org}','${camera}') ok`)).rows[0]!.ok, true);
+  assert.equal((await db.query<{ ok: boolean }>(`SELECT private.aviso_evidence_valid('operational','99999999-9999-4999-8999-99999999aaaa','${org}',NULL) ok`)).rows[0]!.ok, true);
+});
+
+test("authorization sync is service-only, validated and atomic", async () => {
+  const db = await fixture();
+  await db.exec("SELECT set_config('test.role','anon',false)");
+  await assert.rejects(db.query("SELECT public.aviso_pdv_sync_authorization(true,'[]'::jsonb)"), /service_role_required/);
+  await asService(db);
+  for (const bad of ['{"a":1}', '[{"organizationId":"x","branchCode":"37766","terminalId":"FC77706E2048"}]',
+    `[{"organizationId":"${org}","branchCode":"0","terminalId":"FC77706E2048"}]`,
+    `[{"organizationId":"${org}","branchCode":"37766","terminalId":"fc77706e2048"}]`])
+    await assert.rejects(db.query("SELECT public.aviso_pdv_sync_authorization(true,$1::jsonb)", [bad]), /pdv_authorization_invalid/);
+  // A rejected sync keeps the previous snapshot unchanged.
+  assert.equal((await db.query<{ n: number }>("SELECT count(*)::int n FROM private.aviso_pdv_authorized_terminals")).rows[0]!.n, 1);
+  assert.equal((await db.query<{ n: number }>("SELECT public.aviso_pdv_sync_authorization(false,$1::jsonb) n",
+    [JSON.stringify([{ organizationId: org, branchCode: "37766", terminalId: terminal }])])).rows[0]!.n, 0);
+  assert.equal((await db.query<{ n: number }>("SELECT count(*)::int n FROM private.aviso_pdv_authorized_terminals")).rows[0]!.n, 0);
 });
 
 test("migration patches fail closed on drift and never edit history", () => {
