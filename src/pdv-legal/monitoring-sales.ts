@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
+import { pdvVisualEstimateExceedsFiscal } from "./sale-visual-comparison";
 
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
@@ -40,7 +41,88 @@ export type PdvMonitoringSnapshot = Readonly<{
   /** Authorized dedicated-PDV cameras, even when the period contains no sale. */
   cameraIds?:readonly string[];
   terminals?:readonly Readonly<{id:string;label:string}>[];
+  /** Server-side visual review page: cursor for the next (older) page, when any. */
+  nextCursor?: PdvSalesCursor | null;
+  /** True when the server-side visual review covered the whole authorized range. */
+  reviewScope?: "server_range" | "recent_only";
 }>;
+
+/** Keyset cursor (descending): the next page holds sales strictly before it. */
+export type PdvSalesCursor = Readonly<{ receivedAt: string; key: string }>;
+export function encodePdvSalesCursor(cursor: PdvSalesCursor): string {
+  return Buffer.from(JSON.stringify([cursor.receivedAt, cursor.key]), "utf8").toString("base64url");
+}
+export function decodePdvSalesCursor(raw: string | null | undefined): PdvSalesCursor | null {
+  if (!raw || raw.length > 900 || !/^[A-Za-z0-9_-]+$/.test(raw)) return null;
+  try {
+    const value: unknown = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (!Array.isArray(value) || value.length !== 2) return null;
+    const [receivedAt, key] = value;
+    if (typeof receivedAt !== "string" || typeof key !== "string" || key.length > 500 ||
+        !Number.isFinite(Date.parse(receivedAt))) return null;
+    return { receivedAt: new Date(Date.parse(receivedAt)).toISOString(), key };
+  } catch { return null; }
+}
+/** Same total order used by the listing (received time, then fiscal key), descending. */
+export function pdvSaleIsBeforeCursor(sale: Readonly<{receivedAt:string;key:string}>, cursor: PdvSalesCursor | null): boolean {
+  if (!cursor) return true;
+  const at = Date.parse(sale.receivedAt), limit = Date.parse(cursor.receivedAt);
+  return at < limit || (at === limit && sale.key.localeCompare(cursor.key) < 0);
+}
+
+/**
+ * Merge per-terminal keyset pages. A terminal whose scan budget ran out
+ * reports its last scanned row ("floor"): nothing older than the newest
+ * floor may be shown yet, and the next cursor resumes exactly there.
+ */
+export function pdvDifferencePage<T extends Readonly<{receivedAt:string;key:string}>>(
+  pages: readonly Readonly<{sales:readonly T[];floor:PdvSalesCursor|null}>[],
+  pageSize = PDV_DIFFERENCE_PAGE_SIZE,
+): {sales:T[];nextCursor:PdvSalesCursor|null} {
+  const desc=(a:{receivedAt:string;key:string},b:{receivedAt:string;key:string})=>
+    Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key);
+  const floor=pages.map(p=>p.floor).filter((f):f is PdvSalesCursor=>!!f).sort(desc)[0]??null;
+  const eligible=pages.flatMap(p=>p.sales)
+    .filter(sale=>!floor||!pdvSaleIsBeforeCursor(sale,floor)).sort(desc);
+  const sales=eligible.slice(0,pageSize);
+  const tail=sales[sales.length-1];
+  if(eligible.length>pageSize&&tail)return {sales,nextCursor:{receivedAt:tail.receivedAt,key:tail.key}};
+  return {sales,nextCursor:floor};
+}
+
+/** Bounded server-side scan for the "possible inconsistency" review filter. */
+export const PDV_DIFFERENCE_PAGE_SIZE = 30;
+const DIFFERENCE_SCAN_ROWS = 200;
+const DIFFERENCE_SCAN_PAGES = 10;
+type DifferenceClip = Readonly<{
+  camera_id: string; zone_id: string; part_count: number; status: string;
+  analysis_probable_items: number | null; expires_at: string;
+}>;
+/**
+ * Pure selection used after the database already restricted the rows to the
+ * authorized organization/branch/terminal/camera/zone. A candidate requires
+ * exactly ONE ready, unexpired, single-part clip of THIS receipt with a
+ * persisted visual count (no new AI call) strictly above the fiscal units.
+ * Multi-part sales are excluded: summing parts could count one object twice.
+ */
+export function isPdvDifferenceCandidate(row: Readonly<{
+  registered_units: unknown; cancelled_units: unknown; has_item_cancellation: unknown;
+  is_reversed: unknown; has_payment_record: unknown; pdv_sale_clips?: unknown;
+}>, binding: Readonly<{cameraId:string;zoneId:string}>, nowMs: number): boolean {
+  if (row.is_reversed === true || row.has_payment_record !== true) return false;
+  const clips = Array.isArray(row.pdv_sale_clips) ? row.pdv_sale_clips as DifferenceClip[] : [];
+  if (clips.length !== 1) return false;
+  const clip = clips[0]!;
+  if (clip.camera_id !== binding.cameraId || clip.zone_id !== binding.zoneId ||
+      clip.part_count !== 1 || clip.status !== "ready" ||
+      !(Date.parse(clip.expires_at) > nowMs)) return false;
+  return pdvVisualEstimateExceedsFiscal({
+    possibleItems: clip.analysis_probable_items,
+    registeredUnits: Number(row.registered_units),
+    cancelledUnits: Number(row.cancelled_units),
+    hasItemCancellation: row.has_item_cancellation === true,
+  });
+}
 
 const inactiveSnapshot = (): PdvMonitoringSnapshot => ({ connected:false, sales:[] });
 
@@ -53,6 +135,13 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   countDayFromIso?: string;
   /** Ascending is used only for the next fiscal occurrence cursor. */
   sortDirection?: "ascending" | "descending";
+  /**
+   * "difference": search the WHOLE authorized range on the server for sales
+   * whose persisted visual estimate exceeds the fiscal units, one bounded
+   * keyset page at a time. Never loads images or the full history.
+   */
+  visualReview?: "difference";
+  cursor?: PdvSalesCursor | null;
   fromIso: string | null;
   toIso: string | null;
 }>): Promise<PdvMonitoringSnapshot> {
@@ -166,9 +255,87 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     return query;
   }
   // Filter the authorized bindings directly. Unknown terminals match no bindings.
+  const differenceMode=input.visualReview==="difference"&&
+    process.env.PDV_SALE_CLIPS_ENABLED==="true"&&sortDirection==="descending";
+  const cursor=differenceMode?input.cursor??null:null;
+  const saleSelect="sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed";
+  type SaleRow=Readonly<{sale_id:unknown;branch_code:unknown;terminal_id:unknown;opened_at:unknown;
+    received_at:unknown;registered_units:unknown;cancelled_units:unknown;total_amount:unknown;
+    has_item_cancellation:unknown;has_payment_record:unknown;is_reversed:unknown}>;
+  const toSale=(camera:typeof allowedBindings[number],row:SaleRow):PdvMonitoringSale[]=>{
+      const received=String(row.received_at??"");
+      if(!received||!Number.isFinite(Date.parse(received)))return[];
+      return[{
+        key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(v=>encodeURIComponent(String(v))).join(":"),
+        cameraId:camera.cameraId,cameraName:authorizedCameras.get(camera.cameraId)!,
+        branchCode:camera.branchCode,terminalId:camera.terminalId,
+        zoneId:camera.zoneId,zoneName:zoneNames.get(camera.zoneId)??undefined,
+        cameraTerminalCount:terminalCounts.get(camera.cameraId)??1,
+        openedAt:row.opened_at?String(row.opened_at):null,
+        receivedAt:received,
+        registeredUnits:Number(row.registered_units),
+        cancelledUnits:Number(row.cancelled_units),
+        totalAmount:row.total_amount==null?null:Number(row.total_amount),
+        hasItemCancellation:row.has_item_cancellation===true,
+        hasPaymentRecord:row.has_payment_record===true,isReversed:row.is_reversed===true,
+      }];
+  };
+  if(differenceMode){
+    const nowIso=new Date().toISOString(),nowMs=Date.parse(nowIso);
+    const upperBound=cursor&&Date.parse(cursor.receivedAt)<Date.parse(toIso)?cursor.receivedAt:null;
+    const pages=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(async camera=>{
+      const found:PdvMonitoringSale[]=[];
+      const seen=new Set<string>();
+      let upper=upperBound;
+      let scanFloor:PdvSalesCursor|null=null;
+      for(let page=0;page<DIFFERENCE_SCAN_PAGES&&found.length<=PDV_DIFFERENCE_PAGE_SIZE;page++){
+        // Same organization/branch/terminal/time/visibility limits as the
+        // listing; the clip must belong to this exact receipt, camera and zone.
+        let query=admin.from("pdv_legal_sale_records")
+          .select(saleSelect+",pdv_sale_clips!inner(camera_id,zone_id,part_count,status,analysis_probable_items,expires_at)")
+          .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
+          .eq("terminal_id",camera.terminalId)
+          .eq("is_reversed",false).eq("has_payment_record",true)
+          .eq("pdv_sale_clips.camera_id",camera.cameraId).eq("pdv_sale_clips.zone_id",camera.zoneId)
+          .eq("pdv_sale_clips.part_count",1).eq("pdv_sale_clips.status","ready")
+          .gt("pdv_sale_clips.analysis_probable_items",0).gt("pdv_sale_clips.expires_at",nowIso)
+          .gte("received_at",effectiveFrom);
+        query=upper?query.lte("received_at",upper):query.lt("received_at",toIso);
+        if(visibleFrom)query=query.gte("opened_at",visibleFrom);
+        const {data,error}=await applyFiscalFilter(query)
+          .order("received_at",{ascending:false}).order("sale_id",{ascending:false})
+          .limit(DIFFERENCE_SCAN_ROWS);
+        if(error||!data)return {sales:found,failed:true,floor:null};
+        const rows=data as unknown as (SaleRow&{pdv_sale_clips?:unknown})[];
+        for(const row of rows){
+          const [sale]=toSale(camera,row);
+          if(!sale||seen.has(sale.key))continue;
+          seen.add(sale.key);
+          if(Date.parse(sale.receivedAt)>=Date.parse(toIso)||!pdvSaleIsBeforeCursor(sale,cursor))continue;
+          if(isPdvDifferenceCandidate(row,camera,nowMs))found.push(sale);
+        }
+        if(rows.length<DIFFERENCE_SCAN_ROWS)return {sales:found,failed:false,floor:null};
+        const lastRow=rows[rows.length-1]!;
+        const [lastSale]=toSale(camera,lastRow);
+        if(!lastSale||lastSale.receivedAt===upper)return {sales:found,failed:false,floor:null};
+        upper=lastSale.receivedAt;
+        scanFloor={receivedAt:lastSale.receivedAt,key:lastSale.key};
+      }
+      // Scan budget exhausted: everything older than the last scanned row is
+      // left for the next page, never silently skipped.
+      return {sales:found,failed:false,floor:found.length>PDV_DIFFERENCE_PAGE_SIZE?null:scanFloor};
+    }));
+    const page=pdvDifferencePage(pages);
+    return {
+      connected:true,cameraIds:[...authorizedCameras.keys()],terminals,sales:page.sales,
+      nextCursor:page.nextCursor,
+      reviewScope:pages.some(p=>p.failed)?"recent_only":"server_range",
+      totalSalesCount:null,selectedDaySalesCount:null,
+    };
+  }
   const results=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(async camera=>{
     let query=admin.from("pdv_legal_sale_records")
-      .select("sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed")
+      .select(saleSelect)
       .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
       .eq("terminal_id",camera.terminalId)
       .gte("received_at",effectiveFrom).lt("received_at",toIso);
@@ -192,24 +359,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       requestedDayFrom&&dayLowerBound!==effectiveFrom?countSales(dayLowerBound):Promise.resolve(null),
     ]);
     const {data,error}=listResult;
-    const sales=(error||!data?[]:data).flatMap(row=>{
-      const received=String(row.received_at??"");
-      if(!received||!Number.isFinite(Date.parse(received)))return[];
-      return[{
-        key:[organizationId,row.branch_code,row.terminal_id,row.sale_id].map(encodeURIComponent).join(":"),
-        cameraId:camera.cameraId,cameraName:authorizedCameras.get(camera.cameraId)!,
-        branchCode:camera.branchCode,terminalId:camera.terminalId,
-        zoneId:camera.zoneId,zoneName:zoneNames.get(camera.zoneId)??undefined,
-        cameraTerminalCount:terminalCounts.get(camera.cameraId)??1,
-        openedAt:row.opened_at?String(row.opened_at):null,
-        receivedAt:received,
-        registeredUnits:Number(row.registered_units),
-        cancelledUnits:Number(row.cancelled_units),
-        totalAmount:row.total_amount==null?null:Number(row.total_amount),
-        hasItemCancellation:row.has_item_cancellation===true,
-        hasPaymentRecord:row.has_payment_record===true,isReversed:row.is_reversed===true,
-      }];
-    });
+    const sales=(error||!data?[]:data).flatMap(row=>toSale(camera,row));
     return {sales,periodCount,dayCount:dayLowerBound===effectiveFrom?periodCount:dayCount};
   }));
   const countsComplete=!!requestedDayFrom&&results.every(row=>

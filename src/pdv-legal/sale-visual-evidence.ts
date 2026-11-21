@@ -80,9 +80,12 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     }>;
     let receiptClips:ReceiptClip[]=[];
     if(receiptMode){
+      // Exact receipts only: a sparse page (e.g. the server-side review
+      // filter over 31 days) must not lose older clips to a time-window cap.
+      const saleIds=[...new Set(sales.map(sale=>decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
         .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited")
-        .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
+        .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
         .order("requested_start_at",{ascending:false}).limit(480);
@@ -244,7 +247,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
         cancelledUnits:sale.cancelledUnits,possibleItems:reportableItems,
         limited,videoReady:complete==="ready",isReversed:sale.isReversed,
-        hasPaymentRecord:sale.hasPaymentRecord});
+        hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
         // Interpret the existing OpenAI tracks as a concrete narrative, not

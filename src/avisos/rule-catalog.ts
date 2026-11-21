@@ -11,6 +11,7 @@ export const AVISO_KINDS = [
   { code: "establishment_closed", label: "Loja fechou", source: "intelligent" },
   { code: "probable_child", label: "Provável criança identificada", source: "intelligent" },
   { code: "queue_excessive", label: "Fila acima do esperado", source: "intelligent" },
+  { code: "pdv_item_difference", label: "Possível diferença entre produtos observados e registrados no caixa", source: "intelligent" },
   { code: "camera_offline", label: "Câmera desconectada", source: "operational" },
   { code: "agent_offline", label: "Computador desconectado", source: "operational" },
   { code: "storage_pressure", label: "Espaço de armazenamento reduzido", source: "operational" },
@@ -28,6 +29,8 @@ export const AvisoRuleInput = z.object({
   dailyLimit: z.coerce.number().int().min(0).max(1000000),
   monthlyCreditLimit: z.coerce.number().int().min(0).max(10000),
 }).superRefine((v,ctx) => {
+  if (v.alertCode === "pdv_item_difference" && v.channel === "sms")
+    ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push ou WhatsApp."});
   if (v.alertCode === "probable_child" && v.channel === "sms")
     ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push ou WhatsApp."});
   if (v.channel === "push" && v.monthlyCreditLimit !== 0)

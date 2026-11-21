@@ -42,12 +42,16 @@ test("counts each distinct product sitting on checkout counter exactly once",()=
    {sessionComplete:false,maximumGapMs:1300}),null);
 });
 
-test("product count differs only when visual evidence has sufficient coverage",()=>{
+test("only a visual estimate ABOVE the fiscal units is a possible difference",()=>{
  const base={registeredUnits:3,cancelledUnits:0,possibleItems:2,limited:true,videoReady:true};
  const partial=comparePdvSaleItems(base);
  assert.equal(partial.status,"inconclusive");
  assert.equal(partial.recommendVideo,false);
- const possible=comparePdvSaleItems({...base,limited:false});
+ // Fewer products seen than registered is never an inconsistency, even with full coverage.
+ const fewer=comparePdvSaleItems({...base,limited:false});
+ assert.equal(fewer.status,"inconclusive");
+ assert.equal(fewer.recommendVideo,false);
+ const possible=comparePdvSaleItems({...base,possibleItems:4,limited:false});
  assert.equal(possible.status,"possible_difference");
  assert.equal(possible.recommendVideo,true);
  const equal=comparePdvSaleItems({...base,limited:false,possibleItems:3});

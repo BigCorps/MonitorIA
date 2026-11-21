@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { analysisPlanDisplayName } from "@/src/lib/analysis-plans";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getProfileData } from "@/src/lib/profile-data";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
@@ -126,7 +127,7 @@ export default async function ProfilePage({
                 profile.organization.role}
             </span>
             <strong>
-              Plano {profile.organization.planCode}
+              Plano {analysisPlanDisplayName(profile.organization.planCode)}
             </strong>
           </div>
         </header>

@@ -5,6 +5,7 @@ import { requirePushActor } from "@/src/avisos/push-auth";
 import { PushAccessError } from "@/src/avisos/push-server";
 import { parseDashboardContext } from "@/src/lib/dashboard-origin";
 import { getEventDetail } from "@/src/lib/event-search-data";
+import { pdvSaleReceiptHref } from "@/src/avisos/pdv-receipt";
 import styles from "./evidence-receipt.module.css";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,16 @@ export default async function AvisoEvidencePage({ params }: { params: Promise<{ 
     </main>;
   const receipt=await supabase.rpc("aviso_evidence_receipt",{p_receipt:id,p_org:actor.organizationId});
   if(receipt.error || !receipt.data || typeof receipt.data!=="object" || Array.isArray(receipt.data)) notFound();
+  // PDV notice: the RPC already rechecked recipient, MFA, membership and that
+  // the receipt clip is still valid. The sale page re-authorizes the fiscal
+  // record (bindings, terminals, entitlement, cutoff) before showing media.
+  const pdvHref=pdvSaleReceiptHref(actor.organizationId,(receipt.data as Record<string,unknown>).pdvSale);
+  if((receipt.data as Record<string,unknown>).pdvSale!==undefined){
+    if(!pdvHref) notFound();
+    const chosen = await supabase.rpc("aviso_select_organization", { p_organization: actor.organizationId });
+    if (chosen.error) throw Error("Não foi possível selecionar a empresa deste aviso.");
+    redirect(pdvHref);
+  }
   const events=receipt.data.eventIds;
   if(!Array.isArray(events) || events.some(e=>typeof e!=="string" || !/^[0-9a-f-]{36}$/i.test(e))) notFound();
   // The authenticated recipient deliberately opened this organization's
