@@ -19,7 +19,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null) {
+class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private val failure:()->Unit,hardwareRequired:Boolean=true,sampleIntervalMs:Long=1000,onSampleTimestamp:(Long,Long)->Unit={_,_->},shouldSample:(Long)->Boolean={true},videoRoot:File?=null,forceTcp:Boolean=true,onPlaybackError:(PlaybackException)->Unit={}) {
     @Volatile var lastFrame=0L;private set
     @Volatile var framesObserved=0L;private set
     val startedAt=SystemClock.elapsedRealtime()
@@ -41,7 +41,7 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         activePlayer=player
         player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
         player.addListener(object:Player.Listener {
-            override fun onPlayerError(error:PlaybackException){failure()}
+            override fun onPlayerError(error:PlaybackException){onPlaybackError(error);failure()}
             override fun onVideoSizeChanged(videoSize:VideoSize){
                 val format=player.videoFormat
                 val rate=(format?.frameRate ?: 15f).let {if(it.isFinite()&&it>0f)it.roundToInt() else 15}
@@ -50,7 +50,11 @@ class RtspCamera(context:Context,url:String,onFrame:(Bitmap,Long)->Unit,private 
         })
         // TCP avoids UDP socket races behind kiosk LAN/firewall; no audio and no software decoder fallback.
         val origin=java.net.URI(url)
-        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554)).setDebugLoggingEnabled(false).setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
+        val lan=LocalLanDiscovery(context).networkForCamera(origin.host)
+        // Synthetic loopback in debug instrumentation is the only exception:
+        // production may never send camera credentials over a non-LAN route.
+        require(lan!=null || (BuildConfig.DEBUG && origin.host=="127.0.0.1")) { "camera_not_on_local_lan" }
+        player.setMediaSource(RtspMediaSource.Factory().setSocketFactory(PinnedRtspSocketFactory(origin.host,if(origin.port>0)origin.port else 554,lan?.socketFactory)).setDebugLoggingEnabled(false).setForceUseRtpTcp(forceTcp).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(url)))
         }catch(e:Exception){activePlayer?.release();surface.release();throw e}
     }
     // Video rate/resolution are constrained by the device's *hardware codec*,

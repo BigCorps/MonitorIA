@@ -2,7 +2,7 @@
 export function androidPilotEnabled(value = process.env.MONITORIA_ANDROID_PRIVATE_AGENT_ENABLED): boolean {
   return value === "true";
 }
-export const ANDROID_AGENT_VERSION = "0.2.3-private";
+export const ANDROID_AGENT_VERSION = "0.2.5-private";
 export function androidPathAllowed(path: string): boolean {
   return path === "/api/agent/pdv/sequences" || path === "/api/agent/v2/clips/pending" || /^\/api\/agent\/clips\/[a-f0-9-]{36}\/complete$/i.test(path) ||
     path === "/api/agent/pdv/sale-clips/pending" || /^\/api\/agent\/pdv\/sale-clips\/[a-f0-9-]{36}\/complete$/i.test(path) ||

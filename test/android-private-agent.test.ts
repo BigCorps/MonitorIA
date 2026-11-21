@@ -7,7 +7,7 @@ import { verifyAndroidPairProof } from "../src/lib/android-agent-pair-proof";
 import { installationKeyId, canonicalInstallationMessage } from "../src/lib/agent-installation-proof";
 const camera="22222222-2222-4222-8222-222222222222";
 const policy={enabled:true,expires_at:"2030-01-01T00:00:00Z",maximum_cameras:1,camera_ids:[camera]};
-test("Android is default OFF and never uses desktop rollout",()=>{assert.equal(ANDROID_AGENT_VERSION,"0.2.3-private");assert.equal(androidPilotEnabled(""),false);assert.equal(androidPilotEnabled("TRUE"),false);assert.equal(androidPilotEnabled("true"),true);});
+test("Android is default OFF and never uses desktop rollout",()=>{assert.equal(ANDROID_AGENT_VERSION,"0.2.5-private");assert.equal(androidPilotEnabled(""),false);assert.equal(androidPilotEnabled("TRUE"),false);assert.equal(androidPilotEnabled("true"),true);});
 test("private project expiry, camera cap and second physical gate fail closed",()=>{
   const now=1700000000000;assert.equal(validAndroidAuthorization(policy,now),true);
   for(const patch of [{enabled:false},{expires_at:"invalid"},{expires_at:"2000-01-01"},{maximum_cameras:3},{maximum_cameras:2},{camera_ids:[]},{camera_ids:[camera,camera]},{camera_ids:["*"]}])assert.equal(validAndroidAuthorization({...policy,...patch},now),false,JSON.stringify(patch));

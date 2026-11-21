@@ -89,6 +89,14 @@ internal class LocalLanDiscovery(private val context: Context) {
         }.distinctBy { Triple(it.network,it.ip,it.prefix) }.take(4)
     }
 
+    /** Network address of this physical device; never return a mobile-data or VPN address. */
+    fun localReceiverAddress():Pair<String,Int>? =
+        localLanes().sortedByDescending { it.wifi }.firstOrNull()?.let { it.ip to it.prefix }
+
+    /** Bind video sockets to the same permitted LAN where discovery found the IP. */
+    fun networkForCamera(host: String): Network? =
+        localLanes().firstOrNull { LanSubnet.contains(it.ip, it.prefix, host) }?.network
+
     fun scan(): LocalDiscoveryReport {
         val lanes = localLanes()
         if (lanes.isEmpty()) return LocalDiscoveryReport(emptyList(),
@@ -112,8 +120,11 @@ internal class LocalLanDiscovery(private val context: Context) {
             }
             executor.invokeAll(tasks,12,TimeUnit.SECONDS)
         } finally { executor.shutdownNow() }
+        // A reachable TCP port alone is not evidence of a camera. Keep only
+        // authenticated-independent RTSP responders or ONVIF discovery results.
         val result = found.values.filter { candidate ->
-            lanes.any { LanSubnet.contains(it.ip,it.prefix,candidate.host) }
+            (candidate.onvif || candidate.rtspReplied) &&
+                lanes.any { LanSubnet.contains(it.ip,it.prefix,candidate.host) }
         }.sortedWith(compareByDescending<LocalDeviceCandidate> { it.rtspReplied }
             .thenByDescending { it.onvif }.thenBy { it.host }).take(40)
         val message = if(result.isEmpty())
