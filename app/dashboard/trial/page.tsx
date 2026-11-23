@@ -210,9 +210,6 @@ export default async function TrialPage({ searchParams }: Props) {
 
   const trial = data.trial;
   const camera = selectedCamera(data.cameras, trial);
-  const selectedPlan = trial?.selectedPlanCode
-    ? data.plans.find((plan) => plan.code === trial.selectedPlanCode) ?? null
-    : null;
   const readyToStart =
     trial?.status === "ready" && Boolean(camera?.readiness.ready);
   const recordingSelected = camera?.sourceKind === "local_recording";
