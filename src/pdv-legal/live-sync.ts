@@ -51,6 +51,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
 
   const activeLease=lease;
   let leaseLost=false;
+  let stage:"provider_read"|"storage_mapping"|"commit"="provider_read";
   async function requireLease(){
     if(!(await input.queue.renew(activeLease))){
       leaseLost=true;
@@ -78,10 +79,12 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
       maxPages:5,
       maxSales:100,
     });
+    stage="storage_mapping";
     const storage=batch.sales.map(s=>preparePdvAuditStorageRows(input.organizationId,s));
     if(storage.reduce((n,row)=>n+row.items.length,0)>3000)
       throw new Error("pdv_batch_too_many_items");
     await requireLease();
+    stage="commit";
     const stored=await input.queue.commit(lease,storage);
     if(stored!==storage.length)return {status:"manual_review",salesStored:0};
     return {status:"committed",salesStored:stored};
@@ -89,6 +92,13 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
     if(leaseLost||(error instanceof Error&&error.message==="pdv_lease_lost"))
       return {status:"lease_lost",salesStored:0};
     const message=error instanceof Error?error.message:"";
+    // Do not log supplier payloads, credentials, sales or raw exception text.
+    // The sanitized stage distinguishes provider decoding from mapping and DB commit.
+    const safeCode=/^pdv_[a-z0-9_]{1,60}$/.test(message)?message:"unclassified";
+    console.error("pdv_sync_batch_failed",{
+      organizationId:input.organizationId,branchId:input.branchId,
+      batchId:lease.batchId,stage,reason:safeCode,
+    });
     const known=message==="pdv_rate_limited"
       ? {code:"rate_limited" as const,delay:60,status:"retry_queued" as const}
       :message==="pdv_provider_unavailable"
