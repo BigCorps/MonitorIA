@@ -102,8 +102,16 @@ class MainActivity:Activity(){
         }
         // Credentials stay in this Activity; only an explicitly saved, verified
         // URL reaches the existing encrypted Vault. Never send them to backend.
-        fun preparedUrl()=LocalCameraTestPlan.withCredentials(
-            address.text.toString().trim(),cameraUser.text.toString().trim(),cameraKey.text.toString())
+        fun manualSourceValid(url:String)=LocalCameraAddress.valid(url) ||
+            (!BuildConfig.PDV_CHANNEL && RtmpPlaybackTarget.parse(url)!=null)
+        fun preparedUrl():String {
+            val url=address.text.toString().trim()
+            if(!BuildConfig.PDV_CHANNEL && RtmpPlaybackTarget.parse(url)!=null){
+                require(cameraUser.text.isBlank() && cameraKey.text.isEmpty())
+                return url
+            }
+            return LocalCameraTestPlan.withCredentials(url,cameraUser.text.toString().trim(),cameraKey.text.toString())
+        }
 
         val discoveryNote=text("Localizar câmeras na mesma rede do equipamento ou informar o endereço manualmente.")
         val found=mutableListOf<LocalDeviceCandidate>()
@@ -174,8 +182,8 @@ class MainActivity:Activity(){
         if(BuildConfig.PDV_CHANNEL) text("Confirme a imagem da câmera fiscal antes de vinculá-la ao cadastro do caixa.")
         fun previewCamera(allProfiles:Boolean) {
             val url=runCatching { preparedUrl() }.getOrNull()
-            if(url==null || !LocalCameraAddress.valid(url)){
-                discoveryNote.text="Informe endereço local, usuário e chave completos antes do teste."
+            if(url==null || !manualSourceValid(url)){
+                discoveryNote.text="Informe um endereço de vídeo válido para testar."
                 return
             }
             verifiedUrl=null
@@ -321,13 +329,13 @@ class MainActivity:Activity(){
             }
             rtmpPreview?.show()
         }
-        button("Salvar câmera RTSP (após imagem confirmada)") {
+        button("Salvar fonte de vídeo (após imagem confirmada)") {
             try {
                 val choice=cameras.getOrNull(camera.selectedItemPosition) ?: error("camera_not_authorized")
                 val id=choice.first
                 require(id.matches(Regex("[a-fA-F0-9-]{36}")))
                 val url=preparedUrl()
-                require(LocalCameraAddress.valid(url) && verifiedUrl==url) { "preview_required" }
+                require(manualSourceValid(url) && verifiedUrl==url) { "preview_required" }
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Confirmar câmera correta")
                     .setMessage("A imagem conferida corresponde mesmo a \""+choice.second+"\"? Se você testou outra câmera (como prateleiras), NÃO associe esse endereço ao cadastro do caixa. O teste pode ser encerrado sem salvar.")
@@ -405,11 +413,11 @@ class MainActivity:Activity(){
                     "Atualize as câmeras autorizadas e selecione o cadastro correto.")
                 saved.isBlank()->showNotice("Conexão não preparada",
                     "A imagem de teste não salva a câmera automaticamente. Use esta fonte e confirme o nome da câmera antes de iniciar.")
-                saved.startsWith("rtmp://")&&runCatching{RtmpLocalBinding.parse(saved,peer)}.isFailure->
+                saved.startsWith("rtmp://")&&(BuildConfig.PDV_CHANNEL || peer.isNotBlank())&&runCatching{RtmpLocalBinding.parse(saved,peer)}.isFailure->
                     showNotice("Fonte RTMP incompleta",
                         "A fonte não contém um IP local e chave de publicação válidos. Preserve a fila e confirme uma nova imagem.")
-                !saved.startsWith("rtmp://")&&!LocalCameraAddress.valid(saved)->
-                    showNotice("Fonte RTSP inválida","Faça o teste de imagem e salve a câmera correta.")
+                peer.isBlank()&&!manualSourceValid(saved)->
+                    showNotice("Fonte inválida","Faça o teste de imagem e salve a câmera correta.")
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED->{
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),210)
                     feedback("Autorize as notificações e toque em Iniciar novamente.")

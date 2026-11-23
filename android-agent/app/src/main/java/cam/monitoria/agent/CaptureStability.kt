@@ -7,9 +7,10 @@ import org.json.JSONObject
  * in the signature; only remove fields that change during regular polling.
  */
 internal object CameraConfigFingerprint {
-    fun from(config:JSONObject,source:String,publisherIp:String):String {
+    fun from(config:JSONObject,source:String,publisherIp:String,independentFiscal:Boolean=false):String {
         val stable=JSONObject(config.toString())
         stable.remove("status") // online/offline heartbeat must never restart RTMP
+        if(independentFiscal)stable.remove("pdvTemporal")
         stable.optJSONObject("pdvTemporal")?.let{
             it.remove("expiresAt") // short-lived capture lease, refreshed on each poll
             it.remove("leaseDeadlineMonotonicMs")

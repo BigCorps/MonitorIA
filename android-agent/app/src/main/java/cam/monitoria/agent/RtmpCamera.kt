@@ -25,13 +25,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class RtmpCamera(
     context:Context,
-    private val binding:RtmpLocalBinding,
+    binding:RtmpLocalBinding?,
     onFrame:(Bitmap,Long)->Unit,
     private val failure:()->Unit,
     sampleIntervalMs:Long=1000,
     onSampleTimestamp:(Long,Long)->Unit={_,_->},
     shouldSample:(Long)->Boolean={true},
-    private val videoRoot:File?=null
+    private val videoRoot:File?=null,
+    private val playback:RtmpPlaybackTarget?=null
 ):CameraStream {
     @Volatile override var lastFrame=0L;private set
     @Volatile override var framesObserved=0L;private set
@@ -55,17 +56,8 @@ internal class RtmpCamera(
 
     init {
         require(Looper.myLooper()==Looper.getMainLooper())
-        val local=LocalLanDiscovery(context).localReceiverAddress()
-            ?:error("local_receiver_network_missing")
-        require(local.first==binding.receiverIp &&
-            LanSubnet.contains(local.first,local.second,binding.publisherIp))
-            {"local_receiver_ip_changed"}
-        val bytes=LanSubnet.value(binding.receiverIp)?:error("invalid_receiver")
-        val ip=InetAddress.getByAddress(byteArrayOf(
-            (bytes ushr 24).toByte(),(bytes ushr 16).toByte(),
-            (bytes ushr 8).toByte(),bytes.toByte()))
-        // A foreign port owner is fatal: never assume a different camera is safe.
-        val server=ServerSocket(binding.port,1,ip).also{it.soTimeout=2000}
+        require((binding==null)!=(playback==null))
+        val server=binding?.let { openReceiver(context,it) }
         listener=server
         try {
             frameSurface=FrameSurface(onFrame,
@@ -74,8 +66,25 @@ internal class RtmpCamera(
                 // H.264 comes pre-encoded from Intelbras: remux the actual
                 // AVC packet stream; do NOT invoke the SK210 video encoder.
                 onSampleTimestamp,shouldSample,null)
-        }catch(t:Throwable){runCatching{server.close()};throw t}
+        }catch(t:Throwable){runCatching{server?.close()};throw t}
         worker.execute {
+            if(playback!=null){
+                try {
+                    playback.open { socket ->
+                        publisher=socket
+                        if(closed.get())socket.close()
+                    }.use { receiveVideo(it,"",playback) }
+                } catch(_:Exception) {
+                    if(!closed.get()){
+                        receiverFailed=true
+                        protocolMessage="A reprodução RTMP foi interrompida. Confira o endereço, a rede e o certificado."
+                        main.post {if(!closed.get())failure()}
+                    }
+                } finally { closeSource() }
+                return@execute
+            }
+            checkNotNull(server)
+            checkNotNull(binding)
             try {
                 while(!closed.get()) {
                     val candidate=try{server.accept()}
@@ -92,58 +101,7 @@ internal class RtmpCamera(
                         // Embedded publishers may pause output while keeping the
                         // same socket. Do not kill them after only 12 seconds.
                         candidate.soTimeout=60_000
-                        candidate.use {camera->
-                            var current:AvcSequence?=null
-                            val protocol=RtmpIngestProtocol(binding.streamKey,
-                                onAvc={seq->
-                                    // Repeated identical AVC configuration is normal
-                                    // on some Intelbras RTMP firmwares. Only a real
-                                    // parameter-set change closes the current MP4.
-                                    val unchanged=current?.let {
-                                        it.sps.contentEquals(seq.sps) &&
-                                        it.pps.contentEquals(seq.pps) &&
-                                        it.nalLength==seq.nalLength
-                                    } ?:false
-                                    if(!unchanged){
-                                        videoCopy?.close();videoCopy=null
-                                        decodedWidth=0;decodedHeight=0
-                                        videoCopyState="video_copy_awaiting_decoded_dimensions"
-                                    }
-                                    current=seq
-                                },
-                                onFrame=frame@{packet,_->
-                                    if(closed.get())return@frame
-                                    val seq=current?:return@frame
-                                    if(decoder==null){
-                                        val target=inputSurface?:return@frame
-                                        if(!openDecoder(seq,target))return@frame
-                                    }
-                                    process(packet)
-                                    if(videoRoot!=null && decodedWidth>0 && decodedHeight>0){
-                                        if(videoCopy==null && videoCopyState!="video_copy_muxer_failed"){
-                                            try{
-                                                videoCopy=RtmpAvcCopyRing(videoRoot,seq,decodedWidth,decodedHeight)
-                                                videoCopyState="video_awaiting_closed_segment"
-                                            }catch(_:Exception){videoCopyState="video_copy_muxer_failed"}
-                                        }
-                                        videoCopy?.ingest(packet)
-                                        videoCopy?.failureState?.let{videoCopyState=it}
-                                    }
-                                },
-                                onProgress={progress->
-                                    rtmpProgress=progress
-                                    protocolMessage=when(progress){
-                                        RtmpProgress.TCP->"Câmera conectada ao receptor RTMP."
-                                        RtmpProgress.HANDSHAKE->"Negociação RTMP concluída."
-                                        RtmpProgress.CONNECT->"RTMP conectado; aguardando publicação autorizada."
-                                        RtmpProgress.PUBLISH->"Publicação RTMP aceita; aguardando H.264."
-                                        RtmpProgress.AVC->"Configuração de vídeo H.264 recebida."
-                                        RtmpProgress.FRAME->"Quadros RTMP chegando; aguardando decodificação."
-                                        RtmpProgress.HEVC->"A câmera anunciou H.265, ainda não homologado neste PDV."
-                                    }
-                                })
-                            protocol.run(camera.getInputStream(),camera.getOutputStream())
-                        }
+                        candidate.use { receiveVideo(it,binding.streamKey,null) }
                     }catch(error:Exception){
                         // Expose only a fixed classification; never show the raw
                         // camera stream key, URL, exception or user credentials.
@@ -156,9 +114,7 @@ internal class RtmpCamera(
                             else -> RtmpFailureGuide.explain(rtmpProgress,error)
                         }
                     }finally{
-                        videoCopy?.close();videoCopy=null
-                        closeDecoder()
-                        publisher=null
+                        closeSource()
                     }
                 }
             }catch(_:Exception){
@@ -167,8 +123,84 @@ internal class RtmpCamera(
                     protocolMessage="Receptor RTMP interrompido; tentando recuperar a porta."
                     main.post {if(!closed.get())failure()}
                 }
-            }finally{runCatching{server.close()}}
+            }finally{runCatching{server?.close()}}
         }
+    }
+
+    private fun openReceiver(context:Context,binding:RtmpLocalBinding):ServerSocket {
+        val local=LocalLanDiscovery(context).localReceiverAddress()
+            ?:error("local_receiver_network_missing")
+        require(local.first==binding.receiverIp &&
+            LanSubnet.contains(local.first,local.second,binding.publisherIp))
+            {"local_receiver_ip_changed"}
+        val bytes=LanSubnet.value(binding.receiverIp)?:error("invalid_receiver")
+        val ip=InetAddress.getByAddress(byteArrayOf(
+            (bytes ushr 24).toByte(),(bytes ushr 16).toByte(),
+            (bytes ushr 8).toByte(),bytes.toByte()))
+        // A foreign port owner is fatal: never assume a different camera is safe.
+        return ServerSocket(binding.port,1,ip).also{it.soTimeout=2000}
+    }
+
+    private fun receiveVideo(camera:Socket,key:String,remote:RtmpPlaybackTarget?) {
+        var current:AvcSequence?=null
+        val protocol=RtmpIngestProtocol(key,
+            onAvc={seq->
+                // Repeated identical AVC configuration is normal
+                // on some Intelbras RTMP firmwares. Only a real
+                // parameter-set change closes the current MP4.
+                val unchanged=current?.let {
+                    it.sps.contentEquals(seq.sps) &&
+                    it.pps.contentEquals(seq.pps) &&
+                    it.nalLength==seq.nalLength
+                } ?:false
+                if(!unchanged){
+                    videoCopy?.close();videoCopy=null
+                    closeDecoder()
+                    decodedWidth=0;decodedHeight=0
+                    videoCopyState="video_copy_awaiting_decoded_dimensions"
+                }
+                current=seq
+            },
+            onFrame=frame@{packet,_->
+                if(closed.get())return@frame
+                val seq=current?:return@frame
+                if(decoder==null){
+                    val target=inputSurface?:return@frame
+                    if(!openDecoder(seq,target))return@frame
+                }
+                process(packet)
+                if(videoRoot!=null && decodedWidth>0 && decodedHeight>0){
+                    if(videoCopy==null && videoCopyState!="video_copy_muxer_failed"){
+                        try{
+                            videoCopy=RtmpAvcCopyRing(videoRoot,seq,decodedWidth,decodedHeight)
+                            videoCopyState="video_awaiting_closed_segment"
+                        }catch(_:Exception){videoCopyState="video_copy_muxer_failed"}
+                    }
+                    videoCopy?.ingest(packet)
+                    videoCopy?.failureState?.let{videoCopyState=it}
+                }
+            },
+            onProgress={progress->
+                rtmpProgress=progress
+                protocolMessage=when(progress){
+                    RtmpProgress.TCP->"Câmera conectada ao receptor RTMP."
+                    RtmpProgress.HANDSHAKE->"Negociação RTMP concluída."
+                    RtmpProgress.CONNECT->"RTMP conectado; aguardando publicação autorizada."
+                    RtmpProgress.PUBLISH->"Publicação RTMP aceita; aguardando H.264."
+                    RtmpProgress.AVC->"Configuração de vídeo H.264 recebida."
+                    RtmpProgress.FRAME->"Quadros RTMP chegando; aguardando decodificação."
+                    RtmpProgress.HEVC->"A câmera anunciou H.265, ainda não homologado neste PDV."
+                }
+            })
+        val input=camera.getInputStream()
+        val output=camera.getOutputStream()
+        if(remote==null)protocol.run(input,output) else protocol.play(input,output,remote)
+    }
+
+    private fun closeSource() {
+        videoCopy?.close();videoCopy=null
+        closeDecoder()
+        publisher=null
     }
 
     private fun openDecoder(seq:AvcSequence,target:Surface):Boolean = try{
@@ -225,8 +257,12 @@ internal class RtmpCamera(
     /** Keep listener bound across temporary frame gaps. CameraService still
      * marks this camera offline once frames exceed 15 s without data.
      */
-    override fun stalled(now:Long)=condition(now)==RtmpReceiverCondition.RECEIVER_FAILED
-    override fun connectionHint():String = when(condition(SystemClock.elapsedRealtime())){
+    override fun stalled(now:Long)=receiverFailed ||
+        (playback!=null && now-(if(lastFrame==0L)startedAt else lastFrame)>18_000L)
+    override fun connectionHint():String = if(playback!=null)
+        if(lastFrame>0 && SystemClock.elapsedRealtime()-lastFrame<15_000L) "Vídeo RTMP recebido." else
+            "Aguardando imagem da fonte RTMP. Confira rede e endereço."
+        else when(condition(SystemClock.elapsedRealtime())){
         RtmpReceiverCondition.RECEIVER_FAILED ->
             "O receptor RTMP falhou; aguardando reinício controlado do Agent."
         RtmpReceiverCondition.AWAITING_CAMERA ->

@@ -10,7 +10,9 @@ test("SYNTHETIC original TS sampling preserves nonzero run PTS across reset segm
  const dir=await mkdtemp(join(tmpdir(),"pdv-source-test-"));
  try{
   const csv=join(dir,"segments.csv");
-  execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc=size=64x64:rate=10:duration=4","-vf","setpts=PTS+5/TB","-copyts","-c:v","mpeg2video","-g","10","-bf","2","-flags","+cgop","-sc_threshold","1000000000","-f","segment","-segment_time","1","-segment_list",csv,"-segment_list_type","csv","-reset_timestamps","1",join(dir,"123-%06d.ts")]);
+  // MPEG-2 on the installed FFmpeg normalizes 10 fps to 25 fps. Use a
+  // native MPEG-2 frame rate so the fixture's endpoint is deterministic.
+  execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc=size=64x64:rate=25:duration=4","-vf","setpts=PTS+5/TB","-copyts","-c:v","mpeg2video","-g","25","-bf","2","-flags","+cgop","-sc_threshold","1000000000","-f","segment","-segment_time","1","-segment_list",csv,"-segment_list_type","csv","-reset_timestamps","1",join(dir,"123-%06d.ts")]);
   const segments=parseSourceSegmentList(await readFile(csv,"utf8"),"123-",dir);
   const first=sourceFrameTimes(JSON.parse(execFileSync("ffprobe",["-v","error","-select_streams","v:0","-show_packets","-show_frames","-show_entries","packet=pts_time,duration_time:frame=best_effort_timestamp_time","-of","json",segments[0]!.filePath],{encoding:"utf8"})),segments[0]!);
   assert.ok(Math.abs(first[0]!-5000)<2);
@@ -18,7 +20,7 @@ test("SYNTHETIC original TS sampling preserves nonzero run PTS across reset segm
   const a=await samplePdvSourceSequence(run,segments,12),b=await samplePdvSourceSequence(run,segments,12);
   assert.equal(a.frames.length,12);assert.equal(a.frames[0]!.offsetMs,0);
   assert.equal(a.timingStatus,"candidate_unverified");
-  assert.ok(Math.abs(a.frames[0]!.sourcePtsMs-5000)<2);assert.ok(Math.abs(a.frames.at(-1)!.sourcePtsMs-8900)<2);
+  assert.ok(Math.abs(a.frames[0]!.sourcePtsMs-5000)<2);assert.ok(Math.abs(a.frames.at(-1)!.sourcePtsMs-8960)<2);
   assert.ok(a.maximumSourceGapMs<=101);assert.deepEqual(a,b);
   assert.throws(()=>validatePreparedSourceSequence({...a,frames:a.frames.map((f,i)=>i?f:{...f,sha256:"f".repeat(64)})}));
  }finally{await rm(dir,{recursive:true,force:true});}

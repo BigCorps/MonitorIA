@@ -3,6 +3,7 @@ package cam.monitoria.agent
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -91,7 +92,8 @@ internal class RtmpIngestProtocol(
 ) {
     private data class Chunk(
         var len:Int=0,var type:Int=0,var stream:Int=0,var delta:Long=0,
-        var timestamp:Long=0,var data:ByteArrayOutputStream=ByteArrayOutputStream()
+        var timestamp:Long=0,var received:Int=0,var extended:Boolean=false,
+        var initialized:Boolean=false,var data:ByteArrayOutputStream=ByteArrayOutputStream()
     )
     private val channels=mutableMapOf<Int,Chunk>()
     private var chunkSize=128
@@ -99,6 +101,7 @@ internal class RtmpIngestProtocol(
     private var avc:AvcSequence?=null
     private var app="live"
     private var sentChunkSize=false
+    private var pendingBytes=0
     private fun u8(input:InputStream):Int = input.read().also{require(it>=0){"stream_closed"}}
     private fun bytes(input:InputStream,n:Int):ByteArray {
         require(n in 0..1_200_000)
@@ -158,42 +161,53 @@ internal class RtmpIngestProtocol(
             else if(csid==1)csid=64+u8(input)+(u8(input) shl 8)
             require(csid in 2..100)
             val c=channels.getOrPut(csid){Chunk()}
-            var extended=false
+            require(fmt==0 || c.initialized)
+            require(fmt==3 || c.received==c.len)
             when(fmt) {
                 0 -> {
                     val ts=u24(input);c.len=u24(input);c.type=u8(input)
                     c.stream=u8(input) or (u8(input) shl 8) or (u8(input) shl 16) or (u8(input) shl 24)
-                    extended=ts==0xffffff;c.timestamp=if(extended)u32(input) else ts.toLong()
-                    c.delta=0L;c.data=ByteArrayOutputStream()
+                    c.extended=ts==0xffffff;c.timestamp=if(c.extended)u32(input) else ts.toLong()
+                    c.delta=0L;c.received=0;c.initialized=true
                 }
                 1 -> {
                     val d=u24(input);c.len=u24(input);c.type=u8(input)
-                    extended=d==0xffffff;c.delta=if(extended)u32(input) else d.toLong()
-                    c.timestamp+=c.delta;c.data=ByteArrayOutputStream()
+                    c.extended=d==0xffffff;c.delta=if(c.extended)u32(input) else d.toLong()
+                    c.timestamp+=c.delta;c.received=0
                 }
                 2 -> {
-                    val d=u24(input);extended=d==0xffffff
-                    c.delta=if(extended)u32(input) else d.toLong()
-                    c.timestamp+=c.delta;c.data=ByteArrayOutputStream()
+                    val d=u24(input);c.extended=d==0xffffff
+                    c.delta=if(c.extended)u32(input) else d.toLong()
+                    c.timestamp+=c.delta;c.received=0
                 }
                 3 -> {
                     require(c.len>0)
-                    if(c.data.size()==c.len){c.data=ByteArrayOutputStream();c.timestamp+=c.delta}
+                    if(c.received==c.len){c.received=0;c.timestamp+=c.delta}
                     // Extended timestamp in fmt3 matches the preceding header.
                     // Do not reinterpret it as a fresh timestamp.
-                    if(c.delta>=0xffffff)u32(input)
+                    if(c.extended)u32(input)
                 }
             }
             require(c.len in 0..1_200_000)
-            val remaining=c.len-c.data.size()
+            val remaining=c.len-c.received
             require(remaining>=0)
-            if(remaining>0)c.data.write(bytes(input,min(remaining,chunkSize)))
-            if(c.data.size()==c.len)return Triple(c.type,c.data.toByteArray(),c.timestamp)
+            val count=min(remaining,chunkSize)
+            require(pendingBytes+count<=4_000_000)
+            if(count>0)c.data.write(bytes(input,count))
+            c.received+=count
+            pendingBytes+=count
+            if(c.received==c.len){
+                val completed=c.data.toByteArray()
+                pendingBytes-=c.received
+                c.data=ByteArrayOutputStream()
+                return Triple(c.type,completed,c.timestamp)
+            }
         }
     }
     private class Amf(val bytes:ByteArray){
         var p=0
-        fun read():Any? {
+        fun read(depth:Int=0):Any? {
+            require(depth<=8)
             if(p>=bytes.size)return null
             val kind=bytes[p++].toInt() and 255
             fun count():Int {require(p+2<=bytes.size);val n=((bytes[p].toInt() and 255) shl 8) or (bytes[p+1].toInt() and 255);p+=2;return n}
@@ -212,7 +226,7 @@ internal class RtmpIngestProtocol(
                         if(len==0&&p<bytes.size&&(bytes[p].toInt() and 255)==9){p++;break}
                         require(++n<=48)
                         val key=readString(len)
-                        map[key]=read()
+                        map[key]=read(depth+1)
                     }
                     map
                 }
@@ -220,7 +234,7 @@ internal class RtmpIngestProtocol(
                 10->{
                     require(p+4<=bytes.size)
                     val n=ByteBuffer.wrap(bytes,p,4).int;p+=4;require(n in 0..32)
-                    List(n){read()}
+                    List(n){read(depth+1)}
                 }
                 12->{require(p+4<=bytes.size);val n=ByteBuffer.wrap(bytes,p,4).int;p+=4;readString(n)}
                 else->error("unsupported_amf")
@@ -259,6 +273,59 @@ internal class RtmpIngestProtocol(
             "releaseStream","FCPublish","FCUnpublish","deleteStream"->Unit
         }
     }
+    private fun playbackCommand(data:ByteArray,out:OutputStream,target:RtmpPlaybackTarget) {
+        require(data.size<=32_768)
+        val amf=Amf(data)
+        val command=amf.read() as? String ?:return
+        val transaction=amf.read() as? Double
+        amf.read() // command object
+        when {
+            command=="_error" -> error("rtmp_playback_refused")
+            command=="_result" && transaction==1.0 -> {
+                val result=amf.read() as? Map<*,*>
+                require(result?.get("code")=="NetConnection.Connect.Success")
+                send(out,20,str("createStream")+number(2.0)+byteArrayOf(5))
+            }
+            command=="_result" && transaction==2.0 -> {
+                val streamId=amf.read() as? Double ?:error("rtmp_invalid_stream")
+                require(streamId in 1.0..Int.MAX_VALUE.toDouble() && streamId==streamId.toInt().toDouble())
+                send(out,20,str("play")+number(0.0)+byteArrayOf(5)+str(target.stream)+number(-2.0),streamId.toInt())
+                send(out,4,byteArrayOf(0,3)+put32(streamId.toInt())+put32(2000))
+            }
+            command=="onStatus" -> {
+                val status=(amf.read() as? Map<*,*>)?.get("code")
+                if(status=="NetStream.Play.Start")accepted=true
+                require(status !in setOf("NetStream.Play.Failed","NetStream.Play.StreamNotFound","NetStream.Play.Stop"))
+            }
+        }
+    }
+
+    private class CountedInput(input:InputStream):FilterInputStream(input) {
+        var count=0L; private set
+        override fun read():Int=super.read().also{if(it>=0)count++}
+        override fun read(b:ByteArray,offset:Int,length:Int):Int=super.read(b,offset,length).also{if(it>0)count+=it}
+    }
+
+    fun play(input:InputStream,output:OutputStream,target:RtmpPlaybackTarget) {
+        val received=CountedInput(input)
+        val c1=ByteArray(1536).also {
+            java.security.SecureRandom().nextBytes(it)
+            java.util.Arrays.fill(it,0,8,0.toByte())
+        }
+        output.write(3);output.write(c1);output.flush()
+        require(u8(received)==3)
+        val s1=bytes(received,1536)
+        output.write(s1);output.flush()
+        bytes(received,1536)
+        onProgress(RtmpProgress.HANDSHAKE)
+        send(output,1,put32(4096))
+        send(output,20,str("connect")+number(1.0)+obj(
+            "app" to str(target.application),"tcUrl" to str(target.connectionUrl),
+            "flashVer" to str("LNX 9,0,124,2"),"videoCodecs" to number(128.0),
+            "capabilities" to number(15.0),"objectEncoding" to number(0.0)))
+        receiveMedia(received,output,target)
+    }
+
     fun run(input:InputStream,output:OutputStream) {
         require(publishKey.matches(Regex("[A-Za-z0-9_-]{24,128}")))
         require(u8(input)==3) {"rtmp_version_unsupported"}
@@ -274,13 +341,25 @@ internal class RtmpIngestProtocol(
         bytes(input,1536) // C2
         onProgress(RtmpProgress.HANDSHAKE)
         onState("Conexão RTMP recebida. Autenticando transmissão…")
+        receiveMedia(input,output,null)
+    }
+
+    private fun receiveMedia(input:InputStream,output:OutputStream,target:RtmpPlaybackTarget?) {
+        var ackWindow=2_500_000
+        var acknowledged=0L
         while(true) {
             val (type,data,time)=next(input)
+            if(input is CountedInput && input.count-acknowledged>=ackWindow){
+                acknowledged=input.count
+                send(output,3,put32(acknowledged.toInt()))
+            }
             when(type){
                 1 -> if(data.size>=4)chunkSize=((data[0].toInt() and 127) shl 24) or
                     ((data[1].toInt() and 255) shl 16) or ((data[2].toInt() and 255) shl 8) or (data[3].toInt() and 255)
                 4 -> if(data.size>=6 && data[0].toInt()==0 && data[1].toInt()==6)
                     send(output,4,byteArrayOf(0,7)+data.copyOfRange(2,6))
+                5 -> if(target!=null && data.size==4)
+                    ackWindow=ByteBuffer.wrap(data).int.coerceIn(65_536,16_000_000)
                 9 -> {
                     require(accepted) {"publish_not_authorized"}
                     require(chunkSize in 1..65536)
@@ -300,8 +379,10 @@ internal class RtmpIngestProtocol(
                         onState("A câmera envia H.265. Selecione H.264 para testar neste PDV.")
                     }
                 }
-                20 -> command(data,output)
-                17 -> if(data.isNotEmpty() && data[0].toInt()==0)command(data.copyOfRange(1,data.size),output)
+                20,17 -> {
+                    val body=if(type==20)data else if(data.firstOrNull()==0.toByte())data.copyOfRange(1,data.size) else continue
+                    if(target==null)command(body,output) else playbackCommand(body,output,target)
+                }
             }
             require(chunkSize in 1..65536)
         }

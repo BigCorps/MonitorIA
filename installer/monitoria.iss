@@ -44,7 +44,7 @@ OutputBaseFilename=MonitorIA-Store-Setup
 OutputBaseFilename=MonitorIA-Setup
 #endif
 
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
 ; O pacote Windows inclui runtime Node adicional. Evitar OOM no runner Windows.

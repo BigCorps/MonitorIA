@@ -507,6 +507,7 @@ export async function GET(request: NextRequest) {
       ok: true,
       configVersion: 4,
       ...(agent.androidMode ? {maximumCameras: agent.androidAuthorization?.maximumCameras ?? ANDROID_CONVENTIONAL_MAX_CAMERAS} : {}),
+      ...(agent.androidAuthorization?.expiresAt ? {captureAuthorizationExpiresAt: agent.androidAuthorization.expiresAt} : {}),
       agent: { id: agent.id, name: agent.name },
       cameras: cameras.map(camera=>{
         const slots=integrationSlots[camera.id]??[];

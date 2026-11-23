@@ -12,7 +12,7 @@ export type AuthenticatedAgent = {
   version: string;
   metadata: Record<string, unknown>;
   androidMode?: "conventional" | "pdv";
-  androidAuthorization?: { id: string; maximumCameras: number; cameraIds: string[] };
+  androidAuthorization?: { id: string; maximumCameras: number; cameraIds: string[]; expiresAt?: string };
 };
 
 export async function authenticateAgent(request: NextRequest): Promise<AuthenticatedAgent | null> {
@@ -67,7 +67,10 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
     const { data: scopedCameras, error: cameraScopeError } = await supabase.from("cameras").select("id")
       .in("id", policy.camera_ids).eq("organization_id", data.organization_id).eq("site_id", data.site_id);
     if (cameraScopeError || !scopedCameras || scopedCameras.length !== policy.camera_ids.length) return null;
-    androidAuthorization = { id: String(policy.id), maximumCameras: Number(policy.maximum_cameras), cameraIds: policy.camera_ids as string[] };
+    androidAuthorization = {
+      id: String(policy.id), maximumCameras: Number(policy.maximum_cameras),
+      cameraIds: policy.camera_ids as string[], expiresAt: String(policy.expires_at),
+    };
   }
 
   if (installation) {

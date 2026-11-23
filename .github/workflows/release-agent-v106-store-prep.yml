@@ -25,9 +25,16 @@ env:
   WINSW_SHA256: "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f"
 
 jobs:
+  candidates-v107:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-multiplatform-consolidation'
+    uses: ./.github/workflows/release-agent-v107-draft.yml
+    permissions:
+      contents: write
+    secrets: inherit
+
   store:
     name: Signed Microsoft Store 1.0.6 → Release + optional Blob
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
+    if: (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/codex/agent-multiplatform-consolidation') || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
     runs-on: windows-latest
     timeout-minutes: 60
 

@@ -81,7 +81,11 @@ test("Android HTTP auth enforces authoritative platform, project, camera, PoP, r
     await db.exec("UPDATE android_agent_project_authorizations SET enabled=false");assert.equal(await authenticateAgent(request()),null);
     await db.exec("UPDATE android_agent_project_authorizations SET enabled=true,camera_ids=ARRAY['66666666-6666-4666-8666-666666666666']::uuid[]");assert.equal(await authenticateAgent(request()),null,"policy misconfiguration must not cross organizations");
     await db.exec(`UPDATE android_agent_project_authorizations SET camera_ids=ARRAY['${own}']::uuid[],created_at=now()-interval '2 days',expires_at=now()-interval '1 day'`);assert.equal(await authenticateAgent(request()),null);
-    await db.exec("UPDATE android_agent_project_authorizations SET expires_at=now()+interval '1 day';DELETE FROM agent_installation_keys");assert.equal(await authenticateAgent(request(undefined,false)),null,"deleting a key must never downgrade Android to bearer-only legacy auth");
+    await db.exec("UPDATE android_agent_project_authorizations SET expires_at=now()+interval '1 day'");
+    const renewed=await authenticateAgent(request());
+    assert.equal(renewed?.id,agentId,"technical renewal accepts the original signed installation");
+    assert.ok(Date.parse(renewed?.androidAuthorization?.expiresAt ?? "")>Date.now());
+    await db.exec("DELETE FROM agent_installation_keys");assert.equal(await authenticateAgent(request(undefined,false)),null,"deleting a key must never downgrade Android to bearer-only legacy auth");
     await assert.rejects(()=>db.exec("UPDATE agents SET android_private=false"),/android identity cannot become legacy/);
   }finally{globalThis.fetch=fetch;process.env=env;await db.close()}
 });

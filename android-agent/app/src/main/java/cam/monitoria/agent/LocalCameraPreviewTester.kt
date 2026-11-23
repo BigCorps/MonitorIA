@@ -74,7 +74,7 @@ internal class LocalCameraPreviewTester(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var dialog: AlertDialog? = null
-    private var camera: RtspCamera? = null
+    private var camera: CameraStream? = null
     private var trials: List<LocalCameraTrial> = emptyList()
     private var index = 0
     private var generation = 0
@@ -86,7 +86,9 @@ internal class LocalCameraPreviewTester(
     private lateinit var preview: ImageView
 
     fun start(address: String, exhaustive: Boolean) {
-        startTrials(LocalCameraTestPlan.trials(address, exhaustive))
+        val playback = !BuildConfig.PDV_CHANNEL && RtmpPlaybackTarget.parse(address) != null
+        startTrials(if(playback) listOf(LocalCameraTrial(address,"Reprodução RTMP",true))
+            else LocalCameraTestPlan.trials(address, exhaustive))
     }
 
     /** Addresses returned by authenticated ONVIF on the same selected camera. */
@@ -144,10 +146,7 @@ internal class LocalCameraPreviewTester(
         val attempt = ++generation
         note.text = "Testando ${index} de ${trials.size}: ${trial.label}. Aguardando imagem…"
         try {
-            camera = RtspCamera(
-                activity,
-                trial.url,
-                { bitmap: Bitmap, _ ->
+            val onFrame: (Bitmap,Long)->Unit = { bitmap, _ ->
                     activity.runOnUiThread {
                         if (closed || attempt != generation || result != null) {
                             bitmap.recycle()
@@ -163,8 +162,11 @@ internal class LocalCameraPreviewTester(
                             handler.removeCallbacksAndMessages(null)
                         }
                     }
-                },
-                { activity.runOnUiThread { fail(attempt) } },
+            }
+            val onFailure:()->Unit = { activity.runOnUiThread { fail(attempt) } }
+            val playback=RtmpPlaybackTarget.parse(trial.url)
+            camera = if(playback!=null)RtmpCamera(activity,null,onFrame,onFailure,playback=playback)
+            else RtspCamera(activity,trial.url,onFrame,onFailure,
                 sampleIntervalMs = 1000,
                 forceTcp = trial.tcpOnly,
                 onPlaybackError = { error ->
