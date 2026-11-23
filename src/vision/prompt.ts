@@ -232,7 +232,18 @@ export function buildVisionStableContext(
           type: zone.type,
           personRoleHint: zone.personRoleHint,
           description: zone.description,
+          // Only this ongoing Via Norte pilot transmits geometry to the AI.
+          // Coordinates are normalized (0..1) to the original camera frame.
+          ...(input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f"
+            ? { polygon: zone.polygon }
+            : {}),
         })),
+        ...(input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f"
+          ? {
+              zoneGeometryInstructions:
+                "Os polígonos das zonas usam coordenadas normalizadas da imagem: x=0 esquerda, x=1 direita, y=0 topo, y=1 base. Delimite as regiões pela geometria fornecida; 'expositor fixo' é referência de objetos estáticos, não prova de manuseio. Zonas de atendimento e circulação NÃO são áreas restritas; presença de cliente ou funcionário não é intrusão. Só relate consumo, abertura ou ocultação quando houver ação visível na sequência de quadros.",
+            }
+          : {}),
         staffProfiles: input.profile.staffProfiles.map((profile) => ({
           id: profile.id,
           label: profile.label,
