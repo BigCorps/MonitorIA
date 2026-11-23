@@ -201,3 +201,28 @@ test("Via Norte: ocultação efetivamente descrita na zona permanece", () => {
     "zone_intrusion",
   );
 });
+
+test("Via Norte: atendimento e chegada normal de pessoa não geram alerta", () => {
+  const event = counterEvent({
+    primaryEventType: "person_entered",
+    headline: "Atendimento com balcão no açougue",
+    summary: "Duas pessoas aproximaram-se do balcão; clientes interagem com mercadorias normalmente.",
+    observations: [observation("Pessoa aproxima-se da área de atendimento do açougue.")],
+  });
+  assert.equal(
+    guardViaNorteUnverifiedCounterMovement(event, viaNorte).primaryEventType,
+    "no_relevant_change",
+  );
+});
+
+test("Via Norte: saída normal do atendimento não gera alerta", () => {
+  const event = counterEvent({
+    primaryEventType: "person_exited",
+    headline: "Pessoa sai do balcão",
+    observations: [observation("Pessoa deixa a área de atendimento sem interação de interesse.")],
+  });
+  assert.equal(
+    guardViaNorteUnverifiedCounterMovement(event, viaNorte).primaryEventType,
+    "no_relevant_change",
+  );
+});
