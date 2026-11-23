@@ -203,41 +203,45 @@ export function guardDreamsPdvUnverifiedObjectChange(
 }
 
 
-// Pilot-only guard for Via Norte supermarket's butcher counter.
-// General scene descriptions, recurring product displays and ordinary
-// attendance are not loss-prevention events. Deliberately scoped to one
-// camera; existing analysis, media and other customers stay unchanged.
+// Via Norte pilot: record ONLY observed product-consumption, opening or
+// concealment interactions. A headline or speculative summary does not
+// establish evidence; the model repeatedly labeled stationary yellow packs
+// as removed/consumed. Other cameras and their policies are unchanged.
 const VIA_NORTE_ORGANIZATION_ID = "85cae213-d3eb-4e91-abea-b6db7be4f866";
 const VIA_NORTE_COUNTER_CAMERA_ID = "9237b444-7901-47ba-bbce-05b519cec44f";
 
 const VIA_NORTE_ROUTINE_EVENT_TYPES = new Set([
-  "object_moved",
-  "object_removed",
-  "object_appeared",
-  "person_present",
-  "other",
+  "object_moved", "object_removed", "object_appeared",
+  "person_present", "other", "unusual_activity", "scene_change",
 ]);
 
 function normalizedCounterText(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-function hasViaNorteTargetAction(raw: string): boolean {
-  const text = normalizedCounterText(raw);
-  const product = /produt|mercador|item|embalag|pacot|aliment|bebid|garraf|lacre|lata\b|refrigerant|suco|agua|liquid|refeic|lanch|biscoit|salgad|chocolat/;
+function hasObservedLossPreventionAction(description: string): boolean {
+  const text = normalizedCounterText(description);
+  const product = /\b(produt|mercador|item|embalag|pacot|aliment|comid|bebid|garraf|lacre|lata\b|refrigerant|suco|agua|liquid|lanch|biscoit|salgad|chocolat)/;
   if (!product.test(text)) return false;
 
-  // Mere presence of a bag, helmet or stroller is not an action.
-  const consume = /\bconsum|inger|comendo|comeu|bebendo|bebeu|\btomando\b|provando/;
-  const unpack = /\babre\b|\babrem\b|\babriu\b|\babrindo\b|abertur|\baberta\b|\baberto\b|desembal|violad|rompeu|rompend|rasgou|rasgando/;
-  const container = /bolsa|mochil|ecobag|capacete|carrinho de bebe|carrinho infantil|sacola pessoal|roupa|compartimento pessoal/;
-  const concealAction = /escond|ocult|coloc|guard|introdu|inser|enfiou|enfiando|transfer|pos o|poe o|meteu/;
-  const body = /junto ao corpo|proximo ao corpo|sob a roupa|dentro da roupa|embaixo da roupa|debaixo da roupa/;
+  // Speculation, denial and general handling are not confirmations.
+  // Descriptions without concrete actions are discarded. Review flags and
+  // event titles never override this gate.
+  if (/\b(sem evidencia|nao ha evidencia|nenhuma evidencia|sem sinais|sem indicio|nao foi possivel confirmar|possivelmente|potencialmente|parece|parecem|supostamente|talvez|poderia|apenas expost|so expost)\b/.test(text)) {
+    return false;
+  }
 
-  return consume.test(text) ||
-    unpack.test(text) ||
-    (container.test(text) && concealAction.test(text)) ||
-    (body.test(text) && /produt|mercador|item|pacot|embalag/.test(text));
+  const consumption = /\b(consumiu|consumindo|consome|consumindo-se|ingeriu|ingerindo|ingere|comeu|comendo|comia|bebeu|bebendo|bebia|tomando|tomou|provou)\b/;
+  const opened = /\b(abriu|abrindo|abre|abriram|abrindo-se|desembalou|desembalando|violou|violando|rasgou|rasgando|rompeu|rompendo)\b/;
+  if (consumption.test(text) || opened.test(text)) return true;
+
+  const hide = /\b(escondeu|escondendo|esconde|ocultou|ocultando|oculta)\b/;
+  const body = /\b(roupa|corpo|bolsa|mochila|ecobag|capacete|sacola pessoal|carrinho de bebe|carrinho infantil)\b/;
+  if (hide.test(text) && body.test(text)) return true;
+
+  const place = /\b(coloca|colocou|colocando|colocado|colocada|guarda|guardou|guardando|guardado|guardada|insere|inseriu|inserindo|introduz|introduziu|introduzindo|enfia|enfiou|enfiando|transfere|transferiu|transferindo|poe|pos|puseram)\b/;
+  const intoContainer = /\b(dentro|na|no|em|para|sob|debaixo|embaixo)\b.{0,48}\b(bolsa|mochila|ecobag|capacete|sacola pessoal|carrinho de bebe|carrinho infantil|roupa)\b/;
+  return place.test(text) && intoContainer.test(text);
 }
 
 export function isViaNorteUnverifiedCounterClaim(input: Readonly<{
@@ -247,44 +251,52 @@ export function isViaNorteUnverifiedCounterClaim(input: Readonly<{
   headline: string;
   summary: string;
   observations?: readonly string[];
+  corroboratingEvidence?: readonly string[];
   hasEntityRelations?: boolean;
 }>): boolean {
   if (
     input.organizationId !== VIA_NORTE_ORGANIZATION_ID ||
     input.cameraId !== VIA_NORTE_COUNTER_CAMERA_ID ||
-    !VIA_NORTE_ROUTINE_EVENT_TYPES.has(input.primaryEventType) ||
-    input.hasEntityRelations
+    !VIA_NORTE_ROUTINE_EVENT_TYPES.has(input.primaryEventType)
   ) return false;
 
-  // Do not mistake speculative AI reviewReasons or visible objects
-  // for proof of product consumption, opening or concealment.
-  const evidence = [
-    input.headline,
-    input.summary,
-    ...(input.observations ?? []),
-  ].join(" ");
-  return !hasViaNorteTargetAction(evidence);
+  // At analysis time, use observations and explicit structured evidence,
+  // NEVER headline or summary: either may be speculative or contradictory.
+  // Historical rows lack observations in this query, so evaluate their
+  // summary alone to avoid feeding old hallucinations to the next prompt.
+  const evidence = input.observations === undefined
+    ? [input.summary]
+    : [...input.observations, ...(input.corroboratingEvidence ?? [])];
+  return !evidence.some(hasObservedLossPreventionAction);
 }
 
 export function guardViaNorteUnverifiedCounterMovement(
   event: AnalyzedEvent,
   scope: Readonly<{organizationId: string; cameraId: string}>,
 ): AnalyzedEvent {
+  const evidence = event.entityRelations
+    .filter((relation) =>
+      relation.confidence >= 0.65 &&
+      ["opens", "places", "carries", "removes", "hands_object_to"].includes(relation.relationType),
+    )
+    .map((relation) => relation.description);
+  const stateEvidence = event.stateObservations
+    .filter((state) => state.transitionVisible && state.confidence >= 0.65)
+    .map((state) => state.description);
   if (!isViaNorteUnverifiedCounterClaim({
     ...scope,
     primaryEventType: event.primaryEventType,
     headline: event.headline,
     summary: event.summary,
     observations: event.observations.map((observation) => observation.description),
-    hasEntityRelations: event.entityRelations.length > 0 ||
-      event.stateObservations.some((state) => state.transitionVisible),
+    corroboratingEvidence: [...evidence, ...stateEvidence],
   })) return event;
 
   return AnalyzedEventSchema.parse({
     ...event,
     primaryEventType: "no_relevant_change",
-    headline: "Sem atividade relevante para prevenção de perdas",
-    summary: "Foram observados elementos do balcão ou atendimento de rotina, sem evidência visual descrita de consumo, abertura ou possível ocultação de produto.",
+    headline: "Sem atividade de prevenção de perdas comprovada",
+    summary: "As observações não demonstram consumo, abertura ou ocultação de mercadorias. Presença e movimentação rotineiras não são acontecimentos de prevenção de perdas.",
     observations: [],
     objects: [],
     people: [],
