@@ -163,3 +163,12 @@ test("Via Norte: preservar eventos não rotineiros para revisão", () => {
   });
   assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "unusual_activity");
 });
+
+test("Via Norte: pessoa tomando refrigerante não deve ser filtrada", () => {
+  const input = counterEvent({
+    primaryEventType: "object_appeared",
+    headline: "Cliente tomando refrigerante na loja",
+    summary: "Uma pessoa foi observada tomando refrigerante no corredor.",
+  });
+  assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "object_appeared");
+});
