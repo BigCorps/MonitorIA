@@ -93,3 +93,73 @@ test("Outras câmeras não sofrem filtragem do piloto Via Norte", () => {
   assert.equal(guarded.primaryEventType, "object_removed");
   assert.equal(guarded.headline, input.headline);
 });
+
+test("Via Norte: itens já expostos no balcão não são novo acontecimento", () => {
+  const input = counterEvent({
+    primaryEventType: "object_appeared",
+    headline: "Atendimento no balcão com itens expostos",
+    summary: "Pacotes amarelos de produto expostos sobre o balcão; pessoa próxima ao atendimento.",
+    observations: [{
+      type: "object_appeared",
+      description: "Pacotes amarelos de produto expostos sobre o balcão e área de atendimento com clientes próximos.",
+      offsetSeconds: 0,
+      confidence: 0.7,
+      zoneIds: [],
+    }],
+  });
+  const result = guardViaNorteUnverifiedCounterMovement(input, viaNorte);
+  assert.equal(result.primaryEventType, "no_relevant_change");
+});
+
+test("Via Norte: pessoas próximas de mercadorias não são evento de perdas", () => {
+  const input = counterEvent({
+    primaryEventType: "person_present",
+    headline: "Interação no balcão com itens expostos",
+    summary: "Embalagens amarelas alinhadas no balcão, com clientes próximos ao atendimento.",
+  });
+  assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "no_relevant_change");
+});
+
+test("Via Norte: a consulta de históricos ignora exibição recorrente de produtos", () => {
+  assert.equal(isViaNorteUnverifiedCounterClaim({
+    ...viaNorte,
+    primaryEventType: "object_appeared",
+    headline: "Atendimento no balcão com itens expostos",
+    summary: "Pacotes amarelos de produto expostos sobre o balcão.",
+  }), true);
+});
+
+test("Via Norte: consumo visível de bebida continua relevante", () => {
+  const input = counterEvent({
+    primaryEventType: "object_appeared",
+    headline: "Consumo de bebida identificado",
+    summary: "Cliente consumiu bebida na área de venda.",
+  });
+  assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "object_appeared");
+});
+
+test("Via Norte: produto escondido na roupa continua relevante", () => {
+  const input = counterEvent({
+    primaryEventType: "object_moved",
+    headline: "Possível ocultação em roupa",
+    summary: "Pessoa esconde produto sob a roupa.",
+  });
+  assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "object_moved");
+});
+
+test("Via Norte: referência a bolsa sem ação sobre produto não dispara evento", () => {
+  const input = counterEvent({
+    primaryEventType: "object_appeared",
+    headline: "Bolsas e mercadorias perto do balcão",
+    summary: "Bolsa pessoal próxima aos pacotes amarelos, sem movimentação de produtos.",
+  });
+  assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "no_relevant_change");
+});
+
+test("Via Norte: preservar eventos não rotineiros para revisão", () => {
+  const input = counterEvent({
+    primaryEventType: "unusual_activity",
+    headline: "Atividade incomum observada",
+  });
+  assert.equal(guardViaNorteUnverifiedCounterMovement(input, viaNorte).primaryEventType, "unusual_activity");
+});
