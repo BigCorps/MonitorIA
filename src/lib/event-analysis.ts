@@ -212,8 +212,8 @@ const VIA_NORTE_COUNTER_CAMERA_ID = "9237b444-7901-47ba-bbce-05b519cec44f";
 
 const VIA_NORTE_ROUTINE_EVENT_TYPES = new Set([
   "object_moved", "object_removed", "object_appeared",
-  "person_present", "other", "unusual_activity", "scene_change",
-  "zone_intrusion",
+  "person_present", "person_entered", "person_exited",
+  "other", "unusual_activity", "scene_change", "zone_intrusion",
 ]);
 
 function normalizedCounterText(value: string): string {
