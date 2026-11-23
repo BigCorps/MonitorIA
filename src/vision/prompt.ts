@@ -242,6 +242,15 @@ export function buildVisionStableContext(
           ? {
               zoneGeometryInstructions:
                 "Os polígonos das zonas usam coordenadas normalizadas da imagem: x=0 esquerda, x=1 direita, y=0 topo, y=1 base. Delimite as regiões pela geometria fornecida; 'expositor fixo' é referência de objetos estáticos, não prova de manuseio. Zonas de atendimento e circulação NÃO são áreas restritas; presença de cliente ou funcionário não é intrusão. Só relate consumo, abertura ou ocultação quando houver ação visível na sequência de quadros.",
+              gestureEvidenceInstructions: [
+                "Esta câmera é um piloto de prevenção de perdas; nunca gere alerta apenas por cliente chegando, pagamento, presença de bolsa/capacete, fila ou movimentação comum.",
+                "Compare obrigatoriamente os quadros início, pico e fim na ordem indicada por frameOrder, reconstruindo o gesto visível mão/pessoa -> produto -> abertura, consumo ou recipiente pessoal. Um único quadro não comprova transferência.",
+                "Se houver evidência, use observations com no mínimo dois momentos reais, offsetSeconds coerentes com o intervalo temporal capturado: primeiro contato/retirada do produto e depois ação concreta de abertura, consumo ou colocação em bolsa, mochila, ecobag, capacete, carrinho de bebê ou roupa.",
+                "Descreva qual produto foi visto, o que a mão fez e qual recipiente ou boca recebeu o produto; se a mão, produto ou destino não estiverem visíveis, informe incerteza e use no_relevant_change.",
+                "Associe localTrackId consistente para pessoa e produto visíveis. Preencha entityRelations somente quando sujeito e objeto forem reconhecíveis e a ação realmente visível; use relationType=places para colocar em recipiente ou opens para abrir embalagem.",
+                "Para múltiplas pessoas ou objetos, não atribua ação sem ligação temporal clara entre a MESMA pessoa e o MESMO produto. Sem identificação visual da ação, use observations=[], entityRelations=[] e no_relevant_change.",
+                "Não afirme furto, falta de pagamento ou intenção criminosa. Um gesto visualmente suportado é indício para revisão humana, não conclusão sobre pagamento.",
+              ],
             }
           : {}),
         staffProfiles: input.profile.staffProfiles.map((profile) => ({

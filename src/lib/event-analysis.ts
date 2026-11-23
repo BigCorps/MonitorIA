@@ -14,6 +14,10 @@ import type {
   VisualStateObservation,
 } from "@/src/contracts/visual-state";
 import { normalizeVisualStateObservations } from "@/src/vision/visual-state";
+import {
+  assessViaNorteGesture,
+  type GestureFrame,
+} from "@/src/lib/via-norte-temporal-gesture";
 
 export const EVENT_REVIEW_CONFIDENCE_THRESHOLD = 0.35;
 export const CHILD_SAFETY_REVIEW_THRESHOLD = 0.6;
@@ -307,5 +311,80 @@ export function guardViaNorteUnverifiedCounterMovement(
     reviewReasons: [],
     tags: uniqueTags([...event.tags, "via_norte_routine_counter_filtered"]),
     sceneComplexity: { ...event.sceneComplexity, simultaneousActionCount: 0 },
+  });
+}
+
+
+/**
+ * Secondary evidence gate for the Via Norte pilot. All frames were already
+ * collected by the Agent; only this camera receives up to 3 frames in a
+ * single vision call. This guard verifies a structured temporal gesture,
+ * not the intent to steal or whether the item was paid for.
+ */
+export function guardViaNorteTemporalGesture(
+  event: AnalyzedEvent,
+  scope: Readonly<{
+    organizationId: string;
+    cameraId: string;
+    frames: readonly GestureFrame[];
+  }>,
+): AnalyzedEvent {
+  if (
+    scope.organizationId !== VIA_NORTE_ORGANIZATION_ID ||
+    scope.cameraId !== VIA_NORTE_COUNTER_CAMERA_ID ||
+    event.primaryEventType === "no_relevant_change"
+  ) return event;
+
+  const decision = assessViaNorteGesture({
+    frames: scope.frames,
+    observations: event.observations,
+    entityRelations: event.entityRelations,
+    people: event.people,
+    objects: event.objects,
+  });
+
+  if (decision.status !== "confirmed" || !decision.kind) {
+    return AnalyzedEventSchema.parse({
+      ...event,
+      primaryEventType: "no_relevant_change",
+      headline: "Ação sobre mercadoria não confirmada nos quadros",
+      summary: "Os quadros não apresentaram uma sequência verificável entre pessoa, produto e ação de consumo, abertura ou possível ocultação. Atendimento normal não gera alerta.",
+      observations: [],
+      people: [],
+      objects: [],
+      zoneIds: [],
+      confidence: 1,
+      requiresReview: false,
+      reviewReasons: [],
+      tags: uniqueTags([...event.tags, "via_norte_temporal_evidence_rejected", decision.reason]),
+      sceneComplexity: { ...event.sceneComplexity, simultaneousActionCount: 0 },
+    });
+  }
+
+  const headline = decision.kind === "consumption"
+    ? "Consumo de produto observado — revisar"
+    : decision.kind === "opening"
+      ? "Embalagem aberta durante atendimento — revisar"
+      : "Possível ocultação de produto — revisar evidências";
+  // Remove generic unsupported titles/summaries: use only the observed
+  // action(s) that actually passed the temporal evidence gate.
+  const descriptions = event.observations
+    .filter(observation =>
+      decision.evidenceOffsets.includes(observation.offsetSeconds))
+    .map(observation => observation.description);
+  return AnalyzedEventSchema.parse({
+    ...event,
+    primaryEventType: "unusual_activity",
+    headline,
+    summary: descriptions.join(" | ").slice(0, 800) ||
+      "Interação com mercadoria observada em momentos distintos; revisar as imagens.",
+    requiresReview: true,
+    reviewReasons: uniqueReviewReasons([
+      ...event.reviewReasons,
+      "via_norte_temporal_gesture_requires_human_review",
+    ]),
+    tags: uniqueTags([
+      ...event.tags, "via_norte_temporal_gesture_verified", "gesture_" + decision.kind,
+    ]),
   });
 }

@@ -1,5 +1,6 @@
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "./deepinfra-provider";
 import { randomUUID } from "node:crypto";
+import { selectViaNorteTemporalFrames } from "@/src/lib/via-norte-temporal-gesture";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { resolveOrganizationAiTrack, configuredMonitoriaModel, VIP_LING_MODEL } from "@/src/ai/model-policy";
 import {
@@ -201,15 +202,23 @@ export async function analyzeEventThroughGateway(
   const needsMarkerSequence = execution.model === VIP_LING_MODEL && execution.route === "economic" &&
     input.profile.visualEntities.some((entity) => entity.primaryOperationalMarker && entity.type === "access_barrier");
   const markerFrames = needsMarkerSequence ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)) : [];
+  const viaNorteGesturePilot =
+    input.organizationId === "85cae213-d3eb-4e91-abea-b6db7be4f866" &&
+    input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f";
   const routedInput: AnalyzeEventInput = {
     ...input,
-    analysisMode: execution.mode,
-    frames: markerFrames.length >= 2 ? markerFrames.filter((frame) =>
-      frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
-      input,
-      execution.route,
-      execution.maximumFrames,
-    ),
+    // The economic route normally sends one image. For this one camera,
+    // analyze the existing start/peak/end frames in a single model call.
+    // The temporal evidence gate will abstain when fewer frames exist.
+    analysisMode: viaNorteGesturePilot ? "detailed" : execution.mode,
+    frames: viaNorteGesturePilot
+      ? selectViaNorteTemporalFrames(input.frames)
+      : markerFrames.length >= 2 ? markerFrames.filter((frame) =>
+          frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
+          input,
+          execution.route,
+          execution.maximumFrames,
+        ),
     routingDecision: preflight,
   };
 

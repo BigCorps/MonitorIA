@@ -41,7 +41,7 @@ test("Via Norte: prompt recebe polígonos normalizados das zonas", () => {
   const context = contextForCamera(viaNorteCameraId);
   assert.equal(context.cameraProfile.zones[0]?.polygon?.[0]?.x, 0.2);
   assert.match(context.cameraProfile.zoneGeometryInstructions ?? "", /x=0 esquerda/);
-  assert.match(context.cameraProfile.zoneGeometryInstructions ?? "", /não são áreas restritas/);
+  assert.match(context.cameraProfile.zoneGeometryInstructions ?? "", /não são áreas restritas/i);
 });
 
 test("Outros clientes mantêm prompt e consumo sem geometria adicional", () => {
