@@ -12,9 +12,10 @@
     "test": "node --import tsx --test test/**/*.test.ts",
     "analyze": "tsx src/examples/analyze-local-images.ts",
     "predev": "node scripts/vendor-ffmpeg.mjs",
-    "prebuild": "node scripts/vendor-ffmpeg.mjs && npm run test:via-norte",
+    "prebuild": "node scripts/vendor-ffmpeg.mjs && npm run test:via-norte && npm run test:trial-intensive",
     "postbuild": "node --import tsx scripts/eval-deepinfra-camera-sample.ts",
-    "test:via-norte": "node --import tsx --test test/via-norte-temporal-gesture.test.ts test/via-norte-stationary-counter.test.ts test/via-norte-zone-geometry-prompt.test.ts"
+    "test:via-norte": "node --import tsx --test test/via-norte-temporal-gesture.test.ts test/via-norte-stationary-counter.test.ts test/via-norte-zone-geometry-prompt.test.ts",
+    "test:trial-intensive": "node --import tsx --test test/trial-intensive-showcase.test.ts"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
