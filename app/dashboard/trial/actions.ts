@@ -11,7 +11,6 @@ import { createClient } from "@/src/lib/supabase/server";
 
 const SelectionSchema = z.object({
   cameraId: z.string().uuid(),
-  planCode: z.enum(["basic", "standard", "intensive"]),
 });
 
 function trialRedirect(
@@ -101,13 +100,12 @@ export async function prepareTrialAction(formData: FormData) {
   const { organization } = await commercialContext();
   const parsed = SelectionSchema.safeParse({
     cameraId: formData.get("camera_id"),
-    planCode: formData.get("plan_code"),
   });
 
   if (!parsed.success) {
     trialRedirect(
       "error",
-      "Escolha uma câmera e um dos três modos de análise.",
+      "Escolha uma câmera para testar a análise completa.",
     );
   }
 
@@ -117,7 +115,8 @@ export async function prepareTrialAction(formData: FormData) {
     {
       p_organization_id: organization.id,
       p_camera_id: parsed.data.cameraId,
-      p_plan_code: parsed.data.planCode,
+      // O teste usa sempre a capacidade máxima; o plano comercial é escolhido depois.
+      p_plan_code: "intensive",
     },
   );
 

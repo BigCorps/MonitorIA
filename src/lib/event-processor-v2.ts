@@ -263,7 +263,7 @@ export async function processMonitoriaEventCore(
     // idempotentes que podem ter ficado depois do commit.
     const { data: committedJob } = await supabase
       .from("analysis_jobs")
-      .select("status,last_error")
+      .select("status,last_error,trial_run_id")
       .eq("id", analysisJobId)
       .maybeSingle();
     if (committedJob?.status === "completed") {
@@ -507,6 +507,8 @@ export async function processMonitoriaEventCore(
 
       const visionInput: AnalyzeEventInput = {
         organizationId,
+        // DB entitlement trigger establishes trial_run_id; never trust Agent flags.
+        trialRunId: committedJob?.trial_run_id ? String(committedJob.trial_run_id) : null,
         eventId: String(ingestion.agent_event_id),
         startedAt,
         endedAt,

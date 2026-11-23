@@ -201,7 +201,15 @@ export function assessPreflightComplexity(
   const deterministicDisposition =
     input.localMetrics.deterministicDisposition ?? "none";
   const preflightScore = clampScore(score);
-  const initialRoute = config.complexityRoutingEnabled
+  // Every live trial uses the most capable analysis route. Deterministic
+  // exclusions are still allowed to avoid paid calls for clear camera noise.
+  const trialShowcase = Boolean(input.trialRunId) && planCode === "intensive" &&
+    deterministicDisposition === "none";
+  if (trialShowcase) {
+    addReason(reasons, "trial_intensive_showcase", 0, "Teste com análise intensiva completa.");
+    reasons.push({code:"trial_intensive_showcase",weight:0,detail:"Teste com análise intensiva completa."});
+  }
+  const initialRoute = trialShowcase ? "strong" : config.complexityRoutingEnabled
     ? routeForScore(preflightScore, config, deterministicDisposition)
     : planCode === "intensive"
       ? "strong"
