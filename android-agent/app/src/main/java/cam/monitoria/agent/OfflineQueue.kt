@@ -56,6 +56,38 @@ class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper
         if (!(if(item.kind=="pdv")PdvDeliveryAck.durable(response,item) else DeliveryAck.durable(response,item.id,item.camera))) return false
         return writableDatabase.delete("outbox","id=? AND camera=?",arrayOf(item.id,item.camera))==1
     }
+    /** Delay an unsent event while its H264 segment is being finalized.
+     * No attempt is consumed, and the original durable payload remains intact.
+     */
+    @Synchronized fun deferUnsentEvent(item:Item, delayMs:Long) {
+        if(item.kind!="event" || item.attempt!=0)return
+        writableDatabase.execSQL(
+            "UPDATE outbox SET next_attempt=? WHERE id=? AND camera=? AND kind='event' AND attempt=0",
+            arrayOf<Any>(System.currentTimeMillis()+delayMs.coerceIn(1000,20_000),item.id,item.camera))
+    }
+    /** Replace images before their first HTTP transmission, atomically.
+     * Never rewrite a retried receipt: the backend must see immutable bytes.
+     */
+    @Synchronized fun upgradeUnsentEvent(item:Item,enhanced:ByteArray):Item? {
+        if(item.kind!="event" || item.attempt!=0 || enhanced.size>600_000)return null
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val old=blobQuery(db,"SELECT payload FROM outbox WHERE id=? AND camera=? AND kind='event' AND attempt=0",
+                arrayOf(item.id,item.camera)).use { c->if(c.moveToFirst())vault.open(c.getBlob(0)) else null }
+            if(old==null || !old.contentEquals(item.payload))return null
+            val stored=vault.seal(enhanced)
+            val total=db.rawQuery(
+                "SELECT (SELECT COALESCE(SUM(length(payload)),0) FROM outbox)+(SELECT COALESCE(SUM(length(payload)),0) FROM active_outbox)",null)
+                .use { c->c.moveToFirst();c.getLong(0) }
+            if(total-old.size-28+stored.size>128L*1024*1024)return null
+            val values=android.content.ContentValues().apply {put("payload",stored)}
+            if(db.update("outbox",values,"id=? AND camera=? AND kind='event' AND attempt=0",
+                    arrayOf(item.id,item.camera))!=1)return null
+            db.setTransactionSuccessful()
+            return item.copy(payload=enhanced)
+        } finally { db.endTransaction() }
+    }
     fun retry(item:Item,now:Long=System.currentTimeMillis()) {
         val delay=(5000L shl item.attempt.coerceAtMost(6)).coerceAtMost(300_000)
         writableDatabase.execSQL("UPDATE outbox SET attempt=attempt+1,next_attempt=? WHERE id=?",arrayOf<Any>(now+delay,item.id))

@@ -1,5 +1,6 @@
 package cam.monitoria.agent
 
+import android.os.SystemClock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.MultipartBody
@@ -16,23 +17,37 @@ import java.util.concurrent.TimeUnit
 
 interface AgentTransport {
     fun request(path:String,payload:JSONObject?=null):JSONObject
+    fun completeVideo(path:String,payload:JSONObject):JSONObject=request(path,payload)
+    /** Fail closed if a custom transport cannot enforce an HTTP deadline.
+     * Fiscal media ACK must never be delayed by a best-effort AI POST. */
+    fun submitFiscalVisual(payload:JSONObject,timeoutMs:Long):JSONObject =
+        error("bounded_fiscal_visual_transport_required")
     fun upload(item:OfflineQueue.Item):JSONObject
     /** Signed uploads are only for server-issued video jobs, never arbitrary URLs. */
-    fun uploadSigned(url:String,file:File,mime:String):Pair<Long,String> = error("signed_upload_unavailable")
+    fun uploadSigned(url:String,file:File,mime:String,timeoutMs:Long,
+                     keepWorking:()->Boolean):Pair<Long,String> = error("signed_upload_unavailable")
 }
 class Backend(private val identity:JSONObject):AgentTransport {
     companion object {
         val ORIGINS=setOf("https://monitoria.cam","https://vip.monitoria.cam")
         private val client=OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(40,TimeUnit.SECONDS).callTimeout(50,TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        private val completionClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
         fun cancelPending(){client.dispatcher.cancelAll()}
-        fun exchange(origin:String,path:String,body:ByteArray?,token:String?=null,proof:String?=null):JSONObject {
+        fun exchange(origin:String,path:String,body:ByteArray?,token:String?=null,
+                     proof:String?=null,timeoutMs:Long?=null,mediaCompletion:Boolean=false):JSONObject {
             require(origin in ORIGINS && path.startsWith("/api/agent/") && !path.contains("..") && !path.contains('?'))
             val b=Request.Builder().url(origin+path).header("Cache-Control","no-store")
             if(token!=null)b.header("Authorization","Bearer $token")
             if(proof!=null)b.header("x-monitoria-installation-proof",proof)
             if(body!=null)b.post(body.toRequestBody("application/json".toMediaType()))
-            client.newCall(b.build()).execute().use { response ->
+            // Only the optional fiscal-analysis call may customize this timeout.
+            // All other existing request/heartbeat/ACK contracts stay unchanged.
+            val http=if(timeoutMs!=null) {
+                require(timeoutMs in 1..FiscalMediaWorkPolicy.VISUAL_POST_MAX_MS)
+                client.newBuilder().callTimeout(timeoutMs,TimeUnit.MILLISECONDS).build()
+            } else if(mediaCompletion)completionClient else client
+            http.newCall(b.build()).execute().use { response ->
                 if(response.code==401||response.code==403) throw SecurityException("authorization_paused")
                 require(response.isSuccessful) { "service_unavailable" }
                 val source=response.body?.source() ?: error("empty_response")
@@ -48,7 +63,31 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val bytes=payload?.toString()?.toByteArray() ?: ByteArray(0)
         return exchange(origin,path,if(payload==null)null else bytes,identity.getString("token"),Proof.header(seed,agent,if(payload==null)"GET" else "POST",origin+path,bytes))
     }
-    override fun uploadSigned(url:String,file:File,mime:String):Pair<Long,String> {
+    override fun completeVideo(path:String,payload:JSONObject):JSONObject {
+        val body=payload.toString().toByteArray()
+        return exchange(origin,path,body,identity.getString("token"),
+            Proof.header(seed,agent,"POST",origin+path,body),mediaCompletion=true)
+    }
+    override fun submitFiscalVisual(payload:JSONObject,timeoutMs:Long):JSONObject {
+        require(timeoutMs in FiscalMediaWorkPolicy.VISUAL_POST_MIN_MS..
+            FiscalMediaWorkPolicy.VISUAL_POST_MAX_MS)
+        val deadline=SystemClock.elapsedRealtime()+timeoutMs
+        val path="/api/agent/pdv/sequences"
+        val bytes=payload.toString().toByteArray()
+        val proof=Proof.header(seed,agent,"POST",origin+path,bytes)
+        val remaining=deadline-SystemClock.elapsedRealtime()
+        check(remaining>0L){"fiscal_visual_deadline"}
+        return exchange(origin,path,bytes,identity.getString("token"),proof,remaining)
+    }
+    override fun uploadSigned(url:String,file:File,mime:String,timeoutMs:Long,
+                              keepWorking:()->Boolean):Pair<Long,String> {
+        require(timeoutMs in 1..FiscalMediaWorkPolicy.MAX_UPLOAD_MS)
+        val deadline=SystemClock.elapsedRealtime()+timeoutMs
+        fun checkUploadAllowed(){
+            if(!keepWorking())throw VideoWorkPaused()
+            check(SystemClock.elapsedRealtime()<deadline){"signed_upload_deadline"}
+        }
+        checkUploadAllowed()
         require(mime=="video/mp4" || mime=="image/jpeg")
         val uri=URI(url)
         val bucket=when { mime=="image/jpeg" -> "pdv-sale-frames"
@@ -64,6 +103,7 @@ class Backend(private val identity:JSONObject):AgentTransport {
         FileInputStream(file).use {input->
             val block=ByteArray(65536)
             while(true) {
+                checkUploadAllowed()
                 val n=input.read(block)
                 if(n<0)break
                 digest.update(block,0,n)
@@ -73,9 +113,14 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val form=MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file",file.name,file.asRequestBody(mime.toMediaType()))
             .addFormDataPart("cacheControl","3600").build()
-        val videoClient=client.newBuilder().callTimeout(4,TimeUnit.MINUTES)
-            .writeTimeout(4,TimeUnit.MINUTES).readTimeout(45,TimeUnit.SECONDS).build()
+        // A five-minute server clip claim must leave time for the immutable
+        // completion ACK and optional bounded analysis; the SK210 must not
+        // spend four minutes blocked on one signed storage upload.
         val request=Request.Builder().url(url).put(form).header("x-upsert","true").build()
+        checkUploadAllowed()
+        val remainingMs=(deadline-SystemClock.elapsedRealtime()).coerceAtLeast(1)
+        val videoClient=client.newBuilder().callTimeout(remainingMs,TimeUnit.MILLISECONDS)
+            .writeTimeout(remainingMs,TimeUnit.MILLISECONDS).readTimeout(40,TimeUnit.SECONDS).build()
         videoClient.newCall(request).execute().use {require(it.isSuccessful){"signed_upload_failed"}}
         require(file.length()==length){"video_file_changed_during_upload"}
         return length to sha

@@ -4,13 +4,13 @@ spec=importlib.util.spec_from_file_location('preview',pathlib.Path(__file__).wit
 class Preview(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=pathlib.Path(self.tmp.name);self.sha='a'*40;self.fp='b'*64
-  self.env=patch.dict(os.environ,{'RUNNER_TEMP':self.tmp.name,'MONITORIA_SOURCE_SHA':self.sha,'EXPECTED_CERT_SHA256':self.fp,'EXPECTED_VERSION_CODE':'1','GITHUB_RUN_ID':'1234','GITHUB_SHA':'c'*40,'GITHUB_REPOSITORY':p.DEST,'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':'refs/heads/main','SOURCE_TOKEN':'synthetic-source-token','PUBLIC_TOKEN':'synthetic-public-token'},clear=True);self.env.start();self.addCleanup(self.env.stop)
+  self.env=patch.dict(os.environ,{'RUNNER_TEMP':self.tmp.name,'MONITORIA_SOURCE_SHA':self.sha,'EXPECTED_CERT_SHA256':self.fp,'EXPECTED_VERSION_CODE':'1','GITHUB_RUN_ID':'1234','GITHUB_SHA':'c'*40,'GITHUB_REPOSITORY':p.DEST,'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':p.PILOT_REF,'SOURCE_TOKEN':'synthetic-source-token','PUBLIC_TOKEN':'synthetic-public-token'},clear=True);self.env.start();self.addCleanup(self.env.stop)
   self.h=patch.object(p,'head',return_value=self.sha);self.h.start();self.addCleanup(self.h.stop)
   self.apk=self.root/'signed.apk'
   with zipfile.ZipFile(self.apk,'w') as z:z.writestr('classes.dex',b'synthetic-dex');z.writestr('AndroidManifest.xml',b'synthetic-manifest')
   sdk=self.root/'sdk/build-tools/35.0.0';sdk.mkdir(parents=True);(sdk/'apksigner').touch();(sdk/'zipalign').touch();os.environ['ANDROID_HOME']=str(self.root/'sdk')
   self.report={'sourceCommit':self.sha,'package':p.PACKAGE,'versionCode':1,'versionName':'0.1.0-private','certificateSha256':self.fp,'sha256':p.digest(self.apk),'privateUnapprovedField':'must-not-publish'}
-  self.tests={'ciDriverUnit':41,'jvm':37,'nodeInteropAndAuth':22,'postgres17_6Synthetic':40,'android13Synthetic':29,'releaseLicenses':21}
+  self.tests={'ciDriverUnit':41,'jvm':75,'nodeInteropAndAuth':22,'postgres17_6Synthetic':48,'android13Synthetic':35,'releaseLicenses':21}
  def packaged(self):return p.package(self.apk,self.report,self.tests)
  def test_manifest_whitelist_and_three_assets(self):
   m=self.packaged();self.assertNotIn('privateUnapprovedField',m);self.assertFalse(m['physicalSK210Validated']);self.assertFalse(m['changesProductionConfiguration']);self.assertEqual(len(p.inventory(p.out_dir(),m)),3)
@@ -89,12 +89,12 @@ class Preview(unittest.TestCase):
   self.assertEqual(api.call_count,1);run.assert_not_called()
  def reports(self):
   app=self.root/'appfixture';reports=app/'app/build/test-results/testDebugUnitTest';reports.mkdir(parents=True)
-  (reports/'TEST-Core.xml').write_text('<testsuite tests="37" failures="0" errors="0" skipped="0"/>')
+  (reports/'TEST-Core.xml').write_text('<testsuite tests="75" failures="0" errors="0" skipped="0"/>')
   reports=app/'app/build/reports/instrumented';reports.mkdir(parents=True)
-  for name,n in [('permission-denied',1),('device',24),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
+  for name,n in [('permission-denied',1),('device',30),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]: (reports/(name+'.txt')).write_text(f'OK ({n} tests)')
   (p.private_dir()/'preview-driver-tests.log').write_text('Ran 41 tests in 1s\n\nOK\n')
   (p.private_dir()/'node-interop.log').write_text('# tests 22\n# pass 22\n# fail 0\n# skipped 0\n')
-  (p.private_dir()/'postgres.log').write_text('Ran 23 tests in 1s\n\nOK\n')
+  (p.private_dir()/'postgres.log').write_text('Ran 31 tests in 1s\n\nOK\n')
   (p.private_dir()/'postgres-pdv.log').write_text('Ran 17 tests in 1s\n\nOK\n')
   (p.private_dir()/'licenses.log').write_text('21 release dependencies inventoried; 0 need license review')
   return app
@@ -110,7 +110,7 @@ class Preview(unittest.TestCase):
   app=self.reports();(app/'app/build/reports/instrumented/boot.txt').write_text('OK (1 test)\nProcess crashed')
   with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
  def test_pg_skips_cannot_be_reported_as_success(self):
-  app=self.reports();(p.private_dir()/'postgres.log').write_text('Ran 23 tests\nOK (skipped=1)')
+  app=self.reports();(p.private_dir()/'postgres.log').write_text('Ran 31 tests\nOK (skipped=1)')
   with patch.object(p,'APP',app),self.assertRaises(p.GateError):p.summary()
  def test_signing_copy_removed_even_on_failure(self):
   for name in p.SECRETS:os.environ[name]='synthetic-only'
@@ -122,31 +122,29 @@ class Preview(unittest.TestCase):
    with self.assertRaises(p.GateError):p.sign()
   self.assertFalse((p.private_dir()/'persistent-signing.p12').exists())
  def publication_fixture(self,tamper=False):
-  m=self.packaged();assets=[];calls=[];uploads=[];published=[False]
+  m=self.packaged();assets=[];calls=[];uploads=[]
   def api(repo,path='',token=None,method='GET',body=None):
    calls.append((repo,path,method,body))
    if repo==p.SOURCE:return {'private':True}
    if not path:return {'private':False}
    if path=='releases/latest':return {'tag_name':'agent-v1.0.6'}
    if path.startswith('releases?'):return []
-   if path=='git/refs':return {'ref':body['ref']}
-   if path.startswith('git/ref/tags/'):return {'object':{'sha':'c'*40}}
    if method=='POST':return {'id':123,'html_url':'https://github.com/BigCorps/MonitorIA-Downloads/releases/tag/android-preview'}
-   if method=='PATCH':published[0]=True;return {'draft':False,'prerelease':True}
-   return {'id':123,'draft':not published[0],'prerelease':True,'assets':assets,'html_url':'https://github.com/BigCorps/MonitorIA-Downloads/releases/tag/android-preview'}
+   return {'id':123,'draft':True,'prerelease':True,'assets':assets,'html_url':'https://github.com/BigCorps/MonitorIA-Downloads/releases/tag/android-preview'}
   def run(stage,args,cwd=None,**kw):
    if stage=='publish-signature-verify':(pathlib.Path(args[2]).parent/'VERIFIED-RELEASE.json').write_text(json.dumps(self.report))
    else:
-    file=pathlib.Path(args[4]);uploads.append(file.name);assets.append({'id':len(assets)+1,'name':file.name,'browser_download_url':'https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview/'+file.name,'size':file.stat().st_size,'digest':'sha256:'+p.digest(file)})
+    file=pathlib.Path(args[6]);self.assertEqual(args[2],f'https://uploads.github.com/repos/{p.DEST}/releases/123/assets?name={file.name}');uploads.append(file.name);assets.append({'id':len(assets)+1,'name':file.name,'size':file.stat().st_size,'digest':'sha256:'+p.digest(file)})
   def fetch(asset,folder,repo=p.DEST):
    file=folder/asset['name'];file.write_bytes(b'tampered' if tamper else (p.out_dir()/asset['name']).read_bytes());return file
   return api,run,fetch,calls,uploads
- def test_publication_is_three_assets_and_never_default(self):
+ def test_preview_is_authenticated_draft_with_three_assets_and_never_default(self):
   api,run,fetch,calls,uploads=self.publication_fixture()
   with patch.object(p,'api',side_effect=api),patch.object(p,'run',side_effect=run),patch.object(p,'fetch_asset',side_effect=fetch),patch.object(p,'summary',return_value=self.tests),contextlib.redirect_stdout(io.StringIO()):p.publish()
   self.assertEqual(set(uploads),{self.report['versionName'] and f'MonitorIA-Android-Preview-{self.report["versionName"]}-{self.sha[:12]}.apk','android-preview-manifest.json','SHA256SUMS.txt'})
   bodies=[c[3] for c in calls if c[2] in ('POST','PATCH') and c[1].startswith('releases')]
-  self.assertTrue(all(b['prerelease'] is True and b['make_latest']=='false' for b in bodies));self.assertEqual(bodies[0]['target_commitish'],'c'*40)
+  self.assertEqual(len(bodies),1);self.assertTrue(bodies[0]['draft']);self.assertTrue(bodies[0]['prerelease']);self.assertEqual(bodies[0]['make_latest'],'false');self.assertEqual(bodies[0]['target_commitish'],'c'*40)
+  self.assertFalse(any(c[1]=='git/refs' for c in calls))
  def test_corrupt_roundtrip_never_publishes_draft(self):
   api,run,fetch,calls,uploads=self.publication_fixture(tamper=True)
   with patch.object(p,'api',side_effect=api),patch.object(p,'run',side_effect=run),patch.object(p,'fetch_asset',side_effect=fetch),patch.object(p,'summary',return_value=self.tests),self.assertRaises(p.GateError):p.publish()
