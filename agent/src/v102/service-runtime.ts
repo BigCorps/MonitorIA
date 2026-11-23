@@ -906,6 +906,7 @@ export function installV102Runtime() {
   const originalStart = proto.start;
   proto.start = async function(this: V102Service, ...args: any[]) {
     const result = await originalStart.apply(this, args);
+    if (this.shuttingDown) return result;
 
     // Migração in-place e idempotente: instalações antigas podem ter guardado
     // https://www.monitoria.cam. A base 1.0.1 tolera esse endereço, mas um

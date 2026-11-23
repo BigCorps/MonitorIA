@@ -853,6 +853,7 @@ export function installV103Runtime() {
         this,
         args,
       );
+    if (this.shuttingDown) return result;
 
     void flushEvidenceGapsV103(this);
 

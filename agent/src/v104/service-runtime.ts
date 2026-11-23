@@ -194,7 +194,9 @@ export function installV104Runtime() {
 
   proto.start = async function(this: V104Service, ...args: any[]) {
     const result = await baselineStart.apply(this, args);
+    if (this.shuttingDown) return result;
     await ensureInstallationEnrolled(this);
+    if (this.shuttingDown) return result;
     const timer = setInterval(() => void ensureInstallationEnrolled(this), ENROLL_RETRY_MS);
     this.timers.push(timer);
     return result;
