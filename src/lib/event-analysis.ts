@@ -229,7 +229,7 @@ function hasViaNorteTargetAction(raw: string): boolean {
 
   // Mere presence of a bag, helmet or stroller is not an action.
   const consume = /\bconsum|inger|comendo|comeu|bebendo|bebeu|tomando bebida/;
-  const unpack = /\babriu\b|\babrindo\b|\baberta\b|\baberto\b|desembal|violad|rompeu|rompend|rasgou|rasgando/;
+  const unpack = /\babriu\b|\babrindo\b|abertur|\baberta\b|\baberto\b|desembal|violad|rompeu|rompend|rasgou|rasgando/;
   const container = /bolsa|mochil|ecobag|capacete|carrinho de bebe|carrinho infantil|sacola pessoal|roupa|compartimento pessoal/;
   const concealAction = /escond|ocult|coloc|guard|introdu|inser|enfiou|enfiando|transfer|pos o|poe o|meteu/;
   const body = /junto ao corpo|proximo ao corpo|sob a roupa|dentro da roupa|embaixo da roupa|debaixo da roupa/;
