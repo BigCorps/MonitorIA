@@ -201,3 +201,82 @@ export function guardDreamsPdvUnverifiedObjectChange(
     sceneComplexity:{...event.sceneComplexity,simultaneousActionCount:0},
   });
 }
+
+
+// Pilot-only guard for Via Norte supermarket's butcher counter. This is
+// strictly scoped: a generic "yellow packages moved" assertion is not
+// evidence of consumption, unpacking or concealment. Do not infer theft.
+const VIA_NORTE_ORGANIZATION_ID = "85cae213-d3eb-4e91-abea-b6db7be4f866";
+const VIA_NORTE_COUNTER_CAMERA_ID = "9237b444-7901-47ba-bbce-05b519cec44f";
+
+function normalizedCounterText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+export function isViaNorteUnverifiedCounterClaim(input: Readonly<{
+  organizationId: string;
+  cameraId: string;
+  primaryEventType: string;
+  headline: string;
+  summary: string;
+  observations?: readonly string[];
+  hasEntityRelations?: boolean;
+}>): boolean {
+  if (
+    input.organizationId !== VIA_NORTE_ORGANIZATION_ID ||
+    input.cameraId !== VIA_NORTE_COUNTER_CAMERA_ID ||
+    !["object_moved", "object_removed"].includes(input.primaryEventType) ||
+    input.hasEntityRelations
+  ) return false;
+
+  // Review notes are intentionally excluded: an AI-generated suspicion
+  // without a visible action must not be treated as supporting evidence.
+  const text = normalizedCounterText([
+    input.headline, input.summary, ...(input.observations ?? []),
+  ].join(" "));
+
+  const isYellowCounterMovement =
+    /amarel/.test(text) &&
+    /\b(bancada|balcao)\b/.test(text) &&
+    /(movid|movimentad|retirad|removid|deslocad|reposicionad|manipulad)/.test(text);
+  if (!isYellowCounterMovement) return false;
+
+  // Preserve observable loss-prevention signals and uncertain cases with
+  // explicit product-to-container evidence for human review.
+  const hasTargetAction =
+    /(consum|inger|comendo|bebendo|abert|abrind|desembal|violad|rasgad|rompid|escond|ocult|bolsa|mochil|ecobag|capacete|carrinho de bebe|sob a roupa|dentro da roupa)/.test(text);
+  return !hasTargetAction;
+}
+
+export function guardViaNorteUnverifiedCounterMovement(
+  event: AnalyzedEvent,
+  scope: Readonly<{organizationId: string; cameraId: string}>,
+): AnalyzedEvent {
+  if (!isViaNorteUnverifiedCounterClaim({
+    ...scope,
+    primaryEventType: event.primaryEventType,
+    headline: event.headline,
+    summary: event.summary,
+    observations: event.observations.map((observation) => observation.description),
+    hasEntityRelations: event.entityRelations.length > 0,
+  })) return event;
+
+  return AnalyzedEventSchema.parse({
+    ...event,
+    primaryEventType: "no_relevant_change",
+    headline: "Nenhuma atividade de prevenção de perdas confirmada",
+    summary: "A análise sugeriu movimentação de embalagens amarelas na bancada sem evidência específica de consumo, abertura ou ocultação de produto. Registro de baixa relevância descartado.",
+    observations: [],
+    objects: [],
+    people: [],
+    zoneIds: [],
+    confidence: 1,
+    requiresReview: false,
+    reviewReasons: [],
+    tags: uniqueTags([...event.tags, "via_norte_counter_false_motion_guard"]),
+    sceneComplexity: { ...event.sceneComplexity, simultaneousActionCount: 0 },
+  });
+}
