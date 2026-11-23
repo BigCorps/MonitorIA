@@ -335,7 +335,7 @@ export default async function TrialPage({ searchParams }: Props) {
                   </div>
                   <strong>1 de {data.cameras.length}</strong>
                 </div>
-                <p className={styles.hint}>
+                <p>
                   Escolha a câmera que deseja testar. Nenhuma câmera é selecionada automaticamente.
                 </p>
                 <CameraSelection
