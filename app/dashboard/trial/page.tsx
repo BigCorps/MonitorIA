@@ -25,6 +25,7 @@ import {
 } from "./actions";
 import { TrialAutoRefresh } from "./trial-auto-refresh";
 import { TrialCountdown } from "./trial-countdown";
+import { TrialCameraPreview } from "./trial-camera-preview";
 import { StandardTrialEvents } from "./standard-trial-events";
 import { StandardTrialAssistantPanel } from "./sales/standard-trial-assistant-panel";
 import styles from "./trial.module.css";
@@ -85,6 +86,11 @@ function CameraSelection({
               required
             />
             <span className={styles.selectionMark} aria-hidden="true" />
+            <TrialCameraPreview
+              cameraName={camera.name}
+              assetId={camera.thumbnailAssetId}
+              capturedAt={camera.thumbnailCapturedAt}
+            />
             <div>
               <span className={styles.cardEyebrow}>{camera.siteName}</span>
               <strong>{camera.name}</strong>
