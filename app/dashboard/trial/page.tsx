@@ -25,6 +25,7 @@ import {
 } from "./actions";
 import { TrialAutoRefresh } from "./trial-auto-refresh";
 import { TrialCountdown } from "./trial-countdown";
+import { TrialCameraPreview } from "./trial-camera-preview";
 import { StandardTrialEvents } from "./standard-trial-events";
 import { StandardTrialAssistantPanel } from "./sales/standard-trial-assistant-panel";
 import styles from "./trial.module.css";
@@ -70,7 +71,7 @@ function CameraSelection({
 
   return (
     <div className={styles.cameraGrid}>
-      {cameras.map((camera, index) => {
+      {cameras.map((camera) => {
         const ready = camera.readiness.ready;
         const inputId = `trial-camera-${camera.id}`;
 
@@ -81,12 +82,15 @@ function CameraSelection({
               type="radio"
               name="camera_id"
               value={camera.id}
-              defaultChecked={
-                selectedId ? selectedId === camera.id : index === 0
-              }
+              defaultChecked={selectedId === camera.id}
               required
             />
             <span className={styles.selectionMark} aria-hidden="true" />
+            <TrialCameraPreview
+              cameraName={camera.name}
+              assetId={camera.thumbnailAssetId}
+              capturedAt={camera.thumbnailCapturedAt}
+            />
             <div>
               <span className={styles.cardEyebrow}>{camera.siteName}</span>
               <strong>{camera.name}</strong>
@@ -337,6 +341,9 @@ export default async function TrialPage({ searchParams }: Props) {
                   </div>
                   <strong>1 de {data.cameras.length}</strong>
                 </div>
+                <p>
+                  Escolha a câmera que deseja testar. Nenhuma câmera é selecionada automaticamente.
+                </p>
                 <CameraSelection
                   cameras={data.cameras}
                   selectedId={trial?.cameraId ?? null}

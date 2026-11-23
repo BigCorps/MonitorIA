@@ -131,7 +131,8 @@
 }
 
 .cameraGrid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* One row per camera keeps the real scene large enough to identify. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .planGrid {
@@ -153,7 +154,50 @@
 .cameraCard {
   align-items: center;
   gap: 14px;
-  padding: 18px;
+  min-height: 144px;
+  padding: 14px 18px;
+}
+
+.trialCameraPreview {
+  display: flex;
+  flex: 0 0 170px;
+  flex-direction: column;
+  gap: 5px;
+  width: 170px;
+  max-width: 100%;
+}
+
+.trialCameraPreviewFrame {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #e2e8f0;
+}
+
+.trialCameraPreviewFrame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.trialCameraPreviewFallback {
+  padding: 8px;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+.trialCameraPreviewCaption {
+  color: #475569;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  text-align: center;
 }
 
 .planCard {
@@ -717,6 +761,13 @@
 
   .cameraCard {
     align-items: flex-start;
+    flex-wrap: wrap;
+    padding-top: 40px;
+  }
+
+  .trialCameraPreview {
+    flex-basis: 128px;
+    width: 128px;
   }
 
   .readyBadge,
