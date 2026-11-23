@@ -70,7 +70,7 @@ function CameraSelection({
 
   return (
     <div className={styles.cameraGrid}>
-      {cameras.map((camera, index) => {
+      {cameras.map((camera) => {
         const ready = camera.readiness.ready;
         const inputId = `trial-camera-${camera.id}`;
 
@@ -81,9 +81,7 @@ function CameraSelection({
               type="radio"
               name="camera_id"
               value={camera.id}
-              defaultChecked={
-                selectedId ? selectedId === camera.id : index === 0
-              }
+              defaultChecked={selectedId === camera.id}
               required
             />
             <span className={styles.selectionMark} aria-hidden="true" />
@@ -337,6 +335,9 @@ export default async function TrialPage({ searchParams }: Props) {
                   </div>
                   <strong>1 de {data.cameras.length}</strong>
                 </div>
+                <p className={styles.hint}>
+                  Escolha a câmera que deseja testar. Nenhuma câmera é selecionada automaticamente.
+                </p>
                 <CameraSelection
                   cameras={data.cameras}
                   selectedId={trial?.cameraId ?? null}
