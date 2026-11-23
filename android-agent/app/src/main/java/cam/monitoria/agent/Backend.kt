@@ -27,6 +27,8 @@ interface AgentTransport {
     fun uploadSigned(url:String,file:File,mime:String,timeoutMs:Long,
                      keepWorking:()->Boolean):Pair<Long,String> = error("signed_upload_unavailable")
 }
+internal class AgentOperationForbidden : IllegalStateException("agent_operation_forbidden")
+
 class Backend(private val identity:JSONObject):AgentTransport {
     companion object {
         val ORIGINS=setOf("https://monitoria.cam","https://vip.monitoria.cam")
@@ -34,13 +36,18 @@ class Backend(private val identity:JSONObject):AgentTransport {
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
         private val completionClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
         fun cancelPending(){client.dispatcher.cancelAll()}
-        fun exchange(origin:String,path:String,body:ByteArray?,token:String?=null,
-                     proof:String?=null,timeoutMs:Long?=null,mediaCompletion:Boolean=false):JSONObject {
+        internal fun exchange(origin:String,path:String,body:ByteArray?,token:String?=null,
+                     proof:String?=null,timeoutMs:Long?=null,mediaCompletion:Boolean=false,
+                     setupImage:SetupCameraImage?=null):JSONObject {
             require(origin in ORIGINS && path.startsWith("/api/agent/") && !path.contains("..") && !path.contains('?'))
             val b=Request.Builder().url(origin+path).header("Cache-Control","no-store")
             if(token!=null)b.header("Authorization","Bearer $token")
             if(proof!=null)b.header("x-monitoria-installation-proof",proof)
-            if(body!=null)b.post(body.toRequestBody("application/json".toMediaType()))
+            if(body!=null)b.post(body.toRequestBody((if(setupImage==null)"application/json" else "image/jpeg").toMediaType()))
+            if(setupImage!=null)b.header("X-MonitorIA-Captured-At",setupImage.capturedAt)
+                .header("X-MonitorIA-Width",setupImage.width.toString())
+                .header("X-MonitorIA-Height",setupImage.height.toString())
+                .header("X-MonitorIA-Stream-Label","stream0")
             // Only the optional fiscal-analysis call may customize this timeout.
             // All other existing request/heartbeat/ACK contracts stay unchanged.
             val http=if(timeoutMs!=null) {
@@ -48,7 +55,8 @@ class Backend(private val identity:JSONObject):AgentTransport {
                 client.newBuilder().callTimeout(timeoutMs,TimeUnit.MILLISECONDS).build()
             } else if(mediaCompletion)completionClient else client
             http.newCall(b.build()).execute().use { response ->
-                if(response.code==401||response.code==403) throw SecurityException("authorization_paused")
+                if(response.code==401) throw SecurityException("authorization_paused")
+                if(response.code==403) throw AgentOperationForbidden()
                 require(response.isSuccessful) { "service_unavailable" }
                 val source=response.body?.source() ?: error("empty_response")
                 require(!source.request(1024*1024+1)) { "response_too_large" }
@@ -62,6 +70,15 @@ class Backend(private val identity:JSONObject):AgentTransport {
     override fun request(path:String,payload:JSONObject?):JSONObject {
         val bytes=payload?.toString()?.toByteArray() ?: ByteArray(0)
         return exchange(origin,path,if(payload==null)null else bytes,identity.getString("token"),Proof.header(seed,agent,if(payload==null)"GET" else "POST",origin+path,bytes))
+    }
+    internal fun sendSetupImage(cameraId:String,image:SetupCameraImage) {
+        require(!BuildConfig.PDV_CHANNEL && cameraId.matches(Regex("[a-fA-F0-9-]{36}")) &&
+            image.bytes.size in 1024..300_000)
+        val path="/api/agent/cameras/$cameraId/snapshot"
+        val receipt=exchange(origin,path,image.bytes,identity.getString("token"),
+            Proof.header(seed,agent,"POST",origin+path,image.bytes),setupImage=image)
+        check(receipt.optBoolean("ok") && receipt.optString("cameraId")==cameraId &&
+            receipt.optString("assetId").isNotBlank())
     }
     override fun completeVideo(path:String,payload:JSONObject):JSONObject {
         val body=payload.toString().toByteArray()

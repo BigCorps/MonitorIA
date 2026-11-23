@@ -276,7 +276,7 @@ class CameraService:Service() {
         val saved=vault.read()
         val local=saved.optJSONObject("cameras") ?: JSONObject()
         val rtmpPeers=saved.optJSONObject("rtmpPeers") ?: JSONObject()
-        val eligible=configs.take(maxCameras).filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&it.has("captureSessionId")&&scheduled(it)&&(!it.has("pdvTemporal")||it.isNull("pdvTemporal")||PdvCapturePolicy.valid(it,System.currentTimeMillis()))&&
+        val eligible=configs.take(maxCameras).filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&it.has("captureSessionId")&&scheduled(it)&&
             (it.optString("captureEndsAt").isBlank() || it.optString("captureEndsAt")=="null" || Instant.parse(it.getString("captureEndsAt")).isAfter(Instant.now()))}
         val ids=eligible.map {it.getString("id")}.toSet()
         for(id in lanes.keys.toList())if(id !in ids){lanes.remove(id)?.let {it.source?.release();it.window.discontinuity(now)}}
@@ -288,11 +288,13 @@ class CameraService:Service() {
             // Camera status changes every time real frames start/stop. It is
             // telemetry, NOT a capture configuration revision. Never close
             // the RTMP publish port when status flips online/offline.
-            val fingerprint=CameraConfigFingerprint.from(config,url,rtmpPeers.optString(id))
+            val pdv=BuildConfig.PDV_CHANNEL && PdvCapturePolicy.valid(config,System.currentTimeMillis())
+            val recordingAllowed = pdv || config.optBoolean("clipEnabled")
+            val fingerprint=CameraConfigFingerprint.from(config,url,rtmpPeers.optString(id))+"|$pdv|$recordingAllowed"
             var lane=lanes[id]
             if(lane!=null&&lane.fingerprint!=fingerprint){lane.source?.release();lane.window.discontinuity(now);lanes.remove(id);lane=null}
             if(lane==null){
-                val pdv=PdvCapturePolicy.valid(config,System.currentTimeMillis());val kind=if(pdv)"pdv" else "event"
+                val kind=if(pdv)"pdv" else "event"
                 val emit:(JSONObject)->Boolean={payload->try{
                     val key=if(pdv)payload.getJSONObject("sequence").getString("sessionId") else payload.getString("eventId")
                     val ok=queue.enqueue(key,id,payload.toString().toByteArray(),kind=kind)
@@ -315,7 +317,7 @@ class CameraService:Service() {
                 val onSample:(android.graphics.Bitmap,Long)->Unit={bitmap,time->current.window.sample(bitmap,time)}
                 val onTimestamp:(Long,Long)->Unit={mono,pts->current.window.sourceTimestamp(mono,pts)}
                 val canSample:(Long)->Boolean={mono->current.window.maySample(mono)}
-                val ring=File(noBackupFilesDir,"video-ring/$id")
+                val ring=if(recordingAllowed)File(noBackupFilesDir,"video-ring/$id") else null
                 try {
                     current.source=if(rtmp!=null)
                         RtmpCamera(this,rtmp,onSample,onError,
@@ -418,7 +420,7 @@ class CameraService:Service() {
     private fun pollVideoClips(remote:AgentTransport,available:Map<String,CameraStream>,
                                saleReady:Boolean,eventReady:Boolean){
         if(!saleReady && !eventReady){videoStage("waiting_finalized_mp4");return}
-        if(saleReady)try {
+        if(BuildConfig.PDV_CHANNEL && saleReady)try {
             saleVideoWorker.once(remote,available,supervisedThermal={supervisedThermal},
                 keepWorking=::mayProcessVideo,onStage=::videoStage)
         } catch(e:SecurityException){throw e}
@@ -472,24 +474,30 @@ class CameraService:Service() {
             val array=config.getJSONArray("cameras");val next=(0 until array.length()).map {array.getJSONObject(it)}
             // Lease lifetime is measured from this authenticated response on a monotonic clock.
             val receivedAt=SystemClock.elapsedRealtime();val serverAt=Instant.parse(config.getString("serverTime")).toEpochMilli()
-            for(camera in next){camera.optJSONObject("pdvTemporal")?.let {p->
-                val ttl=(Instant.parse(p.getString("expiresAt")).toEpochMilli()-serverAt).coerceIn(0,60_000)
-                p.put("leaseDeadlineMonotonicMs",receivedAt+ttl)
-            }}
+            for(camera in next){
+                val temporal=camera.optJSONObject("pdvTemporal")
+                val deadline=if(BuildConfig.PDV_CHANNEL && temporal!=null)runCatching {
+                    receivedAt+(Instant.parse(temporal.getString("expiresAt")).toEpochMilli()-serverAt).coerceIn(0,60_000)
+                }.getOrNull() else null
+                if(deadline!=null) temporal?.put("leaseDeadlineMonotonicMs",deadline)
+                else camera.remove("pdvTemporal")
+            }
             val cap=config.getInt("maximumCameras");require(cap in 1..2 && next.size<=cap)
             val local=vault.read().optJSONObject("cameras")?:JSONObject()
-            for(camera in next){val id=camera.getString("id")
-                if(camera.optBoolean("monitoringEnabled")&&camera.optBoolean("monitoringAllowed")&&local.has(id)){
+            val active=next.filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&local.has(it.getString("id"))}
+            sessionIds.keys.retainAll(active.map {it.getString("id")}.toSet())
+            for(camera in active){val id=camera.getString("id")
+                try {
                     if(!sessionIds.containsKey(id)){
                         val session=client.request("/api/agent/cameras/$id/session",JSONObject().put("action","start").put("metadata",JSONObject().put("platform","android").put("version",BuildConfig.VERSION_NAME)))
                         val sessionId=session.getString("sessionId");require(session.optBoolean("ok")&&sessionId.matches(Regex("[a-fA-F0-9-]{36}")));sessionIds[id]=sessionId
                     }
                     camera.put("captureSessionId",sessionIds.getValue(id))
-                }
+                } catch(_:AgentOperationForbidden) { sessionIds.remove(id) }
             }
             main.post {configs=next;maxCameras=cap;lastConfig=SystemClock.elapsedRealtime();authorizationPause=false}
             if(stopped)return@execute
-            client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",true)
+            client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
                 .put("thermalStatus",lastThermalLevel)
                 .put("supervisedThermal",supervisedThermal)
                 .put("agentCpuOneCorePercent",observedAgentCpuPercent)
@@ -499,14 +507,17 @@ class CameraService:Service() {
                 .put("videoWorkBusy",videoBusy.get())
                 .put("videoWorkStageAgeSeconds",
                     (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L))))
-            for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id})client.request("/api/agent/cameras/$id/status",status)
+            for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id}) {
+                try { client.request("/api/agent/cameras/$id/status",status) }
+                catch(_:AgentOperationForbidden) { /* Scope changed after configuration was read. */ }
+            }
             if(stopped)return@execute
             // Up to 3 bounded uploads per poll (>5 temporal windows/min for ONE authorized PDV camera).
             // Failed requests retain their own backoff; a slow request cannot start an unbounded drain.
             val drainStarted=SystemClock.elapsedRealtime()
             for(attempt in 0 until 3){
                 if(stopped || SystemClock.elapsedRealtime()-drainStarted>10_000)break
-                var item=queue.next()
+                var item=queue.next(includePdv=BuildConfig.PDV_CHANNEL)
                 if(item?.kind=="pdv"&&!vault.reservePdvUpload(SystemClock.elapsedRealtime(),getSharedPreferences("ui",MODE_PRIVATE).getInt("bootCount",-1)))item=queue.next(includePdv=false)
                 if(item==null)break
                 // Motion thumbnails (320x180) are only for local detection.
@@ -539,7 +550,7 @@ class CameraService:Service() {
                 }
             }
 
-        }catch(_:SecurityException){main.post {authorizationPause=true;stopLanes();state("Autorização suspensa. Fila preservada.")}}
+        }catch(_:SecurityException){sessionIds.clear();main.post {authorizationPause=true;stopLanes();state("Autorização suspensa. Fila preservada.")}}
         catch(_:Exception){main.post {state("Conexão indisponível. Fila preservada; autorização com prazo limitado.")}}
         finally{busy.set(false)} }
     }

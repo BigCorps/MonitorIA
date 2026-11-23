@@ -47,6 +47,7 @@ const LEVEL_ORDER: Record<LogLevel, number> = {
  */
 export function redact(message: string) {
   return message
+    .replace(/rtmps?:\/\/[^\s'"]+/gi, "[endereço de vídeo ocultado]")
     .replace(/(rtsp|rtsps|http|https):\/\/[^\s/@]+:[^\s/@]+@/gi, "$1://***:***@")
     .replace(/([?&](?:password|senha|token|key|secret)=)[^&\s]+/gi, "$1***")
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/-]{12,}=*/gi, "$1***");

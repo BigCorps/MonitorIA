@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { loadIntegrationAssignmentGroups } from "@/src/pdv-legal/integration-assignment";
 import { loadIntegrationCaptureSlots } from "@/src/pdv-legal/integration-capture-zones";
 import { authenticateAgent } from "@/src/lib/agent-auth";
+import { ANDROID_CONVENTIONAL_MAX_CAMERAS } from "@/src/lib/android-agent-policy";
 import { openCredentials } from "@/src/lib/discovery-crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 
@@ -241,6 +242,8 @@ export async function GET(request: NextRequest) {
     .select(`
       camera:cameras(
         id,
+        organization_id,
+        site_id,
         name,
         description,
         status,
@@ -277,8 +280,14 @@ export async function GET(request: NextRequest) {
   const cameraRows = (data ?? []).flatMap((row: any) => {
     const relation = row.camera;
     const camera = Array.isArray(relation) ? relation[0] : relation;
-    return camera && (!agent.androidAuthorization || agent.androidAuthorization.cameraIds.includes(String(camera.id))) ? [camera] : [];
+    if (!camera) return [];
+    if (agent.androidAuthorization && !agent.androidAuthorization.cameraIds.includes(String(camera.id))) return [];
+    if (agent.androidMode === "conventional" && (camera.organization_id !== agent.organizationId || camera.site_id !== agent.siteId)) return [];
+    return [camera];
   });
+  if (agent.androidMode === "conventional" && cameraRows.length > ANDROID_CONVENTIONAL_MAX_CAMERAS) {
+    return NextResponse.json({ ok: false, error: "android_camera_capacity_exceeded" }, { status: 409, headers: { "Cache-Control": "no-store" } });
+  }
 
   const cameraIds = cameraRows.map((camera: any) => String(camera.id));
 
@@ -485,19 +494,19 @@ export async function GET(request: NextRequest) {
     const {androidTemporalConfig}=await import('@/src/pdv-legal/android-temporal');
     for(const camera of cameras)Object.assign(camera,{pdvTemporal:await androidTemporalConfig(supabase,agent,camera.id)});
   }
-  const integrationAssignments=agent.androidAuthorization
+  const integrationAssignments=agent.androidMode
     ? ({} as Awaited<ReturnType<typeof loadIntegrationAssignmentGroups>>)
     : await loadIntegrationAssignmentGroups(supabase,agent.organizationId,cameras.map(camera=>camera.id));
-  const integrationSlots=agent.androidAuthorization
+  const integrationSlots=agent.androidMode
     ? ({} as Awaited<ReturnType<typeof loadIntegrationCaptureSlots>>)
     : await loadIntegrationCaptureSlots(supabase,agent.organizationId,integrationAssignments);
-  const discovery = agent.androidAuthorization ? {pending:null,active:false} : await claimDiscoveryRequest(supabase, agent.id);
+  const discovery = agent.androidMode ? {pending:null,active:false} : await claimDiscoveryRequest(supabase, agent.id);
 
   return NextResponse.json(
     {
       ok: true,
       configVersion: 4,
-      ...(agent.androidAuthorization ? {maximumCameras: agent.androidAuthorization.maximumCameras} : {}),
+      ...(agent.androidMode ? {maximumCameras: agent.androidAuthorization?.maximumCameras ?? ANDROID_CONVENTIONAL_MAX_CAMERAS} : {}),
       agent: { id: agent.id, name: agent.name },
       cameras: cameras.map(camera=>{
         const slots=integrationSlots[camera.id]??[];

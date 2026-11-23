@@ -55,6 +55,7 @@ export async function authenticateAgentCamera(
   }
   // Identidade validada. Falha subsequente no vínculo é 403 (sem permissão).
   if (rejection) rejection.status = 403;
+  if (agent.androidAuthorization && !agent.androidAuthorization.cameraIds.includes(cameraId)) return null;
 
   const supabase = createAdminClient();
 

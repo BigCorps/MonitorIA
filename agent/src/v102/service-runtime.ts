@@ -35,6 +35,7 @@ import {
   submitCameraEventV102,
 } from "./api.js";
 import type { LocalMotionEvent } from "../types.js";
+import { getReportedRuntimeVersion } from "../v104/signer-state.js";
 
 const proto = AgentService.prototype as any;
 let installed = false;
@@ -533,21 +534,46 @@ async function processClip(service: V102Service, request: any) {
 
 async function tickClipsV102(this: V102Service) {
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token) return;
-  const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
-  const maxWorkers = concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4);
+  if (getReportedRuntimeVersion() !== "1.0.7") return claimClipsV102(this);
+  if (this.__v107ClipPollBusy) return;
+  this.__v107ClipPollBusy = true;
+  try {
+    const metrics = await systemMetrics(await resolveConfigDirectory());
+    const freeRam = os.totalmem() - metrics.memoryBytes;
+    const reason = metrics.diskFreeBytes !== null && metrics.diskFreeBytes < 512 * 1024 * 1024 ? "disco"
+      : freeRam < 256 * 1024 * 1024 ? "memória"
+      : metrics.cpuPercent !== null && metrics.cpuPercent >= 92 ? "CPU" : null;
+    if (reason !== this.__v107ClipPauseReason) {
+      this.__v107ClipPauseReason = reason;
+      if (reason) this.logger.info(`Novos clipes pausados por pressão de ${reason}.`);
+      else this.logger.info("Processamento de novos clipes disponível.");
+    }
+    if (!reason && !this.shuttingDown && !this.unauthorized && this.config && this.token) {
+      await claimClipsV102(this, freeRam < 1024 ** 3 ? 1 : undefined);
+    }
+  } catch {
+    // Metrics may be temporarily unavailable while the service is stopping.
+  } finally {
+    this.__v107ClipPollBusy = false;
+  }
+}
+
+async function claimClipsV102(service: V102Service, cap = 4) {
+  const workers: Set<Promise<void>> = service.__v102ClipWorkers ??= new Set();
+  const maxWorkers = Math.min(cap, concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4));
   let free = Math.max(0, maxWorkers - workers.size);
 
   while (free > 0) {
     let payload: any;
     try {
-      payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
+      payload = await jsonRequest(service.config.apiBaseUrl, service.token, "/api/agent/v2/clips/pending", { method: "GET" });
     } catch (error) {
-      if (classify(error) === "unauthorized") this.handleUnauthorized();
+      if (classify(error) === "unauthorized") service.handleUnauthorized();
       return;
     }
     const request = payload?.request;
     if (!request) return;
-    const task = processClip(this, request).finally(() => workers.delete(task));
+    const task = processClip(service, request).finally(() => workers.delete(task));
     workers.add(task);
     free -= 1;
   }

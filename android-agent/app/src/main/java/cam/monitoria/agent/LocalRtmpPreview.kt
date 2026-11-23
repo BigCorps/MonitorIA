@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Standalone, explicitly started 5-minute local RTMP preview.
  * No CameraService, tenant, site, media upload, SQLite, AI or paid backend call.
  */
-internal class LocalRtmpPreview(private val activity:Activity, private val onUseVerified:(String,String)->Unit={_,_->}) {
+internal class LocalRtmpPreview(private val activity:Activity, private val onUseVerified:(String,String,SetupCameraImage?)->Unit={_,_,_->}) {
     private val ui=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
     private val closed=AtomicBoolean(false)
@@ -118,8 +118,11 @@ internal class LocalRtmpPreview(private val activity:Activity, private val onUse
                 if(frames>0 && peer!=null && !closed.get()){
                     // The MainActivity independently requires explicit camera-name
                     // matching and pausing the existing service before persisting.
+                    val image=if(BuildConfig.PDV_CHANNEL)null else previewBitmap?.let {
+                        runCatching {SetupCameraImage.from(it)}.getOrNull()
+                    }
                     close()
-                    onUseVerified(endpoint,peer)
+                    onUseVerified(endpoint,peer,image)
                 }
             }
         }

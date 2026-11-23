@@ -56,4 +56,3 @@ apenas no repositório; NÃO aplicar em produção sem aprovação separada.
    comercial e verificar quadros, eventos, MP4 e vendas.
 6. Reverter ao Agent Linux desabilitado se o Android não gerar
    evidências confiáveis; não modificar a VM inteira.
-

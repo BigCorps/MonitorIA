@@ -1,22 +1,28 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+val channel = providers.gradleProperty("monitoriaAndroidChannel").orElse("pdv").get()
+require(channel in setOf("pdv", "conventional")) { "Invalid MonitorIA Android channel" }
+val conventional = channel == "conventional"
+val signingPrefix = if (conventional) "MONITORIA_ANDROID_CONVENTIONAL" else "MONITORIA_ANDROID"
 android {
     buildFeatures { buildConfig = true }
     namespace = "cam.monitoria.agent"
     compileSdk = 36
     defaultConfig {
-        applicationId = "cam.monitoria.agent.privatepilot"
+        applicationId = if (conventional) "cam.monitoria.agent" else "cam.monitoria.agent.privatepilot"
         minSdk = 33
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.2.20-private"
+        versionCode = if (conventional) 1 else 23
+        versionName = if (conventional) "0.3.0" else "0.2.21-private"
+        buildConfigField("boolean", "PDV_CHANNEL", (!conventional).toString())
+        manifestPlaceholders["monitoriaAppLabel"] = if (conventional) "MonitorIA Android" else "MonitorIA Agent Android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    val signingPath = providers.environmentVariable("MONITORIA_ANDROID_SIGNING_STORE").orNull
+    val signingPath = providers.environmentVariable("${signingPrefix}_SIGNING_STORE").orNull
     if (signingPath != null) signingConfigs.create("persistentPrivate") {
         storeFile = file(signingPath)
-        storePassword = providers.environmentVariable("MONITORIA_ANDROID_STORE_PASSWORD").get()
-        keyAlias = providers.environmentVariable("MONITORIA_ANDROID_KEY_ALIAS").get()
-        keyPassword = providers.environmentVariable("MONITORIA_ANDROID_KEY_PASSWORD").get()
+        storePassword = providers.environmentVariable("${signingPrefix}_STORE_PASSWORD").get()
+        keyAlias = providers.environmentVariable("${signingPrefix}_KEY_ALIAS").get()
+        keyPassword = providers.environmentVariable("${signingPrefix}_KEY_PASSWORD").get()
         enableV1Signing = false
         enableV2Signing = true
         enableV3Signing = true

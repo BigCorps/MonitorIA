@@ -56,6 +56,9 @@ import type { Credentials } from "./discovery/types.js";
 import { CircularClipBuffer } from "./clip-buffer.js";
 import { activeTimeline } from "./v102/timeline.js";
 import { v104RtspContinuityEnabled } from "./v104/rtsp-continuity.js";
+import { getReportedRuntimeVersion } from "./v104/signer-state.js";
+import { parseCameraSource } from "./v106/rtsp-transport.js";
+import { RtmpBridge } from "./v107/rtmp-bridge.js";
 import type {
   ClipUploadRequest,
   DiscoveryRequest,
@@ -248,6 +251,7 @@ export class AgentService {
   private vault!: SecretVault;
   private queue!: PersistentEventQueue;
   private ipc: IpcServerHandle | null = null;
+  private rtmpBridge: RtmpBridge | null = null;
 
   private config: StoredAgentConfigV2 | null = null;
   private token: string | null = null;
@@ -321,6 +325,9 @@ export class AgentService {
 
     this.config = await loadConfig();
     this.ipc = await startIpcServer(this.handlers(), this.logger.log);
+    if (getReportedRuntimeVersion() === "1.0.7") {
+      this.rtmpBridge = new RtmpBridge(layout, this.logger);
+    }
 
     if (this.config) {
       await this.bootstrap();
@@ -370,6 +377,7 @@ export class AgentService {
   async stop() {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
+    this.rtmpBridge?.stop();
 
     for (const timer of this.timers) clearInterval(timer);
     this.timers = [];
@@ -624,6 +632,7 @@ export class AgentService {
 
     this.unauthorized = true;
     this.unauthorizedSince = Date.now();
+    this.rtmpBridge?.authorize([]);
 
     this.logger.error(
       this.everAuthenticated
@@ -665,6 +674,7 @@ export class AgentService {
 
     try {
       const remote = await fetchAgentConfig(config.apiBaseUrl, token);
+      if (this.config !== config || this.token !== token || this.shuttingDown) return;
       this.cameras = remote.cameras;
       this.lastSyncAt = new Date().toISOString();
       this.everAuthenticated = true;
@@ -677,6 +687,9 @@ export class AgentService {
         this.unauthorizedSince = null;
         this.logger.info("Autenticação restabelecida. Retomando o monitoramento.");
       }
+      this.rtmpBridge?.authorize(remote.cameras
+        .filter((camera) => camera.monitoringAllowed === true || camera.entitlementReason === "trial_not_started")
+        .map((camera) => camera.id));
 
       await this.syncMonitoring();
 
@@ -757,6 +770,7 @@ export class AgentService {
     try {
       const atual = await this.vault.open(local.protectedRtsp);
       const url = new URL(atual);
+      if (url.protocol !== "rtsp:") return;
       const hostAtual = url.hostname;
 
       // A tabela ARP só lista quem foi contactado há pouco. Uma varredura
@@ -1220,6 +1234,41 @@ export class AgentService {
 
   // ------------------------------------------------------- canal local
 
+  private sourceValidationBusy = false;
+  private async setValidatedCameraSource(config: StoredAgentConfigV2, cameraId: string, value: string) {
+    const source = parseCameraSource(value);
+    if (!source) throw new IpcError("bad_request", "Informe um endereço RTSP, RTMP ou RTMPS válido.");
+    const authorized = () => !this.unauthorized && this.cameras.some((camera) => camera.id === cameraId);
+    if (!authorized()) throw new IpcError("bad_request", "A câmera precisa estar autorizada no painel.");
+    if (this.sourceValidationBusy) throw new IpcError("bad_request", "Já há uma fonte sendo testada.");
+    this.sourceValidationBusy = true;
+    const previous = config.cameras[cameraId];
+    try {
+      const validation = await validateStream({
+        ffmpegPath: this.ffmpegPath ?? await resolveFfmpeg(),
+        ffprobePath: await resolveFfprobe(),
+        rtspUrl: value,
+        credentials: { username: source.username, password: source.password },
+      });
+      if (!validation.success) throw new IpcError("bad_request", "A fonte ainda não entregou uma imagem utilizável.");
+      const protectedRtsp = await this.vault.seal(value);
+      if (this.config !== config || !authorized() || previous !== config.cameras[cameraId]) {
+        throw new IpcError("bad_request", "A configuração mudou durante o teste. Tente novamente.");
+      }
+
+      const next = { protectedRtsp, configuredAt: new Date().toISOString() };
+      await saveConfig({ ...config, cameras: { ...config.cameras, [cameraId]: next } });
+      if (this.config === config && authorized()) {
+        config.cameras[cameraId] = next;
+        await this.syncMonitoring();
+      }
+      this.logger.info(`Fonte de vídeo gravada para a câmera ${cameraId}.`);
+      return { cameraId, configured: true };
+    } finally {
+      this.sourceValidationBusy = false;
+    }
+  }
+
   private handlers(): IpcHandlerMap {
     return {
       status: async () => this.statusPayload(),
@@ -1249,6 +1298,8 @@ export class AgentService {
       "discovery.bind": async (payload) => this.bindDiscovered(payload),
       pair: async (payload) => this.pair(payload),
       unpair: async () => {
+        if (this.sourceValidationBusy) throw new IpcError("bad_request", "Aguarde o teste da fonte antes de desvincular.");
+        this.rtmpBridge?.authorize([]);
         for (const cameraId of [...this.runtimes.keys()]) {
           await this.stopRuntime(cameraId, "unpaired");
         }
@@ -1274,6 +1325,9 @@ export class AgentService {
         const cameraId = requireString(payload, "cameraId");
         const rtspUrl = requireString(payload, "rtspUrl");
 
+        if (getReportedRuntimeVersion() === "1.0.7") {
+          return this.setValidatedCameraSource(config, cameraId, rtspUrl);
+        }
         if (!rtspUrl.toLowerCase().startsWith("rtsp://")) {
           throw new IpcError("bad_request", "O endereço precisa começar com rtsp://");
         }

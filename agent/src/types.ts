@@ -48,6 +48,7 @@ export type RemoteCamera = {
   activeProfileVersion: number | null;
   accessSource?: string;
   monitoringAllowed?: boolean;
+  entitlementReason?: string;
   longTermKeyframes?: number | null;
   temporaryFrameDays?: number | null;
   maximumAnalysisFrames?: number | null;

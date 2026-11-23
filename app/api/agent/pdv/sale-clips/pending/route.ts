@@ -34,8 +34,10 @@ export async function GET(request:NextRequest){
   if(!links.data.length)return response({ok:true,request:null});
   const ids=links.data.map(link=>String(link.camera_id)).filter(id=>uuid.test(id));
   if(ids.length!==links.data.length)return unavailable();
+  const scopedIds=agent.androidAuthorization ? ids.filter(id=>agent.androidAuthorization!.cameraIds.includes(id)) : ids;
+  if(!scopedIds.length)return response({ok:true,request:null});
   const cameraRows=await admin.from("cameras").select("id").eq("organization_id",agent.organizationId)
-    .eq("site_id",agent.siteId).in("id",ids).limit(33);
+    .eq("site_id",agent.siteId).in("id",scopedIds).limit(33);
   if(cameraRows.error||!cameraRows.data)return unavailable();
   const validIds=cameraRows.data.map(c=>String(c.id));
   if(!validIds.length)return response({ok:true,request:null});

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { sanitizeFfmpegError } from "../ffmpeg.js";
-import { ffmpegRtspTransportArgs, rememberRtspTransport, rtspTransportOrder, type RtspTransport } from "../v106/rtsp-transport.js";
+import { ffmpegRtspTransportArgs, isRtmpSource, rememberRtspTransport, rtspTransportOrder, type RtspTransport } from "../v106/rtsp-transport.js";
 import { frameFingerprint } from "./frame-fingerprint.js";
 import { describeStatusMessage, describeStream, RtspError } from "./rtsp.js";
 import type { Credentials, StreamValidationResult } from "./types.js";
@@ -215,6 +215,12 @@ async function validateStreamOnce(options: {
     const detalhe = probeError instanceof Error ? probeError.message : "falha desconhecida";
     log(`ffprobe recusou o stream: ${detalhe}`);
 
+    if (isRtmpSource(options.rtspUrl)) {
+      result.errorCode = "probe_failed";
+      result.errorMessage = "A fonte RTMP não disponibilizou uma faixa de vídeo.";
+      return result;
+    }
+
     try {
       const describe = await describeStream(options.rtspUrl, options.credentials);
       result.rtspStatus = describe.status;
@@ -294,6 +300,7 @@ export async function validateStream(options: {
   credentials: Credentials;
   log?: (message: string) => void;
 }): Promise<StreamValidationResult> {
+  if (isRtmpSource(options.rtspUrl)) return validateStreamOnce(options, "tcp");
   let last: StreamValidationResult | null = null;
   for (const transport of rtspTransportOrder(options.rtspUrl)) {
     const result = await validateStreamOnce(options, transport);

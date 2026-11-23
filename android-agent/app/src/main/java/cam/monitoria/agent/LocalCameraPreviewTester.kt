@@ -70,7 +70,7 @@ internal object LocalCameraTestPlan {
  */
 internal class LocalCameraPreviewTester(
     private val activity: Activity,
-    private val onUse: (String) -> Unit
+    private val onUse: (String, SetupCameraImage?) -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var dialog: AlertDialog? = null
@@ -80,6 +80,7 @@ internal class LocalCameraPreviewTester(
     private var generation = 0
     private var closed = false
     private var result: String? = null
+    private var setupImage: SetupCameraImage? = null
     private var lastIssue = "A câmera não enviou um quadro de vídeo compatível."
     private lateinit var note: TextView
     private lateinit var preview: ImageView
@@ -104,6 +105,7 @@ internal class LocalCameraPreviewTester(
         index = 0
         closed = false
         result = null
+        setupImage = null
         lastIssue = "A câmera não enviou um quadro de vídeo compatível."
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -123,7 +125,7 @@ internal class LocalCameraPreviewTester(
         dialog = AlertDialog.Builder(activity)
             .setTitle("Teste privado de imagem")
             .setView(root)
-            .setPositiveButton("Usar endereço") { _, _ -> result?.let(onUse) }
+            .setPositiveButton("Usar endereço") { _, _ -> result?.let { onUse(it,setupImage) } }
             .setNegativeButton("Fechar", null)
             .create()
         dialog!!.setOnDismissListener { close() }
@@ -151,6 +153,7 @@ internal class LocalCameraPreviewTester(
                             bitmap.recycle()
                         } else {
                             result = trial.url
+                            if(!BuildConfig.PDV_CHANNEL)setupImage=runCatching {SetupCameraImage.from(bitmap)}.getOrNull()
                             // Hold the first decoded frame on screen for human verification.
                             preview.setImageBitmap(bitmap)
                             note.text = "Imagem recebida e decodificada neste Android. Confira se é a câmera certa antes de usar o endereço. Nada foi salvo."

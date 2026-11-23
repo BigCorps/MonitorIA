@@ -33,7 +33,9 @@ class MainActivity:Activity(){
         // or private keys; keep sensitive inputs masked and persisted in Vault.
         layout=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)};setContentView(ScrollView(this).apply {addView(layout)})
         try {vault=Vault(this);vault.read()}catch(_:Exception){text("Não foi possível recuperar a identidade protegida. Piloto bloqueado. Solicite ao responsável reparo do vínculo; não remova evidências pendentes.");return}
-        text("MonitorIA Agent Android",22f);text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")
+        text("MonitorIA Agent Android",22f)
+        if(BuildConfig.PDV_CHANNEL) text("Uma câmera por padrão. A segunda exige autorização e validação física com o PDV. Sem acesso a pagamentos ou periféricos.")
+        else text("Selecione seu painel Standard ou VIP e informe o código temporário de um local preparado para esta instalação.")
         text("Suporte remoto: esta tela pode ser compartilhada. Códigos e endereços de câmera ficam ocultos nos campos. Encerre o acesso remoto ao concluir.")
         status=text("Pausado")
         if(!vault.read().has("agentId"))pairing() else configured()
@@ -44,7 +46,7 @@ class MainActivity:Activity(){
     private fun pairing(){
         val origin=Spinner(this).apply {adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,Backend.ORIGINS.toList());this@MainActivity.layout.addView(this)}
         val code=input("Código temporário do painel",true)
-        button("Vincular projeto autorizado") {
+        button("Vincular ao painel") {
             val value=code.text.toString().trim();if(value.length !in 8..40){status.text="Informe um código válido.";return@button}
             val chosen=origin.selectedItem.toString();code.text.clear();status.text="Validando vínculo…"
             io.execute {try {
@@ -60,14 +62,15 @@ class MainActivity:Activity(){
                 val message="MONITORIA-ANDROID-PAIR-V1\n$codeHash\n${Proof.sha(Proof.publicDer(seed))}\n$tokenHash\n$time\n$nonce\n"
                 val body=JSONObject().put("code",value).put("agentToken",state.getString("token")).put("publicKeyPem",Proof.publicPem(seed))
                     .put("timestampMs",time).put("nonce",nonce).put("signature",Proof.sign(seed,message.toByteArray())).put("architecture",Build.SUPPORTED_ABIS.joinToString(","))
-                val result=Backend.exchange(chosen,"/api/agent/android/pair",body.toString().toByteArray())
+                val pairingPath=if(BuildConfig.PDV_CHANNEL)"/api/agent/android/pair" else "/api/agent/android/conventional/pair"
+                val result=Backend.exchange(chosen,pairingPath,body.toString().toByteArray())
                 require(result.optBoolean("ok"));vault.update {it.put("agentId",result.getString("agentId"))}
                 runOnUiThread {recreate()}
             }catch(_:Exception){runOnUiThread {status.text="Vínculo não concluído. Confirme autorização do projeto, relógio e conexão. A identidade local foi preservada para tentar novamente."}}}
         }
     }
     private fun configured(){
-        text("As credenciais ficam somente neste equipamento. O vídeo H.264 e o MP4 usam os codecs do próprio Android. Resolução e quadros são negociados conforme a capacidade real do SK-210; a aplicação protege os recursos necessários ao PDV.")
+        text("As credenciais ficam somente neste equipamento. O vídeo usa os codecs do Android e a captura se ajusta aos recursos disponíveis.")
         val cameras=mutableListOf<Pair<String,String>>()
         val camera=Spinner(this).apply {this@MainActivity.layout.addView(this)}
         fun displayCameras(array:org.json.JSONArray){cameras.clear();for(i in 0 until array.length()){val row=array.getJSONObject(i);cameras.add(row.getString("id") to row.getString("name"))};camera.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,if(cameras.isEmpty())listOf("Nenhuma câmera autorizada") else cameras.map {it.second})}
@@ -83,12 +86,26 @@ class MainActivity:Activity(){
         val cameraUser=input("Usuário da câmera (ex.: admin)",true)
         val cameraKey=input("Chave de acesso da câmera",true)
         var verifiedUrl:String?=null
+        var verifiedImage:SetupCameraImage?=null
+        fun confirmImageInDashboard(cameraId:String,image:SetupCameraImage?) {
+            if(BuildConfig.PDV_CHANNEL)return
+            if(image==null){status.text="Faça um novo teste de imagem para confirmar a câmera no painel.";return}
+            status.text="Confirmando a imagem no painel…"
+            io.execute {
+                val accepted=runCatching {Backend(vault.read()).sendSetupImage(cameraId,image)}.isSuccess
+                runOnUiThread {
+                    if(!isFinishing&&!isDestroyed)status.text=if(accepted)
+                        "Imagem confirmada no painel. Conclua a ativação e inicie o monitoramento."
+                    else "A fonte foi salva. Confira o vínculo e a conexão antes de repetir o teste de imagem."
+                }
+            }
+        }
         // Credentials stay in this Activity; only an explicitly saved, verified
         // URL reaches the existing encrypted Vault. Never send them to backend.
         fun preparedUrl()=LocalCameraTestPlan.withCredentials(
             address.text.toString().trim(),cameraUser.text.toString().trim(),cameraKey.text.toString())
 
-        val discoveryNote=text("Localizar câmeras na mesma rede do PDV, ou informar RTSP manualmente.")
+        val discoveryNote=text("Localizar câmeras na mesma rede do equipamento ou informar o endereço manualmente.")
         val found=mutableListOf<LocalDeviceCandidate>()
         val foundSpinner=Spinner(this).apply {
             adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,
@@ -154,7 +171,7 @@ class MainActivity:Activity(){
                 }
             }
         }
-        text("Teste primeiro a imagem real. Use a câmera das prateleiras sem vincular a câmera fiscal. O teste não inicia monitoramento nem envia evidências.")
+        if(BuildConfig.PDV_CHANNEL) text("Confirme a imagem da câmera fiscal antes de vinculá-la ao cadastro do caixa.")
         fun previewCamera(allProfiles:Boolean) {
             val url=runCatching { preparedUrl() }.getOrNull()
             if(url==null || !LocalCameraAddress.valid(url)){
@@ -162,19 +179,21 @@ class MainActivity:Activity(){
                 return
             }
             verifiedUrl=null
+            verifiedImage=null
             localPreview?.close()
-            localPreview=LocalCameraPreviewTester(this) { goodUrl ->
+            localPreview=LocalCameraPreviewTester(this) { goodUrl,image ->
                 address.setText(goodUrl)
                 cameraUser.text.clear()
                 cameraKey.text.clear()
                 verifiedUrl=goodUrl
+                verifiedImage=image
                 discoveryNote.text="Imagem real confirmada neste dispositivo. Confira se é a câmera correta e só então salve."
             }
             localPreview?.start(url,allProfiles)
         }
         button("Testar imagem real (sem salvar)") { previewCamera(false) }
         button("Tentar outros caminhos e transmissão (sem salvar)") { previewCamera(true) }
-        text("Alternativas adicionais (teste seguro): obter endereços diretamente da câmera ou receber o vídeo publicado por ela no próprio PDV. Esses testes não alteram a VM nem criam evidências.")
+        text("Teste a imagem da câmera antes de salvar a fonte. O vídeo publicado pela câmera pode ser recebido neste equipamento.")
         button("Consultar perfis e endereço da câmera automaticamente") {
             val prepared=runCatching { preparedUrl() }.getOrNull()
             val camHost=prepared?.let {runCatching { URI(it).host }.getOrNull()}
@@ -201,11 +220,13 @@ class MainActivity:Activity(){
                     when {
                         result.streams.isNotEmpty()->{
                             verifiedUrl=null
+                            verifiedImage=null
                             localPreview?.close()
-                            localPreview=LocalCameraPreviewTester(this) {goodUrl->
+                            localPreview=LocalCameraPreviewTester(this) {goodUrl,image->
                                 address.setText(goodUrl)
                                 cameraUser.text.clear();cameraKey.text.clear()
                                 verifiedUrl=goodUrl
+                                verifiedImage=image
                                 discoveryNote.text="Imagem confirmada pelo endereço informado pela própria câmera. Confira visualmente o local."
                             }
                             localPreview?.startUrls(result.streams)
@@ -224,10 +245,10 @@ class MainActivity:Activity(){
                 }
             }
         }
-        text("Conexão permanente: primeiro confirme uma imagem real da câmera correta. Só depois de selecionar o cadastro autorizado é possível preparar a fonte RTMP para o monitoramento. A VM continuará ativa até aprovação da troca.")
-        button("Receber transmissão diretamente neste PDV (sem VM)") {
+        text("Confirme uma imagem da câmera antes de salvar a fonte no cadastro autorizado.")
+        button("Receber transmissão neste equipamento") {
             rtmpPreview?.close()
-            rtmpPreview=LocalRtmpPreview(this) { receivedUrl, publisherIp ->
+            rtmpPreview=LocalRtmpPreview(this) { receivedUrl, publisherIp, setupImage ->
                 val selection=cameras.getOrNull(camera.selectedItemPosition)
                 if(selection==null){
                     showNotice("Câmera não selecionada",
@@ -274,9 +295,11 @@ class MainActivity:Activity(){
                                             cameraUser.text.clear()
                                             cameraKey.text.clear()
                                             verifiedUrl=null
-                                            discoveryNote.text="RTMP local preparado para $name. Sem transmissão fiscal até iniciar o Agent."
+                                            verifiedImage=null
+                                            discoveryNote.text="Fonte local preparada para $name. Inicie o monitoramento para confirmar a operação."
                                             showNotice("Conexão local preparada",
                                                 "A fonte RTMP da câmera $name foi salva neste equipamento. O monitoramento ainda não foi confirmado; verifique o estado do Agent ao iniciar.")
+                                            confirmImageInDashboard(id,setupImage)
                                         }catch(_:Exception){
                                             showNotice("Não foi possível salvar",
                                                 "Falha ao proteger o vínculo da câmera. Nenhuma alteração foi confirmada. Preserve a fila e repita o teste de imagem.")
@@ -321,6 +344,8 @@ class MainActivity:Activity(){
                             }
                             address.text.clear();cameraUser.text.clear();cameraKey.text.clear();verifiedUrl=null
                             status.text="Câmera confirmada e salva localmente. A autorização será conferida ao iniciar."
+                            confirmImageInDashboard(id,verifiedImage)
+                            verifiedImage=null
                         }catch(_:Exception){
                             status.text="Não foi possível salvar a câmera. Confira a autorização e o limite permitido."
                         }
@@ -339,12 +364,12 @@ class MainActivity:Activity(){
                     .putBoolean("autoResumeArmed",checked &&
                         autoPreferences.getBoolean("requested",false)).apply()
                 feedback(if(checked)
-                    "Retomada ativada. Será aplicada após iniciar o Agent; depende da permissão de inicialização do Android/PDV."
+                    "Retomada ativada. Será aplicada após iniciar o Agent e depende das permissões do equipamento."
                     else "Retomada automática desativada.")
             }
         }
         layout.addView(autoRestart)
-        val thermalPilot=CheckBox(this).apply {
+        if(BuildConfig.PDV_CHANNEL) layout.addView(CheckBox(this).apply {
             text="Piloto SK210: operar com carga reduzida no estado térmico 3 (severo). Proteção crítica 4+ permanece ativa."
             isChecked=autoPreferences.getBoolean("thermalSupervisedPilot",false)
             setOnCheckedChangeListener {_,checked->
@@ -353,10 +378,9 @@ class MainActivity:Activity(){
                     "Modo térmico supervisionado ativado neste PDV. CPU acima do limite reduzido e estados 4+ continuam pausando a captura. Observe se o caixa fica lento."
                     else "Modo térmico supervisionado desativado. Captura voltará a pausar no estado 3.")
             }
-        }
-        layout.addView(thermalPilot)
+        })
         val safeVideo=CheckBox(this).apply {
-            text="Ativar processamento de vídeos e conferência fiscal (somente após confirmar que o caixa está respondendo normalmente)"
+            text=if(BuildConfig.PDV_CHANNEL) "Ativar vídeos e conferência fiscal" else "Ativar vídeos do plano contratado"
             isChecked=autoPreferences.getBoolean("videoPipelineEnabled",false) &&
                 autoPreferences.getString("videoPipelineApprovedVersion","")==BuildConfig.VERSION_NAME
             setOnCheckedChangeListener {_,checked->
@@ -365,13 +389,13 @@ class MainActivity:Activity(){
                     .putString("videoPipelineApprovedVersion",
                         if(checked)BuildConfig.VERSION_NAME else "").apply()
                 feedback(if(checked)
-                    "Vídeos fiscais autorizados nesta versão. Observe se o PDV permanece responsivo; o processamento tem limites de duração."
-                    else "Vídeos fiscais pausados. Câmera, fotos comuns, vendas do PDV e fila preservados.")
+                    "Vídeos autorizados nesta versão. Confira se o equipamento permanece responsivo."
+                    else "Processamento de vídeos pausado. As imagens e a fila foram preservadas.")
             }
         }
         layout.addView(safeVideo)
-        text("Vídeos começam DESATIVADOS após cada atualização do APK para proteger o caixa. Ative somente depois de confirmar a estabilidade do PDV. A gravação H.264 continua sem recodificação.")
-        text("Recuperação de rede: o Agent retenta autorização e reabre o receptor RTMP. Mantenha o SK210 na mesma rede da Intelbras e reserve seu IP no roteador; a câmera precisa publicar novamente após interrupção.")
+        text("O processamento de vídeos exige nova autorização a cada atualização. Ative depois de confirmar a estabilidade do equipamento.")
+        text("Mantenha o equipamento na mesma rede da câmera. Para vídeo publicado pela câmera, reserve o IP do receptor no roteador.")
         button("Iniciar monitoramento") {
             val selected=cameras.getOrNull(camera.selectedItemPosition)
             val saved=selected?.let{vault.read().optJSONObject("cameras")?.optString(it.first)}.orEmpty()
@@ -413,7 +437,7 @@ class MainActivity:Activity(){
             android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\nModo térmico supervisionado=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("thermalSupervisedPilot",false)}\nVídeos fiscais nesta versão=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("videoPipelineEnabled",false)&&getSharedPreferences("ui",MODE_PRIVATE).getString("videoPipelineApprovedVersion","")==BuildConfig.VERSION_NAME}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
         }
         button("Licenças de componentes") {android.app.AlertDialog.Builder(this).setTitle("Licenças").setMessage(assets.open("THIRD-PARTY-NOTICES.txt").bufferedReader().use {it.readText()}).setPositiveButton("Fechar",null).show()}
-        text("Piloto acompanhado: nenhuma garantia de operação ininterrupta ou compatibilidade com o PDV antes da validação física. Não remova o aplicativo enquanto houver evidências na fila.")
+        text("Aguarde o envio das evidências pendentes antes de remover o aplicativo.")
     }
     private fun showNotice(title:String,message:String){
         if(isFinishing||isDestroyed)return
