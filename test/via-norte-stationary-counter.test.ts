@@ -176,3 +176,28 @@ test("Demais câmeras e organizações não são afetadas", () => {
     ...viaNorte, organizationId: "4b95f1b5-56e1-4ea2-a613-69e8b7bb9b71",
   }).primaryEventType, event.primaryEventType);
 });
+
+test("Via Norte: intrusão genérica no balcão não vira alerta de prevenção de perdas", () => {
+  const event = counterEvent({
+    primaryEventType: "zone_intrusion",
+    headline: "Possível ocultação/consumo na bancada do açougue",
+    summary: "Duas pessoas na zona, uma com bolsa, interação provável com mercadorias, sem retirada confirmada.",
+    observations: [observation("Duas pessoas próximas ao balcão; uma pessoa carrega bolsa pessoal.")],
+  });
+  assert.equal(
+    guardViaNorteUnverifiedCounterMovement(event, viaNorte).primaryEventType,
+    "no_relevant_change",
+  );
+});
+
+test("Via Norte: ocultação efetivamente descrita na zona permanece", () => {
+  const event = counterEvent({
+    primaryEventType: "zone_intrusion",
+    headline: "Produto escondido em bolsa pessoal",
+    observations: [observation("Pessoa colocou produto dentro da bolsa pessoal no balcão.")],
+  });
+  assert.equal(
+    guardViaNorteUnverifiedCounterMovement(event, viaNorte).primaryEventType,
+    "zone_intrusion",
+  );
+});
