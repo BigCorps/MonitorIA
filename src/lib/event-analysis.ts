@@ -224,11 +224,11 @@ function normalizedCounterText(value: string): string {
 
 function hasViaNorteTargetAction(raw: string): boolean {
   const text = normalizedCounterText(raw);
-  const product = /produt|mercador|item|embalag|pacot|aliment|bebid|garraf|lacre|lata\b/;
+  const product = /produt|mercador|item|embalag|pacot|aliment|bebid|garraf|lacre|lata\b|refrigerant|suco|agua|liquid|refeic|lanch|biscoit|salgad|chocolat/;
   if (!product.test(text)) return false;
 
   // Mere presence of a bag, helmet or stroller is not an action.
-  const consume = /\bconsum|inger|comendo|comeu|bebendo|bebeu|tomando bebida/;
+  const consume = /\bconsum|inger|comendo|comeu|bebendo|bebeu|\btomando\b|provando/;
   const unpack = /\babre\b|\babrem\b|\babriu\b|\babrindo\b|abertur|\baberta\b|\baberto\b|desembal|violad|rompeu|rompend|rasgou|rasgando/;
   const container = /bolsa|mochil|ecobag|capacete|carrinho de bebe|carrinho infantil|sacola pessoal|roupa|compartimento pessoal/;
   const concealAction = /escond|ocult|coloc|guard|introdu|inser|enfiou|enfiando|transfer|pos o|poe o|meteu/;
