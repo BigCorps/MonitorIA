@@ -2,7 +2,7 @@ import { VisionRecoveryError } from "@/src/vision/openai-provider";
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
-import { guardDreamsPdvUnverifiedObjectChange, normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
+import { guardDreamsPdvUnverifiedObjectChange, guardViaNorteUnverifiedCounterMovement, isViaNorteUnverifiedCounterClaim, normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
 import { persistAnalysisRoutingDecision } from "@/src/lib/analysis-routing";
 import { persistEventVehicleAppearanceAndContinuity } from "@/src/lib/event-vehicle-continuity";
 import { persistEventPersonAppearanceAndContinuity } from "@/src/lib/event-continuity";
@@ -517,6 +517,13 @@ export async function processMonitoriaEventCore(
         analysisMode: visionPlan.mode,
         promptCacheKey: cacheKey,
         recentOperationalContext: (recentEventsResult.data ?? [])
+          .filter((pastEvent: any) => !isViaNorteUnverifiedCounterClaim({
+            organizationId,
+            cameraId,
+            primaryEventType: String(pastEvent.primary_event_type ?? ""),
+            headline: String(pastEvent.headline ?? ""),
+            summary: String(pastEvent.summary ?? ""),
+          }))
           .reverse()
           .map((event: any) => ({
             startedAt: String(event.started_at),
@@ -582,11 +589,14 @@ export async function processMonitoriaEventCore(
       finalAnalysis = outcome.final;
       finalAttemptRole = outcome.attempts.at(-1)?.role ?? "primary";
       normalizedEvent = sanitizePostgresJson(
-        guardDreamsPdvUnverifiedObjectChange(
-          normalizeAnalyzedEventZones(
-            finalAnalysis.event,
-            allowedZones,
-            cameraProfile.visualEntities,
+        guardViaNorteUnverifiedCounterMovement(
+          guardDreamsPdvUnverifiedObjectChange(
+            normalizeAnalyzedEventZones(
+              finalAnalysis.event,
+              allowedZones,
+              cameraProfile.visualEntities,
+            ),
+            {organizationId,cameraId},
           ),
           {organizationId,cameraId},
         ),
