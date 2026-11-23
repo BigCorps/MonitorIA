@@ -74,7 +74,9 @@ test("conventional pairing is atomic, scoped and retryable, and clip claims foll
     assert.equal((await claim([foreignCamera])).rows.length, 0);
     assert.equal((await claim()).rows[0].camera_id, firstCamera);
     assert.equal((await claim()).rows.length, 0);
-    assert.equal((await db.query("SELECT attempt_count FROM clip_generation_requests WHERE camera_id=$1", [foreignCamera])).rows[0].attempt_count, 0);
+    assert.equal((await db.query<{ attempt_count: number }>(
+      "SELECT attempt_count FROM clip_generation_requests WHERE camera_id=$1", [foreignCamera],
+    )).rows[0].attempt_count, 0);
     await db.query("INSERT INTO agents(id,organization_id,site_id,name,status) VALUES($1,$2,$3,'active other site','online')",
       [activeAgent, "22222222-2222-4222-8222-222222222222", "44444444-4444-4444-8444-444444444444"]);
     assert.equal((await pair("first")).rows[0].agent_id, agentId);

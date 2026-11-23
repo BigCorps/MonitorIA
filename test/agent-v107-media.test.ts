@@ -32,8 +32,11 @@ test("shared desktop input options preserve RTSP negotiation and verify RTMPS", 
   assert.equal(parseCameraSource("file:///etc/passwd"), null);
   assert.equal(parseCameraSource("rtmp://camera"), null);
   assert.deepEqual(ffmpegRtspTransportArgs("rtsp://camera/onvif1"), ["-rtsp_transport", "udp"]);
-  assert.deepEqual(ffmpegRtspTransportArgs("rtmps://camera/live/feed"), [
-    "-protocol_whitelist", "rtmps,tls,tcp", "-tls_verify", "1", "-verifyhost", "camera",
+  assert.equal(parseCameraSource("rtmps://127.0.0.1/live/feed"), null);
+  assert.equal(parseCameraSource("rtmps://0x7f000001/live/feed"), null);
+  assert.throws(() => ffmpegRtspTransportArgs("rtmps://192.168.1.20/live/feed"));
+  assert.deepEqual(ffmpegRtspTransportArgs("rtmps://camera.example/live/feed"), [
+    "-protocol_whitelist", "rtmps,tls,tcp", "-tls_verify", "1", "-verifyhost", "camera.example",
   ]);
   assert.ok(!sanitizeFfmpegError("rtmps://camera/live/synthetic-secret?key=value failed").includes("synthetic-secret"));
 });

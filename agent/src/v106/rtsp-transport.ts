@@ -15,6 +15,9 @@ import { getReportedRuntimeVersion } from "../v104/signer-state.js";
 export type RtspTransport = "tcp" | "udp";
 const learned = new Map<string, RtspTransport>();
 const MAX_LEARNED = 256;
+// The pinned OpenSSL-backed FFmpeg checks DNS hostnames but does not bind
+// numeric TLS targets to an IP SAN. Require an unambiguous DNS name.
+const tlsHostname = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 function supportsTransportFallback(): boolean {
   const version = getReportedRuntimeVersion();
@@ -27,8 +30,8 @@ export function parseCameraSource(value: string): URL | null {
     if (!url.hostname || /[\s\\]/.test(value) || url.hash) return null;
     if (url.protocol === "rtsp:") return url;
     if (getReportedRuntimeVersion() !== "1.0.7") return null;
-    if ((url.protocol === "rtmp:" || url.protocol === "rtmps:") &&
-        url.pathname.split("/").filter(Boolean).length >= 2) return url;
+    if (url.pathname.split("/").filter(Boolean).length < 2) return null;
+    if (url.protocol === "rtmp:" || (url.protocol === "rtmps:" && tlsHostname.test(url.hostname))) return url;
   } catch {
     // The caller reports a fixed diagnostic without echoing the address.
   }
@@ -65,7 +68,9 @@ export function rememberRtspTransport(rtspUrl: string, transport: RtspTransport)
 export function ffmpegRtspTransportArgs(rtspUrl = "", forced?: RtspTransport): string[] {
   if (getReportedRuntimeVersion() === "1.0.7" && isRtmpSource(rtspUrl)) {
     if (/^rtmps:/i.test(rtspUrl)) {
-      return ["-protocol_whitelist", "rtmps,tls,tcp", "-tls_verify", "1", "-verifyhost", new URL(rtspUrl).hostname];
+      const host = new URL(rtspUrl).hostname;
+      if (!tlsHostname.test(host)) throw new Error("RTMPS exige um nome DNS compatível com o certificado.");
+      return ["-protocol_whitelist", "rtmps,tls,tcp", "-tls_verify", "1", "-verifyhost", host];
     }
     return ["-protocol_whitelist", "rtmp,tcp"];
   }
