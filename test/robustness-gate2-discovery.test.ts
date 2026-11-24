@@ -219,17 +219,17 @@ test("gravador Intelbras multicanal nunca cadastra os 16 canais sob um unico ID"
   const inventory: DiscoveryInventoryCamera[] = [];
   for (const channel of channels) {
     const discovered = {
-      name: \`Intelbras \${channel}\`,
+      name: `Intelbras ${channel}`,
       vendor: "Dahua",
       model: "MHDX_1016-C",
     };
     assert.equal(
       findUniqueStrongDiscoveryMatch(inventory, discovered),
       null,
-      \`O canal \${channel} não pode reutilizar o ID do canal anterior\`,
+      `O canal ${channel} não pode reutilizar o ID do canal anterior`,
     );
     inventory.push(camera({
-      id: \`cam-\${channel}\`,
+      id: `cam-${channel}`,
       siteId: "via-norte",
       siteName: "Mercado",
       name: discovered.name,
