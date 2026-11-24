@@ -127,6 +127,48 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
     .select("id").eq("organization_id",org).eq("branch_code",branch)
     .neq("state","committed").limit(1);
   if(outstanding.error)return {status:"manual_review",salesStored:0};
+  // Recover a transient validation/transport failure without skipping the
+  // original fiscal window. At most two automatic replays (three total claims).
+  // A genuinely invalid payload remains fail-closed for manual investigation.
+  const blocked=await admin.from("pdv_legal_sync_batches")
+    .select("id,attempt_count,failure_code,retry_after")
+    .eq("organization_id",org).eq("branch_code",branch)
+    .eq("state","exhausted").limit(1);
+  if(blocked.error)return {status:"manual_review",salesStored:0};
+  if(blocked.data?.length){
+    const batch=blocked.data[0];
+    const retryable=batch.failure_code==="invalid_payload" &&
+      Number(batch.attempt_count)<3 &&
+      !!batch.retry_after && Date.parse(String(batch.retry_after))<=now.getTime();
+    if(!retryable){
+      console.error("pdv_sync_requires_review",{
+        organizationId:org,branchId:branch,batchId:batch.id,
+        reason:batch.failure_code??"unknown",
+      });
+      return {status:"manual_review",salesStored:0};
+    }
+    // Optimistic conditions ensure a second cron cannot reset an active lease.
+    const reset=await admin.from("pdv_legal_sync_batches")
+      .update({state:"prepared",failure_code:null,retry_after:null})
+      .eq("id",batch.id).eq("organization_id",org).eq("branch_code",branch)
+      .eq("state","exhausted").eq("attempt_count",batch.attempt_count)
+      .eq("failure_code","invalid_payload").lte("retry_after",now.toISOString())
+      .select("id");
+    if(reset.error)return {status:"manual_review",salesStored:0};
+    if(!reset.data?.length)return idle();
+    console.warn("pdv_sync_retry_released",{
+      organizationId:org,branchId:branch,batchId:batch.id,
+      previousAttempts:batch.attempt_count,
+    });
+  }
+  const lastSuccess=checkpoint.data.last_successful_at
+    ? Date.parse(String(checkpoint.data.last_successful_at)):NaN;
+  if(Number.isFinite(lastSuccess) && now.getTime()-lastSuccess>30*60_000){
+    console.warn("pdv_sync_checkpoint_lag",{
+      organizationId:org,branchId:branch,
+      lagMinutes:Math.floor((now.getTime()-lastSuccess)/60_000),
+    });
+  }
   if(!outstanding.data?.length){
     const window=nextLivePdvWindow({
       activatedAt:String(activation.data),

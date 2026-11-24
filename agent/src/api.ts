@@ -221,6 +221,7 @@ export async function registerDiscoveredCamera(
   token: string,
   input: {
     suggestedName?: string | null;
+    occupiedCameraIds?: string[];
     vendor?: string | null;
     model?: string | null;
   },

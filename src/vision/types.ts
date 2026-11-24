@@ -49,6 +49,8 @@ export interface AnalyzeEventInput {
   frames: EventFrame[];
   localMetrics: EventLocalMetrics;
   planCode?: AnalysisPlanCode;
+  // Derived from the authorized analysis job; never supplied by the Agent.
+  trialRunId?: string | null;
   analysisMode?: VisionAnalysisMode;
   promptCacheKey?: string;
   routingDecision?: VisionRoutingDecision;

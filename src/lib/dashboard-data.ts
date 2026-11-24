@@ -33,6 +33,7 @@ export type CameraSummary = {
   motionOverlayMask: string;
   monitoringSchedule: Record<string, unknown>;
   thumbnailAssetId: string | null;
+  thumbnailCapturedAt: string | null;
   createdAt: string;
 };
 
@@ -568,6 +569,8 @@ export async function getOrganizationCameras(
 
   const thumbnailByCamera =
     new Map<string, string>();
+  const thumbnailDateByCamera =
+    new Map<string, string>();
 
   if (cameraIds.length) {
     const {
@@ -645,7 +648,7 @@ export async function getOrganizationCameras(
         error: preferredAssetsError,
       } = await supabase
         .from("storage_assets")
-        .select("id,camera_id")
+        .select("id,camera_id,captured_at")
         .eq(
           "organization_id",
           organizationId,
@@ -681,6 +684,12 @@ export async function getOrganizationCameras(
           ),
           String((asset as any).id),
         );
+        if ((asset as any).captured_at) {
+          thumbnailDateByCamera.set(
+            String((asset as any).camera_id),
+            String((asset as any).captured_at),
+          );
+        }
       }
     }
 
@@ -758,6 +767,12 @@ export async function getOrganizationCameras(
               (asset as any).id,
             ),
           );
+          if ((asset as any).captured_at) {
+            thumbnailDateByCamera.set(
+              cameraId,
+              String((asset as any).captured_at),
+            );
+          }
         }
       }
     }
@@ -848,6 +863,11 @@ export async function getOrganizationCameras(
 
       thumbnailAssetId:
         thumbnailByCamera.get(
+          String(row.id),
+        ) ?? null,
+
+      thumbnailCapturedAt:
+        thumbnailDateByCamera.get(
           String(row.id),
         ) ?? null,
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SpeedControlledVideo } from "@/src/components/video/speed-controlled-video";
 import { EventThumbnailImage } from "@/app/dashboard/events/event-thumbnail";
 import styles from "./vip-onboarding.module.css";
 
@@ -15,7 +16,7 @@ export function VipEventMedia({ imageId, clipId, title }: {
     <div className={styles.eventMedia}>
       {playing && clipId ? (
         <>
-          <video controls autoPlay playsInline preload="none"
+          <SpeedControlledVideo controls autoPlay playsInline preload="none"
             src={`/api/storage-assets/${clipId}`}
             poster={imageId ? `/api/storage-assets/${imageId}` : undefined}
             aria-label={`Vídeo: ${title}`} onError={() => setFailed(true)} />

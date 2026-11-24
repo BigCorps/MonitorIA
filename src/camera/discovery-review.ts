@@ -113,10 +113,45 @@ function overlapScore(left: string[], right: string[]) {
   return matches / Math.max(left.length, right.length);
 }
 
+/**
+ * Same DVR make/model is not sufficient identity across channels.
+ * The Windows/Linux Agent adds the channel number to suggestedName when
+ * several streams are found on one recorder. Preserve that number during
+ * deduplication so "Intelbras 1" cannot steal "Intelbras 2", "Intelbras 3"...
+ * even if manufacturer/model/name tokens otherwise look identical.
+ *
+ * This operates on the camera's *label* only. Credentials and video addresses
+ * remain inside the Agent. A renamed camera without a channel suffix cannot
+ * be matched by channel number; it is not rebound speculatively.
+ */
+function discoveryChannelSuffix(value: string | null | undefined): number | null {
+  const normalized = normalizeDiscoveryText(value);
+  const match = normalized.match(/(?:^|\s)(\d{1,2})$/);
+  return match ? Number(match[1]) : null;
+}
+
+export function distinctDiscoveredDvrChannels(
+  cameraName: string,
+  signalName: string | null | undefined,
+): boolean {
+  const channel = discoveryChannelSuffix(signalName);
+  const knownChannel = discoveryChannelSuffix(cameraName);
+  // A numbered DVR channel must never be merged into a legacy generic
+  // camera label ("Intelbras"). That was the remaining regression after
+  // guarding only "Intelbras 1" versus "Intelbras 2".
+  // When both names are unnumbered, preserve the existing matching logic.
+  return (channel !== null || knownChannel !== null) && channel !== knownChannel;
+}
+
 export function discoveryCameraMatchScore(
   camera: DiscoveryInventoryCamera,
   signal: DiscoverySignal,
 ) {
+  // A DVR can expose 8–32 physical channels sharing its make and model.
+  // Never reuse one channel's camera ID for a different explicitly numbered
+  // channel, even when the remaining words and device model are identical.
+  if (distinctDiscoveredDvrChannels(camera.name, signal.name)) return 0;
+
   const cameraName = normalizeDiscoveryText(camera.name);
   const description = normalizeDiscoveryText(camera.description);
   const haystack = `${cameraName} ${description}`.trim();
@@ -197,11 +232,31 @@ export function mappingIsOperational(mapping: DiscoveryCameraMapping) {
   return mapping.enabled && mapping.agentStatus !== "disabled";
 }
 
+/** A Windows Agent can exclude links it has already assigned to other streams. */
+export function excludeOccupiedDiscoveryMappings(
+  cameras: DiscoveryInventoryCamera[],
+  occupiedCameraIds: string[],
+  agent: { id: string; siteId: string },
+) {
+  if (!occupiedCameraIds.length) return cameras;
+  const occupied = new Set(occupiedCameraIds);
+  return cameras.filter((camera) => !(
+    occupied.has(camera.id) &&
+    camera.siteId === agent.siteId &&
+    camera.mappings.some((mapping) => mapping.agentId === agent.id && mappingIsOperational(mapping)) &&
+    !camera.mappings.some((mapping) => mapping.agentId !== agent.id && mappingIsOperational(mapping))
+  ));
+}
+
 export function chooseReusableDiscoveryCamera(
   cameras: DiscoveryInventoryCamera[],
   signal: DiscoverySignal,
 ) {
   const reusable = cameras.filter((camera) => {
+    // Do not fall back to an unnumbered orphan when a DVR exposes an
+    // explicitly numbered channel. Only a matching numbered channel can
+    // be reused; otherwise a new camera row must be created.
+    if (distinctDiscoveredDvrChannels(camera.name, signal.name)) return false;
     if (camera.status === "disabled") return false;
     if (camera.sourceKind === "local_recording") return false;
     return !camera.mappings.some(mappingIsOperational);

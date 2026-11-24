@@ -14,6 +14,10 @@ import type {
   VisualStateObservation,
 } from "@/src/contracts/visual-state";
 import { normalizeVisualStateObservations } from "@/src/vision/visual-state";
+import {
+  assessViaNorteGesture,
+  type GestureFrame,
+} from "@/src/lib/via-norte-temporal-gesture";
 
 export const EVENT_REVIEW_CONFIDENCE_THRESHOLD = 0.35;
 export const CHILD_SAFETY_REVIEW_THRESHOLD = 0.6;
@@ -199,5 +203,188 @@ export function guardDreamsPdvUnverifiedObjectChange(
     reviewReasons:uniqueReviewReasons([...event.reviewReasons,"pdv_unverified_object_change"]),
     tags:uniqueTags([...event.tags,"pdv_visual_unverified"]),
     sceneComplexity:{...event.sceneComplexity,simultaneousActionCount:0},
+  });
+}
+
+
+// Via Norte pilot: record ONLY observed product-consumption, opening or
+// concealment interactions. A headline or speculative summary does not
+// establish evidence; the model repeatedly labeled stationary yellow packs
+// as removed/consumed. Other cameras and their policies are unchanged.
+const VIA_NORTE_ORGANIZATION_ID = "85cae213-d3eb-4e91-abea-b6db7be4f866";
+const VIA_NORTE_COUNTER_CAMERA_ID = "9237b444-7901-47ba-bbce-05b519cec44f";
+
+const VIA_NORTE_ROUTINE_EVENT_TYPES = new Set([
+  "object_moved", "object_removed", "object_appeared",
+  "person_present", "person_entered", "person_exited",
+  "other", "unusual_activity", "scene_change", "zone_intrusion",
+]);
+
+function normalizedCounterText(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function hasObservedLossPreventionAction(description: string): boolean {
+  const text = normalizedCounterText(description);
+  const product = /\b(produt|mercador|item|embalag|pacot|aliment|comid|bebid|garraf|lacre|lata\b|refrigerant|suco|agua|liquid|lanch|biscoit|salgad|chocolat)/;
+  if (!product.test(text)) return false;
+
+  // Speculation, denial and general handling are not confirmations.
+  // Descriptions without concrete actions are discarded. Review flags and
+  // event titles never override this gate.
+  if (/\b(sem evidencia|nao ha evidencia|nenhuma evidencia|sem sinais|sem indicio|nao foi possivel confirmar|possivelmente|potencialmente|parece|parecem|supostamente|talvez|poderia|apenas expost|so expost)\b/.test(text)) {
+    return false;
+  }
+
+  const consumption = /\b(consumiu|consumindo|consome|consumindo-se|ingeriu|ingerindo|ingere|comeu|comendo|comia|bebeu|bebendo|bebia|tomando|tomou|provou)\b/;
+  const opened = /\b(abriu|abrindo|abre|abriram|abrindo-se|desembalou|desembalando|violou|violando|rasgou|rasgando|rompeu|rompendo)\b/;
+  if (consumption.test(text) || opened.test(text)) return true;
+
+  const hide = /\b(escondeu|escondendo|esconde|ocultou|ocultando|oculta)\b/;
+  const body = /\b(roupa|corpo|bolsa|mochila|ecobag|capacete|sacola pessoal|carrinho de bebe|carrinho infantil)\b/;
+  if (hide.test(text) && body.test(text)) return true;
+
+  const place = /\b(coloca|colocou|colocando|colocado|colocada|guarda|guardou|guardando|guardado|guardada|insere|inseriu|inserindo|introduz|introduziu|introduzindo|enfia|enfiou|enfiando|transfere|transferiu|transferindo|poe|pos|puseram)\b/;
+  const intoContainer = /\b(dentro|na|no|em|para|sob|debaixo|embaixo)\b.{0,48}\b(bolsa|mochila|ecobag|capacete|sacola pessoal|carrinho de bebe|carrinho infantil|roupa)\b/;
+  return place.test(text) && intoContainer.test(text);
+}
+
+export function isViaNorteUnverifiedCounterClaim(input: Readonly<{
+  organizationId: string;
+  cameraId: string;
+  primaryEventType: string;
+  headline: string;
+  summary: string;
+  observations?: readonly string[];
+  corroboratingEvidence?: readonly string[];
+  hasEntityRelations?: boolean;
+}>): boolean {
+  if (
+    input.organizationId !== VIA_NORTE_ORGANIZATION_ID ||
+    input.cameraId !== VIA_NORTE_COUNTER_CAMERA_ID ||
+    !VIA_NORTE_ROUTINE_EVENT_TYPES.has(input.primaryEventType)
+  ) return false;
+
+  // At analysis time, use observations and explicit structured evidence,
+  // NEVER headline or summary: either may be speculative or contradictory.
+  // Historical rows lack observations in this query, so evaluate their
+  // summary alone to avoid feeding old hallucinations to the next prompt.
+  const evidence = input.observations === undefined
+    ? [input.summary]
+    : [...input.observations, ...(input.corroboratingEvidence ?? [])];
+  return !evidence.some(hasObservedLossPreventionAction);
+}
+
+export function guardViaNorteUnverifiedCounterMovement(
+  event: AnalyzedEvent,
+  scope: Readonly<{organizationId: string; cameraId: string}>,
+): AnalyzedEvent {
+  const evidence = event.entityRelations
+    .filter((relation) =>
+      relation.confidence >= 0.65 &&
+      ["opens", "places", "carries", "removes", "hands_object_to"].includes(relation.relationType),
+    )
+    .map((relation) => relation.description);
+  const stateEvidence = event.stateObservations
+    .filter((state) => state.transitionVisible && state.confidence >= 0.65)
+    .map((state) => state.description);
+  if (!isViaNorteUnverifiedCounterClaim({
+    ...scope,
+    primaryEventType: event.primaryEventType,
+    headline: event.headline,
+    summary: event.summary,
+    observations: event.observations.map((observation) => observation.description),
+    corroboratingEvidence: [...evidence, ...stateEvidence],
+  })) return event;
+
+  return AnalyzedEventSchema.parse({
+    ...event,
+    primaryEventType: "no_relevant_change",
+    headline: "Sem atividade de prevenção de perdas comprovada",
+    summary: "As observações não demonstram consumo, abertura ou ocultação de mercadorias. Presença e movimentação rotineiras não são acontecimentos de prevenção de perdas.",
+    observations: [],
+    objects: [],
+    people: [],
+    zoneIds: [],
+    confidence: 1,
+    requiresReview: false,
+    reviewReasons: [],
+    tags: uniqueTags([...event.tags, "via_norte_routine_counter_filtered"]),
+    sceneComplexity: { ...event.sceneComplexity, simultaneousActionCount: 0 },
+  });
+}
+
+
+/**
+ * Secondary evidence gate for the Via Norte pilot. All frames were already
+ * collected by the Agent; only this camera receives up to 3 frames in a
+ * single vision call. This guard verifies a structured temporal gesture,
+ * not the intent to steal or whether the item was paid for.
+ */
+export function guardViaNorteTemporalGesture(
+  event: AnalyzedEvent,
+  scope: Readonly<{
+    organizationId: string;
+    cameraId: string;
+    frames: readonly GestureFrame[];
+  }>,
+): AnalyzedEvent {
+  if (
+    scope.organizationId !== VIA_NORTE_ORGANIZATION_ID ||
+    scope.cameraId !== VIA_NORTE_COUNTER_CAMERA_ID ||
+    event.primaryEventType === "no_relevant_change"
+  ) return event;
+
+  const decision = assessViaNorteGesture({
+    frames: scope.frames,
+    observations: event.observations,
+    entityRelations: event.entityRelations,
+    people: event.people,
+    objects: event.objects,
+  });
+
+  if (decision.status !== "confirmed" || !decision.kind) {
+    return AnalyzedEventSchema.parse({
+      ...event,
+      primaryEventType: "no_relevant_change",
+      headline: "Ação sobre mercadoria não confirmada nos quadros",
+      summary: "Os quadros não apresentaram uma sequência verificável entre pessoa, produto e ação de consumo, abertura ou possível ocultação. Atendimento normal não gera alerta.",
+      observations: [],
+      people: [],
+      objects: [],
+      zoneIds: [],
+      confidence: 1,
+      requiresReview: false,
+      reviewReasons: [],
+      tags: uniqueTags([...event.tags, "via_norte_temporal_evidence_rejected", decision.reason]),
+      sceneComplexity: { ...event.sceneComplexity, simultaneousActionCount: 0 },
+    });
+  }
+
+  const headline = decision.kind === "consumption"
+    ? "Consumo de produto observado — revisar"
+    : decision.kind === "opening"
+      ? "Embalagem aberta durante atendimento — revisar"
+      : "Possível ocultação de produto — revisar evidências";
+  // Remove generic unsupported titles/summaries: use only the observed
+  // action(s) that actually passed the temporal evidence gate.
+  const descriptions = event.observations
+    .filter(observation =>
+      decision.evidenceOffsets.includes(observation.offsetSeconds))
+    .map(observation => observation.description);
+  return AnalyzedEventSchema.parse({
+    ...event,
+    primaryEventType: "unusual_activity",
+    headline,
+    summary: descriptions.join(" | ").slice(0, 800) ||
+      "Interação com mercadoria observada em momentos distintos; revisar as imagens.",
+    requiresReview: true,
+    reviewReasons: uniqueReviewReasons([
+      ...event.reviewReasons,
+      "via_norte_temporal_gesture_requires_human_review",
+    ]),
+    tags: uniqueTags([
+      ...event.tags, "via_norte_temporal_gesture_verified", "gesture_" + decision.kind,
+    ]),
   });
 }

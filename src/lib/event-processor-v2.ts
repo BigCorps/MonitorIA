@@ -2,7 +2,7 @@ import { VisionRecoveryError } from "@/src/vision/openai-provider";
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
-import { guardDreamsPdvUnverifiedObjectChange, normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
+import { guardDreamsPdvUnverifiedObjectChange, guardViaNorteTemporalGesture, guardViaNorteUnverifiedCounterMovement, isViaNorteUnverifiedCounterClaim, normalizeAnalyzedEventZones } from "@/src/lib/event-analysis";
 import { persistAnalysisRoutingDecision } from "@/src/lib/analysis-routing";
 import { persistEventVehicleAppearanceAndContinuity } from "@/src/lib/event-vehicle-continuity";
 import { persistEventPersonAppearanceAndContinuity } from "@/src/lib/event-continuity";
@@ -263,7 +263,7 @@ export async function processMonitoriaEventCore(
     // idempotentes que podem ter ficado depois do commit.
     const { data: committedJob } = await supabase
       .from("analysis_jobs")
-      .select("status,last_error")
+      .select("status,last_error,trial_run_id")
       .eq("id", analysisJobId)
       .maybeSingle();
     if (committedJob?.status === "completed") {
@@ -507,6 +507,8 @@ export async function processMonitoriaEventCore(
 
       const visionInput: AnalyzeEventInput = {
         organizationId,
+        // DB entitlement trigger establishes trial_run_id; never trust Agent flags.
+        trialRunId: committedJob?.trial_run_id ? String(committedJob.trial_run_id) : null,
         eventId: String(ingestion.agent_event_id),
         startedAt,
         endedAt,
@@ -517,6 +519,13 @@ export async function processMonitoriaEventCore(
         analysisMode: visionPlan.mode,
         promptCacheKey: cacheKey,
         recentOperationalContext: (recentEventsResult.data ?? [])
+          .filter((pastEvent: any) => !isViaNorteUnverifiedCounterClaim({
+            organizationId,
+            cameraId,
+            primaryEventType: String(pastEvent.primary_event_type ?? ""),
+            headline: String(pastEvent.headline ?? ""),
+            summary: String(pastEvent.summary ?? ""),
+          }))
           .reverse()
           .map((event: any) => ({
             startedAt: String(event.started_at),
@@ -582,13 +591,26 @@ export async function processMonitoriaEventCore(
       finalAnalysis = outcome.final;
       finalAttemptRole = outcome.attempts.at(-1)?.role ?? "primary";
       normalizedEvent = sanitizePostgresJson(
-        guardDreamsPdvUnverifiedObjectChange(
-          normalizeAnalyzedEventZones(
-            finalAnalysis.event,
-            allowedZones,
-            cameraProfile.visualEntities,
+        guardViaNorteTemporalGesture(
+          guardViaNorteUnverifiedCounterMovement(
+            guardDreamsPdvUnverifiedObjectChange(
+              normalizeAnalyzedEventZones(
+                finalAnalysis.event,
+                allowedZones,
+                cameraProfile.visualEntities,
+              ),
+              {organizationId,cameraId},
+            ),
+            {organizationId,cameraId},
           ),
-          {organizationId,cameraId},
+          {
+            organizationId,
+            cameraId,
+            frames: visionInput.frames.map((frame) => ({
+              label: frame.label,
+              capturedAt: frame.capturedAt,
+            })),
+          },
         ),
       ) as typeof finalAnalysis.event;
       finalAnalysis = { ...finalAnalysis, event: normalizedEvent };

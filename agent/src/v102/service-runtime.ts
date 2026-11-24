@@ -901,7 +901,9 @@ export function installV102Runtime() {
   proto.syncMonitoring = syncMonitoringV102;
   proto.tickQueue = tickQueueV102;
   proto.tickHeartbeat = tickHeartbeatV102;
-  proto.runDiscovery = runDiscoveryV102;
+  // Windows uses the bounded physical-channel scan in AgentService. Keep the
+  // existing discovery entry point for Linux installations.
+  if (process.platform !== "win32") proto.runDiscovery = runDiscoveryV102;
 
   const originalStart = proto.start;
   proto.start = async function(this: V102Service, ...args: any[]) {

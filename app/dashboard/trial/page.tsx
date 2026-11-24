@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { formatBrl } from "@/src/billing/pricing";
 import { InstallerPlatformActions } from "@/src/components/installer-platform-actions";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
@@ -25,6 +24,7 @@ import {
 } from "./actions";
 import { TrialAutoRefresh } from "./trial-auto-refresh";
 import { TrialCountdown } from "./trial-countdown";
+import { TrialCameraPreview } from "./trial-camera-preview";
 import { StandardTrialEvents } from "./standard-trial-events";
 import { StandardTrialAssistantPanel } from "./sales/standard-trial-assistant-panel";
 import styles from "./trial.module.css";
@@ -70,7 +70,7 @@ function CameraSelection({
 
   return (
     <div className={styles.cameraGrid}>
-      {cameras.map((camera, index) => {
+      {cameras.map((camera) => {
         const ready = camera.readiness.ready;
         const inputId = `trial-camera-${camera.id}`;
 
@@ -81,12 +81,15 @@ function CameraSelection({
               type="radio"
               name="camera_id"
               value={camera.id}
-              defaultChecked={
-                selectedId ? selectedId === camera.id : index === 0
-              }
+              defaultChecked={selectedId === camera.id}
               required
             />
             <span className={styles.selectionMark} aria-hidden="true" />
+            <TrialCameraPreview
+              cameraName={camera.name}
+              assetId={camera.thumbnailAssetId}
+              capturedAt={camera.thumbnailCapturedAt}
+            />
             <div>
               <span className={styles.cardEyebrow}>{camera.siteName}</span>
               <strong>{camera.name}</strong>
@@ -207,9 +210,6 @@ export default async function TrialPage({ searchParams }: Props) {
 
   const trial = data.trial;
   const camera = selectedCamera(data.cameras, trial);
-  const selectedPlan = trial?.selectedPlanCode
-    ? data.plans.find((plan) => plan.code === trial.selectedPlanCode) ?? null
-    : null;
   const readyToStart =
     trial?.status === "ready" && Boolean(camera?.readiness.ready);
   const recordingSelected = camera?.sourceKind === "local_recording";
@@ -236,7 +236,7 @@ export default async function TrialPage({ searchParams }: Props) {
             </span>
             <h1>Veja a MonitorIA trabalhando na sua própria câmera</h1>
             <p>
-              Escolha uma câmera e qualquer modo. O sistema analisará
+              Escolha uma câmera. Durante o teste, a MonitorIA usará a análise mais completa para examinar
               acontecimentos reais durante 24 horas e manterá os resultados
               disponíveis por mais sete dias.
             </p>
@@ -305,8 +305,8 @@ export default async function TrialPage({ searchParams }: Props) {
                 </p>
               ) : (
                 <p>
-                  A câmera já está pronta. Depois de iniciado, a câmera e o modo
-                  ficam bloqueados. Mantenha o computador e o Agent ligados.
+                  A câmera já está pronta. O teste usa análise intensiva e, depois de iniciado, a câmera
+                  fica bloqueada. Mantenha o computador e o Agent ligados.
                 </p>
               )}
             </div>
@@ -337,6 +337,9 @@ export default async function TrialPage({ searchParams }: Props) {
                   </div>
                   <strong>1 de {data.cameras.length}</strong>
                 </div>
+                <p>
+                  Escolha a câmera que deseja testar. Nenhuma câmera é selecionada automaticamente.
+                </p>
                 <CameraSelection
                   cameras={data.cameras}
                   selectedId={trial?.cameraId ?? null}
@@ -346,57 +349,21 @@ export default async function TrialPage({ searchParams }: Props) {
               <section className={styles.setupSection}>
                 <div className={styles.sectionHeading}>
                   <div>
-                    <span>PASSO 2</span>
-                    <h2>Escolha o modo que deseja experimentar</h2>
+                    <span>QUALIDADE MÁXIMA</span>
+                    <h2>Análise Intensiva incluída no teste gratuito</h2>
                   </div>
-                  <strong>Qualquer plano</strong>
+                  <strong>Sem escolher plano agora</strong>
                 </div>
-
-                <div className={styles.planGrid}>
-                  {data.plans.map((plan, index) => {
-                    const inputId = `trial-plan-${plan.code}`;
-                    return (
-                      <label className={styles.planCard} htmlFor={inputId} key={plan.code}>
-                        <input
-                          id={inputId}
-                          type="radio"
-                          name="plan_code"
-                          value={plan.code}
-                          defaultChecked={
-                            trial?.selectedPlanCode
-                              ? trial.selectedPlanCode === plan.code
-                              : index === 0
-                          }
-                          required
-                        />
-                        <span className={styles.selectionMark} aria-hidden="true" />
-                        <span className={styles.cardEyebrow}>
-                          {plan.code === "intensive" ? "MAIS COMPLETO" : "MODO"}
-                        </span>
-                        <strong>{plan.displayName}</strong>
-                        <p>{plan.shortDescription}</p>
-                        <div className={styles.planPrice}>
-                          <span>{formatBrl(plan.amountCents)}</span>
-                          <small>/câmera após o teste</small>
-                        </div>
-                        <ul>
-                          <li>{plan.longTermKeyframes} imagem(ns) por evento</li>
-                          <li>Histórico pesquisável por 365 dias</li>
-                          <li>
-                            {plan.clipEnabled
-                              ? "Vídeo do acontecimento inteiro"
-                              : "Análise por imagens selecionadas"}
-                          </li>
-                        </ul>
-                      </label>
-                    );
-                  })}
-                </div>
+                <p>
+                  Durante o teste, a MonitorIA usa o modo de análise mais completo
+                  para mostrar os detalhes dos acontecimentos. Após a demonstração,
+                  você escolhe o pacote que melhor atende à sua necessidade.
+                </p>
               </section>
 
               {data.canManage && data.cameras.length ? (
                 <button className={styles.primaryButton} type="submit">
-                  Salvar câmera e modo
+                  Preparar minha câmera para o teste
                 </button>
               ) : null}
             </form>
@@ -413,7 +380,7 @@ export default async function TrialPage({ searchParams }: Props) {
                 <span>ANÁLISE AO VIVO</span>
                 <h2>{camera?.name ?? "Câmera do teste"}</h2>
                 <p>
-                  Modo {selectedPlan?.displayName ?? trial.selectedPlanCode}.
+                  Análise Intensiva de demonstração.
                   O Agent será bloqueado automaticamente ao chegar ao horário
                   final, inclusive pelo servidor.
                 </p>
@@ -447,7 +414,7 @@ export default async function TrialPage({ searchParams }: Props) {
 
             {trial.explorationEndsAt && new Date(trial.explorationEndsAt).getTime() > Date.now() ? (
               <div className={styles.standardTrialWorkspace}>
-                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} />
+                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} cameraId={trial.cameraId} captureStartedAt={trial.captureStartedAt} />
                 <StandardTrialAssistantPanel
                   initialRemaining={data.allowance?.remainingInteractions ??
                     Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
@@ -500,7 +467,7 @@ export default async function TrialPage({ searchParams }: Props) {
 
             {trial.explorationEndsAt && new Date(trial.explorationEndsAt).getTime() > Date.now() ? (
               <div className={styles.standardTrialWorkspace}>
-                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} />
+                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} cameraId={trial.cameraId} captureStartedAt={trial.captureStartedAt} />
                 <StandardTrialAssistantPanel
                   initialRemaining={data.allowance?.remainingInteractions ??
                     Math.max(0, trial.interactionLimit - trial.interactionsUsed)}

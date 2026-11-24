@@ -131,7 +131,8 @@
 }
 
 .cameraGrid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* One row per camera keeps the real scene large enough to identify. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .planGrid {
@@ -153,7 +154,50 @@
 .cameraCard {
   align-items: center;
   gap: 14px;
-  padding: 18px;
+  min-height: 144px;
+  padding: 14px 18px;
+}
+
+.trialCameraPreview {
+  display: flex;
+  flex: 0 0 170px;
+  flex-direction: column;
+  gap: 5px;
+  width: 170px;
+  max-width: 100%;
+}
+
+.trialCameraPreviewFrame {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #e2e8f0;
+}
+
+.trialCameraPreviewFrame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.trialCameraPreviewFallback {
+  padding: 8px;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+.trialCameraPreviewCaption {
+  color: #475569;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  text-align: center;
 }
 
 .planCard {
@@ -717,6 +761,13 @@
 
   .cameraCard {
     align-items: flex-start;
+    flex-wrap: wrap;
+    padding-top: 40px;
+  }
+
+  .trialCameraPreview {
+    flex-basis: 128px;
+    width: 128px;
   }
 
   .readyBadge,
@@ -828,4 +879,68 @@
   .liveInstallationSteps {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* Read-only trial activity samples are NOT security events. */
+.standardActivityStatus {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid #c9e9df;
+  border-radius: 12px;
+  background: #f0faf6;
+}
+.standardActivityStatus strong {
+  color: #08745f;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.standardActivityStatus p,
+.standardActivitySection > p {
+  color: #4f746a;
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 0;
+}
+.standardActivityStatus small {
+  color: #58786f;
+  font-size: 11px;
+}
+.standardActivitySection {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 20px;
+  border: 1px solid #e2ebe8;
+  border-radius: 13px;
+  background: #fcfefd;
+}
+.standardActivitySection h4 {
+  margin: 0;
+  font-size: 15px;
+  color: #18463a;
+}
+.standardActivityList {
+  display: grid;
+  gap: 9px;
+}
+.standardActivityItem {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 13px;
+  align-items: center;
+  padding: 11px;
+  background: #f8fcfa;
+  border: 1px solid #e2ebe8;
+  border-radius: 12px;
+  min-width: 0;
+}
+.standardActivityLabel {
+  color: #08745f !important;
+  font-weight: 750;
+}
+@media (max-width: 480px) {
+  .standardActivityItem { grid-template-columns: 74px minmax(0, 1fr); gap: 10px; padding: 10px; }
 }

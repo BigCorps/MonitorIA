@@ -66,7 +66,7 @@ test("dashboard continua reproduzindo e baixando preserved_clip", async () => {
   assert.match(detail, /kind === "preserved_clip"/);
   assert.match(media, /▶ Assistir vídeo/);
   assert.match(media, /↓ Baixar vídeo/);
-  assert.match(media, /<video/);
+  assert.match(media, /<SpeedControlledVideo/);
   assert.match(media, /\/api\/storage-assets\/\$\{clip\.id\}/);
 });
 
