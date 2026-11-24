@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: {persist-credentials: false}
+      - name: Validate Windows-only temporary-public draft safeguards
+        run: bash scripts/test-v107-public-bridge.sh
       - name: Verify exact source and release key
         env:
           RELEASE_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
