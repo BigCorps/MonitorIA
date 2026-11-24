@@ -336,3 +336,12 @@ test("não reaproveita câmera órfã genérica para um canal numerado do mesmo 
     model: "MHDX_1016-C",
   })?.camera.id, orphan.id, "O mesmo aparelho sem número mantém sua compatibilidade");
 });
+
+test("busca móvel permite conferir resultado concluído sem repetir varredura", async () => {
+  const panel = await readFile(
+    new URL("../app/dashboard/cameras/discovery/discovery-panel.tsx", import.meta.url), "utf8",
+  );
+  assert.match(panel, /Atualizar resultado/);
+  assert.match(panel, /setStatus\(await getDiscoveryStatusAction\(current\)\)/);
+  assert.match(panel, /Parar a busca/);
+});
