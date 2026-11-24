@@ -315,6 +315,24 @@ export function DiscoveryPanel({
         <button
           type="button"
           className={styles.secondary}
+          onClick={async () => {
+            // Mobile browsers may pause timer polling while the discovery
+            // completes on the Agent. Refresh only the saved run result;
+            // never initiate another scan.
+            const current = runIdRef.current;
+            if (!current) return;
+            try {
+              setStatus(await getDiscoveryStatusAction(current));
+            } catch {
+              // Keep the existing progress and allow the next poll/retry.
+            }
+          }}
+        >
+          Atualizar resultado
+        </button>
+        <button
+          type="button"
+          className={styles.secondary}
           onClick={() => {
             const current = runIdRef.current;
             if (current) void cancelDiscoveryAction(current);
