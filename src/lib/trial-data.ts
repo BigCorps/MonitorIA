@@ -320,6 +320,8 @@ export async function getTrialDashboardData(
         .select("id", { count: "exact", head: true })
         .eq("organization_id", organizationId)
         .eq("trial_run_id", trial.id)
+        .eq("camera_id", trial.cameraId ?? "00000000-0000-0000-0000-000000000000")
+        .gte("started_at", trial.captureStartedAt ?? new Date().toISOString())
         .is("deleted_at", null),
     ]);
 
