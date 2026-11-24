@@ -111,7 +111,7 @@ test("tela PDV usa a mesma experiência de imagem/vídeo dos eventos comuns e do
   read("app/api/pdv/sale-clips/[clipId]/route.ts"),
  ]);
  assert.match(media,/from "\.\.\/\[eventId\]\/event-detail\.module\.css"/);
- assert.match(media,/<video controls/);
+ assert.match(media,/<SpeedControlledVideo controls/);
  assert.match(media,/▶ Assistir vídeo/);
  assert.match(media,/Baixar vídeo/);
  assert.match(media,/downloadUrl/);
