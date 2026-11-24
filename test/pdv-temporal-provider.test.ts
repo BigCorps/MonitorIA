@@ -46,25 +46,44 @@ test("deadline aborts once and absent usage is unknown rather than zero",async()
  assert.equal(result.reason,"timeout");assert.equal(calls,1);assert.equal(result.usage.status,"unknown");assert.equal(result.usage.inputTokens,null);assert.equal(result.usage.estimatedCostUsd,null);
 });
 
-test("64 server-authorized frames are sampled to 16 with immutable evidence identifiers and no complete-coverage claim",async()=>{
+test("64 server-authorized frames are sampled to 24 with immutable evidence identifiers and no complete-coverage claim",async()=>{
  const idFor=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const frames=Array.from({length:64},(_,i)=>({evidenceId:idFor(i+1),sequence:i,offsetMs:i*100}));
  const clip={...sequence,endedAt:"2026-10-28T12:00:06.400Z",coverage:{sessionComplete:false,maximumGapMs:100},frames};
  const inputs=frames.map(f=>({evidenceId:f.evidenceId,dataUrl:image}));
  const indices=selectPdvVisionFrameIndices(64);
- assert.equal(indices.length,16);assert.equal(indices[0],0);assert.equal(indices[15],63);
+ assert.equal(indices.length,24);assert.equal(indices[0],0);assert.equal(indices[23],63);
  let request:any;
  const result=await analyzePdvTemporalSequence(clip,inputs,{client:client(async body=>{request=body;return response();})});
  assert.equal(result.status,"completed");
  const content=request.messages[1].content as Array<{type:string;text?:string;image_url?:{url:string;detail:string}}>;
- assert.equal(content.filter(c=>c.type==="image_url").length,16);
+ assert.equal(content.filter(c=>c.type==="image_url").length,24);
  assert.equal(content.filter(c=>c.type==="image_url").every(c=>c.image_url?.detail==="low"),true);
  assert.deepEqual(content.filter(c=>c.type==="text").slice(1).map(c=>JSON.parse(c.text!).evidenceId),indices.map(i=>frames[i]!.evidenceId));
  assert.equal(JSON.parse(content[0]!.text!).frameSampleOnly,true);
  assert.equal(JSON.parse(content[0]!.text!).totalSourceFrames,64);
- assert.equal(JSON.parse(content[0]!.text!).sampledFrames,16);
+ assert.equal(JSON.parse(content[0]!.text!).sampledFrames,24);
  assert.equal(result.usage.provider,"openai");
 });
+test("irregular fiscal sampling follows real timestamps without inventing coverage",async()=>{
+ const offsets=[0,10,20,30,40,50,60,70,1000,2000,3000,4000];
+ assert.deepEqual(selectPdvVisionFrameIndices(offsets.length,5,offsets),[0,8,9,10,11]);
+ assert.throws(()=>selectPdvVisionFrameIndices(12,5,[0,0,...offsets.slice(2)]),/frame_limit_invalid/);
+ const ids=offsets.map((_,i)=>`00000000-0000-4000-8000-${String(i+1).padStart(12,"0")}`);
+ const frames=offsets.map((offsetMs,i)=>({evidenceId:ids[i]!,sequence:i,offsetMs}));
+ const sampledSequence={...sequence,endedAt:"2026-10-28T12:00:04.000Z",
+   coverage:{sessionComplete:false,maximumGapMs:1000},frames};
+ const items=frames.map(frame=>({evidenceId:frame.evidenceId,dataUrl:image}));
+ let payload:any;
+ const result=await analyzePdvTemporalSequence(sampledSequence,items,{client:client(async body=>{payload=body;return response();})});
+ assert.equal(result.status,"completed");
+ const sent=payload.messages[1].content.filter((part:any)=>part.type==="text").slice(1).map((part:any)=>JSON.parse(part.text).evidenceId);
+ // All source images fit this small case; original order and incomplete coverage remain.
+ assert.deepEqual(sent,ids);
+ assert.equal(JSON.parse(payload.messages[1].content[0].text).frameSampleOnly,true);
+ assert.equal(JSON.parse(payload.messages[1].content[0].text).coverage.sessionComplete,false);
+});
+
 test("OpenAI cost estimate is conservative about missing tokens and cache bounds",()=>{
  assert.equal(estimatePdvOpenAiCostUsd(200,100,30),.000026);
  // Last live OpenAI pilot: 5,760 input + 40 output tokens; Luna should cost
