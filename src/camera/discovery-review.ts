@@ -126,7 +126,7 @@ function overlapScore(left: string[], right: string[]) {
  */
 function discoveryChannelSuffix(value: string | null | undefined): number | null {
   const normalized = normalizeDiscoveryText(value);
-  const match = normalized.match(/(?:^|\\s)(\\d{1,2})$/);
+  const match = normalized.match(/(?:^|\s)(\d{1,2})$/);
   return match ? Number(match[1]) : null;
 }
 
