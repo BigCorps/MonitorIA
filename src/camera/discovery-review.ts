@@ -136,7 +136,11 @@ export function distinctDiscoveredDvrChannels(
 ): boolean {
   const channel = discoveryChannelSuffix(signalName);
   const knownChannel = discoveryChannelSuffix(cameraName);
-  return channel !== null && knownChannel !== null && channel !== knownChannel;
+  // A numbered DVR channel must never be merged into a legacy generic
+  // camera label ("Intelbras"). That was the remaining regression after
+  // guarding only "Intelbras 1" versus "Intelbras 2".
+  // When both names are unnumbered, preserve the existing matching logic.
+  return (channel !== null || knownChannel !== null) && channel !== knownChannel;
 }
 
 export function discoveryCameraMatchScore(
@@ -233,6 +237,10 @@ export function chooseReusableDiscoveryCamera(
   signal: DiscoverySignal,
 ) {
   const reusable = cameras.filter((camera) => {
+    // Do not fall back to an unnumbered orphan when a DVR exposes an
+    // explicitly numbered channel. Only a matching numbered channel can
+    // be reused; otherwise a new camera row must be created.
+    if (distinctDiscoveredDvrChannels(camera.name, signal.name)) return false;
     if (camera.status === "disabled") return false;
     if (camera.sourceKind === "local_recording") return false;
     return !camera.mappings.some(mappingIsOperational);

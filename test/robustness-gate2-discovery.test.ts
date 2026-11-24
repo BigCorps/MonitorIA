@@ -271,3 +271,77 @@ test("canal de DVR diferente não é correspondência forte mesmo com fabricante
     model: "MHDX_1016-C",
   })?.camera.id, existing.id);
 });
+
+test("regressão Via Norte: canais numerados não reutilizam a câmera Intelbras sem número", () => {
+  const generic = camera({
+    id: "camera-intelbras-legada",
+    siteId: "via-norte",
+    siteName: "Supermercado",
+    name: "Intelbras",
+    description: "Encontrada automaticamente pelo Agent · Dahua MHDX_1016-C",
+    mappings: [{
+      agentId: "desktop-via-norte",
+      agentSiteId: "via-norte",
+      agentName: "DESKTOP-ST1RRR1",
+      agentStatus: "online",
+      enabled: true,
+    }],
+  });
+
+  const inventory = [generic];
+  for (let channel = 1; channel <= 16; channel++) {
+    const signal = {
+      name: `Intelbras ${channel}`,
+      vendor: "Dahua",
+      model: "MHDX_1016-C",
+    };
+    assert.equal(
+      findUniqueStrongDiscoveryMatch(inventory, signal),
+      null,
+      `Canal ${channel} não pode herdar o ID do cadastro Intelbras genérico`,
+    );
+    inventory.push(camera({
+      id: `intelbras-channel-${channel}`,
+      siteId: "via-norte",
+      siteName: "Supermercado",
+      name: signal.name,
+      description: generic.description,
+      mappings: generic.mappings,
+    }));
+    assert.equal(
+      findUniqueStrongDiscoveryMatch(inventory, signal)?.camera.id,
+      `intelbras-channel-${channel}`,
+      "Repetir a busca deve reconhecer apenas o mesmo canal",
+    );
+  }
+});
+
+test("não reaproveita câmera órfã genérica para um canal numerado do mesmo DVR", () => {
+  const orphan = camera({
+    id: "generic-orphan",
+    siteId: "via-norte",
+    siteName: "Supermercado",
+    name: "Intelbras",
+    description: "Dahua MHDX_1016-C",
+    mappings: [],
+  });
+  assert.equal(chooseReusableDiscoveryCamera([orphan], {
+    name: "Intelbras 12",
+    vendor: "Dahua",
+    model: "MHDX_1016-C",
+  }), null);
+  assert.equal(findUniqueStrongDiscoveryMatch([orphan], {
+    name: "Intelbras",
+    vendor: "Dahua",
+    model: "MHDX_1016-C",
+  })?.camera.id, orphan.id, "O mesmo aparelho sem número mantém sua compatibilidade");
+});
+
+test("busca móvel permite conferir resultado concluído sem repetir varredura", async () => {
+  const panel = await readFile(
+    new URL("../app/dashboard/cameras/discovery/discovery-panel.tsx", import.meta.url), "utf8",
+  );
+  assert.match(panel, /Atualizar resultado/);
+  assert.match(panel, /setStatus\(await getDiscoveryStatusAction\(current\)\)/);
+  assert.match(panel, /Parar a busca/);
+});
