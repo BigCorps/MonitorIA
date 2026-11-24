@@ -7,6 +7,7 @@ import {
   normalizeVendor,
 } from "./catalog.js";
 import { isLikelySameVisualStream } from "./frame-fingerprint.js";
+import { onvifCoversRequestedChannels } from "./dvr-coverage.js";
 import {
   getDeviceInformation,
   getProfiles,
@@ -420,8 +421,11 @@ export async function discoverDeviceStreams(options: {
     );
 
     if (
-      fontesComVideo.size > 0 &&
-      fontesComVideo.size >= fontesEsperadas
+      onvifCoversRequestedChannels(
+        fontesComVideo.size,
+        fontesEsperadas,
+        options.channels?.length ?? 1,
+      )
     ) {
       if (canalPorFonte.size > 1) {
         log(
@@ -430,6 +434,14 @@ export async function discoverDeviceStreams(options: {
         );
       }
       return result;
+    }
+
+    if (fontesComVideo.size > 0 && (options.channels?.length ?? 1) > fontesComVideo.size) {
+      log(
+        logger,
+        `ONVIF validou apenas ${fontesComVideo.size} canal(is), mas a busca solicita ${options.channels?.length ?? 1}. ` +
+          "Continuando com RTSP nos canais restantes para não ocultar câmeras do DVR.",
+      );
     }
   }
 
