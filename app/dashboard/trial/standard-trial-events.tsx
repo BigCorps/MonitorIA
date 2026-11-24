@@ -7,10 +7,12 @@ import styles from "./trial.module.css";
 
 /** Event cards are always read through the customer's RLS-scoped session. */
 export async function StandardTrialEvents({
-  organizationId, trialId,
+  organizationId, trialId, cameraId, captureStartedAt,
 }: {
   organizationId: string;
   trialId: string;
+  cameraId: string | null;
+  captureStartedAt: string | null;
 }) {
   const supabase = await createClient();
   const now = new Date().toISOString();
@@ -18,6 +20,9 @@ export async function StandardTrialEvents({
     .select("id,headline,summary,started_at")
     .eq("organization_id", organizationId)
     .eq("trial_run_id", trialId)
+    // The same trial row is reusable after selecting another camera.
+    .eq("camera_id", cameraId ?? "00000000-0000-0000-0000-000000000000")
+    .gte("started_at", captureStartedAt ?? now)
     .is("deleted_at", null)
     .or(`expires_at.is.null,expires_at.gt.${now}`)
     .order("started_at", { ascending: false })
@@ -65,13 +70,16 @@ export async function StandardTrialEvents({
   let lastAnalysisAt: string | null = null;
   let activitySamples: Array<TrialActivitySample & { imageId: string }> = [];
   if (viaNorteTrial) {
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const since = new Date(Math.max(
+      Date.now() - 24 * 60 * 60 * 1000,
+      captureStartedAt ? new Date(captureStartedAt).getTime() : Date.now(),
+    )).toISOString();
     const { data: analysisRows, count, error: analysisError } = await supabase
       .from("analysis_jobs")
       .select("id,started_at,created_at,local_metrics", { count: "exact" })
       .eq("organization_id", organizationId)
       .eq("trial_run_id", trialId)
-      .eq("camera_id", "9237b444-7901-47ba-bbce-05b519cec44f")
+      .eq("camera_id", cameraId ?? "00000000-0000-0000-0000-000000000000")
       .eq("status", "completed")
       .gte("created_at", since)
       .order("created_at", { ascending: false })
@@ -89,7 +97,7 @@ export async function StandardTrialEvents({
           .select("id,analysis_job_id,frame_label,kind")
           .eq("organization_id", organizationId)
           .eq("trial_run_id", trialId)
-          .eq("camera_id", "9237b444-7901-47ba-bbce-05b519cec44f")
+          .eq("camera_id", cameraId ?? "00000000-0000-0000-0000-000000000000")
           .eq("kind", "analysis_frame")
           .eq("status", "ready")
           .is("deleted_at", null)

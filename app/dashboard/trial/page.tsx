@@ -414,7 +414,7 @@ export default async function TrialPage({ searchParams }: Props) {
 
             {trial.explorationEndsAt && new Date(trial.explorationEndsAt).getTime() > Date.now() ? (
               <div className={styles.standardTrialWorkspace}>
-                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} />
+                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} cameraId={trial.cameraId} captureStartedAt={trial.captureStartedAt} />
                 <StandardTrialAssistantPanel
                   initialRemaining={data.allowance?.remainingInteractions ??
                     Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
@@ -467,7 +467,7 @@ export default async function TrialPage({ searchParams }: Props) {
 
             {trial.explorationEndsAt && new Date(trial.explorationEndsAt).getTime() > Date.now() ? (
               <div className={styles.standardTrialWorkspace}>
-                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} />
+                <StandardTrialEvents organizationId={organization.id} trialId={trial.id} cameraId={trial.cameraId} captureStartedAt={trial.captureStartedAt} />
                 <StandardTrialAssistantPanel
                   initialRemaining={data.allowance?.remainingInteractions ??
                     Math.max(0, trial.interactionLimit - trial.interactionsUsed)}
