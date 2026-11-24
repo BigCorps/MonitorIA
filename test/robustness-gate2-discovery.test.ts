@@ -212,3 +212,62 @@ test("contrato web/backend do Gate 2 não depende de mudança no Agent", async (
   // O Gate 2 mantém a promessa do produto: credenciais e RTSP continuam locais.
   assert.doesNotMatch(route, /rtspUrl|cameraHost|password/);
 });
+
+
+test("gravador Intelbras multicanal nunca cadastra os 16 canais sob um unico ID", () => {
+  const channels = Array.from({ length: 16 }, (_, index) => index + 1);
+  const inventory: DiscoveryInventoryCamera[] = [];
+  for (const channel of channels) {
+    const discovered = {
+      name: `Intelbras ${channel}`,
+      vendor: "Dahua",
+      model: "MHDX_1016-C",
+    };
+    assert.equal(
+      findUniqueStrongDiscoveryMatch(inventory, discovered),
+      null,
+      `O canal ${channel} não pode reutilizar o ID do canal anterior`,
+    );
+    inventory.push(camera({
+      id: `cam-${channel}`,
+      siteId: "via-norte",
+      siteName: "Mercado",
+      name: discovered.name,
+      description: "Encontrada automaticamente pelo Agent · Dahua MHDX_1016-C",
+      mappings: [{
+        agentId: "agent-pdv", agentSiteId: "via-norte", agentName: "PC",
+        agentStatus: "online", enabled: true,
+      }],
+    }));
+  }
+  const sameChannel = findUniqueStrongDiscoveryMatch(inventory, {
+    name: "Intelbras 8",
+    vendor: "Dahua",
+    model: "MHDX_1016-C",
+  });
+  assert.equal(sameChannel?.camera.id, "cam-8", "repetir a busca deve reaproveitar o canal correto");
+});
+
+test("canal de DVR diferente não é correspondência forte mesmo com fabricante/modelo iguais", () => {
+  const existing = camera({
+    id: "dvr-channel-01",
+    siteId: "via-norte",
+    siteName: "Mercado",
+    name: "Intelbras 1",
+    description: "Encontrada automaticamente pelo Agent · Dahua MHDX_1016-C",
+    mappings: [{
+      agentId: "agent-pdv", agentSiteId: "via-norte", agentName: "PC",
+      agentStatus: "online", enabled: true,
+    }],
+  });
+  assert.equal(findUniqueStrongDiscoveryMatch([existing], {
+    name: "Intelbras 2",
+    vendor: "Dahua",
+    model: "MHDX_1016-C",
+  }), null);
+  assert.equal(findUniqueStrongDiscoveryMatch([existing], {
+    name: "Intelbras 1",
+    vendor: "Dahua",
+    model: "MHDX_1016-C",
+  })?.camera.id, existing.id);
+});

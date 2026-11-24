@@ -113,10 +113,41 @@ function overlapScore(left: string[], right: string[]) {
   return matches / Math.max(left.length, right.length);
 }
 
+/**
+ * Same DVR make/model is not sufficient identity across channels.
+ * The Windows/Linux Agent adds the channel number to suggestedName when
+ * several streams are found on one recorder. Preserve that number during
+ * deduplication so "Intelbras 1" cannot steal "Intelbras 2", "Intelbras 3"...
+ * even if manufacturer/model/name tokens otherwise look identical.
+ *
+ * This operates on the camera's *label* only. Credentials and video addresses
+ * remain inside the Agent. A renamed camera without a channel suffix cannot
+ * be matched by channel number; it is not rebound speculatively.
+ */
+function discoveryChannelSuffix(value: string | null | undefined): number | null {
+  const normalized = normalizeDiscoveryText(value);
+  const match = normalized.match(/(?:^|\s)(\d{1,2})$/);
+  return match ? Number(match[1]) : null;
+}
+
+export function distinctDiscoveredDvrChannels(
+  cameraName: string,
+  signalName: string | null | undefined,
+): boolean {
+  const channel = discoveryChannelSuffix(signalName);
+  const knownChannel = discoveryChannelSuffix(cameraName);
+  return channel !== null && knownChannel !== null && channel !== knownChannel;
+}
+
 export function discoveryCameraMatchScore(
   camera: DiscoveryInventoryCamera,
   signal: DiscoverySignal,
 ) {
+  // A DVR can expose 8–32 physical channels sharing its make and model.
+  // Never reuse one channel's camera ID for a different explicitly numbered
+  // channel, even when the remaining words and device model are identical.
+  if (distinctDiscoveredDvrChannels(camera.name, signal.name)) return 0;
+
   const cameraName = normalizeDiscoveryText(camera.name);
   const description = normalizeDiscoveryText(camera.description);
   const haystack = `${cameraName} ${description}`.trim();
