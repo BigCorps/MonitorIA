@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   preflight:
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-multiplatform-consolidation'
+    # A temporary public source is allowed only for the owner-triggered Windows-only campaign.
+    # Android/Linux and any non-owner public invocation cannot book runners.
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-multiplatform-consolidation' && (github.event.repository.private == true || (inputs.windows_247_only == true && github.actor == 'BigCorps'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -46,8 +48,17 @@ jobs:
           ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          DOWNLOADS_PUBLISH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
         run: |
           set -euo pipefail
+          if [[ "${{ github.event.repository.private }}" == false && "${{ inputs.windows_247_only }}" != true ]]; then
+            echo "::error::Temporary public source permits Windows 24/7 only."
+            exit 1
+          fi
+          if [[ "${{ github.event.repository.private }}" == false && -z "$DOWNLOADS_PUBLISH_TOKEN" ]]; then
+            echo "::error::Existing MONITORIA_DOWNLOADS_PUBLISH_TOKEN is missing."
+            exit 1
+          fi
           if [[ -n "$ESIGNER_USERNAME" && -n "$ESIGNER_PASSWORD" && -n "$ESIGNER_CREDENTIAL_ID" && -n "$ESIGNER_TOTP_SECRET" ]]; then
             echo windows=true >> "$GITHUB_OUTPUT"
           else
@@ -101,13 +112,23 @@ jobs:
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
         run: ./scripts/release-agent-v107-windows.ps1 package -Windows247Only:($env:WINDOWS_247_ONLY -eq 'true')
-      - name: Stage signed Windows installers
+      - name: Stage signed Windows installers in private source draft
+        if: github.event.repository.private == true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
         run: bash scripts/stage-agent-v107-draft.sh "${{ inputs.windows_247_only && 'windows-247' || 'windows' }}" release-windows
+      - name: Stage signed Windows 24/7 in unpublished Downloads draft
+        if: github.event.repository.private == false && inputs.windows_247_only == true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MONITORIA_STAGE_DOWNLOADS_DRAFT: "true"
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash scripts/stage-agent-v107-draft.sh windows-247 release-windows
 
   linux:
     if: "!inputs.windows_247_only"
