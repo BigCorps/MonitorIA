@@ -12,11 +12,12 @@
     "test": "node --import tsx --test test/**/*.test.ts",
     "analyze": "tsx src/examples/analyze-local-images.ts",
     "predev": "node scripts/vendor-ffmpeg.mjs",
-    "prebuild": "node scripts/vendor-ffmpeg.mjs && npm run test:via-norte && npm run test:trial-intensive && npm run test:video-playback",
+    "prebuild": "node scripts/vendor-ffmpeg.mjs && npm run test:via-norte && npm run test:trial-intensive && npm run test:video-playback && npm run test:trial-activity",
     "postbuild": "node --import tsx scripts/eval-deepinfra-camera-sample.ts",
     "test:via-norte": "node --import tsx --test test/via-norte-temporal-gesture.test.ts test/via-norte-stationary-counter.test.ts test/via-norte-zone-geometry-prompt.test.ts",
     "test:trial-intensive": "node --import tsx --test test/trial-intensive-showcase.test.ts",
-    "test:video-playback": "node --import tsx --test test/video-playback-speed.test.ts test/pdv-sale-detail-media.test.ts test/vip-assisted-sales.test.ts"
+    "test:video-playback": "node --import tsx --test test/video-playback-speed.test.ts test/pdv-sale-detail-media.test.ts test/vip-assisted-sales.test.ts",
+    "test:trial-activity": "node --import tsx --test test/trial-activity-preview.test.ts"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
