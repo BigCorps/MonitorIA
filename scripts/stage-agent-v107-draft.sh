@@ -2,7 +2,7 @@
 set -euo pipefail
 channel="$1"
 directory="$2"
-case "$channel" in windows|linux-x64|linux-arm64|android-pdv|android-conventional) ;; *) exit 2 ;; esac
+case "$channel" in windows|windows-247|linux-x64|linux-arm64|android-pdv|android-conventional) ;; *) exit 2 ;; esac
 [[ "${GITHUB_REPOSITORY:-}" == BigCorps/MonitorIA ]]
 [[ "${GITHUB_REF:-}" == refs/heads/codex/agent-multiplatform-consolidation ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
@@ -21,6 +21,7 @@ fingerprint="$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -d
 (
   cd "$directory"
   case "$channel" in
+    windows-247) assets=(MonitorIA-Setup.exe) ;;
     windows) assets=(MonitorIA-Setup.exe MonitorIA-Store-Setup.exe) ;;
     linux-*) assets=("monitoria-agent-$channel-1.0.7.tar.gz") ;;
     android-pdv) assets=(MonitorIA-Android-PDV-0.2.21-private.apk) ;;

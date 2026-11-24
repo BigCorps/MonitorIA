@@ -2,6 +2,10 @@ name: MonitorIA 1.0.7 signed candidates (private drafts)
 
 on:
   workflow_call:
+    inputs:
+      windows_247_only:
+        type: boolean
+        default: false
 
 concurrency:
   group: monitoria-v107-signed-candidates
@@ -48,6 +52,7 @@ jobs:
             echo windows=true >> "$GITHUB_OUTPUT"
           else
             echo "::warning::eSigner repository bindings are incomplete."
+            if [[ "${{ inputs.windows_247_only }}" == true ]]; then exit 1; fi
           fi
 
   windows:
@@ -57,6 +62,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+    env:
+      WINDOWS_247_ONLY: ${{ inputs.windows_247_only }}
     steps:
       - uses: actions/checkout@v5
         with: {persist-credentials: false}
@@ -67,10 +74,15 @@ jobs:
           bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip
           no-cache: true
       - run: npm ci
+      - name: Check Windows channel discovery before signing
+        run: |
+          npx tsc --noEmit -p agent/tsconfig.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --import tsx --test test/agent-windows-dvr-channels.test.ts test/agent-0106-windows-legacy-auto.test.ts test/agent-onvif-incomplete-dvr-channels.test.ts test/discovery-visual-dedupe.test.ts test/robustness-gate2-discovery.test.ts
       - name: Prepare shared Core, signed upgrade baselines and installer dependencies
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/release-agent-v107-windows.ps1 prepare
+        run: ./scripts/release-agent-v107-windows.ps1 prepare -Windows247Only:($env:WINDOWS_247_ONLY -eq 'true')
       - uses: sslcom/esigner-codesign@v1.3.2
         with:
           command: batch_sign
@@ -82,22 +94,23 @@ jobs:
           output_path: ${{ github.workspace }}\sign-stage-signed
           malware_block: true
           environment_name: PROD
-      - name: Sign, install and verify the two independent Windows installers
+      - name: Sign, install and verify the selected Windows installers
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
           ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
-        run: ./scripts/release-agent-v107-windows.ps1 package
+        run: ./scripts/release-agent-v107-windows.ps1 package -Windows247Only:($env:WINDOWS_247_ONLY -eq 'true')
       - name: Stage signed Windows installers
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
-        run: bash scripts/stage-agent-v107-draft.sh windows release-windows
+        run: bash scripts/stage-agent-v107-draft.sh "${{ inputs.windows_247_only && 'windows-247' || 'windows' }}" release-windows
 
   linux:
+    if: "!inputs.windows_247_only"
     needs: preflight
     strategy:
       fail-fast: false
@@ -149,6 +162,7 @@ jobs:
         run: bash scripts/stage-agent-v107-draft.sh linux-${{ matrix.arch }} "$RUNNER_TEMP/final"
 
   android:
+    if: "!inputs.windows_247_only"
     needs: preflight
     strategy:
       fail-fast: false

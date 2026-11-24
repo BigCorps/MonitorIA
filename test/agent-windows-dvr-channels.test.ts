@@ -124,7 +124,7 @@ test("Windows registration protects existing IDs and keeps numbering when only o
   const result = emptyRecorder();
   result.streams.push(...[1, 8, 16].map((channel) => ({ ...profile(result.device.host, channel, true), channel })));
   const newCalls: Record<string, string[]>[] = [];
-  t.mock.method(globalThis, "fetch", async (_url, init) => {
+  t.mock.method(globalThis, "fetch", async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
     newCalls.push(body);
     // Simulate an old server returning the ID of another physical input once.

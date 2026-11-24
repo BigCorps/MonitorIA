@@ -7,6 +7,11 @@ on:
     paths:
       - ".github/workflows/release-agent-v106-store-prep.yml"
   workflow_dispatch:
+    inputs:
+      windows_247_only:
+        description: Sign and test the Windows 24/7 candidate in a private draft.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,13 +33,15 @@ jobs:
   candidates-v107:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-multiplatform-consolidation'
     uses: ./.github/workflows/release-agent-v107-draft.yml
+    with:
+      windows_247_only: ${{ inputs.windows_247_only }}
     permissions:
       contents: write
     secrets: inherit
 
   store:
     name: Signed Microsoft Store 1.0.6 → Release + optional Blob
-    if: (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/codex/agent-multiplatform-consolidation') || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
+    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_247_only && github.ref != 'refs/heads/codex/agent-multiplatform-consolidation') || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
     runs-on: windows-latest
     timeout-minutes: 60
 

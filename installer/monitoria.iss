@@ -76,11 +76,11 @@ SignedUninstaller=yes
 WizardStyle=modern
 SetupIconFile=monitoria.ico
 
-; Windows 24/7 Agent 1.0.6 updates its own tray executable.
+; Windows 24/7 updates its own tray executable.
 ; Restart Manager should force-close locked MonitorIA files during upgrade,
 ; but must not relaunch the OLD tray because [Run] already launches it after.
 ; Do not change Store packaging or prior version behavior.
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifndef StoreBuild
 CloseApplications=force
 RestartApplications=no
@@ -94,7 +94,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Source: "..\agent\dist\monitoria-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\monitoria-dpapi.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\monitoria-service.exe"; DestDir: "{app}"; Flags: ignoreversion
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
 Source: "monitoria-service.xml"; DestDir: "{app}"; Flags: ignoreversion; Check: not NeedsNodeLegacy
@@ -157,7 +157,7 @@ const
   SAIDA_CAMERA_NAO_CONFIGURADA = 8;
   SAIDA_ENTRADA_INVALIDA = 9;
 
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
 function IsProcessorFeaturePresent(Feature: Integer): Boolean;
@@ -165,7 +165,7 @@ function IsProcessorFeaturePresent(Feature: Integer): Boolean;
 
 { Em CPUs sem AVX (Busy Bee), o Bun baseline pode encerrar com Illegal instruction.
   A consulta do Windows ocorre ANTES de executar o Bun. O Node 22 assinado
-  e o mesmo Core 1.0.6 ja foram homologados no piloto real. }
+  e o mesmo Core ja foram homologados no piloto real da 1.0.6. }
 function NeedsNodeLegacy(): Boolean;
 begin
 #ifdef ForceLegacyCpu
@@ -222,7 +222,7 @@ var
 begin
   Result := '';
 
-#if AppVersion == "1.0.5" || AppVersion == "1.0.6"
+#if AppVersion == "1.0.5" || AppVersion == "1.0.6" || AppVersion == "1.0.7"
   TrayClosed := False;
   { Antes de substituir o executavel do tray, encerra-lo. Parar apenas o
     WinSW nao encerra o companion que roda na sessao do usuario. Foi isso que
@@ -348,7 +348,7 @@ var
   ResultCode: Integer;
 begin
   Result := Exec(
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
     AgentExecPath(),
@@ -443,7 +443,7 @@ begin
 
   try
     if not Exec(
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
       AgentExecPath(),
@@ -507,7 +507,7 @@ begin
   if CurStep <> ssPostInstall then
     Exit;
 
-#if AppVersion == "1.0.6"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
   if NeedsNodeLegacy() and (not AgentCheck('self-test')) then
