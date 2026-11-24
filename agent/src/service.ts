@@ -53,6 +53,7 @@ import { hostsForMac, macForHost } from "./discovery/mac.js";
 import { scanLocalNetwork } from "./discovery/scan.js";
 import { validateStream } from "./discovery/validate.js";
 import type { Credentials } from "./discovery/types.js";
+import { discoveryStreamKeys, numberedStream } from "./discovery/dvr-channels.js";
 import { CircularClipBuffer } from "./clip-buffer.js";
 import { activeTimeline } from "./v102/timeline.js";
 import { v104RtspContinuityEnabled } from "./v104/rtsp-continuity.js";
@@ -253,6 +254,7 @@ export class AgentService {
   private token: string | null = null;
   private ffmpegPath: string | null = null;
   private cameras: RemoteCamera[] = [];
+  private autoConfiguringDiscovery = false;
   private readonly runtimes = new Map<string, CameraRuntime>();
 
   private timers: NodeJS.Timeout[] = [];
@@ -1239,7 +1241,10 @@ export class AgentService {
           running: this.runtimes.get(camera.id)?.monitor.isRunning() ?? false,
         })),
       }),
-      "discovery.scan": async (payload) => this.runDiscovery(payload),
+      "discovery.scan": async (payload) => {
+        if (this.autoConfiguringDiscovery) throw new IpcError("busy", "Já existe um cadastro de câmeras em andamento.");
+        return this.runDiscovery(payload);
+      },
       "discovery.configure": async (payload) =>
         this.autoConfigureDiscovered(payload),
       "discovery.results": async () => ({
@@ -1460,7 +1465,7 @@ export class AgentService {
         connected: entry.streams.some(
           (stream) =>
             stream.validation.success &&
-            configuradas.has(this.streamKey(stream.rtspUrl)),
+            this.streamKeys(stream.rtspUrl).some((key) => configuradas.has(key)),
         ),
       }));
 
@@ -1558,10 +1563,12 @@ export class AgentService {
       model: entry.information?.model ?? entry.device.hardwareHint,
       firmware: entry.information?.firmwareVersion ?? null,
       failure: entry.failure,
+      ...(process.platform === "win32" ? { channelCount: new Set(ranked.map((item) => item.channel)).size } : {}),
       // A URL com credencial nunca sai do serviço. A interface escolhe pelo
       // índice; quem precisa da URL é só o próprio Agent.
       streams: ranked.map((item, index) => ({
         index,
+        channel: item.channel,
         displayPath: item.displayPath,
         port: item.port,
         stream: item.stream,
@@ -1670,6 +1677,7 @@ export class AgentService {
         : await mapWithConcurrency(
             devices,4,(device)=>discoverDeviceStreams({
               device,credentials,channels:channels.length>0?channels:[1],
+              preservePhysicalChannels: process.platform === "win32",
               tools:{ffmpegPath,ffprobePath},
               log:(message)=>this.logger.info(message),
             }),
@@ -1693,18 +1701,16 @@ export class AgentService {
    * Enquanto era só o endereço, um gravador com oito canais era considerado
    * "já conectado" depois do primeiro — os outros sete nunca entravam.
    */
-  private async configuredHosts() {
+  private async configuredHosts(excludeCameraId?: string) {
     const chaves = new Set<string>();
     const config = this.config;
     if (!config) return chaves;
 
-    for (const local of Object.values(config.cameras)) {
+    for (const [cameraId, local] of Object.entries(config.cameras)) {
+      if (cameraId === excludeCameraId) continue;
       try {
         const rtspUrl = await this.vault.open(local.protectedRtsp);
-        const url = new URL(rtspUrl);
-        url.username = "";
-        url.password = "";
-        if (url.hostname) chaves.add(url.toString());
+        for (const key of this.streamKeys(rtspUrl)) chaves.add(key);
       } catch (error) {
         this.logger.warn(
           `Não foi possível comparar uma câmera já configurada: ${errorMessage(error)}`,
@@ -1716,14 +1722,11 @@ export class AgentService {
   }
 
   /** Mesma normalização usada acima, para comparar maçã com maçã. */
-  private streamKey(rtspUrl: string) {
+  private streamKeys(rtspUrl: string) {
     try {
-      const url = new URL(rtspUrl);
-      url.username = "";
-      url.password = "";
-      return url.toString();
+      return discoveryStreamKeys(rtspUrl, process.platform === "win32");
     } catch {
-      return rtspUrl;
+      return [rtspUrl];
     }
   }
 
@@ -1735,6 +1738,20 @@ export class AgentService {
    * vinculado é ignorado nas tentativas seguintes, evitando duplicatas.
    */
   private async autoConfigureDiscovered(
+    payload: Record<string, unknown>,
+    onProgress?: DiscoveryProgress,
+  ) {
+    if (process.platform !== "win32") return this.configureDiscoveredCameras(payload, onProgress);
+    if (this.autoConfiguringDiscovery) throw new IpcError("busy", "Já existe um cadastro de câmeras em andamento.");
+    this.autoConfiguringDiscovery = true;
+    try {
+      return await this.configureDiscoveredCameras(payload, onProgress);
+    } finally {
+      this.autoConfiguringDiscovery = false;
+    }
+  }
+
+  private async configureDiscoveredCameras(
     payload: Record<string, unknown>,
     onProgress?: DiscoveryProgress,
   ) {
@@ -1777,7 +1794,7 @@ export class AgentService {
 
       for (const [channel, streams] of porCanal) {
         const jaExiste = streams.some((stream) =>
-          configuradas.has(this.streamKey(stream.rtspUrl)),
+          this.streamKeys(stream.rtspUrl).some((key) => configuradas.has(key)),
         );
 
         if (jaExiste) {
@@ -1821,15 +1838,24 @@ export class AgentService {
       canaisPorAparelho.set(host, (canaisPorAparelho.get(host) ?? 0) + 1);
     }
 
+    const protectAssignments = process.platform === "win32";
+    const claimedIds = new Set(Object.keys(config.cameras));
+
     for (const candidata of entries) {
       const entry = candidata.entry;
-      let cameraId = availableCameraIds.shift() ?? null;
-
-      const multicanal = (canaisPorAparelho.get(entry.device.host) ?? 1) > 1;
-      const nomeBase = entry.device.nameHint;
+      const windowsRecorder = protectAssignments && (
+        new Set(entry.streams.filter((stream) => stream.validation.success).map((stream) => stream.channel)).size > 1 ||
+        (entry.device.source !== "manual" && candidata.streams.some((stream) => numberedStream(stream.rtspUrl) !== null))
+      );
+      const multicanal = windowsRecorder || (canaisPorAparelho.get(entry.device.host) ?? 1) > 1;
+      const nomeBase = entry.device.nameHint ?? entry.information?.manufacturer ?? entry.vendor;
+      const suffix = ` ${candidata.channel}`;
       const suggestedName = multicanal
-        ? `${nomeBase ?? "Câmera"} ${candidata.channel}`
-        : nomeBase;
+        ? `${(nomeBase ?? "Câmera").trim().slice(0, 160 - suffix.length)}${suffix}`
+        : entry.device.nameHint;
+      let cameraId = windowsRecorder ? null :
+        availableCameraIds.find((id) => !protectAssignments || !claimedIds.has(id)) ?? null;
+      if (!protectAssignments) availableCameraIds.shift();
 
       if (!cameraId) {
         try {
@@ -1838,6 +1864,7 @@ export class AgentService {
             token,
             {
               suggestedName,
+              ...(windowsRecorder ? { occupiedCameraIds: [...claimedIds].slice(0, 64) } : {}),
               vendor:
                 entry.information?.manufacturer ?? entry.vendor ?? null,
               model:
@@ -1854,6 +1881,11 @@ export class AgentService {
         }
       }
 
+      if (protectAssignments && claimedIds.has(cameraId)) {
+        this.logger.warn(`O cadastro do canal ${candidata.channel} respondeu com um vínculo já ocupado.`);
+        continue;
+      }
+      claimedIds.add(cameraId);
       assignments.push({ candidata, cameraId });
     }
 
@@ -1878,12 +1910,15 @@ export class AgentService {
 
     for (const assignment of assignments) {
       try {
+        if (protectAssignments && config.cameras[assignment.cameraId]?.protectedRtsp) continue;
         await this.bindDiscovered({
           deviceId: assignment.candidata.entry.device.id,
           cameraId: assignment.cameraId,
           channel: assignment.candidata.channel,
-          streamIndex: 0,
-        });
+          streamIndex: protectAssignments ? Math.max(0,
+            rankStreams(assignment.candidata.streams).findIndex((stream) => numberedStream(stream.rtspUrl) !== null)
+          ) : 0,
+        }, protectAssignments ? configuradas : undefined);
         connected += 1;
         connectedCameraIds.push(assignment.cameraId);
       } catch (error) {
@@ -1931,7 +1966,10 @@ export class AgentService {
    * Só aceita índice de resultado, nunca URL vinda de fora: assim é
    * impossível gravar um endereço que não passou pela validação.
    */
-  private async bindDiscovered(payload: Record<string, unknown>) {
+  private async bindDiscovered(payload: Record<string, unknown>, knownStreams?: Set<string>) {
+    if (this.autoConfiguringDiscovery && !knownStreams) {
+      throw new IpcError("busy", "Já existe um cadastro de câmeras em andamento.");
+    }
     const config = this.config;
     if (!config) throw new IpcError("not_paired", "O Agent ainda não foi pareado.");
 
@@ -1963,15 +2001,25 @@ export class AgentService {
     // Lido agora, enquanto o aparelho está comprovadamente na rede. Se
     // falhar, a câmera é salva do mesmo jeito: MAC é melhoria, não requisito.
     const hardwareAddress = await macForHost(entry.device.host);
+    const windows = process.platform === "win32";
+    const physicalChannel = windows ? (numberedStream(chosen.rtspUrl)?.channel ?? chosen.channel) : channel;
+    const keys = windows ? this.streamKeys(chosen.rtspUrl) : [];
+    if (windows) {
+      const configured = knownStreams ?? await this.configuredHosts(cameraId);
+      if (keys.some((key) => configured.has(key))) {
+        throw new IpcError("bad_request", "O canal já está vinculado a outra câmera.");
+      }
+    }
 
     config.cameras[cameraId] = {
       protectedRtsp: await this.vault.seal(chosen.rtspUrl),
       configuredAt: new Date().toISOString(),
       ...(hardwareAddress ? { hardwareAddress } : {}),
-      ...(channel !== null ? { channel } : {}),
+      ...(physicalChannel !== null ? { channel: physicalChannel } : {}),
     };
 
     await saveConfig(config);
+    for (const key of keys) knownStreams?.add(key);
 
     // O endereço já está protegido e persistido neste ponto. Falha ao abrir
     // o monitor agora deve aparecer no diagnóstico e ser retentada pelo

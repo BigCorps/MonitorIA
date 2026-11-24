@@ -54,7 +54,9 @@ function summarize(value: unknown): DeviceSummary[] {
         vendor: typeof item.vendor === "string" ? item.vendor : null,
         model: typeof item.model === "string" ? item.model : null,
         onvifSupported: item.onvifSupported === true,
-        streamCount: Array.isArray(item.streams) ? item.streams.length : 0,
+        streamCount: typeof item.channelCount === "number" && Number.isInteger(item.channelCount)
+          ? Math.max(0, Math.min(64, item.channelCount))
+          : Array.isArray(item.streams) ? item.streams.length : 0,
         connected: item.connected === true,
         failureMessage:
           failure && typeof failure.message === "string"

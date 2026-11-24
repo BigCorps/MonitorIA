@@ -5,6 +5,7 @@ import { CAMERA_ANALYSIS_PLANS } from "@/src/lib/analysis-plans";
 import {
   chooseReusableDiscoveryCamera,
   findUniqueStrongDiscoveryMatch,
+  excludeOccupiedDiscoveryMappings,
   mappingIsOperational,
   type DiscoveryCameraMapping,
   type DiscoveryInventoryCamera,
@@ -18,6 +19,7 @@ const MAX_CAMERAS_PER_AGENT = 32;
 
 const BodySchema = z.object({
   suggestedName: z.string().trim().max(160).nullable().optional(),
+  occupiedCameraIds: z.array(z.string().uuid()).max(64).optional(),
   vendor: z.string().trim().max(120).nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
 });
@@ -184,7 +186,8 @@ export async function POST(request: NextRequest) {
     };
   });
 
-  const strong = findUniqueStrongDiscoveryMatch(inventory, signal);
+  const matchable = excludeOccupiedDiscoveryMappings(inventory, body.occupiedCameraIds ?? [], agent);
+  const strong = findUniqueStrongDiscoveryMatch(matchable, signal);
 
   if (strong) {
     const strongCamera = strong.camera;
@@ -255,7 +258,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const sameSite = inventory.filter((camera) => camera.siteId === agent.siteId);
+  const sameSite = matchable.filter((camera) => camera.siteId === agent.siteId);
   const reusable = chooseReusableDiscoveryCamera(sameSite, signal);
 
   if (reusable) {
