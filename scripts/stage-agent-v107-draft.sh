@@ -5,12 +5,29 @@ directory="$2"
 case "$channel" in windows|windows-247|linux-x64|linux-arm64|android-pdv|android-conventional) ;; *) exit 2 ;; esac
 [[ "${GITHUB_REPOSITORY:-}" == BigCorps/MonitorIA ]]
 [[ "${GITHUB_REF:-}" == refs/heads/codex/agent-multiplatform-consolidation ]]
+[[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-[[ "$(gh api repos/BigCorps/MonitorIA --jq .private)" == true ]]
+
+# Preserve the original private draft path for multi-platform builds.
+# The temporary-public bridge accepts ONLY an owner-dispatched Windows 24/7
+# candidate and writes ONLY an unpublished draft to the public Downloads repo.
+stage_repository="$GITHUB_REPOSITORY"
+stage_target="$GITHUB_SHA"
+if [[ "${MONITORIA_STAGE_DOWNLOADS_DRAFT:-}" == true ]]; then
+  [[ "$channel" == windows-247 && "${GITHUB_ACTOR:-}" == BigCorps ]]
+  [[ "$(gh api repos/BigCorps/MonitorIA --jq .private)" == false ]]
+  [[ "$(gh api repos/BigCorps/MonitorIA-Downloads --jq .private)" == false ]]
+  stage_repository="BigCorps/MonitorIA-Downloads"
+  stage_target="$(gh api repos/BigCorps/MonitorIA-Downloads/commits/main --jq .sha)"
+  [[ "$stage_target" =~ ^[0-9a-f]{40}$ ]]
+else
+  [[ "$(gh api repos/BigCorps/MonitorIA --jq .private)" == true ]]
+fi
+
 [[ "${TRUSTED_RELEASE_FINGERPRINT:-}" =~ ^[a-f0-9]{64}$ ]]
 [[ -n "${MANIFEST_SIGNING_KEY_B64:-}" ]]
 tag="rc-v107-${GITHUB_SHA:0:12}-$channel"
-existing="$(gh api -X GET "repos/$GITHUB_REPOSITORY/releases" -f per_page=100 --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")"
+existing="$(gh api -X GET "repos/$stage_repository/releases" -f per_page=100 --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")"
 [[ -z "$existing" ]] || { echo 'Immutable candidate already exists'; exit 1; }
 umask 077
 key="$(mktemp)"
@@ -29,7 +46,8 @@ fingerprint="$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -d
   esac
   for asset in "${assets[@]}"; do test -s "$asset"; done
   if [[ "$channel" == android-* ]]; then test -s VERIFIED-RELEASE.json; assets+=(VERIFIED-RELEASE.json); fi
-  printf '{"channel":"%s","sourceCommit":"%s","distribution":"private draft","physicalValidation":"pending"}\n' "$channel" "$GITHUB_SHA" > RELEASE-MANIFEST.json
+  printf '{"channel":"%s","sourceRepository":"BigCorps/MonitorIA","sourceCommit":"%s","draftRepository":"%s","draftTargetCommit":"%s","distribution":"draft","physicalValidation":"pending"}\n' \
+    "$channel" "$GITHUB_SHA" "$stage_repository" "$stage_target" > RELEASE-MANIFEST.json
   assets+=(RELEASE-MANIFEST.json)
   sha256sum "${assets[@]}" > SHA256SUMS.txt
   openssl pkey -in "$key" -pubout -out RELEASE-PUBLIC-KEY.pem
@@ -37,9 +55,9 @@ fingerprint="$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -d
   test "$(wc -c < SHA256SUMS.sig | tr -d '[:space:]')" -eq 64
   openssl pkeyutl -verify -rawin -pubin -inkey RELEASE-PUBLIC-KEY.pem -in SHA256SUMS.txt -sigfile SHA256SUMS.sig
   assets+=(SHA256SUMS.txt SHA256SUMS.sig RELEASE-PUBLIC-KEY.pem)
-  gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "MonitorIA 1.0.7 RC — $channel" --notes "Candidata privada para homologação. Fonte $GITHUB_SHA."
-  gh api -X GET "repos/$GITHUB_REPOSITORY/releases" -f per_page=100 --paginate --jq ".[] | select(.tag_name == \"$tag\")" > release-record.json
-  jq -e --arg sha "$GITHUB_SHA" --argjson size "${#assets[@]}" '.draft and .target_commitish==$sha and (.assets|length)==$size' release-record.json
+  gh release create "$tag" "${assets[@]}" --repo "$stage_repository" --target "$stage_target" --draft --prerelease --title "MonitorIA 1.0.7 RC — $channel" --notes "Candidata NÃO PUBLICADA para homologação. Fonte privada/histórica: BigCorps/MonitorIA commit $GITHUB_SHA. Nenhuma aprovação de publicação automática."
+  gh api -X GET "repos/$stage_repository/releases" -f per_page=100 --paginate --jq ".[] | select(.tag_name == \"$tag\")" > release-record.json
+  jq -e --arg sha "$stage_target" --argjson size "${#assets[@]}" '.draft and .target_commitish==$sha and (.assets|length)==$size' release-record.json
   for asset in "${assets[@]}"; do
     digest="$(sha256sum "$asset" | cut -d' ' -f1)"
     jq -e --arg file "$asset" --arg digest "sha256:$digest" 'any(.assets[];.name==$file and .digest==$digest and .state=="uploaded")' release-record.json
