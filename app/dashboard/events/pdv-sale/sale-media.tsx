@@ -1,6 +1,7 @@
 "use client";
 
 import {useState} from "react";
+import { SpeedControlledVideo } from "@/src/components/video/speed-controlled-video";
 import eventStyles from "../[eventId]/event-detail.module.css";
 import styles from "./sale-details.module.css";
 
@@ -40,7 +41,7 @@ export function PdvSaleMedia({
     {tab==="clip"&&videos.length?(
       <div className={styles.videoSections}>
         {videos.map((video,index)=><div className={eventStyles.clipPanel} key={video.id}>
-          <video controls preload="metadata" playsInline poster={posterUrl??undefined}
+          <SpeedControlledVideo controls preload="metadata" playsInline poster={posterUrl??undefined}
             onLoadedMetadata={event=>{
               const seconds=event.currentTarget.duration;
               if(Number.isFinite(seconds)&&seconds>0)
@@ -48,7 +49,7 @@ export function PdvSaleMedia({
             }}>
             <source src={video.url} type="video/mp4"/>
             Seu navegador não conseguiu reproduzir este vídeo.
-          </video>
+          </SpeedControlledVideo>
           <div className={eventStyles.clipMeta}>
             <strong>{video.label}</strong>
             <span>Sem áudio{durationLabel(video.id)?" · "+durationLabel(video.id):""}</span>

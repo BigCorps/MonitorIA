@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SpeedControlledVideo } from "@/src/components/video/speed-controlled-video";
 import styles from "./event-detail.module.css";
 
 type ImageAsset = {
@@ -122,7 +123,7 @@ export function EventMedia({
 
       {tab === "clip" && clip ? (
         <div className={styles.clipPanel}>
-          <video
+          <SpeedControlledVideo
             controls
             preload="metadata"
             playsInline
@@ -143,7 +144,7 @@ export function EventMedia({
               type="video/mp4"
             />
             Seu navegador não conseguiu reproduzir este vídeo.
-          </video>
+          </SpeedControlledVideo>
           <div className={styles.clipMeta}>
             <strong>Vídeo do acontecimento</strong>
             <span>
