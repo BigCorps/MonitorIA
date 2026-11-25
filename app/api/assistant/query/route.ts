@@ -336,7 +336,7 @@ export async function POST(request: Request) {
     if (!thread) return NextResponse.json({ ok: false, error: "thread_not_found" }, { status: 404 });
     const { data: rows, error: historyError } = await admin.from("assistant_messages").select("role,content,query_plan").eq("organization_id", organization.id).eq("thread_id", threadId).order("created_at", { ascending: false }).limit(12);
     if (historyError) return NextResponse.json({ ok: false, error: "assistant_context_unavailable", message: assistantErrorMessage("assistant_context_unavailable") }, { status: 503 });
-    const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant"&&objectValue(objectValue(row.query_plan).pdvIntegration).kind);
+    const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant");
     const previous=objectValue(objectValue(lastFiscal?.query_plan).pdvIntegration).kind;
     previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="sales"||
       previous==="units"||previous==="revenue"||previous==="products"?previous:null;
@@ -387,7 +387,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ok:false,error:"invalid_scope"},{status:400});
     if(!threadId){
       const {data:created,error}=await admin.from("assistant_threads").insert({
-        organization_id:organization.id,created_by:user.id,title:body.message.replace(/\\s+/g," ").slice(0,80),
+        organization_id:organization.id,created_by:user.id,title:body.message.replace(/\s+/g," ").slice(0,80),
       }).select("id").single();
       if(error||!created)return NextResponse.json({ok:false,error:"thread_creation_failed"},{status:500});
       threadId=String(created.id);
