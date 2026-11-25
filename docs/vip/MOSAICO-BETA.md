@@ -40,7 +40,7 @@ A migração local prepara pilotos desabilitados por padrão, autorização de c
 
 ## Fluxo integrado de validação
 
-O script `validate-flow.ts` captura pixels e identidades no mesmo desenho do simulador em Chromium. Ele detecta movimento, grava vídeo local, extrai JPEG e MP4 por câmera, reabre a fila do Agent, agrupa candidatos e registra um recibo por lote na migração do piloto executada em PGlite. A troca de dois canais com dimensões iguais suspende a atribuição. O comando, o modo opcional de laboratório e as pendências Windows ficam no [handoff](HANDOFF-MOSAICO.md).
+O script `validate-flow.ts` captura pixels e identidades no mesmo desenho do simulador em Chromium. Ele detecta movimento, grava vídeo local, extrai JPEG e MP4 por câmera, reabre a fila do Agent, agrupa candidatos e registra um recibo por lote na migração do piloto executada em PGlite. O teste também resgata um código VIP assinado, em local lógico dedicado, e confere que a instalação Standard continua ativa. A troca de dois canais com dimensões iguais suspende a atribuição. O comando, o modo opcional de laboratório e as pendências Windows ficam no [handoff](HANDOFF-MOSAICO.md).
 
 ## Desempenho medido no simulador
 

@@ -14,7 +14,7 @@ test("reserves one scoped provider call, keeps an unknown charge held, and recor
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(uuid);
     await db.query("insert into organizations values ($1), ($2)", [org, otherOrg]);
     await db.query("insert into vip_projects values ($1,$2,'trial_running')", [project, org]);
-    await db.query("insert into agents values ($1,$2,$3,'online')", [agent, org, localSite]);
+    await db.query("insert into agents(id,organization_id,site_id,status) values ($1,$2,$3,'online')", [agent, org, localSite]);
     await db.query("insert into cameras values ($1,$2,$3,'active'),($4,$5,$6,'active')", [camera, org, localSite, foreignCamera, otherOrg, remoteSite]);
     await db.query("insert into agent_cameras values ($1,$2,true),($1,$3,true)", [agent, camera, foreignCamera]);
     const trial = uuid(20);
