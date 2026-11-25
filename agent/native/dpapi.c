@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <wincrypt.h>
 #include <stdio.h>
+#include <stdlib.h> /* wcstoul and C runtime declarations */
 #include <string.h>
 #include <wchar.h>
 
@@ -182,7 +183,7 @@ static int supervise_media(const wchar_t *parent_id, const wchar_t *executable, 
   int exit_code = 1;
 
   if (!pid || !end || *end || wcschr(executable, L'"') || wcschr(config, L'"')) return 2;
-  if (_snwprintf_s(command, _countof(command), _TRUNCATE, L"\"%ls\" \"%ls\"", executable, config) < 0) return 2;
+  if (_snwprintf_s(command, sizeof(command) / sizeof(command[0]), _TRUNCATE, L"\"%ls\" \"%ls\"", executable, config) < 0) return 2;
   parent = OpenProcess(SYNCHRONIZE, FALSE, pid);
   job = CreateJobObjectW(NULL, NULL);
   if (!parent || !job) goto cleanup;
