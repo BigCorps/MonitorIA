@@ -379,8 +379,8 @@ export async function POST(request: Request) {
   // Only assume fiscal intent without a fiscal noun when this organization
   // has a PDV integration configured. An explicit fiscal question still
   // receives an honest "integration unavailable" instead of camera counts.
-  const explicitFiscal=/\\b(pdv|fiscal|vendas?|caixas?|cupons?|itens?|produtos?)\\b/i.test(
-    body.message.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase());
+  const explicitFiscal=/\b(pdv|fiscal|vendas?|caixas?|cupons?|itens?|produtos?)\b/i.test(
+    body.message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase());
   if(fiscalKind==="differences"&&!explicitFiscal&&previousPdvKind!=="differences"){
     if(process.env.PDV_LEGAL_MONITORING_ENABLED!=="true")fiscalKind=null;
     else{
