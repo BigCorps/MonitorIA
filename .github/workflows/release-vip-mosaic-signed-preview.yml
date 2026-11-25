@@ -1,0 +1,123 @@
+name: MonitorIA VIP Mosaico private Windows signing
+
+on:
+  workflow_dispatch:
+    inputs:
+      homologacao_concluida:
+        description: Confirma a homologação interna da prévia fixada neste workflow
+        type: boolean
+        required: true
+        default: false
+      runner:
+        description: Runner Windows de assinatura
+        type: choice
+        options: [self-hosted, github-hosted]
+        default: self-hosted
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoria-vip-mosaic-private-signing
+  cancel-in-progress: false
+
+env:
+  MONITORIA_SOURCE_SHA: 109a84d95efa3cc2d60017f330df9f49e2a0844c
+  MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
+
+jobs:
+  signed-preview:
+    if: >-
+      github.repository == 'BigCorps/MonitorIA' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/feature/vip-agent-mosaic-1.0.0' &&
+      github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' &&
+      inputs.homologacao_concluida == true
+    runs-on: ${{ fromJSON(inputs.runner == 'github-hosted' && '["windows-latest"]' || '["self-hosted","Windows","X64","monitoria-vip-signing"]') }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout reviewed private build controls
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          path: signing-tools
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/build-vip-mosaic-signed.ps1
+            /scripts/stage-vip-mosaic-signed-draft.sh
+            /scripts/vip-mosaic-signed-homologacao.txt
+          persist-credentials: false
+          show-progress: false
+
+      - name: Checkout reviewed private VIP source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.MONITORIA_SOURCE_SHA }}
+          path: private-src
+          persist-credentials: false
+          show-progress: false
+
+      - name: Verify signing configuration
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          foreach ($binding in @('ESIGNER_USERNAME', 'ESIGNER_PASSWORD', 'ESIGNER_CREDENTIAL_ID', 'ESIGNER_TOTP_SECRET')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($binding))) {
+              throw "Missing private configuration: $binding"
+            }
+          }
+
+      - name: Validate manifest signing fingerprint
+        shell: bash
+        env:
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash signing-tools/scripts/stage-vip-mosaic-signed-draft.sh verify-key
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Build reviewed source on the private Windows runner
+        run: ./signing-tools/scripts/build-vip-mosaic-signed.ps1 compile
+
+      - name: Initialize SSL.com CodeSignTool
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: --version
+          environment_name: PROD
+
+      - name: Sign the VIP preview and validate Authenticode and timestamp
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: ./signing-tools/scripts/build-vip-mosaic-signed.ps1 package
+
+      - name: Send verified files to an unpublished Downloads draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash signing-tools/scripts/stage-vip-mosaic-signed-draft.sh stage
+
+      - name: Clean transient Windows release files
+        if: always()
+        run: |
+          $paths = @(
+            (Join-Path $env:RUNNER_TEMP "monitoria-vip-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)"),
+            (Join-Path $env:GITHUB_WORKSPACE 'release-vip-signed'),
+            (Join-Path $env:GITHUB_WORKSPACE 'private-src'),
+            (Join-Path $env:GITHUB_WORKSPACE 'signing-tools')
+          )
+          foreach ($path in $paths) {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+          }
