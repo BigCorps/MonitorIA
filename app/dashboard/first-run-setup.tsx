@@ -387,6 +387,7 @@ export async function FirstRunSetup({
               </div>
 
               <DiscoveryPanel
+                siteId={site?.id}
                 onboarding
                 hasAgent={agentPaired}
                 defaultCameraCount={defaultCameraCount}

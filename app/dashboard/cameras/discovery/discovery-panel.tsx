@@ -12,6 +12,7 @@ import {
   type DiscoveryStartState,
 } from "./actions";
 import styles from "./discovery.module.css";
+import { RtmpSetupPanel } from "./rtmp-setup-panel";
 
 const initialState: DiscoveryStartState = { status: "idle" };
 
@@ -194,6 +195,7 @@ type Props = {
   agents?: DiscoveryAgentOption[];
   defaultCameraCount?: number;
   onboarding?: boolean;
+  siteId?: string;
 };
 
 export function DiscoveryPanel({
@@ -201,6 +203,7 @@ export function DiscoveryPanel({
   agents = [],
   defaultCameraCount = 4,
   onboarding = false,
+  siteId,
 }: Props) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(
@@ -511,6 +514,8 @@ export function DiscoveryPanel({
   }
 
   return (
+    <>
+    <RtmpSetupPanel siteId={siteId} />
     <form action={formAction} className={`${styles.form} ${surfaceClass}`}>
       {!onboarding ? (
         <>
@@ -588,7 +593,7 @@ export function DiscoveryPanel({
       </div>
 
       <details className={styles.help}>
-        <summary>Já conhece o endereço RTSP? Informar manualmente</summary>
+        <summary>Conectar por endereço da câmera (RTSP)</summary>
         <label className={styles.field}>
           <span>Endereço RTSP (opcional)</span>
           <input type="text" name="manualRtspUrl"
@@ -603,7 +608,7 @@ export function DiscoveryPanel({
       ) : null}
 
       <button type="submit" className={styles.primary} disabled={pending}>
-        {pending ? "Começando..." : "Procurar câmeras"}
+        {pending ? "Começando..." : "Buscar câmeras automaticamente"}
       </button>
 
       <details className={styles.help}>
@@ -615,5 +620,6 @@ export function DiscoveryPanel({
         </div>
       </details>
     </form>
+    </>
   );
 }

@@ -329,6 +329,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
                   </p>
                 </div>
                 <DiscoveryPanel
+                  siteId={site?.id}
                   onboarding
                   hasAgent={agentStatus.paired}
                   defaultCameraCount={Math.max(
