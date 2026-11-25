@@ -3,19 +3,15 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <shellapi.h>
-#include <d3d11.h>
 #include <dwmapi.h>
 #include <wtsapi32.h>
-#include <dxgi1_2.h>
-#include <windows.graphics.capture.interop.h>
-#include <windows.graphics.directx.direct3d11.interop.h>
-#include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.Graphics.Capture.h>
-#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include "wgc-interop.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
+#include <initializer_list>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -23,8 +19,6 @@
 using namespace winrt;
 using namespace winrt::Windows::Graphics::Capture;
 using namespace winrt::Windows::Graphics::DirectX;
-using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
-using NativeDxgiAccess = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
 
 namespace {
 constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104;
@@ -131,8 +125,7 @@ void StartCapture(HWND hwnd) {
         GetWindowThreadProcessId(hwnd, &selected_pid);
         if (!IsCandidate(hwnd) || selected_pid != target_pid ||
             WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) throw hresult_invalid_argument();
-        auto interop = get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
-        check_hresult(interop->CreateForWindow(hwnd, guid_of<GraphicsCaptureItem>(), put_abi(item)));
+        item = vip_wgc::capture_item_for_window(hwnd);
         const auto size = item.Size();
         if (size.Width < 1 || size.Height < 1 || size.Width > 8192 || size.Height > 8192 ||
             static_cast<std::int64_t>(size.Width) * size.Height > 16'777'216) throw hresult_invalid_argument();
@@ -142,10 +135,7 @@ void StartCapture(HWND hwnd) {
             check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
         }
-        const auto dxgi = device.as<IDXGIDevice>();
-        com_ptr<::IInspectable> inspectable;
-        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(), inspectable.put()));
-        const auto projected = inspectable.as<IDirect3DDevice>();
+        const auto projected = vip_wgc::project_device(device);
         pool = Direct3D11CaptureFramePool::CreateFreeThreaded(projected, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
 
         const auto generation = capture_generation.load();
@@ -162,9 +152,7 @@ void StartCapture(HWND hwnd) {
                 const auto now = GetTickCount64();
                 if (capture_generation.load() != generation || now - last_preview < 200) return;
                 const bool first = last_preview == 0;
-                const auto accessor = frame.Surface().as<NativeDxgiAccess>();
-                com_ptr<ID3D11Texture2D> texture;
-                check_hresult(accessor->GetInterface(__uuidof(ID3D11Texture2D), texture.put_void()));
+                const auto texture = vip_wgc::read_texture(frame.Surface());
                 if (!staging) {
                     D3D11_TEXTURE2D_DESC desc{};
                     texture->GetDesc(&desc);

@@ -1,0 +1,31 @@
+// Compile and link this probe with the same SDK and flags as the real preview.
+// main deliberately performs no capture, window enumeration, or device access.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include "wgc-interop.h"
+#include <coroutine>
+
+static_assert(__cplusplus >= 202002L, "The VIP preview requires standard C++20 coroutines");
+
+winrt::Windows::Foundation::IAsyncAction probe_coroutine() {
+    co_return;
+}
+
+// Export the probe to preserve the linker references even with dead-code removal.
+extern "C" __declspec(dllexport) void check_wgc_sdk(HWND window) {
+    (void)probe_coroutine();
+    winrt::com_ptr<ID3D11Device> device;
+    winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, nullptr));
+    using namespace winrt::Windows::Graphics;
+    auto item = vip_wgc::capture_item_for_window(window);
+    auto pool = Capture::Direct3D11CaptureFramePool::CreateFreeThreaded(vip_wgc::project_device(device),
+        DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size());
+    auto session = pool.CreateCaptureSession(item);
+    session.IsCursorCaptureEnabled(false);
+    const auto frame = pool.TryGetNextFrame();
+    if (frame) (void)vip_wgc::read_texture(frame.Surface());
+}
+
+int main() { return 0; }

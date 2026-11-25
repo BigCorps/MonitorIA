@@ -11,7 +11,11 @@ if (!$IsWindows) { Stop-VipNativeBuild "WINDOWS_REQUIRED" }
 $programFiles = ${env:ProgramFiles(x86)}
 if ([string]::IsNullOrWhiteSpace($programFiles)) { Stop-VipNativeBuild "PROGRAMFILES_X86_MISSING" }
 $source = Join-Path (Split-Path $PSScriptRoot -Parent) "agent/native/vip-mosaic/capture-preview.cpp"
-if (!(Test-Path -LiteralPath $source -PathType Leaf)) { Stop-VipNativeBuild "SOURCE_MISSING" }
+$native = Split-Path -Parent $source
+$probe = Join-Path $native "sdk-compatibility.cpp"
+foreach ($file in @($source, $probe, (Join-Path $native "wgc-interop.h"))) {
+  if (!(Test-Path -LiteralPath $file -PathType Leaf)) { Stop-VipNativeBuild "SOURCE_MISSING" }
+}
 
 $finder = Join-Path $programFiles "Microsoft Visual Studio/Installer/vswhere.exe"
 if (!(Test-Path -LiteralPath $finder -PathType Leaf)) { Stop-VipNativeBuild "VSWHERE_MISSING" }
@@ -32,6 +36,7 @@ $kits = Get-ChildItem -LiteralPath $includes -Directory |
   Where-Object { $_.Name -cmatch '^10\.0\.[0-9]{4,6}\.[0-9]{1,5}$' } |
   Sort-Object { [version]$_.Name } -Descending
 $headers = @(
+  "cppwinrt/winrt/Windows.Foundation.h",
   "cppwinrt/winrt/Windows.Graphics.Capture.h",
   "cppwinrt/winrt/Windows.Graphics.DirectX.Direct3D11.h",
   "um/windows.graphics.capture.interop.h",
@@ -51,7 +56,8 @@ $sdk = foreach ($kit in $kits) {
 if (!$sdk) { Stop-VipNativeBuild "SDK_WGC_X64_INCOMPLETE" }
 Write-Output "VIP_NATIVE sdk=$($sdk.Name)"
 $destination = (New-Item -Force -ItemType Directory -Path $OutputDirectory).FullName
-$batch = Join-Path ([IO.Path]::GetTempPath()) ("monitoria-vip-" + [Guid]::NewGuid() + ".cmd")
+$scratch = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("monitoria-vip-" + [Guid]::NewGuid()))).FullName
+$batch = Join-Path $scratch "build.cmd"
 try {
   @'
 @echo off
@@ -62,11 +68,27 @@ if errorlevel 1 (
   echo VIP_NATIVE stage=vcvars exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
 )
+if /i not "%WindowsSDKVersion%"=="%VIP_WGC_SDK%\" if /i not "%WindowsSDKVersion%"=="%VIP_WGC_SDK%" (
+  echo VIP_NATIVE stage=setup reason=SDK_VERSION_MISMATCH
+  exit /b 1
+)
 where.exe cl.exe >nul 2>&1 || (echo VIP_NATIVE stage=setup reason=CL_MISSING& exit /b 1)
 where.exe link.exe >nul 2>&1 || (echo VIP_NATIVE stage=setup reason=LINK_MISSING& exit /b 1)
 if defined VCToolsVersion echo VIP_NATIVE msvc=%VCToolsVersion%
 cd /d "%VIP_WGC_DESTINATION%" || (echo VIP_NATIVE stage=setup reason=OUTPUT_DIRECTORY_UNAVAILABLE& exit /b 1)
-cl.exe /nologo /c /std:c++17 /EHsc /W4 /O2 /MT /utf-8 /DUNICODE /D_UNICODE /I"%VIP_WGC_HEADERS%" /Focapture-preview.obj "%VIP_WGC_SOURCE%"
+rem The C++/WinRT projection must take the standard coroutine path in current MSVC.
+set "VIP_WGC_FLAGS=/nologo /c /std:c++20 /Zc:__cplusplus /permissive- /EHsc /W4 /O2 /MT /utf-8 /DUNICODE /D_UNICODE"
+cl.exe %VIP_WGC_FLAGS% /I"%VIP_WGC_HEADERS%" /Fo"%VIP_WGC_SCRATCH%\wgc-sdk-compatibility.obj" "%VIP_WGC_PROBE%"
+if errorlevel 1 (
+  echo VIP_NATIVE stage=sdk_probe_compile exit=%ERRORLEVEL%
+  exit /b %ERRORLEVEL%
+)
+link.exe /nologo /SUBSYSTEM:CONSOLE /OUT:"%VIP_WGC_SCRATCH%\wgc-sdk-compatibility.exe" /IMPLIB:"%VIP_WGC_SCRATCH%\wgc-sdk-compatibility.lib" "%VIP_WGC_SCRATCH%\wgc-sdk-compatibility.obj" %VIP_WGC_LIBRARIES%
+if errorlevel 1 (
+  echo VIP_NATIVE stage=sdk_probe_link exit=%ERRORLEVEL%
+  exit /b %ERRORLEVEL%
+)
+cl.exe %VIP_WGC_FLAGS% /I"%VIP_WGC_HEADERS%" /Focapture-preview.obj "%VIP_WGC_SOURCE%"
 if errorlevel 1 (
   echo VIP_NATIVE stage=compile exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
@@ -84,6 +106,8 @@ exit /b 0
     VIP_WGC_HEADERS = Join-Path $sdk.FullName "cppwinrt"
     VIP_WGC_DESTINATION = $destination
     VIP_WGC_SOURCE = $source
+    VIP_WGC_PROBE = $probe
+    VIP_WGC_SCRATCH = $scratch
     VIP_WGC_LIBRARIES = $libraries -join " "
   }
   $previous = @{}
@@ -101,5 +125,5 @@ exit /b 0
     Stop-VipNativeBuild "OUTPUT_MISSING"
   }
 } finally {
-  Remove-Item -LiteralPath $batch -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
