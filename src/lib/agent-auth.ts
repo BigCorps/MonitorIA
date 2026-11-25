@@ -10,6 +10,8 @@ export type AuthenticatedAgent = {
   siteId: string;
   name: string;
   version: string;
+  platform: string;
+  installationProved: boolean;
   metadata: Record<string, unknown>;
   androidAuthorization?: { id: string; maximumCameras: number; cameraIds: string[] };
 };
@@ -94,6 +96,8 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
     : {};
 
   return {
+    installationProved: Boolean(installation),
+    platform: String(data.platform ?? ""),
     id: String(data.id),
     organizationId: String(data.organization_id),
     siteId: String(data.site_id),
