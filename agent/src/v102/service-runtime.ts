@@ -534,7 +534,7 @@ async function processClip(service: V102Service, request: any) {
 
 async function tickClipsV102(this: V102Service) {
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token) return;
-  if (getReportedRuntimeVersion() !== "1.0.7") return claimClipsV102(this);
+  if (!["1.0.7", "1.0.8"].includes(getReportedRuntimeVersion() ?? "")) return claimClipsV102(this);
   if (this.__v107ClipPollBusy) return;
   this.__v107ClipPollBusy = true;
   try {

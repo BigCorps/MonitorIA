@@ -6,7 +6,10 @@ IDI_MONITORIA ICON "../../installer/monitoria.ico"
 1 RT_MANIFEST "tray.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-#ifdef MONITORIA_V107
+#ifdef MONITORIA_V108
+ FILEVERSION 1,0,8,0
+ PRODUCTVERSION 1,0,8,0
+#elif defined(MONITORIA_V107)
  FILEVERSION 1,0,7,0
  PRODUCTVERSION 1,0,7,0
 #elif defined(MONITORIA_V106)
@@ -34,7 +37,9 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "BIGCORPS TECNOLOGIA LTA\0"
             VALUE "FileDescription", "MonitorIA — ícone de status\0"
-#ifdef MONITORIA_V107
+#ifdef MONITORIA_V108
+            VALUE "FileVersion", "1.0.8.0\0"
+#elif defined(MONITORIA_V107)
             VALUE "FileVersion", "1.0.7.0\0"
 #elif defined(MONITORIA_V106)
             VALUE "FileVersion", "1.0.6.0\0"
@@ -48,7 +53,9 @@ BEGIN
             VALUE "InternalName", "monitoria-tray.exe\0"
             VALUE "OriginalFilename", "monitoria-tray.exe\0"
             VALUE "ProductName", "MonitorIA\0"
-#ifdef MONITORIA_V107
+#ifdef MONITORIA_V108
+            VALUE "ProductVersion", "1.0.8.0\0"
+#elif defined(MONITORIA_V107)
             VALUE "ProductVersion", "1.0.7.0\0"
 #elif defined(MONITORIA_V106)
             VALUE "ProductVersion", "1.0.6.0\0"

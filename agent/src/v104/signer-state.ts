@@ -16,9 +16,9 @@ export function getInstallationSigner(): InstallationSigner | null {
 }
 
 /** Defined only by the 1.0.4 entrypoint; legacy 1.0.3 stays unchanged. */
-export type ReportedRuntimeVersion = "1.0.4" | "1.0.5" | "1.0.6" | "1.0.7";
+export type ReportedRuntimeVersion = "1.0.4" | "1.0.5" | "1.0.6" | "1.0.7" | "1.0.8";
 let reportedRuntimeVersion: ReportedRuntimeVersion | null = null;
-let desktopReleaseVersion: "1.0.6" | "1.0.7" = "1.0.6";
+let desktopReleaseVersion: "1.0.6" | "1.0.7" | "1.0.8" = "1.0.6";
 
 export function enableV104RuntimeVersion() {
   reportedRuntimeVersion = "1.0.4";
@@ -34,4 +34,8 @@ export function selectV107DesktopRelease() {
 }
 export function getReportedRuntimeVersion(): ReportedRuntimeVersion | null {
   return reportedRuntimeVersion;
+}
+
+export function selectV108DesktopRelease() {
+  desktopReleaseVersion = "1.0.8";
 }

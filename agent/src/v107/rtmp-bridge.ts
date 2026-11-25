@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { BlockList, isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { matchesRtmpPublisher, rtmpPublisherPath } from "./rtmp-capability.js";
 import { writeFileAtomic, type PathLayout } from "../paths.js";
 import type { Logger } from "../logger.js";
 
@@ -48,11 +50,11 @@ export function windowsBridgeImageSha256(image: Buffer) {
     .update(image.subarray(certificate + 8, start || image.length)).digest("hex");
 }
 
-export function mediaMtxPushConfig(value: unknown, interfaces = networkInterfaces(), allowed?: ReadonlySet<string>) {
+export function mediaMtxPushConfig(value: unknown, interfaces = networkInterfaces(), allowed?: ReadonlySet<string>, allowEmpty = false) {
   if (!value || typeof value !== "object") throw new Error("config");
   const { bindAddress, publishPort = 1935, readPort = 8554, publishers } = value as Record<string, unknown>;
   if (!localIPv4(bindAddress) || !validPort(publishPort) || !validPort(readPort) ||
-      !Array.isArray(publishers) || publishers.length < 1 || publishers.length > 16) throw new Error("config");
+      !Array.isArray(publishers) || (!allowEmpty && publishers.length < 1) || publishers.length > 16) throw new Error("config");
   const lan = Object.values(interfaces).flat().find(
     (entry) => entry && !entry.internal && entry.family === "IPv4" && entry.address === bindAddress && entry.cidr,
   );
@@ -61,7 +63,7 @@ export function mediaMtxPushConfig(value: unknown, interfaces = networkInterface
   subnet.addSubnet(bindAddress, Number(lan.cidr.split("/")[1]), "ipv4");
 
   const paths: Record<string, { source: string }> = {};
-  const authInternalUsers = [];
+  const authInternalUsers: { user: string; pass: string; ips: string[]; permissions: { action: string; path: string }[] }[] = [];
   const usedHashes = new Set<string>();
   for (const publisher of publishers) {
     if (!publisher || typeof publisher !== "object") throw new Error("publisher");
@@ -103,6 +105,34 @@ export function mediaMtxPushConfig(value: unknown, interfaces = networkInterface
   };
 }
 
+export type ManagedRtmpPublisher = { secret: string; readPassword: string; expiresAt?: number };
+export type RtmpLan = { address: string; subnet: string; publishPort: number };
+const adminPort = 19996;
+const readUser = (secret: string) => `monitoria-read-${createHash("sha256").update(secret).digest("hex").slice(0, 24)}`;
+
+export function addManagedRtmp(
+  config: ReturnType<typeof mediaMtxPushConfig>,
+  publishers: ManagedRtmpPublisher[],
+  subnet: string,
+  adminPassword: string,
+) {
+  const digest = (password: string) => `sha256:${createHash("sha256").update(password).digest("base64")}`;
+  config.api = true;
+  config.authInternalUsers.push({
+    user: "monitoria-admin", pass: digest(adminPassword), ips: ["127.0.0.1"],
+    permissions: [{ action: "api", path: "" }],
+  });
+  for (const publisher of new Map(publishers.map((item) => [item.secret, item])).values()) {
+    const path = rtmpPublisherPath(publisher.secret);
+    config.paths[path] = { source: "publisher" };
+    config.authInternalUsers.push(
+      { user: "any", pass: "", ips: [subnet], permissions: [{ action: "publish", path }] },
+      { user: readUser(publisher.secret), pass: digest(publisher.readPassword), ips: ["127.0.0.1"], permissions: [{ action: "read", path }] },
+    );
+  }
+  return { ...config, apiAddress: `127.0.0.1:${adminPort}`, apiTrustedProxies: [], rtmpEncryption: "no" };
+}
+
 /** Optional same-host pass-through. MediaMTX never records or handles events. */
 export class RtmpBridge {
   private child: ChildProcess | null = null;
@@ -113,10 +143,138 @@ export class RtmpBridge {
   private enabled = false;
   private generation = 0;
   private cameraIds = new Set<string>();
+  private managed: ManagedRtmpPublisher[] = [];
+  private lan: RtmpLan | null = null;
+  private adminPassword = randomBytes(32).toString("base64url");
+  private reconcile = Promise.resolve(false);
+  private appliedAt = 0;
+  private applied = "";
+  private address = "";
+  private appliedPaths = new Set<string>();
+  private leaseActive = false;
+  private publisherExpiry: NodeJS.Timeout | null = null;
 
-  constructor(private readonly layout: PathLayout, private readonly logger: Logger) {}
+  async configureManaged(lan: RtmpLan | null, publishers: ManagedRtmpPublisher[]) {
+    this.lan = lan;
+    this.managed = publishers;
+    if (this.publisherExpiry) clearTimeout(this.publisherExpiry);
+    const expires = Math.min(...publishers.flatMap((item) => item.expiresAt ? [item.expiresAt] : []));
+    if (Number.isFinite(expires)) {
+      this.publisherExpiry = setTimeout(() => {
+        this.managed = this.managed.filter((item) => !item.expiresAt || item.expiresAt > Date.now());
+        void this.configureManaged(this.lan, this.managed);
+      }, Math.max(0, expires - Date.now()));
+    }
+    return this.refreshManaged();
+  }
 
-  authorize(cameraIds: string[]) {
+  private refreshManaged() {
+    this.reconcile = this.reconcile.catch(() => false).then(() => this.applyManaged());
+    return this.reconcile;
+  }
+
+  async managedReadUrl(publisher: ManagedRtmpPublisher) {
+    if (!this.child || !this.leaseActive) return null;
+    const result = await this.admin("/v3/paths/list?itemsPerPage=100").catch(() => null) as
+      { items?: Array<{ name: string; ready: boolean }> } | null;
+    const paths = result?.items?.filter((entry) => entry.ready && matchesRtmpPublisher(entry.name, publisher.secret));
+    if (paths?.length !== 1) return null;
+    return `rtsp://${readUser(publisher.secret)}:${publisher.readPassword}@127.0.0.1:${this.readPort}/${paths[0]!.name}`;
+  }
+
+  private readPort = 8554;
+
+  private async admin(route: string) {
+    const auth = Buffer.from(`monitoria-admin:${this.adminPassword}`).toString("base64");
+    const response = await fetch(`http://127.0.0.1:${adminPort}${route}`, {
+      headers: { authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(1_500),
+    });
+    if (!response.ok) throw new Error("receiver_unavailable");
+    return response.json() as Promise<Record<string, unknown>>;
+  }
+
+  private async applyManaged() {
+    if (this.stopped || !this.leaseActive) return false;
+    let removing = false;
+    try {
+      const manual = await this.operatorConfig();
+      const lan = this.lan;
+      if (!manual && !lan) {
+        if (this.child) {
+          await new Promise<void>((resolve) => {
+            this.child!.once("close", () => resolve());
+            this.child!.kill();
+          });
+        }
+        return true;
+      }
+      const config = mediaMtxPushConfig(
+        manual ?? { bindAddress: lan!.address, publishPort: lan!.publishPort, publishers: [] },
+        networkInterfaces(), this.cameraIds, true,
+      );
+      if (lan && config.rtmpAddress !== `${lan.address}:${lan.publishPort}`) return false;
+      this.readPort = Number(config.rtspAddress.split(":").at(-1));
+      const merged = addManagedRtmp(config, lan ? this.managed.filter((item) => !item.expiresAt || item.expiresAt > Date.now()) : [], lan?.subnet ?? "", this.adminPassword);
+      const nextPaths = new Set(Object.keys(merged.paths));
+      removing = [...this.appliedPaths].some((previous) => !nextPaths.has(previous));
+      const serialized = JSON.stringify(merged);
+      if (this.child && serialized === this.applied) return true;
+      const generated = path.join(this.layout.root, "rtmp-mediamtx.json");
+      const executable = await this.verifiedExecutable();
+      if (this.child && config.rtmpAddress !== this.address) {
+        // A socket bound to a vanished address cannot be reused.
+        await new Promise<void>((resolve) => {
+          this.child!.once("close", () => resolve());
+          this.child!.kill();
+        });
+      }
+      if (this.child) await sleep(Math.max(0, this.appliedAt + 1_250 - Date.now()));
+      if (this.stopped || !this.leaseActive) return false;
+      await writeFileAtomic(generated, serialized);
+      this.appliedAt = Date.now();
+      if (!this.child) {
+        this.address = config.rtmpAddress;
+        this.launch(executable, generated, () => { this.applied = ""; });
+      }
+      const visible = ({ user, ips, permissions }: typeof merged.authInternalUsers[number]) => ({
+        user, ips: ips.map((ip) => ip.includes("/") ? ip : `${ip}/32`), permissions,
+      });
+      const expectedUsers = merged.authInternalUsers.map(visible);
+      for (let attempt = 0; attempt < 15 && this.child; attempt++) {
+        const current = await this.admin("/v3/config/global/get").catch(() => null);
+        if (current && Array.isArray(current.authInternalUsers) &&
+            JSON.stringify(current.authInternalUsers.map(visible)) === JSON.stringify(expectedUsers)) {
+          this.applied = serialized;
+          this.appliedPaths = nextPaths;
+          return true;
+        }
+        await sleep(180);
+      }
+    } catch {
+      // MediaMTX logs may contain the publication path. Keep only a fixed diagnostic.
+      this.logger.warn("A recepção local está indisponível. Confira a rede privada e o firewall.");
+    }
+    // If revocation could not be verified, close the receiver rather than
+    // permit a previously authorized path to remain reachable indefinitely.
+    if (removing) this.child?.kill();
+    return false;
+  }
+
+  constructor(private readonly layout: PathLayout, private readonly logger: Logger, private readonly dynamic = false) {}
+
+  authorize(cameraIds: string[], online = cameraIds.length > 0) {
+    if (this.dynamic) {
+      this.cameraIds = new Set(cameraIds);
+      this.leaseActive = online;
+      if (this.lease) clearTimeout(this.lease);
+      if (online) {
+        this.lease = setTimeout(() => this.authorize([], false), 300_000);
+      } else {
+        this.child?.kill();
+      }
+      if (online && (this.lan || cameraIds.length)) void this.refreshManaged();
+      return;
+    }
     if (this.stopped) return;
     if (this.lease) clearTimeout(this.lease);
     if (cameraIds.length) this.lease = setTimeout(() => this.authorize([]), 300_000);
@@ -139,29 +297,12 @@ export class RtmpBridge {
       this.enabled = true;
       const config = mediaMtxPushConfig(JSON.parse(await readFile(operatorConfig, "utf8")), networkInterfaces(), this.cameraIds);
       if (!Object.keys(config.paths).length) return;
-      const suffix = process.platform === "win32" ? ".exe" : "";
-      const executable = process.env.MONITORIA_MEDIAMTX_PATH ?? path.join(path.dirname(process.execPath), `mediamtx${suffix}`);
-      const expected = pinnedBinaries[`${process.platform}-${process.arch}`];
-      if (!expected) throw new Error("platform");
-      let actual: string;
-      if (process.platform === "win32") {
-        if ((await lstat(executable)).size > 64 * 1024 * 1024) throw new Error("integrity");
-        actual = windowsBridgeImageSha256(await readFile(executable));
-      } else {
-        const hash = createHash("sha256");
-        for await (const data of createReadStream(executable)) hash.update(data);
-        actual = hash.digest("hex");
-      }
-      if (actual !== expected) throw new Error("integrity");
+      const executable = await this.verifiedExecutable();
       if (this.stopped || this.generation !== generation) return;
       const generated = path.join(this.layout.root, "rtmp-mediamtx.json");
       await writeFileAtomic(generated, JSON.stringify(config));
       if (this.stopped || this.generation !== generation) return;
-      const env = { ...process.env };
-      for (const key of Object.keys(env)) {
-        if (/^MTX_/i.test(key)) delete env[key];
-      }
-      const child = spawn(executable, [generated], { stdio: "ignore", windowsHide: true, env });
+      const child = this.spawnReceiver(executable, generated);
       const launchedAt = Date.now();
       this.child = child;
       child.once("close", () => {
@@ -183,6 +324,60 @@ export class RtmpBridge {
     }
   }
 
+  private async operatorConfig() {
+    const operatorConfig = path.join(this.layout.root, "rtmp-publishers.json");
+    try {
+      const info = await lstat(operatorConfig);
+      if (!info.isFile() || info.size > 32_768 || this.layout.restricted !== true ||
+          (process.platform !== "win32" && (info.mode & 0o077) !== 0)) throw new Error("permissions");
+      return JSON.parse(await readFile(operatorConfig, "utf8")) as unknown;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
+  private async verifiedExecutable() {
+    if (this.layout.restricted !== true) throw new Error("permissions");
+    const suffix = process.platform === "win32" ? ".exe" : "";
+    const executable = process.env.MONITORIA_MEDIAMTX_PATH ?? path.join(path.dirname(process.execPath), `mediamtx${suffix}`);
+    const expected = pinnedBinaries[`${process.platform}-${process.arch}`];
+    if (!expected) throw new Error("platform");
+    let actual: string;
+    if (process.platform === "win32") {
+      if ((await lstat(executable)).size > 64 * 1024 * 1024) throw new Error("integrity");
+      actual = windowsBridgeImageSha256(await readFile(executable));
+    } else {
+      const hash = createHash("sha256");
+      for await (const data of createReadStream(executable)) hash.update(data);
+      actual = hash.digest("hex");
+    }
+    if (actual !== expected) throw new Error("integrity");
+    return executable;
+  }
+
+  private spawnReceiver(executable: string, generated: string) {
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) if (/^MTX_/i.test(key)) delete env[key];
+    if (this.dynamic && process.platform === "win32") {
+      const watcher = path.join(path.dirname(process.execPath), "monitoria-dpapi.exe");
+      return spawn(watcher, ["supervise-media", String(process.pid), executable, generated], {
+        stdio: "ignore", windowsHide: true, env,
+      });
+    }
+    return spawn(executable, [generated], { stdio: "ignore", windowsHide: true, env });
+  }
+
+  private launch(executable: string, generated: string, onClose: () => void) {
+    const child = this.spawnReceiver(executable, generated);
+    this.child = child;
+    child.once("error", () => this.logger.warn("Não foi possível iniciar o receptor de vídeo local."));
+    child.once("close", () => {
+      if (this.child === child) this.child = null;
+      onClose();
+    });
+  }
+
   private retry(generation: number) {
     if (this.stopped || !this.cameraIds.size || this.generation !== generation) return;
     this.timer = setTimeout(() => void this.start(generation), this.delayMs);
@@ -193,6 +388,7 @@ export class RtmpBridge {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.lease) clearTimeout(this.lease);
+    if (this.publisherExpiry) clearTimeout(this.publisherExpiry);
     this.child?.kill();
   }
 }

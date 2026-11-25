@@ -3,6 +3,7 @@
 #include <wincrypt.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #pragma comment(lib, "Crypt32.lib")
 
@@ -165,7 +166,49 @@ static void clear_blob(DATA_BLOB *blob) {
   blob->cbData = 0;
 }
 
-int main(int argc, char **argv) {
+/* Bind the RTMP process to the Agent lifetime. The job handle is never
+ * inherited by the receiver, so killing the guardian also closes the job. */
+static int supervise_media(const wchar_t *parent_id, const wchar_t *executable, const wchar_t *config) {
+  wchar_t *end = NULL;
+  unsigned long pid = wcstoul(parent_id, &end, 10);
+  HANDLE parent = NULL;
+  HANDLE job = NULL;
+  PROCESS_INFORMATION child = {0};
+  STARTUPINFOW startup = {0};
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
+  wchar_t command[65536];
+  HANDLE handles[2];
+  DWORD result;
+  int exit_code = 1;
+
+  if (!pid || !end || *end || wcschr(executable, L'"') || wcschr(config, L'"')) return 2;
+  if (_snwprintf_s(command, _countof(command), _TRUNCATE, L"\"%ls\" \"%ls\"", executable, config) < 0) return 2;
+  parent = OpenProcess(SYNCHRONIZE, FALSE, pid);
+  job = CreateJobObjectW(NULL, NULL);
+  if (!parent || !job) goto cleanup;
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) goto cleanup;
+  startup.cb = sizeof(startup);
+  if (!CreateProcessW(executable, command, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
+      NULL, NULL, &startup, &child)) goto cleanup;
+  if (!AssignProcessToJobObject(job, child.hProcess) || ResumeThread(child.hThread) == (DWORD)-1) {
+    TerminateProcess(child.hProcess, 1);
+    goto cleanup;
+  }
+  handles[0] = parent;
+  handles[1] = child.hProcess;
+  result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+  if (result == WAIT_OBJECT_0) exit_code = 0;
+
+cleanup:
+  if (job) CloseHandle(job);
+  if (child.hThread) CloseHandle(child.hThread);
+  if (child.hProcess) CloseHandle(child.hProcess);
+  if (parent) CloseHandle(parent);
+  return exit_code;
+}
+
+int wmain(int argc, wchar_t **argv) {
   char *payload_line = NULL;
   char *entropy_line = NULL;
   DATA_BLOB input = {0};
@@ -175,9 +218,11 @@ int main(int argc, char **argv) {
   BOOL success = FALSE;
   int result = 1;
 
+  if (argc == 5 && wcscmp(argv[1], L"supervise-media") == 0) return supervise_media(argv[2], argv[3], argv[4]);
+
   if (argc != 2 ||
-      (strcmp(argv[1], "protect") != 0 &&
-       strcmp(argv[1], "unprotect") != 0)) {
+      (wcscmp(argv[1], L"protect") != 0 &&
+       wcscmp(argv[1], L"unprotect") != 0)) {
     return 2;
   }
 
@@ -196,7 +241,7 @@ int main(int argc, char **argv) {
 
   if (entropy.cbData > 0) entropy_pointer = &entropy;
 
-  if (strcmp(argv[1], "protect") == 0) {
+  if (wcscmp(argv[1], L"protect") == 0) {
     success = CryptProtectData(
       &input,
       L"MonitorIA Agent",

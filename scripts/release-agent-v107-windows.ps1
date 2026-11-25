@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory)][ValidateSet("prepare","package")] [string] $Phase,
-  [switch] $Windows247Only
+  [switch] $Windows247Only,
+  [ValidateSet("1.0.7","1.0.8")] [string] $ReleaseVersion = "1.0.7"
 )
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
@@ -16,7 +17,11 @@ function Fetch-Pinned([string]$Url,[string]$Destination,[string]$Sha256) {
   if ((Get-FileHash -LiteralPath $Destination).Hash -ne $Sha256) { throw "Unexpected SHA256 for $Destination" }
 }
 
-$work = Join-Path $env:RUNNER_TEMP "monitoria-v107-windows"
+$is108 = $ReleaseVersion -eq "1.0.8"
+if ($is108 -and !$Windows247Only) { throw "1.0.8 is Windows 24/7 only" }
+$releaseDigits = $ReleaseVersion.Replace(".", "")
+$work = Join-Path $env:RUNNER_TEMP "monitoria-v$releaseDigits-windows"
+$previous107 = Join-Path $work "windows-107-baseline.exe"
 New-Item -Force -ItemType Directory -Path $work,build,build/ffmpeg,agent/dist,sign-stage | Out-Null
 $hosts = @("monitoria-dpapi.exe","monitoria-tray.exe","monitoria-service.exe","mediamtx.exe")
 if (!$Windows247Only) { $hosts += @("monitoria-desktop.exe","monitoria-store-launcher.exe") }
@@ -27,6 +32,15 @@ $installArgs = @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-")
 if ($Phase -eq "prepare") {
   Fetch-Pinned "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v1.0.6-windows-compat1/MonitorIA-Setup.exe" $baselineWin "6cd19ac020c4978b397b5dd8b28424994a0df3be0e76b9a96131b03adc045191"
   Assert-Signed $baselineWin
+  if ($is108) {
+    if (!$env:DOWNLOADS_READ_TOKEN) { throw "Downloads draft read permission is unavailable" }
+    $headers = @{ Authorization = "Bearer $env:DOWNLOADS_READ_TOKEN"; Accept = "application/octet-stream" }
+    Invoke-WebRequest -Uri "https://api.github.com/repos/BigCorps/MonitorIA-Downloads/releases/assets/788191191" -Headers $headers -OutFile $previous107
+    if ((Get-FileHash -LiteralPath $previous107).Hash -ne "7fd79378f370066eff2b00057e71229fc3f7c0ffb8a4fdbcc08a814a29bb8da2") {
+      throw "Signed 1.0.7 upgrade baseline SHA-256 mismatch"
+    }
+    Assert-Signed $previous107
+  }
   if (!$Windows247Only) {
     gh release download store-prep-v1.0.5 --repo BigCorps/MonitorIA --pattern MonitorIA-Store-Setup.exe --output $baselineStore
     if ((Get-FileHash $baselineStore).Hash -ne "bd63a27427ec2ac87601a931ab2f89ca29481af0a0badc16fd1bcecca62d9e6c") { throw "Store baseline hash mismatch" }
@@ -52,9 +66,9 @@ if ($Phase -eq "prepare") {
   Copy-Item "$work/mediamtx/mediamtx.exe" build/mediamtx.exe
   Copy-Item "$work/mediamtx/LICENSE" build/MEDIAMTX-LICENSE.txt
 
-  bun build agent/src/index-v107.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --windows-icon=installer/monitoria.ico --windows-title="MonitorIA Agent" --windows-publisher="BIGCORPS TECNOLOGIA LTA" --windows-version=1.0.7 --outfile agent/dist/monitoria-agent.exe
+  bun build "agent/src/index-v$releaseDigits.ts" --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --windows-icon=installer/monitoria.ico --windows-title="MonitorIA Agent" --windows-publisher="BIGCORPS TECNOLOGIA LTA" "--windows-version=$ReleaseVersion" --outfile agent/dist/monitoria-agent.exe
   ./agent/dist/monitoria-agent.exe self-test
-  ./node_modules/.bin/esbuild.cmd agent/src/index-v107.ts --bundle --platform=node --format=esm --target=node22 --outfile=agent/dist/monitoria-agent-node.mjs
+  ./node_modules/.bin/esbuild.cmd "agent/src/index-v$releaseDigits.ts" --bundle --platform=node --format=esm --target=node22 --outfile=agent/dist/monitoria-agent-node.mjs
   $runtime = (Get-Command node.exe).Source
   Assert-Signed $runtime -Vendor
   Copy-Item $runtime build/monitoria-agent-node.exe
@@ -77,7 +91,7 @@ cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE store-startup-consent.c ..\..
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
 cd /d "$env:GITHUB_WORKSPACE\agent\native" || exit /b 1
 cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE dpapi.c /Fe:..\..\build\monitoria-dpapi.exe Crypt32.lib || exit /b 1
-rc.exe /nologo /d MONITORIA_V107 /fo ..\..\build\tray.res tray.rc || exit /b 1
+rc.exe /nologo /d MONITORIA_V$releaseDigits /fo ..\..\build\tray.res tray.rc || exit /b 1
 cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE tray.c ..\..\build\tray.res /Fe:..\..\build\monitoria-tray.exe Advapi32.lib Shell32.lib User32.lib /link /SUBSYSTEM:WINDOWS || exit /b 1
 $storeNative
 "@ | Set-Content $buildNative -Encoding ascii
@@ -109,7 +123,7 @@ if (!$Windows247Only) {
   & $iscc "/DSignCommand=1" "/S$signTool" installer/monitoria-store-v107.iss
 }
 $env:MONITORIA_SIGN_CONTEXT = "windows-247"
-& $iscc "/DSignCommand=1" "/S$signTool" installer/monitoria-service-v107.iss
+& $iscc "/DSignCommand=1" "/S$signTool" "installer/monitoria-service-v$releaseDigits.iss"
 
 function Install-Test([string]$Installer) {
   Assert-Signed $Installer
@@ -141,6 +155,19 @@ if (!$Windows247Only) {
   & (Join-Path $storeRoot "monitoria-store-launcher.exe") --self-test
 }
 
+if ($is108) {
+  Install-Test "dist/MonitorIA-Setup.exe"
+  $cleanRoot = Join-Path $env:ProgramFiles "MonitorIA"
+  $deadline = (Get-Date).AddSeconds(30)
+  do {
+    try { $cleanStatus = (& "$cleanRoot/monitoria-agent.exe" status 2>&1 | Out-String) } catch { $cleanStatus = "" }
+    if ($cleanStatus -match "MonitorIA Agent v1\.0\.8" -and $cleanStatus -match "Pareado: não") { break }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $deadline)
+  if ($cleanStatus -notmatch "MonitorIA Agent v1\.0\.8" -or $cleanStatus -notmatch "Pareado: não") {
+    throw "Clean Windows installation failed"
+  }
+}
 Install-Test $baselineWin
 $serviceData = Join-Path $env:ProgramData "MonitorIA"
 $serviceRoot = Join-Path $env:ProgramFiles "MonitorIA"
@@ -228,7 +255,7 @@ foreach ($name in @("monitoria-agent.exe","monitoria-dpapi.exe","monitoria-tray.
   Assert-Signed "$serviceRoot/$name"
 }
 Assert-Signed "$serviceRoot/monitoria-agent-node.exe" -Vendor
-Assert-RunningFixture "1.0.7"
+Assert-RunningFixture $ReleaseVersion
 $preserved = Get-Content $config -Raw | ConvertFrom-Json -AsHashtable
 if ($preserved.protectedAgentToken -ne $protectedToken -or
     $preserved.cameras[$cameraId].protectedRtsp -ne $protectedCamera -or
@@ -242,16 +269,30 @@ if ($preserved.protectedAgentToken -ne $protectedToken -or
 # Exercise both signed execution paths using the exact same candidate setup.
 # Only the disposable runner's service XML is switched between paths.
 Restart-Service MonitorIAAgent
-Assert-RunningFixture "1.0.7"
+Assert-RunningFixture $ReleaseVersion
 Stop-Service MonitorIAAgent
 $originalXml = Get-Content $serviceXml -Raw
 try {
   Copy-Item installer/monitoria-service-node.xml $serviceXml -Force
   Start-Service MonitorIAAgent
-  Assert-RunningFixture "1.0.7" -Node
+  Assert-RunningFixture $ReleaseVersion -Node
 } finally {
   Stop-Service MonitorIAAgent -ErrorAction SilentlyContinue
   Set-Content $serviceXml $originalXml -Encoding utf8
+}
+
+if ($is108) {
+  Assert-SamePublisher $previous107 "dist/MonitorIA-Setup.exe"
+  Install-Test $previous107
+  Assert-RunningFixture "1.0.7"
+  Install-Test "dist/MonitorIA-Setup.exe"
+  Assert-RunningFixture $ReleaseVersion
+  $preserved = Get-Content $config -Raw | ConvertFrom-Json -AsHashtable
+  if ($preserved.protectedAgentToken -ne $protectedToken -or
+      $preserved.cameras[$cameraId].protectedRtsp -ne $protectedCamera -or
+      (Get-FileHash -LiteralPath $eventFile).Hash -ne $pendingDigest) {
+    throw "The 1.0.7 upgrade lost local data"
+  }
 }
 
 New-Item -Force -ItemType Directory release-windows | Out-Null

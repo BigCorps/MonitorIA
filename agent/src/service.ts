@@ -60,6 +60,8 @@ import { v104RtspContinuityEnabled } from "./v104/rtsp-continuity.js";
 import { getReportedRuntimeVersion } from "./v104/signer-state.js";
 import { parseCameraSource } from "./v106/rtsp-transport.js";
 import { RtmpBridge } from "./v107/rtmp-bridge.js";
+import { LocalRtmpSetup } from "./v107/rtmp-setup.js";
+import { isWindowsDesktopHost } from "./paths.js";
 import type {
   ClipUploadRequest,
   DiscoveryRequest,
@@ -253,6 +255,7 @@ export class AgentService {
   private queue!: PersistentEventQueue;
   private ipc: IpcServerHandle | null = null;
   private rtmpBridge: RtmpBridge | null = null;
+  private localRtmpSetup: LocalRtmpSetup | null = null;
 
   private config: StoredAgentConfigV2 | null = null;
   private token: string | null = null;
@@ -327,8 +330,11 @@ export class AgentService {
 
     this.config = await loadConfig();
     this.ipc = await startIpcServer(this.handlers(), this.logger.log);
-    if (getReportedRuntimeVersion() === "1.0.7") {
-      this.rtmpBridge = new RtmpBridge(layout, this.logger);
+    const version = getReportedRuntimeVersion();
+    const managedRtmp = version === "1.0.8" && process.platform === "win32" && !isWindowsDesktopHost();
+    if (version === "1.0.7" || managedRtmp) {
+      this.rtmpBridge = new RtmpBridge(layout, this.logger, managedRtmp);
+      if (managedRtmp) this.localRtmpSetup = new LocalRtmpSetup(this.rtmpBridge, this.vault);
     }
 
     if (this.config) {
@@ -691,9 +697,14 @@ export class AgentService {
       }
       this.rtmpBridge?.authorize(remote.cameras
         .filter((camera) => camera.monitoringAllowed === true || camera.entitlementReason === "trial_not_started")
-        .map((camera) => camera.id));
+        .map((camera) => camera.id), true);
 
       await this.syncMonitoring();
+      if (this.localRtmpSetup && this.ffmpegPath) {
+        void this.localRtmpSetup.sync(config, token, remote, this.ffmpegPath,
+          () => this.config === config && this.token === token && !this.shuttingDown && !this.unauthorized)
+          .catch(() => this.logger.warn("Não foi possível atualizar a conexão local da câmera."));
+      }
 
       // A busca roda fora desta sincronização: pode levar dezenas de
       // segundos e não pode segurar o ciclo de configuração.
@@ -1330,7 +1341,7 @@ export class AgentService {
         const cameraId = requireString(payload, "cameraId");
         const rtspUrl = requireString(payload, "rtspUrl");
 
-        if (getReportedRuntimeVersion() === "1.0.7") {
+        if (["1.0.7", "1.0.8"].includes(getReportedRuntimeVersion() ?? "")) {
           return this.setValidatedCameraSource(config, cameraId, rtspUrl);
         }
         if (!rtspUrl.toLowerCase().startsWith("rtsp://")) {

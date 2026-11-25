@@ -1,0 +1,96 @@
+name: MonitorIA 1.0.8 Windows 24/7 signed draft
+on:
+  workflow_call:
+concurrency:
+  group: monitoria-v108-windows-distribution
+  cancel-in-progress: false
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v108-rtmp-local'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify signing bindings
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          RELEASE_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          for binding in ESIGNER_USERNAME ESIGNER_PASSWORD ESIGNER_CREDENTIAL_ID ESIGNER_TOTP_SECRET GH_TOKEN RELEASE_KEY RELEASE_FINGERPRINT; do
+            [[ -n "${!binding}" ]] || { echo "Missing binding: $binding"; exit 1; }
+          done
+          [[ "$RELEASE_FINGERPRINT" =~ ^[a-f0-9]{64}$ ]]
+          actual="$(printf '%s' "$RELEASE_KEY" | base64 -d | openssl pkey -pubout -outform DER | sha256sum | cut -d' ' -f1)"
+          [[ "$actual" == "$RELEASE_FINGERPRINT" ]]
+          digest="$(gh api repos/BigCorps/MonitorIA-Downloads/releases/assets/788191191 --jq .digest)"
+          [[ "$digest" == sha256:7fd79378f370066eff2b00057e71229fc3f7c0ffb8a4fdbcc08a814a29bb8da2 ]]
+
+  windows:
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip
+          no-cache: true
+      - name: Validate pinned source and Windows regressions
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw "Unexpected source revision" }
+          npm ci
+          npx tsc --noEmit -p agent/tsconfig.json
+          node --import tsx --test test/agent-v108-rtmp-setup.test.ts test/agent-v107-media.test.ts test/agent-windows-dvr-channels.test.ts test/agent-onvif-incomplete-dvr-channels.test.ts test/agent-0106-windows-legacy-auto.test.ts
+      - name: Compile Windows 24/7 and retrieve verified upgrade baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOWNLOADS_READ_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: ./scripts/release-agent-v107-windows.ps1 prepare -Windows247Only -ReleaseVersion 1.0.8
+      - uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: --version
+          environment_name: PROD
+      - name: Sign and validate the installer and upgrades on Windows
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:MONITORIA_SIGN_CONTEXT = 'windows-247-components-v108'
+          $log = Join-Path $env:RUNNER_TEMP 'monitoria-v108-sign.log'
+          try {
+            & {
+              New-Item -ItemType Directory -Path sign-stage-signed | Out-Null
+              foreach ($name in @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe')) {
+                $target = Join-Path (Resolve-Path sign-stage-signed) $name
+                Copy-Item "sign-stage/$name" $target
+                & ./scripts/sign-inno-authenticode.ps1 $target
+              }
+              & ./scripts/release-agent-v107-windows.ps1 package -Windows247Only -ReleaseVersion 1.0.8
+            } *> $log
+          } catch { throw 'The signing or native upgrade step failed. Signing diagnostics were suppressed.' }
+          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+      - name: Upload signed files to the unpublished Downloads draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MONITORIA_STAGE_DOWNLOADS_DRAFT: v108
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash scripts/stage-agent-v107-draft.sh windows-247 release-windows

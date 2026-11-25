@@ -21,7 +21,7 @@ const tlsHostname = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 function supportsTransportFallback(): boolean {
   const version = getReportedRuntimeVersion();
-  return version === "1.0.6" || version === "1.0.7";
+  return version === "1.0.6" || version === "1.0.7" || version === "1.0.8";
 }
 
 export function parseCameraSource(value: string): URL | null {
@@ -29,7 +29,7 @@ export function parseCameraSource(value: string): URL | null {
     const url = new URL(value);
     if (!url.hostname || /[\s\\]/.test(value) || url.hash) return null;
     if (url.protocol === "rtsp:") return url;
-    if (getReportedRuntimeVersion() !== "1.0.7") return null;
+    if (!["1.0.7", "1.0.8"].includes(getReportedRuntimeVersion() ?? "")) return null;
     if (url.pathname.split("/").filter(Boolean).length < 2) return null;
     if (url.protocol === "rtmp:" || (url.protocol === "rtmps:" && tlsHostname.test(url.hostname))) return url;
   } catch {
@@ -66,7 +66,7 @@ export function rememberRtspTransport(rtspUrl: string, transport: RtspTransport)
 
 /** Single negotiated transport for runtime (never the error-prone tcp+udp mask). */
 export function ffmpegRtspTransportArgs(rtspUrl = "", forced?: RtspTransport): string[] {
-  if (getReportedRuntimeVersion() === "1.0.7" && isRtmpSource(rtspUrl)) {
+  if (["1.0.7", "1.0.8"].includes(getReportedRuntimeVersion() ?? "") && isRtmpSource(rtspUrl)) {
     if (/^rtmps:/i.test(rtspUrl)) {
       const host = new URL(rtspUrl).hostname;
       if (!tlsHostname.test(host)) throw new Error("RTMPS exige um nome DNS compatível com o certificado.");

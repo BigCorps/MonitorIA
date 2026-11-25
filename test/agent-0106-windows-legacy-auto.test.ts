@@ -39,7 +39,7 @@ test("release Windows tem tag nova e nao sobrescreve 1.0.6 nem Store", () => {
 test("1.0.7 ships and selects both runtime paths in the Windows 24/7 installer", () => {
   const v107 = readFileSync("installer/monitoria-service-v107.iss", "utf8");
   assert.match(v107, /#define AppVersion "1\.0\.7"[\s\S]*#define WindowsLegacyCompat/);
-  const compatBlocks = /#if AppVersion == "1\.0\.6" \|\| AppVersion == "1\.0\.7"\s*#ifdef WindowsLegacyCompat\s*#ifndef StoreBuild\s*([\s\S]*?)#endif/g;
+  const compatBlocks = /#if AppVersion == "1\.0\.6" \|\| AppVersion == "1\.0\.7"(?: \|\| AppVersion == "1\.0\.8")?\s*#ifdef WindowsLegacyCompat\s*#ifndef StoreBuild\s*([\s\S]*?)#endif/g;
   const sections = [...setup.matchAll(compatBlocks)].map((match) => match[1]!).join("\n");
   assert.match(sections, /monitoria-service-node\.xml/);
   assert.match(sections, /monitoria-agent-node\.exe/);
@@ -47,5 +47,5 @@ test("1.0.7 ships and selects both runtime paths in the Windows 24/7 installer",
   assert.match(sections, /IsProcessorFeaturePresent\(39\)/);
   assert.match(sections, /AgentExecArgs\(Command\)/);
   assert.match(sections, /AgentCheck\('self-test'\)/);
-  assert.match(setup, /#if AppVersion == "1\.0\.5" \|\| AppVersion == "1\.0\.6" \|\| AppVersion == "1\.0\.7"\s*TrayClosed := False/);
+  assert.match(setup, /#if AppVersion == "1\.0\.5" \|\| AppVersion == "1\.0\.6" \|\| AppVersion == "1\.0\.7"(?: \|\| AppVersion == "1\.0\.8")?\s*TrayClosed := False/);
 });

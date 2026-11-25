@@ -209,6 +209,16 @@ export async function fetchAgentConfig(
   );
 }
 
+export async function reportRtmpSetup(baseUrl: string, token: string, body: JsonObject) {
+  const api = new URL(baseUrl);
+  if (api.protocol !== "https:" && api.hostname !== "127.0.0.1") throw new Error("insecure_api");
+  return requestJson<{ ok: true; cameraId?: string }>(baseUrl, "/api/agent/rtmp-setup", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 /**
  * Cadastra no painel uma câmera física que o próprio Agent já validou.
  *
