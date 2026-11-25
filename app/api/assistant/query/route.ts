@@ -374,7 +374,23 @@ export async function POST(request: Request) {
   // Fiscal questions must never be routed to the events-only planner. Use
   // the SAME authenticated organization, camera scope, message quota and
   // durable thread contract, but read sales through the existing PDV gates.
-  const fiscalKind=body.scope?null:classifyPdvQuestion(body.message,previousPdvKind);
+  let fiscalKind=body.scope?null:classifyPdvQuestion(body.message,previousPdvKind);
+  // A generic "inconsistência" can mean an operational camera anomaly.
+  // Only assume fiscal intent without a fiscal noun when this organization
+  // has a PDV integration configured. An explicit fiscal question still
+  // receives an honest "integration unavailable" instead of camera counts.
+  const explicitFiscal=/\\b(pdv|fiscal|vendas?|caixas?|cupons?|itens?|produtos?)\\b/i.test(
+    body.message.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase());
+  if(fiscalKind==="differences"&&!explicitFiscal&&previousPdvKind!=="differences"){
+    if(process.env.PDV_LEGAL_MONITORING_ENABLED!=="true")fiscalKind=null;
+    else{
+      const {data:connection,error}=await admin.from("pdv_legal_connections")
+        .select("organization_id").eq("organization_id",organization.id).maybeSingle();
+      // Fail closed on lookup errors; do not send actual fiscal questions to
+      // the event-count planner just because a PDV query failed transiently.
+      if(!error&&!connection)fiscalKind=null;
+    }
+  }
   if(fiscalKind){
     const balance=await supabase.rpc("get_assistant_balance",{p_organization_id:organization.id});
     if(balance.error)return NextResponse.json({ok:false,error:"assistant_context_unavailable"},{status:503});

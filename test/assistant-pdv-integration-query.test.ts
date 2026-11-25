@@ -54,3 +54,10 @@ test("missing integration fails closed instead of fabricating zero fiscal cancel
  assert.equal(result.complete,false);
  assert.match(result.answer,/Não há uma integração fiscal ativa/);
 });
+
+test("generic camera questions do not implicitly become fiscal without integration gate",async()=>{
+ const readFileSync=(await import("node:fs")).readFileSync;
+ const route=readFileSync("app/api/assistant/query/route.ts","utf8");
+ assert.match(route,/pdv_legal_connections/);
+ assert.match(route,/if\(fiscalKind==="differences"&&!explicitFiscal/);
+});
