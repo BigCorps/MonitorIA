@@ -80,6 +80,12 @@ jobs:
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
         run: bash signing-tools/scripts/stage-vip-mosaic-signed-draft.sh verify-key
 
+      - name: Check Downloads access and signed draft availability
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: bash signing-tools/scripts/stage-vip-mosaic-signed-draft.sh check
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'

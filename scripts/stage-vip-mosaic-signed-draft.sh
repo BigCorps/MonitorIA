@@ -66,6 +66,10 @@ mode="${1:-}"
 case "$mode" in
   check)
     for tool in git gh jq openssl sha256sum base64 curl; do command -v "$tool" >/dev/null; done
+    [[ "${GH_TOKEN:-}" =~ ^[A-Za-z0-9_]+$ ]] || { echo 'Missing private configuration: MONITORIA_DOWNLOADS_PUBLISH_TOKEN' >&2; exit 1; }
+    [[ "$(gh api "repos/$downloads" --jq .private)" == false ]]
+    target="$(gh api "repos/$downloads/commits/main" --jq .sha)"
+    [[ "$target" =~ ^[a-f0-9]{40}$ ]]
     check_tag
     exit
     ;;

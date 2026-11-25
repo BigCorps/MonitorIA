@@ -34,19 +34,19 @@ O teste da página não executa a API Windows Graphics Capture. A camada de capt
 
 ## Ordem para concluir
 
-1. **Empacotar a prévia e testar a janela escolhida.** O GitHub recusou iniciar o [Gate 4 privado](https://github.com/BigCorps/MonitorIA/actions/runs/45692005772) por cobrança. Use exclusivamente o workflow manual `build-monitoria-vip-mosaic-beta.yml` em BigCorps/MonitorIA-Downloads, depois da aprovação da alteração na main pública. O workflow compila a revisão privada fixada e prepara um ZIP interno identificado como prévia sem assinatura em Draft, com o simulador offline e o SHA-256. A hospedagem em Draft exige acesso de colaborador. O ZIP permite testar sem instalador, SDK ou compilador.
+1. **Empacotar a prévia e testar a janela escolhida.** O GitHub recusou iniciar o [Gate 4 privado](https://github.com/BigCorps/MonitorIA/actions/runs/45692005772) por cobrança. Use exclusivamente o workflow manual `build-monitoria-vip-mosaic-beta.yml` em BigCorps/MonitorIA-Downloads, na branch revisada abaixo com a conta `BigCorps`, ou na `main` pública após a correção ser integrada. O workflow compila a revisão privada fixada e prepara um ZIP interno identificado como prévia sem assinatura em Draft, com o simulador offline e o SHA-256. A hospedagem em Draft exige acesso de colaborador. O ZIP permite testar sem instalador, SDK ou compilador.
 
    ```powershell
-   gh workflow run build-monitoria-vip-mosaic-beta.yml --repo BigCorps/MonitorIA-Downloads --ref main
+   gh workflow run build-monitoria-vip-mosaic-beta.yml --repo BigCorps/MonitorIA-Downloads --ref codex/vip-mosaic-unsigned-homologation
    ```
 
    No Windows, extraia o ZIP, abra o simulador HTML e abra a prévia depois de verificar o SHA-256 do ZIP contra o manifesto. Selecione a janela, autorize a captura e use **Salvar imagem para editar**. Abra o BMP no editor do simulador. A imagem inteira fica em `%LOCALAPPDATA%\MonitorIA-VIP\Homologacao`. Apague o BMP depois de verificar a captura. Teste consentimento, imagem real, janela encoberta, minimização, redimensionamento, troca de janela, bloqueio, desconexão e logout. Registre a versão do Windows. A prévia não inicia Monitoramento ou integração com o dashboard.
 
    Após a homologação interna, o workflow privado exclusivo `release-vip-mosaic-signed-preview.yml` recompila o mesmo SHA revisado, usa o eSigner e a chave de manifesto já configurados em MonitorIA e usa `MONITORIA_DOWNLOADS_PUBLISH_TOKEN` para enviar somente o Draft assinado ao Downloads. O Draft assinado tem uma tag diferente da prévia sem assinatura.
 
-   O workflow de assinatura permanece na branch VIP. O GitHub só disponibiliza o despacho por `workflow_dispatch` depois que a definição estiver presente na branch padrão do repositório privado. O registro desse workflow exige aprovação específica. O runner padrão de assinatura exige Windows x64 dedicado, com os rótulos `self-hosted`, `Windows`, `X64` e `monitoria-vip-signing`, PowerShell 7, Git Bash, GitHub CLI, OpenSSL com Ed25519, jq, curl e os requisitos de compilação Windows da prévia. Reserve o runner a esse repositório e a jobs confiáveis, de preferência em instância efêmera. A opção `github-hosted` usa `windows-latest` com o repositório privado quando a cobrança estiver normalizada.
+   O workflow de assinatura permanece na branch VIP. O GitHub só disponibiliza o despacho por `workflow_dispatch` depois que a definição estiver presente na branch padrão do repositório privado. O registro desse workflow exige aprovação específica. O runner padrão de assinatura exige Windows x64 dedicado, com os rótulos `self-hosted`, `Windows`, `X64` e `monitoria-vip-signing`, PowerShell 7, Git Bash, GitHub CLI, OpenSSL com Ed25519, jq, curl e os requisitos de compilação Windows da prévia. Use uma instância efêmera e dedicada. Restrinja o grupo de runners ao repositório privado e a esse workflow. O rótulo seleciona a máquina, mas não limita quais workflows podem usar o grupo. A opção `github-hosted` usa `windows-latest` com o repositório privado quando a cobrança estiver normalizada.
 
-   Somente após o registro aprovado e a validação interativa, o proprietário pode despachar:
+   Somente após o registro aprovado e a validação interativa, confirme que a ponta da branch VIP contém a revisão aprovada dos controles de assinatura. O proprietário pode então despachar:
 
    ```powershell
    gh workflow run release-vip-mosaic-signed-preview.yml --repo BigCorps/MonitorIA --ref feature/vip-agent-mosaic-1.0.0 -f homologacao_concluida=true -f runner=self-hosted

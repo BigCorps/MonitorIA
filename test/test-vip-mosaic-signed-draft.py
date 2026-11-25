@@ -162,6 +162,12 @@ class DraftTest(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), mode], cwd=self.root, env=self.env | overrides,
                               capture_output=True, text=True)
 
+    def test_unsigned_preview_and_signed_preflight_do_not_share_credentials(self):
+        self.assertNotEqual(self.stage("check", GH_TOKEN="").returncode, 0)
+        result = self.stage("check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.state.exists())
+
     def test_only_expected_signed_assets_and_distinct_commits(self):
         self.assertEqual(self.stage("verify-key").returncode, 0)
         result = self.stage()
