@@ -38,6 +38,10 @@ O contrato de análise agrupa 4, 6, 8, 12, 16 ou 24 candidatos, limitando imagen
 
 A migração local prepara pilotos desabilitados por padrão, autorização de câmera por projeto e instalação, orçamento e registro idempotente em `usage_events`. A página interna `/dashboard/admin/vip-mosaic` fica atrás de `MONITORIA_VIP_MOSAIC_ADMIN_ENABLED=true` e da autenticação de operador. Ela distingue valores confirmados e em reserva. A disponibilidade de captura exige a telemetria da futura integração.
 
+## Fluxo integrado de validação
+
+O script `validate-flow.ts` captura pixels e identidades no mesmo desenho do simulador em Chromium. Ele detecta movimento, grava vídeo local, extrai JPEG e MP4 por câmera, reabre a fila do Agent, agrupa candidatos e registra um recibo por lote na migração do piloto executada em PGlite. A troca de dois canais com dimensões iguais suspende a atribuição. O comando, o modo opcional de laboratório e as pendências Windows ficam no [handoff](HANDOFF-MOSAICO.md).
+
 ## Desempenho medido no simulador
 
 No ambiente Linux de desenvolvimento, cada execução processou 100 observações depois de oito aquecimentos. Foram usadas uma janela Full HD para 12 câmeras, uma 4K para 24 e duas 4K mais uma Full HD para 64.

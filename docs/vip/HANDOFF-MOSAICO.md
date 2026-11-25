@@ -15,6 +15,23 @@ Mantenha a publicação condicionada à homologação da Standard e da Beta. Mer
 - `src/vision/vip-mosaic.ts` monta lotes, reserva uma chamada via adaptador, valida slots e separa recibo de rateio. `vip-mosaic-provider.ts` implementa o transporte OpenAI e DeepInfra, usando o modelo de visão VIP configurado. O teste usa respostas HTTP simuladas. O worker ainda precisa ligar o carregador de evidências, a reserva e a persistência ao backend.
 - A migração `20261125193000_vip_mosaic_pilot.sql` e a página interna de Mosaico preparam configuração e orçamento do piloto. A migração foi exercitada em banco descartável.
 
+## Validação integrada com o simulador
+
+Com as dependências Node instaladas, Chromium e FFmpeg/FFprobe disponíveis no PATH, execute na raiz:
+
+```powershell
+foreach ($cameras in 12, 24, 64) {
+  node --import tsx tools/vip-mosaic-simulator/validate-flow.ts $cameras
+  if ($LASTEXITCODE -ne 0) { throw "Falha com $cameras câmeras" }
+}
+```
+
+Use `MONITORIA_VIP_CHROMIUM` para apontar ao executável do navegador se necessário. O teste usa a página real do simulador, recortes de vídeo reais, a fila persistente em diretório descartável e as funções de reserva e recibo da migration do piloto em PGlite. Trocar a origem dos dois primeiros canais mantém a resolução e bloqueia a atribuição até nova confirmação. Os grupos e direitos são semeados no banco de teste. A execução comum usa respostas fixas no provedor e termina com resultados locais.
+
+A opção `--paid-calls N` usa as credenciais do ambiente de laboratório, seleciona o provedor pela política VIP e faz no máximo N chamadas naquela execução. Use 1 para 12 ou 24 câmeras e 3 para 64. Use credencial de projeto de teste com limite próprio. A reserva local por chamada serve para testar orçamentação no banco e não impõe um teto de faturamento ao provedor. A saída distingue tokens informados, custo estimado e cobrança real desconhecida. O diretório de recibos informado pelo script permanece após a execução. A avaliação contém apenas uma cena sintética positiva e não serve como medição de precisão geral.
+
+O teste da página não executa a API Windows Graphics Capture. A camada de captura nativa, o pareamento, a publicação no dashboard, a retenção e as notificações requerem o fluxo abaixo.
+
 ## Ordem para concluir
 
 1. **Compilar a prévia e testar a janela escolhida.** Use PowerShell 7 num Windows x64 de homologação com Visual Studio Build Tools, carga Desktop development with C++ e SDK com C++/WinRT. Teste com uma sessão de usuário interativa. Execute:

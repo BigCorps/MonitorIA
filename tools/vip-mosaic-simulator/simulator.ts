@@ -7,6 +7,7 @@ const tile = document.querySelector<HTMLSelectElement>("#tile")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#mosaic")!;
 const context = canvas.getContext("2d", { alpha: false })!;
 const input = new URLSearchParams(location.search);
+const validation = input.get("validation") === "1";
 const rawGroup = Number(input.get("group") ?? 1);
 const group = [1, 2, 3].includes(rawGroup) ? rawGroup : 1;
 const preset = input.get("layout");
@@ -18,6 +19,7 @@ document.title = `MonitorIA VIP · Simulador · Grupo ${group}`;
 let epoch = performance.now();
 let regions = gridRects(1, 1);
 let affected = 0;
+let sourceOrder: number[] = [];
 
 function configure() {
   const [rows, columns] = mosaicPresets[layout.value as MosaicPreset];
@@ -28,6 +30,7 @@ function configure() {
   canvas.dataset.group = String(group);
   tile.replaceChildren(...regions.map((_, index) => new Option(String(index + 1), String(index))));
   affected = 0;
+  sourceOrder = regions.map((_, index) => index);
   epoch = performance.now();
 }
 
@@ -39,22 +42,23 @@ function person(x: number, y: number, size: number, color: string) {
   context.fillRect(x, y + size / 3, size, size);
 }
 
-function paint(now: number) {
-  const elapsed = (now - epoch) / 1000;
+function render(elapsed: number) {
   const scene = scenario.value;
   const phase = (elapsed % 8) / 8;
   context.fillStyle = "#000";
   context.fillRect(0, 0, canvas.width, canvas.height);
   regions.forEach((region, index) => {
     const { x, y, width, height } = pixelRect(region, canvas.width, canvas.height);
-    const active = index === affected || (scene === "busy" && index % 2 === 0);
+    const source = sourceOrder[index]!;
+    const active = source === affected || (scene === "busy" && source % 2 === 0) ||
+      (validation && scene === "barrier" && source % 4 === 0);
     if (active && scene === "black") return;
 
     context.save();
     context.beginPath();
     context.rect(x + 1, y + 1, width - 2, height - 2);
     context.clip();
-    const hue = ((group - 1) * 24 + index) * 47 % 360;
+    const hue = ((group - 1) * 24 + source) * 47 % 360;
     context.fillStyle = `hsl(${hue}, 18%, ${active && scene === "light" && phase >= 0.5 ? 65 : 38}%)`;
     context.fillRect(x, y, width, height);
     context.fillStyle = "#152025";
@@ -90,7 +94,7 @@ function paint(now: number) {
     context.font = `${Math.max(14, height * 0.075)}px monospace`;
     context.fillStyle = "#fff";
     const clock = active && scene === "frozen" ? 0 : Math.floor(elapsed);
-    context.fillText(`G${group} C${String(index + 1).padStart(2, "0")} · ${clock}s`, x + 8, y + height * 0.14);
+    context.fillText(`G${group} C${String(source + 1).padStart(2, "0")} · ${clock}s`, x + 8, y + height * 0.14);
     context.restore();
   });
 
@@ -102,7 +106,15 @@ function paint(now: number) {
     context.fillText("Configurações do simulador", canvas.width * 0.31, canvas.height * 0.32);
   }
   canvas.dataset.scene = scene;
+}
+
+function paint(now: number) {
+  render((now - epoch) / 1000);
   setTimeout(() => requestAnimationFrame(paint), 80);
+}
+
+function swapSources() {
+  [sourceOrder[0], sourceOrder[1]] = [sourceOrder[1]!, sourceOrder[0]!];
 }
 
 layout.addEventListener("change", configure);
@@ -114,5 +126,27 @@ document.querySelector("#fullscreen")!.addEventListener("click", async () => {
   try { await canvas.requestFullscreen(); }
   catch { window.alert("Este navegador não permitiu abrir o mosaico em tela cheia."); }
 });
+document.querySelector("#swap")!.addEventListener("click", swapSources);
 configure();
-requestAnimationFrame(paint);
+if (validation) {
+  // Both source identity and pixels come from the same synchronous draw.
+  // This hook belongs only to the loopback simulator.
+  Object.defineProperty(window, "takeMosaicValidationFrame", {
+    value: (elapsed: number) => {
+      if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 120) throw new Error("invalid_fixture_time");
+      render(elapsed);
+      return {
+        windowId: `simulator-window-${group}`,
+        groupId: `simulator-group-${group}`,
+        revision: `simulator-${layout.value}-${resolution.value}`,
+        width: canvas.width, height: canvas.height, content: scenario.value === "menu" ? "menu" : "mosaic",
+        assignments: regions.map((rect, index) => ({
+          cameraId: `g${group}-c${index + 1}`, sourceId: `g${group}-s${sourceOrder[index]! + 1}`, rect,
+        })),
+        jpeg: canvas.toDataURL("image/jpeg", 0.85).split(",")[1],
+      };
+    },
+  });
+} else {
+  requestAnimationFrame(paint);
+}

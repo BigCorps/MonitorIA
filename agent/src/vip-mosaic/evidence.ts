@@ -18,11 +18,11 @@ export type MosaicRecording = {
   verifiedCameraIds: readonly string[];
 };
 
-async function probe(ffprobe: string, file: string) {
+async function probe(ffprobe: string, file: string, env?: NodeJS.ProcessEnv) {
   const { stdout } = await run(ffprobe, [
     "-v", "error", "-protocol_whitelist", "file", "-show_entries",
     "format=duration:stream=codec_type,width,height", "-of", "json", file,
-  ], { timeout: 15_000, maxBuffer: 256_000, windowsHide: true });
+  ], { timeout: 15_000, maxBuffer: 256_000, windowsHide: true, env });
   return JSON.parse(stdout) as {
     format?: { duration?: string };
     streams?: Array<{ codec_type?: string; width?: number; height?: number }>;
@@ -33,7 +33,7 @@ export class MosaicEvidenceRenderer {
   private busy = false;
 
   constructor(private readonly tools: { ffmpeg: string; ffprobe: string; h264Encoder?: "libx264" | "libopenh264" },
-    private readonly storage: { root: string; restricted: boolean }) {}
+    private readonly storage: { root: string; restricted: boolean; childEnv?: NodeJS.ProcessEnv }) {}
 
   async render(input: {
     layout: MosaicWindow;
@@ -66,7 +66,7 @@ export class MosaicEvidenceRenderer {
       const relative = path.relative(root, file);
       if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ||
           !(await lstat(recording.path)).isFile()) throw new Error("mosaic_evidence_input_location");
-      const source = await probe(this.tools.ffprobe, file);
+      const source = await probe(this.tools.ffprobe, file, this.storage.childEnv);
       const video = source.streams?.filter((stream) => stream.codec_type === "video");
       if (video?.length !== 1 || video[0]!.width !== layout.width || video[0]!.height !== layout.height) {
         throw new Error("mosaic_evidence_resolution");
@@ -83,7 +83,7 @@ export class MosaicEvidenceRenderer {
       temporary = await mkdtemp(path.join(root, "tile-evidence-"));
       const clip = path.join(temporary, "event.mp4");
       const image = path.join(temporary, "event.jpg");
-      const options = { timeout: 120_000, maxBuffer: 256_000, windowsHide: true };
+      const options = { timeout: 120_000, maxBuffer: 256_000, windowsHide: true, env: this.storage.childEnv };
       const ffmpeg = (args: string[]) => run(this.tools.ffmpeg, [
         "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file", ...args,
       ], options);
@@ -94,7 +94,7 @@ export class MosaicEvidenceRenderer {
         "-b:v", `${VIDEO_TARGET_KBPS}k`, "-maxrate", `${Math.round(VIDEO_TARGET_KBPS * 1.25)}k`,
         "-bufsize", `${VIDEO_TARGET_KBPS * 2}k`, "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart", clip,
       ]);
-      const output = await probe(this.tools.ffprobe, clip);
+      const output = await probe(this.tools.ffprobe, clip, this.storage.childEnv);
       const durationSeconds = Number(output.format?.duration);
       if (output.streams?.length !== 1 || output.streams[0]?.codec_type !== "video" ||
           output.streams[0].width !== width || output.streams[0].height !== height ||
