@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { MosaicEvidenceRenderer, type MosaicRecording } from "../agent/src/vip-mosaic/evidence";
+import { MosaicRecordingBuffer } from "../agent/src/vip-mosaic/recording-buffer";
 import { gridRects, type MosaicWindow } from "../agent/src/vip-mosaic/layout";
 
 const run = promisify(execFile);
@@ -36,9 +37,21 @@ test("renders a bounded individual video and JPEG from a real recording, without
     await assert.rejects(renderer.render({ ...options, cameraId: "camera-0" }), /unverified/);
     await assert.rejects(renderer.render({ ...options, endsAtMs: 6_000 }), /interval/);
     await assert.rejects(renderer.render({ ...options, recording: { ...recording, revision: "changed" } }), /unverified/);
-    const pending = renderer.render(options);
+    const video = await readFile(source);
+    const ring = await MosaicRecordingBuffer.open({ root, restricted: true,
+      windowId: layout.windowId, revision: layout.revision, cameraIds: layout.tiles.map(({ cameraId }) => cameraId),
+      maximumAgeMs: 10_000, maximumBytes: video.length, maximumSegments: 1 });
+    await ring.append(recording, video, 5_000);
+    await assert.rejects(ring.use("camera-0", 2_000, 4_000, 5_000, () => renderer.render(options)), /unverified_interval/);
+    const pending = ring.use("camera-1", 2_000, 4_000, 5_000, (recording) => renderer.render({ ...options, recording }));
     await assert.rejects(renderer.render(options), /busy/);
+    await assert.rejects(ring.append({ ...recording, startsAtMs: 6_000, endsAtMs: 10_000 }, video, 10_000), /budget_in_use/);
     const result = await pending;
+    await ring.prune(11_000);
+    await assert.rejects(ring.use("camera-1", 2_000, 4_000, 11_000, () => renderer.render(options)), /unverified_interval/);
+    assert.equal((await readdir(root)).filter((name) => name.startsWith("mosaic-ring-")).length, 1);
+    await ring.close();
+    assert.equal((await readdir(root)).filter((name) => name.startsWith("mosaic-ring-")).length, 0);
     assert.equal(result.cameraId, "camera-1");
     assert.equal(result.width, 158);
     assert.equal(result.height, 118);

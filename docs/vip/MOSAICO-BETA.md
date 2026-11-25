@@ -30,28 +30,29 @@ O simulador e o núcleo são componentes de desenvolvimento. A prévia WGC reque
 
 ## Evidências e análise de grupo
 
-O renderizador recebe uma gravação de janela já autorizada e o intervalo verificado para a câmera. Confere janela, revisão, resolução e intervalo, gera MP4 sem áudio e JPEG apenas do recorte e valida a duração no FFprobe. Testes com cores diferentes em quadros adjacentes decodificam todos os pixels das evidências para conferir as bordas.
+O buffer circular local recebe segmentos finalizados de uma janela e revisão, com limites por idade, bytes e quantidade. A rotação preserva o arquivo em uso pelo renderizador. O renderizador recebe uma gravação de janela já autorizada e o intervalo verificado para a câmera. Confere janela, revisão, resolução e intervalo, gera MP4 sem áudio e JPEG apenas do recorte e valida a duração no FFprobe. Testes com cores diferentes em quadros adjacentes decodificam todos os pixels das evidências para conferir as bordas.
 
 O núcleo exige uma identidade atual de fonte por câmera. Sem esse dado, classifica a captura como indisponível. Uma troca de fontes exige nova confirmação mesmo quando a janela e a resolução continuam iguais. A origem confiável dessa identidade ainda precisa ser implementada na integração com o VMS.
 
-O contrato de análise agrupa 4, 6, 8, 12, 16 ou 24 candidatos, limitando imagens e bytes. Aceita apenas câmeras autorizadas do mesmo grupo e organização. Cada resposta precisa conter todos os slots esperados, uma vez cada. O recibo do provedor é registrado antes da validação semântica e representa uma chamada. O rateio por câmera é analítico. Falhas sem custo confirmado mantêm a reserva.
+O contrato de análise agrupa 4, 6, 8, 12, 16 ou 24 candidatos, limitando imagens e bytes. Aceita apenas câmeras autorizadas do mesmo grupo e organização. Cada resposta precisa conter todos os slots esperados, uma vez cada. O recibo do provedor é registrado antes da validação semântica e representa uma chamada. O rateio por câmera é analítico. Falhas sem custo confirmado mantêm a reserva. O transporte OpenAI e DeepInfra recebe imagens individuais carregadas pelo servidor e envia apenas identificadores de slots. Os testes exercitam a formação das requisições e a leitura de recibos com respostas simuladas.
 
 A migração local prepara pilotos desabilitados por padrão, autorização de câmera por projeto e instalação, orçamento e registro idempotente em `usage_events`. A página interna `/dashboard/admin/vip-mosaic` fica atrás de `MONITORIA_VIP_MOSAIC_ADMIN_ENABLED=true` e da autenticação de operador. Ela distingue valores confirmados e em reserva. A disponibilidade de captura exige a telemetria da futura integração.
 
 ## Desempenho medido no simulador
 
-No ambiente Linux de desenvolvimento, o comando abaixo processou 100 observações depois de oito aquecimentos. Cada observação percorreu 64 quadros, distribuídos em duas janelas 4K e uma Full HD.
+No ambiente Linux de desenvolvimento, cada execução processou 100 observações depois de oito aquecimentos. Foram usadas uma janela Full HD para 12 câmeras, uma 4K para 24 e duas 4K mais uma Full HD para 64.
 
 ```sh
-node --import tsx tools/vip-mosaic-simulator/benchmark.ts
+node --import tsx tools/vip-mosaic-simulator/benchmark.ts 12
+node --import tsx tools/vip-mosaic-simulator/benchmark.ts 24
+node --import tsx tools/vip-mosaic-simulator/benchmark.ts 64
 ```
 
-| Medida | Resultado |
-| --- | ---: |
-| Tempo mediano por observação | 15,34 ms |
-| Percentil 95 | 18,17 ms |
-| CPU do processo nas 100 observações | 1.598,19 ms |
-| RSS ao final | 115,1 MiB |
+| Câmeras | Mediana | Percentil 95 | CPU em 100 observações | RSS ao final |
+| ---: | ---: | ---: | ---: | ---: |
+| 12 | 2,77 ms | 3,05 ms | 297,07 ms | 76,9 MiB |
+| 24 | 6,45 ms | 6,89 ms | 634,88 ms | 78,8 MiB |
+| 64 | 15,85 ms | 20,22 ms | 1.641,88 ms | 99,5 MiB |
 
 A medição cobre apenas recorte e detecção em imagens sintéticas pré-alocadas. Requisitos de hardware, consumo de GPU, captura WGC, gravação contínua e estabilidade prolongada dependem de medição no Windows.
 

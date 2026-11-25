@@ -75,7 +75,7 @@ export function planMosaicVisionBatches(scope: Scope, candidates: readonly Candi
   })));
 }
 
-type Batch = ReturnType<typeof planMosaicVisionBatches>[number];
+export type MosaicVisionBatch = ReturnType<typeof planMosaicVisionBatches>[number];
 
 export const MosaicVisionResponseSchema = z.object({
   cameras: z.array(z.object({
@@ -84,7 +84,7 @@ export const MosaicVisionResponseSchema = z.object({
   }).strict()).min(1).max(24),
 }).strict();
 
-export function validateMosaicVisionResponse(batch: Batch, payload: unknown) {
+export function validateMosaicVisionResponse(batch: MosaicVisionBatch, payload: unknown) {
   const response = MosaicVisionResponseSchema.parse(payload);
   const bySlot = new Map(response.cameras.map(({ slot, event }) => [slot, event]));
   if (bySlot.size !== response.cameras.length || bySlot.size !== batch.length) {
@@ -101,6 +101,7 @@ export type MosaicVisionReceipt = {
   organizationId: string;
   groupId: string;
   callId: string;
+  providerResponseId?: string;
   provider: string;
   model: string;
   latencyMs: number;
@@ -110,7 +111,7 @@ export type MosaicVisionReceipt = {
 };
 
 /** The receipt represents the charge. The allocations only explain its distribution. */
-export function allocateMosaicVisionCost(batch: Batch, receipt: MosaicVisionReceipt) {
+export function allocateMosaicVisionCost(batch: MosaicVisionBatch, receipt: MosaicVisionReceipt) {
   if (!batch.length || !receipt.callId || batch.some((candidate) =>
     candidate.organizationId !== receipt.organizationId || candidate.groupId !== receipt.groupId)) {
     throw new Error("mosaic_analysis_receipt_outside_scope");
@@ -133,17 +134,18 @@ export function allocateMosaicVisionCost(batch: Batch, receipt: MosaicVisionRece
  * A timeout or malformed reply leaves the reservation in place for review.
  */
 export async function executeMosaicVisionBatch(input: {
-  batch: Batch;
+  batch: MosaicVisionBatch;
   callId: string;
-  reserve: (callId: string, batch: Batch) => Promise<boolean>;
-  invokeOnce: (batch: Batch) => Promise<{ payload: unknown; receipt: MosaicVisionReceipt }>;
+  reserve: (callId: string, batch: MosaicVisionBatch) => Promise<boolean>;
+  prepare: (batch: MosaicVisionBatch) => Promise<() => Promise<{ payload: unknown; receipt: MosaicVisionReceipt }>>;
   recordReceipt: (result: ReturnType<typeof allocateMosaicVisionCost>) => Promise<void>;
   recordResults: (callId: string, results: ReturnType<typeof validateMosaicVisionResponse>) => Promise<void>;
 }) {
   const batch = structuredClone(input.batch);
   if (!batch.length || !input.callId) throw new Error("mosaic_analysis_empty_dispatch");
+  const invokeOnce = await input.prepare(structuredClone(batch));
   if (!await input.reserve(input.callId, structuredClone(batch))) return "not_reserved";
-  const { payload, receipt } = await input.invokeOnce(structuredClone(batch));
+  const { payload, receipt } = await invokeOnce();
   if (receipt.callId !== input.callId) throw new Error("mosaic_analysis_unexpected_receipt");
   await input.recordReceipt(allocateMosaicVisionCost(batch, receipt));
   await input.recordResults(input.callId, validateMosaicVisionResponse(batch, payload));

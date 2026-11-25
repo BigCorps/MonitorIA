@@ -11,7 +11,12 @@ permissions:
   contents: read
 
 jobs:
+  vip-mosaic-preview:
+    if: github.ref == 'refs/heads/feature/vip-agent-mosaic-1.0.0'
+    uses: ./.github/workflows/validate-vip-mosaic-preview.yml
+
   upgrade:
+    if: github.ref != 'refs/heads/feature/vip-agent-mosaic-1.0.0'
     name: Windows 1.0.3 to 1.0.4 - ${{ matrix.channel }}
     runs-on: windows-latest
     timeout-minutes: 45

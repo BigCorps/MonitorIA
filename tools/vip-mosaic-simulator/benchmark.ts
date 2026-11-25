@@ -2,11 +2,19 @@ import { performance } from "node:perf_hooks";
 import { MosaicFrameMonitor } from "../../agent/src/vip-mosaic/frames.js";
 import { gridRects, type MosaicWindow } from "../../agent/src/vip-mosaic/layout.js";
 
-const groups = [
-  { rows: 4, columns: 6, width: 3840, height: 2160 },
-  { rows: 4, columns: 6, width: 3840, height: 2160 },
-  { rows: 4, columns: 4, width: 1920, height: 1080 },
-].map(({ rows, columns, width, height }, group) => {
+const presets = {
+  12: [{ rows: 3, columns: 4, width: 1920, height: 1080 }],
+  24: [{ rows: 4, columns: 6, width: 3840, height: 2160 }],
+  64: [
+    { rows: 4, columns: 6, width: 3840, height: 2160 },
+    { rows: 4, columns: 6, width: 3840, height: 2160 },
+    { rows: 4, columns: 4, width: 1920, height: 1080 },
+  ],
+} as const;
+
+const requested = process.argv[2] ?? "64";
+if (requested !== "12" && requested !== "24" && requested !== "64") throw new Error("use 12, 24 or 64 cameras");
+const groups = presets[requested].map(({ rows, columns, width, height }, group) => {
   const layout: MosaicWindow = {
     groupId: `group-${group}`, windowId: `window-${group}`, revision: "fixture-approved", width, height,
     tiles: gridRects(rows, columns).map((rect, i) => ({
