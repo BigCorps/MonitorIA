@@ -9,10 +9,16 @@ permissions:
 
 jobs:
   preflight:
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v108-rtmp-local'
+    # The owner can temporarily make the source public to use hosted runners.
+    # Do not permit public releases, non-owner public dispatches or other branches.
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v108-rtmp-local' && (github.event.repository.private == true || github.actor == 'BigCorps')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - name: Validate Windows 1.0.8 temporary-public release guards
+        run: bash scripts/test-v108-public-windows-bridge.sh
       - name: Verify signing bindings
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
