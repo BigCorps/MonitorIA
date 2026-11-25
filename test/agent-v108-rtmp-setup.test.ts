@@ -11,6 +11,13 @@ import { captureFrame } from "../agent/src/ffmpeg";
 import type { PathLayout } from "../agent/src/paths";
 import type { Logger } from "../agent/src/logger";
 
+test("Windows RTMP guardian computes a fixed wide-command buffer bound without unresolved CRT helpers", async () => {
+  const source = await readFile(new URL("../agent/native/dpapi.c", import.meta.url), "utf8");
+  assert.match(source, /#include <stdlib\.h>/);
+  assert.match(source, /_snwprintf_s\(command,\s*sizeof\(command\)\s*\/\s*sizeof\(command\[0\]\)/);
+  assert.doesNotMatch(source, /_countof\(command\)/);
+});
+
 test("the dashboard and Agent derive the same isolated secret without transporting it", async () => {
   const browser = await createRtmpKey();
   const agent = await createRtmpKey();
