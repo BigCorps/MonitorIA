@@ -31,7 +31,8 @@ env:
 
 jobs:
   windows-v108:
-    if: github.event_name == 'workflow_dispatch' && github.event.repository.private == true && github.ref == 'refs/heads/codex/agent-v108-rtmp-local'
+    # Public-runner contingency: owner dispatch only, Windows 24/7 only.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v108-rtmp-local' && inputs.windows_247_only == true && (github.event.repository.private == true || github.actor == 'BigCorps')
     uses: ./.github/workflows/release-agent-v108-windows.yml
     secrets: inherit
 

@@ -22,7 +22,12 @@ esac
 stage_repository="$GITHUB_REPOSITORY"
 stage_target="$GITHUB_SHA"
 if [[ "${MONITORIA_STAGE_DOWNLOADS_DRAFT:-}" == v108 ]]; then
-  [[ "$release_version" == 1.0.8 ]]
+  # The Downloads token can read/write ONLY the public distribution repository.
+  # Require the exact Windows channel and the owner's manual dispatch; do not
+  # expose a public release or change the official 1.0.7 artifacts.
+  [[ "$release_version" == 1.0.8 && "$channel" == windows-247 ]]
+  [[ "${GITHUB_ACTOR:-}" == BigCorps ]]
+  [[ "$(gh api repos/BigCorps/MonitorIA-Downloads --jq .private)" == false ]]
   stage_repository="BigCorps/MonitorIA-Downloads"
   stage_target="$(gh api repos/BigCorps/MonitorIA-Downloads/commits/main --jq .sha)"
   [[ "$stage_target" =~ ^[a-f0-9]{40}$ ]]
