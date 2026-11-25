@@ -15,8 +15,10 @@ export async function installMosaicDatabaseFixture(db: PGlite) {
     create table agent_pairing_codes(organization_id uuid references organizations, site_id uuid references sites,
       expires_at timestamptz, used_at timestamptz, revoked_at timestamptz);
     create table agent_installation_keys(agent_id uuid primary key references agents, key_id text unique, public_key_pem text);
+    create table agent_installation_nonces(agent_id uuid references agents, nonce text, timestamp_ms bigint, primary key(agent_id,nonce));
     create table cameras(id uuid primary key, organization_id uuid references organizations, site_id uuid, status text);
     create table agent_cameras(agent_id uuid references agents, camera_id uuid references cameras, enabled boolean, primary key(agent_id,camera_id));
+    create unique index agent_cameras_one_enabled_per_camera_idx on agent_cameras(camera_id) where enabled;
     create table vip_project_cameras(project_id uuid references vip_projects, organization_id uuid references organizations,
       camera_id uuid references cameras, status text, primary key(project_id,camera_id));
     create table trial_runs(id uuid primary key, organization_id uuid references organizations, vip_project_id uuid references vip_projects,
@@ -32,5 +34,7 @@ export async function installMosaicDatabaseFixture(db: PGlite) {
   `);
   const migration = await readFile(new URL("../../supabase/migrations/20261125193000_vip_mosaic_pilot.sql", import.meta.url), "utf8");
   await db.exec(migration);
-  await db.exec(await readFile(new URL("../../supabase/migrations/20261125194000_vip_mosaic_pairing.sql", import.meta.url), "utf8"));
+  for (const file of ["20261125194000_vip_mosaic_pairing.sql", "20261125194500_vip_mosaic_group_registration.sql"]) {
+    await db.exec(await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8"));
+  }
 }

@@ -4,13 +4,14 @@ import type { MosaicWindow } from "../../agent/src/vip-mosaic/layout";
 import { bindMosaicVisionLedger } from "../../src/vision/vip-mosaic-ledger";
 import { installMosaicDatabaseFixture } from "../../test/support/vip-mosaic-database";
 import { generateInstallationIdentity } from "../../src/lib/agent-installation-proof";
+import { registerVipMosaicGroup, VIP_MOSAIC_GROUP_PATH } from "../../src/lib/vip-mosaic-groups";
 import { redeemVipMosaicPairing, VIP_MOSAIC_PAIR_PATH } from "../../src/lib/vip-mosaic-pairing";
 import { encodeInstallationProofHeader, signInstallationHttpRequest } from "../../agent/src/v104/request-proof";
 import { mosaicFixtureRpc } from "../../test/support/vip-mosaic-rpc";
 
 export function simulatorUuid(id: string) {
   const saved = createHash("sha256").update("monitoria-vip-simulator:" + id).digest("hex").slice(0, 32);
-  return [saved.slice(0, 8), saved.slice(8, 12), saved.slice(12, 16), saved.slice(16, 20), saved.slice(20)].join("-");
+  return [saved.slice(0, 8), saved.slice(8, 12), "4" + saved.slice(13, 16), "8" + saved.slice(17, 20), saved.slice(20)].join("-");
 }
 
 export async function openValidationLedger(input: {
@@ -61,20 +62,53 @@ export async function openValidationLedger(input: {
     if (currentStandard !== "online") throw new Error("mosaic_fixture_standard_agent_changed");
     await db.transaction(async (t) => {
       for (const layout of input.layouts) {
-        const group = simulatorUuid(layout.groupId);
-        const revision = randomUUID();
-        revisions.set(group, revision);
-        await t.query("insert into vip_mosaic_groups values ($1,$2,$3,$4,true)", [group, organizationId, agent, revision]);
-        for (const [index, { cameraId }] of layout.tiles.entries()) {
+        for (const { cameraId } of layout.tiles) {
           const camera = simulatorUuid(cameraId);
           await t.query("insert into cameras values ($1,$2,$3,'active')", [camera, organizationId, site]);
-          await t.query("insert into agent_cameras values ($1,$2,true)", [agent, camera]);
           await t.query("insert into vip_project_cameras values ($1,$2,$3,'active')", [project, organizationId, camera]);
           await t.query("insert into camera_entitlements values ($1,$2,true,'intensive','vip_contract',null)", [camera, organizationId]);
-          await t.query("insert into vip_mosaic_tiles values ($1,$2,$3,$4)", [organizationId, group, camera, index + 1]);
         }
       }
     });
+    const groupEndpoint = new URL(VIP_MOSAIC_GROUP_PATH, "http://127.0.0.1").href;
+    for (const layout of input.layouts) {
+      const groupId = simulatorUuid(layout.groupId);
+      const revision = randomUUID();
+      const cameraIds = layout.tiles.map(({ cameraId }) => simulatorUuid(cameraId));
+      const register = (previousRevision: string | null, newRevision: string, orderedCameras: string[]) => {
+        const body = JSON.stringify({ groupId, revision: newRevision, previousRevision, cameraIds: orderedCameras });
+        const proof = signInstallationHttpRequest({ agentId: agent, privateKeyPem, keyId }, "POST", groupEndpoint, body);
+        return () => registerVipMosaicGroup(new Request(groupEndpoint, { method: "POST", body, headers: {
+          "x-monitoria-installation-proof": encodeInstallationProofHeader(proof),
+        } }), {
+          async key(agentId) {
+            const { rows: [row] } = await db.query<{ key_id: string; public_key_pem: string }>(
+              "select key_id,public_key_pem from agent_installation_keys where agent_id=$1", [agentId]);
+            return row ? { agentId, keyId: row.key_id, publicKeyPem: row.public_key_pem } : null;
+          },
+          async register(params) {
+            const { rows: [row] } = await db.query<{ ok: boolean }>(
+              "select public.register_vip_mosaic_group($1,$2,$3,$4,$5,$6,$7,$8) as ok",
+              [params.p_agent_id, params.p_key_id, params.p_nonce, params.p_timestamp_ms,
+                params.p_group_id, params.p_revision, params.p_previous_revision, params.p_camera_ids]);
+            return { data: row?.ok, error: null };
+          },
+        });
+      };
+      const signed = register(null, revision, cameraIds);
+      if ((await signed()).status !== 200 || (await signed()).status !== 403 ||
+          (await register(null, revision, cameraIds)()).status !== 200 ||
+          (await register(null, randomUUID(), cameraIds)()).status !== 403 ||
+          (await register(revision, randomUUID(), [...cameraIds.slice(1), randomUUID()])()).status !== 403) {
+        throw new Error("mosaic_fixture_group_registration_failed");
+      }
+      const nextRevision = randomUUID();
+      if ((await register(revision, nextRevision, cameraIds)()).status !== 200 ||
+          (await register(nextRevision, revision, [...cameraIds].reverse())()).status !== 403) {
+        throw new Error("mosaic_fixture_group_allowed_old_revision");
+      }
+      revisions.set(groupId, nextRevision);
+    }
     return {
       organizationId,
       bind: (groupId: string) => {

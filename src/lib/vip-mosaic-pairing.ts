@@ -10,7 +10,7 @@ const enrollment = z.object({
   publicKeyPem: z.string().min(80).max(1024),
 }).strict();
 
-async function readEnrollment(request: Request) {
+export async function readVipMosaicBody(request: Request) {
   const reader = request.body?.getReader();
   if (!reader) return null;
   const deadline = AbortSignal.timeout(5_000);
@@ -48,7 +48,7 @@ export async function redeemVipMosaicPairing(request: Request, register: PairRpc
     if (url.pathname !== VIP_MOSAIC_PAIR_PATH || url.search || request.method !== "POST" || !proof) {
       return reply(401, { ok: false });
     }
-    const body = await readEnrollment(request);
+    const body = await readVipMosaicBody(request);
     if (!body) return reply(400, { ok: false });
     const { code, agentId, publicKeyPem } = enrollment.parse(JSON.parse(body.toString("utf8")));
     const keyId = installationKeyId(publicKeyPem);
