@@ -21,10 +21,10 @@
 #include <vector>
 
 using namespace winrt;
-using namespace Windows::Graphics::Capture;
-using namespace Windows::Graphics::DirectX;
-using namespace Windows::Graphics::DirectX::Direct3D11;
-using windows::graphics::directx::direct3d11::IDirect3DDxgiInterfaceAccess;
+using namespace winrt::Windows::Graphics::Capture;
+using namespace winrt::Windows::Graphics::DirectX;
+using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
+using NativeDxgiAccess = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
 
 namespace {
 constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104;
@@ -149,7 +149,7 @@ void StartCapture(HWND hwnd) {
         pool = Direct3D11CaptureFramePool::CreateFreeThreaded(projected, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
 
         const auto generation = capture_generation.load();
-        frame_event = pool.FrameArrived([size, generation](Direct3D11CaptureFramePool const& sender, Windows::Foundation::IInspectable const&) noexcept {
+        frame_event = pool.FrameArrived([size, generation](Direct3D11CaptureFramePool const& sender, winrt::Windows::Foundation::IInspectable const&) noexcept {
             try {
                 const auto frame = sender.TryGetNextFrame();
                 if (!frame) return;
@@ -162,7 +162,7 @@ void StartCapture(HWND hwnd) {
                 const auto now = GetTickCount64();
                 if (capture_generation.load() != generation || now - last_preview < 200) return;
                 const bool first = last_preview == 0;
-                const auto accessor = frame.Surface().as<IDirect3DDxgiInterfaceAccess>();
+                const auto accessor = frame.Surface().as<NativeDxgiAccess>();
                 com_ptr<ID3D11Texture2D> texture;
                 check_hresult(accessor->GetInterface(__uuidof(ID3D11Texture2D), texture.put_void()));
                 if (!staging) {
@@ -197,7 +197,7 @@ void StartCapture(HWND hwnd) {
                 PostMessageW(main_window, capture_problem, generation, 0);
             }
         });
-        closed_event = item.Closed([generation](GraphicsCaptureItem const&, Windows::Foundation::IInspectable const&) noexcept {
+        closed_event = item.Closed([generation](GraphicsCaptureItem const&, winrt::Windows::Foundation::IInspectable const&) noexcept {
             PostMessageW(main_window, capture_problem, generation, 0);
         });
         session = pool.CreateCaptureSession(item);
