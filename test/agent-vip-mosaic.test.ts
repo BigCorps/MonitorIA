@@ -7,7 +7,7 @@ function fixture(preset: MosaicPreset, group = "one", width = 640, height = 360)
   const [rows, columns] = mosaicPresets[preset];
   return {
     windowId: `window-${group}`, groupId: group, revision: "confirmed", width, height,
-    tiles: gridRects(rows, columns).slice(0, 24).map((rect, i) => ({ cameraId: `${group}-${i + 1}`, rect })),
+    tiles: gridRects(rows, columns).slice(0, 24).map((rect, i) => ({ cameraId: `${group}-${i + 1}`, sourceId: `source-${i + 1}`, rect })),
   };
 }
 
@@ -25,7 +25,8 @@ function frame(layout: MosaicWindow, capturedAtMs = 1_000, changed?: string, bla
       }
     }
   }
-  return { width, height, luma, revision, windowId, capturedAtMs, content: "mosaic" };
+  const tileSources = Object.fromEntries(tiles.map(({ cameraId, sourceId }) => [cameraId, sourceId]));
+  return { width, height, luma, revision, windowId, capturedAtMs, content: "mosaic", tileSources };
 }
 
 test("applies per-window and per-organization limits, keeps camera IDs unique, and rejects overlapping crops", () => {
@@ -40,7 +41,7 @@ test("applies per-window and per-organization limits, keeps camera IDs unique, a
   repeated.tiles[0]!.rect = repeated.tiles[1]!.rect;
   assert.throws(() => validateMosaicWindows([repeated]), /invalid_mosaic_region/);
   const oversized = fixture("5x5");
-  oversized.tiles.push({ cameraId: "extra", rect: gridRects(5, 5).at(-1)! });
+  oversized.tiles.push({ cameraId: "extra", sourceId: "extra", rect: gridRects(5, 5).at(-1)! });
   assert.throws(() => validateMosaicWindows([oversized]), /invalid_mosaic_window/);
 });
 
@@ -116,4 +117,15 @@ test("adjacent crops stay inside their own cells at an odd resolution", () => {
   monitor.accept(frame(layout), 1_000);
   assert.deepEqual(monitor.accept(frame(layout, 2_000, "odd-2"), 2_000).filter(({ changedPercent }) => changedPercent > 0)
     .map(({ cameraId }) => cameraId), ["odd-2"]);
+});
+
+test("refuses a changed source within the same window, revision, and resolution", () => {
+  const layout = fixture("2x2");
+  const monitor = new MosaicFrameMonitor(layout);
+  const { tileSources, ...unattested } = frame(layout, 1_000);
+  assert.ok(monitor.accept(unattested, 1_000).every(({ status }) => status === "unverified"));
+  const swapped = { ...tileSources, "one-1": "source-2", "one-2": "source-1" };
+  assert.ok(monitor.accept({ ...frame(layout, 2_000), tileSources: swapped }, 2_000)
+    .every(({ status }) => status === "layout_changed"));
+  assert.ok(monitor.accept(frame(layout, 3_000), 3_000).every(({ status }) => status === "layout_changed"));
 });

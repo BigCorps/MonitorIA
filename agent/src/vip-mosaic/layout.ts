@@ -8,7 +8,7 @@ export const mosaicPresets = {
 
 export type MosaicPreset = keyof typeof mosaicPresets;
 export type MosaicRect = { left: number; top: number; right: number; bottom: number };
-export type MosaicTile = { cameraId: string; rect: MosaicRect };
+export type MosaicTile = { cameraId: string; sourceId: string; rect: MosaicRect };
 export type MosaicWindow = {
   windowId: string;
   groupId: string;
@@ -55,9 +55,10 @@ export function validateMosaicWindows(windows: readonly MosaicWindow[], limit = 
     windowIds.add(window.windowId);
     groupIds.add(window.groupId);
     const approved: MosaicRect[] = [];
-    for (const { cameraId, rect } of window.tiles) {
+    const sources = new Set<string>();
+    for (const { cameraId, sourceId, rect } of window.tiles) {
       const { left, top, right, bottom } = rect;
-      if (!cameraId || ids.has(cameraId) ||
+      if (!cameraId || !sourceId || ids.has(cameraId) || sources.has(sourceId) ||
           ![left, top, right, bottom].every((edge) => Number.isFinite(edge) && edge >= 0 && edge <= 1) ||
           left >= right || top >= bottom) throw new Error("invalid_mosaic_tile");
       const pixels = pixelRect(rect, window.width, window.height);
@@ -67,6 +68,7 @@ export function validateMosaicWindows(windows: readonly MosaicWindow[], limit = 
       }
       approved.push(rect);
       ids.add(cameraId);
+      sources.add(sourceId);
     }
   }
   if (ids.size > limit) throw new Error("mosaic_camera_limit");

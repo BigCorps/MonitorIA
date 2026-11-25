@@ -1,0 +1,53 @@
+import { notFound } from "next/navigation";
+import { requireInternalOperator } from "@/src/lib/internal-operator";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { AdminShell } from "../admin-shell";
+import styles from "../admin.module.css";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Pilotos VIP Mosaico · MonitorIA" };
+
+const usd = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 4 });
+
+export default async function VipMosaicAdminPage() {
+  if (process.env.MONITORIA_VIP_MOSAIC_ADMIN_ENABLED !== "true") notFound();
+  const operator = await requireInternalOperator();
+  const { data, error } = await createAdminClient().from("vip_mosaic_pilot_overview")
+    .select("organization_id,enabled,camera_limit,starts_at,ends_at,configured_groups,configured_cameras,calls_recorded,unknown_cost_calls,budget_usd,measured_usd,held_usd")
+    .order("starts_at", { ascending: false }).limit(100);
+  const pilots = data ?? [];
+  const now = Date.now();
+
+  return (
+    <AdminShell admin={{ email: operator.email }} active="operations" eyebrow="PILOTOS VIP"
+      title="Mosaico" description="Configuração, chamadas registradas e orçamento dos pilotos.">
+      <section className={styles.panel}>
+        {error ? <p role="alert">Os dados dos pilotos estão indisponíveis.</p> : !pilots.length ? (
+          <p>Nenhum piloto configurado.</p>
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead><tr>
+                <th>Organização</th><th>Estado do piloto</th><th>Grupos</th><th>Câmeras cadastradas</th>
+                <th>Chamadas</th><th>Sem custo confirmado</th><th>Custo confirmado</th><th>Em reserva</th><th>Orçamento</th>
+              </tr></thead>
+              <tbody>
+                {pilots.map((pilot) => {
+                  const active = pilot.enabled && Date.parse(pilot.starts_at) <= now && Date.parse(pilot.ends_at) > now;
+                  return <tr key={pilot.organization_id}>
+                    <td>{pilot.organization_id}</td>
+                    <td>{!pilot.enabled ? "Desabilitado" : active ? "Autorizado" : "Fora do período"}</td>
+                    <td>{pilot.configured_groups}</td><td>{pilot.configured_cameras} / {pilot.camera_limit}</td>
+                    <td>{pilot.calls_recorded}</td><td>{pilot.unknown_cost_calls}</td>
+                    <td>{usd.format(Number(pilot.measured_usd))}</td><td>{usd.format(Number(pilot.held_usd))}</td>
+                    <td>{usd.format(Number(pilot.budget_usd))}</td>
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </AdminShell>
+  );
+}

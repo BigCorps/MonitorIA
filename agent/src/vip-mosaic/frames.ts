@@ -7,6 +7,8 @@ export type MosaicCaptureFrame = LumaFrame & {
   revision: string;
   capturedAtMs: number;
   content: "mosaic" | "unverified" | "menu" | "unavailable";
+  /** Current identity from a trusted source adapter, scoped to the window. */
+  tileSources?: Readonly<Record<string, string>>;
 };
 
 export type MosaicTileStatus = "available" | "black" | "stale" | "unverified" | "layout_changed";
@@ -59,6 +61,15 @@ export class MosaicFrameMonitor {
       return unavailable("unverified");
     }
 
+    if (!frame.tileSources || layout.tiles.some(({ cameraId }) => !Object.hasOwn(frame.tileSources!, cameraId))) {
+      this.history.clear();
+      return unavailable("unverified");
+    }
+    if (layout.tiles.some(({ cameraId, sourceId }) => frame.tileSources![cameraId] !== sourceId)) {
+      this.mustConfirm = true;
+      this.history.clear();
+      return unavailable("layout_changed");
+    }
     return layout.tiles.map(({ cameraId, rect }) => {
       const area = pixelRect(rect, frame.width, frame.height);
       const mask = this.masks.get(cameraId);

@@ -13,6 +13,10 @@ export default async function Page() {
       title="Operação"
       description="Eventos, saúde das câmeras, incidentes e estado dos Agents."
       cards={[
+        ...(process.env.MONITORIA_VIP_MOSAIC_ADMIN_ENABLED === "true" ? [{
+          eyebrow: "PILOTOS VIP", title: "Mosaico", description: "Acompanhar configuração, chamadas e orçamento dos pilotos.",
+          href: "/dashboard/admin/vip-mosaic",
+        }] : []),
         { eyebrow: "TEMPO REAL", title: "Acontecimentos", description: "Abrir a linha do tempo e revisar o que está sendo registrado.", href: "/dashboard/events" },
         { eyebrow: "CONFIABILIDADE", title: "Funcionamento das câmeras", description: "Incidentes, referências visuais, qualidade e indisponibilidade.", href: "/dashboard/camera-health" },
         { eyebrow: "ALERTAS", title: "Incidentes operacionais", description: "Condições críticas, reconhecimento e resolução.", href: "/dashboard/operations" },

@@ -1,0 +1,23 @@
+name: Validate VIP Mosaico Windows preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vip-mosaic-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Compile local capture preview
+        shell: pwsh
+        run: ./scripts/build-vip-mosaic-preview.ps1 -OutputDirectory "$env:RUNNER_TEMP/monitoria-vip-preview"
