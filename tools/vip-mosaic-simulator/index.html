@@ -14,7 +14,35 @@
     a { font-size: .85rem; text-decoration: none; }
     select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #efca79; }
     canvas { display: block; background: black; width: 100%; height: auto; }
-    canvas:fullscreen { width: 100vw; height: 100vh; object-fit: contain; }
+    #mosaic:fullscreen { width: 100vw; height: 100vh; object-fit: contain; }
+    section { border: 1px solid #3e382b; background: #191915; border-radius: 12px; padding: 18px; margin-top: 22px; }
+    h2 { margin: 0 0 8px; font-size: 1.08rem; color: #efca79; }
+    .editor-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
+    .editor-bar strong { font-weight: 500; }
+    .editor-bar input[type=file] { max-width: 225px; }
+    #editor-status { color: #d5c8a7; min-height: 1.5em; margin: 10px 0; }
+    .editor-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); }
+    .editor-surface { position: relative; align-self: start; }
+    .editor-surface svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    .editor-surface svg > * { pointer-events: none; }
+    .editor-surface rect { fill: #21150027; stroke: #f2ce84; stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
+    .editor-surface .active-tile > rect { fill: #b496302b; stroke: #fff2aa; stroke-width: 2px; }
+    .editor-surface .active-tile .size-handle { fill: #fff2aa; }
+    .editor-surface .drawn-tile { stroke-dasharray: 5 3; }
+    .editor-surface text { fill: #fff2aa; stroke: #10100e; stroke-width: 3px; paint-order: stroke fill; font: bold 22px system-ui; pointer-events: none; }
+    button[aria-pressed=true], #editor-save { color: #100e09; background: #e9c276; border-color: #e9c276; }
+    button:disabled, select:disabled { opacity: .48; }
+    #editor-cameras { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; max-height: 490px; overflow: auto; }
+    #editor-cameras li { padding: 6px; background: #201f19; border: 1px solid #383429; display: grid;
+      grid-template-columns: 100px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
+    #editor-cameras li.selected { border-color: #d5ac61; }
+    .preview { position: relative; padding: 0; grid-row: span 2; min-width: 0; }
+    .preview span { position: absolute; top: 3px; left: 4px; padding: 1px 4px; background: #110e09; border-radius: 3px; color: #f2ce84; }
+    input:not([type=file]) { min-width: 0; padding: 5px; color: inherit; border: 1px solid #5e5541; background: #0e0e0b; border-radius: 4px; }
+    #editor-cameras small { color: #cbbfa0; grid-column: 2 / span 2; }
+    #editor-coordinates { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border: 1px solid #3e382b; margin: 12px 0; }
+    #editor-coordinates input { width: 70px; }
+    @media (max-width: 760px) { .editor-grid { grid-template-columns: 1fr; } }
   </style>
   <script defer src="/simulator.js"></script>
 </head>
@@ -23,7 +51,7 @@
   <form aria-label="Controles do mosaico">
     <label>Distribuição <select id="layout">
       <option value="2x2">2 × 2</option><option value="3x3">3 × 3</option>
-      <option value="3x4">3 × 4</option><option value="4x4">4 × 4</option>
+      <option value="3x4">3 × 4</option><option value="main">1 principal + 3</option><option value="4x4">4 × 4</option>
       <option value="4x6">4 × 6</option><option value="5x5">5 × 5 · 24 fontes</option>
     </select></label>
     <label>Resolução <select id="resolution"><option value="1080">Full HD</option><option value="2160">4K</option></select></label>
@@ -41,10 +69,47 @@
     <button id="fullscreen" type="button">Ver só o mosaico</button>
   </form>
   <nav aria-label="Grupos independentes">
-    <a href="/?group=1&layout=4x6" target="_blank" rel="noopener">Grupo 1 · 24 câmeras</a>
-    <a href="/?group=2&layout=4x6" target="_blank" rel="noopener">Grupo 2 · 24 câmeras</a>
-    <a href="/?group=3&layout=4x4" target="_blank" rel="noopener">Grupo 3 · 16 câmeras</a>
+    <a href="?group=1&layout=4x6" target="_blank" rel="noopener">Grupo 1 · 24 câmeras</a>
+    <a href="?group=2&layout=4x6" target="_blank" rel="noopener">Grupo 2 · 24 câmeras</a>
+    <a href="?group=3&layout=4x4" target="_blank" rel="noopener">Grupo 3 · 16 câmeras</a>
   </nav>
   <canvas id="mosaic" aria-label="Mosaico de câmeras sintéticas"></canvas>
+  <section id="editor" aria-labelledby="editor-title">
+    <h2 id="editor-title">Configurar quadros</h2>
+    <div class="editor-bar">
+      <button id="editor-use-simulator" type="button">Usar imagem do simulador</button>
+      <label>Abrir imagem da janela<input type="file" id="editor-open-image" accept=".bmp,.jpg,.jpeg,.png"></label>
+      <label>Abrir mapa salvo<input type="file" id="editor-open-map" accept=".json" data-requires-image></label>
+    </div>
+    <div class="editor-bar">
+      <button id="editor-ocr" type="button" data-requires-image>Ler nomes na imagem</button>
+      <button id="editor-detect" type="button" data-requires-image>Detectar novamente</button>
+      <label>Layout <select id="editor-preset" data-requires-image>
+        <option value="2x2">2 × 2</option><option value="3x3">3 × 3</option><option value="3x4">3 × 4</option>
+        <option value="4x4">4 × 4</option><option value="4x6">4 × 6</option><option value="5x5">5 × 5 · 24 quadros</option>
+      </select></label>
+      <button id="editor-apply" type="button" data-requires-image>Aplicar layout</button>
+      <button data-edit="draw" type="button" aria-pressed="false" data-requires-image>Desenhar</button>
+      <button data-edit="move" type="button" aria-pressed="true" data-requires-image>Mover</button>
+      <button data-edit="resize" type="button" aria-pressed="false" data-requires-image>Redimensionar</button>
+    </div>
+    <p id="editor-status" role="status">Use o simulador ou abra uma imagem salva pela prévia de captura.</p>
+    <div class="editor-grid">
+      <div class="editor-surface" id="editor-surface" hidden>
+        <canvas id="editor-image"></canvas>
+        <svg id="editor-shapes" aria-label="Quadros da imagem" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+      </div>
+      <ol id="editor-cameras" aria-label="Câmeras identificadas"></ol>
+    </div>
+    <fieldset id="editor-coordinates" disabled>
+      <legend>Posição e tamanho do quadro selecionado (%)</legend>
+      <label>Esquerda <input id="editor-left" type="number" min="0" max="100" step="any"></label>
+      <label>Topo <input id="editor-top" type="number" min="0" max="100" step="any"></label>
+      <label>Largura <input id="editor-width" type="number" min="0" max="100" step="any"></label>
+      <label>Altura <input id="editor-height" type="number" min="0" max="100" step="any"></label>
+      <button id="editor-apply-coordinates" type="button">Aplicar dimensões</button>
+    </fieldset>
+    <button id="editor-save" type="button" disabled>Confirmar e salvar mapa</button>
+  </section>
 </body>
 </html>

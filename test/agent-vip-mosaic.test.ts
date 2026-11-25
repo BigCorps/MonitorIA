@@ -1,3 +1,4 @@
+import { suggestMosaicTiles } from "../agent/src/vip-mosaic/tile-detection";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gridRects, mosaicPresets, pixelRect, suggestMosaicGrid, validateMosaicWindows, type MosaicPreset, type MosaicWindow } from "../agent/src/vip-mosaic/layout.js";
@@ -125,7 +126,23 @@ test("refuses a changed source within the same window, revision, and resolution"
   const { tileSources, ...unattested } = frame(layout, 1_000);
   assert.ok(monitor.accept(unattested, 1_000).every(({ status }) => status === "unverified"));
   const swapped = { ...tileSources, "one-1": "source-2", "one-2": "source-1" };
-  assert.ok(monitor.accept({ ...frame(layout, 2_000), tileSources: swapped }, 2_000)
-    .every(({ status }) => status === "layout_changed"));
-  assert.ok(monitor.accept(frame(layout, 3_000), 3_000).every(({ status }) => status === "layout_changed"));
+  for (const samples of [monitor.accept({ ...frame(layout, 2_000), tileSources: swapped }, 2_000),
+    monitor.accept(frame(layout, 3_000), 3_000)]) {
+    assert.deepEqual(samples.filter(({ status }) => status === "layout_changed").map(({ cameraId }) => cameraId), ["one-1", "one-2"]);
+    assert.ok(samples.slice(2).every(({ status }) => status === "available"));
+  }
+});
+
+
+test("suggests a main camera spanning three stacked cameras from visible dividers", () => {
+  const width = 720;
+  const height = 480;
+  const luma = new Uint8Array(width * height).fill(90);
+  for (let y = 0; y < height; y++) luma[y * width + 480] = 0;
+  for (const y of [160, 320]) luma.fill(0, y * width + 481, (y + 1) * width);
+  const suggested = suggestMosaicTiles({ width, height, luma });
+  assert.equal(suggested.length, 4);
+  assert.deepEqual(suggested[0], { left: 0, top: 0, right: 2 / 3, bottom: 1 });
+  assert.ok(suggested.slice(1).every(({ left, right }) => left === 2 / 3 && right === 1));
+  assert.deepEqual(suggestMosaicTiles({ width, height, luma: new Uint8Array(width * height) }), []);
 });

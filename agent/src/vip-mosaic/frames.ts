@@ -28,6 +28,7 @@ export class MosaicFrameMonitor {
   private readonly masks: ReadonlyMap<string, Uint8Array>;
   private lastFrameAt = -1;
   private mustConfirm = false;
+  private readonly tilesNeedingConfirmation = new Set<string>();
 
   constructor(layout: MosaicWindow, ignored: ReadonlyMap<string, NormalizedPoint[][]> = new Map(),
     private readonly freezeMs = 30_000) {
@@ -61,16 +62,15 @@ export class MosaicFrameMonitor {
       return unavailable("unverified");
     }
 
-    if (!frame.tileSources || layout.tiles.some(({ cameraId }) => !Object.hasOwn(frame.tileSources!, cameraId))) {
-      this.history.clear();
-      return unavailable("unverified");
-    }
-    if (layout.tiles.some(({ cameraId, sourceId }) => frame.tileSources![cameraId] !== sourceId)) {
-      this.mustConfirm = true;
-      this.history.clear();
-      return unavailable("layout_changed");
-    }
-    return layout.tiles.map(({ cameraId, rect }) => {
+    return layout.tiles.map(({ cameraId, sourceId, rect }) => {
+      const currentSource = frame.tileSources && Object.hasOwn(frame.tileSources, cameraId)
+        ? frame.tileSources[cameraId] : undefined;
+      if (currentSource && currentSource !== sourceId) this.tilesNeedingConfirmation.add(cameraId);
+      if (!currentSource || this.tilesNeedingConfirmation.has(cameraId)) {
+        this.history.delete(cameraId);
+        return { cameraId, status: this.tilesNeedingConfirmation.has(cameraId) ? "layout_changed" : "unverified",
+          changedPercent: 0, observedAtMs: frame.capturedAtMs };
+      }
       const area = pixelRect(rect, frame.width, frame.height);
       const mask = this.masks.get(cameraId);
       const image = new Uint8Array(MOTION_WIDTH * MOTION_HEIGHT);

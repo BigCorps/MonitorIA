@@ -138,9 +138,14 @@ try {
         const swapped = await take(7);
         assert.equal(swapped.width, layout.width);
         assert.equal(swapped.revision, layout.revision);
-        assert.ok((await observe(monitor, swapped, end)).every((row) => row.status === "layout_changed"));
+        const changed = await observe(monitor, swapped, end);
+        assert.deepEqual(changed.filter((row) => row.status === "layout_changed").map((row) => row.cameraId),
+          layout.tiles.slice(0, 2).map(({ cameraId }) => cameraId));
+        assert.ok(changed.slice(2).every(({ status }) => status === "available"));
         await swap();
-        assert.ok((await observe(monitor, await take(7.5), end + 500)).every((row) => row.status === "layout_changed"));
+        const restored = await observe(monitor, await take(7.5), end + 500);
+        assert.ok(restored.slice(0, 2).every(({ status }) => status === "layout_changed"));
+        assert.ok(restored.slice(2).every(({ status }) => status === "available"));
         mismatchStops++;
       } finally {
         await cap.close();

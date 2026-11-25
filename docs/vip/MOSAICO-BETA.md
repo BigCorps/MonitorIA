@@ -14,6 +14,12 @@ Abra a URL local impressa no terminal. Escolha o layout, Full HD ou 4K e o cená
 
 Cada grupo usa um cabeçalho próprio no título da janela e cada quadro tem rótulo e relógio. Os cenários cobrem fluxo de pessoas, abertura e fechamento, fila, entrega, movimento simultâneo, iluminação, imagem congelada, quadro preto, desconexão e menu sobreposto. A indicação «SEM SINAL» existe no simulador para testar uma futura classificação visual. Uma aplicação real deve confirmar o conteúdo usando evidência apropriada ao VMS capturado.
 
+## Configuração visual local
+
+Abra **Configurar quadros** para detectar as divisórias da imagem do simulador ou abrir uma imagem BMP da prévia Windows. O editor exibe miniaturas, medidas, proporção e número por quadro. É possível usar uma grade, desenhar, mover, redimensionar, excluir e nomear várias câmeras. Relendo a mesma proporção, o mapa mantém coordenadas normalizadas para nova conferência. A exportação guarda o identificador do quadro, o nome de operação, o nome sugerido quando disponível e os recortes. A imagem fica fora desse mapa.
+
+A leitura de texto é opcional e depende da API OCR local do navegador. A geometria e os nomes confirmados compõem um mapa para revisão. A validação da origem dos quadros em uma janela real exige um sinal confiável do VMS ou reconfirmação. No simulador, o mapa de fontes é conhecido no momento do desenho. Um quadro com origem alterada é suspenso e os demais continuam disponíveis.
+
 ## Núcleo de quadros
 
 - A geometria trabalha com coordenadas relativas e recortes sem sobreposição. A validação aplica o limite informado pelo chamador, até 24 quadros por janela e 64 por organização na validação do núcleo.

@@ -20,7 +20,7 @@ try {
 @echo off
 call "$vcvars" || exit /b 1
 cd /d "$destination" || exit /b 1
-cl.exe /nologo /std:c++17 /EHsc /W4 /O2 /utf-8 /DUNICODE /D_UNICODE /I"$headers" "$source" /link /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-CapturePreview.exe d3d11.lib dxgi.lib dwmapi.lib wtsapi32.lib windowsapp.lib user32.lib gdi32.lib
+cl.exe /nologo /std:c++17 /EHsc /W4 /O2 /MT /utf-8 /DUNICODE /D_UNICODE /I"$headers" "$source" /link /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-CapturePreview.exe d3d11.lib dxgi.lib dwmapi.lib wtsapi32.lib windowsapp.lib user32.lib gdi32.lib shell32.lib ole32.lib
 exit /b %ERRORLEVEL%
 "@ | Set-Content -Path $batch -Encoding utf8NoBOM
   & cmd.exe /d /c $batch

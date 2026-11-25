@@ -1,6 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <shlobj.h>
+#include <shellapi.h>
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <wtsapi32.h>
@@ -25,10 +27,10 @@ using namespace Windows::Graphics::DirectX::Direct3D11;
 using windows::graphics::directx::direct3d11::IDirect3DDxgiInterfaceAccess;
 
 namespace {
-constexpr int refresh_id = 101, capture_id = 102, stop_id = 103;
+constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104;
 constexpr UINT capture_problem = WM_APP + 1, capture_ready = WM_APP + 2;
 std::atomic<std::uint32_t> capture_generation{};
-HWND main_window{}, window_list{}, status_label{};
+HWND main_window{}, window_list{}, status_label{}, save_button{};
 std::vector<HWND> windows;
 std::mutex pixels_lock;
 std::vector<std::uint8_t> pixels;
@@ -76,6 +78,7 @@ void StopCapture(wchar_t const* message) {
         last_preview = 0;
     }
     ClearPreview();
+    EnableWindow(save_button, FALSE);
     SetWindowTextW(status_label, message);
 }
 
@@ -205,6 +208,86 @@ void StartCapture(HWND hwnd) {
     } catch (...) { StopCapture(L"Não conseguimos abrir a janela. Selecione-a novamente."); }
 }
 
+void SaveEditorImage() {
+    const auto generation = capture_generation.load();
+    if (!target || MessageBoxW(main_window,
+        L"A imagem da janela inteira será salva no seu perfil do Windows. Abra-a no editor e apague o arquivo ao terminar. Deseja continuar?",
+        L"MonitorIA VIP", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
+
+    wchar_t folder[MAX_PATH]{};
+    if (FAILED(SHGetFolderPathW(main_window, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, folder))) throw hresult_error(E_FAIL);
+    std::wstring root(folder);
+    if (root.size() < 3 || root[1] != L':' || root[2] != L'\\' ||
+            GetDriveTypeW(root.substr(0, 3).c_str()) != DRIVE_FIXED) throw hresult_error(E_FAIL);
+    auto isLocalDirectory = [](std::wstring const& directory) {
+        const auto attributes = GetFileAttributesW(directory.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+        const auto handle = CreateFileW(directory.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) return false;
+        wchar_t resolved[MAX_PATH + 8]{};
+        const auto length = GetFinalPathNameByHandleW(handle, resolved, ARRAYSIZE(resolved), FILE_NAME_NORMALIZED);
+        CloseHandle(handle);
+        const auto expected = std::wstring(L"\\\\?\\") + directory;
+        return length && length < ARRAYSIZE(resolved) && _wcsicmp(expected.c_str(), resolved) == 0;
+    };
+    for (auto name : { L"MonitorIA-VIP", L"Homologacao" }) {
+        if (!isLocalDirectory(root)) throw hresult_error(E_FAIL);
+        root += L"\\" + std::wstring(name);
+        if (!CreateDirectoryW(root.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) throw_last_error();
+    }
+    if (!isLocalDirectory(root)) throw hresult_error(E_FAIL);
+    GUID export_id{};
+    check_hresult(CoCreateGuid(&export_id));
+    wchar_t id[40]{};
+    if (!StringFromGUID2(export_id, id, ARRAYSIZE(id))) throw hresult_error(E_FAIL);
+    const auto destination = root + L"\\mosaico-" + id + L".bmp";
+
+    DWORD pid{};
+    if (!target || !GetWindowThreadProcessId(target, &pid) || !IsCandidate(target) || pid != target_pid ||
+            WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) return;
+    std::vector<std::uint8_t> frame;
+    BITMAPINFOHEADER info{};
+    {
+        std::lock_guard<std::mutex> lock(pixels_lock);
+        if (capture_generation.load() != generation || !target || pixels.empty() || !last_preview ||
+                GetTickCount64() - last_preview > 2500) {
+            SetWindowTextW(status_label, L"Abra a janela e autorize novamente antes de salvar a imagem.");
+            return;
+        }
+        frame = pixels;
+        info.biSize = sizeof(info);
+        info.biWidth = pixel_width;
+        info.biHeight = -pixel_height;
+        info.biPlanes = 1;
+        info.biBitCount = 32;
+        info.biSizeImage = static_cast<DWORD>(frame.size());
+    }
+    BITMAPFILEHEADER file{};
+    file.bfType = 0x4d42;
+    file.bfOffBits = sizeof(file) + sizeof(info);
+    file.bfSize = file.bfOffBits + info.biSizeImage;
+    const auto handle = CreateFileW(destination.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        SetWindowTextW(status_label, L"Escolha um novo nome de arquivo em uma pasta particular.");
+        return;
+    }
+    DWORD size{};
+    const bool saved = WriteFile(handle, &file, sizeof(file), &size, nullptr) && size == sizeof(file) &&
+        WriteFile(handle, &info, sizeof(info), &size, nullptr) && size == sizeof(info) &&
+        WriteFile(handle, frame.data(), info.biSizeImage, &size, nullptr) && size == info.biSizeImage &&
+        FlushFileBuffers(handle);
+    CloseHandle(handle);
+    if (!saved) {
+        DeleteFileW(destination.c_str());
+        SetWindowTextW(status_label, L"Não foi possível salvar a imagem.");
+        return;
+    }
+    SetWindowTextW(status_label, L"Imagem salva. Abra o arquivo BMP no editor local.");
+    ShellExecuteW(main_window, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_CREATE:
@@ -218,6 +301,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             123, 145, 112, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(capture_id)), nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"Parar", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
             239, 145, 70, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(stop_id)), nullptr, nullptr);
+        save_button = CreateWindowW(L"BUTTON", L"Salvar imagem para editar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED,
+            314, 145, 193, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(save_id)), nullptr, nullptr);
         status_label = CreateWindowW(L"STATIC", L"Selecione a janela onde vê suas câmeras.",
             WS_CHILD | WS_VISIBLE, 12, 185, 580, 24, hwnd, nullptr, nullptr, nullptr);
         RefreshWindows();
@@ -226,6 +311,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         return 0;
     case WM_COMMAND:
         if (LOWORD(wparam) == refresh_id) RefreshWindows();
+        if (LOWORD(wparam) == save_id) {
+            try { SaveEditorImage(); }
+            catch (...) { SetWindowTextW(status_label, L"Não foi possível salvar a imagem."); }
+        }
         if (LOWORD(wparam) == stop_id) StopCapture(L"Prévia interrompida.");
         if (LOWORD(wparam) == capture_id) {
             const auto selected = SendMessageW(window_list, LB_GETCURSEL, 0, 0);
@@ -261,7 +350,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         if (wparam == capture_generation.load()) StopCapture(L"A janela mudou ou ficou indisponível. Autorize uma nova prévia.");
         return 0;
     case capture_ready:
-        if (wparam == capture_generation.load()) SetWindowTextW(status_label, L"Imagem recebida. Prévia apenas neste computador.");
+        if (wparam == capture_generation.load()) {
+            EnableWindow(save_button, TRUE);
+            SetWindowTextW(status_label, L"Imagem recebida. Prévia apenas neste computador.");
+        }
         return 0;
     case WM_PAINT: {
         PAINTSTRUCT paint{};

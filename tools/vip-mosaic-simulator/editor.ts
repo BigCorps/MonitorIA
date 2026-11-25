@@ -1,0 +1,356 @@
+import { gridRects, MAX_TILES_PER_WINDOW, mosaicPresets, pixelRect, type MosaicPreset, type MosaicRect } from "../../agent/src/vip-mosaic/layout.js";
+import { isDarkMosaicTile, minimumTileHeight, minimumTileWidth, suggestMosaicTiles } from "../../agent/src/vip-mosaic/tile-detection.js";
+
+type Draft = { id: string; name: string; originalName: string | null; rect: MosaicRect };
+type Point = { x: number; y: number };
+type Editing = "draw" | "move" | "resize";
+const svgNamespace = "http://www.w3.org/2000/svg";
+const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (part) => part.toString(16).padStart(2, "0")).join("");
+const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(v, high));
+const label = (index: number) => `Câmera ${String(index + 1).padStart(2, "0")}`;
+
+export function mountMosaicEditor(simulator: HTMLCanvasElement) {
+  const get = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const editor = get("editor");
+  const canvas = get<HTMLCanvasElement>("editor-image");
+  const surface = document.querySelector<SVGSVGElement>("#editor-shapes")!;
+  const cards = get("editor-cameras");
+  const message = get("editor-status");
+  const save = get<HTMLButtonElement>("editor-save");
+  const preset = get<HTMLSelectElement>("editor-preset");
+  const modeButtons = [...editor.querySelectorAll<HTMLButtonElement>("[data-edit]")];
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  const fields = ["left", "top", "width", "height"].map((edge) => get<HTMLInputElement>(`editor-${edge}`));
+  const coordinates = get<HTMLFieldSetElement>("editor-coordinates");
+  let frame: { width: number; height: number; luma: Uint8Array } | undefined;
+  let tiles: Draft[] = [];
+  let selected: string | undefined;
+  let mode: Editing = "move";
+  let pendingImage = 0;
+  let ocrRunning = false;
+  const lossMessages = new Map<string, MosaicRect>();
+  let drag: { pointerId: number; id?: string; start: Point; base?: MosaicRect; next: MosaicRect } | undefined;
+
+  function geometryIsValid(rect: MosaicRect, id?: string, others = tiles) {
+    if (!frame) return false;
+    if (![rect.left, rect.top, rect.right, rect.bottom].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) ||
+      rect.left >= rect.right || rect.top >= rect.bottom) return false;
+    const size = pixelRect(rect, frame.width, frame.height);
+    return size.width >= minimumTileWidth && size.height >= minimumTileHeight && !others.some(({ id: otherId, rect: other }) =>
+      otherId !== id && rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top);
+  }
+
+  function enableActions() {
+    for (const item of editor.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("[data-requires-image]")) item.disabled = !frame;
+    save.disabled = !tiles.length || tiles.some((tile) => !tile.name.trim() || !geometryIsValid(tile.rect, tile.id));
+  }
+
+  function element(name: "g" | "rect" | "text", attributes: Record<string, string | number>) {
+    const node = document.createElementNS(svgNamespace, name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
+    return node;
+  }
+
+  function overlay() {
+    surface.replaceChildren();
+    tiles.forEach(({ id, rect }, index) => {
+      const active = id === selected;
+      const area = id === drag?.id ? drag.next : rect;
+      const group = element("g", { "data-tile": id, class: active ? "active-tile" : "" });
+      group.append(element("rect", { x: area.left * 1000, y: area.top * 1000,
+        width: (area.right - area.left) * 1000, height: (area.bottom - area.top) * 1000 }));
+      const number = element("text", { x: area.left * 1000 + 7, y: area.top * 1000 + 25 });
+      number.textContent = String(index + 1).padStart(2, "0");
+      group.append(number);
+      if (active) group.append(element("rect", { class: "size-handle", x: area.right * 1000 - 11, y: area.bottom * 1000 - 11, width: 11, height: 11 }));
+      surface.append(group);
+    });
+    if (drag && !drag.id) {
+      const area = drag.next;
+      surface.append(element("rect", { class: "drawn-tile", x: area.left * 1000, y: area.top * 1000,
+        width: (area.right - area.left) * 1000, height: (area.bottom - area.top) * 1000 }));
+    }
+  }
+
+  function select(id?: string) {
+    selected = id;
+    const tile = tiles.find((item) => item.id === id);
+    coordinates.disabled = !tile;
+    for (const card of cards.children) card.classList.toggle("selected", card instanceof HTMLElement && card.dataset.camera === id);
+    if (tile) {
+      const { left, top, right, bottom } = tile.rect;
+      [left, top, right - left, bottom - top].forEach((n, index) => fields[index]!.value = String(Math.round(n * 100000) / 1000));
+    }
+    overlay();
+  }
+
+  function rebuild() {
+    cards.replaceChildren();
+    if (!frame) { enableActions(); return; }
+    tiles.forEach((tile, index) => {
+      const crop = pixelRect(tile.rect, frame!.width, frame!.height);
+      const card = document.createElement("li");
+      card.dataset.camera = tile.id;
+      const focus = document.createElement("button");
+      focus.type = "button";
+      focus.className = "preview";
+      focus.setAttribute("aria-label", `Selecionar quadro ${index + 1}`);
+      const image = document.createElement("canvas");
+      image.width = 160;
+      image.height = Math.max(1, Math.min(128, Math.round(160 * crop.height / crop.width)));
+      image.getContext("2d")!.drawImage(canvas, crop.x, crop.y, crop.width, crop.height, 0, 0, image.width, image.height);
+      const badge = document.createElement("span");
+      badge.textContent = String(index + 1).padStart(2, "0");
+      focus.append(image, badge);
+      focus.addEventListener("click", () => select(tile.id));
+      const details = document.createElement("label");
+      details.textContent = "Nome da câmera";
+      const name = document.createElement("input");
+      name.maxLength = 120;
+      name.value = tile.name;
+      name.addEventListener("focus", () => select(tile.id));
+      name.addEventListener("input", () => { tile.name = name.value; enableActions(); });
+      details.append(name);
+      const dimensions = document.createElement("small");
+      const availability = lossMessages.get(tile.id) === tile.rect ? " · Aviso de falta de sinal" :
+        isDarkMosaicTile(frame!, tile.rect) ? " · Imagem escura" : "";
+      dimensions.textContent = `${crop.width} × ${crop.height} · ${(crop.width / crop.height).toFixed(2).replace(".", ",")}:1${availability}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Excluir";
+      remove.setAttribute("aria-label", `Excluir quadro ${index + 1}`);
+      remove.addEventListener("click", () => {
+        tiles = tiles.filter(({ id }) => id !== tile.id);
+        if (selected === tile.id) selected = tiles[0]?.id;
+        message.textContent = "Quadro excluído.";
+        rebuild();
+      });
+      card.append(focus, details, dimensions, remove);
+      cards.append(card);
+    });
+    select(selected);
+    enableActions();
+  }
+
+  function replace(rects: MosaicRect[], automatic: boolean) {
+    if (!rects.length) {
+      message.textContent = "A separação entre os quadros ficou incerta. Desenhe os quadros ou escolha um layout.";
+      return;
+    }
+    const used = new Set<string>();
+    tiles = rects.map((rect, index) => {
+      // Keep a name only for the same region, never by slot after a changed layout.
+      const existing = tiles.find((tile) => !used.has(tile.id) &&
+        (["left", "top", "right", "bottom"] as const).every((edge) => Math.abs(tile.rect[edge] - rect[edge]) < .005));
+      if (existing) used.add(existing.id);
+      return existing ? { ...existing, rect } : { id: uid(), name: label(index), originalName: null, rect };
+    });
+    selected = tiles[0]?.id;
+    message.textContent = automatic
+      ? `Identificamos ${tiles.length} quadros. Confira os recortes antes de confirmar.`
+      : `${tiles.length} quadros. Confira os recortes antes de confirmar.`;
+    rebuild();
+  }
+
+  function takeImage(image: CanvasImageSource, width: number, height: number) {
+    if (width < 160 || height < 90 || width * height > 16_777_216 || width > 8192 || height > 8192) {
+      message.textContent = "Use uma imagem entre 160 × 90 e 16 milhões de pixels.";
+      return;
+    }
+    const keep = frame && Math.abs((width / height) / (frame.width / frame.height) - 1) < .01;
+    canvas.width = width;
+    canvas.height = height;
+    context.drawImage(image, 0, 0);
+    const rgba = context.getImageData(0, 0, width, height).data;
+    const luma = new Uint8Array(width * height);
+    for (let i = 0; i < luma.length; i++) luma[i] = (77 * rgba[i * 4]! + 150 * rgba[i * 4 + 1]! + 29 * rgba[i * 4 + 2]!) >> 8;
+    frame = { width, height, luma };
+    lossMessages.clear();
+    get("editor-surface").hidden = false;
+    if (!keep) { tiles = []; selected = undefined; }
+    rebuild();
+    if (tiles.length) message.textContent = "Imagem atualizada. Confira se os quadros continuam nas mesmas posições.";
+    else replace(suggestMosaicTiles(frame), true);
+  }
+
+  get("editor-use-simulator").addEventListener("click", () => {
+    pendingImage++;
+    takeImage(simulator, simulator.width, simulator.height);
+  });
+  get<HTMLInputElement>("editor-open-image").addEventListener("change", async (event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > 70 * 1024 * 1024 || !/\.(bmp|png|jpe?g)$/i.test(file.name)) {
+      message.textContent = "Selecione um arquivo BMP, PNG ou JPEG de até 70 MB.";
+      return;
+    }
+    const pending = ++pendingImage;
+    try {
+      const image = await createImageBitmap(file);
+      try {
+        if (pending === pendingImage) takeImage(image, image.width, image.height);
+      } finally { image.close(); }
+    } catch { if (pending === pendingImage) message.textContent = "Não foi possível abrir a imagem."; }
+  });
+  get("editor-detect").addEventListener("click", () => { if (frame) replace(suggestMosaicTiles(frame), true); });
+  get("editor-apply").addEventListener("click", () => {
+    const [rows, columns] = mosaicPresets[preset.value as MosaicPreset];
+    replace(gridRects(rows, columns).slice(0, MAX_TILES_PER_WINDOW), false);
+  });
+  get("editor-ocr").addEventListener("click", async () => {
+    if (!frame || !tiles.length || ocrRunning) return;
+    const Detector = (window as Window & { TextDetector?: new () => {
+      detect: (image: HTMLCanvasElement) => Promise<Array<{ rawValue: string }>>;
+    } }).TextDetector;
+    if (!Detector) {
+      message.textContent = "A leitura de texto não está disponível neste navegador. Você pode digitar os nomes.";
+      return;
+    }
+    ocrRunning = true;
+    const image = frame;
+    const startingTiles = [...tiles];
+    let found = 0;
+    try {
+      const engine = new Detector();
+      const crop = document.createElement("canvas");
+      const draw = crop.getContext("2d")!;
+      for (const tile of startingTiles) {
+        const position = pixelRect(tile.rect, image.width, image.height);
+        const rect = tile.rect;
+        crop.width = Math.min(position.width, 1024);
+        crop.height = Math.max(1, Math.floor(position.height * .22 * crop.width / position.width));
+        draw.drawImage(canvas, position.x, position.y, position.width, Math.max(1, Math.floor(position.height * .22)),
+          0, 0, crop.width, crop.height);
+        const lines = (await engine.detect(crop)).map(({ rawValue }) => rawValue.trim());
+        const text = lines.find((line) => /[\p{L}]/u.test(line));
+        if (frame !== image) return;
+        const index = tiles.indexOf(tile);
+        if (!text || index < 0 || tile.rect !== rect) continue;
+        if (lines.some((line) => /(?:sem sinal|no signal|desconectad[ao]|offline)/i.test(line))) {
+          lossMessages.set(tile.id, rect);
+          found++;
+          continue;
+        }
+        tile.originalName = text.slice(0, 120);
+        if (tile.name === label(index)) tile.name = tile.originalName;
+        found++;
+      }
+      message.textContent = found ? "Leitura concluída. Confira os nomes e avisos em cada quadro." : "Nenhum nome legível. Você pode digitar os nomes.";
+      rebuild();
+    } catch { message.textContent = "A leitura de texto está indisponível. Você pode digitar os nomes."; }
+    finally { ocrRunning = false; }
+  });
+  modeButtons.forEach((button) => button.addEventListener("click", () => {
+    mode = button.dataset.edit as Editing;
+    modeButtons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+  }));
+
+  // Same coordinate convention as the Standard camera-area editor. Use the
+  // displayed image bounds so pointer gestures work at any zoom.
+  function point(event: PointerEvent) {
+    const bounds = surface.getBoundingClientRect();
+    return { x: clamp((event.clientX - bounds.left) / bounds.width), y: clamp((event.clientY - bounds.top) / bounds.height) };
+  }
+  surface.addEventListener("pointerdown", (event) => {
+    if (!frame || drag || event.button !== 0) return;
+    const start = point(event);
+    const hit = tiles.find(({ rect }) => start.x >= rect.left && start.x <= rect.right && start.y >= rect.top && start.y <= rect.bottom);
+    const tile = mode === "draw" ? undefined : hit;
+    if (!tile && mode !== "draw") return;
+    if (!tile && tiles.length >= MAX_TILES_PER_WINDOW) {
+      message.textContent = "Uma janela pode ter até 24 quadros.";
+      return;
+    }
+    if (tile) select(tile.id);
+    drag = { pointerId: event.pointerId, id: tile?.id, base: tile?.rect, start,
+      next: tile?.rect ?? { left: start.x, right: start.x, top: start.y, bottom: start.y } };
+    surface.setPointerCapture(event.pointerId);
+  });
+  surface.addEventListener("pointermove", (event) => {
+    if (drag?.pointerId !== event.pointerId) return;
+    const p = point(event);
+    const { base, start } = drag;
+    if (!base) drag.next = { left: Math.min(start.x, p.x), top: Math.min(start.y, p.y), right: Math.max(start.x, p.x), bottom: Math.max(start.y, p.y) };
+    else if (mode === "resize") drag.next = { ...base,
+      right: clamp(base.right + p.x - start.x, base.left + .001), bottom: clamp(base.bottom + p.y - start.y, base.top + .001) };
+    else {
+      const x = clamp(p.x - start.x, -base.left, 1 - base.right);
+      const y = clamp(p.y - start.y, -base.top, 1 - base.bottom);
+      drag.next = { left: base.left + x, top: base.top + y, right: base.right + x, bottom: base.bottom + y };
+    }
+    overlay();
+  });
+  function finish(event: PointerEvent, cancel: boolean) {
+    if (drag?.pointerId !== event.pointerId) return;
+    const { id, next } = drag;
+    drag = undefined;
+    if (cancel) { overlay(); return; }
+    if (!geometryIsValid(next, id)) {
+      message.textContent = "Confira o tamanho do quadro e evite sobrepor câmeras.";
+      overlay();
+      return;
+    }
+    const tile = tiles.find((item) => item.id === id);
+    if (tile) tile.rect = next;
+    else {
+      selected = uid();
+      tiles.push({ id: selected, rect: next, name: label(tiles.length), originalName: null });
+    }
+    message.textContent = "Quadro atualizado.";
+    rebuild();
+  }
+  surface.addEventListener("pointerup", (event) => finish(event, false));
+  surface.addEventListener("pointercancel", (event) => finish(event, true));
+  surface.addEventListener("lostpointercapture", (event) => finish(event, true));
+
+  get("editor-apply-coordinates").addEventListener("click", () => {
+    const tile = tiles.find(({ id }) => id === selected);
+    if (!tile) return;
+    const [left, top, width, height] = fields.map((field) => field.valueAsNumber / 100);
+    const next = { left: left!, top: top!, right: left! + width!, bottom: top! + height! };
+    if (!geometryIsValid(next, tile.id)) { message.textContent = "Confira o tamanho do quadro e evite sobreposições."; return; }
+    tile.rect = next;
+    message.textContent = "Quadro atualizado.";
+    rebuild();
+  });
+
+  save.addEventListener("click", () => {
+    if (save.disabled || !frame) return;
+    const file = new Blob([JSON.stringify({ version: 1, kind: "mosaic-layout-preview", width: frame.width, height: frame.height,
+      tiles: tiles.map((tile) => ({ ...tile, name: tile.name.trim() })) }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(file);
+    const link = Object.assign(document.createElement("a"), { href: url, download: "monitoria-vip-quadros.json" });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    message.textContent = "Mapa confirmado e salvo. O mapa será usado para conferir a posição dos quadros.";
+  });
+
+  get<HTMLInputElement>("editor-open-map").addEventListener("change", async (event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !frame) return;
+    try {
+      if (file.size > 32_000) throw new Error();
+      const data = JSON.parse(await file.text());
+      if (data?.kind !== "mosaic-layout-preview" || data.version !== 1 ||
+          !Number.isFinite(data.width) || !Number.isFinite(data.height) || data.height <= 0 ||
+          Math.abs((data.width / data.height) / (frame.width / frame.height) - 1) >= .01 ||
+          !Array.isArray(data.tiles) || !data.tiles.length || data.tiles.length > MAX_TILES_PER_WINDOW) throw new Error();
+      const candidates: Draft[] = data.tiles.map(({ id, name, originalName, rect }: Draft) => {
+        if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) || typeof name !== "string" ||
+          !name.trim() || name.length > 120 || !(originalName === null || typeof originalName === "string" && originalName.length <= 120)) throw new Error();
+        return { id, name, originalName, rect };
+      });
+      if (new Set(candidates.map(({ id }) => id)).size !== candidates.length ||
+          candidates.some((tile) => !geometryIsValid(tile.rect, tile.id, candidates))) throw new Error();
+      tiles = candidates;
+      selected = tiles[0]?.id;
+      message.textContent = "Mapa aberto. Confira os quadros na imagem atual.";
+      rebuild();
+    } catch { message.textContent = "O mapa é inválido ou tem uma proporção diferente da imagem atual."; }
+  });
+  rebuild();
+}

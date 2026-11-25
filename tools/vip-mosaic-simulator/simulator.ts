@@ -1,3 +1,4 @@
+import { mountMosaicEditor } from "./editor.js";
 import { gridRects, MAX_TILES_PER_WINDOW, mosaicPresets, pixelRect, type MosaicPreset } from "../../agent/src/vip-mosaic/layout.js";
 
 const layout = document.querySelector<HTMLSelectElement>("#layout")!;
@@ -11,7 +12,7 @@ const validation = input.get("validation") === "1";
 const rawGroup = Number(input.get("group") ?? 1);
 const group = [1, 2, 3].includes(rawGroup) ? rawGroup : 1;
 const preset = input.get("layout");
-layout.value = preset && Object.hasOwn(mosaicPresets, preset) ? preset : "4x6";
+layout.value = preset && (preset === "main" || Object.hasOwn(mosaicPresets, preset)) ? preset : "4x6";
 if (input.get("resolution") === "2160") resolution.value = "2160";
 if ([...scenario.options].some((option) => option.value === input.get("scenario"))) scenario.value = input.get("scenario")!;
 document.title = `MonitorIA VIP · Simulador · Grupo ${group}`;
@@ -22,8 +23,13 @@ let affected = 0;
 let sourceOrder: number[] = [];
 
 function configure() {
-  const [rows, columns] = mosaicPresets[layout.value as MosaicPreset];
-  regions = gridRects(rows, columns).slice(0, MAX_TILES_PER_WINDOW);
+  if (layout.value === "main") {
+    regions = [{ left: 0, right: 2 / 3, top: 0, bottom: 1 },
+      ...gridRects(3, 1).map((rect) => ({ ...rect, left: 2 / 3 }))];
+  } else {
+    const [rows, columns] = mosaicPresets[layout.value as MosaicPreset];
+    regions = gridRects(rows, columns).slice(0, MAX_TILES_PER_WINDOW);
+  }
   canvas.height = Number(resolution.value);
   canvas.width = canvas.height * 16 / 9;
   canvas.dataset.visibleTiles = String(regions.length);
@@ -148,5 +154,6 @@ if (validation) {
     },
   });
 } else {
+  mountMosaicEditor(canvas);
   requestAnimationFrame(paint);
 }

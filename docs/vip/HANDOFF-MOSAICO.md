@@ -34,25 +34,14 @@ O teste da página não executa a API Windows Graphics Capture. A camada de capt
 
 ## Ordem para concluir
 
-1. **Compilar a prévia e testar a janela escolhida.** Use PowerShell 7 num Windows x64 de homologação com Visual Studio Build Tools, carga Desktop development with C++ e SDK com C++/WinRT. Teste com uma sessão de usuário interativa. Execute:
+1. **Empacotar a prévia e testar a janela escolhida.** O GitHub recusou iniciar o [Gate 4 privado](https://github.com/BigCorps/MonitorIA/actions/runs/45692005772) por cobrança. Use exclusivamente o workflow manual `build-monitoria-vip-mosaic-beta.yml` em BigCorps/MonitorIA-Downloads, depois da aprovação da alteração na main pública. O workflow compila a revisão privada fixada, assina a prévia e prepara um ZIP em Draft com o simulador offline e o manifesto. A hospedagem em Draft exige acesso de colaborador. O ZIP permite testar sem instalador, SDK ou compilador.
 
    ```powershell
-   $output = Join-Path $env:TEMP 'MonitorIA-VIP-preview'
-   pwsh -NoProfile -File scripts/build-vip-mosaic-preview.ps1 -OutputDirectory $output
-   & (Join-Path $output 'MonitorIA-VIP-CapturePreview.exe')
+   gh workflow run build-monitoria-vip-mosaic-beta.yml --repo BigCorps/MonitorIA-Downloads --ref main
    ```
 
-   O Gate 4, já registrado na `main`, chama `validate-vip-mosaic-preview.yml` apenas na referência VIP e desativa o upgrade legado nessa execução. Use uma sessão GitHub com acesso ao repositório privado e permissão Actions de escrita. Confirme que o commit da retomada está publicado na branch **antes** de despachar, pois a versão anterior do Gate 4 executa o upgrade legado. Em PowerShell:
+   No Windows, extraia o ZIP, abra o simulador HTML e abra a prévia assinada. Selecione a janela, autorize a captura e use **Salvar imagem para editar**. Abra o BMP no editor do simulador. A imagem inteira fica em `%LOCALAPPDATA%\MonitorIA-VIP\Homologacao`. Apague o BMP depois de verificar a captura. Teste consentimento, imagem real, janela encoberta, minimização, redimensionamento, troca de janela, bloqueio, desconexão e logout. Registre a versão do Windows. A prévia não inicia Monitoramento ou integração com o dashboard.
 
-   ```powershell
-   $repo = 'BigCorps/MonitorIA'
-   $branch = 'feature/vip-agent-mosaic-1.0.0'
-   gh api "repos/$repo/actions/workflows/validate-agent-v104-windows-upgrade.yml"
-   gh workflow run validate-agent-v104-windows-upgrade.yml --repo $repo --ref $branch
-   gh run list --repo $repo --workflow validate-agent-v104-windows-upgrade.yml --branch $branch --limit 1
-   ```
-
-   Confira o SHA e o job `vip-mosaic-preview / compile`. O despacho foi bloqueado por acesso ao Actions neste ambiente. A validação interativa usa o executável local. Rode o simulador local descrito no guia e selecione sua janela. Confirme autorização explícita, imagem real, encerramento da janela, reinício de captura, janela encoberta, minimização, redimensionamento, segunda janela, bloqueio, desconexão e logout. Teste pelo menos dois renderizadores e registre o build do Windows. O helper desabilita a captura do cursor e exige uma versão do Windows que suporte a propriedade.
 2. **Integrar consentimento e captura ao processo VIP.** Reaproveite o padrão de sessão interativa e Job Object de `agent/native/desktop-host.c`. Separe binários, AppId, diretórios, IPC e estado da Standard. No IPC, vincule identidade do usuário, sessão, janela, PID, processo e revisão confirmada. Entregue estado e quadros ao receptor por um canal local autenticado e com limites de tamanho. Estabeleça uma fonte confiável de identidade por quadro e de verificação de menus ou telas administrativas. Se só estiver disponível o HWND com dimensões iguais, mantenha o fluxo como prévia. Teste troca de canais e página automática com resolução igual.
 3. **Parear e registrar grupos.** Use as APIs existentes com prova de instalação e escopo de organização, local e câmeras. Faça uma validação PoP por requisição e uma consulta escopada para o conjunto. O endpoint privado de grupos já persiste revisão, posição e vínculo com prova de instalação e nonce. A operação valida os direitos de todas as câmeras e o projeto VIP. Ligue o aplicativo a esse contrato depois da confirmação visual do mapa de câmeras. Use o endpoint privado de pareamento VIP e um local lógico dedicado sem Agent Standard ou códigos Standard em vigor. A migração da branch reserva esse local, grava a chave e impede que o pareamento legado substitua a instalação VIP. A instalação VIP não recebe bearer Standard. O teste local provisiona diretamente o hash do código e gera a prova de instalação. A rota fica desabilitada sem `MONITORIA_VIP_MOSAIC_PAIRING_ENABLED=true`. Ainda é necessário integrar emissão pelo operador, cofre e consumo no aplicativo e recuperação do estado de configuração pelo aplicativo. O vínculo de uma mesma câmera a dois programas permanece excluído pelo contrato atual.
 4. **Integrar gravação e resultado operacional.** Conecte o produtor nativo à gravação circular por janela e revisão. Configure a limpeza periódica com `prune` e, na inicialização, trate segmentos de processos interrompidos dentro do diretório VIP protegido. Exercite suspensão por falta de espaço e descarte quando a autorização mudar. Forneça ao renderizador apenas intervalos em que a identidade da câmera foi confirmada. Integre o JPEG e o MP4 aos contratos de evidência, fila idempotente e retenção existentes. Teste períodos, fotos, vídeos, avisos e exclusão. As referências e arquivos do mosaico inteiro ficam restritos à máquina.
