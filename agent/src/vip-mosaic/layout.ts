@@ -1,0 +1,111 @@
+export const MAX_TILES_PER_WINDOW = 24;
+export const MAX_TILES_PER_ORGANIZATION = 64;
+
+export const mosaicPresets = {
+  "2x2": [2, 2], "3x3": [3, 3], "3x4": [3, 4],
+  "4x4": [4, 4], "4x6": [4, 6], "5x5": [5, 5],
+} as const;
+
+export type MosaicPreset = keyof typeof mosaicPresets;
+export type MosaicRect = { left: number; top: number; right: number; bottom: number };
+export type MosaicTile = { cameraId: string; rect: MosaicRect };
+export type MosaicWindow = {
+  windowId: string;
+  groupId: string;
+  revision: string;
+  width: number;
+  height: number;
+  tiles: MosaicTile[];
+};
+
+export function gridRects(rows: number, columns: number): MosaicRect[] {
+  if (!Number.isInteger(rows) || !Number.isInteger(columns) || rows < 1 || columns < 1 || rows * columns > 25) {
+    throw new Error("invalid_mosaic_grid");
+  }
+  return Array.from({ length: rows * columns }, (_, index) => {
+    const x = index % columns;
+    const y = Math.floor(index / columns);
+    return { left: x / columns, right: (x + 1) / columns, top: y / rows, bottom: (y + 1) / rows };
+  });
+}
+
+export function pixelRect(rect: MosaicRect, width: number, height: number) {
+  return {
+    x: Math.ceil(rect.left * width),
+    y: Math.ceil(rect.top * height),
+    width: Math.floor(rect.right * width) - Math.ceil(rect.left * width),
+    height: Math.floor(rect.bottom * height) - Math.ceil(rect.top * height),
+  };
+}
+
+export function validateMosaicWindows(windows: readonly MosaicWindow[], limit = MAX_TILES_PER_ORGANIZATION) {
+  const ids = new Set<string>();
+  const windowIds = new Set<string>();
+  const groupIds = new Set<string>();
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TILES_PER_ORGANIZATION || !windows.length || windows.length > limit) {
+    throw new Error("invalid_mosaic_limit");
+  }
+
+  for (const window of windows) {
+    if (!window.windowId || !window.groupId || !window.revision || windowIds.has(window.windowId) || groupIds.has(window.groupId) ||
+        !Number.isInteger(window.width) || !Number.isInteger(window.height) ||
+        window.width < 1 || window.height < 1 || window.width * window.height > 16_777_216 ||
+        !window.tiles.length || window.tiles.length > MAX_TILES_PER_WINDOW) throw new Error("invalid_mosaic_window");
+
+    windowIds.add(window.windowId);
+    groupIds.add(window.groupId);
+    const approved: MosaicRect[] = [];
+    for (const { cameraId, rect } of window.tiles) {
+      const { left, top, right, bottom } = rect;
+      if (!cameraId || ids.has(cameraId) ||
+          ![left, top, right, bottom].every((edge) => Number.isFinite(edge) && edge >= 0 && edge <= 1) ||
+          left >= right || top >= bottom) throw new Error("invalid_mosaic_tile");
+      const pixels = pixelRect(rect, window.width, window.height);
+      if (pixels.width < 2 || pixels.height < 2 || approved.some((item) =>
+        left < item.right && right > item.left && top < item.bottom && bottom > item.top)) {
+        throw new Error("invalid_mosaic_region");
+      }
+      approved.push(rect);
+      ids.add(cameraId);
+    }
+  }
+  if (ids.size > limit) throw new Error("mosaic_camera_limit");
+}
+
+export type LumaFrame = { width: number; height: number; luma: Uint8Array };
+
+/** Propose a preset only when continuous internal dividers corroborate it.
+ * The returned rectangles still need user confirmation before any capture is accepted.
+ */
+export function suggestMosaicGrid(frame: LumaFrame): MosaicPreset | null {
+  const { width, height, luma } = frame;
+  if (width < 160 || height < 90 || luma.length !== width * height) return null;
+  const dividers = (vertical: boolean, count: number) => {
+    const major = vertical ? width : height;
+    const minor = vertical ? height : width;
+    const read = (line: number, offset: number) => vertical ? luma[offset * width + line]! : luma[line * width + offset]!;
+    return Array.from({ length: count - 1 }, (_, index) => {
+      const centre = Math.round((index + 1) * major / count);
+      return [-2, -1, 0, 1, 2].some((delta) => {
+        let votes = 0;
+        for (let k = 1; k <= 32; k++) {
+          const offset = Math.floor(k * minor / 33);
+          const value = read(centre + delta, offset);
+          if (value < 24 && read(centre - 8, offset) > value + 23 && read(centre + 8, offset) > value + 23) votes++;
+        }
+        // The 5×5 preset leaves one cell unused. Require corroboration
+        // across most of the divider even with that inactive cell.
+        return votes >= 23;
+      });
+    }).every(Boolean);
+  };
+  const matches = (Object.keys(mosaicPresets) as MosaicPreset[]).filter((preset) => {
+    const [rows, columns] = mosaicPresets[preset];
+    return dividers(true, columns) && dividers(false, rows);
+  });
+  // A 4×4 can contain the dividers of 2×2. Choose a strict refinement only.
+  const refinements = matches.filter((candidate) => matches.every((other) =>
+    mosaicPresets[candidate][0] % mosaicPresets[other][0] === 0 &&
+    mosaicPresets[candidate][1] % mosaicPresets[other][1] === 0));
+  return refinements.length === 1 ? refinements[0]! : null;
+}

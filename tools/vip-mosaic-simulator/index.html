@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulador do MonitorIA VIP Mosaico</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui; background: #111210; color: #f0eee4; }
+    body { margin: 0 auto; max-width: 1500px; padding: 24px; }
+    h1 { font-size: 1.2rem; margin: 0 0 16px; color: #efca79; }
+    form, nav { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
+    label { display: grid; gap: 6px; font-size: .85rem; }
+    select, button, a { color: inherit; border: 1px solid #5e5541; border-radius: 5px; padding: 8px; background: #23231e; }
+    a { font-size: .85rem; text-decoration: none; }
+    select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #efca79; }
+    canvas { display: block; background: black; width: 100%; height: auto; }
+    canvas:fullscreen { width: 100vw; height: 100vh; object-fit: contain; }
+  </style>
+  <script defer src="/simulator.js"></script>
+</head>
+<body>
+  <h1>MonitorIA VIP · Simulador de DVR/VMS</h1>
+  <form aria-label="Controles do mosaico">
+    <label>Distribuição <select id="layout">
+      <option value="2x2">2 × 2</option><option value="3x3">3 × 3</option>
+      <option value="3x4">3 × 4</option><option value="4x4">4 × 4</option>
+      <option value="4x6">4 × 6</option><option value="5x5">5 × 5 · 24 fontes</option>
+    </select></label>
+    <label>Resolução <select id="resolution"><option value="1080">Full HD</option><option value="2160">4K</option></select></label>
+    <label>Cenário <select id="scenario">
+      <option value="steady">Ambiente sem atividade</option><option value="entrance">Entrada e saída</option>
+      <option value="barrier">Abertura e fechamento</option><option value="queue">Fila e atendimento</option>
+      <option value="delivery">Entrega</option><option value="busy">Movimento simultâneo</option>
+      <option value="light">Mudança de iluminação</option><option value="frozen">Câmera congelada</option>
+      <option value="offline">Câmera desconectada</option><option value="black">Imagem preta</option>
+      <option value="menu">Menu sobreposto</option>
+    </select></label>
+    <label>Quadro afetado <select id="tile"></select></label>
+    <button id="restart" type="button">Reiniciar cenário</button>
+    <button id="fullscreen" type="button">Ver só o mosaico</button>
+  </form>
+  <nav aria-label="Grupos independentes">
+    <a href="/?group=1&layout=4x6" target="_blank" rel="noopener">Grupo 1 · 24 câmeras</a>
+    <a href="/?group=2&layout=4x6" target="_blank" rel="noopener">Grupo 2 · 24 câmeras</a>
+    <a href="/?group=3&layout=4x4" target="_blank" rel="noopener">Grupo 3 · 16 câmeras</a>
+  </nav>
+  <canvas id="mosaic" aria-label="Mosaico de câmeras sintéticas"></canvas>
+</body>
+</html>
