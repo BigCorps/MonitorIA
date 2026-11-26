@@ -14,6 +14,14 @@ Abra a URL local impressa no terminal. Escolha o layout, Full HD ou 4K e o cená
 
 Cada grupo usa um cabeçalho próprio no título da janela e cada quadro tem rótulo e relógio. Os cenários cobrem fluxo de pessoas, abertura e fechamento, fila, entrega, movimento simultâneo, iluminação, imagem congelada, quadro preto, desconexão e menu sobreposto. A indicação «SEM SINAL» existe no simulador para testar uma futura classificação visual. Uma aplicação real deve confirmar o conteúdo usando evidência apropriada ao VMS capturado.
 
+## Homologação Windows 1.0.0-beta.2
+
+A prévia usa a janela autorizada durante toda a recuperação. Ao mudar o tamanho da janela, a captura libera o quadro e recria o pool. A leitura da GPU usa apenas a região válida de ContentSize e aguarda o resultado da cópia sem bloquear o Map. Uma imagem estática pode permanecer em exibição. Se a janela for minimizada, a prévia é limpa e aguarda uma imagem atual ao restaurar. A captura para se o item fechar, a sessão bloquear ou a identidade da janela deixar de corresponder.
+
+A primeira imagem recebe até 12 segundos. Uma cópia pendente recebe até 4 segundos. Uma falha recuperável pode acionar até três retentativas na mesma janela, com 500 ms, 1 s e 2 s de espera. A partir da segunda tentativa, a prévia pode experimentar WARP no mesmo Windows Graphics Capture. O Windows continua aplicando as permissões da janela.
+
+Na homologação, confira imagem inicial, redimensionamento, maximização, mudança entre monitores com escalas diferentes, imagem sem movimento por mais de 12 segundos, minimização e restauração, **Copiar diagnóstico**, exportação do BMP, fechamento da janela e bloqueio da sessão. Confirme que trocar ou reabrir a janela exige nova autorização. Registre se a GPU foi hardware ou WARP. O botão copia apenas etapa, HRESULT, dimensões, identificadores de modelo da GPU, DPI e contadores. Os testes de compilação não substituem esta sessão gráfica.
+
 ## Configuração visual local
 
 Abra **Configurar quadros** para detectar as divisórias da imagem do simulador ou abrir uma imagem BMP da prévia Windows. O editor exibe miniaturas, medidas, proporção e número por quadro. É possível usar uma grade, desenhar, mover, redimensionar, excluir e nomear várias câmeras. Relendo a mesma proporção, o mapa mantém coordenadas normalizadas para nova conferência. A exportação guarda o identificador do quadro, o nome de operação, o nome sugerido quando disponível e os recortes. A imagem fica fora desse mapa.

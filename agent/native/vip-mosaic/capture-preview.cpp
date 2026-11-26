@@ -6,13 +6,13 @@
 #include <dwmapi.h>
 #include <wtsapi32.h>
 #include "wgc-interop.h"
+#include "capture-policy.h"
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
 #include <initializer_list>
-#include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -22,59 +22,76 @@ using ProjectedSession = ::winrt::Windows::Graphics::Capture::GraphicsCaptureSes
 using ProjectedPixelFormat = ::winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
 using ProjectedInspectable = ::winrt::Windows::Foundation::IInspectable;
 
-constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104;
-constexpr UINT capture_problem = WM_APP + 1, capture_ready = WM_APP + 2;
-std::atomic<std::uint32_t> capture_generation{};
+constexpr int list_id = 100, status_id = 106;
+constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104, diagnostic_id = 105;
+constexpr UINT capture_closed = WM_APP + 1;
+std::uint32_t capture_generation{};
 HWND main_window{}, window_list{}, status_label{}, save_button{};
 std::vector<HWND> windows;
-std::mutex pixels_lock;
-std::vector<std::uint8_t> pixels;
+std::vector<std::uint8_t> pixels, copy_pixels;
 int pixel_width{}, pixel_height{};
 HWND target{};
-DWORD target_pid{};
+DWORD target_pid{}, target_thread{};
 HANDLE target_process{};
 ProjectedFramePool pool{ nullptr };
 ProjectedSession session{ nullptr };
 vip_wgc::ProjectedCaptureItem item{ nullptr };
-::winrt::event_token frame_event{}, closed_event{};
+vip_wgc::ProjectedDevice projected_device{ nullptr };
+::winrt::event_token closed_event{};
 ::winrt::com_ptr<::ID3D11Device> device;
 ::winrt::com_ptr<::ID3D11DeviceContext> context;
 ::winrt::com_ptr<::ID3D11Texture2D> staging;
-std::uint64_t last_preview{}, capture_started{};
+::winrt::Windows::Graphics::SizeInt32 expected{}, received{};
+bool authorized{}, session_available{true}, closed_event_registered{}, warp{}, paused{}, first_frame{};
+D3D_FEATURE_LEVEL feature_level{};
+UINT vendor_id{}, device_id{};
+std::uint64_t pending_since{}, restart_at{}, capture_started{};
+std::uint64_t frames_seen{}, frames_shown{}, frames_skipped{}, resizes{};
+vip_wgc::RetryPolicy recovery;
+wchar_t const* last_failure_stage = L"nenhuma";
+HRESULT last_result = S_OK, last_device_result = S_OK;
 
 void ClearPreview() {
-    {
-        std::lock_guard<std::mutex> lock(pixels_lock);
-        pixels.clear();
-        pixel_width = pixel_height = 0;
-    }
+    std::vector<std::uint8_t>{}.swap(pixels);
+    std::vector<std::uint8_t>{}.swap(copy_pixels);
+    pixel_width = pixel_height = 0;
+    EnableWindow(save_button, FALSE);
     InvalidateRect(main_window, nullptr, FALSE);
+}
+
+void CloseGraphics() {
+    pending_since = 0;
+    staging = nullptr;
+    try { if (session) session.Close(); } catch (...) {}
+    try { if (pool) pool.Close(); } catch (...) {}
+    session = nullptr;
+    pool = nullptr;
+    projected_device = nullptr;
+    context = nullptr;
+    device = nullptr;
 }
 
 void StopCapture(wchar_t const* message) {
     ++capture_generation;
-    try { if (pool && frame_event.value) pool.FrameArrived(frame_event); } catch (...) {}
-    try { if (session) session.Close(); } catch (...) {}
-    try { if (pool) pool.Close(); } catch (...) {}
-    try { if (item && closed_event.value) item.Closed(closed_event); } catch (...) {}
-    frame_event = {};
-    closed_event = {};
-    session = nullptr;
-    pool = nullptr;
+    authorized = false;
+    restart_at = 0;
+    CloseGraphics();
+    try { if (item && closed_event_registered) item.Closed(closed_event); } catch (...) {}
+    closed_event_registered = false;
     item = nullptr;
     if (target_process) CloseHandle(target_process);
     target_process = nullptr;
     target = nullptr;
-    target_pid = 0;
-    {
-        // Serialize device cleanup with an in-flight copy on the free-threaded pool.
-        std::lock_guard<std::mutex> lock(pixels_lock);
-        staging = nullptr;
-        last_preview = 0;
-    }
+    target_pid = target_thread = 0;
     ClearPreview();
-    EnableWindow(save_button, FALSE);
     SetWindowTextW(status_label, message);
+}
+
+bool SameWindow() {
+    DWORD pid{};
+    return target && target_process && IsWindow(target) &&
+        GetWindowThreadProcessId(target, &pid) == target_thread && pid == target_pid &&
+        WaitForSingleObject(target_process, 0) == WAIT_TIMEOUT;
 }
 
 bool IsCandidate(HWND hwnd) {
@@ -104,101 +121,335 @@ void RefreshWindows() {
     EnumWindows(AddWindow, 0);
 }
 
-void StartCapture(HWND hwnd) {
-    StopCapture(L"Selecione uma janela e autorize a prévia local.");
+void RecordFailure(wchar_t const* stage, HRESULT result) {
+    last_failure_stage = stage;
+    last_result = result;
+    last_device_result = device ? device->GetDeviceRemovedReason() : S_OK;
+}
+
+bool IsRecoverable(HRESULT result) {
+    switch (result) {
+    case DXGI_ERROR_DEVICE_REMOVED: case DXGI_ERROR_DEVICE_RESET: case DXGI_ERROR_DEVICE_HUNG:
+    case DXGI_ERROR_UNSUPPORTED: case DXGI_ERROR_DRIVER_INTERNAL_ERROR: case DXGI_ERROR_NOT_CURRENTLY_AVAILABLE:
+        return true;
+    }
+    return result == E_FAIL || result == E_OUTOFMEMORY || result == HRESULT_FROM_WIN32(ERROR_TIMEOUT) ||
+        result == HRESULT_FROM_WIN32(ERROR_RETRY);
+}
+
+void Recover(wchar_t const* stage, HRESULT result) {
+    RecordFailure(stage, result);
+    if (!session_available || !SameWindow()) {
+        StopCapture(L"A janela autorizada não está mais disponível.");
+        return;
+    }
+    const bool denied = result == E_ACCESSDENIED || result == DXGI_ERROR_ACCESS_DENIED;
+    const auto delay = !denied && (IsRecoverable(result) || IsRecoverable(last_device_result))
+        ? recovery.next_delay_ms() : 0;
+    if (!delay) {
+        StopCapture(L"A captura foi interrompida. Copie o diagnóstico para verificar a causa.");
+        return;
+    }
+    CloseGraphics();
+    ClearPreview();
+    restart_at = GetTickCount64() + delay;
+    SetWindowTextW(status_label, L"Recuperando a prévia da janela autorizada…");
+}
+
+void OpenGraphics() {
+    auto stage = L"item.size";
     try {
-        if (!IsCandidate(hwnd) || !ProjectedSession::IsSupported()) {
-            SetWindowTextW(status_label, L"A captura de janela está indisponível neste Windows.");
+        if (!authorized || !session_available || !SameWindow()) {
+            StopCapture(L"A janela autorizada não está mais disponível.");
             return;
         }
-        GetWindowThreadProcessId(hwnd, &target_pid);
+        const auto size = item.Size();
+        expected = size;
+        if (!vip_wgc::valid_size(size.Width, size.Height)) {
+            if (size.Width <= 0 || size.Height <= 0) Recover(stage, HRESULT_FROM_WIN32(ERROR_RETRY));
+            else {
+                RecordFailure(stage, E_INVALIDARG);
+                StopCapture(L"O tamanho da janela está fora do limite da prévia.");
+            }
+            return;
+        }
+
+        stage = L"D3D11CreateDevice";
+        warp = recovery.use_warp();
+        vendor_id = device_id = 0;
+        feature_level = {};
+        ::winrt::check_hresult(D3D11CreateDevice(nullptr, warp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE,
+            nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+            device.put(), &feature_level, context.put()));
+        if (auto dxgi = device.try_as<::IDXGIDevice>()) {
+            ::winrt::com_ptr<::IDXGIAdapter> adapter;
+            DXGI_ADAPTER_DESC desc{};
+            if (SUCCEEDED(dxgi->GetAdapter(adapter.put())) && SUCCEEDED(adapter->GetDesc(&desc))) {
+                vendor_id = desc.VendorId;
+                device_id = desc.DeviceId;
+            }
+        }
+        stage = L"project_device";
+        projected_device = vip_wgc::project_device(device);
+        stage = L"CreateFreeThreaded";
+        pool = ProjectedFramePool::CreateFreeThreaded(projected_device, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, expected);
+        stage = L"CreateCaptureSession";
+        session = pool.CreateCaptureSession(item);
+        stage = L"IsCursorCaptureEnabled";
+        session.IsCursorCaptureEnabled(false);
+        stage = L"StartCapture";
+        session.StartCapture();
+        capture_started = GetTickCount64();
+        first_frame = false;
+        SetWindowTextW(status_label, L"Prévia local autorizada. Aguarde uma imagem.");
+    } catch (const ::winrt::hresult_error& error) { Recover(stage, error.code()); }
+      catch (const std::bad_alloc&) { Recover(stage, E_OUTOFMEMORY); }
+      catch (...) { RecordFailure(stage, E_UNEXPECTED); StopCapture(L"Falha na captura. Copie o diagnóstico."); }
+}
+
+void StartCapture(HWND hwnd) {
+    StopCapture(L"Selecione uma janela e autorize a prévia local.");
+    if (!session_available || !IsCandidate(hwnd)) return;
+    recovery = {};
+    expected = received = {};
+    frames_seen = frames_shown = frames_skipped = resizes = 0;
+    vendor_id = device_id = 0;
+    feature_level = {};
+    warp = false;
+    paused = false;
+    first_frame = false;
+    last_failure_stage = L"nenhuma";
+    last_result = last_device_result = S_OK;
+    auto stage = L"capture.support";
+    try {
+        if (!ProjectedSession::IsSupported()) ::winrt::throw_hresult(E_NOINTERFACE);
+        stage = L"target.identity";
+        target = hwnd;
+        target_thread = GetWindowThreadProcessId(hwnd, &target_pid);
+        if (!target_thread) ::winrt::throw_last_error();
         target_process = OpenProcess(SYNCHRONIZE, FALSE, target_pid);
-        if (!target_process) ::winrt::throw_last_error();
+        if (!SameWindow()) ::winrt::throw_hresult(E_HANDLE);
+        stage = L"CreateForWindow";
+        // Bind the item before the modal dialog. No capture session exists yet.
+        item = vip_wgc::capture_item_for_window(hwnd);
+        const auto generation = capture_generation;
+        closed_event = item.Closed([generation, notify_window = main_window](vip_wgc::ProjectedCaptureItem const&, ProjectedInspectable const&) noexcept {
+            PostMessageW(notify_window, capture_closed, generation, 0);
+        });
+        closed_event_registered = true;
         wchar_t title[240]{};
         GetWindowTextW(hwnd, title, ARRAYSIZE(title));
         const auto consent = std::wstring(L"Autoriza a prévia local da janela abaixo?\n\n") + title;
-        if (MessageBoxW(main_window, consent.c_str(), L"MonitorIA VIP",
-            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) {
-            StopCapture(L"Autorização da prévia cancelada.");
+        const auto answer = MessageBoxW(main_window, consent.c_str(), L"MonitorIA VIP",
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+        if (generation != capture_generation || !session_available) return;
+        if (answer != IDYES || !SameWindow() || !IsCandidate(hwnd)) {
+            StopCapture(L"Prévia cancelada ou janela indisponível.");
             return;
         }
-        DWORD selected_pid{};
-        GetWindowThreadProcessId(hwnd, &selected_pid);
-        if (!IsCandidate(hwnd) || selected_pid != target_pid ||
-            WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) throw ::winrt::hresult_invalid_argument();
-        item = vip_wgc::capture_item_for_window(hwnd);
-        const auto size = item.Size();
-        if (size.Width < 1 || size.Height < 1 || size.Width > 8192 || size.Height > 8192 ||
-            static_cast<std::int64_t>(size.Width) * size.Height > 16'777'216) throw ::winrt::hresult_invalid_argument();
-        target = hwnd;
+        authorized = true;
+        OpenGraphics();
+    } catch (const ::winrt::hresult_error& error) {
+        RecordFailure(stage, error.code());
+        StopCapture(L"Não conseguimos abrir a janela. Copie o diagnóstico.");
+    } catch (...) {
+        RecordFailure(stage, E_UNEXPECTED);
+        StopCapture(L"Não conseguimos abrir a janela. Copie o diagnóstico.");
+    }
+}
 
-        if (!device) {
-            ::winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
+void PollCapture() {
+    if (!authorized) return;
+    if (!session_available || !SameWindow()) {
+        RecordFailure(L"target.identity", E_HANDLE);
+        StopCapture(L"A janela autorizada não está mais disponível.");
+        return;
+    }
+    const auto now = GetTickCount64();
+    DWORD cloaked{};
+    const bool hidden = IsIconic(target) || !IsWindowVisible(target) ||
+        (SUCCEEDED(DwmGetWindowAttribute(target, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked);
+    if (hidden) {
+        if (!paused) {
+            paused = true;
+            pending_since = 0;
+            staging = nullptr;
+            ClearPreview();
+            SetWindowTextW(status_label, L"Janela temporariamente oculta. Restaure-a para continuar.");
         }
-        const auto projected = vip_wgc::project_device(device);
-        pool = ProjectedFramePool::CreateFreeThreaded(projected, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, size);
-
-        const auto generation = capture_generation.load();
-        frame_event = pool.FrameArrived([size, generation](ProjectedFramePool const& sender, ProjectedInspectable const&) noexcept {
-            try {
-                const auto frame = sender.TryGetNextFrame();
-                if (!frame) return;
-                const auto content = frame.ContentSize();
-                if (content.Width != size.Width || content.Height != size.Height) {
-                    PostMessageW(main_window, capture_problem, generation, 0);
-                    return;
-                }
-                std::lock_guard<std::mutex> lock(pixels_lock);
-                const auto now = GetTickCount64();
-                if (capture_generation.load() != generation || now - last_preview < 200) return;
-                const bool first = last_preview == 0;
-                const auto texture = vip_wgc::read_texture(frame.Surface());
-                if (!staging) {
-                    D3D11_TEXTURE2D_DESC desc{};
-                    texture->GetDesc(&desc);
-                    desc.Usage = D3D11_USAGE_STAGING;
-                    desc.BindFlags = 0;
-                    desc.MiscFlags = 0;
-                    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-                    ::winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
-                }
-                context->CopyResource(staging.get(), texture.get());
-                const auto pitch = static_cast<std::size_t>(size.Width) * 4;
-                pixels.resize(pitch * static_cast<std::size_t>(size.Height));
-                D3D11_MAPPED_SUBRESOURCE mapping{};
-                ::winrt::check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapping));
-                if (!mapping.pData || mapping.RowPitch < pitch) {
-                    context->Unmap(staging.get(), 0);
-                    throw ::winrt::hresult_invalid_argument();
-                }
-                for (int row = 0; row < size.Height; row++) {
-                    std::memcpy(pixels.data() + row * pitch,
-                        static_cast<std::uint8_t const*>(mapping.pData) + row * mapping.RowPitch, pitch);
-                }
-                context->Unmap(staging.get(), 0);
-                pixel_width = size.Width;
-                pixel_height = size.Height;
-                last_preview = now;
-                if (first) PostMessageW(main_window, capture_ready, generation, 0);
-                InvalidateRect(main_window, nullptr, FALSE);
-            } catch (...) {
-                PostMessageW(main_window, capture_problem, generation, 0);
+        return;
+    }
+    if (restart_at) {
+        if (now >= restart_at) {
+            restart_at = 0;
+            paused = false;
+            OpenGraphics();
+        }
+        return;
+    }
+    if (!pool) return;
+    auto stage = L"TryGetNextFrame";
+    try {
+        if (paused) {
+            stage = L"restore.item.size";
+            const auto size = item.Size();
+            if (!vip_wgc::valid_size(size.Width, size.Height)) return;
+            stage = L"restore.FramePool.Recreate";
+            // Drop queued frames captured before the window was hidden.
+            pool.Recreate(projected_device, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+            expected = size;
+            ++resizes;
+            paused = false;
+            first_frame = false;
+            capture_started = now;
+            SetWindowTextW(status_label, L"Janela restaurada. Aguarde uma imagem atual.");
+        }
+        stage = L"TryGetNextFrame";
+        // The free-threaded pool supplies frames asynchronously. This timer is
+        // the sole consumer and the only owner of D3D context/pool operations.
+        auto frame = pool.TryGetNextFrame();
+        if (frame) {
+            ++frames_seen;
+            received = frame.ContentSize();
+            if (!vip_wgc::valid_size(received.Width, received.Height)) {
+                ++frames_skipped;
+                RecordFailure(L"ContentSize", E_INVALIDARG);
+                pending_since = 0;
+                first_frame = false;
+                capture_started = now;
+                ClearPreview();
+                frame = nullptr;
+            } else if (received.Width != expected.Width || received.Height != expected.Height) {
+                stage = L"FramePool.Recreate";
+                frame = nullptr; // No frame or surface is retained across Recreate.
+                pending_since = 0;
+                staging = nullptr;
+                ClearPreview();
+                pool.Recreate(projected_device, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, received);
+                expected = received;
+                ++resizes;
+                first_frame = false;
+                capture_started = now;
+                SetWindowTextW(status_label, L"Atualizando a prévia para o novo tamanho da janela…");
+                return;
             }
-        });
-        closed_event = item.Closed([generation](vip_wgc::ProjectedCaptureItem const&, ProjectedInspectable const&) noexcept {
-            PostMessageW(main_window, capture_problem, generation, 0);
-        });
-        session = pool.CreateCaptureSession(item);
-        session.IsCursorCaptureEnabled(false);
-        capture_started = GetTickCount64();
-        session.StartCapture();
-        SetWindowTextW(status_label, L"Prévia local autorizada. Aguarde uma imagem.");
-    } catch (...) { StopCapture(L"Não conseguimos abrir a janela. Selecione-a novamente."); }
+        }
+        if (pending_since) {
+            stage = L"Map";
+            D3D11_MAPPED_SUBRESOURCE mapping{};
+            const auto hr = context->Map(staging.get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapping);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
+                if (now - pending_since >= vip_wgc::pending_copy_timeout_ms) {
+                    frame = nullptr;
+                    Recover(L"Map.timeout", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+                } else if (frame) ++frames_skipped;
+                return;
+            }
+            ::winrt::check_hresult(hr);
+            const auto pitch = static_cast<std::size_t>(expected.Width) * 4;
+            if (!mapping.pData || mapping.RowPitch < pitch) {
+                context->Unmap(staging.get(), 0);
+                ::winrt::throw_hresult(E_FAIL);
+            }
+            // The CPU buffer was allocated before Map. No throwable allocation
+            // or pool operation occurs before the matching Unmap.
+            for (int row = 0; row < expected.Height; ++row) {
+                std::memcpy(copy_pixels.data() + row * pitch,
+                    static_cast<std::uint8_t const*>(mapping.pData) + row * mapping.RowPitch, pitch);
+            }
+            context->Unmap(staging.get(), 0);
+            pending_since = 0;
+            if (!SameWindow()) {
+                frame = nullptr;
+                StopCapture(L"A janela autorizada não está mais disponível.");
+                return;
+            }
+            pixels.swap(copy_pixels);
+            pixel_width = expected.Width;
+            pixel_height = expected.Height;
+            ++frames_shown;
+            if (!first_frame) {
+                first_frame = true;
+                EnableWindow(save_button, TRUE);
+                SetWindowTextW(status_label, L"Imagem recebida. Prévia apenas neste computador.");
+            }
+            InvalidateRect(main_window, nullptr, FALSE);
+        }
+        if (frame) {
+            stage = L"Surface.DXGI";
+            const auto texture = vip_wgc::read_texture(frame.Surface());
+            D3D11_TEXTURE2D_DESC source{};
+            texture->GetDesc(&source);
+            if (source.Width < static_cast<UINT>(expected.Width) || source.Height < static_cast<UINT>(expected.Height) ||
+                source.SampleDesc.Count != 1 || source.Format != DXGI_FORMAT_B8G8R8A8_UNORM) ::winrt::throw_hresult(E_FAIL);
+            if (!staging) {
+                stage = L"CreateTexture2D";
+                D3D11_TEXTURE2D_DESC desc{};
+                desc.Width = static_cast<UINT>(expected.Width);
+                desc.Height = static_cast<UINT>(expected.Height);
+                desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+                desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                desc.Usage = D3D11_USAGE_STAGING;
+                desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                ::winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
+            }
+            copy_pixels.resize(static_cast<std::size_t>(expected.Width) * expected.Height * 4);
+            stage = L"CopySubresourceRegion";
+            const D3D11_BOX region{0, 0, 0, static_cast<UINT>(expected.Width), static_cast<UINT>(expected.Height), 1};
+            context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, texture.get(), 0, &region);
+            context->Flush(); // Submit before polling the non-blocking readback.
+            ::winrt::check_hresult(device->GetDeviceRemovedReason());
+            pending_since = now;
+        } else if (vip_wgc::first_frame_expired(first_frame, now - capture_started)) {
+            Recover(L"first_frame.timeout", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        } else if (FAILED(device->GetDeviceRemovedReason())) {
+            Recover(L"device.removed", device->GetDeviceRemovedReason());
+        }
+    } catch (const ::winrt::hresult_error& error) { Recover(stage, error.code()); }
+      catch (const std::bad_alloc&) { Recover(stage, E_OUTOFMEMORY); }
+      catch (...) { RecordFailure(stage, E_UNEXPECTED); StopCapture(L"Falha na captura. Copie o diagnóstico."); }
+}
+
+void CopyDiagnostics() {
+    wchar_t report[950]{};
+    swprintf_s(report, ARRAYSIZE(report),
+        L"MonitorIA VIP 1.0.0-beta.2\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
+        L"Esperado: %d x %d | Recebido: %d x %d\r\nGPU: %ls | fabricante 0x%04X | dispositivo 0x%04X | nível 0x%X\r\n"
+        L"Monitores: %d | DPI da janela: %u | DPI da prévia: %u\r\nQuadros recebidos: %llu | exibidos: %llu | descartados: %llu | redimensionamentos: %llu | tentativas: %u\r\n",
+        last_failure_stage, static_cast<unsigned long>(last_result), static_cast<unsigned long>(last_device_result),
+        expected.Width, expected.Height, received.Width, received.Height,
+        warp ? L"WARP" : L"hardware", vendor_id, device_id, static_cast<unsigned>(feature_level), GetSystemMetrics(SM_CMONITORS),
+        target ? GetDpiForWindow(target) : 0, GetDpiForWindow(main_window),
+        static_cast<unsigned long long>(frames_seen), static_cast<unsigned long long>(frames_shown),
+        static_cast<unsigned long long>(frames_skipped), static_cast<unsigned long long>(resizes), recovery.attempts);
+    if (!OpenClipboard(main_window)) {
+        SetWindowTextW(status_label, L"Não foi possível abrir a área de transferência. Tente novamente.");
+        return;
+    }
+    bool copied = false;
+    if (EmptyClipboard()) {
+        auto set_clipboard = [](UINT format, const void* source, SIZE_T length) {
+            if (!format) return false;
+            const auto block = GlobalAlloc(GMEM_MOVEABLE, length);
+            if (!block) return false;
+            const auto contents = GlobalLock(block);
+            if (!contents) { GlobalFree(block); return false; }
+            std::memcpy(contents, source, length);
+            GlobalUnlock(block);
+            if (!SetClipboardData(format, block)) { GlobalFree(block); return false; }
+            return true;
+        };
+        const DWORD disabled = 0;
+        set_clipboard(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"), &disabled, sizeof(disabled));
+        set_clipboard(RegisterClipboardFormatW(L"CanUploadToCloudClipboard"), &disabled, sizeof(disabled));
+        copied = set_clipboard(CF_UNICODETEXT, report, (std::wcslen(report) + 1) * sizeof(wchar_t));
+    }
+    CloseClipboard();
+    SetWindowTextW(status_label, copied ? L"Diagnóstico copiado." : L"Não foi possível copiar o diagnóstico.");
 }
 
 void SaveEditorImage() {
-    const auto generation = capture_generation.load();
+    const auto generation = capture_generation;
     if (!target || MessageBoxW(main_window,
         L"A imagem da janela inteira será salva no seu perfil do Windows. Abra-a no editor e apague o arquivo ao terminar. Deseja continuar?",
         L"MonitorIA VIP", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
@@ -233,26 +484,19 @@ void SaveEditorImage() {
     if (!StringFromGUID2(export_id, id, ARRAYSIZE(id))) throw ::winrt::hresult_error(E_FAIL);
     const auto destination = root + L"\\mosaico-" + id + L".bmp";
 
-    DWORD pid{};
-    if (!target || !GetWindowThreadProcessId(target, &pid) || !IsCandidate(target) || pid != target_pid ||
-            WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) return;
-    std::vector<std::uint8_t> frame;
-    BITMAPINFOHEADER info{};
-    {
-        std::lock_guard<std::mutex> lock(pixels_lock);
-        if (capture_generation.load() != generation || !target || pixels.empty() || !last_preview ||
-                GetTickCount64() - last_preview > 2500) {
-            SetWindowTextW(status_label, L"Abra a janela e autorize novamente antes de salvar a imagem.");
-            return;
-        }
-        frame = pixels;
-        info.biSize = sizeof(info);
-        info.biWidth = pixel_width;
-        info.biHeight = -pixel_height;
-        info.biPlanes = 1;
-        info.biBitCount = 32;
-        info.biSizeImage = static_cast<DWORD>(frame.size());
+    if (capture_generation != generation || !session_available || !authorized || !SameWindow() ||
+            !IsCandidate(target) || pixels.empty()) {
+        SetWindowTextW(status_label, L"Aguarde uma imagem atual da janela autorizada.");
+        return;
     }
+    const auto& frame = pixels;
+    BITMAPINFOHEADER info{};
+    info.biSize = sizeof(info);
+    info.biWidth = pixel_width;
+    info.biHeight = -pixel_height;
+    info.biPlanes = 1;
+    info.biBitCount = 32;
+    info.biSizeImage = static_cast<DWORD>(frame.size());
     BITMAPFILEHEADER file{};
     file.bfType = 0x4d42;
     file.bfOffBits = sizeof(file) + sizeof(info);
@@ -277,13 +521,35 @@ void SaveEditorImage() {
     ShellExecuteW(main_window, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+int Scaled(HWND window, int pixels) {
+    const auto dpi = GetDpiForWindow(window);
+    return MulDiv(pixels, dpi ? static_cast<int>(dpi) : 96, 96);
+}
+
+void PlaceControls(HWND window) {
+    const auto move = [window](int id, int x, int y, int w, int h) {
+        MoveWindow(GetDlgItem(window, id), Scaled(window, x), Scaled(window, y),
+            Scaled(window, w), Scaled(window, h), TRUE);
+    };
+    move(list_id, 12, 12, 330, 124);
+    move(refresh_id, 12, 145, 107, 30);
+    move(capture_id, 123, 145, 112, 30);
+    move(stop_id, 239, 145, 70, 30);
+    move(save_id, 314, 145, 193, 30);
+    move(diagnostic_id, 512, 145, 164, 30);
+    RECT client{};
+    GetClientRect(window, &client);
+    MoveWindow(status_label, Scaled(window, 12), Scaled(window, 185),
+        std::max(0, static_cast<int>(client.right) - Scaled(window, 24)), Scaled(window, 31), TRUE);
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_CREATE:
         main_window = hwnd;
         window_list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | WS_TABSTOP,
-            12, 12, 330, 124, hwnd, nullptr, nullptr, nullptr);
+            12, 12, 330, 124, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(list_id)), nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"Atualizar janelas", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
             12, 145, 107, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(refresh_id)), nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"Autorizar prévia", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
@@ -292,13 +558,17 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             239, 145, 70, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(stop_id)), nullptr, nullptr);
         save_button = CreateWindowW(L"BUTTON", L"Salvar imagem para editar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED,
             314, 145, 193, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(save_id)), nullptr, nullptr);
+        CreateWindowW(L"BUTTON", L"Copiar diagnóstico", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            512, 145, 164, 30, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(diagnostic_id)), nullptr, nullptr);
         status_label = CreateWindowW(L"STATIC", L"Selecione a janela onde vê suas câmeras.",
-            WS_CHILD | WS_VISIBLE, 12, 185, 580, 24, hwnd, nullptr, nullptr, nullptr);
+            WS_CHILD | WS_VISIBLE, 12, 185, 580, 24, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(status_id)), nullptr, nullptr);
+        PlaceControls(hwnd);
         RefreshWindows();
-        SetTimer(hwnd, 1, 250, nullptr);
+        if (!SetTimer(hwnd, 1, 100, nullptr)) return -1;
         if (!WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION)) return -1;
         return 0;
     case WM_COMMAND:
+        if (LOWORD(wparam) == diagnostic_id) CopyDiagnostics();
         if (LOWORD(wparam) == refresh_id) RefreshWindows();
         if (LOWORD(wparam) == save_id) {
             try { SaveEditorImage(); }
@@ -316,32 +586,37 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
     case WM_WTSSESSION_CHANGE:
         if (wparam == WTS_SESSION_LOCK || wparam == WTS_SESSION_LOGOFF ||
             wparam == WTS_CONSOLE_DISCONNECT || wparam == WTS_REMOTE_DISCONNECT) {
+            session_available = false;
+            if (target) RecordFailure(L"session.unavailable", E_ABORT);
             StopCapture(L"Sessão do Windows indisponível. Autorize uma nova prévia.");
+        } else if (wparam == WTS_SESSION_UNLOCK || wparam == WTS_CONSOLE_CONNECT || wparam == WTS_REMOTE_CONNECT) {
+            session_available = true;
         }
         return 0;
     case WM_TIMER:
-        if (target) {
-            DWORD pid{};
-            GetWindowThreadProcessId(target, &pid);
-            if (!IsCandidate(target) || pid != target_pid || WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) {
-                StopCapture(L"A janela saiu de visualização. Autorize uma nova prévia.");
-                return 0;
-            }
-            bool stale;
-            {
-                std::lock_guard<std::mutex> lock(pixels_lock);
-                stale = GetTickCount64() - (last_preview ? last_preview : capture_started) > 2500;
-            }
-            if (stale) StopCapture(L"A janela deixou de enviar imagens. Abra o mosaico novamente.");
-        }
+        PollCapture();
         return 0;
-    case capture_problem:
-        if (wparam == capture_generation.load()) StopCapture(L"A janela mudou ou ficou indisponível. Autorize uma nova prévia.");
+    case WM_DPICHANGED: {
+        const auto* bounds = reinterpret_cast<RECT const*>(lparam);
+        SetWindowPos(hwnd, nullptr, bounds->left, bounds->top, bounds->right - bounds->left,
+            bounds->bottom - bounds->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        PlaceControls(hwnd);
+        InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
-    case capture_ready:
-        if (wparam == capture_generation.load()) {
-            EnableWindow(save_button, TRUE);
-            SetWindowTextW(status_label, L"Imagem recebida. Prévia apenas neste computador.");
+    }
+    case WM_SIZE:
+        if (status_label) PlaceControls(hwnd);
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+        limits->ptMinTrackSize.x = Scaled(hwnd, 710);
+        limits->ptMinTrackSize.y = Scaled(hwnd, 385);
+        return 0;
+    }
+    case capture_closed:
+        if (wparam == capture_generation) {
+            RecordFailure(L"GraphicsCaptureItem.Closed", E_HANDLE);
+            StopCapture(L"A janela autorizada foi fechada. Autorize uma nova prévia.");
         }
         return 0;
     case WM_PAINT: {
@@ -349,11 +624,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         auto dc = BeginPaint(hwnd, &paint);
         RECT client{};
         GetClientRect(hwnd, &client);
-        RECT area{ 12, 219, std::max(12L, client.right - 12), std::max(219L, client.bottom - 12) };
+        const LONG margin = Scaled(hwnd, 12), image_top = Scaled(hwnd, 224);
+        RECT area{ margin, image_top, std::max(margin, client.right - margin), std::max(image_top, client.bottom - margin) };
         FillRect(dc, &area, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
         {
-            std::lock_guard<std::mutex> lock(pixels_lock);
-            if (!pixels.empty() && pixel_width > 0 && pixel_height > 0) {
+            if (!pixels.empty() && pixel_width > 0 && pixel_height > 0 && area.right > area.left && area.bottom > area.top) {
                 BITMAPINFO info{};
                 info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
                 info.bmiHeader.biWidth = pixel_width;
@@ -381,6 +656,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     try { ::winrt::init_apartment(::winrt::apartment_type::single_threaded); }
     catch (...) { return 1; }
     WNDCLASSW shape{};
@@ -390,8 +666,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     shape.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     shape.lpszClassName = L"MonitorIAVIPMosaicPreview";
     if (!RegisterClassW(&shape)) return 1;
-    const auto window = CreateWindowW(shape.lpszClassName, L"MonitorIA VIP Mosaico — Prévia de janela",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 800, 650, nullptr, nullptr, instance, nullptr);
+    const auto window = CreateWindowW(shape.lpszClassName, L"MonitorIA VIP Mosaico 1.0.0-beta.2 — Prévia de janela",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+        MulDiv(800, GetDpiForSystem(), 96), MulDiv(650, GetDpiForSystem(), 96), nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
     ShowWindow(window, show);
     MSG message{};
