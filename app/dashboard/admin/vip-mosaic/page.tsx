@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireInternalOperator } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { AdminShell } from "../admin-shell";
+import { VipMosaicPairingForm } from "./pairing-form";
 import styles from "../admin.module.css";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,9 @@ export default async function VipMosaicAdminPage() {
     .order("starts_at", { ascending: false }).limit(100);
   const pilots = data ?? [];
   const now = Date.now();
+  const pairingOrganizations = pilots.filter((pilot) =>
+    pilot.enabled && Date.parse(pilot.starts_at) <= now && Date.parse(pilot.ends_at) > now
+  ).map((pilot) => String(pilot.organization_id));
 
   return (
     <AdminShell admin={{ email: operator.email }} active="operations" eyebrow="PILOTOS VIP"
@@ -48,6 +52,11 @@ export default async function VipMosaicAdminPage() {
           </div>
         )}
       </section>
+      {process.env.MONITORIA_VIP_MOSAIC_PAIRING_ENABLED === "true" && pairingOrganizations.length > 0 && (
+        <section className={styles.panel}>
+          <VipMosaicPairingForm organizations={pairingOrganizations} />
+        </section>
+      )}
     </AdminShell>
   );
 }

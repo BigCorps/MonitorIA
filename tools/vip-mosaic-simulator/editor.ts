@@ -11,6 +11,45 @@ const label = (index: number) => `Câmera ${String(index + 1).padStart(2, "0")}`
 
 export function mountMosaicEditor(simulator: HTMLCanvasElement) {
   const get = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const localOrigin = location.protocol === "http:" && location.hostname === "127.0.0.1";
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const candidate = localOrigin ? fragment.get("sessao") : null;
+  const key = candidate && /^[A-Za-z0-9_-]{43}$/.test(candidate) ? candidate : null;
+  if (key) history.replaceState(null, "", location.pathname + location.search);
+  if (key && fragment.get("parear") === "1") {
+    const pairing = get("installation-pairing");
+    const form = get<HTMLFormElement>("installation-pairing-form");
+    const input = form.querySelector("input")!;
+    const button = form.querySelector("button")!;
+    const message = get("installation-pairing-status");
+    pairing.hidden = false;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (button.disabled) return;
+      const code = input.value.trim();
+      input.value = "";
+      button.disabled = true;
+      message.textContent = "Pareando a instalação…";
+      try {
+        const response = await fetch("/pair-installation", {
+          method: "POST", body: code, headers: { "Content-Type": "text/plain", "X-MonitorIA-Editor-Key": key },
+          signal: AbortSignal.timeout(40000),
+        });
+        if (response.status === 204) {
+          form.hidden = true;
+          message.textContent = "Instalação pareada. Configure os quadros do mosaico.";
+        } else if (response.status === 403) {
+          message.textContent = "O código foi recusado. Confira o código ou solicite outro.";
+        } else {
+          message.textContent = "Não foi possível concluir o pareamento. Tente novamente.";
+        }
+      } catch {
+        message.textContent = "Não foi possível concluir o pareamento. Tente novamente.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
   const editor = get("editor");
   const canvas = get<HTMLCanvasElement>("editor-image");
   const surface = document.querySelector<SVGSVGElement>("#editor-shapes")!;
@@ -204,7 +243,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     const Detector = (window as Window & { TextDetector?: new () => {
       detect: (image: HTMLCanvasElement) => Promise<Array<{ rawValue: string }>>;
     } }).TextDetector;
-    if (!Detector) {
+    if (!Detector && !key) {
       message.textContent = "A leitura de texto não está disponível neste navegador. Você pode digitar os nomes.";
       return;
     }
@@ -213,7 +252,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     const startingTiles = [...tiles];
     let found = 0;
     try {
-      const engine = new Detector();
+      const engine = Detector ? new Detector() : undefined;
       const crop = document.createElement("canvas");
       const draw = crop.getContext("2d")!;
       for (const tile of startingTiles) {
@@ -223,7 +262,16 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
         crop.height = Math.max(1, Math.floor(position.height * .22 * crop.width / position.width));
         draw.drawImage(canvas, position.x, position.y, position.width, Math.max(1, Math.floor(position.height * .22)),
           0, 0, crop.width, crop.height);
-        const lines = (await engine.detect(crop)).map(({ rawValue }) => rawValue.trim());
+        let lines: string[];
+        if (engine) lines = (await engine.detect(crop)).map(({ rawValue }) => rawValue.trim());
+        else {
+          const image = await new Promise<Blob | null>((resolve) => crop.toBlob(resolve, "image/png"));
+          if (!image) throw new Error("local_ocr_crop_unavailable");
+          const response = await fetch("/local-ocr", { method: "POST", body: image,
+            headers: { "X-MonitorIA-Editor-Key": key! }, signal: AbortSignal.timeout(6000) });
+          if (!response.ok) throw new Error("local_ocr_unavailable");
+          lines = await response.json() as string[];
+        }
         const text = lines.find((line) => /[\p{L}]/u.test(line));
         if (frame !== image) return;
         const index = tiles.indexOf(tile);
