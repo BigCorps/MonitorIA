@@ -57,8 +57,9 @@ por lote. Repetir a entrega ou reeditar o lote com os mesmos IDs de aconteciment
 outra chamada. Se os direitos forem revogados durante a análise, o backend preserva o recibo
 da chamada já ocorrida e descarta o resultado.
 
-O retorno `analyzed` confirma somente a análise. Fotos e clipes continuam na fila até a futura
-confirmação de entrega das mídias e vinculação à timeline. `deferred` permite tentar novamente
+O retorno `analyzed` confirma somente a análise. Fotos e clipes permanecem na fila até
+`delivered`, emitido após a publicação idempotente do acontecimento. Para análise sem mudança
+relevante, o retorno `delivered` inclui `eventId: null` e não abre upload. `deferred` permite tentar novamente
 com o mesmo manifesto. `awaiting_result` representa uma reserva em andamento. `needs_review`
 indica reserva antiga sem resultado ou recibo existente sem análise registrada, para revisão
 no painel interno. Essas situações preservam o lote e não repetem a chamada.
@@ -69,6 +70,24 @@ Em homologação autorizada, a rota depende de `MONITORIA_VIP_MOSAIC_PAIRING_ENA
 A reserva controla o orçamento interno, enquanto o limite de faturamento depende do provedor.
 A rota não guarda JPEGs no banco. O cron de retenção remove o conteúdo dos resultados intermediários
 depois de 24 horas, preservando recibos e chaves de idempotência. A limpeza continua quando a entrada de evidências é pausada.
+
+### Publicação de evidências
+
+A rota de publicação usa `MONITORIA_VIP_MOSAIC_PUBLICATION_ENABLED=true` junto ao pareamento.
+Para um acontecimento relevante, usa as fotos com SHA-256 e horário registrados na análise.
+O clipe usa a faixa temporal do acontecimento e a política Detalhado vigente. O Agent envia
+as mídias diretamente aos buckets privados mediante URLs de upload de uso limitado.
+A conferência lê os objetos, compara tamanho e SHA-256, decodifica o JPEG e verifica se o MP4
+tem uma faixa de vídeo e duração compatível. A validação de reprodução permanece com o
+renderizador e com a sessão Windows. Um arquivo corrompido recebe um caminho novo em até
+três tentativas por acontecimento. A fila continua pendente até que a publicação seja confirmada.
+
+A transação vincula as mídias ao acontecimento pelo finalizador já usado no produto, aplica
+a política do plano e mantém somente o recibo agrupado. O upload pendente é privado e tem
+prazo próprio para cobrir a validade da URL emitida. A vinculação ao teste e a retenção do plano
+são aplicadas no commit. O resultado intermediário precisa ser publicado em até 24 horas.
+A homologação ainda precisa confirmar a regra de períodos/continuidade e os avisos em backend
+isolado, além da leitura dos objetos no Supabase Storage real.
 
 ### Campanha única da RC.1
 
@@ -83,8 +102,9 @@ depois de 24 horas, preservando recibos e chaves de idempotência. A limpeza con
 | Assinatura e entrega | Assinar aplicativo, Setup e desinstalador no ambiente privado autorizado. Verificar Authenticode, timestamp, SHA-256 e manifesto. Publicar os arquivos somente em Draft específico para a RC.1 com acesso de colaborador. |
 
 É necessário ligar o produtor nativo ao fluxo contínuo com identificação confiável
-de cada fonte e integrar o launcher do aplicativo ao instalador. O backend recebe os recortes autenticados para análise agrupada. Ainda precisa confirmar a entrega
-de fotos e clipes e publicar os resultados pelos contratos de acontecimentos e notificações. A sessão de
+de cada fonte e integrar o launcher do aplicativo ao instalador. O fluxo local valida a entrega real de JPEG e MP4 para um Storage simulado e a publicação no
+contrato de acontecimentos. A ativação no ambiente de homologação e a validação de avisos e
+períodos operacionais seguem pendentes. A sessão de
 homologação deve usar o Setup da RC.1 após essas integrações e aproveitar o simulador para todos
 os cenários que dispensam um VMS físico.
 
@@ -108,7 +128,7 @@ foreach ($cameras in 12, 24, 64) {
 }
 ```
 
-Use `MONITORIA_VIP_CHROMIUM` para apontar ao executável do navegador se necessário. O teste usa a página real do simulador, recortes de vídeo reais, a fila persistente em diretório descartável e as funções de reserva e recibo da migration do piloto em PGlite. Trocar a origem dos dois primeiros canais mantém a resolução e bloqueia a atribuição até nova confirmação. A execução local também valida o pareamento assinado em um local VIP dedicado, com uma instalação Standard ativa em outro local. As câmeras e direitos são semeados no banco de teste. O mesmo contrato de cadastro de grupos da API valida o lote assinado, impede replay e rejeita revisões antigas ou câmeras fora do local. A execução comum envia os lotes assinados por HTTP ao backend descartável, usa respostas fixas no provedor e mantém as mídias na fila.
+Use `MONITORIA_VIP_CHROMIUM` para apontar ao executável do navegador se necessário. O teste usa a página real do simulador, recortes de vídeo reais, a fila persistente em diretório descartável e as funções de reserva e recibo da migration do piloto em PGlite. Trocar a origem dos dois primeiros canais mantém a resolução e bloqueia a atribuição até nova confirmação. A execução local também valida o pareamento assinado em um local VIP dedicado, com uma instalação Standard ativa em outro local. As câmeras e direitos são semeados no banco de teste. O mesmo contrato de cadastro de grupos da API valida o lote assinado, impede replay e rejeita revisões antigas ou câmeras fora do local. A execução comum envia os lotes assinados por HTTP ao backend descartável, usa respostas fixas no provedor e confirma as mídias num Storage simulado. A fila só conclui após o recibo de publicação.
 
 A opção `--paid-calls N` usa as credenciais do ambiente de laboratório, seleciona o provedor pela política VIP e faz no máximo N chamadas naquela execução. Use 1 para 12 ou 24 câmeras e 3 para 64. Use credencial de projeto de teste com limite próprio. A reserva local por chamada serve para testar orçamentação no banco e não impõe um teto de faturamento ao provedor. A saída distingue tokens informados, custo estimado e cobrança real desconhecida. O diretório de recibos informado pelo script permanece após a execução. A avaliação contém apenas uma cena sintética positiva e não serve como medição de precisão geral.
 

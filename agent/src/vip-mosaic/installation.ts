@@ -11,6 +11,7 @@ const PATHS = {
   groups: "/api/agent/vip-mosaic/groups",
   configuration: "/api/agent/vip-mosaic/configuration",
   evidence: "/api/agent/vip-mosaic/evidence",
+  publication: "/api/agent/vip-mosaic/publication",
 } as const;
 
 export type VipMosaicConfiguration = {
@@ -25,6 +26,9 @@ export type VipMosaicEvidenceBatch = {
   revision: string;
   events: { eventId: string; cameraId: string; startsAtMs: number; endsAtMs: number; frames: { capturedAtMs: number; imageBase64: string }[] }[];
 };
+
+export type VipMosaicMediaLabel = "start" | "peak" | "end" | "clip";
+export type VipMosaicMediaManifest = { label: VipMosaicMediaLabel; capturedAt: string; bytes: number; sha256: string }[];
 
 export type VipInstallationVault = {
   protect: (secret: string) => Promise<string>;
@@ -148,6 +152,14 @@ export class VipMosaicInstallation {
     return response.state;
   }
 
+  async prepareMedia(batchId: string, eventId: string, manifest: VipMosaicMediaManifest, signal?: AbortSignal) {
+    return this.request("publication", { action: "prepare", batchId, eventId, manifest }, signal);
+  }
+
+  async confirmMedia(batchId: string, eventId: string, signal?: AbortSignal) {
+    return this.request("publication", { action: "confirm", batchId, eventId }, signal);
+  }
+
   private async request(operation: keyof typeof PATHS, value?: object, cancel?: AbortSignal) {
     const target = new URL(PATHS[operation], this.origin).href;
     const body = value ? JSON.stringify(value) : null;
@@ -156,7 +168,7 @@ export class VipMosaicInstallation {
       throw new Error("vip_evidence_over_limit");
     }
     const proof = signInstallationHttpRequest(this.signer, method, target, body);
-    const timeout = AbortSignal.timeout(operation === "evidence" ? 125_000 : 15_000);
+    const timeout = AbortSignal.timeout(operation === "evidence" ? 125_000 : operation === "publication" ? 95_000 : 15_000);
     const response = await fetch(target, {
       method, body, redirect: "error", signal: cancel ? AbortSignal.any([timeout, cancel]) : timeout,
       headers: { "Content-Type": "application/json", "x-monitoria-installation-proof": encodeInstallationProofHeader(proof) },

@@ -15,6 +15,8 @@ import { installMosaicDatabaseFixture } from "../../test/support/vip-mosaic-data
 import { registerVipMosaicGroup, VIP_MOSAIC_GROUP_PATH } from "../../src/lib/vip-mosaic-groups";
 import { redeemVipMosaicPairing, VIP_MOSAIC_PAIR_PATH } from "../../src/lib/vip-mosaic-pairing";
 import { readVipMosaicConfiguration, VIP_MOSAIC_CONFIGURATION_PATH } from "../../src/lib/vip-mosaic-configuration";
+import { publishVipMosaicMedia, VIP_MOSAIC_PUBLICATION_PATH } from "../../src/lib/vip-mosaic-publication";
+import { installMosaicPublicationFixture } from "../../test/support/vip-mosaic-publication-db";
 import { mosaicFixtureRpc } from "../../test/support/vip-mosaic-rpc";
 
 export function simulatorUuid(id: string) {
@@ -27,6 +29,7 @@ export async function openValidationLedger(input: {
   cameraLimit: number;
   callCap: number;
   ledgerDirectory?: string;
+  publication?: boolean;
   prepare?: Parameters<typeof receiveVipMosaicEvidence>[1]["prepare"];
 }) {
   const db = new PGlite(input.ledgerDirectory);
@@ -58,9 +61,50 @@ export async function openValidationLedger(input: {
   }
   let configurationProof = "";
   const evidence = { ...mosaicFixtureRpc(db), key, reserveMicrosUsd, prepare: input.prepare };
+  let origin: string;
+  type Asset = Parameters<Parameters<typeof publishVipMosaicMedia>[1]["ticket"]>[0];
+  const objects = new Map<string, Buffer>();
+  const tickets = new Map<string, Asset>();
+  const uploadPrefix = "/fixture-upload/";
+  let corruptNextPhoto = false;
+  const publication = {
+    ...mosaicFixtureRpc(db), key,
+    async ticket(asset: Asset) {
+      if (objects.has(asset.id)) return null;
+      const token = randomUUID();
+      tickets.set(token, asset);
+      return origin + uploadPrefix + token;
+    },
+    async openAsset(asset: Asset) {
+      const stored = objects.get(asset.id);
+      if (!stored) return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(stored), { headers: { "Content-Type": asset.mime } });
+    },
+  };
   const server = createServer(async (request, response) => {
     try {
       const target = new URL(request.url ?? "", "http://127.0.0.1");
+      if (input.publication && target.pathname.startsWith(uploadPrefix) && request.method === "PUT") {
+        const asset = tickets.get(target.pathname.slice(uploadPrefix.length));
+        if (!asset || request.headers["content-type"] !== asset.mime) { response.writeHead(403).end(); return; }
+        if (objects.has(asset.id)) { response.writeHead(409).end(); return; }
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        for await (const chunk of request) {
+          bytes += chunk.length;
+          if (bytes > asset.bytes) { response.writeHead(413).end(); return; }
+          chunks.push(chunk);
+        }
+        if (bytes !== asset.bytes) { response.writeHead(400).end(); return; }
+        const media = Buffer.concat(chunks);
+        if (corruptNextPhoto && asset.label === "peak") {
+          corruptNextPhoto = false;
+          media[Math.floor(bytes / 2)]! ^= 1;
+        }
+        objects.set(asset.id, media);
+        response.writeHead(201).end();
+        return;
+      }
       const maximum = target.pathname === VIP_MOSAIC_EVIDENCE_PATH ? VIP_MOSAIC_EVIDENCE_MAX_REQUEST : 4096;
       const chunks: Buffer[] = [];
       let bytes = 0;
@@ -107,7 +151,9 @@ export async function openValidationLedger(input: {
             })
             : target.pathname === VIP_MOSAIC_EVIDENCE_PATH
               ? await receiveVipMosaicEvidence(incoming, evidence)
-              : new Response(null, { status: 404 });
+              : input.publication && target.pathname === VIP_MOSAIC_PUBLICATION_PATH
+                ? await publishVipMosaicMedia(incoming, publication)
+                : new Response(null, { status: 404 });
       response.writeHead(result.status, { "Content-Type": "application/json" }).end(await result.text());
     } catch {
       response.writeHead(500).end();
@@ -123,6 +169,7 @@ export async function openValidationLedger(input: {
   }
   try {
     await installMosaicDatabaseFixture(db);
+    await installMosaicPublicationFixture(db);
     const standardSite = randomUUID();
     const standard = randomUUID();
     const code = randomBytes(32).toString("base64url");
@@ -146,7 +193,7 @@ export async function openValidationLedger(input: {
     await once(server, "listening");
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("mosaic_fixture_backend_not_listening");
-    const origin = `http://127.0.0.1:${address.port}`;
+    origin = `http://127.0.0.1:${address.port}`;
     const [first, second] = await Promise.all([
       VipMosaicInstallation.open(settings, origin, vault),
       VipMosaicInstallation.open(settings, origin, vault),
@@ -164,6 +211,8 @@ export async function openValidationLedger(input: {
         for (const { cameraId } of layout.tiles) {
           const camera = simulatorUuid(cameraId);
           await t.query("insert into cameras values ($1,$2,$3,'active')", [camera, organizationId, site]);
+          if (input.publication) await t.query(
+            "insert into camera_profiles(organization_id,camera_id,version,is_active) values($1,$2,1,true)", [organizationId,camera]);
           await t.query("insert into vip_project_cameras values ($1,$2,$3,'active')", [project, organizationId, camera]);
           await t.query("insert into trial_run_cameras values ($1,$2,$3,'selected')", [trial, camera, organizationId]);
           await t.query("insert into camera_entitlements values ($1,$2,true,'intensive','trial',$3)", [camera, organizationId, trial]);
@@ -239,6 +288,8 @@ export async function openValidationLedger(input: {
     return {
       organizationId,
       revision: (groupId: string) => revisions.get(groupId)!,
+      installation,
+      corruptNextPhoto: () => { corruptNextPhoto = true; },
       submit: (batch: VipMosaicEvidenceBatch) => installation.submitEvidence(batch),
       results: async (id: string) => (await db.query<{ results: ReturnType<typeof validateMosaicVisionResponse> | null }>(
         "select results from public.vip_mosaic_submissions where id=$1 and organization_id=$2", [id, organizationId])).rows[0]?.results,
@@ -255,6 +306,11 @@ export async function openValidationLedger(input: {
       },
       submissionOverview: async () => (await db.query<{ analyzed: number; needs_review: number }>(
         "select analyzed,needs_review from public.vip_mosaic_submission_overview where organization_id=$1", [organizationId])).rows[0],
+      delivered: async () => (await db.query<{ events: number; photos: number; clips: number; receipts: number }>(`
+        select (select count(*) from events where organization_id=$1) as events,
+        (select count(*) from storage_assets where organization_id=$1 and status='ready' and event_id is not null and bucket='event-keyframes' and retention_class='long_term') as photos,
+        (select count(*) from storage_assets where organization_id=$1 and status='ready' and event_id is not null and bucket='event-clips' and retention_class='clip') as clips,
+        (select count(*) from usage_events where organization_id=$1) as receipts`, [organizationId])).rows[0],
       overview: async () => (await db.query<{ calls_recorded: number; held_usd: string; unknown_cost_calls: number }>(
         "select calls_recorded, held_usd, unknown_cost_calls from public.vip_mosaic_pilot_overview where organization_id=$1", [organizationId])).rows[0],
       close,

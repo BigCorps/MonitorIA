@@ -7,6 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { PersistentEventQueue } from "../../agent/src/queue";
+import { deliverVipMosaicMedia } from "../../agent/src/vip-mosaic/media-delivery";
 import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "../../agent/src/vip-mosaic/analysis-queue";
 import type { VipMosaicEvidenceBatch } from "../../agent/src/vip-mosaic/installation";
 import type { LocalMotionEvent } from "../../agent/src/types";
@@ -169,7 +170,7 @@ try {
   const ledgerDirectory = paid ? await mkdtemp(path.join(tmpdir(), "monitoria-vip-usage-")) : undefined;
   if (ledgerDirectory) console.error(`Registro local de reservas e recibos em ${ledgerDirectory}`);
   db = await openValidationLedger({
-    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory,
+    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory, publication: true,
     prepare: (options) => async (batch) => {
       const invoke = paid ? await createMosaicVisionPreparer(options)(batch) : async () => {
         const first = batch[0]!;
@@ -197,6 +198,7 @@ try {
     },
   });
 
+  let integrityScenarioChecked = false;
   for (const groupName of new Set(eventGroup.values())) {
     const groupId = simulatorUuid(groupName);
     const group = entries.filter(({ id }) => eventGroup.get(id) === groupName);
@@ -234,14 +236,52 @@ try {
     assert.equal(results?.length, queued.events.length);
     assert.deepEqual(results?.map(({ eventId, cameraId }) => ({ eventId, cameraId })), queued.events.map(({ eventId, cameraId }) => ({ eventId, cameraId })));
     resultRows.push(...results!);
+    for (const entry of group) {
+      const { event } = entry;
+      const clip = clips.get(event.eventId);
+      assert.ok(clip);
+      const media: Parameters<typeof deliverVipMosaicMedia>[0] = {
+        storage: { root, restricted: true }, installation: db.installation, batchId: queued.batchId, eventId: event.eventId,
+        assets: [
+          ...event.frames.filter(({ label }) => label === "start" || label === "peak" || label === "end")
+            .map(({ label, frame }) => ({ label: label as "start" | "peak" | "end", path: frame.path, capturedAt: frame.capturedAt })),
+          { label: "clip" as const, path: clip, capturedAt: event.startedAt },
+        ],
+      };
+      if (!paid && !integrityScenarioChecked) {
+        const altered = { ...media, assets: media.assets.map((asset) => asset.label === "peak"
+          ? { ...asset, capturedAt: new Date(Date.parse(asset.capturedAt) + 1).toISOString() } : asset) };
+        await assert.rejects(deliverVipMosaicMedia(altered), /vip_request_conflict/);
+        db.corruptNextPhoto();
+        const pendingBefore = (await queue.stats()).pending;
+        await assert.rejects(deliverVipMosaicMedia(media), /vip_request_conflict/);
+        assert.equal((await queue.stats()).pending, pendingBefore);
+        assert.equal(Number((await db.delivered())?.events), 0);
+      }
+      const delivery = await deliverVipMosaicMedia(media);
+      assert.equal(delivery.delivered, true);
+      if (!paid && !integrityScenarioChecked) {
+        const cameraId = simulatorUuid(event.cameraId);
+        await db.setCameraMonitoring(cameraId, false);
+        assert.deepEqual(await deliverVipMosaicMedia(media), delivery);
+        await db.setCameraMonitoring(cameraId, true);
+        integrityScenarioChecked = true;
+      }
+      assert.ok(await queue.complete(entry.id, entry.leaseToken));
+    }
   }
-  // Only analysis is acknowledged by this endpoint. Keep the original
-  // evidence queued until the media and event delivery contracts acknowledge it.
-  assert.equal((await queue.stats()).pending, recovered);
+  assert.equal((await queue.stats()).pending, 0);
+  const delivery = await db.delivered();
+  assert.equal(Number(delivery?.receipts), receiptRows.length);
+  if (!paid) {
+    assert.equal(Number(delivery?.events), recovered);
+    assert.equal(Number(delivery?.photos), recovered);
+    assert.equal(Number(delivery?.clips), recovered);
+  }
   const ledger = await db.overview();
   assert.equal(Number(ledger?.calls_recorded), receiptRows.length);
   console.log(JSON.stringify({ cameras: Number(count), groups: mismatchStops, scenarios: "barrier opening, same-resolution source swap",
-    eventsRecovered: recovered, eventsStillQueued: recovered, individualPhotos: recovered, individualVideos: clips.size, groupedResults: resultRows.length, paid,
+    eventsRecovered: recovered, eventsPublished: Number(delivery?.events), individualPhotos: recovered, individualVideos: clips.size, groupedResults: resultRows.length, paid,
     classifications: resultRows.reduce<Record<string, number>>((sum, row) => {
       const type = row.event.primaryEventType;
       sum[type] = (sum[type] ?? 0) + 1;

@@ -56,9 +56,10 @@ function parseEvidence(body: Buffer, now: number) {
           bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9) throw new Error("image");
       totalBytes += bytes.length;
       if (totalBytes > MAX_IMAGES_BYTES || ++frameCount > 24) throw new Error("limit");
-      const mediaRef = eventId + ":" + index + ":" + sha256Hex(bytes);
+      const sha256 = sha256Hex(bytes);
+      const mediaRef = eventId + ":" + index + ":" + sha256;
       media.set(mediaRef, { bytes, eventId, cameraId });
-      return { capturedAtMs, mediaRef, bytes: bytes.length };
+      return { capturedAtMs, mediaRef, bytes: bytes.length, sha256 };
     }) };
   });
   return { batchId: value.batchId, groupId: value.groupId, revision: value.revision, candidates, media };
@@ -87,12 +88,15 @@ export async function receiveVipMosaicEvidence(request: Request, backend: Backen
     try { parsed = parseEvidence(body, now); }
     catch { return reply(400, { ok: false }); }
     const { batchId, groupId, revision, candidates, media } = parsed;
-    const staged = await backend.rpc("stage_vip_mosaic_submission", {
+    const staged = await backend.rpc("stage_vip_mosaic_submission_with_frames", {
       p_agent_id: proof.agentId, p_key_id: proof.keyId, p_nonce: proof.nonce, p_timestamp_ms: proof.timestampMs,
       p_id: batchId, p_group_id: groupId, p_revision: revision, p_request_sha256: proof.bodySha256,
       p_event_ids: candidates.map(({ eventId }) => eventId), p_camera_ids: candidates.map(({ cameraId }) => cameraId),
       p_started_ats: candidates.map(({ startsAtMs }) => new Date(startsAtMs).toISOString()),
       p_ended_ats: candidates.map(({ endsAtMs }) => new Date(endsAtMs).toISOString()),
+      p_frames: candidates.map(({ eventId, frames }) => ({ eventId, frames: frames.map(({ capturedAtMs, bytes, sha256 }) => ({
+        capturedAt: new Date(capturedAtMs).toISOString(), sha256, bytes,
+      })) })),
     });
     if (staged.error) return reply(503, { ok: false });
     if (!staged.data) return reply(403, { ok: false });

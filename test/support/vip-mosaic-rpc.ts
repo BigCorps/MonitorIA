@@ -6,9 +6,13 @@ const receipt = [
 const argsByFunction = new Map([
   ["reserve_vip_mosaic_batch", ["p_id", "p_organization_id", "p_group", "p_agent", "p_revision", "p_camera_ids", "p_reserved_usd"]],
   ["reserve_vip_mosaic_submission", ["p_id", "p_organization_id", "p_group_id", "p_agent_id", "p_revision", "p_key_id", "p_camera_ids", "p_reserved_usd"]],
+  ["renew_vip_mosaic_media_path", ["p_agent", "p_key", "p_batch", "p_event", "p_lease", "p_asset"]],
+  ["release_vip_mosaic_media_verification", ["p_batch", "p_event", "p_lease"]],
+  ["prepare_vip_mosaic_publication", ["p_agent", "p_key", "p_nonce", "p_timestamp", "p_batch", "p_event", "p_manifest"]],
+  ["commit_vip_mosaic_publication", ["p_agent", "p_key", "p_batch", "p_event", "p_lease", "p_analysis", "p_verified_assets"]],
   ["record_vip_mosaic_receipt", ["p_id", "p_organization_id", ...receipt]],
-  ["stage_vip_mosaic_submission", ["p_agent_id", "p_key_id", "p_nonce", "p_timestamp_ms",
-    "p_id", "p_group_id", "p_revision", "p_request_sha256", "p_event_ids", "p_camera_ids", "p_started_ats", "p_ended_ats"]],
+  ["stage_vip_mosaic_submission_with_frames", ["p_agent_id", "p_key_id", "p_nonce", "p_timestamp_ms",
+    "p_id", "p_group_id", "p_revision", "p_request_sha256", "p_event_ids", "p_camera_ids", "p_started_ats", "p_ended_ats", "p_frames"]],
   ["finish_vip_mosaic_submission", ["p_id", "p_organization_id", "p_results", ...receipt]],
 ]);
 
