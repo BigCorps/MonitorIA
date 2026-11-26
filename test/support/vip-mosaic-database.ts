@@ -34,7 +34,7 @@ export async function installMosaicDatabaseFixture(db: PGlite) {
   `);
   const migration = await readFile(new URL("../../supabase/migrations/20261125193000_vip_mosaic_pilot.sql", import.meta.url), "utf8");
   await db.exec(migration);
-  for (const file of ["20261125194000_vip_mosaic_pairing.sql", "20261125194500_vip_mosaic_group_registration.sql", "20261126162539_vip_mosaic_configuration.sql"]) {
+  for (const file of ["20261125194000_vip_mosaic_pairing.sql", "20261125194500_vip_mosaic_group_registration.sql", "20261126162539_vip_mosaic_configuration.sql", "20261126164949_vip_mosaic_evidence.sql"]) {
     await db.exec(await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8"));
   }
 }

@@ -40,6 +40,7 @@ export function createMosaicVisionPreparer(options: {
   callId: string;
   loadEvidence: EvidenceLoader;
   client?: OpenAI;
+  signal?: AbortSignal;
 }) {
   const model = configuredMonitoriaVisionModel("vip");
   const deepinfra = model === VIP_LING_MODEL;
@@ -93,7 +94,7 @@ export function createMosaicVisionPreparer(options: {
       if (dispatched) throw new Error("mosaic_provider_already_dispatched");
       dispatched = true;
       const started = performance.now();
-      const request = { maxRetries: 0, timeout: 90_000 };
+      const request = { maxRetries: 0, timeout: 90_000, signal: options.signal };
       const base = { provider, model, organizationId: first.organizationId, groupId: first.groupId,
         callId: options.callId, measuredCostMicrosUsd: null };
       try {

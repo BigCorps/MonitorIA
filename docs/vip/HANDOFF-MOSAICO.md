@@ -47,6 +47,29 @@ campanha.
   contrato. Isso demonstra a continuidade do identificador e da configuração dos grupos.
   O checkout comercial e o provisionamento dos direitos seguem fora desse teste.
 
+### Análise agrupada e fila local
+
+O simulador agrupa os acontecimentos validados e grava um manifesto local imutável de cada lote.
+O manifesto aponta aos JPEGs individuais já presentes na fila e confere seus hashes ao reabrir.
+O envio usa a prova da instalação e preserva o mesmo ID e conteúdo nas retentativas. O backend
+confere a revisão, os vínculos e o intervalo de cada acontecimento, e reserva uma única chamada
+por lote. Repetir a entrega ou reeditar o lote com os mesmos IDs de acontecimentos não gera
+outra chamada. Se os direitos forem revogados durante a análise, o backend preserva o recibo
+da chamada já ocorrida e descarta o resultado.
+
+O retorno `analyzed` confirma somente a análise. Fotos e clipes continuam na fila até a futura
+confirmação de entrega das mídias e vinculação à timeline. `deferred` permite tentar novamente
+com o mesmo manifesto. `awaiting_result` representa uma reserva em andamento. `needs_review`
+indica reserva antiga sem resultado ou recibo existente sem análise registrada, para revisão
+no painel interno. Essas situações preservam o lote e não repetem a chamada.
+
+Em homologação autorizada, a rota depende de `MONITORIA_VIP_MOSAIC_PAIRING_ENABLED=true`,
+`MONITORIA_VIP_MOSAIC_EVIDENCE_ENABLED=true` e do valor positivo aprovado para
+`MONITORIA_VIP_MOSAIC_CALL_RESERVE_MICRO_USD`. Use credenciais de laboratório com teto próprio.
+A reserva controla o orçamento interno, enquanto o limite de faturamento depende do provedor.
+A rota não guarda JPEGs no banco. O cron de retenção remove o conteúdo dos resultados intermediários
+depois de 24 horas, preservando recibos e chaves de idempotência. A limpeza continua quando a entrada de evidências é pausada.
+
 ### Campanha única da RC.1
 
 | Etapa | Evidência exigida |
@@ -60,8 +83,8 @@ campanha.
 | Assinatura e entrega | Assinar aplicativo, Setup e desinstalador no ambiente privado autorizado. Verificar Authenticode, timestamp, SHA-256 e manifesto. Publicar os arquivos somente em Draft específico para a RC.1 com acesso de colaborador. |
 
 É necessário ligar o produtor nativo ao fluxo contínuo com identificação confiável
-de cada fonte e integrar o launcher do aplicativo ao instalador. O backend ainda precisa receber evidências autenticadas, executar e persistir o resultado
-agrupado e encaminhar os efeitos pelos contratos de eventos, clips e notificações. A sessão de
+de cada fonte e integrar o launcher do aplicativo ao instalador. O backend recebe os recortes autenticados para análise agrupada. Ainda precisa confirmar a entrega
+de fotos e clipes e publicar os resultados pelos contratos de acontecimentos e notificações. A sessão de
 homologação deve usar o Setup da RC.1 após essas integrações e aproveitar o simulador para todos
 os cenários que dispensam um VMS físico.
 
@@ -85,7 +108,7 @@ foreach ($cameras in 12, 24, 64) {
 }
 ```
 
-Use `MONITORIA_VIP_CHROMIUM` para apontar ao executável do navegador se necessário. O teste usa a página real do simulador, recortes de vídeo reais, a fila persistente em diretório descartável e as funções de reserva e recibo da migration do piloto em PGlite. Trocar a origem dos dois primeiros canais mantém a resolução e bloqueia a atribuição até nova confirmação. A execução local também valida o pareamento assinado em um local VIP dedicado, com uma instalação Standard ativa em outro local. As câmeras e direitos são semeados no banco de teste. O mesmo contrato de cadastro de grupos da API valida o lote assinado, impede replay e rejeita revisões antigas ou câmeras fora do local. A execução comum usa respostas fixas no provedor e termina com resultados locais.
+Use `MONITORIA_VIP_CHROMIUM` para apontar ao executável do navegador se necessário. O teste usa a página real do simulador, recortes de vídeo reais, a fila persistente em diretório descartável e as funções de reserva e recibo da migration do piloto em PGlite. Trocar a origem dos dois primeiros canais mantém a resolução e bloqueia a atribuição até nova confirmação. A execução local também valida o pareamento assinado em um local VIP dedicado, com uma instalação Standard ativa em outro local. As câmeras e direitos são semeados no banco de teste. O mesmo contrato de cadastro de grupos da API valida o lote assinado, impede replay e rejeita revisões antigas ou câmeras fora do local. A execução comum envia os lotes assinados por HTTP ao backend descartável, usa respostas fixas no provedor e mantém as mídias na fila.
 
 A opção `--paid-calls N` usa as credenciais do ambiente de laboratório, seleciona o provedor pela política VIP e faz no máximo N chamadas naquela execução. Use 1 para 12 ou 24 câmeras e 3 para 64. Use credencial de projeto de teste com limite próprio. A reserva local por chamada serve para testar orçamentação no banco e não impõe um teto de faturamento ao provedor. A saída distingue tokens informados, custo estimado e cobrança real desconhecida. O diretório de recibos informado pelo script permanece após a execução. A avaliação contém apenas uma cena sintética positiva e não serve como medição de precisão geral.
 

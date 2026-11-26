@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { PersistentEventQueue } from "../../agent/src/queue";
+import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "../../agent/src/vip-mosaic/analysis-queue";
+import type { VipMosaicEvidenceBatch } from "../../agent/src/vip-mosaic/installation";
 import type { LocalMotionEvent } from "../../agent/src/types";
 import { MosaicEvidenceRenderer } from "../../agent/src/vip-mosaic/evidence";
 import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../../agent/src/vip-mosaic/monitoring";
 import type { MosaicWindow } from "../../agent/src/vip-mosaic/layout";
 import { EmptySceneComplexity } from "../../src/contracts/scene-intelligence";
-import { executeMosaicVisionBatch, planMosaicVisionBatches, type validateMosaicVisionResponse } from "../../src/vision/vip-mosaic";
+import type { validateMosaicVisionResponse } from "../../src/vision/vip-mosaic";
 import { createMosaicVisionPreparer } from "../../src/vision/vip-mosaic-provider";
 import { estimateVisionCostBreakdown } from "../../src/vision/cost";
 import { configuredMonitoriaVisionModel, VIP_LING_MODEL } from "../../src/ai/model-policy";
@@ -164,67 +166,82 @@ try {
   const entries = await queue.claimFair(64);
   assert.equal(entries.length, recovered);
   assert.deepEqual(new Set(entries.map(({ event }) => event.cameraId)), expectedMotion);
-  const digest = new Map(await Promise.all(entries.map(async ({ event }) => [
-    event.eventId, createHash("sha256").update(await readFile(event.frames[0]!.frame.path)).digest("hex"),
-  ] as const)));
-
   const ledgerDirectory = paid ? await mkdtemp(path.join(tmpdir(), "monitoria-vip-usage-")) : undefined;
   if (ledgerDirectory) console.error(`Registro local de reservas e recibos em ${ledgerDirectory}`);
-  db = await openValidationLedger({ layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory });
-  const organizationId = db.organizationId;
+  db = await openValidationLedger({
+    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory,
+    prepare: (options) => async (batch) => {
+      const invoke = paid ? await createMosaicVisionPreparer(options)(batch) : async () => {
+        const first = batch[0]!;
+        for (const item of batch) for (const frame of item.frames) {
+          const bytes = await options.loadEvidence({ ...item, mediaRef: frame.mediaRef, expectedBytes: frame.bytes });
+          assert.equal((await sharp(bytes).metadata()).format, "jpeg");
+        }
+        return {
+          receipt: { organizationId: first.organizationId, groupId: first.groupId, callId: options.callId,
+            providerResponseId: options.callId, provider: "fixture", model: "fixture", usage: null, latencyMs: 0, measuredCostMicrosUsd: null },
+          payload: { cameras: batch.map(({ slot }) => ({ slot, event: {
+            schemaVersion: "1.5", headline: "Abertura no quadro", primaryEventType: "scene_change", summary: "Cena de teste",
+            observations: [], people: [], vehicles: [], objects: [], stateObservations: [], sessionSignals: [],
+            entityRelations: [], sceneComplexity: EmptySceneComplexity, zoneIds: [], tags: [], confidence: 1,
+            requiresReview: false, reviewReasons: [],
+          } })) },
+        };
+      };
+      return async () => {
+        const response = await invoke();
+        const { receipt } = response;
+        receiptRows.push({ ...receipt, estimatedUsd: receipt.usage ? estimateVisionCostBreakdown(receipt.model, receipt.usage).totalCostUsd : null });
+        return response;
+      };
+    },
+  });
+
   for (const groupName of new Set(eventGroup.values())) {
     const groupId = simulatorUuid(groupName);
     const group = entries.filter(({ id }) => eventGroup.get(id) === groupName);
-    const scope = { organizationId, groupId, cameraIds: new Set(group.map(({ event }) => simulatorUuid(event.cameraId))) };
-    const ledger = db.bind(groupId);
-    const candidates = group.map(({ event }) => ({ organizationId, groupId, cameraId: simulatorUuid(event.cameraId), eventId: event.eventId,
-      frames: event.frames.map(({ frame }) => ({ mediaRef: digest.get(event.eventId)!, capturedAtMs: Date.parse(frame.capturedAt), bytes: frame.byteSize })) }));
-    for (const batch of planMosaicVisionBatches(scope, candidates, { maximumCameras: 12, maximumFrames: 24, maximumBytes: 4 * 1024 * 1024 })) {
-      const callId = randomUUID();
-      const prepare: Parameters<typeof executeMosaicVisionBatch>[0]["prepare"] = paid ? createMosaicVisionPreparer({
-        callId, loadEvidence: async (source) => {
-          const entry = group.find(({ event }) => event.eventId === source.eventId && simulatorUuid(event.cameraId) === source.cameraId);
-          assert.ok(entry && source.organizationId === organizationId && source.groupId === groupId);
-          const bytes = await readFile(entry.event.frames[0]!.frame.path);
-          assert.equal(createHash("sha256").update(bytes).digest("hex"), source.mediaRef);
-          return bytes;
-        },
-      }) : async (batch) => async () => ({
-        receipt: { organizationId, groupId, callId, providerResponseId: callId, provider: "fixture", model: "fixture", usage: null,
-          latencyMs: 0, measuredCostMicrosUsd: null },
-        payload: { cameras: batch.map(({ slot }) => ({ slot, event: {
-          schemaVersion: "1.5", headline: "Abertura no quadro", primaryEventType: "scene_change", summary: "Cena de teste",
-          observations: [], people: [], vehicles: [], objects: [], stateObservations: [], sessionSignals: [],
-          entityRelations: [], sceneComplexity: EmptySceneComplexity, zoneIds: [], tags: [], confidence: 1,
-          requiresReview: false, reviewReasons: [],
-        } })) },
-      });
-      assert.equal(await executeMosaicVisionBatch({
-        batch, callId, prepare,
-        reserve: ledger.reserve,
-        recordReceipt: async (record) => {
-          await ledger.recordReceipt(record);
-          const { receipt } = record;
-          receiptRows.push({ ...receipt, estimatedUsd: receipt.usage ? estimateVisionCostBreakdown(receipt.model, receipt.usage).totalCostUsd : null });
-          await writeFile(path.join(root, callId + ".receipt.json"), JSON.stringify(receipt), { flag: "wx", mode: 0o600 });
-        },
-        recordResults: async (id, results) => {
-          await writeFile(path.join(root, id + ".results.json"), JSON.stringify(results), { flag: "wx", mode: 0o600 });
-          for (const row of results) {
-            resultRows.push(row);
-            const entry = group.find(({ event }) => event.eventId === row.eventId);
-            assert.ok(entry && clips.has(row.eventId));
-            assert.ok(await queue.complete(entry.id, entry.leaseToken));
-          }
-        },
-      }), "completed");
+    const queued: VipMosaicQueuedBatch = {
+      batchId: randomUUID(), groupId, revision: db.revision(groupId),
+      events: group.map(({ event }) => ({
+        eventId: event.eventId, cameraId: simulatorUuid(event.cameraId),
+        startsAtMs: Date.parse(event.startedAt), endsAtMs: Date.parse(event.endedAt),
+        frames: event.frames.map(({ frame }) => ({ capturedAtMs: Date.parse(frame.capturedAt), path: frame.path })),
+      })),
+    };
+    const uploader = await MosaicAnalysisQueue.open({ root, restricted: true });
+    await uploader.stage(queued);
+    const recoveredUploader = await MosaicAnalysisQueue.open({ root, restricted: true });
+    assert.ok((await recoveredUploader.list()).includes(queued.batchId));
+    let sent: VipMosaicEvidenceBatch | undefined;
+    const transport = { submitEvidence: (payload: VipMosaicEvidenceBatch) => {
+      sent = payload;
+      return db!.submit(payload);
+    } };
+    if (paid) assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
+    else {
+      const concurrent = await Promise.all([
+        uploader.submit(queued.batchId, transport), recoveredUploader.submit(queued.batchId, transport),
+      ]);
+      assert.ok(concurrent.includes("analyzed"));
+      assert.ok(concurrent.every((status) => ["deferred", "awaiting_result", "analyzed"].includes(status)));
+      assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
+      assert.ok(sent);
+      await assert.rejects(db.submit({ ...sent, batchId: randomUUID() }), /vip_request_conflict/);
+      await assert.rejects(db.submit({ ...sent, batchId: randomUUID(), events: [{ ...sent.events[0]!, cameraId: randomUUID() }] }), /vip_request_denied/);
+      await assert.rejects(db.submit({ ...sent, batchId: randomUUID(), revision: randomUUID() }), /vip_request_denied/);
     }
+    const results = await db.results(queued.batchId);
+    assert.equal(results?.length, queued.events.length);
+    assert.deepEqual(results?.map(({ eventId, cameraId }) => ({ eventId, cameraId })), queued.events.map(({ eventId, cameraId }) => ({ eventId, cameraId })));
+    resultRows.push(...results!);
   }
-  assert.equal((await queue.stats()).pending, 0);
+  // Only analysis is acknowledged by this endpoint. Keep the original
+  // evidence queued until the media and event delivery contracts acknowledge it.
+  assert.equal((await queue.stats()).pending, recovered);
   const ledger = await db.overview();
   assert.equal(Number(ledger?.calls_recorded), receiptRows.length);
   console.log(JSON.stringify({ cameras: Number(count), groups: mismatchStops, scenarios: "barrier opening, same-resolution source swap",
-    eventsRecovered: recovered, individualPhotos: recovered, individualVideos: clips.size, groupedResults: resultRows.length, paid,
+    eventsRecovered: recovered, eventsStillQueued: recovered, individualPhotos: recovered, individualVideos: clips.size, groupedResults: resultRows.length, paid,
     classifications: resultRows.reduce<Record<string, number>>((sum, row) => {
       const type = row.event.primaryEventType;
       sum[type] = (sum[type] ?? 0) + 1;

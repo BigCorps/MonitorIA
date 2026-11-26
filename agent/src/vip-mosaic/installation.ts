@@ -10,12 +10,20 @@ const PATHS = {
   pair: "/api/agent/vip-mosaic/pair",
   groups: "/api/agent/vip-mosaic/groups",
   configuration: "/api/agent/vip-mosaic/configuration",
+  evidence: "/api/agent/vip-mosaic/evidence",
 } as const;
 
 export type VipMosaicConfiguration = {
   cameraLimit: number;
   cameras: { id: string; name: string }[];
   groups: { id: string; revision: string; cameraIds: string[] }[];
+};
+
+export type VipMosaicEvidenceBatch = {
+  batchId: string;
+  groupId: string;
+  revision: string;
+  events: { eventId: string; cameraId: string; startsAtMs: number; endsAtMs: number; frames: { capturedAtMs: number; imageBase64: string }[] }[];
 };
 
 export type VipInstallationVault = {
@@ -130,17 +138,33 @@ export class VipMosaicInstallation {
     return value;
   }
 
-  private async request(operation: keyof typeof PATHS, value?: object) {
+  /** Analysis acknowledgment. A media-upload acknowledgment is distinct. */
+  async submitEvidence(batch: VipMosaicEvidenceBatch, signal?: AbortSignal) {
+    const response = await this.request("evidence", batch, signal);
+    if (response.batchId !== batch.batchId ||
+        (response.state !== "analyzed" && response.state !== "awaiting_result" && response.state !== "deferred" && response.state !== "needs_review")) {
+      throw new Error("invalid_vip_evidence_response");
+    }
+    return response.state;
+  }
+
+  private async request(operation: keyof typeof PATHS, value?: object, cancel?: AbortSignal) {
     const target = new URL(PATHS[operation], this.origin).href;
     const body = value ? JSON.stringify(value) : null;
     const method = value ? "POST" : "GET";
+    if (operation === "evidence" && Buffer.byteLength(body ?? "", "utf8") > 3_000_000) {
+      throw new Error("vip_evidence_over_limit");
+    }
     const proof = signInstallationHttpRequest(this.signer, method, target, body);
+    const timeout = AbortSignal.timeout(operation === "evidence" ? 125_000 : 15_000);
     const response = await fetch(target, {
-      method, body, redirect: "error", signal: AbortSignal.timeout(15_000),
+      method, body, redirect: "error", signal: cancel ? AbortSignal.any([timeout, cancel]) : timeout,
       headers: { "Content-Type": "application/json", "x-monitoria-installation-proof": encodeInstallationProofHeader(proof) },
     });
     if (!response.ok) {
       await response.body?.cancel();
+      if (operation === "evidence" && (response.status === 400 || response.status === 413)) throw new Error("vip_invalid_evidence");
+      if (response.status === 409) throw new Error("vip_request_conflict");
       throw new Error(response.status === 401 || response.status === 403 ? "vip_request_denied" : "vip_backend_unavailable");
     }
     const reader = response.body?.getReader();

@@ -10,7 +10,7 @@ const enrollment = z.object({
   publicKeyPem: z.string().min(80).max(1024),
 }).strict();
 
-export async function readVipMosaicBody(request: Request) {
+export async function readVipMosaicBody(request: Request, maximumBytes = 4096) {
   const reader = request.body?.getReader();
   if (!reader) return null;
   const deadline = AbortSignal.timeout(5_000);
@@ -24,7 +24,7 @@ export async function readVipMosaicBody(request: Request) {
       if (deadline.aborted) return null;
       if (chunk.done) return Buffer.concat(chunks);
       length += chunk.value.length;
-      if (length > 4096) { cancel(); return null; }
+      if (length > maximumBytes) { cancel(); return null; }
       chunks.push(chunk.value);
     }
   } finally {

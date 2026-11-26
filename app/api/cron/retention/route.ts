@@ -173,6 +173,14 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Cleanup continues after intake is disabled. On deployments that have
+  // not applied the optional VIP migration yet, the RPC does not exist.
+  const { data: vipMosaicEvidenceRetention, error: mosaicRetentionError } = await supabase.rpc("purge_vip_mosaic_submission_drafts");
+  if (mosaicRetentionError &&
+      (process.env.MONITORIA_VIP_MOSAIC_EVIDENCE_ENABLED === "true" || !["PGRST202", "42883"].includes(mosaicRetentionError.code))) {
+    failures.push({ bucket: "vip-mosaic-results", message: "cleanup_unavailable" });
+  }
+
   const pdvTemporalRetention=await cleanupCurrentPdvTemporalFrames(supabase);
   const pdvSaleClipRetention=await cleanupPdvSaleClips(supabase);
   if (pdvTemporalRetention.status === "unavailable") {
@@ -185,6 +193,7 @@ export async function GET(request: NextRequest) {
     ok: failures.length === 0,
     partial: failures.length > 0,
     metadataPurgeError,
+    vipMosaicEvidenceRetention: vipMosaicEvidenceRetention ?? undefined,
     pdvTemporalRetention,
     pdvSaleClipRetention,
     scanned,

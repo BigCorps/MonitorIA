@@ -5,11 +5,12 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { VipMosaicInstallation } from "../../agent/src/vip-mosaic/installation";
+import { VipMosaicInstallation, type VipMosaicEvidenceBatch } from "../../agent/src/vip-mosaic/installation";
 import { readVipMosaicLayout, registerVipMosaicLayout } from "../../agent/src/vip-mosaic/register-layout";
 import { PGlite } from "@electric-sql/pglite";
 import type { MosaicWindow } from "../../agent/src/vip-mosaic/layout";
-import { bindMosaicVisionLedger } from "../../src/vision/vip-mosaic-ledger";
+import { receiveVipMosaicEvidence, VIP_MOSAIC_EVIDENCE_PATH, VIP_MOSAIC_EVIDENCE_MAX_REQUEST } from "../../src/lib/vip-mosaic-evidence";
+import type { validateMosaicVisionResponse } from "../../src/vision/vip-mosaic";
 import { installMosaicDatabaseFixture } from "../../test/support/vip-mosaic-database";
 import { registerVipMosaicGroup, VIP_MOSAIC_GROUP_PATH } from "../../src/lib/vip-mosaic-groups";
 import { redeemVipMosaicPairing, VIP_MOSAIC_PAIR_PATH } from "../../src/lib/vip-mosaic-pairing";
@@ -26,6 +27,7 @@ export async function openValidationLedger(input: {
   cameraLimit: number;
   callCap: number;
   ledgerDirectory?: string;
+  prepare?: Parameters<typeof receiveVipMosaicEvidence>[1]["prepare"];
 }) {
   const db = new PGlite(input.ledgerDirectory);
   const organizationId = randomUUID();
@@ -55,16 +57,18 @@ export async function openValidationLedger(input: {
     return row ? { agentId, keyId: row.key_id, publicKeyPem: row.public_key_pem } : null;
   }
   let configurationProof = "";
+  const evidence = { ...mosaicFixtureRpc(db), key, reserveMicrosUsd, prepare: input.prepare };
   const server = createServer(async (request, response) => {
     try {
+      const target = new URL(request.url ?? "", "http://127.0.0.1");
+      const maximum = target.pathname === VIP_MOSAIC_EVIDENCE_PATH ? VIP_MOSAIC_EVIDENCE_MAX_REQUEST : 4096;
       const chunks: Buffer[] = [];
       let bytes = 0;
       for await (const chunk of request) {
         bytes += chunk.length;
-        if (bytes > 4096) { response.writeHead(413).end(); return; }
+        if (bytes > maximum) { response.writeHead(413).end(); return; }
         chunks.push(chunk);
       }
-      const target = new URL(request.url ?? "", "http://127.0.0.1");
       const body = Buffer.concat(chunks);
       const proof = String(request.headers["x-monitoria-installation-proof"] ?? "");
       if (target.pathname === VIP_MOSAIC_GROUP_PATH) lastGroupProof.set(body.toString("utf8"), proof);
@@ -101,7 +105,9 @@ export async function openValidationLedger(input: {
                 return { data: row?.configuration, error: null };
               },
             })
-            : new Response(null, { status: 404 });
+            : target.pathname === VIP_MOSAIC_EVIDENCE_PATH
+              ? await receiveVipMosaicEvidence(incoming, evidence)
+              : new Response(null, { status: 404 });
       response.writeHead(result.status, { "Content-Type": "application/json" }).end(await result.text());
     } catch {
       response.writeHead(500).end();
@@ -232,12 +238,23 @@ export async function openValidationLedger(input: {
     assert.deepEqual(restored.groups.map(({ id, revision }) => [id, revision]).sort(), [...revisions].sort());
     return {
       organizationId,
-      bind: (groupId: string) => {
-        const revision = revisions.get(groupId);
-        if (!revision) throw new Error("mosaic_fixture_group_missing");
-        return bindMosaicVisionLedger(mosaicFixtureRpc(db),
-          { organizationId, groupId, installationId: installation.agentId, revision, reserveMicrosUsd });
+      revision: (groupId: string) => revisions.get(groupId)!,
+      submit: (batch: VipMosaicEvidenceBatch) => installation.submitEvidence(batch),
+      results: async (id: string) => (await db.query<{ results: ReturnType<typeof validateMosaicVisionResponse> | null }>(
+        "select results from public.vip_mosaic_submissions where id=$1 and organization_id=$2", [id, organizationId])).rows[0]?.results,
+      setCameraMonitoring: (cameraId: string, allowed: boolean) => db.query(
+        "update public.camera_entitlements set monitoring_allowed=$1 where organization_id=$2 and camera_id=$3",
+        [allowed, organizationId, cameraId]),
+      ageReservation: (batchId: string) => db.query(
+        "update public.vip_mosaic_batches set created_at=now()-interval '4 minutes' where id=$1 and organization_id=$2",
+        [batchId, organizationId]),
+      expireAnalysis: async (id: string) => {
+        await db.query("update public.vip_mosaic_submissions set completed_at=now()-interval '25 hours' where id=$1 and completed_at is not null", [id]);
+        return (await db.query<{ retention: { resultsCleared: number } }>(
+          "select public.purge_vip_mosaic_submission_drafts() as retention")).rows[0]?.retention;
       },
+      submissionOverview: async () => (await db.query<{ analyzed: number; needs_review: number }>(
+        "select analyzed,needs_review from public.vip_mosaic_submission_overview where organization_id=$1", [organizationId])).rows[0],
       overview: async () => (await db.query<{ calls_recorded: number; held_usd: string; unknown_cost_calls: number }>(
         "select calls_recorded, held_usd, unknown_cost_calls from public.vip_mosaic_pilot_overview where organization_id=$1", [organizationId])).rows[0],
       close,
