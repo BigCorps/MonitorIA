@@ -84,7 +84,10 @@
   </section>
   <section id="editor" aria-labelledby="editor-title">
     <h2 id="editor-title">Configurar quadros</h2>
+    <div id="editor-draft">
     <div class="editor-bar">
+      <button id="editor-start-capture" type="button" hidden>Abrir captura de janela</button>
+      <button id="editor-window-image" type="button" hidden>Usar imagem da janela</button>
       <button id="editor-use-simulator" type="button">Usar imagem do simulador</button>
       <label>Abrir imagem da janela<input type="file" id="editor-open-image" accept=".bmp,.jpg,.jpeg,.png"></label>
       <label>Abrir mapa salvo<input type="file" id="editor-open-map" accept=".json" data-requires-image></label>
@@ -118,6 +121,14 @@
       <button id="editor-apply-coordinates" type="button">Aplicar dimensões</button>
     </fieldset>
     <button id="editor-save" type="button" disabled>Confirmar e salvar mapa</button>
+    </div>
+    <div id="editor-registration" hidden>
+      <button id="editor-load-cameras" type="button">Carregar câmeras da MonitorIA</button>
+      <label>Grupo <select id="editor-group" disabled><option value="">Novo grupo</option></select></label>
+      <button id="editor-restore-group" type="button" disabled>Reabrir mapa do grupo</button>
+      <button id="editor-register" type="button" disabled>Confirmar grupo</button>
+      <p id="editor-registration-status" role="status"></p>
+    </div>
   </section>
 </body>
 </html>

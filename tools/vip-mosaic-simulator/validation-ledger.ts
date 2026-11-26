@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { VipMosaicInstallation } from "../../agent/src/vip-mosaic/installation";
+import { readVipMosaicLayout, registerVipMosaicLayout } from "../../agent/src/vip-mosaic/register-layout";
 import { PGlite } from "@electric-sql/pglite";
 import type { MosaicWindow } from "../../agent/src/vip-mosaic/layout";
 import { bindMosaicVisionLedger } from "../../src/vision/vip-mosaic-ledger";
 import { installMosaicDatabaseFixture } from "../../test/support/vip-mosaic-database";
 import { registerVipMosaicGroup, VIP_MOSAIC_GROUP_PATH } from "../../src/lib/vip-mosaic-groups";
 import { redeemVipMosaicPairing, VIP_MOSAIC_PAIR_PATH } from "../../src/lib/vip-mosaic-pairing";
+import { readVipMosaicConfiguration, VIP_MOSAIC_CONFIGURATION_PATH } from "../../src/lib/vip-mosaic-configuration";
 import { mosaicFixtureRpc } from "../../test/support/vip-mosaic-rpc";
 
 export function simulatorUuid(id: string) {
@@ -47,6 +49,12 @@ export async function openValidationLedger(input: {
     },
   };
   const lastGroupProof = new Map<string, string>();
+  async function key(agentId: string) {
+    const { rows: [row] } = await db.query<{ key_id: string; public_key_pem: string }>(
+      "select key_id,public_key_pem from agent_installation_keys where agent_id=$1", [agentId]);
+    return row ? { agentId, keyId: row.key_id, publicKeyPem: row.public_key_pem } : null;
+  }
+  let configurationProof = "";
   const server = createServer(async (request, response) => {
     try {
       const chunks: Buffer[] = [];
@@ -60,8 +68,10 @@ export async function openValidationLedger(input: {
       const body = Buffer.concat(chunks);
       const proof = String(request.headers["x-monitoria-installation-proof"] ?? "");
       if (target.pathname === VIP_MOSAIC_GROUP_PATH) lastGroupProof.set(body.toString("utf8"), proof);
+      if (target.pathname === VIP_MOSAIC_CONFIGURATION_PATH) configurationProof = proof;
       const incoming = new Request(target, {
-        method: "POST", body, headers: { "x-monitoria-installation-proof": proof },
+        method: request.method ?? "POST", body: target.pathname === VIP_MOSAIC_CONFIGURATION_PATH ? null : body,
+        headers: { "x-monitoria-installation-proof": proof },
       });
       const result = target.pathname === VIP_MOSAIC_PAIR_PATH
         ? await redeemVipMosaicPairing(incoming, async (params) => {
@@ -72,11 +82,7 @@ export async function openValidationLedger(input: {
         })
         : target.pathname === VIP_MOSAIC_GROUP_PATH
           ? await registerVipMosaicGroup(incoming, {
-            async key(agentId) {
-              const { rows: [row] } = await db.query<{ key_id: string; public_key_pem: string }>(
-                "select key_id,public_key_pem from agent_installation_keys where agent_id=$1", [agentId]);
-              return row ? { agentId, keyId: row.key_id, publicKeyPem: row.public_key_pem } : null;
-            },
+            key,
             async register(params) {
               const { rows: [row] } = await db.query<{ ok: boolean }>(
                 "select public.register_vip_mosaic_group($1,$2,$3,$4,$5,$6,$7,$8) as ok",
@@ -85,7 +91,17 @@ export async function openValidationLedger(input: {
               return { data: row?.ok, error: null };
             },
           })
-          : new Response(null, { status: 404 });
+          : target.pathname === VIP_MOSAIC_CONFIGURATION_PATH
+            ? await readVipMosaicConfiguration(incoming, {
+              key,
+              async read(params) {
+                const { rows: [row] } = await db.query<{ configuration: unknown }>(
+                  "select public.read_vip_mosaic_configuration($1,$2,$3,$4) as configuration",
+                  [params.p_agent_id, params.p_key_id, params.p_nonce, params.p_timestamp_ms]);
+                return { data: row?.configuration, error: null };
+              },
+            })
+            : new Response(null, { status: 404 });
       response.writeHead(result.status, { "Content-Type": "application/json" }).end(await result.text());
     } catch {
       response.writeHead(500).end();
@@ -148,12 +164,32 @@ export async function openValidationLedger(input: {
         }
       }
     });
+    const configuration = await installation.configuration();
+    assert.equal(configuration.cameraLimit, input.cameraLimit);
+    assert.equal(configuration.cameras.length, input.cameraLimit);
+    assert.equal(configuration.groups.length, 0);
+    const configurationReplay = await fetch(origin + VIP_MOSAIC_CONFIGURATION_PATH, {
+      headers: { "x-monitoria-installation-proof": configurationProof },
+    });
+    assert.equal(configurationReplay.status, 403);
+    await configurationReplay.body?.cancel();
     for (const layout of input.layouts) {
       const groupId = simulatorUuid(layout.groupId);
       const revision = randomUUID();
       const cameraIds = layout.tiles.map(({ cameraId }) => simulatorUuid(cameraId));
       const request = { groupId, revision, previousRevision: null, cameraIds };
-      await installation.registerGroup(request);
+      const draft = { groupId, revision, previousRevision: null, width: layout.width, height: layout.height,
+        tiles: layout.tiles.map(({ cameraId, rect }, index) => ({
+          cameraId: simulatorUuid(cameraId), name: `Câmera ${index + 1}`, originalName: null, rect,
+        })),
+      };
+      await registerVipMosaicLayout(settings, installation, draft);
+      const saved = JSON.parse(await readFile(path.join(settings, "layouts", groupId, revision + ".json"), "utf8"));
+      assert.deepEqual(saved.tiles.map(({ cameraId }: { cameraId: string }) => cameraId), cameraIds);
+      assert.ok(saved.tiles.every((tile: Record<string, unknown>) => !("sourceId" in tile)));
+      await assert.rejects(registerVipMosaicLayout(settings, installation, { ...draft,
+        tiles: draft.tiles.map((tile) => ({ ...tile, name: "Outro nome" })),
+      }), /vip_layout_conflict/);
       const body = JSON.stringify(request);
       const replay = await fetch(origin + VIP_MOSAIC_GROUP_PATH, { method: "POST", body, headers: {
         "x-monitoria-installation-proof": lastGroupProof.get(body)!,
@@ -166,7 +202,7 @@ export async function openValidationLedger(input: {
         ...request, previousRevision: revision, revision: randomUUID(), cameraIds: [...cameraIds.slice(1), randomUUID()],
       }), /vip_request_denied/);
       const nextRevision = randomUUID();
-      await installation.registerGroup({ groupId, revision: nextRevision, previousRevision: revision, cameraIds });
+      await registerVipMosaicLayout(settings, installation, { ...draft, revision: nextRevision, previousRevision: revision });
       await assert.rejects(installation.registerGroup({
         ...request, previousRevision: nextRevision, cameraIds: [...cameraIds].reverse(),
       }), /vip_request_denied/);
@@ -179,11 +215,21 @@ export async function openValidationLedger(input: {
     });
     await db.query("update trial_runs set capture_ends_at=now()-interval '1 second' where id=$1", [trial]);
     await assert.rejects(installation.registerGroup(groups[0]!), /vip_request_denied/);
+    assert.equal((await installation.configuration()).cameras.length, 0);
+    await assert.rejects(readVipMosaicLayout(settings, installation, groups[0]!.groupId), /vip_request_denied/);
     await db.transaction(async (t) => {
       await t.query("update vip_projects set status='active' where id=$1", [project]);
       await t.query("update camera_entitlements set access_source='vip_contract',trial_run_id=null where organization_id=$1", [organizationId]);
     });
     for (const group of groups) await installation.registerGroup(group);
+    for (const group of groups) {
+      const restored = await readVipMosaicLayout(settings, installation, group.groupId);
+      assert.equal(restored.revision, group.revision);
+      assert.deepEqual(restored.tiles.map(({ cameraId }) => cameraId), group.cameraIds);
+    }
+    const restored = await installation.configuration();
+    assert.equal(restored.cameras.length, input.cameraLimit);
+    assert.deepEqual(restored.groups.map(({ id, revision }) => [id, revision]).sort(), [...revisions].sort());
     return {
       organizationId,
       bind: (groupId: string) => {

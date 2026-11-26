@@ -3,21 +3,24 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { createMosaicLocalCapture } from "./local-capture.mjs";
 import { createLocalOcr } from "./local-ocr.mjs";
 
 const ocrExecutable = process.env.MONITORIA_VIP_OCR_EXECUTABLE;
 const systemVariables = new Set(["path", "systemroot", "windir", "comspec", "tmp", "temp", "tmpdir", "lang", "tessdata_prefix"]);
+const systemEnvironment = Object.fromEntries(Object.entries(process.env).filter(([name]) => systemVariables.has(name.toLowerCase())));
+const captureExecutable = process.platform === "win32" ? process.env.MONITORIA_VIP_CAPTURE_EXECUTABLE : undefined;
+const localCapture = captureExecutable && createMosaicLocalCapture(captureExecutable, systemEnvironment);
 const localOcr = ocrExecutable && createLocalOcr({
   executable: ocrExecutable,
   language: process.env.MONITORIA_VIP_OCR_LANGUAGE,
-  env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => systemVariables.has(name.toLowerCase()))),
-    OMP_THREAD_LIMIT: "1" },
+  env: { ...systemEnvironment, OMP_THREAD_LIMIT: "1" },
 });
 
 // The Windows launcher supplies the approved backend origin. The browser
 // cannot choose a destination or access the installation private key.
 const pairingOrigin = process.platform === "win32" ? process.env.MONITORIA_VIP_EDITOR_PAIRING_ORIGIN : undefined;
-const editorKey = (pairingOrigin || ocrExecutable) && randomBytes(32).toString("base64url");
+const editorKey = (pairingOrigin || ocrExecutable || localCapture) && randomBytes(32).toString("base64url");
 let installation;
 let pairingBusy = false;
 if (pairingOrigin) {
@@ -54,6 +57,42 @@ async function pair(request, reply) {
   }
 }
 
+let registering = false;
+async function configure(request, reply) {
+  const settings = request.url === "/configuration";
+  if (registering) { reply.writeHead(429).end(); return; }
+  if (!settings && request.headers["content-type"] !== "application/json") {
+    reply.writeHead(415).end(); return;
+  }
+  registering = true;
+  const deadline = setTimeout(() => request.destroy(), 5000);
+  try {
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of request) {
+      bytes += chunk.length;
+      if (bytes > (settings ? 0 : 16000)) { reply.writeHead(413).end(); return; }
+      chunks.push(chunk);
+    }
+    clearTimeout(deadline);
+    const client = await installation();
+    const body = settings ? null : JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const data = settings ? await client.configuration() : request.url === "/read-layout"
+      ? await client.readLayout(body?.groupId) : await client.registerLayout(body);
+    reply.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(data));
+  } catch (error) {
+    if (reply.destroyed) return;
+    const status = error?.message === "vip_layout_missing" ? 404
+      : error?.message === "vip_request_denied" ? 403
+      : error?.message === "vip_layout_conflict" ? 409
+      : error instanceof SyntaxError || error?.message === "invalid_vip_layout" ? 400 : 503;
+    reply.writeHead(status).end();
+  } finally {
+    clearTimeout(deadline);
+    registering = false;
+  }
+}
+
 const [{ outputFiles }, html] = await Promise.all([
   build({
     entryPoints: [fileURLToPath(new URL("./simulator.ts", import.meta.url))],
@@ -72,17 +111,30 @@ const server = createServer((request, response) => {
   const host = `127.0.0.1:${server.address().port}`;
   if (request.headers.host !== host) { response.writeHead(403).end(); return; }
   const sameOrigin = request.headers.origin === `http://${host}` && request.headers["sec-fetch-site"] === "same-origin";
-  if (request.method === "POST" && (request.url === "/pair-installation" || request.url === "/local-ocr")) {
+  const captureRoute = ["/start-capture", "/capture-preview", "/capture-state"].includes(request.url);
+  if (request.method === "POST" && (captureRoute ||
+      ["/pair-installation", "/local-ocr", "/configuration", "/register-layout", "/read-layout"].includes(request.url))) {
     const key = request.headers["x-monitoria-editor-key"];
-    if (!editorKey || (request.url === "/pair-installation" ? !installation : !localOcr)) {
+    const available = captureRoute ? localCapture : request.url === "/local-ocr" ? localOcr : installation;
+    if (!editorKey || !available) {
       response.writeHead(404).end(); return;
     }
     if (!sameOrigin || typeof key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(key) ||
         !timingSafeEqual(Buffer.from(key), Buffer.from(editorKey))) {
       response.writeHead(403).end(); return;
     }
-    if (request.url === "/pair-installation") void pair(request, response);
-    else void localOcr(request, response);
+    if (captureRoute) {
+      if (request.headers["content-length"] !== "0") { response.writeHead(400).end(); return; }
+      if (request.url === "/start-capture") {
+        void localCapture.start(response).catch(() => { if (!response.destroyed) response.writeHead(503).end(); });
+      } else if (request.url === "/capture-state") {
+        const { ready, generation } = localCapture.state();
+        response.writeHead(ready ? 200 : 204, { "Cache-Control": "no-store",
+          "X-MonitorIA-Capture-Generation": String(generation) }).end();
+      } else void localCapture.preview(response);
+    } else if (request.url === "/pair-installation") void pair(request, response);
+    else if (request.url === "/local-ocr") void localOcr(request, response);
+    else void configure(request, response);
     return;
   }
   const resource = files.get((request.url ?? "").split("?")[0]);
@@ -93,8 +145,9 @@ const server = createServer((request, response) => {
     "X-Content-Type-Options": "nosniff",
   }).end(resource[1]);
 });
+if (localCapture) process.once("exit", () => localCapture.stop());
 server.listen(Number(process.env.VIP_SIMULATOR_PORT ?? 0), "127.0.0.1", () => {
   // Delivered only over the launch pipe. URL fragments never reach the HTTP server.
-  const session = editorKey ? `#sessao=${editorKey}${pairingOrigin ? "&parear=1" : ""}` : "";
+  const session = editorKey ? `#sessao=${editorKey}${pairingOrigin ? "&parear=1" : ""}${localCapture ? "&captura=1" : ""}` : "";
   process.stdout.write(`http://127.0.0.1:${server.address().port}/${session}\n`);
 });

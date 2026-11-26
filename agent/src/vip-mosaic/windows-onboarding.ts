@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { VipMosaicInstallation } from "./installation.js";
+import { readVipMosaicLayout, registerVipMosaicLayout } from "./register-layout.js";
 
 const dpapiCommand = (operation: "Protect" | "Unprotect") => Buffer.from(`
   $ErrorActionPreference = 'Stop'
@@ -17,7 +18,7 @@ const dpapiCommand = (operation: "Protect" | "Unprotect") => Buffer.from(`
   }
 `, "utf16le").toString("base64");
 
-export function openWindowsVipMosaicInstallation(backendOrigin: string) {
+export async function openWindowsVipMosaicInstallation(backendOrigin: string) {
   const { SystemRoot, LOCALAPPDATA } = process.env;
   if (process.platform !== "win32" || !SystemRoot || !LOCALAPPDATA ||
       !path.isAbsolute(SystemRoot) || !path.isAbsolute(LOCALAPPDATA)) {
@@ -38,8 +39,15 @@ export function openWindowsVipMosaicInstallation(backendOrigin: string) {
     });
   }
 
-  return VipMosaicInstallation.open(path.join(LOCALAPPDATA, "MonitorIA-VIP", "Mosaico"), backendOrigin, {
+  const root = path.join(LOCALAPPDATA, "MonitorIA-VIP", "Mosaico");
+  const installation = await VipMosaicInstallation.open(root, backendOrigin, {
     protect: (plain) => transform("Protect", Buffer.from(plain, "utf8").toString("base64")),
     reveal: async (sealed) => Buffer.from(await transform("Unprotect", sealed), "base64").toString("utf8"),
   });
+  return {
+    pair: (code: string) => installation.pair(code),
+    configuration: () => installation.configuration(),
+    readLayout: (groupId: string) => readVipMosaicLayout(root, installation, groupId),
+    registerLayout: (draft: unknown) => registerVipMosaicLayout(root, installation, draft),
+  };
 }

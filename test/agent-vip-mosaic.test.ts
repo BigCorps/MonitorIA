@@ -1,6 +1,11 @@
 import { suggestMosaicTiles } from "../agent/src/vip-mosaic/tile-detection";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { MosaicEvidenceRenderer } from "../agent/src/vip-mosaic/evidence";
+import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../agent/src/vip-mosaic/monitoring";
 import { gridRects, mosaicPresets, pixelRect, suggestMosaicGrid, validateMosaicWindows, type MosaicPreset, type MosaicWindow } from "../agent/src/vip-mosaic/layout.js";
 import { MosaicFrameMonitor, type MosaicCaptureFrame } from "../agent/src/vip-mosaic/frames.js";
 
@@ -145,4 +150,44 @@ test("suggests a main camera spanning three stacked cameras from visible divider
   assert.deepEqual(suggested[0], { left: 0, top: 0, right: 2 / 3, bottom: 1 });
   assert.ok(suggested.slice(1).every(({ left, right }) => left === 2 / 3 && right === 1));
   assert.deepEqual(suggestMosaicTiles({ width, height, luma: new Uint8Array(width * height) }), []);
+});
+
+test("continues reading while encoding, bounds the backlog and revokes evidence delivery on close", async () => {
+  const layout = fixture("2x2");
+  const root = await mkdtemp(path.join(tmpdir(), "vip-monitoring-revoke-"));
+  const renderer = new MosaicEvidenceRenderer({ ffmpeg: "unused", ffprobe: "unused" }, { root, restricted: true });
+  let release!: () => void;
+  const encoding = new Promise<void>((resolve) => { release = resolve; });
+  let started = 0;
+  let delivered = 0;
+  const monitor = await MosaicMonitoringWindow.open({
+    layout, storage: { root, restricted: true }, minimumMotionPercent: 2, renderer,
+    decodeLuma: async (jpeg) => frame(layout, 1_000, jpeg[0] ? "one-2" : undefined).luma,
+    async encodeSegment() {
+      started++;
+      await encoding;
+      return Buffer.from("not a media file");
+    },
+    async onEvidence() { delivered++; },
+  });
+  try {
+    for (let i = 0; i < 24; i++) {
+      const source = frame(layout, 1_000 + i * MOSAIC_SAMPLE_MS);
+      const result = await monitor.accept({ ...source, jpeg: Buffer.of(i % 2) }, source.capturedAtMs);
+      assert.ok(result.every((sample) => sample.status === "available"));
+    }
+    assert.equal(started, 1, "only one encoder is active");
+    assert.equal(monitor.state.skippedSegments, 1);
+    const closing = monitor.close();
+    await assert.rejects(monitor.accept({ ...frame(layout), jpeg: Buffer.of(1) }), /mosaic_monitoring_unavailable/);
+    release();
+    await closing;
+    assert.equal(started, 1, "pending segments are discarded on consent revocation");
+    assert.equal(delivered, 0);
+    assert.equal(monitor.state.processingFailed, false);
+  } finally {
+    release();
+    await monitor.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -1,3 +1,4 @@
+import { mountGroupEditor } from "./group-editor.js";
 import { gridRects, MAX_TILES_PER_WINDOW, mosaicPresets, pixelRect, type MosaicPreset, type MosaicRect } from "../../agent/src/vip-mosaic/layout.js";
 import { isDarkMosaicTile, minimumTileHeight, minimumTileWidth, suggestMosaicTiles } from "../../agent/src/vip-mosaic/tile-detection.js";
 
@@ -66,9 +67,30 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
   let selected: string | undefined;
   let mode: Editing = "move";
   let pendingImage = 0;
+  let liveGeneration: string | null = null;
   let ocrRunning = false;
   const lossMessages = new Map<string, MosaicRect>();
   let drag: { pointerId: number; id?: string; start: Point; base?: MosaicRect; next: MosaicRect } | undefined;
+
+  const groupEditor = key && fragment.get("parear") === "1" ? mountGroupEditor(key, {
+    map: () => frame && tiles.every((tile) => tile.name.trim() && geometryIsValid(tile.rect, tile.id))
+      ? { width: frame.width, height: frame.height, tiles: tiles.map((tile) => ({ ...tile })) }
+      : null,
+    redraw: rebuild,
+    apply: (layout) => {
+      if (!frame || Math.abs((layout.width / layout.height) / (frame.width / frame.height) - 1) >= .01) return null;
+      const restored = layout.tiles.map(({ rect, name, originalName }) => ({ id: uid(), rect, name, originalName }));
+      if (restored.some((tile) => !geometryIsValid(tile.rect, tile.id, restored))) return null;
+      tiles = restored;
+      selected = tiles[0]?.id;
+      return restored.map(({ id }) => id);
+    },
+    freeze: (frozen) => {
+      const draft = get("editor-draft");
+      if (draft.inert !== frozen) pendingImage++;
+      draft.inert = frozen;
+    },
+  }) : null;
 
   function geometryIsValid(rect: MosaicRect, id?: string, others = tiles) {
     if (!frame) return false;
@@ -82,6 +104,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
   function enableActions() {
     for (const item of editor.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("[data-requires-image]")) item.disabled = !frame;
     save.disabled = !tiles.length || tiles.some((tile) => !tile.name.trim() || !geometryIsValid(tile.rect, tile.id));
+    groupEditor?.sync();
   }
 
   function element(name: "g" | "rect" | "text", attributes: Record<string, string | number>) {
@@ -165,6 +188,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
         rebuild();
       });
       card.append(focus, details, dimensions, remove);
+      groupEditor?.addCameraSelector(card, tile.id);
       cards.append(card);
     });
     select(selected);
@@ -176,6 +200,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       message.textContent = "A separação entre os quadros ficou incerta. Desenhe os quadros ou escolha um layout.";
       return;
     }
+    groupEditor?.clearLinks();
     const used = new Set<string>();
     tiles = rects.map((rect, index) => {
       // Keep a name only for the same region, never by slot after a changed layout.
@@ -194,8 +219,10 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
   function takeImage(image: CanvasImageSource, width: number, height: number) {
     if (width < 160 || height < 90 || width * height > 16_777_216 || width > 8192 || height > 8192) {
       message.textContent = "Use uma imagem entre 160 × 90 e 16 milhões de pixels.";
-      return;
+      return false;
     }
+    liveGeneration = null;
+    groupEditor?.clearLinks();
     const keep = frame && Math.abs((width / height) / (frame.width / frame.height) - 1) < .01;
     canvas.width = width;
     canvas.height = height;
@@ -210,6 +237,71 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     rebuild();
     if (tiles.length) message.textContent = "Imagem atualizada. Confira se os quadros continuam nas mesmas posições.";
     else replace(suggestMosaicTiles(frame), true);
+    return true;
+  }
+
+  if (key && fragment.get("captura") === "1") {
+    const launch = get<HTMLButtonElement>("editor-start-capture");
+    const preview = get<HTMLButtonElement>("editor-window-image");
+    const requestCapture = (route: string) => fetch(route, {
+      method: "POST", headers: { "X-MonitorIA-Editor-Key": key }, signal: AbortSignal.timeout(5000),
+    });
+    let checking = false;
+    setInterval(async () => {
+      if (!liveGeneration || checking) return;
+      checking = true;
+      const generation = liveGeneration;
+      let current = false;
+      try {
+        const response = await requestCapture("/capture-state");
+        current = response.status === 200 && response.headers.get("X-MonitorIA-Capture-Generation") === generation;
+      } catch {
+        // A failed local request cannot vouch for the capture generation.
+      } finally {
+        checking = false;
+        if (!current && liveGeneration === generation) {
+          liveGeneration = null;
+          pendingImage++;
+          frame = undefined;
+          tiles = [];
+          selected = undefined;
+          canvas.width = canvas.height = 1;
+          get("editor-surface").hidden = true;
+          groupEditor?.clearLinks();
+          rebuild();
+          message.textContent = "A prévia da janela terminou. Autorize a captura e carregue uma nova imagem.";
+        }
+      }
+    }, 1500);
+    launch.hidden = preview.hidden = false;
+    launch.addEventListener("click", async () => {
+      launch.disabled = true;
+      try {
+        if (!(await requestCapture("/start-capture")).ok) throw new Error();
+        message.textContent = "Selecione e autorize a janela no aplicativo de captura. Depois, use a imagem da janela aqui.";
+      } catch {
+        message.textContent = "Não foi possível abrir a captura de janela.";
+      } finally { launch.disabled = false; }
+    });
+    preview.addEventListener("click", async () => {
+      const pending = ++pendingImage;
+      preview.disabled = true;
+      try {
+        const response = await requestCapture("/capture-preview");
+        if (response.status === 204) {
+          if (pending === pendingImage) message.textContent = "Aguardando imagem da janela autorizada.";
+          return;
+        }
+        const generation = response.headers.get("X-MonitorIA-Capture-Generation");
+        if (!response.ok || !generation) throw new Error();
+        const image = await createImageBitmap(await response.blob());
+        try {
+          if (pending === pendingImage && takeImage(image, image.width, image.height)) liveGeneration = generation;
+        } finally { image.close(); }
+      } catch {
+        if (pending === pendingImage) message.textContent = "A imagem da janela está indisponível. Confira a autorização de captura.";
+      } finally { preview.disabled = false; }
+    });
   }
 
   get("editor-use-simulator").addEventListener("click", () => {
@@ -249,6 +341,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     }
     ocrRunning = true;
     const image = frame;
+    const requestGeneration = pendingImage;
     const startingTiles = [...tiles];
     let found = 0;
     try {
@@ -273,7 +366,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
           lines = await response.json() as string[];
         }
         const text = lines.find((line) => /[\p{L}]/u.test(line));
-        if (frame !== image) return;
+        if (frame !== image || pendingImage !== requestGeneration) return;
         const index = tiles.indexOf(tile);
         if (!text || index < 0 || tile.rect !== rect) continue;
         if (lines.some((line) => /(?:sem sinal|no signal|desconectad[ao]|offline)/i.test(line))) {
@@ -341,8 +434,10 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       return;
     }
     const tile = tiles.find((item) => item.id === id);
-    if (tile) tile.rect = next;
-    else {
+    if (tile) {
+      tile.rect = next;
+      groupEditor?.clearLinks(tile.id);
+    } else {
       selected = uid();
       tiles.push({ id: selected, rect: next, name: label(tiles.length), originalName: null });
     }
@@ -360,6 +455,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     const next = { left: left!, top: top!, right: left! + width!, bottom: top! + height! };
     if (!geometryIsValid(next, tile.id)) { message.textContent = "Confira o tamanho do quadro e evite sobreposições."; return; }
     tile.rect = next;
+    groupEditor?.clearLinks(tile.id);
     message.textContent = "Quadro atualizado.";
     rebuild();
   });
@@ -394,6 +490,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       });
       if (new Set(candidates.map(({ id }) => id)).size !== candidates.length ||
           candidates.some((tile) => !geometryIsValid(tile.rect, tile.id, candidates))) throw new Error();
+      groupEditor?.clearLinks();
       tiles = candidates;
       selected = tiles[0]?.id;
       message.textContent = "Mapa aberto. Confira os quadros na imagem atual.";

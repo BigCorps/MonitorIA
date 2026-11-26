@@ -9,9 +9,8 @@ import sharp from "sharp";
 import { PersistentEventQueue } from "../../agent/src/queue";
 import type { LocalMotionEvent } from "../../agent/src/types";
 import { MosaicEvidenceRenderer } from "../../agent/src/vip-mosaic/evidence";
-import { MosaicFrameMonitor, type MosaicTileSample } from "../../agent/src/vip-mosaic/frames";
+import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../../agent/src/vip-mosaic/monitoring";
 import type { MosaicWindow } from "../../agent/src/vip-mosaic/layout";
-import { MosaicRecordingBuffer } from "../../agent/src/vip-mosaic/recording-buffer";
 import { EmptySceneComplexity } from "../../src/contracts/scene-intelligence";
 import { executeMosaicVisionBatch, planMosaicVisionBatches, type validateMosaicVisionResponse } from "../../src/vision/vip-mosaic";
 import { createMosaicVisionPreparer } from "../../src/vision/vip-mosaic-provider";
@@ -52,22 +51,16 @@ const resultRows: ReturnType<typeof validateMosaicVisionResponse> = [];
 
 let mismatchStops = 0;
 
-async function observe(monitor: MosaicFrameMonitor, frame: SimulatorFrame, capturedAtMs: number) {
-  const luma = await sharp(Buffer.from(frame.jpeg, "base64"), { limitInputPixels: 2_073_600 })
-    .toColourspace("b-w").raw().toBuffer({ resolveWithObject: true });
-  assert.equal(luma.info.channels, 1);
-  assert.equal(luma.info.width, frame.width);
-  assert.equal(luma.info.height, frame.height);
-  return monitor.accept({ ...frame, capturedAtMs, luma: luma.data, tileSources: Object.fromEntries(
-    frame.assignments.map(({ cameraId, sourceId }) => [cameraId, sourceId])),
+function observe(monitor: MosaicMonitoringWindow, frame: SimulatorFrame, capturedAtMs: number) {
+  return monitor.accept({ ...frame, capturedAtMs, jpeg: Buffer.from(frame.jpeg, "base64"),
+    tileSources: Object.fromEntries(frame.assignments.map(({ cameraId, sourceId }) => [cameraId, sourceId])),
   }, capturedAtMs);
 }
 
-function makeEvent(sample: MosaicTileSample, start: number, end: number, frameCount: number,
+function makeEvent(cameraId: string, change: number, start: number, end: number, peak: number, frameCount: number,
   evidence: Awaited<ReturnType<MosaicEvidenceRenderer["render"]>>, bytes: number): LocalMotionEvent {
-  const change = sample.changedPercent;
   return {
-    eventId: randomUUID(), cameraId: sample.cameraId, cameraName: sample.cameraId, sessionId: null,
+    eventId: randomUUID(), cameraId: cameraId, cameraName: cameraId, sessionId: null,
     startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString(),
     localMetrics: {
       planCode: "intensive", peakMotionPercent: change, meanMotionPercent: change, rawPeakMotionPercent: change,
@@ -77,10 +70,10 @@ function makeEvent(sample: MosaicTileSample, start: number, end: number, frameCo
       startConsecutiveFrames: 1, endConsecutiveFrames: 1, cooldownSeconds: 0, chapterMinimumSeconds: 1,
       chapterMaximumSeconds: 5, regionShiftThreshold: 0, dominantRegion: null,
       motionCentroidX: null, motionCentroidY: null, motionRegionCount: 0, motionSpreadPercent: 0, motionDensityPercent: 0,
-      startMeanLuma: 0, maxDirectionalChangeRatio: 0, suppressedCameraNoiseSamples: 0, closeReason: "simulator_segment",
+      startMeanLuma: 0, maxDirectionalChangeRatio: 0, suppressedCameraNoiseSamples: 0, closeReason: "mosaic_segment",
     },
     frames: [{ label: "peak", frame: { path: evidence.image, width: evidence.width, height: evidence.height,
-      capturedAt: new Date(start + 2000).toISOString(), byteSize: bytes } }],
+      capturedAt: new Date(peak).toISOString(), byteSize: bytes } }],
   };
 }
 
@@ -97,43 +90,54 @@ try {
       const { windowId, groupId, revision, width, height, assignments: tiles } = approval;
       const layout: MosaicWindow = { windowId, groupId, revision, width, height, tiles };
       layouts.push(layout);
-      const monitor = new MosaicFrameMonitor(layout);
-      const cap = await MosaicRecordingBuffer.open({ root, restricted: true, ...layout,
-        cameraIds: layout.tiles.map(({ cameraId }) => cameraId), maximumAgeMs: 60_000,
-        maximumBytes: 16 * 1024 * 1024, maximumSegments: 2 });
       const start = Date.now() - 10_000;
-      const end = start + 4_000;
-      const candidates = new Map<string, MosaicTileSample>();
-      const verified = new Set(layout.tiles.map(({ cameraId }) => cameraId));
-      const segment = await mkdtemp(path.join(root, "simulator-media-"));
-      try {
-        for (let i = 0; i < 8; i++) {
-          const frame = await take(3 + i / 2);
-          for (const row of await observe(monitor, frame, start + 500 * i)) {
-            if (row.status !== "available") verified.delete(row.cameraId);
-            if (row.changedPercent >= 3 && (candidates.get(row.cameraId)?.changedPercent ?? 0) < row.changedPercent) {
-              candidates.set(row.cameraId, row);
+      const end = start + 8 * MOSAIC_SAMPLE_MS;
+      const monitor = await MosaicMonitoringWindow.open({
+        layout, renderer, storage: { root, restricted: true }, minimumMotionPercent: 3,
+        async decodeLuma(jpeg, width, height) {
+          const luma = await sharp(jpeg, { limitInputPixels: 2_073_600 })
+            .toColourspace("b-w").raw().toBuffer({ resolveWithObject: true });
+          assert.equal(luma.info.channels, 1);
+          assert.equal(luma.info.width, width);
+          assert.equal(luma.info.height, height);
+          return luma.data;
+        },
+        async encodeSegment(frames) {
+          const segment = await mkdtemp(path.join(root, "simulator-media-"));
+          try {
+            for (const [i, jpeg] of frames.entries()) {
+              await writeFile(path.join(segment, `frame-${i}.jpg`), jpeg, { flag: "wx", mode: 0o600 });
             }
+            const out = path.join(segment, "segment.mp4");
+            await run(ffmpeg, ["-v", "error", "-framerate", String(1_000 / MOSAIC_SAMPLE_MS),
+              "-i", path.join(segment, "frame-%d.jpg"), "-an", "-c:v", encoder, "-pix_fmt", "yuv420p",
+              "-threads", "2", out], { timeout: 30_000, env: childEnv });
+            return await readFile(out);
+          } finally {
+            await rm(segment, { recursive: true, force: true });
           }
-          await writeFile(path.join(segment, `frame-${i}.jpg`), Buffer.from(frame.jpeg, "base64"), { flag: "wx", mode: 0o600 });
-        }
-        const out = path.join(segment, "segment.mp4");
-        await run(ffmpeg, ["-v", "error", "-framerate", "2", "-i", path.join(segment, "frame-%d.jpg"),
-          "-an", "-c:v", encoder, "-pix_fmt", "yuv420p", "-threads", "2", out], { timeout: 30_000, env: childEnv });
-        assert.equal(verified.size, layout.tiles.length);
-        await cap.append({ ...layout, startsAtMs: start, endsAtMs: end, verifiedCameraIds: [...verified] }, await readFile(out), end);
-        layout.tiles.forEach(({ cameraId }, position) => { if (position % 4 === 0) expectedMotion.add(cameraId); });
-        for (const sample of candidates.values()) {
-          const evidence = await cap.use(sample.cameraId, start, end, end, (recording) =>
-            renderer.render({ layout, recording, cameraId: sample.cameraId, startsAtMs: start, endsAtMs: end, representativeAtMs: start + 2000 }));
-          const event = makeEvent(sample, start, end, 8, evidence, (await stat(evidence.image)).size);
+        },
+        async onEvidence({ cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence }, signal) {
+          signal.throwIfAborted();
+          const bytes = (await stat(evidence.image)).size;
+          const event = makeEvent(cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence, bytes);
           const clip = path.join(root, event.eventId + ".mp4");
           await rename(evidence.clip, clip);
           assert.ok((await stat(clip)).size > 0);
+          signal.throwIfAborted();
           assert.ok(await initialQueue.enqueue(event));
           clips.set(event.eventId, clip);
           eventGroup.set(event.eventId, layout.groupId);
+        },
+      });
+      try {
+        layout.tiles.forEach(({ cameraId }, position) => { if (position % 4 === 0) expectedMotion.add(cameraId); });
+        for (let i = 0; i < 8; i++) {
+          const rows = await observe(monitor, await take(3 + i / 2), start + i * MOSAIC_SAMPLE_MS);
+          assert.ok(rows.every((row) => row.status === "available"));
         }
+        await monitor.drain();
+        assert.deepEqual(monitor.state, { skippedSegments: 0, processingFailed: false });
         await swap();
         const swapped = await take(7);
         assert.equal(swapped.width, layout.width);
@@ -148,8 +152,7 @@ try {
         assert.ok(restored.slice(2).every(({ status }) => status === "available"));
         mismatchStops++;
       } finally {
-        await cap.close();
-        await rm(segment, { recursive: true, force: true });
+        await monitor.close();
       }
     }
   });

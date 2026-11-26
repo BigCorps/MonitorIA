@@ -9,7 +9,14 @@ const KEY_ID = /^[0-9a-f]{64}$/;
 const PATHS = {
   pair: "/api/agent/vip-mosaic/pair",
   groups: "/api/agent/vip-mosaic/groups",
+  configuration: "/api/agent/vip-mosaic/configuration",
 } as const;
+
+export type VipMosaicConfiguration = {
+  cameraLimit: number;
+  cameras: { id: string; name: string }[];
+  groups: { id: string; revision: string; cameraIds: string[] }[];
+};
 
 export type VipInstallationVault = {
   protect: (secret: string) => Promise<string>;
@@ -95,7 +102,7 @@ export class VipMosaicInstallation {
     if (!/^[A-Za-z0-9_-]{43}$/.test(code) || Buffer.from(code, "base64url").toString("base64url") !== code) {
       throw new Error("invalid_vip_pairing_code");
     }
-    const reply = await this.post("pair", { code, agentId: this.agentId, publicKeyPem: this.publicKeyPem });
+    const reply = await this.request("pair", { code, agentId: this.agentId, publicKeyPem: this.publicKeyPem });
     if (reply.agentId !== this.agentId) throw new Error("invalid_vip_pairing_response");
   }
 
@@ -105,16 +112,31 @@ export class VipMosaicInstallation {
         cameraIds.length < 1 || cameraIds.length > 24 || new Set(cameraIds).size !== cameraIds.length) {
       throw new Error("invalid_vip_group");
     }
-    const reply = await this.post("groups", { groupId, revision, previousRevision, cameraIds });
+    const reply = await this.request("groups", { groupId, revision, previousRevision, cameraIds });
     if (reply.groupId !== groupId || reply.revision !== revision) throw new Error("invalid_vip_group_response");
   }
 
-  private async post(operation: keyof typeof PATHS, value: object) {
+  async configuration(): Promise<VipMosaicConfiguration> {
+    const reply = await this.request("configuration");
+    const value = reply.configuration as VipMosaicConfiguration | null;
+    if (!value || ![12, 24, 64].includes(value.cameraLimit) ||
+        !Array.isArray(value.cameras) || value.cameras.length > 64 ||
+        !value.cameras.every((camera) => camera && UUID.test(camera.id) && typeof camera.name === "string" && camera.name.length <= 240) ||
+        !Array.isArray(value.groups) || value.groups.length > 64 ||
+        !value.groups.every((group) => group && UUID.test(group.id) && UUID.test(group.revision) &&
+          Array.isArray(group.cameraIds) && group.cameraIds.length <= 24 && group.cameraIds.every((id) => UUID.test(id)))) {
+      throw new Error("invalid_vip_configuration");
+    }
+    return value;
+  }
+
+  private async request(operation: keyof typeof PATHS, value?: object) {
     const target = new URL(PATHS[operation], this.origin).href;
-    const body = JSON.stringify(value);
-    const proof = signInstallationHttpRequest(this.signer, "POST", target, body);
+    const body = value ? JSON.stringify(value) : null;
+    const method = value ? "POST" : "GET";
+    const proof = signInstallationHttpRequest(this.signer, method, target, body);
     const response = await fetch(target, {
-      method: "POST", body, redirect: "error", signal: AbortSignal.timeout(15_000),
+      method, body, redirect: "error", signal: AbortSignal.timeout(15_000),
       headers: { "Content-Type": "application/json", "x-monitoria-installation-proof": encodeInstallationProofHeader(proof) },
     });
     if (!response.ok) {
@@ -130,7 +152,7 @@ export class VipMosaicInstallation {
         const chunk = await reader.read();
         if (chunk.done) break;
         bytes += chunk.value.length;
-        if (bytes > 4096) {
+        if (bytes > (operation === "configuration" ? 65536 : 4096)) {
           await reader.cancel();
           throw new Error("invalid_vip_backend_response");
         }

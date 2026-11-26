@@ -29,6 +29,20 @@ campanha.
   `MONITORIA_VIP_OCR_EXECUTABLE` e, opcionalmente, `MONITORIA_VIP_OCR_LANGUAGE`. Cada requisição
   contém só a faixa de texto de um quadro e exige a chave efêmera da sessão. Nomes já digitados são preservados. O texto sugerido
   serve para nomeação. A atribuição de acontecimentos depende do identificador da origem.
+- O editor carrega por PoP as câmeras autorizadas e as revisões dos grupos. Ele exige
+  associação explícita dos quadros, grava a revisão local antes de confirmar no servidor e
+  reabre o mapa apenas se a revisão ainda estiver ativa e as câmeras estiverem autorizadas.
+  A troca da imagem invalida as associações em edição. O mapa salva geometria e nomes,
+  sem declarar identidade de origem.
+- A integração de prévia passa a imagem da janela consentida ao editor pelo pipe local
+  quando `MONITORIA_VIP_CAPTURE_EXECUTABLE` indica o capturador Windows. O navegador precisa
+  da chave de sessão. A prévia é mantida em memória, com limite de tamanho e reset de geração.
+  A campanha Windows ainda precisa verificar MSVC, WGC, bloqueio de sessão, desconexão do
+  processo e o fluxo do botão **Usar imagem da janela**. A prévia não arma monitoramento.
+- O caminho compartilhado de monitoramento usa os mesmos quadros para verificar a identidade,
+  medir movimento e produzir evidências. A codificação tem um worker e uma espera por janela.
+  O excesso de segmentos brutos é contabilizado e o fechamento revoga a entrega em andamento.
+  O simulador exercita esse código com fontes identificadas pelo próprio simulador.
 - O simulador exercita o mesmo vínculo no banco após expirar o teste e liberar os direitos de
   contrato. Isso demonstra a continuidade do identificador e da configuração dos grupos.
   O checkout comercial e o provisionamento dos direitos seguem fora desse teste.
@@ -45,8 +59,8 @@ campanha.
 | Contratação | Exercitar a transição de teste para contrato usando a mesma instalação e configuração. Conferir os direitos durante o intervalo sem cobertura. |
 | Assinatura e entrega | Assinar aplicativo, Setup e desinstalador no ambiente privado autorizado. Verificar Authenticode, timestamp, SHA-256 e manifesto. Publicar os arquivos somente em Draft específico para a RC.1 com acesso de colaborador. |
 
-É necessário ligar o produtor nativo ao editor e ao fluxo contínuo com identificação confiável de
-cada fonte. O backend ainda precisa receber evidências autenticadas, executar e persistir o resultado
+É necessário ligar o produtor nativo ao fluxo contínuo com identificação confiável
+de cada fonte e integrar o launcher do aplicativo ao instalador. O backend ainda precisa receber evidências autenticadas, executar e persistir o resultado
 agrupado e encaminhar os efeitos pelos contratos de eventos, clips e notificações. A sessão de
 homologação deve usar o Setup da RC.1 após essas integrações e aproveitar o simulador para todos
 os cenários que dispensam um VMS físico.
@@ -98,7 +112,7 @@ O teste da página não executa a API Windows Graphics Capture. A camada de capt
    ```
 
 2. **Integrar consentimento e captura ao processo VIP.** Reaproveite o padrão de sessão interativa e Job Object de `agent/native/desktop-host.c`. Separe binários, AppId, diretórios, IPC e estado da Standard. No IPC, vincule identidade do usuário, sessão, janela, PID, processo e revisão confirmada. Entregue estado e quadros ao receptor por um canal local autenticado e com limites de tamanho. Estabeleça uma fonte confiável de identidade por quadro e de verificação de menus ou telas administrativas. Se só estiver disponível o HWND com dimensões iguais, mantenha o fluxo como prévia. Teste troca de canais e página automática com resolução igual.
-3. **Parear e registrar grupos.** Use as APIs existentes com prova de instalação e escopo de organização, local e câmeras. Faça uma validação PoP por requisição e uma consulta escopada para o conjunto. O endpoint privado de grupos já persiste revisão, posição e vínculo com prova de instalação e nonce. A operação valida os direitos de todas as câmeras e o projeto VIP. Ligue o aplicativo a esse contrato depois da confirmação visual do mapa de câmeras. Use o endpoint privado de pareamento VIP e um local lógico dedicado sem Agent Standard ou códigos Standard em vigor. A migração da branch reserva esse local, grava a chave e impede que o pareamento legado substitua a instalação VIP. A instalação VIP não recebe bearer Standard. O teste local provisiona o hash do código e exercita o cliente de pareamento assinado via HTTP. A rota fica desabilitada sem `MONITORIA_VIP_MOSAIC_PAIRING_ENABLED=true`. Ligue o servidor do editor ao aplicativo instalado e recupere a configuração remota dos grupos na inicialização. O vínculo de uma mesma câmera a dois programas permanece excluído pelo contrato atual.
+3. **Parear e registrar grupos.** Use as APIs existentes com prova de instalação e escopo de organização, local e câmeras. Faça uma validação PoP por requisição e uma consulta escopada para o conjunto. O endpoint privado de grupos já persiste revisão, posição e vínculo com prova de instalação e nonce. A operação valida os direitos de todas as câmeras e o projeto VIP. O editor local confirma o mapa nesse contrato. Use a revisão ativa para reabrir o mapa no mesmo computador. Use o endpoint privado de pareamento VIP e um local lógico dedicado sem Agent Standard ou códigos Standard em vigor. A migração da branch reserva esse local, grava a chave e impede que o pareamento legado substitua a instalação VIP. A instalação VIP não recebe bearer Standard. O teste local provisiona o hash do código e exercita o cliente de pareamento assinado via HTTP. A rota fica desabilitada sem `MONITORIA_VIP_MOSAIC_PAIRING_ENABLED=true`. Ligue o servidor do editor ao aplicativo instalado e recupere a configuração remota dos grupos na inicialização. O vínculo de uma mesma câmera a dois programas permanece excluído pelo contrato atual.
 4. **Integrar gravação e resultado operacional.** Conecte o produtor nativo à gravação circular por janela e revisão. Configure a limpeza periódica com `prune` e, na inicialização, trate segmentos de processos interrompidos dentro do diretório VIP protegido. Exercite suspensão por falta de espaço e descarte quando a autorização mudar. Forneça ao renderizador apenas intervalos em que a identidade da câmera foi confirmada. Integre o JPEG e o MP4 aos contratos de evidência, fila idempotente e retenção existentes. Teste períodos, fotos, vídeos, avisos e exclusão. As referências e arquivos do mosaico inteiro ficam restritos à máquina.
    Repita o teste de recorte com o FFmpeg LGPL da distribuição, usando `MONITORIA_VIP_TEST_FFMPEG` e `MONITORIA_VIP_TEST_FFPROBE` para indicar os executáveis antes de rodar `test/agent-vip-mosaic-evidence.test.ts`. O Linux de desenvolvimento usou o encoder de testes do host. O pipeline da distribuição usa `libopenh264`.
 5. **Conectar o processamento agrupado.** Aplique `reserve_vip_mosaic_batch` antes de qualquer chamada. Use IDs e imagens resolvidos no servidor, com limites de imagens, bytes, pixels e tokens. Configure o adaptador para uma única chamada sem retentativa transparente. Registre o recibo uma vez e persista os resultados validados antes de materializar eventos por câmera. Se houver timeout com cobrança incerta, preserve a reserva e faça a reconciliação pelo recibo do provedor. Use `usage_events` como fonte da contabilização financeira e leia o rateio em separado. Rode a comparação com cenas autorizadas e relate custo observado, precisão, cobertura e armazenamento.

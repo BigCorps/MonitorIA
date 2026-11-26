@@ -7,6 +7,7 @@
 #include <wtsapi32.h>
 #include "wgc-interop.h"
 #include "capture-policy.h"
+#include "editor-stream.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -24,7 +25,7 @@ using ProjectedInspectable = ::winrt::Windows::Foundation::IInspectable;
 
 constexpr int list_id = 100, status_id = 106;
 constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104, diagnostic_id = 105;
-constexpr UINT capture_closed = WM_APP + 1;
+constexpr UINT capture_closed = WM_APP + 1, editor_disconnected = WM_APP + 2;
 std::uint32_t capture_generation{};
 HWND main_window{}, window_list{}, status_label{}, save_button{};
 std::vector<HWND> windows;
@@ -48,10 +49,12 @@ UINT vendor_id{}, device_id{};
 std::uint64_t pending_since{}, restart_at{}, capture_started{};
 std::uint64_t frames_seen{}, frames_shown{}, frames_skipped{}, resizes{};
 vip_wgc::RetryPolicy recovery;
+vip_wgc::EditorStream editor_stream;
 wchar_t const* last_failure_stage = L"nenhuma";
 HRESULT last_result = S_OK, last_device_result = S_OK;
 
 void ClearPreview() {
+    editor_stream.Clear();
     std::vector<std::uint8_t>{}.swap(pixels);
     std::vector<std::uint8_t>{}.swap(copy_pixels);
     pixel_width = pixel_height = 0;
@@ -368,6 +371,9 @@ void PollCapture() {
             pixel_width = expected.Width;
             pixel_height = expected.Height;
             ++frames_shown;
+            // The editor pipe is optional. Its allocation must not affect
+            // the existing approved preview or trigger graphics recovery.
+            try { editor_stream.Offer(pixels, pixel_width, pixel_height, now); } catch (...) {}
             if (!first_frame) {
                 first_frame = true;
                 EnableWindow(save_button, TRUE);
@@ -644,6 +650,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         EndPaint(hwnd, &paint);
         return 0;
     }
+    case editor_disconnected:
+        DestroyWindow(hwnd);
+        return 0;
     case WM_DESTROY:
         KillTimer(hwnd, 1);
         WTSUnRegisterSessionNotification(hwnd);
@@ -670,6 +679,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         MulDiv(800, GetDpiForSystem(), 96), MulDiv(650, GetDpiForSystem(), 96), nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
+    try { editor_stream.Start(window, editor_disconnected); } catch (...) {}
     ShowWindow(window, show);
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
