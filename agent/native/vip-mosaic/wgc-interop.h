@@ -10,28 +10,29 @@
 
 namespace vip_wgc {
 using NativeDxgiAccess = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
-using winrt::Windows::Graphics::Capture::GraphicsCaptureItem;
-using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
-using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface;
+using ProjectedCaptureItem = ::winrt::Windows::Graphics::Capture::GraphicsCaptureItem;
+using AbiCaptureFactory = ::IGraphicsCaptureItemInterop;
+using ProjectedDevice = ::winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+using ProjectedSurface = ::winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface;
 
-inline GraphicsCaptureItem capture_item_for_window(HWND window) {
-    GraphicsCaptureItem item{ nullptr };
-    const auto interop = winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
-    winrt::check_hresult(interop->CreateForWindow(window, winrt::guid_of<GraphicsCaptureItem>(), winrt::put_abi(item)));
+inline ProjectedCaptureItem capture_item_for_window(HWND window) {
+    ProjectedCaptureItem item{ nullptr };
+    const auto interop = ::winrt::get_activation_factory<ProjectedCaptureItem, AbiCaptureFactory>();
+    ::winrt::check_hresult(interop->CreateForWindow(window, ::winrt::guid_of<ProjectedCaptureItem>(), ::winrt::put_abi(item)));
     return item;
 }
 
-inline IDirect3DDevice project_device(winrt::com_ptr<ID3D11Device> const& device) {
-    const auto dxgi = device.as<IDXGIDevice>();
-    winrt::com_ptr<::IInspectable> inspectable;
-    winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(), inspectable.put()));
-    return inspectable.as<IDirect3DDevice>();
+inline ProjectedDevice project_device(::winrt::com_ptr<::ID3D11Device> const& device) {
+    const auto dxgi = device.as<::IDXGIDevice>();
+    ::winrt::com_ptr<::IInspectable> inspectable;
+    ::winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(), inspectable.put()));
+    return inspectable.as<ProjectedDevice>();
 }
 
-inline winrt::com_ptr<ID3D11Texture2D> read_texture(IDirect3DSurface const& surface) {
+inline ::winrt::com_ptr<::ID3D11Texture2D> read_texture(ProjectedSurface const& surface) {
     const auto accessor = surface.as<NativeDxgiAccess>();
-    winrt::com_ptr<ID3D11Texture2D> texture;
-    winrt::check_hresult(accessor->GetInterface(__uuidof(ID3D11Texture2D), texture.put_void()));
+    ::winrt::com_ptr<::ID3D11Texture2D> texture;
+    ::winrt::check_hresult(accessor->GetInterface(__uuidof(::ID3D11Texture2D), texture.put_void()));
     return texture;
 }
 }

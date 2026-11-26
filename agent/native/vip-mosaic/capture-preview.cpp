@@ -16,11 +16,12 @@
 #include <string>
 #include <vector>
 
-using namespace winrt;
-using namespace winrt::Windows::Graphics::Capture;
-using namespace winrt::Windows::Graphics::DirectX;
-
 namespace {
+using ProjectedFramePool = ::winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool;
+using ProjectedSession = ::winrt::Windows::Graphics::Capture::GraphicsCaptureSession;
+using ProjectedPixelFormat = ::winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
+using ProjectedInspectable = ::winrt::Windows::Foundation::IInspectable;
+
 constexpr int refresh_id = 101, capture_id = 102, stop_id = 103, save_id = 104;
 constexpr UINT capture_problem = WM_APP + 1, capture_ready = WM_APP + 2;
 std::atomic<std::uint32_t> capture_generation{};
@@ -32,13 +33,13 @@ int pixel_width{}, pixel_height{};
 HWND target{};
 DWORD target_pid{};
 HANDLE target_process{};
-Direct3D11CaptureFramePool pool{ nullptr };
-GraphicsCaptureSession session{ nullptr };
-GraphicsCaptureItem item{ nullptr };
-event_token frame_event{}, closed_event{};
-com_ptr<ID3D11Device> device;
-com_ptr<ID3D11DeviceContext> context;
-com_ptr<ID3D11Texture2D> staging;
+ProjectedFramePool pool{ nullptr };
+ProjectedSession session{ nullptr };
+vip_wgc::ProjectedCaptureItem item{ nullptr };
+::winrt::event_token frame_event{}, closed_event{};
+::winrt::com_ptr<::ID3D11Device> device;
+::winrt::com_ptr<::ID3D11DeviceContext> context;
+::winrt::com_ptr<::ID3D11Texture2D> staging;
 std::uint64_t last_preview{}, capture_started{};
 
 void ClearPreview() {
@@ -106,13 +107,13 @@ void RefreshWindows() {
 void StartCapture(HWND hwnd) {
     StopCapture(L"Selecione uma janela e autorize a prévia local.");
     try {
-        if (!IsCandidate(hwnd) || !GraphicsCaptureSession::IsSupported()) {
+        if (!IsCandidate(hwnd) || !ProjectedSession::IsSupported()) {
             SetWindowTextW(status_label, L"A captura de janela está indisponível neste Windows.");
             return;
         }
         GetWindowThreadProcessId(hwnd, &target_pid);
         target_process = OpenProcess(SYNCHRONIZE, FALSE, target_pid);
-        if (!target_process) throw_last_error();
+        if (!target_process) ::winrt::throw_last_error();
         wchar_t title[240]{};
         GetWindowTextW(hwnd, title, ARRAYSIZE(title));
         const auto consent = std::wstring(L"Autoriza a prévia local da janela abaixo?\n\n") + title;
@@ -124,22 +125,22 @@ void StartCapture(HWND hwnd) {
         DWORD selected_pid{};
         GetWindowThreadProcessId(hwnd, &selected_pid);
         if (!IsCandidate(hwnd) || selected_pid != target_pid ||
-            WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) throw hresult_invalid_argument();
+            WaitForSingleObject(target_process, 0) != WAIT_TIMEOUT) throw ::winrt::hresult_invalid_argument();
         item = vip_wgc::capture_item_for_window(hwnd);
         const auto size = item.Size();
         if (size.Width < 1 || size.Height < 1 || size.Width > 8192 || size.Height > 8192 ||
-            static_cast<std::int64_t>(size.Width) * size.Height > 16'777'216) throw hresult_invalid_argument();
+            static_cast<std::int64_t>(size.Width) * size.Height > 16'777'216) throw ::winrt::hresult_invalid_argument();
         target = hwnd;
 
         if (!device) {
-            check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            ::winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
         }
         const auto projected = vip_wgc::project_device(device);
-        pool = Direct3D11CaptureFramePool::CreateFreeThreaded(projected, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+        pool = ProjectedFramePool::CreateFreeThreaded(projected, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, size);
 
         const auto generation = capture_generation.load();
-        frame_event = pool.FrameArrived([size, generation](Direct3D11CaptureFramePool const& sender, winrt::Windows::Foundation::IInspectable const&) noexcept {
+        frame_event = pool.FrameArrived([size, generation](ProjectedFramePool const& sender, ProjectedInspectable const&) noexcept {
             try {
                 const auto frame = sender.TryGetNextFrame();
                 if (!frame) return;
@@ -160,16 +161,16 @@ void StartCapture(HWND hwnd) {
                     desc.BindFlags = 0;
                     desc.MiscFlags = 0;
                     desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-                    check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
+                    ::winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
                 }
                 context->CopyResource(staging.get(), texture.get());
                 const auto pitch = static_cast<std::size_t>(size.Width) * 4;
                 pixels.resize(pitch * static_cast<std::size_t>(size.Height));
                 D3D11_MAPPED_SUBRESOURCE mapping{};
-                check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapping));
+                ::winrt::check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapping));
                 if (!mapping.pData || mapping.RowPitch < pitch) {
                     context->Unmap(staging.get(), 0);
-                    throw hresult_invalid_argument();
+                    throw ::winrt::hresult_invalid_argument();
                 }
                 for (int row = 0; row < size.Height; row++) {
                     std::memcpy(pixels.data() + row * pitch,
@@ -185,7 +186,7 @@ void StartCapture(HWND hwnd) {
                 PostMessageW(main_window, capture_problem, generation, 0);
             }
         });
-        closed_event = item.Closed([generation](GraphicsCaptureItem const&, winrt::Windows::Foundation::IInspectable const&) noexcept {
+        closed_event = item.Closed([generation](vip_wgc::ProjectedCaptureItem const&, ProjectedInspectable const&) noexcept {
             PostMessageW(main_window, capture_problem, generation, 0);
         });
         session = pool.CreateCaptureSession(item);
@@ -203,10 +204,10 @@ void SaveEditorImage() {
         L"MonitorIA VIP", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
 
     wchar_t folder[MAX_PATH]{};
-    if (FAILED(SHGetFolderPathW(main_window, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, folder))) throw hresult_error(E_FAIL);
+    if (FAILED(SHGetFolderPathW(main_window, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, folder))) throw ::winrt::hresult_error(E_FAIL);
     std::wstring root(folder);
     if (root.size() < 3 || root[1] != L':' || root[2] != L'\\' ||
-            GetDriveTypeW(root.substr(0, 3).c_str()) != DRIVE_FIXED) throw hresult_error(E_FAIL);
+            GetDriveTypeW(root.substr(0, 3).c_str()) != DRIVE_FIXED) throw ::winrt::hresult_error(E_FAIL);
     auto isLocalDirectory = [](std::wstring const& directory) {
         const auto attributes = GetFileAttributesW(directory.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
@@ -221,15 +222,15 @@ void SaveEditorImage() {
         return length && length < ARRAYSIZE(resolved) && _wcsicmp(expected.c_str(), resolved) == 0;
     };
     for (auto name : { L"MonitorIA-VIP", L"Homologacao" }) {
-        if (!isLocalDirectory(root)) throw hresult_error(E_FAIL);
+        if (!isLocalDirectory(root)) throw ::winrt::hresult_error(E_FAIL);
         root += L"\\" + std::wstring(name);
-        if (!CreateDirectoryW(root.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) throw_last_error();
+        if (!CreateDirectoryW(root.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) ::winrt::throw_last_error();
     }
-    if (!isLocalDirectory(root)) throw hresult_error(E_FAIL);
+    if (!isLocalDirectory(root)) throw ::winrt::hresult_error(E_FAIL);
     GUID export_id{};
-    check_hresult(CoCreateGuid(&export_id));
+    ::winrt::check_hresult(CoCreateGuid(&export_id));
     wchar_t id[40]{};
-    if (!StringFromGUID2(export_id, id, ARRAYSIZE(id))) throw hresult_error(E_FAIL);
+    if (!StringFromGUID2(export_id, id, ARRAYSIZE(id))) throw ::winrt::hresult_error(E_FAIL);
     const auto destination = root + L"\\mosaico-" + id + L".bmp";
 
     DWORD pid{};
@@ -380,7 +381,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
-    try { init_apartment(apartment_type::single_threaded); }
+    try { ::winrt::init_apartment(::winrt::apartment_type::single_threaded); }
     catch (...) { return 1; }
     WNDCLASSW shape{};
     shape.lpfnWndProc = WindowProc;
