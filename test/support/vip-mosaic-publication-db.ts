@@ -17,6 +17,9 @@ export async function installMosaicPublicationFixture(db: PGlite) {
     create type public.review_status as enum ('not_required','pending');
     create type public.trial_run_status as enum ('running','converted');
     alter table public.trial_runs add column purge_after timestamptz;
+    alter table public.cameras add column short_memory_enabled boolean not null default false,
+      add column vehicle_memory_enabled boolean not null default false,
+      add column source_kind text not null default 'live_camera';
     create table public.camera_profiles(
       id uuid primary key default gen_random_uuid(), organization_id uuid, camera_id uuid,
       version integer not null, is_active boolean not null
@@ -35,7 +38,7 @@ export async function installMosaicPublicationFixture(db: PGlite) {
       started_at timestamptz, ended_at timestamptz, primary_event_type text, summary text,
       confidence numeric, requires_review boolean, review_status public.review_status, review_reasons jsonb,
       zone_ids uuid[], tags text[], analyzed_payload jsonb, expires_at timestamptz, updated_at timestamptz,
-      retention_snapshot jsonb, trial_run_id uuid
+      retention_snapshot jsonb, trial_run_id uuid, deleted_at timestamptz
     );
     create table public.storage_assets(
       id uuid primary key default gen_random_uuid(), organization_id uuid, camera_id uuid,
@@ -60,4 +63,5 @@ export async function installMosaicPublicationFixture(db: PGlite) {
   await db.exec(await migration("20260802002206_retention_event_and_asset_triggers.sql"));
   await db.exec(await migration("20260802002229_retention_job_reclassification.sql"));
   await db.exec(await migration("20261126170951_vip_mosaic_publication.sql"));
+  await db.exec(await migration("20261126234635_vip_mosaic_operational_delivery.sql"));
 }

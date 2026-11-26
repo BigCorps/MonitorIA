@@ -306,8 +306,10 @@ export async function openValidationLedger(input: {
       },
       submissionOverview: async () => (await db.query<{ analyzed: number; needs_review: number }>(
         "select analyzed,needs_review from public.vip_mosaic_submission_overview where organization_id=$1", [organizationId])).rows[0],
-      delivered: async () => (await db.query<{ events: number; photos: number; clips: number; receipts: number }>(`
+      delivered: async () => (await db.query<{ events: number; photos: number; clips: number; receipts: number; operational_pending: number }>(`
         select (select count(*) from events where organization_id=$1) as events,
+        (select count(*) from vip_mosaic_operational_delivery q join events e on e.id=q.event_id
+          where e.organization_id=$1 and q.completed_at is null) as operational_pending,
         (select count(*) from storage_assets where organization_id=$1 and status='ready' and event_id is not null and bucket='event-keyframes' and retention_class='long_term') as photos,
         (select count(*) from storage_assets where organization_id=$1 and status='ready' and event_id is not null and bucket='event-clips' and retention_class='clip') as clips,
         (select count(*) from usage_events where organization_id=$1) as receipts`, [organizationId])).rows[0],

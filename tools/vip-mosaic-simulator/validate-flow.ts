@@ -277,6 +277,7 @@ try {
     assert.equal(Number(delivery?.events), recovered);
     assert.equal(Number(delivery?.photos), recovered);
     assert.equal(Number(delivery?.clips), recovered);
+    assert.equal(Number(delivery?.operational_pending), recovered);
   }
   const ledger = await db.overview();
   assert.equal(Number(ledger?.calls_recorded), receiptRows.length);

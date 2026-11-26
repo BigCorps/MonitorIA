@@ -1,6 +1,7 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { deployedCommitSha, releaseManifest } from "@/src/lib/release";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { drainVipMosaicOperationalDelivery } from "@/src/lib/vip-mosaic-operational-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,6 +96,10 @@ export async function GET(request: NextRequest) {
   });
   if (gateResult.error) {
     console.error("Falha ao avaliar gate de lançamento:", gateResult.error.message);
+  }
+
+  if (process.env.MONITORIA_VIP_MOSAIC_PUBLICATION_ENABLED === "true") {
+    after(() => drainVipMosaicOperationalDelivery(supabase));
   }
 
   return NextResponse.json(

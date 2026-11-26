@@ -86,8 +86,23 @@ A transação vincula as mídias ao acontecimento pelo finalizador já usado no 
 a política do plano e mantém somente o recibo agrupado. O upload pendente é privado e tem
 prazo próprio para cobrir a validade da URL emitida. A vinculação ao teste e a retenção do plano
 são aplicadas no commit. O resultado intermediário precisa ser publicado em até 24 horas.
-A homologação ainda precisa confirmar a regra de períodos/continuidade e os avisos em backend
-isolado, além da leitura dos objetos no Supabase Storage real.
+A homologação ainda precisa confirmar o comportamento dos períodos e avisos no backend isolado,
+além da leitura dos objetos no Supabase Storage real.
+
+### Períodos operacionais e avisos
+
+A publicação grava a pendência operacional na mesma transação do acontecimento. Após a
+confirmação, o backend aplica os efeitos de memória curta permitidos para a câmera. Cada
+rotina que altera observações compartilha a transação com seu marcador de execução. Perder a
+resposta, expirar a reserva de trabalho ou repetir a publicação preserva a contagem original.
+A fila respeita a ordem dos acontecimentos pendentes da mesma câmera, limita a simultaneidade
+e revalida os direitos do piloto antes de aplicar cada efeito.
+
+A publicação agenda a primeira execução. O cron existente de operações recupera pendências
+após concluir o trabalho comum. Os períodos e avisos usam as rotinas existentes, incluindo
+as autorizações e limites próprios de cada canal. O fluxo do Mosaico não envia avisos diretamente
+nem faz chamadas adicionais de IA para essa etapa. A sessão de homologação precisa verificar
+um período real e um aviso permitido com transporte de teste.
 
 ### Campanha única da RC.1
 
@@ -103,7 +118,7 @@ isolado, além da leitura dos objetos no Supabase Storage real.
 
 É necessário ligar o produtor nativo ao fluxo contínuo com identificação confiável
 de cada fonte e integrar o launcher do aplicativo ao instalador. O fluxo local valida a entrega real de JPEG e MP4 para um Storage simulado e a publicação no
-contrato de acontecimentos. A ativação no ambiente de homologação e a validação de avisos e
+contrato de acontecimentos. A ativação no ambiente de homologação e a verificação ponta a ponta dos avisos e
 períodos operacionais seguem pendentes. A sessão de
 homologação deve usar o Setup da RC.1 após essas integrações e aproveitar o simulador para todos
 os cenários que dispensam um VMS físico.
