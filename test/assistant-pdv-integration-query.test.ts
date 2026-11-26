@@ -29,6 +29,7 @@ test("fiscal cancellations are counted separately from reversed sales, never cam
  assert.match(result.answer,/3 venda\(s\) com item cancelado/);
  assert.match(result.answer,/2 venda\(s\) revertida/);
  assert.equal(result.complete,true);
+ assert.equal(result.sales.length,0);
  assert.equal(calls.length,2);
  assert.match(String((calls[0] as any).fromIso),/T03:00:00/);
 });

@@ -17,6 +17,7 @@ import {
 import type { AssistantChartSpec } from "@/src/assistant/contracts";
 import type {
   AssistantEvidence,
+  AssistantPdvSaleCard,
   AssistantMessageView,
   AssistantWorkspace,
 } from "@/src/lib/assistant-data";
@@ -43,6 +44,7 @@ type Props = {
   sites: SiteOption[];
   cameras: CameraOption[];
   timeZone: string;
+  hasPdvIntegration:boolean;
 };
 
 type QueryResponse = {
@@ -53,13 +55,22 @@ type QueryResponse = {
   evidence: AssistantEvidence[];
 };
 
-const suggestions = [
+const standardSuggestions = [
   "Quantas aparições de clientes tivemos hoje?",
   "Houve entregas ou pacotes pela manhã?",
   "Em quais horários houve mais movimento?",
   "Gere um gráfico de linhas do movimento por hora de ontem e hoje.",
   "Compare o movimento de hoje com ontem.",
   "O comércio foi aberto e fechado na hora correta?",
+];
+
+const pdvSuggestions = [
+  "Quantas vendas tivemos hoje?",
+  "Tivemos vendas canceladas hoje?",
+  "Quantas possíveis inconsistências tivemos hoje?",
+  "Quantas vendas tivemos ontem?",
+  "Tivemos vendas canceladas nos últimos 7 dias?",
+  "Quais possíveis inconsistências tivemos nos últimos 7 dias?",
 ];
 
 const chartColors = [
@@ -376,10 +387,12 @@ export function AssistantChat({
   sites,
   cameras,
   timeZone,
+  hasPdvIntegration,
 }: Props) {
   const router = useRouter();
   const { mode } = useDashboardSourceContext();
   const sourceAllLabel = allSourcesLabel(mode);
+  const suggestions=hasPdvIntegration?pdvSuggestions:standardSuggestions;
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [threadId, setThreadId] = useState(initialWorkspace.selectedThreadId);
   const [messages, setMessages] = useState(initialWorkspace.messages);
@@ -588,7 +601,7 @@ export function AssistantChat({
           </div>
           <div className={styles.chatIdentity}>
             <strong>Assistente MonitorIA</strong>
-            <span>Consulta eventos, períodos e indicadores visuais</span>
+            <span>{hasPdvIntegration?"Consulta acontecimentos e integração fiscal":"Consulta eventos, períodos e indicadores visuais"}</span>
           </div>
           <div className={styles.chatHeaderActions}>
             <button
@@ -713,10 +726,9 @@ export function AssistantChat({
               <span>PESQUISA CONVERSACIONAL</span>
               <h2>O que deseja saber sobre o seu negócio?</h2>
               <p>
-                O Assistente calcula indicadores no Supabase e usa somente os
-                eventos relevantes para responder. Ele também entende período,
-                local e câmera escritos diretamente na pergunta. Aparições são
-                estimativas e não representam pessoas únicas.
+                {hasPdvIntegration
+                  ? "Consulte vendas, cancelamentos e possíveis inconsistências da integração fiscal. Abra cada resultado para ver os registros e as evidências disponíveis."
+                  : "O Assistente calcula indicadores no Supabase e usa somente os eventos relevantes para responder. Ele também entende período, local e câmera escritos diretamente na pergunta. Aparições são estimativas e não representam pessoas únicas."}
               </p>
 
               <div className={styles.suggestions}>
@@ -768,7 +780,28 @@ export function AssistantChat({
 
                     {item.chart ? <AssistantChart chart={item.chart} /> : null}
 
-                    {itemEvidence.length ? (
+                    {item.pdvSales?.length ? (
+              <div className={styles.evidenceList}>
+                <span>ACONTECIMENTOS FISCAIS ENCONTRADOS</span>
+                {item.pdvSales.map((sale) => (
+                  <Link key={sale.key} href={sale.href} prefetch={false} className={styles.evidenceCard}>
+                    <div className={styles.evidenceImage}>
+                      <img src={sale.thumbnailUrl??"/favicon.svg"} alt="" loading="lazy" />
+                    </div>
+                    <div>
+                      <span>{sale.zoneName} · {sale.cameraName}</span>
+                      <strong>{sale.headline}</strong>
+                      <small>{formatDate(sale.receivedAt,timeZone)} · {sale.hasVideo?"Vídeo disponível":"Ver dados e evidências"}</small>
+                      <small>{sale.summary}</small>
+                    </div>
+                    <i aria-hidden="true">›</i>
+                  </Link>
+                ))}
+                {item.pdvSales.length===12?<small>Exibindo até 12 registros recentes. Para consultar outros, abra os acontecimentos fiscais.</small>:null}
+              </div>
+            ):null}
+
+            {itemEvidence.length ? (
                       <div className={styles.evidenceList}>
                         <span>EVENTOS USADOS COMO EVIDÊNCIA</span>
                         {itemEvidence.map((event) => (
@@ -811,7 +844,7 @@ export function AssistantChat({
                 <i />
                 <i />
                 <i />
-                Consultando os eventos
+                {hasPdvIntegration?"Consultando os registros":"Consultando os eventos"}
               </div>
             </article>
           ) : null}
@@ -828,7 +861,7 @@ export function AssistantChat({
               maxLength={2000}
               rows={1}
               disabled={pending}
-              placeholder="Pergunte sobre clientes, atendimentos, entregas, objetos, veículos, gráficos ou períodos..."
+              placeholder={hasPdvIntegration?"Pergunte sobre vendas, cancelamentos, inconsistências e acontecimentos...":"Pergunte sobre clientes, atendimentos, entregas, objetos, veículos, gráficos ou períodos..."}
             />
             <button
               type="submit"
