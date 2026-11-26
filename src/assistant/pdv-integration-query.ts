@@ -1,5 +1,5 @@
 import {addDaysToDateOnly,dateOnlyToIso} from "../lib/event-search-data";
-import {loadPdvMonitoringSales,type PdvMonitoringSnapshot} from "../pdv-legal/monitoring-sales";
+import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale} from "../pdv-legal/monitoring-sales";
 
 /** Read-only fiscal answers are separate from camera event planning. Never
  * interpret camera event counts as fiscal sales, cancellations or differences.
@@ -25,6 +25,7 @@ export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null
 export type PdvAnswer=Readonly<{
  answer:string;caution:string|null;periodLabel:string;suggestions:string[];
  kind:PdvQuestionKind;fromDate:string;toDate:string;complete:boolean;
+ sales:readonly PdvMonitoringSale[];
 }>;
 export function resolvePdvPeriod(input:{message:string;today:string;fromDate:string|null;toDate:string|null}){
  const q=normalize(input.message);
@@ -71,7 +72,7 @@ export async function answerPdvIntegrationQuery(input:{
  const initial=await loader({...scope,
   ...(input.kind==="differences"?{visualReview:"difference" as const}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
- const base={kind:input.kind,fromDate,toDate,periodLabel,
+ const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],
   suggestions:["Quantas vendas tivemos hoje?","Tivemos vendas canceladas?","Quantas possíveis inconsistências tivemos hoje?"]};
  if(!initial.connected)return {...base,complete:false,caution:null,
   answer:"Não há uma integração fiscal ativa e autorizada para esta câmera/organização no período consultado. Não vou substituir vendas por acontecimentos das câmeras."};
@@ -80,8 +81,12 @@ export async function answerPdvIntegrationQuery(input:{
   const canceledCount=count(initial),reversedCount=count(reversed);
   if(canceledCount===null||!reversed.connected||reversedCount===null)
    return {...base,complete:false,caution:null,answer:"A integração PDV está conectada, mas não consegui confirmar a contagem completa de cancelamentos neste período. Tente novamente."};
-  const answer=`No período ${periodLabel}, o PDV Legal registrou ${canceledCount} venda(s) com item cancelado e ${reversedCount} venda(s) revertida(s). Uma venda pode aparecer nas duas categorias; os totais não devem ser somados.`;
-  return {...base,complete:true,caution:"São registros fiscais, não conclusões da análise visual.",answer};
+  const answer=`No período ${periodLabel}, o PDV Legal registrou ${canceledCount} venda(s) com item cancelado e ${reversedCount} venda(s) revertida(s). Uma venda pode aparecer nas duas categorias; os totais não devem ser somados. Consulte os acontecimentos fiscais abaixo.`;
+  // List BOTH cancellation kinds without counting overlapping fiscal receipts twice.
+  const merged=new Map<string,PdvMonitoringSale>();
+  for(const sale of [...initial.sales,...reversed.sales])merged.set(sale.key,sale);
+  const sales=[...merged.values()].sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,12);
+  return {...base,sales,complete:true,caution:"São registros fiscais, não conclusões da análise visual.",answer};
  }
  if(input.kind==="differences"){
   let all=[...initial.sales],cursor=initial.nextCursor,complete=initial.reviewScope==="server_range";
@@ -101,16 +106,16 @@ export async function answerPdvIntegrationQuery(input:{
    return `${at}, ${s.zoneName??"caixa "+s.terminalId.slice(-4)}: ${s.registeredUnits} unidade(s) fiscal(is)${proposed==null?"":", até "+proposed+" possível(is) item(ns) na estimativa visual"}`;
   });
   const prefix=complete?`Encontrei ${n} venda(s) sinalizada(s)`:`Encontrei pelo menos ${n} venda(s) sinalizada(s) nos registros consultados`;
-  return {...base,complete,caution:"São possíveis diferenças para revisão humana, não irregularidades confirmadas. Estimativas visuais podem ser parciais.",
-   answer:prefix+` para revisão no período ${periodLabel}.`+(detail.length?" Exemplos: "+detail.join("; ")+".":"")+
+  return {...base,sales:all.slice(0,12),complete,caution:"São possíveis diferenças para revisão humana, não irregularidades confirmadas. Estimativas visuais podem ser parciais.",
+   answer:prefix+` para revisão no período ${periodLabel}. Veja os acontecimentos fiscais abaixo.`+(detail.length?" Exemplos: "+detail.join("; ")+".":"")+
    (!complete?" A busca não cobriu todo o período; não posso afirmar um total exato.":"")};
  }
  const total=count(initial);
  if(total===null)return {...base,complete:false,caution:null,
   answer:"A integração PDV está conectada, mas não consegui confirmar a quantidade completa de vendas desse período. Tente novamente."};
  if(input.kind==="sales"){
-  return {...base,complete:true,caution:"Contagem de registros fiscais do PDV Legal; não corresponde ao total de acontecimentos detectados pela câmera.",
-   answer:`O PDV Legal registrou ${total} ${salesTerm(total)} no período ${periodLabel}.`};
+  return {...base,sales:initial.sales.slice(0,12),complete:true,caution:"Contagem de registros fiscais do PDV Legal; não corresponde ao total de acontecimentos detectados pela câmera.",
+   answer:`O PDV Legal registrou ${total} ${salesTerm(total)} no período ${periodLabel}. Consulte os acontecimentos fiscais abaixo.`};
  }
  // A normal listing is capped at 60. Never turn a partial sample into an
  // exact monetary total, item ranking or sum of merchandise units.

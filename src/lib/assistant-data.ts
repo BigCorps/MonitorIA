@@ -23,11 +23,24 @@ export type AssistantEvidence = {
   thumbnailAssetId: string | null;
 };
 
+export type AssistantPdvSaleCard = {
+  key:string;
+  href:string;
+  receivedAt:string;
+  cameraName:string;
+  zoneName:string;
+  headline:string;
+  summary:string;
+  thumbnailUrl:string|null;
+  hasVideo:boolean;
+};
+
 export type AssistantMessageView = {
   id: string;
   role: "user" | "assistant";
   content: string;
   evidenceEventIds: string[];
+  pdvSales?:AssistantPdvSaleCard[];
   periodLabel: string | null;
   caution: string | null;
   suggestions: string[];
@@ -58,6 +71,28 @@ function stringArray(value: unknown): string[] {
 
 function relationOne<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
+}
+
+function pdvSalesFromPlan(raw:unknown):AssistantPdvSaleCard[]{
+  if(!Array.isArray(raw))return [];
+  return raw.slice(0,12).flatMap((item):AssistantPdvSaleCard[]=>{
+    const obj=objectValue(item);
+    const href=typeof obj.href==="string"?obj.href:"";
+    const thumbnail=typeof obj.thumbnailUrl==="string"?obj.thumbnailUrl:null;
+    const received=typeof obj.receivedAt==="string"?obj.receivedAt:"";
+    if(!href.startsWith("/dashboard/events/pdv-sale?key=")||
+      !/^\/dashboard\/events\/pdv-sale\?key=[A-Za-z0-9%:.~_+-]+&at=[A-Za-z0-9%:.~_+-]+$/.test(href)||
+      !Number.isFinite(Date.parse(received)))return [];
+    return [{
+      key:String(obj.key??"").slice(0,480),href,receivedAt:received,
+      cameraName:String(obj.cameraName??"Câmera").slice(0,90),
+      zoneName:String(obj.zoneName??"Caixa").slice(0,90),
+      headline:String(obj.headline??"Venda fiscal").slice(0,150),
+      summary:String(obj.summary??"").slice(0,360),
+      thumbnailUrl:thumbnail&&/^\/api\/pdv\/(?:sale-clips\/[0-9a-f-]{36}\/frame|temporal\/sessions\/[0-9a-f-]{36}\/frames\/[0-9a-f-]{36})$/.test(thumbnail)?thumbnail:null,
+      hasVideo:obj.hasVideo===true,
+    }];
+  });
 }
 
 export async function getAssistantWorkspace(
@@ -131,6 +166,7 @@ export async function getAssistantWorkspace(
           message.role === "assistant" ? "assistant" : "user",
         content: String(message.content),
         evidenceEventIds: stringArray(message.evidence_event_ids),
+        pdvSales:pdvSalesFromPlan(plan.pdvSales),
         evidenceMatches: parseEvidenceMatches(plan.evidenceMatches),
         mcpRecommended: plan.mcpRecommended === true,
         periodLabel: plan.periodLabel

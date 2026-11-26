@@ -9,6 +9,7 @@ import {
   getOrganizationSites,
 } from "@/src/lib/dashboard-data";
 import { createClient } from "@/src/lib/supabase/server";
+import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AssistantBalanceCard } from "./assistant-balance-card";
 import { AssistantChat } from "./assistant-chat";
@@ -34,6 +35,9 @@ export default async function SearchPage({
   const rawParams = await searchParams;
   const requestedThreadId = scalar(rawParams.thread) || null;
   const supabase = await createClient();
+  const now=Date.now();
+  const fiscalConnection=loadPdvMonitoringSales({organizationId:organization.id,
+    fromIso:new Date(now-60*60*1000).toISOString(),toIso:new Date(now+60*1000).toISOString()});
 
   const [sites, cameras, workspace, balance, activeMcpResult] =
     await Promise.all([
@@ -50,6 +54,7 @@ export default async function SearchPage({
     ]);
 
   if (!sites.length) redirect("/onboarding");
+  const pdv=await fiscalConnection;
 
   return (
     <main className="dashboard-shell">
@@ -93,6 +98,7 @@ export default async function SearchPage({
             sourceKind: camera.sourceKind,
           }))}
           timeZone={sites[0]?.timezone ?? "America/Sao_Paulo"}
+          hasPdvIntegration={pdv.connected}
         />
       </section>
     </main>
