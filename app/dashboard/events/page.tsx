@@ -106,7 +106,7 @@ async function RollingActivityCard({organizationId}:{organizationId:string}) {
             {activity.hours.map((h,i)=><div key={i} className={reportStyles.hour} title={h.range+" · "+h[key]+" registros"}>
               <span>{h[key]||"–"}</span>
               <div className={reportStyles.track} style={{height:56}}><div className={reportStyles.bar} style={{height:(h[key]/peak*100)+"%"}}/></div>
-              <small>{h.label}</small>
+              <small>{h.label.slice(0,2)}h</small>
             </div>)}
           </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis.</p>}
           {available&&partial?<p style={{fontSize:12,margin:"2px 0"}}>*Vendas registradas por hora.</p>:null}
