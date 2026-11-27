@@ -36,6 +36,7 @@ import {
 } from "./api.js";
 import type { LocalMotionEvent } from "../types.js";
 import { getReportedRuntimeVersion } from "../v104/signer-state.js";
+import { isConfirmedClipAckV109 } from "../v103/clip-ack.js";
 
 const proto = AgentService.prototype as any;
 let installed = false;
@@ -447,11 +448,6 @@ async function jsonRequest(
       ...((init.headers as Record<string, string>) ?? {}),
     },
   });
-}
-
-export function isConfirmedClipAckV109(ack: any, request: {requestId: string; assetId: string}): boolean {
-  return ack?.ok === true && ack.retryScheduled !== true && ack.integrityRejected !== true &&
-    ack.requestId === request.requestId && ack.assetId === request.assetId;
 }
 
 async function processClip(service: V102Service, request: any) {
