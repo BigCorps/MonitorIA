@@ -48,7 +48,18 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  select set_config('test.role','service_role',false);
  `);
  stage="migrations";
- for(const file of ["20261127004100_daily_report_state.sql","20261127010000_daily_report_worker.sql"])await db.exec(readFileSync(new URL("../supabase/migrations/"+file,import.meta.url),"utf8"));
+ for(const file of ["20261127004100_daily_report_state.sql","20261127010000_daily_report_worker.sql"]){
+  const migration=readFileSync(new URL("../supabase/migrations/"+file,import.meta.url),"utf8");
+  try{await db.exec(migration);}catch(err){
+   const e=err as {position?:string;internalPosition?:string;message?:string};
+   const line=e.position?migration.slice(0,Number(e.position)-1).split("\n").length:0;
+   // Only synthetic schema/function identifiers and numbers, not query text.
+   const known=["range_agg","tstzrange","gen_random_uuid","daily_report_fiscal_coverage","daily_report_claim_run","daily_report_finish_run","daily_report_claim_delivery","daily_report_confirm_delivery","daily_report_finish_delivery","daily_report_history","daily_report_push_bindings","current_session_meets_mfa_policy","aviso_expected_push_origin","is_org_member","user_effective_mfa_required","require_monitoria_service_role","auth.uid","operator does not exist"];
+   const name=known.find(k=>e.message?.includes(k))??"unknown";
+   console.log("daily-report-migration="+(file.includes("_state")?"state":"worker")+" line="+line+" internal="+(Number(e.internalPosition)||0)+" identifier="+name);
+   throw err;
+  }
+ }
  stage="fiscal-coverage";
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[org]),true);
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[other]),false);
