@@ -35,9 +35,9 @@ test("primeiro acesso mostra opções de instalação junto do código", async (
 test("download oficial usa release versionada atual", () => {
   assert.equal(CURRENT_AGENT_VERSION, "1.0.6");
   assert.equal(installerUrlFor("windows"), DEFAULT_INSTALLER_URLS.windows);
-  assert.match(installerUrlFor("windows"), /rc-v109-339046a946a8-/);
-  assert.match(installerUrlFor("linux-x64"), /rc-v109-339046a946a8-/);
-  assert.match(installerUrlFor("linux-arm64"), /rc-v109-339046a946a8-/);
+  assert.equal(installerUrlFor("windows"), "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/rc-v109-339046a946a8-windows-247/MonitorIA-Setup.exe");
+  assert.equal(installerUrlFor("linux-x64"), "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/rc-v109-339046a946a8-linux-x64/monitoria-agent-linux-x64-1.0.9.tar.gz");
+  assert.equal(installerUrlFor("linux-arm64"), "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/rc-v109-339046a946a8-linux-arm64/monitoria-agent-linux-arm64-1.0.9.tar.gz");
   assert.doesNotMatch(installerUrlFor("windows"), /\/releases\/latest\/download\//);
 });
 

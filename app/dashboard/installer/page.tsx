@@ -200,7 +200,7 @@ export default async function InstallerPage() {
                 <ul>
                   <li>Instalação da MonitorIA sem privilégio administrativo.</li>
                   <li>Ícone de status na bandeja do Windows.</li>
-                  <li>Atualizações seguem o canal da Microsoft Store.</li>
+                  <li>Consulte a versão disponível na Microsoft Store para instalar a atualização.</li>
                 </ul>
 
                 {workspace.storeDistribution.available &&
@@ -218,7 +218,7 @@ export default async function InstallerPage() {
                     <strong>Em preparação para a Microsoft Store</strong>
                     <p>
                       Este botão será liberado somente depois da aprovação da
-                      versão 1.0.3 pela Microsoft.
+                      nova publicação pela Microsoft.
                     </p>
                   </div>
                 )}
