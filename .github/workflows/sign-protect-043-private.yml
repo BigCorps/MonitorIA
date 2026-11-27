@@ -1,0 +1,147 @@
+name: Sign qualified Protect 0.4.3 in private MonitorIA
+
+on:
+  push:
+    branches: [feature/monitoria-protect]
+    paths: ['build-requests/protect-private-sign-043.txt']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protect-windows-043-distribution
+  cancel-in-progress: false
+
+env:
+  MONITORIA_SOURCE_SHA: 38c09aa4c97c189c726dc265b14742614b22722b
+  PROTECT_DRAFT_TAG: protect-windows-0.4.3-homologacao
+
+jobs:
+  sign:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private && github.ref == 'refs/heads/feature/monitoria-protect'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+
+      - name: Verify approved Downloads run and recover its original package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          PROTECT_QA_ARTIFACT_KEY: ${{ secrets.PROTECT_QA_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::MONITORIA_DOWNLOADS_PUBLISH_TOKEN is unavailable"; exit 1; }
+          test -n "$PROTECT_QA_ARTIFACT_KEY" || { echo "::error::PROTECT_QA_ARTIFACT_KEY is unavailable in private MonitorIA"; exit 1; }
+          repo=BigCorps/MonitorIA-Downloads
+          run=46040317019
+          artifact=15220385110
+          expected=sha256:5b0808f9edc83fa832ad432011d9075cba5d71f98b6963c877679f37d6b49183
+          gh api -X GET "repos/$repo/actions/runs/$run" --jq '[.conclusion,.head_branch,.path,.head_sha] | @tsv' > qa-run.tsv ||
+            { echo "::error::The Downloads token needs Actions read access to recover the approved run"; exit 1; }
+          IFS=$'\t' read -r conclusion branch workflow head < qa-run.tsv
+          [[ "$conclusion" == success && "$branch" == ci/protect-windows-043 && "$workflow" == .github/workflows/qualify-protect-windows-043.yml && "$head" == 2041e0054d76ae84105da30e4a15c91e79861c96 ]]
+          metadata="$(gh api -X GET "repos/$repo/actions/artifacts/$artifact" --jq '[.name,.digest,.workflow_run.id,.expired] | @tsv')"
+          IFS=$'\t' read -r name digest artifact_run expired <<< "$metadata"
+          [[ "$name" == protect-qualified-candidate && "$digest" == "$expected" && "$artifact_run" == "$run" && "$expired" == false ]]
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          gh api -X GET "repos/$repo/actions/artifacts/$artifact/zip" > approved.zip
+          printf '%s  approved.zip\n' "${expected#sha256:}" | sha256sum --check
+          mkdir recovered
+          unzip -p approved.zip protect-candidate.tar.gz.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PROTECT_QA_ARTIFACT_KEY | tar -xzf - -C recovered
+          cd recovered
+          test "$(cat source.sha)" = "$MONITORIA_SOURCE_SHA"
+          sha256sum --check candidate.sha256
+          mv MonitorIA-Protect-Piloto-Setup.exe ..
+          cd ..
+          rm -rf approved.zip recovered
+
+      - name: Verify Downloads repository access before signing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: |
+          gh api repos/BigCorps/MonitorIA-Downloads/releases --jq 'length' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'The Downloads publish token could not access releases.' }
+
+      - name: Check out the qualified source for final validation
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ env.MONITORIA_SOURCE_SHA }}
+          path: private-src
+          persist-credentials: false
+
+      - name: Initialize existing SSL.com CodeSignTool
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b
+        with:
+          command: --version
+          environment_name: PROD
+
+      - name: Sign qualified installer and verify Authenticode timestamp
+        shell: pwsh
+        working-directory: private-src
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          MONITORIA_SIGN_CONTEXT: protect-windows-043-homologacao
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-Piloto-Setup.exe'
+          $log = Join-Path $env:RUNNER_TEMP 'protect-sign.log'
+          $required = @('ESIGNER_USERNAME','ESIGNER_PASSWORD','ESIGNER_CREDENTIAL_ID','ESIGNER_TOTP_SECRET')
+          $missing = @($required | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
+          if ($missing.Count) { throw ('Downloads signing configuration unavailable: ' + ($missing -join ', ')) }
+          $signTool = $env:CODE_SIGN_TOOL_PATH
+          if (-not $signTool) { $signTool = $env:CODESIGNTOOL_PATH }
+          if (-not $signTool -or -not (Test-Path -LiteralPath (Join-Path $signTool 'CodeSignTool.bat'))) {
+            throw 'The SSL.com action did not make its Windows CLI available.'
+          }
+          try {
+            & ./scripts/sign-inno-authenticode.ps1 $candidate *> $log
+            $signature = Get-AuthenticodeSignature -LiteralPath $candidate
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'Authenticode verification failed.' }
+          } catch {
+            # The helper invokes vendor code with credentials. Never print its transcript.
+            $message = $_.Exception.Message
+            if ($message -match '\(exit (-?[0-9]+)\)') { $reason = "vendor exit code $($Matches[1])" }
+            elseif ($message -match 'carimbo de tempo') { $reason = 'timestamp missing' }
+            elseif ($message -match 'Authenticode') { $reason = 'Authenticode verification failed' }
+            else { $reason = 'the signing helper stopped before producing a verifiable executable' }
+            throw "SSL.com signing failed: $reason. No release was staged."
+          }
+          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+
+      - name: Qualify signed installer under native Windows PowerShell 5.1
+        shell: powershell
+        working-directory: private-src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-Piloto-Setup.exe'
+          $previous = (Resolve-Path 'protect/pilot/artifacts/MonitorIA-Protect-Piloto-Setup.exe').Path
+          $log = Join-Path $env:RUNNER_TEMP 'protect-signed-qa.log'
+          try {
+            & ./protect/pilot/qa/Test-WindowsPackage.ps1 -Setup $candidate -PreviousSetup $previous *> $log
+            Get-Content -LiteralPath $log | Select-String '^Installed and upgraded, parsed with'
+            $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host "Signed installer SHA-256: $hash"
+            Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt') -Value "$hash  MonitorIA-Protect-Piloto-Setup.exe" -Encoding ASCII
+          } catch { throw 'Signed package failed final qualification. Nothing was published.' }
+          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+
+      - name: Stage signed installer as an unpublished Downloads draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-Piloto-Setup.exe'
+          $hash = Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt'
+          gh release create $env:PROTECT_DRAFT_TAG $exe $hash --repo BigCorps/MonitorIA-Downloads --target 2041e0054d76ae84105da30e4a15c91e79861c96 --draft --prerelease --title 'MonitorIA Protect 0.4.3 - homologação' --notes 'Candidato experimental para a Loja de Serviços. Distribuição restrita em rascunho.'
+          if ($LASTEXITCODE -ne 0) { throw 'Downloads draft creation failed.' }
