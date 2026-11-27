@@ -7,6 +7,14 @@ on:
         description: Verificar acesso e execução privada sem compilar ou assinar
         type: boolean
         default: true
+      recovery_run_id:
+        description: Run privado que produziu o instalador assinado
+        type: string
+        required: false
+      recovery_draft_id:
+        description: ID do Draft residual, caso já tenha sido criado
+        type: string
+        required: false
       approved_sha:
         description: SHA privado aprovado para a campanha RC.1
         type: string
@@ -14,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: monitoria-vip-mosaic-windows-rc1
@@ -49,6 +58,7 @@ jobs:
           show-progress: false
 
       - name: Check Draft availability
+        if: inputs.recovery_draft_id == ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
@@ -81,34 +91,34 @@ jobs:
         with:
           node-version: '22'
       - name: Retrieve pinned Windows dependencies
-        if: inputs.preflight_only == false
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/get-vip-mosaic-rc1-dependencies.ps1 (Join-Path $env:VIP_RC_WORK dependencies)
 
       - name: Build the VIP desktop application
-        if: inputs.preflight_only == false
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw "VIP dependency install failed." }
           ./scripts/build-vip-mosaic-rc1.ps1 compile $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN
 
       - name: Validate Windows media and capture contracts
-        if: inputs.preflight_only == false
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         run: |
           $env:MONITORIA_VIP_TEST_FFMPEG = Join-Path $env:VIP_RC_WORK 'payload/tools/ffmpeg.exe'
           $env:MONITORIA_VIP_TEST_FFPROBE = Join-Path $env:VIP_RC_WORK 'payload/tools/ffprobe.exe'
           node --import tsx --test test/agent-vip-mosaic.test.ts test/agent-vip-mosaic-evidence.test.ts test/vip-mosaic-fixed-capture.test.ts test/vip-mosaic-verified-capture.test.ts test/vip-mosaic-pairing.test.ts test/vip-mosaic-operational-delivery.test.ts
 
       - name: Initialize SSL.com CodeSignTool
-        if: inputs.preflight_only == false
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
         with:
           command: --version
           environment_name: PROD
 
       - name: Sign and test the independent installer
-        if: inputs.preflight_only == false
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
           ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
@@ -121,7 +131,7 @@ jobs:
           } catch { throw "VIP signing or installer packaging failed." }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
       - name: Verify clean Windows install, OCR and signed uninstaller
-        if: inputs.preflight_only == false
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         run: |
           $install = Join-Path $env:VIP_RC_WORK installed
           $setup = Join-Path $env:VIP_RC_WORK 'release/MonitorIA-VIP-Setup.exe'
@@ -152,6 +162,41 @@ jobs:
           $process = Start-Process -FilePath $uninstaller[0].FullName -PassThru -Wait -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
           if ($process.ExitCode -ne 0) { throw 'VIP uninstall failed.' }
 
+      - name: Preserve verified installer for private recovery
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vip-rc1-signed-${{ github.sha }}
+          path: |
+            ${{ env.VIP_RC_WORK }}/release/MonitorIA-VIP-Setup.exe
+            ${{ env.VIP_RC_WORK }}/release/RELEASE-MANIFEST.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Recover the verified installer from the original private run
+        if: inputs.preflight_only == false && inputs.recovery_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RUN: ${{ inputs.recovery_run_id }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RECOVERY_RUN -cnotmatch '^[0-9]+$') { throw 'Invalid run ID.' }
+          $run = gh api "repos/BigCorps/MonitorIA/actions/runs/$env:RECOVERY_RUN" | ConvertFrom-Json
+          if ($run.head_sha -cne $env:GITHUB_SHA -or $run.path -cne '.github/workflows/release-vip-mosaic-windows-rc1.yml' -or
+              $run.event -cne 'workflow_dispatch' -or $run.status -cne 'completed' -or
+              $run.head_repository.full_name -cne 'BigCorps/MonitorIA' -or $run.conclusion -cne 'failure') {
+            throw 'Unexpected source run.'
+          }
+          $releasePath = Join-Path $env:VIP_RC_WORK release
+          gh run download $env:RECOVERY_RUN --repo BigCorps/MonitorIA --name "vip-rc1-signed-$env:GITHUB_SHA" --dir $releasePath
+          $setup = Join-Path $releasePath 'MonitorIA-VIP-Setup.exe'
+          $manifest = Get-Content -LiteralPath (Join-Path $releasePath 'RELEASE-MANIFEST.json') -Raw | ConvertFrom-Json
+          $signature = Get-AuthenticodeSignature -LiteralPath $setup
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+              $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLowerInvariant() -cne $manifest.authenticode.signerSha256) {
+            throw 'Recovered Authenticode signature invalid.'
+          }
+
       - name: Restrict the verified package to a Downloads Draft
         if: inputs.preflight_only == false
         id: stage
@@ -160,7 +205,15 @@ jobs:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
           MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
-        run: bash scripts/stage-vip-mosaic-rc1-draft.sh stage "$VIP_RC_WORK/release"
+          RECOVERY_DRAFT: ${{ inputs.recovery_draft_id }}
+          RECOVERY_RUN: ${{ inputs.recovery_run_id }}
+        run: |
+          if [[ -n "$RECOVERY_DRAFT" ]]; then
+            [[ "$RECOVERY_RUN" =~ ^[0-9]+$ && "$RECOVERY_DRAFT" =~ ^[0-9]+$ ]]
+            bash scripts/stage-vip-mosaic-rc1-draft.sh resume "$VIP_RC_WORK/release" "$RECOVERY_DRAFT"
+          else
+            bash scripts/stage-vip-mosaic-rc1-draft.sh stage "$VIP_RC_WORK/release"
+          fi
 
       - name: Clean temporary files
         if: always()
