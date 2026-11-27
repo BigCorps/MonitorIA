@@ -1,0 +1,29 @@
+name: MonitorIA v109 download and onboarding regression validation
+on:
+  push:
+    branches: [codex/agent-v109-stability]
+    paths: ['.github/workflows/validate-v109-download-rollout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v109-download-rollout-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.actor == 'BigCorps' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify rollout and Android policy without production secrets
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          ./node_modules/.bin/tsc --noEmit
+          node --import tsx --test test/agent-v109-download-rollout.test.ts test/agent-0104-download-gate.test.ts test/agent-0105-site-github-rollout.test.ts test/first-access-guidance.test.ts test/integration-installer.test.ts test/android-conventional-agent.test.ts test/trial-live-agent-installation.test.ts test/onboarding-dual-route.test.ts test/vip-gate2.test.ts
