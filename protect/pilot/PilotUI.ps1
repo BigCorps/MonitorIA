@@ -20,17 +20,19 @@ $form.StartPosition = 'CenterScreen'
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
 $form.ForeColor = [Drawing.ColorTranslator]::FromHtml('#112E2B')
 $form.Font = [Drawing.Font]::new('Segoe UI', 10)
-$form.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico'))
+$pilotIcon = $null
+try { $pilotIcon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')); $form.Icon = $pilotIcon }
+catch { $form.Icon = [Drawing.SystemIcons]::Application }
 
 $logo = [Windows.Forms.PictureBox]::new()
 $logo.SetBounds(24, 20, 52, 52)
 $logo.SizeMode = 'Zoom'
-$logo.Image = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'monitoria-logo.png'))
+try { $logo.Image = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'monitoria-logo.png')) } catch {}
 $form.Controls.Add($logo)
 
 $title = [Windows.Forms.Label]::new()
 $title.SetBounds(86, 20, 390, 34)
-$title.Font = [Drawing.Font]::new('Segoe UI', 20, 'Bold')
+$title.Font = [Drawing.Font]::new('Segoe UI', 20, [Drawing.FontStyle]::Bold)
 $title.Text = 'MonitorIA Protect'
 $form.Controls.Add($title)
 
@@ -50,7 +52,7 @@ $form.Controls.Add($summary)
 
 $historyTitle = [Windows.Forms.Label]::new()
 $historyTitle.SetBounds(24, 408, 420, 26)
-$historyTitle.Font = [Drawing.Font]::new('Segoe UI', 12, 'Bold')
+$historyTitle.Font = [Drawing.Font]::new('Segoe UI', 12, [Drawing.FontStyle]::Bold)
 $historyTitle.Text = 'Acontecimentos'
 $form.Controls.Add($historyTitle)
 
@@ -387,7 +389,7 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = '0.4.1'
+            version = '0.4.2'
             parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 4; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
             devices = @(foreach ($reading in $status.devices) {
                 @{ id = $reading.device; status = $reading.status; absentSeconds = $reading.absentAfter
@@ -518,6 +520,6 @@ $tray.Dispose()
 $trayMenu.Dispose()
 $scanTimer.Dispose()
 $timer.Dispose()
-$logo.Image.Dispose()
-$form.Icon.Dispose()
+if ($logo.Image) { $logo.Image.Dispose() }
+if ($pilotIcon) { $pilotIcon.Dispose() }
 $form.Dispose()
