@@ -35,7 +35,14 @@ class Backend(private val identity:JSONObject):AgentTransport {
         private val client=OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(40,TimeUnit.SECONDS).callTimeout(50,TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
         private val completionClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
-        fun cancelPending(){client.dispatcher.cancelAll()}
+        private val controlClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+        internal fun controlPath(path:String):Boolean =
+            path=="/api/agent/android/config" || path=="/api/agent/heartbeat" ||
+                Regex("^/api/agent/cameras/[a-fA-F0-9-]{36}/(status|session)$").matches(path) ||
+                Regex("^/api/agent/android/cameras/[a-fA-F0-9-]{36}/events$").matches(path)
+        // Cancel only the ordinary control lane; never interrupt a fiscal ACK.
+        fun cancelControlPending(){controlClient.dispatcher.cancelAll()}
+        fun cancelPending(){client.dispatcher.cancelAll();cancelControlPending()}
         internal fun exchange(origin:String,path:String,body:ByteArray?,token:String?=null,
                      proof:String?=null,timeoutMs:Long?=null,mediaCompletion:Boolean=false,
                      setupImage:SetupCameraImage?=null):JSONObject {
@@ -53,7 +60,7 @@ class Backend(private val identity:JSONObject):AgentTransport {
             val http=if(timeoutMs!=null) {
                 require(timeoutMs in 1..FiscalMediaWorkPolicy.VISUAL_POST_MAX_MS)
                 client.newBuilder().callTimeout(timeoutMs,TimeUnit.MILLISECONDS).build()
-            } else if(mediaCompletion)completionClient else client
+            } else if(mediaCompletion)completionClient else if(controlPath(path))controlClient else client
             http.newCall(b.build()).execute().use { response ->
                 if(response.code==401) throw SecurityException("authorization_paused")
                 if(response.code==403) throw AgentOperationForbidden()
