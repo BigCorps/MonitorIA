@@ -247,6 +247,7 @@ async function sendQueuedEntry(service: V102Service, entry: any) {
     await submitCameraEventV102(config.apiBaseUrl, token, entry.event, ffmpegPath);
     await service.queue.complete(entry.id, entry.leaseToken);
     service.__v102EventsSentTotal = Number(service.__v102EventsSentTotal ?? 0) + 1;
+    service.__v109LastEventAckAt = new Date().toISOString();
     service.logger.info(`Evento ${entry.id} entregue e persistido pelo backend 1.0.2.`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -448,6 +449,11 @@ async function jsonRequest(
   });
 }
 
+export function isConfirmedClipAckV109(ack: any, request: {requestId: string; assetId: string}): boolean {
+  return ack?.ok === true && ack.retryScheduled !== true && ack.integrityRejected !== true &&
+    ack.requestId === request.requestId && ack.assetId === request.assetId;
+}
+
 async function processClip(service: V102Service, request: any) {
   const config = service.config;
   const token = service.token;
@@ -466,7 +472,7 @@ async function processClip(service: V102Service, request: any) {
     const uploaded = await uploadClipToSignedUrl(request.signedUrl, built.path);
     const integrationCamera=service.cameras.find((camera: any)=>camera.id===request.cameraId);
     const timingProvenance=await integrationClipInspection({enabled:process.env.MONITORIA_INTEGRATIONS_EXPERIMENTAL === "true",assignment:integrationCamera?.integrationCaptureAssignment,cameraId:request.cameraId,filePath:built.path,runId:request.requestId,mediaSha256:uploaded.contentSha256});
-    await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
+    const confirmation = await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
       body: JSON.stringify({
         status: "ready",
@@ -487,6 +493,10 @@ async function processClip(service: V102Service, request: any) {
         errorMessage: null,
       }),
     });
+    if (!isConfirmedClipAckV109(confirmation, request)) {
+      service.__v109LastClipFailure = { code: "completion_unconfirmed", at: new Date().toISOString() };
+      return; // Server may already have scheduled a retry; never release sources.
+    }
     // Optional PDV path; never widens the ordinary event/image contract.
     const assignment=integrationCamera?.integrationCaptureAssignment;
     if(pdvCaptureMode(process.env)==="common_clip" && assignment){
@@ -498,12 +508,14 @@ async function processClip(service: V102Service, request: any) {
       void tickPdvOutbox(service);
     }
     service.__v102ClipsSentTotal = Number(service.__v102ClipsSentTotal ?? 0) + 1;
+    service.__v109LastClipAckAt = new Date().toISOString();
     if (request.agentEventId) {
       await buffer.removePreservedClip(String(request.agentEventId)).catch(() => undefined);
     }
     service.logger.info(`Vídeo do acontecimento ${request.eventId} enviado (${built.transcoded ? "H.264 comprimido" : "H.264 passthrough"}).`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    service.__v109LastClipFailure = { code: message.startsWith("clip_incomplete_coverage") ? "incomplete_coverage" : message.includes("não possui segmentos") ? "timeline_missing_segments" : "generation_or_upload_failed", at: new Date().toISOString() };
     service.logger.warn(`Vídeo independente falhou e será tentado novamente: ${message}`);
     await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
@@ -542,7 +554,7 @@ async function processClip(service: V102Service, request: any) {
 
 async function tickClipsV102(this: V102Service) {
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token) return;
-  if (!["1.0.7", "1.0.8"].includes(getReportedRuntimeVersion() ?? "")) return claimClipsV102(this);
+  if (!["1.0.7", "1.0.8", "1.0.9"].includes(getReportedRuntimeVersion() ?? "")) return claimClipsV102(this);
   if (this.__v107ClipPollBusy) return;
   this.__v107ClipPollBusy = true;
   try {
