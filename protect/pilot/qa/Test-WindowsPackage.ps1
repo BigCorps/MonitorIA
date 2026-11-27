@@ -36,6 +36,12 @@ $mac = '00-01-02-03-04-05'
 try {
     Install-Package (Resolve-Path $PreviousSetup).Path
     Stop-PilotWindow
+    $oldErrors = $null
+    $oldTokens = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $install 'Protect.ps1'), [ref]$oldTokens, [ref]$oldErrors)
+    foreach ($parseError in @($oldErrors | Select-Object -First 3)) {
+        Write-Host ("Previous package parser: {0}:{1} {2}" -f $parseError.Extent.StartLineNumber, $parseError.Extent.StartColumnNumber, $parseError.ErrorId)
+    }
     Save-Json @{ device = $legacyId; index = 7; ip = '192.168.1.33'; prefix = 24; gateway = '192.168.1.1'
         gatewayMac = '00-12-34-56-78-90'; lastIp = '192.168.1.8'; mac = $mac; name = 'Existing terminal'; absentAfter = 60
     } (Join-Path $data 'config.json')

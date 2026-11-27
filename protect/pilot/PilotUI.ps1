@@ -12,6 +12,7 @@ $statusPath = Join-Path $root 'status.json'
 $eventPath = Join-Path $root 'events.jsonl'
 $actionsPath = Join-Path $root 'actions.jsonl'
 $testHistoryPath = Join-Path $root 'tests.jsonl'
+$uiHistoryPath = Join-Path $root 'ui-errors.jsonl'
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'MonitorIA Protect · Piloto'
 $form.Size = [Drawing.Size]::new(850, 755)
@@ -154,12 +155,33 @@ function Stamp($value) {
 }
 
 function Read-ProtectHistory([int]$Limit = 500) {
-    foreach ($path in @($eventPath, $actionsPath, $testHistoryPath)) {
+    $legacyDevice = $null
+    $legacyPath = Join-Path $root 'config.json'
+    if (Test-Path -LiteralPath $legacyPath) {
+        $candidate = (Read-ProtectJson $legacyPath).device
+        $ids = @(Read-ProtectDevices $root | Select-Object -ExpandProperty device)
+        if ($candidate -in $ids) { $legacyDevice = $candidate }
+    }
+    foreach ($path in @($eventPath, $actionsPath, $testHistoryPath, $uiHistoryPath)) {
         if (-not (Test-Path -LiteralPath $path)) { continue }
         foreach ($line in @(Get-Content -LiteralPath $path -Tail $Limit)) {
-            try { ConvertFrom-Json -InputObject $line } catch {}
+            try {
+                $entry = ConvertFrom-Json -InputObject $line
+                if ($legacyDevice -and -not $entry.device -and $entry.kind -in @('absent','checking','returned','presence_reconfirmed','address_updated')) {
+                    $entry | Add-Member NoteProperty device $legacyDevice -Force
+                }
+                $entry
+            } catch {}
         }
     }
+}
+
+function Record-ProtectUiError([string]$Stage, $Failure) {
+    $entry = @{
+        at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = 'internal_error'; reason = $Stage
+        errorType = $Failure.Exception.GetType().Name; line = $Failure.InvocationInfo.ScriptLineNumber
+    }
+    try { Add-Content -LiteralPath $uiHistoryPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8 } catch {}
 }
 
 function Refresh-View {
@@ -303,6 +325,7 @@ $scanTimer.Add_Tick({
         } catch {
             if ($job.cancellation.IsCancellationRequested) { $progressLabel.Text = 'Busca cancelada.' }
             else {
+                Record-ProtectUiError 'identification' $_
                 $progressLabel.Text = 'A identificação foi interrompida.'
                 $message = $_.Exception.Message
                 if ($message.Length -gt 220 -or $message -match 'EndInvoke|ParseError|linha:|At line:') {
@@ -336,12 +359,8 @@ Add-Button 'Iniciar / reiniciar' 169 145 {
     try {
         if (-not @(Read-ProtectDevices $root).Count) { throw 'Identifique sua maquininha primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-        if ($scheduled) {
-            if ($scheduled.State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
-            Start-ScheduledTask -TaskName $task
-        } else {
-            & "$PSScriptRoot/Install-Task.ps1"
-        }
+        if ($scheduled -and $scheduled.State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
+        & "$PSScriptRoot/Install-Task.ps1"
     } catch { Show-Result $_.Exception.Message }
 }
 
@@ -392,7 +411,7 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = Get-ProtectSnapshot $root ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
-            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus }
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; line = $_.line }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }
