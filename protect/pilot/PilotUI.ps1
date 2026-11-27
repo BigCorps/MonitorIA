@@ -137,7 +137,10 @@ Add-Button 'Salvar diagnóstico' 450 148 {
                 } catch {}
             }
         }
+        $diagnosticPath = Join-Path $root 'identification.json'
+        $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
         $payload = @{
+            identification = $identification
             collectedAt = [DateTimeOffset]::UtcNow.ToString('o')
             windows = [Environment]::OSVersion.VersionString
             status = $status.status; lastDetection = $status.lastDetection; lastUpdate = $status.at

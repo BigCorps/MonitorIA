@@ -118,6 +118,8 @@ function Confirm-Network($Observed) {
 }
 
 if ($Mode -eq 'Identify') {
+    $attempt = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); result = 'network_check' }
+    Save-Json $attempt (Join-Path $root 'identification.json')
     $range = @(Get-NetworkRange $config)
     if ($config.gateway -notin $range) { throw 'Esta rede não é compatível com o piloto.' }
     $null = Read-Host 'Pegue a maquininha, confirme que está ligada e conectada ao Wi-Fi. Pressione Enter'
@@ -125,18 +127,70 @@ if ($Mode -eq 'Identify') {
     $config.gatewayMac = @($router.Keys)[0]
     if (-not $config.gatewayMac) { throw 'Não foi possível confirmar a rede. Verifique se os aparelhos podem se comunicar.' }
     $range = @($range | Where-Object { $_ -ne $config.gateway })
+    $first = Get-Observations $range
+    Confirm-Network (Get-Observations @($config.gateway))
     $baseline = Get-Observations $range
-    $null = Read-Host 'Desligue o Wi-Fi da maquininha ou desligue o equipamento. Mantenha os outros aparelhos ligados. Pressione Enter'
+    foreach ($id in @($baseline.Keys)) {
+        if (-not $first.ContainsKey($id)) { $baseline.Remove($id) }
+    }
+    $attempt = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); baseline = $baseline.Count }
+    function Set-IdentificationResult([string]$Result) {
+        $attempt.result = $Result
+        Save-Json $attempt (Join-Path $root 'identification.json')
+    }
+    if ($baseline.Count -eq 0) {
+        Set-IdentificationResult 'no_stable_devices'
+        throw 'O computador não detectou aparelhos estáveis nessa conexão. Confirme que a maquininha está no Wi-Fi da loja, com a tela ligada, e que o computador está na mesma rede. Evite a rede de convidados.'
+    }
+    Set-IdentificationResult 'baseline_ready'
+    $null = Read-Host 'Desligue só o Wi-Fi da maquininha ou desligue o equipamento. Aguarde alguns segundos. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $disconnected = Get-Observations $range
-    $null = Read-Host 'Ligue a maquininha ou reative o Wi-Fi. Aguarde a conexão e pressione Enter'
+    $missing = @($baseline.Keys | Where-Object { -not $disconnected.ContainsKey($_) })
+    if ($missing.Count) {
+        $rechecked = Get-Observations @($missing | ForEach-Object { $baseline[$_] })
+        foreach ($id in $rechecked.Keys) { $disconnected[$id] = $rechecked[$id] }
+    }
+    $missing = @($baseline.Keys | Where-Object { -not $disconnected.ContainsKey($_) })
+    $attempt.disappeared = $missing.Count
+    if ($missing.Count -eq 0) {
+        Set-IdentificationResult 'no_disappearance'
+        throw 'Nenhum aparelho deixou de aparecer. Confirme que o Wi-Fi da maquininha foi desligado de fato. Antes de tentar novamente, ligue a maquininha e mantenha a tela ativa.'
+    }
+    if ($missing.Count -gt 1) {
+        Set-IdentificationResult 'multiple_disappearances'
+        throw 'Mais de um aparelho deixou de responder. Ligue novamente a maquininha e repita em um momento em que os outros aparelhos possam permanecer ligados na mesma rede.'
+    }
+    $candidate = $missing[0]
+    $null = Read-Host 'Ligue novamente a maquininha. Aguarde o símbolo de Wi-Fi aparecer e mantenha a tela ligada. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $after = Get-Observations $range
-    $null = Read-Host 'Reinicie a maquininha, aguarde a conexão e pressione Enter'
+    if (-not $after.ContainsKey($candidate)) {
+        Confirm-Network (Get-Observations @($config.gateway))
+        $after = Get-Observations $range
+    }
+    if (-not $after.ContainsKey($candidate)) {
+        Set-IdentificationResult 'no_return'
+        throw 'O aparelho que sumiu ainda não voltou à rede. Verifique na maquininha se ela voltou ao Wi-Fi da loja. Depois repita a identificação.'
+    }
+    Set-IdentificationResult 'return_confirmed'
+    $null = Read-Host 'Reinicie a maquininha. Aguarde o símbolo de Wi-Fi aparecer novamente e mantenha a tela ligada. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $restarted = Get-Observations $range
+    if (-not $restarted.ContainsKey($candidate)) {
+        Confirm-Network (Get-Observations @($config.gateway))
+        $restarted = Get-Observations $range
+    }
+    if (-not $restarted.ContainsKey($candidate)) {
+        Set-IdentificationResult 'not_seen_after_restart'
+        throw 'A maquininha não foi reconhecida após reiniciar. Pode ter demorado para voltar ao Wi-Fi ou mudado de identificador. Confira a conexão e tente novamente.'
+    }
     $match = Find-ProtectMatch $baseline $disconnected $after $restarted
-    if (-not $match) { throw 'A identificação ficou ambígua ou o identificador mudou. Repita o procedimento. Ative a proteção somente após a identificação.' }
+    if (-not $match) {
+        Set-IdentificationResult 'private_identifier'
+        throw 'A maquininha usa um identificador de rede privado. O piloto ainda não consegue garantir o monitoramento desse aparelho.'
+    }
+    Set-IdentificationResult 'confirmed'
     $name = (Read-Host 'Nome da maquininha').Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
     $config.name = $name
