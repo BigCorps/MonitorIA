@@ -310,8 +310,9 @@ function Start-Identification([string]$Mode) {
     } catch { Show-Result $_.Exception.Message }
 }
 
-Add-Button 'Identificar maquininha' 16 145 { Start-Identification 'Identify' }
-Add-Button 'Busca automática' 611 192 { Start-Identification 'Discover' }
+Add-Button 'Identificar em lote' 16 126 { Start-Identification 'Batch' }
+Add-Button 'Identificar uma' 150 117 { Start-Identification 'Identify' }
+Add-Button 'Busca automática' 275 137 { Start-Identification 'Discover' }
 
 $scanTimer = [Windows.Forms.Timer]::new()
 $scanTimer.Interval = 140
@@ -358,7 +359,7 @@ $scanTimer.Add_Tick({
 })
 $scanTimer.Start()
 
-Add-Button 'Iniciar / reiniciar' 169 145 {
+Add-Button 'Iniciar / reiniciar' 420 123 {
     try {
         if (-not @(Read-ProtectDevices $root).Count) { throw 'Identifique sua maquininha primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
@@ -367,7 +368,7 @@ Add-Button 'Iniciar / reiniciar' 169 145 {
     } catch { Show-Result $_.Exception.Message }
 }
 
-$testButton = Add-Button 'Testar aviso' 322 120 {
+$testButton = Add-Button 'Testar aviso' 551 104 {
     try {
         $pairingPath = Join-Path $root 'pairing.txt'
         $paired = $false
@@ -406,7 +407,7 @@ $reconnect.Add_Click({
 })
 $testButton.ContextMenuStrip = $pairingMenu
 
-Add-Button 'Salvar diagnóstico' 450 148 {
+Add-Button 'Salvar diagnóstico' 663 140 {
     try {
         $dialog = [Windows.Forms.SaveFileDialog]::new()
         $dialog.Filter = 'Diagnóstico JSON (*.json)|*.json'

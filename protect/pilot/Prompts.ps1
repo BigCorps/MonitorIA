@@ -58,7 +58,7 @@ function Read-Host([string]$Prompt) {
     }
 }
 
-function Select-ProtectCandidates([object[]]$Choices) {
+function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
     if (-not $Choices.Count) { throw 'Não encontrei novos aparelhos com identificador estável nessa rede.' }
     $dialog = [Windows.Forms.Form]::new()
     try { $dialog.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')) } catch {}
@@ -68,6 +68,9 @@ function Select-ProtectCandidates([object[]]$Choices) {
     $instructions = [Windows.Forms.Label]::new()
     $instructions.SetBounds(16, 16, 510, 42)
     $instructions.Text = 'Marque os equipamentos que deseja proteger. O fabricante é uma sugestão. Para confirmar um aparelho específico, use a identificação assistida.'
+    if ($Batch) {
+        $instructions.Text = 'Confira os aparelhos que saíram e voltaram à rede. Todos estão marcados. Desmarque os que não deseja cadastrar.'
+    }
     $dialog.Controls.Add($instructions)
     $list = [Windows.Forms.CheckedListBox]::new()
     $list.SetBounds(16, 65, 505, 260)
@@ -75,12 +78,14 @@ function Select-ProtectCandidates([object[]]$Choices) {
     for ($i = 0; $i -lt $Choices.Count; $i++) {
         $maker = $Choices[$i].maker
         $label = if ($maker) { "Possível maquininha · $maker" } else { 'Equipamento desconhecido' }
-        $null = $list.Items.Add(("{0}. {1}" -f ($i + 1), $label))
+        if ($Batch -and -not $maker) { $label = 'Aparelho confirmado · fabricante desconhecido' }
+        $null = $list.Items.Add(("{0}. {1}" -f ($i + 1), $label), [bool]$Batch)
     }
     $dialog.Controls.Add($list)
     $add = [Windows.Forms.Button]::new()
     $add.SetBounds(356, 341, 165, 34)
     $add.Text = 'Cadastrar selecionados'
+    if ($Batch) { $add.Text = 'Cadastrar lote' }
     $add.DialogResult = 'OK'
     $dialog.AcceptButton = $add
     $dialog.Controls.Add($add)

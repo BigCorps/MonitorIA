@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/State.ps1"
 . "$PSScriptRoot/Inventory.ps1"
 
@@ -26,6 +26,30 @@ try {
     }
     Edit-ProtectDevices $root { param($inventory) $inventory | Where-Object { $_.device -ne $first.device } }
     if (@(Read-ProtectDevices $root).Count -ne 1) { throw 'Removal failed.' }
+    $third = New-ProtectDevice $net '00-01-02-03-04-07' '192.168.1.10' ''
+    $fourth = New-ProtectDevice $net '00-01-02-03-04-08' '192.168.1.11' ''
+    $local = '02-01-02-03-04-09'
+    $baseline = @{ $second.mac = $second.lastIp; $third.mac = $third.lastIp; $fourth.mac = $fourth.lastIp; $local = '192.168.1.12' }
+    $returned = $baseline.Clone()
+    $returned[$third.mac] = '192.168.1.13'
+    $found = @(Find-ProtectBatchCandidates $baseline @{} $returned $returned @($second.mac))
+    if ($found.Count -ne 2 -or $found[0].id -ne $third.mac -or $found[0].address -ne '192.168.1.13') {
+        throw 'Batch evidence failed to exclude registered or private identifiers, or failed to recognize an IP change.'
+    }
+    $incomplete = $returned.Clone()
+    $incomplete.Remove($fourth.mac)
+    if (@(Find-ProtectBatchCandidates $baseline @{} $returned $incomplete @($second.mac)).Count -ne 1) {
+        throw 'A return without a second fresh response was accepted.'
+    }
+    if (@(Find-ProtectBatchCandidates $baseline $baseline $returned $returned @()).Count -ne 0) {
+        throw 'A device that never disappeared was accepted.'
+    }
+    Edit-ProtectDevices $root { param($items) $items[0].name = 'Maquininha 01'; $items }
+    Add-ProtectDevices $root @($third, $fourth) -SequentialNames
+    $named = @(Read-ProtectDevices $root)
+    if (($named.name -join '|') -ne 'Maquininha 01|Maquininha 02|Maquininha 03') {
+        throw 'Batch enrollment did not preserve existing names and assign unique sequential names.'
+    }
     Edit-ProtectDevices $root { param($inventory) }
     if (@(Read-ProtectDevices $root).Count -ne 0) { throw 'Removed legacy device was restored.' }
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }

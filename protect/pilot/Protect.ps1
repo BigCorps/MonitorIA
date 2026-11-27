@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush', 'Pair', 'Discover')][string]$Mode = 'Identify',
+    [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush', 'Pair', 'Discover', 'Batch')][string]$Mode = 'Identify',
     [string]$PairingCode,
     [switch]$Graphic,
     [hashtable]$Progress,
@@ -139,7 +139,7 @@ if ($Mode -eq 'Status') {
 }
 
 if ($Mode -ne 'TestPush' -and -not ('ProtectNetwork' -as [type])) { Add-Type -Path "$PSScriptRoot/Network.cs" }
-if ($Mode -in @('Identify', 'Discover')) {
+if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $networks = @(Get-NetIPConfiguration | Where-Object {
         $_.NetAdapter.Status -eq 'Up' -and $_.IPv4Address -and $_.IPv4DefaultGateway
     })
@@ -201,7 +201,7 @@ function Confirm-Network($Observed) {
     if ($Observed[$config.gatewayMac] -ne $config.gateway) { throw 'Não foi possível verificar a rede autorizada. Repita quando ela estiver estável.' }
 }
 
-if ($Mode -in @('Identify', 'Discover')) {
+if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $attempt = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); result = 'network_check' }
     Save-Json $attempt (Join-Path $root 'identification.json')
     $range = @(Get-NetworkRange $config)
@@ -252,6 +252,74 @@ if ($Mode -in @('Identify', 'Discover')) {
         })
         Add-ProtectDevices $root $new
         Set-IdentificationResult 'confirmed'
+        return
+    }
+
+    if ($Mode -eq 'Batch') {
+        $expected = Read-Host 'Quantas maquininhas novas você vai cadastrar? Deixe as já protegidas ligadas.'
+        if ($expected -notmatch '^[1-9][0-9]{0,2}$' -or [int]$expected -gt $baseline.Count) {
+            throw 'Informe a quantidade de maquininhas novas detectáveis na rede.'
+        }
+        $registered = @($existing | ForEach-Object { $_.mac })
+        $before = @{}
+        foreach ($id in $baseline.Keys) { if ($id -notin $registered) { $before[$id] = $baseline[$id] } }
+        if ($before.Count -lt [int]$expected) { throw 'Há menos aparelhos novos detectados do que o lote informado.' }
+        $null = Read-Host 'Desligue o Wi-Fi de todas as maquininhas novas do lote. Mantenha as já protegidas ligadas. Pressione Enter'
+        Confirm-Network (Get-Observations @($config.gateway))
+        $off = Get-Observations @($baseline.Values) 'Identificando os aparelhos que saíram da rede'
+        Confirm-Network (Get-Observations @($config.gateway))
+        $missing = @($before.Keys | Where-Object { -not $off.ContainsKey($_) })
+        if ($missing.Count) {
+            $rechecked = Get-Observations @($missing | ForEach-Object { $before[$_] }) 'Confirmando as desconexões'
+            foreach ($id in $rechecked.Keys) { $off[$id] = $rechecked[$id] }
+        }
+        Confirm-Network (Get-Observations @($config.gateway))
+        $missing = @($before.Keys | Where-Object { -not $off.ContainsKey($_) })
+        $attempt.disappeared = $missing.Count
+        if ($missing.Count -ne [int]$expected) {
+            Set-IdentificationResult 'batch_disappearance_ambiguous'
+            throw 'A quantidade de aparelhos que saíram da rede difere do lote informado. Religue o Wi-Fi e repita o processo.'
+        }
+
+        $null = Read-Host 'Religue o Wi-Fi de todas as maquininhas do lote. Aguarde voltarem à rede. Pressione Enter'
+        Confirm-Network (Get-Observations @($config.gateway))
+        $returned = Get-Observations @($range) 'Procurando o retorno das maquininhas'
+        Confirm-Network (Get-Observations @($config.gateway))
+        $returnedAddresses = @($missing | Where-Object { $returned.ContainsKey($_) } | ForEach-Object { $returned[$_] })
+        $confirmed = @{}
+        if ($returnedAddresses.Count) {
+            $confirmed = Get-Observations $returnedAddresses 'Confirmando respostas recentes do lote'
+        }
+        Confirm-Network (Get-Observations @($config.gateway))
+        $candidates = @(Find-ProtectBatchCandidates $before $off $returned $confirmed $registered)
+        $attempt.returned = $candidates.Count
+        if ($candidates.Count -ne [int]$expected) {
+            Set-IdentificationResult 'batch_return_ambiguous'
+            throw 'Não foi possível confirmar o retorno de todo o lote com identificadores estáveis. Confira o Wi-Fi das maquininhas e repita.'
+        }
+        $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
+        foreach ($item in $candidates) {
+            $prefix = $item.id.Substring(0, 8)
+            $maker = $vendors | Where-Object { $_.prefix -eq $prefix } | Select-Object -First 1
+            $item | Add-Member NoteProperty maker $maker.manufacturer
+        }
+        $chosen = @(Select-ProtectCandidates $candidates -Batch)
+        if (-not $chosen.Count) { Set-IdentificationResult 'batch_cancelled'; return }
+        $Cancellation.ThrowIfCancellationRequested()
+        Confirm-Network (Get-Observations @($config.gateway))
+        $final = Get-Observations @($chosen | ForEach-Object { $_.address }) 'Validando os aparelhos selecionados'
+        Confirm-Network (Get-Observations @($config.gateway))
+        foreach ($item in $chosen) {
+            if (-not $final.ContainsKey($item.id)) {
+                Set-IdentificationResult 'batch_changed_during_review'
+                throw 'Um aparelho selecionado saiu da rede durante a conferência. Religue o Wi-Fi e repita a identificação.'
+            }
+        }
+        $Cancellation.ThrowIfCancellationRequested()
+        $new = @(foreach ($item in $chosen) { New-ProtectDevice $config $item.id $final[$item.id] '' })
+        Add-ProtectDevices $root $new -SequentialNames
+        $attempt.registered = $new.Count
+        Set-IdentificationResult 'batch_confirmed'
         return
     }
 

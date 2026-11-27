@@ -108,9 +108,12 @@ try {
         $modal = [Windows.Forms.Application]::OpenForms | Select-Object -Last 1
         if (-not $modal -or -not $modal.Modal) { return }
         $script:dialogCheck++
-        if ($script:dialogCheck -eq 3) { $modal.CancelButton.PerformClick(); return }
+        if ($script:dialogCheck -eq 4) { $modal.CancelButton.PerformClick(); return }
         $picker = $modal.Controls | Where-Object { $_ -is [Windows.Forms.CheckedListBox] } | Select-Object -First 1
-        if ($picker) {
+        if ($picker -and $script:dialogCheck -eq 3) {
+            $script:batchPreselected = $picker.CheckedItems.Count -eq 2
+            $picker.SetItemChecked(1, $false)
+        } elseif ($picker) {
             $picker.SetItemChecked(0, $true)
             $picker.SetItemChecked(1, $true)
         }
@@ -121,10 +124,14 @@ try {
         $null = Read-Host 'Confirme a identificação. Pressione Enter'
         $selected = @(Select-ProtectCandidates @(@{ maker = 'A'; id = 'a' }, @{ maker = 'B'; id = 'b' }))
         if ($selected.Count -ne 2) { throw 'Automatic candidate dialog did not return both checked devices.' }
+        $batch = @(Select-ProtectCandidates @(@{ maker = 'A'; id = 'a' }, @{ maker = 'B'; id = 'b' }) -Batch)
+        if (-not $script:batchPreselected -or $batch.Count -ne 1 -or $batch[0].id -ne 'a') {
+            throw 'Batch confirmation dialog did not honour the reviewed selection.'
+        }
         $cancelled = $false
         try { $null = Read-Host 'Cancele a identificação. Pressione Enter' }
         catch { if ($_.Exception.Message -ne 'Identificação cancelada.') { throw }; $cancelled = $true }
-        if (-not $cancelled -or $script:dialogCheck -ne 3) { throw 'Installed dialog button qualification failed.' }
+        if (-not $cancelled -or $script:dialogCheck -ne 4) { throw 'Installed dialog button qualification failed.' }
     } finally { $dialogTimer.Dispose() }
 
     . "$install/State.ps1"
@@ -145,6 +152,9 @@ try {
     $encrypted = Read-ProtectJson $credentialPath
     if ($encrypted -match 'db31b17d' -or -not (ConvertTo-SecureString $encrypted)) { throw 'Pairing credential was not protected with DPAPI.' }
     Remove-Item -LiteralPath $credentialPath
+
+    & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File "$source/Test-Batch.ps1"
+    if ($LASTEXITCODE -ne 0) { throw 'Batch enrollment or router-failure fixture failed.' }
 
     $engine = [PowerShell]::Create()
     try {

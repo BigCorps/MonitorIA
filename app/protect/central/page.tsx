@@ -137,6 +137,23 @@ export default async function ProtectCentral({
           <button className={styles.primary} type="submit">Criar estabelecimento</button>
         </form>
       </section>}
+      <section className={styles.section}>
+        <h2>Identificar equipamentos no Windows</h2>
+        <div className={styles.grid}>
+          <article className={styles.card}>
+            <h3>Identificar em lote</h3>
+            <p>Informe quantas maquininhas novas vai cadastrar. Desligue e religue apenas o Wi-Fi dessas maquininhas quando o assistente pedir. Confira os aparelhos antes de cadastrar.</p>
+          </article>
+          <article className={styles.card}>
+            <h3>Identificar uma</h3>
+            <p>Desconecte e reconecte uma única maquininha para confirmar qual aparelho você tem em mãos.</p>
+          </article>
+          <article className={styles.card}>
+            <h3>Busca automática</h3>
+            <p>Use a lista de aparelhos detectados quando já souber quais deseja acompanhar.</p>
+          </article>
+        </div>
+      </section>
       {history.data?.length ? <section className={styles.section}>
         <h2>Pedidos recentes</h2>
         <ul className={styles.history}>

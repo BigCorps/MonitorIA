@@ -49,10 +49,19 @@ function New-ProtectDevice($Network, [string]$Mac, [string]$Address, [string]$Na
     }
 }
 
-function Add-ProtectDevices([string]$Root, [object[]]$NewDevices) {
+function Add-ProtectDevices([string]$Root, [object[]]$NewDevices, [switch]$SequentialNames) {
     Edit-ProtectDevices $Root {
         param($existing)
         $reference = @($existing + $NewDevices)[0]
+        if ($SequentialNames) {
+            $usedNames = @($existing | ForEach-Object { $_.name })
+            $number = 1
+            foreach ($device in $NewDevices) {
+                do { $label = 'Maquininha {0:D2}' -f $number; $number++ } while ($label -in $usedNames)
+                $device.name = $label
+                $usedNames += $label
+            }
+        }
         $seen = @{}
         foreach ($device in @($existing + $NewDevices)) {
             if (-not (Same-ProtectNetwork $reference $device)) { throw 'Use a mesma rede autorizada das maquininhas já cadastradas.' }

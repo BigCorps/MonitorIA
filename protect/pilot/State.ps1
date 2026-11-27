@@ -9,6 +9,15 @@
     }
 }
 
+function Find-ProtectBatchCandidates($Before, $Disconnected, $Returned, $Confirmed, [string[]]$Registered) {
+    foreach ($id in ($Before.Keys | Sort-Object)) {
+        if ($id -in $Registered -or $Disconnected.ContainsKey($id) -or
+            -not $Returned.ContainsKey($id) -or -not $Confirmed.ContainsKey($id)) { continue }
+        if (([Convert]::ToByte($id.Substring(0, 2), 16) -band 3) -ne 0) { continue }
+        [pscustomobject]@{ id = $id; address = $Confirmed[$id] }
+    }
+}
+
 function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [int]$AbsentAfter = 60) {
     if (-not $Healthy) {
         $State.status = 'unknown'
