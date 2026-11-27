@@ -12,7 +12,8 @@ $current = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $config = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot\config.json'
 if (-not ((Test-Path $config) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot\devices.json')))) { throw 'Identifique a maquininha antes de instalar o monitoramento.' }
 
-$action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument ('-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -WindowStyle Hidden -File "{0}\Protect.ps1" -Mode Monitor' -f $PSScriptRoot)
+$launcher = Join-Path $PSScriptRoot 'Launch.vbs'
+$action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument ('//B //Nologo "{0}" Monitor' -f $launcher)
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $current
 $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 2)
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `

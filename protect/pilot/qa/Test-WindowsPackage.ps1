@@ -1,0 +1,119 @@
+﻿param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$PreviousSetup)
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
+    throw 'Validate the installer with Windows PowerShell 5.1 (powershell.exe).'
+}
+
+function Assert-Parsed([string]$Path) {
+    foreach ($file in Get-ChildItem -LiteralPath $Path -Recurse -Filter '*.ps1' -File) {
+        $tokens = $null
+        $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+        if ($errors.Count) { throw "$($file.Name): $($errors -join [Environment]::NewLine)" }
+    }
+}
+
+function Install-Package([string]$Binary) {
+    $process = Start-Process -FilePath $Binary -ArgumentList '/S' -PassThru
+    if (-not $process.WaitForExit(60000)) { throw "Installer timed out: $Binary" }
+    if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
+}
+
+function Stop-PilotWindow {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+        Where-Object { $_.CommandLine -match '[\\]MonitorIAProtectPilotApp[\\]Open-Pilot\.ps1' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+$source = Split-Path -Parent $PSScriptRoot
+Assert-Parsed $source
+$install = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilotApp'
+$data = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
+$null = New-Item -ItemType Directory -Path $data -Force
+. "$source/State.ps1"
+$legacyId = 'db31b17d-8781-4f3d-bcc4-c2175e07eb5f'
+$mac = '00-01-02-03-04-05'
+try {
+    Install-Package (Resolve-Path $PreviousSetup).Path
+    Stop-PilotWindow
+    Save-Json @{ device = $legacyId; index = 7; ip = '192.168.1.33'; prefix = 24; gateway = '192.168.1.1'
+        gatewayMac = '00-12-34-56-78-90'; lastIp = '192.168.1.8'; mac = $mac; name = 'Existing terminal'; absentAfter = 60
+    } (Join-Path $data 'config.json')
+    Save-Json @{ device = $legacyId; status = 'connected'; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } (Join-Path $data 'status.json')
+    Set-Content -LiteralPath (Join-Path $data 'events.jsonl') -Encoding UTF8 -Value '{"kind":"monitor_started","at":10}'
+    Install-Package (Resolve-Path $Setup).Path
+    Assert-Parsed $install
+    $expected = @('Install-Task.ps1','Inventory.ps1','Open-Pilot.ps1','PilotUI.ps1','Prompts.ps1','Protect.ps1','State.ps1')
+    foreach ($file in $expected) {
+        if (-not (Test-Path -LiteralPath (Join-Path $install $file))) { throw "Missing installed script: $file" }
+        if ((Get-FileHash (Join-Path $install $file)).Hash -ne (Get-FileHash (Join-Path $source $file)).Hash) {
+            throw "Installed script differs from validated source: $file"
+        }
+    }
+    $opened = $false
+    for ($i = 0; $i -lt 30 -and -not $opened; $i++) {
+        $opened = [bool](Get-Process powershell | Where-Object { $_.MainWindowTitle -eq 'MonitorIA Protect · Piloto' })
+        if (-not $opened) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $opened) {
+        $log = Join-Path $data 'abertura.log'
+        if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 3 }
+        throw 'Installed Protect window was not found.'
+    }
+    . "$install/State.ps1"
+    . "$install/Inventory.ps1"
+    Initialize-ProtectInventory $data
+    Initialize-ProtectInventory $data
+    $snapshot = Get-ProtectSnapshot $data ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+    $devices = @(Read-ProtectDevices $data)
+    if ($devices.Count -ne 1 -or $devices[0].device -ne $legacyId -or $devices[0].mac -ne $mac -or
+        $snapshot.devices[0].status -ne 'unknown' -or -not (Select-String -Path (Join-Path $data 'events.jsonl') -Pattern 'monitor_started' -Quiet)) {
+        throw 'Legacy fixture was not migrated safely.'
+    }
+
+    # Operate the installed script with a deterministic HTTP response. No live recipients or secrets.
+    function Invoke-RestMethod { @{ token = ('db31b17d-8781-4f3d-bcc4-c2175e07eb5f.1999999999999.' + ('a' * 64)) } }
+    & "$install/Protect.ps1" -Mode Pair -PairingCode 'MTR-ABCD-EFGH-JKMN'
+    $credentialPath = Join-Path $data 'pairing.txt'
+    $encrypted = Read-ProtectJson $credentialPath
+    if ($encrypted -match 'db31b17d' -or -not (ConvertTo-SecureString $encrypted)) { throw 'Pairing credential was not protected with DPAPI.' }
+    Remove-Item -LiteralPath $credentialPath
+
+    $engine = [PowerShell]::Create()
+    try {
+        $null = $engine.AddScript('param($path) Add-Type -Path $path; $s=[ProtectNetwork]::Start(1,"127.0.0.1",[string[]]@(),[Threading.CancellationToken]::None,2); $s.Work.GetAwaiter().GetResult().Count')
+        $null = $engine.AddArgument((Join-Path $install 'Network.cs'))
+        $run = $engine.BeginInvoke()
+        if (-not $run.AsyncWaitHandle.WaitOne(20000)) { throw 'Asynchronous network worker did not finish.' }
+        $result = $engine.EndInvoke($run)
+        if ($engine.HadErrors -or $result[0] -ne 0) { throw "Network worker: $($engine.Streams.Error)" }
+    } finally { $engine.Dispose() }
+
+    if ((Find-ProtectMatch @{ $mac = 'before' } @{} @{ $mac = 'after' } @{ $mac = 'new' }) -ne $mac) {
+        throw 'Installed identification logic failed.'
+    }
+    $terminal = @{ status = 'connected'; hits = 2; missingSince = $null; alerted = $false }
+    $null = Update-ProtectState $terminal $true $false 0
+    if ((Update-ProtectState $terminal $true $false 15) -ne 'checking' -or
+        (Update-ProtectState $terminal $true $false 60) -ne 'absent') { throw 'Installed absence flow failed.' }
+    $null = Update-ProtectState $terminal $true $true 65
+    if ((Update-ProtectState $terminal $true $true 70) -ne 'returned') { throw 'Installed return flow failed.' }
+
+    & "$install/Install-Task.ps1"
+    $heartbeat = $false
+    for ($i = 0; $i -lt 20 -and -not $heartbeat; $i++) {
+        Start-Sleep -Seconds 1
+        $status = Read-ProtectJson (Join-Path $data 'status.json')
+        $heartbeat = $status.schemaVersion -eq 2 -and $status.devices[0].device -eq $legacyId
+    }
+    if (-not $heartbeat) { throw 'Installed scheduled monitor did not publish a heartbeat.' }
+    if ((Get-ScheduledTask -TaskName 'MonitorIA Protect - Piloto').Actions[0].Execute -notmatch 'wscript\.exe$') {
+        throw 'Scheduled monitor does not use the hidden launcher.'
+    }
+    Write-Host "Installed and upgraded, parsed with $($PSVersionTable.PSVersion), opened the UI, passed simulated pairing/detection, and observed a real scheduled heartbeat."
+} finally {
+    Stop-PilotWindow
+    if (Test-Path "$install/Install-Task.ps1") {
+        & "$install/Install-Task.ps1" -Remove
+    }
+}

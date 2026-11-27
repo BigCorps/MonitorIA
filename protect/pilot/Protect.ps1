@@ -335,6 +335,7 @@ try {
     $nextBackendCheck = 0
     $backendCheck = $null
     $backend = 'unknown'
+    Initialize-ProtectInventory $root
     $states = @{}
     $previous = if (Test-Path -LiteralPath $statusFile) { Read-ProtectJson $statusFile }
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -461,12 +462,16 @@ try {
                 }
             }
             $statuses[$device.device] = $state.status
+            $missingAt = $null
+            if ($null -ne $state.missingSince) { $missingAt = $now - ($clock - $state.missingSince) }
+            $evidence = $null
+            if ($state.lastDetection) { $evidence = 'fresh_arp' }
             @{
                 device = $device.device; name = $device.name; operator = $device.operator; photo = $device.photo
                 status = $state.status; alerted = $state.alerted; absentAfter = $device.absentAfter
                 lastDetection = $state.lastDetection
-                missingAt = if ($null -ne $state.missingSince) { $now - ($clock - $state.missingSince) }
-                evidence = if ($state.lastDetection) { 'fresh_arp' }
+                missingAt = $missingAt
+                evidence = $evidence
             }
         })
         if ($backendCheck -and $backendCheck.IsCompleted) {
@@ -481,8 +486,10 @@ try {
             $backendCheck = $http.GetAsync("$pilotApi/pair")
             $nextBackendCheck = $now + 60
         }
+        $routerState = 'unconfirmed'
+        if ($healthy) { $routerState = 'confirmed' }
         Save-Json @{
-            devices = $results; backend = $backend; router = if ($healthy) { 'confirmed' } else { 'unconfirmed' }
+            schemaVersion = 2; devices = $results; backend = $backend; router = $routerState
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         } $statusFile
         $previous = $null

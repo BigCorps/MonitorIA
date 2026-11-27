@@ -17,6 +17,7 @@ $form.Text = 'MonitorIA Protect · Piloto'
 $form.Size = [Drawing.Size]::new(850, 755)
 $form.MinimumSize = $form.Size
 $form.StartPosition = 'CenterScreen'
+$form.AutoScaleMode = 'Dpi'
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
 $form.ForeColor = [Drawing.ColorTranslator]::FromHtml('#112E2B')
 $form.Font = [Drawing.Font]::new('Segoe UI', 10)
@@ -105,7 +106,7 @@ $eventDate.ShowCheckBox = $true
 $eventDate.Checked = $false
 $form.Controls.Add($eventDate)
 $deviceFilter = [Windows.Forms.CheckBox]::new()
-$deviceFilter.SetBounds(374, 438, 228, 27)
+$deviceFilter.SetBounds(374, 438, 375, 27)
 $deviceFilter.Text = 'Somente equipamento selecionado'
 $form.Controls.Add($deviceFilter)
 
@@ -163,20 +164,19 @@ function Read-ProtectHistory([int]$Limit = 500) {
 
 function Refresh-View {
     try {
-        $status = if (Test-Path $statusPath) { Read-ProtectJson $statusPath }
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $fresh = $status -and $now - $status.at -le 40
-        $inventory = @(Read-ProtectDevices $root)
+        $status = Get-ProtectSnapshot $root $now
+        $fresh = $status.fresh
+        $inventory = $status.devices
         $selected = $devicesList.SelectedItem.id
-        $deviceStates = @($status.devices) + @($status)
         $counts = @{ connected = 0; absent = 0 }
         $colors = @{ connected = '#086B58'; checking = '#825400'; absent = '#A12D39'; unknown = '#47625E'; paused = '#47625E' }
         $devicesList.BeginUpdate()
         try {
             $devicesList.Items.Clear()
             foreach ($device in $inventory) {
-                $reading = $deviceStates | Where-Object { $_.device -eq $device.device } | Select-Object -First 1
-                $state = if ($device.pausedUntil -gt $now) { 'paused' } elseif ($fresh -and $reading -and $colors.ContainsKey($reading.status)) { $reading.status } else { 'unknown' }
+                $reading = $device
+                $state = $reading.status
                 if ($counts.ContainsKey($state)) { $counts[$state]++ }
                 $duration = if ($fresh -and $reading.missingAt -and $state -in @('checking','absent')) {
                     ' · Sem detecção há ' + [TimeSpan]::FromSeconds([Math]::Max(0, $now - $reading.missingAt)).ToString('c')
@@ -194,7 +194,9 @@ function Refresh-View {
         $backend = if (-not $fresh -or $status.backend -ne 'ready') {
             'Servidor de avisos indisponível'
         } elseif (Test-Path (Join-Path $root 'pairing.txt')) { 'Servidor de avisos disponível' } else { 'Avisos aguardando vínculo' }
-        $summary.Text = "$router · $backend`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
+        $paired = Test-Path (Join-Path $root 'pairing.txt')
+        $pairingLabel = if ($paired) { 'Vínculo local salvo' } else { 'Avisos sem vínculo' }
+        $summary.Text = "$router · $backend · $pairingLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
         if ((Test-Path $eventPath) -or (Test-Path $actionsPath)) {
             $history.BeginUpdate()
             try {
@@ -300,7 +302,14 @@ $scanTimer.Add_Tick({
             $progressLabel.Text = 'Identificação concluída.'
         } catch {
             if ($job.cancellation.IsCancellationRequested) { $progressLabel.Text = 'Busca cancelada.' }
-            else { $progressLabel.Text = 'Identificação foi interrompida.'; Show-Result $_.Exception.Message }
+            else {
+                $progressLabel.Text = 'A identificação foi interrompida.'
+                $message = $_.Exception.Message
+                if ($message.Length -gt 220 -or $message -match 'EndInvoke|ParseError|linha:|At line:') {
+                    $message = 'A identificação encontrou um erro interno. Salve o diagnóstico para o suporte.'
+                }
+                Show-Result $message
+            }
         } finally {
             $job.worker.Runspace.Dispose()
             $job.worker.Dispose()
@@ -381,28 +390,37 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $dialog.Filter = 'Diagnóstico JSON (*.json)|*.json'
         $dialog.FileName = 'MonitorIA-Protect-diagnostico.json'
         if ($dialog.ShowDialog() -ne 'OK') { return }
-        $status = if (Test-Path $statusPath) { Read-ProtectJson $statusPath }
+        $status = Get-ProtectSnapshot $root ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
             @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
-        $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
+        $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }
+        $terminalReadings = @(foreach ($reading in $status.devices) {
+            @{
+                id = $reading.device; name = $reading.name; status = $reading.status; absentSeconds = $reading.absentAfter
+                lastDetection = $reading.lastDetection; evidence = $reading.evidence
+            }
+        })
+        $falsePositives = if (Test-Path $falsePositivePath) { @(Read-ProtectJson $falsePositivePath).Count } else { 0 }
+        $taskState = (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State
+        $pairing = if (Test-Path (Join-Path $root 'pairing.txt')) { 'saved' } else { 'not_paired' }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = '0.4.2'
+            version = '0.4.3'
+            powerShell = $PSVersionTable.PSVersion.ToString()
+            service = [string]$taskState
+            pairing = $pairing
             parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 4; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
-            devices = @(foreach ($reading in $status.devices) {
-                @{ id = $reading.device; status = $reading.status; absentSeconds = $reading.absentAfter
-                    lastDetection = $reading.lastDetection; evidence = $reading.evidence }
-            })
+            devices = $terminalReadings
             router = $status.router
             backend = $status.backend
-            evidence = $status.evidence
-            falsePositives = if (Test-Path $falsePositivePath) { @(Get-Content -LiteralPath $falsePositivePath -Raw | ConvertFrom-Json).Count } else { 0 }
+            heartbeatFresh = $status.fresh
+            falsePositives = $falsePositives
             identification = $identification
             collectedAt = [DateTimeOffset]::UtcNow.ToString('o')
             windows = [Environment]::OSVersion.VersionString
-            status = $status.status; lastDetection = $status.lastDetection; lastUpdate = $status.at
+            lastHeartbeat = $status.at
             events = @($events)
         }
         $payload | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $dialog.FileName -Encoding UTF8

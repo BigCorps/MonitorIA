@@ -62,3 +62,37 @@ function Add-ProtectDevices([string]$Root, [object[]]$NewDevices) {
         }
     }
 }
+
+function Initialize-ProtectInventory([string]$Root) {
+    $legacy = Join-Path $Root 'config.json'
+    $inventory = Join-Path $Root 'devices.json'
+    if ((Test-Path -LiteralPath $legacy) -and -not (Test-Path -LiteralPath $inventory)) {
+        Edit-ProtectDevices $Root { param($existing) $existing }
+    }
+}
+
+function Get-ProtectSnapshot([string]$Root, [long]$Now) {
+    $path = Join-Path $Root 'status.json'
+    $snapshot = $null
+    if (Test-Path -LiteralPath $path) { $snapshot = Read-ProtectJson $path }
+    $fresh = $snapshot -and $snapshot.schemaVersion -eq 2 -and $Now -ge $snapshot.at -and $Now - $snapshot.at -le 40
+    $devices = @(foreach ($device in @(Read-ProtectDevices $Root)) {
+        $reading = $snapshot.devices | Where-Object { $_.device -eq $device.device } | Select-Object -First 1
+        $state = 'unknown'
+        if ($device.pausedUntil -gt $Now) { $state = 'paused' }
+        elseif ($fresh -and $reading -and $reading.status -in @('connected','checking','absent','unknown')) { $state = $reading.status }
+        $lastDetection = $reading.lastDetection
+        if (-not $lastDetection -and $snapshot.device -eq $device.device) { $lastDetection = $snapshot.lastDetection }
+        $missingAt = $null
+        if ($fresh -and $state -in @('checking','absent')) { $missingAt = $reading.missingAt }
+        [pscustomobject]@{
+            device = $device.device; name = $device.name; operator = $device.operator; photo = $device.photo
+            status = $state; lastDetection = $lastDetection; evidence = $reading.evidence
+            absentAfter = $device.absentAfter; missingAt = $missingAt
+        }
+    })
+    $router = 'unknown'
+    $backend = 'unknown'
+    if ($fresh) { $router = $snapshot.router; $backend = $snapshot.backend }
+    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend }
+}

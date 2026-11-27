@@ -1,8 +1,11 @@
-param([Parameter(Mandatory)][string]$Marker, [switch]$Resume)
+﻿param([Parameter(Mandatory)][string]$Marker, [switch]$Resume, [string]$InstallPath)
 $ErrorActionPreference = 'Stop'
 $name = 'MonitorIA Protect - Piloto'
 if ($Resume) {
-    if (Test-Path -LiteralPath $Marker) { Start-ScheduledTask -TaskName $name }
+    if (Test-Path -LiteralPath $Marker) {
+        if (-not $InstallPath) { throw 'Caminho de atualização ausente.' }
+        & (Join-Path $InstallPath 'Install-Task.ps1')
+    }
     return
 }
 
