@@ -46,7 +46,7 @@ vip_wgc::ProjectedDevice projected_device{ nullptr };
 bool authorized{}, session_available{true}, closed_event_registered{}, warp{}, paused{}, first_frame{};
 D3D_FEATURE_LEVEL feature_level{};
 UINT vendor_id{}, device_id{};
-std::uint64_t pending_since{}, restart_at{}, capture_started{};
+std::uint64_t pending_since{}, pending_frame_timestamp{}, restart_at{}, capture_started{};
 std::uint64_t frames_seen{}, frames_shown{}, frames_skipped{}, resizes{};
 vip_wgc::RetryPolicy recovery;
 vip_wgc::EditorStream editor_stream;
@@ -373,7 +373,7 @@ void PollCapture() {
             ++frames_shown;
             // The editor pipe is optional. Its allocation must not affect
             // the existing approved preview or trigger graphics recovery.
-            try { editor_stream.Offer(pixels, pixel_width, pixel_height, now); } catch (...) {}
+            try { editor_stream.Offer(pixels, pixel_width, pixel_height, now, pending_frame_timestamp); } catch (...) {}
             if (!first_frame) {
                 first_frame = true;
                 EnableWindow(save_button, TRUE);
@@ -401,6 +401,12 @@ void PollCapture() {
             }
             copy_pixels.resize(static_cast<std::size_t>(expected.Width) * expected.Height * 4);
             stage = L"CopySubresourceRegion";
+            pending_frame_timestamp = 0;
+            try {
+                pending_frame_timestamp = vip_wgc::CaptureUtcMilliseconds(frame.SystemRelativeTime().count());
+            } catch (...) {
+                // A frame without a usable capture timestamp remains preview-only.
+            }
             const D3D11_BOX region{0, 0, 0, static_cast<UINT>(expected.Width), static_cast<UINT>(expected.Height), 1};
             context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, texture.get(), 0, &region);
             context->Flush(); // Submit before polling the non-blocking readback.

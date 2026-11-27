@@ -14,6 +14,27 @@ namespace vip_wgc {
 
 // Only enabled when the private editor launches the capture executable with
 // an inherited output pipe. No external window identifiers leave this process.
+inline std::uint64_t CaptureUtcMilliseconds(std::int64_t frame_ticks) {
+    LARGE_INTEGER counter{}, frequency{};
+    if (frame_ticks <= 0 || !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 ||
+        !QueryPerformanceCounter(&counter)) return 0;
+    // Windows Graphics Capture reports SystemRelativeTime in QPC time, in
+    // 100-ns ticks. Convert its age before adding the wall-clock correlation.
+    const double age_ms = static_cast<double>(counter.QuadPart) * 1000 / frequency.QuadPart -
+        static_cast<double>(frame_ticks) / 10000;
+    if (age_ms < 0 || age_ms > 5000) return 0;
+    FILETIME timestamp{};
+    GetSystemTimePreciseAsFileTime(&timestamp);
+    ULARGE_INTEGER wall{};
+    wall.LowPart = timestamp.dwLowDateTime;
+    wall.HighPart = timestamp.dwHighDateTime;
+    constexpr std::uint64_t unix_epoch = 116444736000000000ull;
+    if (wall.QuadPart <= unix_epoch) return 0;
+    const auto utc_ms = (wall.QuadPart - unix_epoch) / 10000;
+    const auto elapsed = static_cast<std::uint64_t>(age_ms);
+    return utc_ms > elapsed ? utc_ms - elapsed : 0;
+}
+
 class EditorStream {
 public:
     EditorStream() = default;
@@ -51,12 +72,14 @@ public:
         changed_.notify_one();
     }
 
-    void Offer(std::vector<std::uint8_t> const& bgra, int width, int height, std::uint64_t now) {
+    void Offer(std::vector<std::uint8_t> const& bgra, int width, int height, std::uint64_t now, std::uint64_t captured_at_ms) {
         if (!writer_.joinable() || (last_frame_ && now - last_frame_ < 500)) return;
         const double ratio = std::min({1.0, 960.0 / width, 540.0 / height});
         Packet packet;
         packet.width = static_cast<std::uint32_t>(std::max(1, int(width * ratio)));
         packet.height = static_cast<std::uint32_t>(std::max(1, int(height * ratio)));
+        packet.captured_at_ms = captured_at_ms;
+        if (captured_at_ms) packet.sequence = ++sequence_;
         const auto pitch = static_cast<std::size_t>(width) * 4;
         packet.pixels.resize(static_cast<std::size_t>(packet.width) * packet.height * 4);
         for (std::uint32_t row = 0; row < packet.height; ++row) {
@@ -77,7 +100,8 @@ public:
 
 private:
     struct Packet {
-        std::uint32_t width{}, height{};
+        std::uint32_t width{}, height{}, sequence{};
+        std::uint64_t captured_at_ms{};
         std::vector<std::uint8_t> pixels;
     };
 
@@ -107,11 +131,18 @@ private:
                     pending_ = {};
                 }
             }
-            // MVP1: width/height and tightly packed BGRA, or zeroes to clear.
-            // MVP2 detects a lost parent even while a static window sends no frames.
-            const std::uint32_t header[] = { heartbeat ? 0x3250564du : 0x3150564du, packet.width, packet.height };
-            if (!WriteAll(pipe, header, static_cast<DWORD>(sizeof(header))) ||
-                !WriteAll(pipe, packet.pixels.data(), static_cast<DWORD>(packet.pixels.size()))) {
+            // MVP1 clears the authorized frame, MVP2 checks the parent on
+            // static windows, MVP3 includes sequence and capture time.
+            const std::uint32_t header[] = {
+                heartbeat ? 0x3250564du : packet.captured_at_ms ? 0x3350564du : 0x3150564du,
+                packet.width, packet.height
+            };
+            const bool written = WriteAll(pipe, header, static_cast<DWORD>(sizeof(header))) &&
+                (!packet.captured_at_ms ||
+                    (WriteAll(pipe, &packet.sequence, static_cast<DWORD>(sizeof(packet.sequence))) &&
+                     WriteAll(pipe, &packet.captured_at_ms, static_cast<DWORD>(sizeof(packet.captured_at_ms))))) &&
+                WriteAll(pipe, packet.pixels.data(), static_cast<DWORD>(packet.pixels.size()));
+            if (!written) {
                 std::lock_guard lock(mutex_);
                 const bool unexpected = !stopped_;
                 stopped_ = true;
@@ -128,6 +159,7 @@ private:
     Packet pending_;
     bool stopped_{}, reset_{};
     std::uint64_t last_frame_{};
+    std::uint32_t sequence_{};
 };
 
 }

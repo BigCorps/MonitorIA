@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { PersistentEventQueue } from "../../agent/src/queue";
@@ -12,6 +13,8 @@ import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "../../agent/src/
 import type { VipMosaicEvidenceBatch } from "../../agent/src/vip-mosaic/installation";
 import type { LocalMotionEvent } from "../../agent/src/types";
 import { MosaicEvidenceRenderer } from "../../agent/src/vip-mosaic/evidence";
+import { createVerifiedMosaicCapture, type MosaicSourceReceipt } from "../../agent/src/vip-mosaic/verified-capture";
+import { encodeMosaicBgraJpeg, readMosaicEditorStream } from "./local-capture.mjs";
 import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../../agent/src/vip-mosaic/monitoring";
 import type { MosaicWindow } from "../../agent/src/vip-mosaic/layout";
 import { EmptySceneComplexity } from "../../src/contracts/scene-intelligence";
@@ -54,10 +57,76 @@ const resultRows: ReturnType<typeof validateMosaicVisionResponse> = [];
 
 let mismatchStops = 0;
 
-function observe(monitor: MosaicMonitoringWindow, frame: SimulatorFrame, capturedAtMs: number) {
-  return monitor.accept({ ...frame, capturedAtMs, jpeg: Buffer.from(frame.jpeg, "base64"),
-    tileSources: Object.fromEntries(frame.assignments.map(({ cameraId, sourceId }) => [cameraId, sourceId])),
-  }, capturedAtMs);
+// The simulator knows the source per tile at the same time it draws the
+// scene. Only the raw pixels go through the native-format byte stream; the
+// separate fixture receipt carries the identities for this exact frame.
+function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
+  const pipe = new PassThrough();
+  const receipts = new Map<number, MosaicSourceReceipt>();
+  let sequence = 0;
+  let now = 0;
+  let accepted: (() => void) | undefined;
+  const bridge = createVerifiedMosaicCapture({
+    layout, monitor, generation: 1, clock: () => now,
+    async identify(reference) {
+      const receipt = receipts.get(reference.sequence) ?? null;
+      receipts.delete(reference.sequence);
+      return receipt;
+    },
+    encode: encodeMosaicBgraJpeg,
+  });
+  const reading = readMosaicEditorStream(pipe, (frame) => {
+    if (!frame) { void bridge.revoke(); return; }
+    assert.ok(frame.identity);
+    bridge.offer({ ...frame, ...frame.identity, generation: 1 });
+    accepted?.();
+  });
+  void reading.catch(() => undefined);
+  return {
+    async sample(frame: SimulatorFrame, capturedAtMs: number, altered = false) {
+      now = capturedAtMs;
+      const { width, height } = layout;
+      const { data: rgb, info } = await sharp(Buffer.from(frame.jpeg, "base64"))
+        .resize(width, height).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      assert.equal(info.channels, 3);
+      const data = Buffer.allocUnsafe(width * height * 4);
+      for (let from = 0, to = 0; to < data.length; from += 3, to += 4) {
+        data[to] = rgb[from + 2]!;
+        data[to + 1] = rgb[from + 1]!;
+        data[to + 2] = rgb[from]!;
+        data[to + 3] = 255;
+      }
+      const id = ++sequence;
+      receipts.set(id, { sequence: id, capturedAtMs, width, height, generation: 1,
+        windowId: frame.windowId, revision: frame.revision, content: frame.content,
+        sha256: createHash("sha256").update(data).digest("hex"),
+        tileSources: Object.fromEntries(frame.assignments.map(({ cameraId, sourceId }) => [cameraId, sourceId])),
+      });
+      if (altered) data[0] = data[0]! ^ 1;
+      const header = Buffer.alloc(24);
+      header.writeUInt32LE(0x3350564d, 0);
+      header.writeUInt32LE(width, 4);
+      header.writeUInt32LE(height, 8);
+      header.writeUInt32LE(id, 12);
+      header.writeBigUInt64LE(BigInt(capturedAtMs), 16);
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          accepted = resolve;
+          pipe.write(header.subarray(0, 7));
+          pipe.write(header.subarray(7));
+          pipe.write(data);
+        }),
+        reading.then(() => { throw new Error("mosaic_fixture_capture_ended"); }),
+      ]);
+      accepted = undefined;
+      return bridge.drain();
+    },
+    async close() {
+      pipe.end();
+      await reading;
+      await bridge.revoke();
+    },
+  };
 }
 
 function makeEvent(cameraId: string, change: number, start: number, end: number, peak: number, frameCount: number,
@@ -90,7 +159,8 @@ try {
     for (const [index, preset] of presets[count].entries()) {
       await open(index + 1, preset);
       const approval = await take(3);
-      const { windowId, groupId, revision, width, height, assignments: tiles } = approval;
+      const { windowId, groupId, revision, assignments: tiles } = approval;
+      const { width, height } = { width: 960, height: 540 };
       const layout: MosaicWindow = { windowId, groupId, revision, width, height, tiles };
       layouts.push(layout);
       const start = Date.now() - 10_000;
@@ -133,29 +203,32 @@ try {
           eventGroup.set(event.eventId, layout.groupId);
         },
       });
+      const capture = captureBridge(layout, monitor);
       try {
         layout.tiles.forEach(({ cameraId }, position) => { if (position % 4 === 0) expectedMotion.add(cameraId); });
         for (let i = 0; i < 8; i++) {
-          const rows = await observe(monitor, await take(3 + i / 2), start + i * MOSAIC_SAMPLE_MS);
+          const rows = await capture.sample(await take(3 + i / 2), start + i * MOSAIC_SAMPLE_MS);
           assert.ok(rows.every((row) => row.status === "available"));
         }
         await monitor.drain();
         assert.deepEqual(monitor.state, { skippedSegments: 0, processingFailed: false });
         await swap();
         const swapped = await take(7);
-        assert.equal(swapped.width, layout.width);
+        assert.equal(swapped.width, approval.width);
         assert.equal(swapped.revision, layout.revision);
-        const changed = await observe(monitor, swapped, end);
+        const unverified = await capture.sample(swapped, end, true);
+        assert.ok(unverified.every(({ status }) => status === "unverified"));
+        const changed = await capture.sample(swapped, end + 500);
         assert.deepEqual(changed.filter((row) => row.status === "layout_changed").map((row) => row.cameraId),
           layout.tiles.slice(0, 2).map(({ cameraId }) => cameraId));
         assert.ok(changed.slice(2).every(({ status }) => status === "available"));
         await swap();
-        const restored = await observe(monitor, await take(7.5), end + 500);
+        const restored = await capture.sample(await take(7.5), end + 1_000);
         assert.ok(restored.slice(0, 2).every(({ status }) => status === "layout_changed"));
         assert.ok(restored.slice(2).every(({ status }) => status === "available"));
         mismatchStops++;
       } finally {
-        await monitor.close();
+        await capture.close();
       }
     }
   });

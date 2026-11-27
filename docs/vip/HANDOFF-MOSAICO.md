@@ -39,6 +39,11 @@ campanha.
   da chave de sessão. A prévia é mantida em memória, com limite de tamanho e reset de geração.
   A campanha Windows ainda precisa verificar MSVC, WGC, bloqueio de sessão, desconexão do
   processo e o fluxo do botão **Usar imagem da janela**. A prévia não arma monitoramento.
+  O protocolo MVP3 acrescenta sequência e horário da captura a cada quadro proveniente do WGC.
+  O receptor de monitoramento só admite uma geração consentida e exige uma prova independente
+  que vincule os bytes do quadro, o mapa ativo e a origem de cada câmera. O reset revoga o receptor
+  ao chegar pelo pipe. O protocolo atual ordena o reset atrás de qualquer pacote já em trânsito.
+  Sem adaptador confiável de identidade para o VMS, mantenha a captura em prévia.
 - O caminho compartilhado de monitoramento usa os mesmos quadros para verificar a identidade,
   medir movimento e produzir evidências. A codificação tem um worker e uma espera por janela.
   O excesso de segmentos brutos é contabilizado e o fechamento revoga a entrega em andamento.
@@ -147,7 +152,7 @@ Use `MONITORIA_VIP_CHROMIUM` para apontar ao executável do navegador se necess�
 
 A opção `--paid-calls N` usa as credenciais do ambiente de laboratório, seleciona o provedor pela política VIP e faz no máximo N chamadas naquela execução. Use 1 para 12 ou 24 câmeras e 3 para 64. Use credencial de projeto de teste com limite próprio. A reserva local por chamada serve para testar orçamentação no banco e não impõe um teto de faturamento ao provedor. A saída distingue tokens informados, custo estimado e cobrança real desconhecida. O diretório de recibos informado pelo script permanece após a execução. A avaliação contém apenas uma cena sintética positiva e não serve como medição de precisão geral.
 
-O teste da página não executa a API Windows Graphics Capture. A camada de captura nativa, o pareamento, a publicação no dashboard, a retenção e as notificações requerem o fluxo abaixo.
+O teste passa os pixels do simulador pelo protocolo MVP3 e fornece, fora do pipe, a prova de origem do próprio simulador. Valida a rejeição de quadros alterados e a suspensão dos canais trocados. A API Windows Graphics Capture, a integração com o VMS, o dashboard em ambiente autorizado, a retenção e as notificações requerem a homologação consolidada.
 
 ## Referência histórica da beta e contratos de integração
 
