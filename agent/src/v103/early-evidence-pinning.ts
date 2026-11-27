@@ -535,11 +535,14 @@ async function readPinnedManifest(
 async function buildFromPinnedSources(
   timeline: CameraTimeline,
   request: TimelineClipRequest,
+  agentEventId: string,
 ): Promise<TimelineBuiltClip | null> {
+  // O manifesto é criado no Agent antes da ingestão. O eventId do pedido
+  // identifica o registro no servidor e pode ser diferente do agentEventId.
   const loaded =
     await readPinnedManifest(
       timeline,
-      request.eventId,
+      agentEventId,
     );
   if (!loaded) return null;
 
@@ -1008,6 +1011,7 @@ export function installV103EarlyEvidencePinning() {
               durationSeconds:
                 request.durationSeconds,
             },
+            request.agentEventId,
           );
 
         if (built) return built;
