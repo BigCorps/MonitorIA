@@ -40,11 +40,11 @@ export async function POST(request: Request) {
   if (!protectInstallationTokenPattern.test(token)) return reply({ error: "unauthorized" }, 401);
   const input = await readInventory(request);
   if (!input?.success) return reply({ error: "invalid_inventory" }, 400);
-  const { site_id, sequence, captured_at, network, complete, devices } = input.data;
+  const { site_id, sequence, captured_at, network, complete, devices, removed_ids } = input.data;
   try {
     const { data, error } = await createAdminClient().rpc("protect_sync_inventory", {
       p_hash: protectCredentialHash("installation", token), p_sequence: sequence, p_site: site_id,
-      p_captured_at: captured_at, p_network: network, p_complete: complete, p_devices: devices,
+      p_captured_at: captured_at, p_network: network, p_complete: complete, p_devices: devices, p_removed: removed_ids,
     });
     if (error) return reply({ error: "sync_unavailable" }, 503);
     if (!data || typeof data !== "object") return reply({ error: "unauthorized" }, 401);

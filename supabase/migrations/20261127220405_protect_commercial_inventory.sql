@@ -62,7 +62,7 @@ create policy protect_devices_member_read on public.protect_devices
   for select to authenticated using (private.is_org_member(organization_id) and (select public.current_session_meets_mfa_policy()));
 
 create function public.protect_sync_inventory(
-  p_hash text, p_site uuid, p_sequence bigint, p_captured_at bigint, p_network text, p_complete boolean, p_devices jsonb
+  p_hash text, p_site uuid, p_sequence bigint, p_captured_at bigint, p_network text, p_complete boolean, p_devices jsonb, p_removed jsonb
 ) returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare
   v_installation public.protect_installations%rowtype;
@@ -102,7 +102,6 @@ begin
     from incoming
     on conflict (organization_id, site_id, device_id) do update set
       installation_id = excluded.installation_id,
-      removed_at = null,
       name = case when excluded.applied_revision between current.applied_revision and current.revision then excluded.name else current.name end,
       operator = excluded.operator,
       paused_until = case when excluded.applied_revision between current.applied_revision and current.revision
@@ -111,29 +110,35 @@ begin
       last_detection = greatest(current.last_detection, excluded.last_detection),
       applied_revision = case when excluded.applied_revision between current.applied_revision and current.revision
         then excluded.applied_revision else current.applied_revision end
-    where current.installation_id <> excluded.installation_id or current.removed_at is not null
+    where current.removed_at is null and (current.installation_id <> excluded.installation_id
       or current.operator <> excluded.operator
       or current.state <> (case when excluded.applied_revision < current.applied_revision then 'unknown' else excluded.state end)
       or (excluded.applied_revision between current.applied_revision and current.revision and
         (current.name, current.paused_until, current.applied_revision) is distinct from
         (excluded.name, excluded.paused_until, excluded.applied_revision))
       or (excluded.last_detection is not null and
-        (current.last_detection is null or excluded.last_detection >= current.last_detection + 120));
+        (current.last_detection is null or excluded.last_detection >= current.last_detection + 120)));
 
     update public.protect_devices d set removed_at = v_received_at, state = 'unknown'
       where d.organization_id = v_installation.organization_id and d.site_id = v_installation.site_id
-        and d.removed_at is null and not exists (
+        and d.removed_at is null and d.device_id in (
+          select id::uuid from jsonb_array_elements_text(p_removed) as removed(id));
+    update public.protect_devices d set state = 'unknown', paused_until = 0
+      where d.organization_id = v_installation.organization_id and d.site_id = v_installation.site_id
+        and d.installation_id = v_installation.id and d.removed_at is null
+        and (d.state <> 'unknown' or d.paused_until <> 0) and not exists (
           select 1 from jsonb_to_recordset(p_devices) as incoming(id uuid) where incoming.id = d.device_id);
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object('id', d.device_id, 'revision', d.revision,
+    'removed', d.removed_at is not null,
     'name', case when incoming.revision < d.applied_revision then coalesce(case when d.revision > d.applied_revision then d.desired_name end, d.name) else d.desired_name end,
     'paused_until', case when incoming.revision < d.applied_revision then coalesce(case when d.revision > d.applied_revision then d.desired_pause end, d.paused_until) else d.desired_pause end)
     order by d.device_id), '[]'::jsonb) into v_commands
     from public.protect_devices d
     join jsonb_to_recordset(p_devices) as incoming(id uuid, revision integer) on incoming.id = d.device_id
     where d.organization_id = v_installation.organization_id and d.site_id = v_installation.site_id
-      and d.removed_at is null and (d.revision > d.applied_revision or incoming.revision < d.applied_revision);
+      and (d.removed_at is not null or d.revision > d.applied_revision or incoming.revision < d.applied_revision);
   select h.last_sequence into strict v_sequence from public.protect_installation_health h where h.installation_id = v_installation.id;
   return to_jsonb(v_config) || jsonb_build_object('commands', v_commands, 'last_sequence', v_sequence);
 end;
@@ -168,7 +173,7 @@ begin
 end;
 $$;
 
-revoke all on function public.protect_sync_inventory(text,uuid,bigint,bigint,text,boolean,jsonb),
+revoke all on function public.protect_sync_inventory(text,uuid,bigint,bigint,text,boolean,jsonb,jsonb),
   public.protect_edit_device(uuid,uuid,uuid,uuid,text,integer) from public, anon, authenticated;
-grant execute on function public.protect_sync_inventory(text,uuid,bigint,bigint,text,boolean,jsonb),
+grant execute on function public.protect_sync_inventory(text,uuid,bigint,bigint,text,boolean,jsonb,jsonb),
   public.protect_edit_device(uuid,uuid,uuid,uuid,text,integer) to service_role;

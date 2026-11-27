@@ -12,17 +12,29 @@ function Read-ProtectJson([string]$Path) {
     Read-ProtectText $Path | ConvertFrom-Json
 }
 
-function Read-ProtectDevices([string]$Root) {
+function Read-ProtectInventory([string]$Root) {
     $inventoryPath = Join-Path $Root 'devices.json'
     $legacyPath = Join-Path $Root 'config.json'
     if (Test-Path -LiteralPath $inventoryPath) {
-        (Read-ProtectJson $inventoryPath).devices
-    } elseif (Test-Path -LiteralPath $legacyPath) {
-        Read-ProtectJson $legacyPath
+        $record = Read-ProtectJson $inventoryPath
+        if ($null -eq $record -or $null -eq $record.devices -or $record.devices -isnot [array]) {
+            throw [IO.InvalidDataException]::new('invalid_protect_inventory')
+        }
+        return @{ devices = @($record.devices); removed = @($record.removed | Where-Object { $_ }); complete = $true }
     }
+    if (Test-Path -LiteralPath $legacyPath) {
+        $legacy = Read-ProtectJson $legacyPath
+        if (-not $legacy.device) { throw [IO.InvalidDataException]::new('invalid_legacy_inventory') }
+        return @{ devices = @($legacy); removed = @(); complete = $true }
+    }
+    return @{ devices = @(); removed = @(); complete = $false }
 }
 
-function Edit-ProtectDevices([string]$Root, [scriptblock]$Change) {
+function Read-ProtectDevices([string]$Root) {
+    (Read-ProtectInventory $Root).devices
+}
+
+function Edit-ProtectDevices([string]$Root, [scriptblock]$Change, [string[]]$RemovedIds) {
     $lockPath = Join-Path $Root 'devices.lock'
     $lock = $null
     for ($i = 0; $i -lt 20 -and -not $lock; $i++) {
@@ -31,8 +43,12 @@ function Edit-ProtectDevices([string]$Root, [scriptblock]$Change) {
     }
     if (-not $lock) { throw 'O cadastro está ocupado. Tente novamente.' }
     try {
-        $updated = @(& $Change @(Read-ProtectDevices $Root))
-        Save-Json @{ devices = $updated } (Join-Path $Root 'devices.json')
+        $existing = Read-ProtectInventory $Root
+        $updated = @(& $Change $existing.devices)
+        $retired = @($existing.removed) + @($RemovedIds | Where-Object { $_ -and $_ -in $existing.devices.device })
+        $document = @{ devices = $updated }
+        if ($retired.Count) { $document.removed = @($retired | Select-Object -Last 1500) }
+        Save-Json $document (Join-Path $Root 'devices.json')
     } finally { $lock.Dispose() }
 }
 

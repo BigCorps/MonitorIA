@@ -81,5 +81,14 @@ try {
     $updated = @(Read-ProtectDevices $temp)[0]
     Assert-Protect ($updated.name -eq 'Nome remoto' -and $updated.pausedUntil -eq 0 -and $updated.syncRevision -eq 2) 'Stale commands re-applied or the remote edit removed local data.'
     Assert-Protect ($updated.mac -eq $device.mac) 'Remote actions replaced the local network identity.'
+    Apply-ProtectSyncCommands $temp @([pscustomobject]@{ id = $device.device; removed = $true; revision = 2 })
+    $manifest = Read-ProtectInventory $temp
+    Assert-Protect ($manifest.devices.Count -eq 0 -and $manifest.removed[0] -eq $device.device) 'An explicit retirement was not applied and persisted atomically.'
+    $archive = New-ProtectSyncBody $temp $id $site $manifest.devices $null $now $manifest.complete $manifest.removed | ConvertFrom-Json
+    Assert-Protect ($archive.complete -and $archive.removed_ids[0] -eq $device.device) 'The manifest did not include explicit retirements.'
+    Save-Json @{} (Join-Path $temp 'devices.json')
+    $invalid = $false
+    try { $null = Read-ProtectInventory $temp } catch [IO.InvalidDataException] { $invalid = $true }
+    Assert-Protect $invalid 'An invalid inventory was accepted as an authoritative empty inventory.'
     Write-Host 'Protect commercial authorization, inventory and reconciliation fixtures passed.'
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force }

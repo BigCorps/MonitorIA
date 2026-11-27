@@ -113,10 +113,10 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       await t.test("Windows sync fences tenants, retries, subscriptions and remote operations", async () => {
         const id = randomUUID();
         const device = { id, name: "Caixa", operator: "", state: "connected", last_detection: Math.floor(Date.now() / 1000), paused_until: 0, revision: 0 };
-        type Reply = { mode: string; last_sequence: number; commands: { name: string | null; paused_until: number | null; revision: number }[] };
-        const sync = async (seq: number, site = monthly, devices: object[] = [device], network = "confirmed", captured = Math.floor(Date.now() / 1000), complete = true) =>
-          (await db.query<{ reply: Reply | null }>("select public.protect_sync_inventory($1,$2,$3,$4,$5,$6,$7) as reply",
-            [token, site, seq, captured, network, complete, JSON.stringify(devices)])).rows[0].reply;
+        type Reply = { mode: string; last_sequence: number; commands: { name: string | null; paused_until: number | null; revision: number; removed: boolean }[] };
+        const sync = async (seq: number, site = monthly, devices: object[] = [device], network = "confirmed", captured = Math.floor(Date.now() / 1000), complete = true, removed: string[] = []) =>
+          (await db.query<{ reply: Reply | null }>("select public.protect_sync_inventory($1,$2,$3,$4,$5,$6,$7,$8) as reply",
+            [token, site, seq, captured, network, complete, JSON.stringify(devices), JSON.stringify(removed)])).rows[0].reply;
         const edit = async (actor: string, site: string, name: string | null, pause: number | null) =>
           (await db.query<{ ok: boolean }>("select public.protect_edit_device($1,$2,$3,$4,$5,$6) as ok",
             [org, site, id, actor, name, pause])).rows[0].ok;
@@ -166,6 +166,10 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         assert.equal(repair.revision, resume.revision);
         assert.equal((await current()).state, "unknown");
         await sync(11, monthly, []);
+        assert.equal((await current()).removed_at, null);
+        await sync(12, monthly, [], "unknown", Math.floor(Date.now() / 1000), true, [id]);
+        assert.ok((await current()).removed_at);
+        assert.equal((await sync(13))?.commands[0].removed, true);
         assert.ok((await current()).removed_at);
         await db.query("update public.protect_subscriptions set paid_until = now() - interval '1 minute' where site_id = $1", [monthly]);
         await db.exec("reset role; set role authenticated");

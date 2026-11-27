@@ -54,7 +54,7 @@ function Get-ProtectCommercialLease($Reply, [string]$InstallationId, [double]$Re
     return @{ end = $leaseEnd; siteId = $Reply.site_id; site = $Reply.site_name }
 }
 
-function New-ProtectSyncBody([string]$Root, [string]$InstallationId, [string]$SiteId, [object[]]$Inventory, $Reading, [long]$Now, [bool]$Complete) {
+function New-ProtectSyncBody([string]$Root, [string]$InstallationId, [string]$SiteId, [object[]]$Inventory, $Reading, [long]$Now, [bool]$Complete, [string[]]$RemovedIds) {
     $path = Join-Path $Root 'commercial-sync.json'
     $saved = if (Test-Path -LiteralPath $path) { Read-ProtectJson $path }
     $sequence = if ($saved.installationId -eq $InstallationId) { [long]$saved.sequence + 1 } else { 1 }
@@ -77,7 +77,7 @@ function New-ProtectSyncBody([string]$Root, [string]$InstallationId, [string]$Si
         }
     })
     return (ConvertTo-Json -InputObject @{
-        complete = $Complete
+        complete = $Complete; removed_ids = @($RemovedIds | Where-Object { $_ })
         site_id = $SiteId; sequence = $sequence; captured_at = $captured; network = $network; devices = $devices
     } -Depth 5 -Compress)
 }
@@ -86,10 +86,12 @@ function Apply-ProtectSyncCommands([string]$Root, [object[]]$Commands) {
     if (-not $Commands.Count) { return }
     $byDevice = @{}
     foreach ($command in $Commands) { $byDevice[$command.id] = $command }
+    $removed = @($Commands | Where-Object { $_.removed } | Select-Object -ExpandProperty id)
     Edit-ProtectDevices $Root {
         param($inventory)
         foreach ($entry in $inventory) {
             $command = $byDevice[$entry.device]
+            if ($command.removed) { continue }
             if ($command -and $command.revision -gt [int]$entry.syncRevision) {
                 if ($null -ne $command.name) { $entry | Add-Member NoteProperty name ([string]$command.name) -Force }
                 if ($null -ne $command.paused_until) { $entry | Add-Member NoteProperty pausedUntil ([long]$command.paused_until) -Force }
@@ -97,7 +99,7 @@ function Apply-ProtectSyncCommands([string]$Root, [object[]]$Commands) {
             }
             $entry
         }
-    }
+    } -RemovedIds $removed
 }
 
 

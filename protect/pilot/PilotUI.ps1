@@ -534,6 +534,8 @@ function Change-SelectedDevice([string]$Action) {
         if ($Action -eq 'removed' -and [Windows.Forms.MessageBox]::Show(
             "Remover $($selected.name) do monitoramento?", 'MonitorIA Protect', 'YesNo', 'Question') -ne 'Yes') { return }
         $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $removedIds = @()
+        if ($commercialApi -and $Action -eq 'removed') { $removedIds = @($id) }
         Edit-ProtectDevices $root {
             param($inventory)
             foreach ($item in $inventory) {
@@ -553,7 +555,7 @@ function Change-SelectedDevice([string]$Action) {
                 }
                 $item
             }
-        }
+        } -RemovedIds $removedIds
         if ($Action -eq 'removed' -and $selected.photo) {
             Remove-Item -LiteralPath (Join-Path $root ("photo-$id.png")) -ErrorAction SilentlyContinue
         }

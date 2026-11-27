@@ -452,10 +452,10 @@ try {
     if ($previous -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
     while ($true) {
         $iteration = [Diagnostics.Stopwatch]::StartNew()
-        $inventoryInitialized = $commercialApi -and ((Test-Path -LiteralPath (Join-Path $root 'devices.json')) -or
-            (Test-Path -LiteralPath (Join-Path $root 'config.json')))
-        try { $inventory = @(Read-ProtectDevices $root) }
+        try { $manifest = Read-ProtectInventory $root }
         catch [IO.IOException] { Start-Sleep -Milliseconds 500; continue }
+        catch [IO.InvalidDataException] { Start-Sleep -Seconds 5; continue }
+        $inventory = $manifest.devices
         $config = $inventory | Select-Object -First 1
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $entitled = $true
@@ -497,7 +497,10 @@ try {
                                     $backend = 'ready'
                                     Confirm-ProtectSyncSequence $root $installationId $reply.last_sequence
                                     Apply-ProtectSyncCommands $root @($reply.commands | Where-Object { $_ })
-                                    if ($reply.commands.Count -gt 0) { $inventory = @(Read-ProtectDevices $root) }
+                                    if ($reply.commands.Count -gt 0) {
+                                        $manifest = Read-ProtectInventory $root
+                                        $inventory = $manifest.devices
+                                    }
                                 }
                             } else { $backend = 'unavailable' }
                         }
@@ -515,7 +518,7 @@ try {
                 try {
                     $pinned = Get-ProtectPinnedSite $pinnedSitePath
                     if ($pinned) {
-                        $body = New-ProtectSyncBody $root $installationId $pinned $inventory $syncReading $now $inventoryInitialized
+                        $body = New-ProtectSyncBody $root $installationId $pinned $inventory $syncReading $now $manifest.complete $manifest.removed
                         $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, "$commercialApi/sync")
                         $message.Content = [Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
                     } else {
