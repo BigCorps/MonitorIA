@@ -40,6 +40,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127190433_protect_commercial_mfa.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127190946_protect_pix_checkout.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.query("insert into public.organizations values ($1), ($2)", [org, other]);
     await db.query("insert into auth.users values ($1), ($2)", [owner, viewer]);
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
@@ -87,7 +88,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       [monthly, "2026-03-28T15:00:00.000Z"], [annual, "2027-01-31T15:00:00.000Z"],
     ]);
 
-    await t.test("pairing codes are isolated, single use and revocable", async () => {
+    await t.test("pairing codes are isolated, single use and revocable", async (t) => {
       const code = "a".repeat(64);
       const replaced = "b".repeat(64);
       const token = "c".repeat(64);
@@ -109,6 +110,72 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       assert.ok(await exchange(code, monthly));
       assert.equal(await exchange(code), null);
       await assert.rejects(() => issue(monthly, owner, replaced), /protect_installation_already_linked/);
+      await t.test("Windows sync fences tenants, retries, subscriptions and remote operations", async () => {
+        const id = randomUUID();
+        const device = { id, name: "Caixa", operator: "", state: "connected", last_detection: Math.floor(Date.now() / 1000), paused_until: 0, revision: 0 };
+        type Reply = { mode: string; last_sequence: number; commands: { name: string | null; paused_until: number | null; revision: number }[] };
+        const sync = async (seq: number, site = monthly, devices: object[] = [device], network = "confirmed", captured = Math.floor(Date.now() / 1000), complete = true) =>
+          (await db.query<{ reply: Reply | null }>("select public.protect_sync_inventory($1,$2,$3,$4,$5,$6,$7) as reply",
+            [token, site, seq, captured, network, complete, JSON.stringify(devices)])).rows[0].reply;
+        const edit = async (actor: string, site: string, name: string | null, pause: number | null) =>
+          (await db.query<{ ok: boolean }>("select public.protect_edit_device($1,$2,$3,$4,$5,$6) as ok",
+            [org, site, id, actor, name, pause])).rows[0].ok;
+        const current = async () => (await db.query<{ name: string; state: string; paused_until: number; removed_at: Date | null }>(
+          "select name,state,paused_until,removed_at from public.protect_devices where device_id = $1", [id])).rows[0];
+
+        assert.equal(await sync(1, foreign), null);
+        assert.equal(await current(), undefined);
+        assert.equal((await sync(1))?.mode, "setup");
+        assert.equal((await current()).state, "unknown");
+        assert.equal(await edit(viewer, monthly, "Invasor", null), false);
+        assert.equal(await edit(owner, annual, "Outro estabelecimento", null), false);
+        assert.equal(await edit(owner, monthly, "Balcão", null), true);
+        assert.equal(await edit(owner, monthly, null, 60), true);
+        const queued = (await sync(2))!.commands[0];
+        assert.equal(queued.name, "Balcão");
+        assert.equal(queued.revision, 2);
+        assert.ok(queued.paused_until);
+        assert.equal((await current()).name, "Caixa");
+        const updated = { ...device, ...queued, state: "paused" };
+        assert.deepEqual((await sync(3, monthly, [updated]))?.commands, []);
+        assert.equal((await current()).name, "Balcão");
+        assert.equal((await current()).state, "paused");
+        assert.equal((await sync(2, monthly, []))?.last_sequence, 3);
+        assert.equal((await current()).removed_at, null);
+
+        assert.equal(await edit(owner, monthly, null, 0), true);
+        const audit = await db.query<{ actor_id: string }>("select actor_id from public.protect_device_edits order by revision");
+        assert.deepEqual(audit.rows.map(entry => entry.actor_id), [owner, owner, owner]);
+        const resume = (await sync(4, monthly, [updated]))!.commands[0];
+        assert.equal(resume.paused_until, 0);
+        assert.equal(resume.name, null);
+        await db.query("update public.protect_subscriptions set paid_until = now() + interval '10 minutes' where site_id = $1", [monthly]);
+        const resumed = { ...updated, revision: resume.revision, paused_until: 0, state: "connected" };
+        assert.equal((await sync(5, monthly, [resumed]))?.mode, "monitoring");
+        assert.equal((await current()).state, "connected");
+        await sync(6, monthly, [resumed], "interrupted");
+        assert.equal((await current()).state, "unknown");
+        await sync(7, monthly, [resumed], "confirmed", 10);
+        assert.equal((await current()).state, "unknown");
+        await sync(8, monthly, [], "unknown", Math.floor(Date.now() / 1000), false);
+        assert.equal((await current()).removed_at, null);
+        await sync(9, monthly, [], "unknown", 10);
+        assert.equal((await current()).removed_at, null);
+        const repair = (await sync(10))!.commands[0];
+        assert.equal(repair.name, "Balcão");
+        assert.equal(repair.revision, resume.revision);
+        assert.equal((await current()).state, "unknown");
+        await sync(11, monthly, []);
+        assert.ok((await current()).removed_at);
+        await db.query("update public.protect_subscriptions set paid_until = now() - interval '1 minute' where site_id = $1", [monthly]);
+        await db.exec("reset role; set role authenticated");
+        try {
+          await db.query("select set_config('test.actor',$1,false), set_config('test.aal','aal2',false)", [viewer]);
+          assert.equal((await db.query("select device_id from public.protect_devices")).rows.length, 0);
+          assert.equal((await db.query("select installation_id from public.protect_installation_health")).rows.length, 0);
+          await assert.rejects(() => sync(9), /permission denied/);
+        } finally { await db.exec("reset role; set role service_role"); }
+      });
       const setup = await config();
       assert.equal(setup.site_id, monthly);
       assert.equal(setup.site_name, "Loja de teste");

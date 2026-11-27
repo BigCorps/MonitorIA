@@ -62,5 +62,24 @@ try {
     $unpaired = Get-ProtectSnapshot $temp $now -Commercial
     Assert-Protect ($unpaired.access -eq 'pairing_required' -and $unpaired.devices[0].status -eq 'unknown') 'An unpaired installation showed a monitored device.'
     Assert-Protect ((Get-ProtectSnapshot $temp $now).devices[0].status -eq 'unknown') 'Pilot displayed a commercial snapshot.'
-    Write-Host 'Protect commercial authorization and snapshot fixtures passed.'
+    $reading = $saved.Clone()
+    $reading.network = 'confirmed'
+    $local = @(Read-ProtectDevices $temp)
+    $raw = New-ProtectSyncBody $temp $id $site $local $reading $now $true
+    $sync = $raw | ConvertFrom-Json
+    Assert-Protect ($sync.sequence -eq 1 -and $sync.complete -and $sync.devices[0].state -eq 'connected') 'Failed to prepare a valid inventory snapshot.'
+    Assert-Protect (-not ($raw -match '192\.168|00-01-02|gateway|lastIp|photo')) 'Uploaded private network data.'
+    Confirm-ProtectSyncSequence $temp $id 20
+    Confirm-ProtectSyncSequence $temp $id 12
+    $next = New-ProtectSyncBody $temp $id $site $local $reading ($now + 40) $true | ConvertFrom-Json
+    Assert-Protect ($next.sequence -eq 21 -and $next.devices[0].state -eq 'unknown') 'Sequence recovery failed or a stale observation was uploaded.'
+    $remote = @([pscustomobject]@{ id = $device.device; name = 'Nome remoto'; paused_until = $now + 3600; revision = 1 })
+    Apply-ProtectSyncCommands $temp $remote
+    $remote = @([pscustomobject]@{ id = $device.device; name = $null; paused_until = 0; revision = 2 })
+    Apply-ProtectSyncCommands $temp $remote
+    Apply-ProtectSyncCommands $temp @([pscustomobject]@{ id = $device.device; name = 'Atrasado'; paused_until = $now + 3600; revision = 1 })
+    $updated = @(Read-ProtectDevices $temp)[0]
+    Assert-Protect ($updated.name -eq 'Nome remoto' -and $updated.pausedUntil -eq 0 -and $updated.syncRevision -eq 2) 'Stale commands re-applied or the remote edit removed local data.'
+    Assert-Protect ($updated.mac -eq $device.mac) 'Remote actions replaced the local network identity.'
+    Write-Host 'Protect commercial authorization, inventory and reconciliation fixtures passed.'
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force }

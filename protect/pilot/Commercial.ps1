@@ -53,3 +53,59 @@ function Get-ProtectCommercialLease($Reply, [string]$InstallationId, [double]$Re
     }
     return @{ end = $leaseEnd; siteId = $Reply.site_id; site = $Reply.site_name }
 }
+
+function New-ProtectSyncBody([string]$Root, [string]$InstallationId, [string]$SiteId, [object[]]$Inventory, $Reading, [long]$Now, [bool]$Complete) {
+    $path = Join-Path $Root 'commercial-sync.json'
+    $saved = if (Test-Path -LiteralPath $path) { Read-ProtectJson $path }
+    $sequence = if ($saved.installationId -eq $InstallationId) { [long]$saved.sequence + 1 } else { 1 }
+    Save-Json @{ installationId = $InstallationId; sequence = $sequence } $path
+    $recent = $Reading -and $Reading.installationId -eq $InstallationId -and $Reading.at -le $Now -and $Now - $Reading.at -le 15
+    $captured = $Now
+    $network = 'unknown'
+    $positions = @{}
+    if ($recent) {
+        $captured = $Reading.at
+        $network = $Reading.network
+        foreach ($item in $Reading.devices) { $positions[$item.device] = $item }
+    }
+    $devices = @(foreach ($entry in $Inventory) {
+        $item = $positions[$entry.device]
+        $state = if ($entry.pausedUntil -gt $Now) { 'paused' } elseif ($item -and $item.status -ne 'paused') { $item.status } else { 'unknown' }
+        @{
+            id = $entry.device; name = $entry.name; operator = [string]$entry.operator; state = $state
+            paused_until = [long]$entry.pausedUntil; last_detection = $item.lastDetection; revision = [int]$entry.syncRevision
+        }
+    })
+    return (ConvertTo-Json -InputObject @{
+        complete = $Complete
+        site_id = $SiteId; sequence = $sequence; captured_at = $captured; network = $network; devices = $devices
+    } -Depth 5 -Compress)
+}
+
+function Apply-ProtectSyncCommands([string]$Root, [object[]]$Commands) {
+    if (-not $Commands.Count) { return }
+    $byDevice = @{}
+    foreach ($command in $Commands) { $byDevice[$command.id] = $command }
+    Edit-ProtectDevices $Root {
+        param($inventory)
+        foreach ($entry in $inventory) {
+            $command = $byDevice[$entry.device]
+            if ($command -and $command.revision -gt [int]$entry.syncRevision) {
+                if ($null -ne $command.name) { $entry | Add-Member NoteProperty name ([string]$command.name) -Force }
+                if ($null -ne $command.paused_until) { $entry | Add-Member NoteProperty pausedUntil ([long]$command.paused_until) -Force }
+                $entry | Add-Member NoteProperty syncRevision ([int]$command.revision) -Force
+            }
+            $entry
+        }
+    }
+}
+
+
+function Confirm-ProtectSyncSequence([string]$Root, [string]$InstallationId, [long]$Sequence) {
+    if ($Sequence -le 0) { return }
+    $path = Join-Path $Root 'commercial-sync.json'
+    $local = if (Test-Path -LiteralPath $path) { Read-ProtectJson $path }
+    if ($local.installationId -eq $InstallationId -and $Sequence -gt $local.sequence) {
+        Save-Json @{ installationId = $InstallationId; sequence = $Sequence } $path
+    }
+}

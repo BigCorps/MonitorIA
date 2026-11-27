@@ -1,0 +1,23 @@
+import { z } from "zod";
+
+const uuid = z.string().uuid().transform(value => value.toLowerCase());
+const epoch = z.number().int().min(0).max(32_503_680_000);
+const device = z.object({
+  id: uuid,
+  name: z.string().trim().min(1).max(80),
+  operator: z.string().trim().max(80),
+  state: z.enum(["unknown", "connected", "checking", "absent", "paused"]),
+  last_detection: epoch.nullable(),
+  paused_until: epoch,
+  revision: z.number().int().min(0).max(2_147_483_646),
+}).strict();
+
+export const protectInventoryInput = z.object({
+  site_id: uuid,
+  sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  captured_at: epoch,
+  network: z.enum(["unknown", "confirmed", "interrupted"]),
+  complete: z.boolean(),
+  devices: z.array(device).max(1500)
+    .refine(devices => new Set(devices.map(item => item.id)).size === devices.length),
+}).strict();

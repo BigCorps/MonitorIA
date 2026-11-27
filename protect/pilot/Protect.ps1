@@ -433,6 +433,7 @@ try {
     $http.Timeout = [TimeSpan]::FromSeconds(10)
     $nextBackendCheck = 0
     $backendCheck = $null
+    $syncReading = $null
     $backend = 'unknown'
     Initialize-ProtectInventory $root
     $states = @{}
@@ -451,6 +452,8 @@ try {
     if ($previous -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
     while ($true) {
         $iteration = [Diagnostics.Stopwatch]::StartNew()
+        $inventoryInitialized = $commercialApi -and ((Test-Path -LiteralPath (Join-Path $root 'devices.json')) -or
+            (Test-Path -LiteralPath (Join-Path $root 'config.json')))
         try { $inventory = @(Read-ProtectDevices $root) }
         catch [IO.IOException] { Start-Sleep -Milliseconds 500; continue }
         $config = $inventory | Select-Object -First 1
@@ -492,6 +495,9 @@ try {
                                     $siteName = $lease.site
                                     $needsPairing = $false
                                     $backend = 'ready'
+                                    Confirm-ProtectSyncSequence $root $installationId $reply.last_sequence
+                                    Apply-ProtectSyncCommands $root @($reply.commands | Where-Object { $_ })
+                                    if ($reply.commands.Count -gt 0) { $inventory = @(Read-ProtectDevices $root) }
                                 }
                             } else { $backend = 'unavailable' }
                         }
@@ -504,15 +510,23 @@ try {
             }
             if ($binding -and -not $backendCheck -and $clockNow -ge $nextBackendCheck) {
                 $nextBackendCheck = $clockNow + 30
-                $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, "$commercialApi/config")
+                $message = $null
                 $secure = $null
                 try {
+                    $pinned = Get-ProtectPinnedSite $pinnedSitePath
+                    if ($pinned) {
+                        $body = New-ProtectSyncBody $root $installationId $pinned $inventory $syncReading $now $inventoryInitialized
+                        $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, "$commercialApi/sync")
+                        $message.Content = [Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
+                    } else {
+                        $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, "$commercialApi/config")
+                    }
                     $secure = ConvertTo-SecureString $binding.encrypted
                     $credential = [PSCredential]::new('protect', $secure)
                     $message.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $credential.GetNetworkCredential().Password)
                     $backendCheck = @{ task = $http.SendAsync($message); message = $message; id = $installationId; started = $clockNow }
                 } catch {
-                    $message.Dispose()
+                    if ($message) { $message.Dispose() }
                     $backend = 'unavailable'
                 } finally { if ($secure) { $secure.Dispose() } }
             }
@@ -682,6 +696,12 @@ try {
                 elseif ($entitled) { 'monitoring' }
                 elseif ($backend -eq 'ready') { 'setup' }
                 else { 'unconfirmed' }
+        }
+        if ($commercialApi -and $installationId) {
+            $network = if ($routerState -eq 'confirmed') { 'confirmed' }
+                elseif ($networkState -eq 'down') { 'interrupted' } else { 'unknown' }
+            $syncReading = @{ installationId = $installationId; devices = $results; network = $network
+                at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
         }
         Save-Json @{
             installationId = $installationId; siteName = $siteName; access = $access

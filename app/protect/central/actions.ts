@@ -118,3 +118,22 @@ export async function manageProtectPairing(
   }
   return { code, expiresAt: data, siteId: site.data };
 }
+
+export async function updateProtectDevice(form: FormData) {
+  const account = await protectAccount();
+  if (!protectInstallationPreviewEnabled() || !account.canManage ||
+      form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
+  const site = siteId.safeParse(form.get("site_id"));
+  const device = siteId.safeParse(form.get("device_id"));
+  const operation = z.enum(["rename", "pause_hour", "pause_day", "resume"]).safeParse(form.get("operation"));
+  const deviceName = z.string().trim().min(1).max(80).safeParse(form.get("device_name"));
+  if (!site.success || !device.success || !operation.success ||
+      (operation.data === "rename" && !deviceName.success)) redirect("/protect/central?notice=device_invalid");
+
+  const { data, error } = await createAdminClient().rpc("protect_edit_device", {
+    p_org: account.organizationId, p_site: site.data, p_device: device.data, p_actor: account.userId,
+    p_name: operation.data === "rename" ? deviceName.data : null,
+    p_pause_minutes: { rename: null, pause_hour: 60, pause_day: 1440, resume: 0 }[operation.data],
+  });
+  redirect("/protect/central?notice=" + (!error && data === true ? "device_queued" : "device_failed") + "#equipamentos");
+}
