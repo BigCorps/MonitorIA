@@ -74,7 +74,10 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  const timezone=String(sites.find(s=>s.id===selectedSite)?.timezone??sites[0]!.timezone??"America/Sao_Paulo");
  const now=new Date().toISOString(),date=rolling?reportLocalDay(now,timezone):scope.date??previousReportDay(now,timezone);
  if(!isReportDate(date)||date>reportLocalDay(now,timezone)||scope.branch&&scope.branch.length>100||scope.terminal&&scope.terminal.length>100)return null;
- const from=rolling?new Date(Date.parse(now)-DAY).toISOString():dateOnlyToIso(date,timezone),to=rolling?now:dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
+ // Keep 24 local clock-hour slots, including the current (possibly incomplete) hour.
+ const localMinute=Number(new Intl.DateTimeFormat("en-US",{timeZone:timezone,minute:"numeric"}).format(new Date(now)));
+ const hourStart=Math.floor(Date.parse(now)/60000)*60000-localMinute*60000;
+ const from=rolling?new Date(hourStart-23*3600_000).toISOString():dateOnlyToIso(date,timezone),to=rolling?now:dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
  if(!from||!to||Date.parse(from)>=Date.parse(to))return null;
  const day={date,timezone}, rights=new Map(entitlements.data.map(e=>[String(e.camera_id),e]));
  // The entitlement resolver intentionally leaves period_starts_at null
@@ -203,7 +206,7 @@ export async function loadRollingActivity(expectedOrganizationId:string){
  const start=Date.parse(from),end=Date.parse(to);
  const hours=Array.from({length:24},(_,i)=>{
   const at=start+i*3600_000,until=at+3600_000;
-  return {startIso:new Date(at).toISOString(),label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(until),events:0,sales:0};
+  return {startIso:new Date(at).toISOString(),label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(until-1),events:0,sales:0};
  });
  function bucket(at:string){
   const t=Date.parse(at);
