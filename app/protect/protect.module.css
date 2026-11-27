@@ -99,3 +99,14 @@
   gap: .75rem 1.5rem;
   padding: .7rem 0;
 }
+
+.field textarea {
+  display: block;
+  width: 100%;
+  margin-top: .3rem;
+  padding: .55rem;
+  border: 1px solid #83a9a0;
+  border-radius: .4rem;
+  color: inherit;
+  background: white;
+}

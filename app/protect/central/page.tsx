@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
-import { createProtectOrder, createProtectSite } from "./actions";
+import { createProtectOrder, createProtectSite, manageProtectPix } from "./actions";
 
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
 
@@ -16,6 +17,15 @@ const notices = new Map([
   ["site_failed", "Não foi possível criar o estabelecimento."],
   ["site_created", "Estabelecimento criado."],
   ["selection", "Selecione um plano para ao menos um estabelecimento."],
+  ["pix_disabled", "A geração de Pix ainda está desabilitada neste ambiente."],
+  ["pix_wait", "Aguarde alguns instantes antes de consultar ou gerar outra cobrança."],
+  ["pix_unavailable", "Não foi possível consultar a cobrança agora. Tente novamente."],
+  ["pix_not_started", "Gere a cobrança antes de consultar o banco."],
+  ["pix_preparing", "A cobrança está sendo preparada. Aguarde antes de consultar novamente."],
+  ["pix_pending", "O banco ainda não confirmou o pagamento."],
+  ["pix_paid", "Pagamento confirmado e assinaturas atualizadas."],
+  ["pix_expired", "O código Pix expirou. Se você já pagou, consulte a confirmação antes de preparar outro pedido."],
+  ["pix_review", "A cobrança precisa de conferência. Aguarde antes de pagar novamente."],
   ["order_failed", "Não foi possível preparar o pedido. Confira os locais e planos selecionados."],
 ]);
 
@@ -54,6 +64,12 @@ export default async function ProtectCentral({
   if (sites.error || subscriptions.error || order.error || history.error || organization.error || !organization.data) throw new Error("protect_central_unavailable");
   const activeBySite = new Map((subscriptions.data ?? []).map(row => [row.site_id, row]));
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
+  const pixEnabled = process.env.MONITORIA_PROTECT_PIX_PREVIEW === "true";
+  const charge = pixEnabled && order.data && !order.data.paid_at
+    ? await createAdminClient().from("protect_pix_charges").select("status,copy_code,expires_at")
+      .eq("order_id", order.data.id).maybeSingle()
+    : { data: null, error: null };
+  if (charge.error) throw new Error("protect_charge_unavailable");
   const now = Date.now();
 
   return (
@@ -66,7 +82,20 @@ export default async function ProtectCentral({
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {order.data && <section className={styles.card}>
           <h2>Pedido de {protectMoney(order.data.amount_cents)}</h2>
-          <p>{order.data.paid_at ? "Pagamento confirmado." : "Pedido registrado. O pagamento ainda não está disponível neste ambiente de validação."}</p>
+          {order.data.paid_at ? <p>Pagamento confirmado.</p> : pixEnabled ? <>
+            {charge.data?.status === "pending" && Date.parse(charge.data.expires_at) > now &&
+              <label className={styles.field}>Pix copia e cola
+                <textarea value={charge.data.copy_code} readOnly rows={3} />
+              </label>}
+            {charge.data?.status === "review" ? <p>A cobrança precisa de conferência antes de um novo pagamento.</p>
+              : <form action={manageProtectPix}>
+                <input type="hidden" name="organization_id" value={organizationId} />
+                <input type="hidden" name="order_id" value={order.data.id} />
+                {charge.data
+                  ? <button className={styles.primary} name="action" value="check" type="submit">Consultar pagamento</button>
+                  : <button className={styles.primary} name="action" value="create" type="submit">Gerar Pix</button>}
+              </form>}
+          </> : <p>Pedido registrado. A cobrança Pix está desabilitada neste ambiente.</p>}
         </section>}
       </section>
       <section className={styles.section}>

@@ -38,6 +38,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     `);
     await db.exec(await readFile(new URL("../supabase/migrations/20261127184939_protect_commercial_foundation.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127190433_protect_commercial_mfa.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261127190946_protect_pix_checkout.sql", import.meta.url), "utf8"));
     await db.query("insert into public.organizations values ($1), ($2)", [org, other]);
     await db.query("insert into auth.users values ($1), ($2)", [owner, viewer]);
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
@@ -58,6 +59,14 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     assert.equal(await order(selection.toReversed(), owner, request), id);
     await assert.rejects(() => order([selection[0]], owner, request), /protect_order_request_mismatch/);
     await db.query("update public.protect_orders set created_at = '2026-01-30' where id = $1", [id]);
+    const claim = async (organization: string, actor: string) => {
+      const { rows } = await db.query<{ claimed: boolean }>("select public.protect_claim_pix_charge($1,$2,$3) as claimed",
+        [id, organization, actor]);
+      return rows[0].claimed;
+    };
+    await assert.rejects(() => claim(other, viewer), /protect_order_forbidden/);
+    assert.equal(await claim(org, owner), true);
+    assert.equal(await claim(org, owner), false);
     const activate = async (paymentOrder: string, reference: string, amount: number, paidAt: string) => {
       const { rows } = await db.query<{ applied: boolean }>(
         "select public.protect_apply_confirmed_payment($1,'pix',$2,$3,$4) as applied", [paymentOrder, reference, amount, paidAt],
@@ -80,6 +89,8 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.query("select set_config('test.aal','aal2',false)");
     await db.query("select set_config('test.actor',$1,false)", [viewer]);
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 0);
+    await assert.rejects(() => db.query("select txid from public.protect_pix_charges"), /permission denied/);
+    await assert.rejects(() => claim(org, owner), /permission denied/);
     await assert.rejects(() => activate(second, "payment-2", 4990, "2026-02-01T15:00:00Z"), /permission denied/);
     await db.query("select set_config('test.actor',$1,false)", [owner]);
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 2);
