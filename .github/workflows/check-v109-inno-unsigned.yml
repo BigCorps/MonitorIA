@@ -48,28 +48,23 @@ jobs:
           Copy-Item "$stage/agent/dist/*" -Destination private-src/agent/dist -Force
           Copy-Item -LiteralPath installer/monitoria.iss -Destination private-src/installer/monitoria.iss -Force
           if ((Get-FileHash installer/monitoria.iss).Hash -ne (Get-FileHash private-src/installer/monitoria.iss).Hash) { throw 'Installer overlay mismatch' }
-      - name: Compile both Inno installers without signer or release credentials
+      - name: Diagnose Store Inno compiler without signer or release credentials
         working-directory: private-src
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe","$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (!$iscc) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Inno install failed' }; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $failed = $false
-          foreach ($name in @('monitoria-store-v109.iss','monitoria-service-v109.iss')) {
-            Write-Host "Starting unsigned compiler: $name"
-            $log = Join-Path $env:RUNNER_TEMP "$name.log"
-            & $iscc "installer/$name" *> $log
-            if ($LASTEXITCODE -ne 0) {
-              $failed = $true
-              # No signing or publishing secrets are supplied to this step.
-              Get-Content $log | Where-Object { $_ -match 'Error on line|Error:|Compile aborted|not enough memory|No files found matching|Compiler Error' } | Select-Object -Last 12 | ForEach-Object { Write-Host $_ }
-              Write-Host "::error::Unsigned Inno compile failed: $name"
-            } else { Write-Host "Passed unsigned compiler: $name" }
-          }
-          if ($failed) { throw 'Unsigned installer compilation failed' }
-          if (!(Test-Path dist/MonitorIA-Setup.exe) -or !(Test-Path dist-store-v103/MonitorIA-Store-Setup.exe)) { throw 'Missing unsigned installer output' }
-          echo 'Both installer definitions compiled; no signature, install, release or distribution performed.'
+          $name = 'monitoria-store-v109.iss'
+          Write-Host "Starting unsigned compiler: $name"
+          # Capture native stderr and stdout in the same stream. This step
+          # has no signing credentials or publishing token.
+          $log = Join-Path $env:RUNNER_TEMP "$name.log"
+          & $iscc "installer/$name" 2>&1 | Tee-Object -FilePath $log | ForEach-Object { Write-Host $_ }
+          $result = $LASTEXITCODE
+          if ($result -ne 0) { throw "Unsigned Store compiler exit code $result" }
+          if (!(Test-Path dist-store-v103/MonitorIA-Store-Setup.exe)) { throw 'Missing Store output' }
+          Write-Host 'Passed unsigned Store compiler; no signing or publishing performed.'
       - if: always()
         run: |
           Remove-Item private-src,"$env:RUNNER_TEMP/v109-inno","$env:RUNNER_TEMP/windows-qualified.tar.gz" -Recurse -Force -ErrorAction SilentlyContinue

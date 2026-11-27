@@ -48,6 +48,7 @@ jobs:
     with:
       allow_temporary_public: ${{ inputs.v109_allow_temporary_public }}
       windows_only: ${{ inputs.v109_retry_windows_only }}
+      service_only: ${{ inputs.windows_247_only }}
     secrets: inherit
 
   v109-signing-preflight:

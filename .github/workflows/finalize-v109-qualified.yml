@@ -10,6 +10,10 @@ on:
         type: boolean
         required: false
         default: false
+      service_only:
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -46,7 +50,7 @@ jobs:
           echo "Trusted key and qualified drafts verified."
   manifests:
     needs: preflight
-    if: ${{ !inputs.windows_only }}
+    if: ${{ !inputs.windows_only && !inputs.service_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -87,7 +91,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
-        run: bash scripts/finalize-v109-qualified.sh fetch windows "$RUNNER_TEMP/qualified"
+          WINDOWS_CHANNEL: ${{ inputs.service_only && 'windows-247' || 'windows' }}
+        run: bash scripts/finalize-v109-qualified.sh fetch "$WINDOWS_CHANNEL" "$RUNNER_TEMP/qualified"
       - name: Restore compiled components and verify baseline signatures
         run: |
           $ErrorActionPreference = 'Stop'
@@ -131,6 +136,7 @@ jobs:
           ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          SERVICE_ONLY: ${{ inputs.service_only }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -145,7 +151,16 @@ jobs:
             $env:GITHUB_WORKSPACE = (Get-Location).Path
             $env:MONITORIA_SIGN_CONTEXT = 'windows-components-v109'
             New-Item -ItemType Directory sign-stage-signed -Force | Out-Null
-            foreach ($name in @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe','monitoria-desktop.exe','monitoria-store-launcher.exe')) {
+            $components = @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe')
+            $installers = @('MonitorIA-Setup.exe')
+            $packageArgs = @('package','-ReleaseVersion','1.0.9')
+            if ($env:SERVICE_ONLY -eq 'true') {
+              $packageArgs += '-Windows247Only'
+            } else {
+              $components += @('monitoria-desktop.exe','monitoria-store-launcher.exe')
+              $installers += 'MonitorIA-Store-Setup.exe'
+            }
+            foreach ($name in $components) {
               $stage = "sign-$name"
               Write-Host "Starting: $stage"
               Copy-Item "sign-stage/$name" "sign-stage-signed/$name"
@@ -157,11 +172,11 @@ jobs:
             }
             $stage = 'package-and-native-upgrade'
             Write-Host "Starting: $stage"
-            & pwsh -NoProfile -NonInteractive -File ./scripts/release-agent-v107-windows.ps1 package -ReleaseVersion 1.0.9 *> $log
+            & pwsh -NoProfile -NonInteractive -File ./scripts/release-agent-v107-windows.ps1 @packageArgs *> $log
             if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
             Write-Host "Passed: $stage"
             $stage = 'verify-final-installers'
-            foreach ($name in @('MonitorIA-Setup.exe','MonitorIA-Store-Setup.exe')) {
+            foreach ($name in $installers) {
               $sig = Get-AuthenticodeSignature "release-windows/$name"
               if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Final signature invalid' }
             }
@@ -207,10 +222,11 @@ jobs:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
           MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
-        run: bash scripts/finalize-v109-qualified.sh sign windows private-src/release-windows
+          WINDOWS_CHANNEL: ${{ inputs.service_only && 'windows-247' || 'windows' }}
+        run: bash scripts/finalize-v109-qualified.sh sign "$WINDOWS_CHANNEL" private-src/release-windows
   android-conventional:
     needs: preflight
-    if: ${{ !inputs.windows_only }}
+    if: ${{ !inputs.windows_only && !inputs.service_only }}
     runs-on: ubuntu-24.04
     environment: android-conventional-signing
     timeout-minutes: 35

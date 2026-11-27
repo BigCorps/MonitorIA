@@ -10,10 +10,12 @@ qualification_run=46066298450
 mode="$1"; channel="$2"; dir="$3"
 qual_channel="$channel"
 case "$channel" in
- windows)
+ windows|windows-247)
+   qual_channel=windows
    release=461053793; qualification_id=802016332; qualification_hash=2d0eba9563784d211df0b88ece5af357c658e6d11cf00a711b488150f80e7376
    asset=802016333; filename=windows-components-1.0.9.tar.gz; hash=096e1f3d97f9c8b4f96f908b3d7b6bb7a235568492eec98d450575a26b8ea5b0
-   gate=compiled_components_only; final=(MonitorIA-Setup.exe MonitorIA-Store-Setup.exe) ;;
+   gate=compiled_components_only; final=(MonitorIA-Setup.exe)
+   if [[ "$channel" == windows ]]; then final+=(MonitorIA-Store-Setup.exe); fi ;;
  linux-x64)
    release=461053022; qualification_id=802013666; qualification_hash=783ffa554955e23c90b54c4e9415ab0cb197a329b6ed545fecef7bcb946f73af
    asset=802013664; filename=monitoria-agent-linux-x64-1.0.9.tar.gz; hash=cd174f2255a8563849eb066c2539d4d51e416ca706abd169ac36e9744bf7f71c
@@ -55,7 +57,7 @@ if [[ "$mode" == fetch ]]; then
  if [[ "$channel" == android-conventional ]]; then
    jq -e --arg source "$source" --arg workflow "$qualification_workflow" --arg run "$qualification_run" '.sourceCommit==$source and .workflowCommit==$workflow and (.workflowRun|tostring)==$run and .qualification=="compile-lint-jvm-only" and .distribution=="not-for-install" and .signature=="missing" and .package=="cam.monitoria.agent" and .versionCode==2 and .versionName=="0.3.1"' QUALIFICATION.json >/dev/null
  else
-  jq -e --arg channel "$channel" --arg source "$source" --arg workflow "$qualification_workflow" --arg run "$qualification_run" --arg gate "$gate" '.channel==$channel and .sourceCommit==$source and .workflowCommit==$workflow and (.workflowRun|tostring)==$run and .qualification==$gate and .distribution=="qualification-only"' QUALIFICATION.json >/dev/null
+  jq -e --arg channel "$qual_channel" --arg source "$source" --arg workflow "$qualification_workflow" --arg run "$qualification_run" --arg gate "$gate" '.channel==$channel and .sourceCommit==$source and .workflowCommit==$workflow and (.workflowRun|tostring)==$run and .qualification==$gate and .distribution=="qualification-only"' QUALIFICATION.json >/dev/null
  fi
  fetch_asset "$asset" "$filename" "$hash"
  if [[ "$channel" == android-pdv ]]; then
@@ -73,7 +75,7 @@ trap 'rm -f "$key"' EXIT
 printf '%s' "$MANIFEST_SIGNING_KEY_B64" | base64 -d > "$key"
 [[ "$(openssl pkey -in "$key" -passin pass: -pubout -outform DER | sha256sum | cut -d' ' -f1)" == "$TRUSTED_RELEASE_FINGERPRINT" ]]
 cd "$dir"
-if [[ "$channel" != windows ]]; then printf '%s  %s\n' "$hash" "$filename" | sha256sum -c; fi
+if [[ "$channel" != windows && "$channel" != windows-247 ]]; then printf '%s  %s\n' "$hash" "$filename" | sha256sum -c; fi
 printf '%s  %s\n' "$qualification_hash" QUALIFICATION.json | sha256sum -c
 if [[ "$channel" == android-pdv ]]; then printf '%s  %s\n' 181d84392d3db5865b1a4a6f50835c38b9e6e89379ac01940827e69cfd154135 VERIFIED-RELEASE.json | sha256sum -c; fi
 if [[ "$channel" == android-conventional ]]; then
