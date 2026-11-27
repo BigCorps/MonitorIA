@@ -71,6 +71,13 @@ class CameraService:Service() {
                                        val result:CompletableFuture<ByteArray?>)
     private var eventEnrichment:EventEnrichment?=null // IO executor only
     private val busy=AtomicBoolean(false)
+    private val controlProgress=ControlLoopProgress()
+    @Volatile private var lastHeartbeatAck=0L
+    @Volatile private var lastEventAck=0L
+    @Volatile private var consecutiveEventUploadFailures=0
+    private fun controlStage(name:String)=controlProgress.enter(name,SystemClock.elapsedRealtime())
+    private fun ageSeconds(at:Long):Long=if(at<=0L)-1L else
+        ((SystemClock.elapsedRealtime()-at).coerceAtLeast(0L)/1000L)
     private val sessionIds=mutableMapOf<String,String>() // IO executor only
     private val cameraStatuses=java.util.concurrent.ConcurrentHashMap<String,JSONObject>()
     private val lanes=mutableMapOf<String,Lane>()
@@ -266,6 +273,10 @@ class CameraService:Service() {
             }
             state("$detail. Monitoramento pausado; fila preservada.")
             lastProtectionNotice=now
+        }
+        if(busy.get() && controlProgress.requestRecovery(now)){
+            if(backend is Backend)Backend.cancelControlPending()
+            state("Controle do Agent sem progresso. Tentando recuperar a conexão; fila preservada.")
         }
         if(!busy.get() && now-lastPoll>=20_000){lastPoll=now;work()}
         if(lease && !authorizationPause && now-lastFiscalUpload>=5_000L){lastFiscalUpload=now;uploadFiscal()}
@@ -527,8 +538,10 @@ class CameraService:Service() {
         if(!busy.compareAndSet(false,true))return
         io.execute {try {
             if(stopped)return@execute
+            controlStage("queue_retention")
             queue.quarantineExpired()
             val client=backend ?: return@execute
+            controlStage("config")
             val config=client.request("/api/agent/android/config")
             require(config.optBoolean("ok"))
             require(kotlin.math.abs(Instant.parse(config.getString("serverTime")).toEpochMilli()-System.currentTimeMillis())<90_000) {"clock_not_synchronized"}
@@ -554,6 +567,7 @@ class CameraService:Service() {
             for(camera in active){val id=camera.getString("id")
                 try {
                     if(!sessionIds.containsKey(id)){
+                        controlStage("camera_session")
                         val session=client.request("/api/agent/cameras/$id/session",JSONObject().put("action","start").put("metadata",JSONObject().put("platform","android").put("version",BuildConfig.VERSION_NAME)))
                         val sessionId=session.getString("sessionId");require(session.optBoolean("ok")&&sessionId.matches(Regex("[a-fA-F0-9-]{36}")));sessionIds[id]=sessionId
                     }
@@ -564,8 +578,15 @@ class CameraService:Service() {
                 configs=next;maxCameras=cap;configurationDeadline=deadline;lastConfig=receivedAt;authorizationPause=false
             }
             if(stopped)return@execute
-            client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
+            controlStage("heartbeat")
+            val heartbeat=client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
                 .put("processRecoveryAttempts",getSharedPreferences("ui",MODE_PRIVATE).getInt("processRecoveryAttempts",0))
+                .put("controlStage",controlProgress.name())
+                .put("controlRecoveryAttempts",controlProgress.recoveryAttempts)
+                .put("lastConfigAgeSeconds",ageSeconds(receivedAt))
+                .put("lastHeartbeatAckAgeSeconds",ageSeconds(lastHeartbeatAck))
+                .put("lastEventAckAgeSeconds",ageSeconds(lastEventAck))
+                .put("consecutiveEventUploadFailures",consecutiveEventUploadFailures)
                 .put("thermalStatus",lastThermalLevel)
                 .put("supervisedThermal",supervisedThermal)
                 .put("agentCpuOneCorePercent",observedAgentCpuPercent)
@@ -575,7 +596,9 @@ class CameraService:Service() {
                 .put("videoWorkBusy",videoBusy.get())
                 .put("videoWorkStageAgeSeconds",
                     (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L))))
+            if(heartbeat.optBoolean("ok"))lastHeartbeatAck=SystemClock.elapsedRealtime()
             for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id}) {
+                controlStage("camera_status")
                 try { client.request("/api/agent/cameras/$id/status",status) }
                 catch(_:AgentOperationForbidden) { /* Scope changed after configuration was read. */ }
             }
@@ -585,6 +608,7 @@ class CameraService:Service() {
             val drainStarted=SystemClock.elapsedRealtime()
             for(attempt in 0 until 3){
                 if(stopped || SystemClock.elapsedRealtime()-drainStarted>10_000)break
+                controlStage("event_queue")
                 var item=queue.next(includePdv=false) ?:break
                 // Motion thumbnails (320x180) are only for local detection.
                 // Before first HTTP send, upgrade the three evidence images
@@ -612,13 +636,26 @@ class CameraService:Service() {
                     }
                 }
                 if(item.created>System.currentTimeMillis()-(if(item.kind=="pdv")86400_000L else 7L*86400*1000)){
-                    try{if(!queue.acknowledge(item,client.upload(item)))queue.retry(item)}catch(e:SecurityException){throw e}catch(_:Exception){queue.retry(item)}
+                    controlStage("event_upload")
+                    try{
+                        if(queue.acknowledge(item,client.upload(item))){
+                            lastEventAck=SystemClock.elapsedRealtime()
+                            consecutiveEventUploadFailures=0
+                        }else{
+                            consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
+                            queue.retry(item)
+                        }
+                    }catch(e:SecurityException){throw e}
+                    catch(_:Exception){
+                        consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
+                        queue.retry(item)
+                    }
                 }
             }
 
         }catch(_:SecurityException){sessionIds.clear();main.post {authorizationPause=true;stopLanes();state("Autorização suspensa. Fila preservada.")}}
         catch(_:Exception){main.post {state("Conexão indisponível. Fila preservada; autorização com prazo limitado.")}}
-        finally{busy.set(false)} }
+        finally{controlStage("idle");busy.set(false)} }
     }
     override fun onDestroy(){
         stopped=true
