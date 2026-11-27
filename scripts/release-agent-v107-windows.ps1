@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory)][ValidateSet("prepare","package")] [string] $Phase,
   [switch] $Windows247Only,
-  [ValidateSet("1.0.7","1.0.8")] [string] $ReleaseVersion = "1.0.7"
+  [ValidateSet("1.0.7","1.0.8","1.0.9")] [string] $ReleaseVersion = "1.0.7"
 )
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
@@ -18,10 +18,12 @@ function Fetch-Pinned([string]$Url,[string]$Destination,[string]$Sha256) {
 }
 
 $is108 = $ReleaseVersion -eq "1.0.8"
+$is109 = $ReleaseVersion -eq "1.0.9"
 if ($is108 -and !$Windows247Only) { throw "1.0.8 is Windows 24/7 only" }
 $releaseDigits = $ReleaseVersion.Replace(".", "")
 $work = Join-Path $env:RUNNER_TEMP "monitoria-v$releaseDigits-windows"
 $previous107 = Join-Path $work "windows-107-baseline.exe"
+$previous108 = Join-Path $work "windows-108-baseline.exe"
 New-Item -Force -ItemType Directory -Path $work,build,build/ffmpeg,agent/dist,sign-stage | Out-Null
 $hosts = @("monitoria-dpapi.exe","monitoria-tray.exe","monitoria-service.exe","mediamtx.exe")
 if (!$Windows247Only) { $hosts += @("monitoria-desktop.exe","monitoria-store-launcher.exe") }
@@ -40,6 +42,13 @@ if ($Phase -eq "prepare") {
       throw "Signed 1.0.7 upgrade baseline SHA-256 mismatch"
     }
     Assert-Signed $previous107
+  }
+  if ($is109) {
+    if (!$env:DOWNLOADS_READ_TOKEN) { throw "Downloads draft read permission is unavailable" }
+    $headers = @{ Authorization = "Bearer $env:DOWNLOADS_READ_TOKEN"; Accept = "application/octet-stream" }
+    Invoke-WebRequest -Uri "https://api.github.com/repos/BigCorps/MonitorIA-Downloads/releases/assets/791832682" -Headers $headers -OutFile $previous108
+    if ((Get-FileHash -LiteralPath $previous108).Hash -ne "097d0feb77cc0ed66516e2ff931f508969c58afc03aec967a580579d44ee98c6") { throw "Signed 1.0.8 upgrade baseline SHA-256 mismatch" }
+    Assert-Signed $previous108
   }
   if (!$Windows247Only) {
     gh release download store-prep-v1.0.5 --repo BigCorps/MonitorIA --pattern MonitorIA-Store-Setup.exe --output $baselineStore
@@ -86,6 +95,7 @@ rc.exe /nologo /d MONITORIA_V107 /fo ..\..\build\consent.res store-startup-conse
 cl.exe /nologo /O2 /W4 /utf-8 /DUNICODE /D_UNICODE store-startup-consent.c ..\..\build\consent.res /Fe:..\..\build\monitoria-store-launcher.exe Advapi32.lib Shell32.lib User32.lib /link /SUBSYSTEM:WINDOWS || exit /b 1
 '@
   }
+  if ($is109) { $storeNative = $storeNative.Replace("MONITORIA_V107", "MONITORIA_V109") }
   @"
 @echo off
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
@@ -120,7 +130,8 @@ $signTool = 'monitoria=$q' + $pwsh + '$q -NoLogo -NoProfile -NonInteractive -Exe
   (Resolve-Path scripts/sign-inno-authenticode.ps1).Path + '$q $f'
 if (!$Windows247Only) {
   $env:MONITORIA_SIGN_CONTEXT = "windows-store"
-  & $iscc "/DSignCommand=1" "/S$signTool" installer/monitoria-store-v107.iss
+  $storeInstaller = if ($is109) { "installer/monitoria-store-v109.iss" } else { "installer/monitoria-store-v107.iss" }
+  & $iscc "/DSignCommand=1" "/S$signTool" $storeInstaller
 }
 $env:MONITORIA_SIGN_CONTEXT = "windows-247"
 & $iscc "/DSignCommand=1" "/S$signTool" "installer/monitoria-service-v$releaseDigits.iss"
@@ -250,6 +261,11 @@ $pendingDigest = (Get-FileHash -LiteralPath $eventFile).Hash
 Start-Service MonitorIAAgent
 Assert-RunningFixture "1.0.6"
 
+if ($is109) {
+  Assert-SamePublisher $previous108 "dist/MonitorIA-Setup.exe"
+  Install-Test $previous108
+  Assert-RunningFixture "1.0.8"
+}
 Install-Test "dist/MonitorIA-Setup.exe"
 foreach ($name in @("monitoria-agent.exe","monitoria-dpapi.exe","monitoria-tray.exe","monitoria-service.exe","mediamtx.exe","unins000.exe")) {
   Assert-Signed "$serviceRoot/$name"
