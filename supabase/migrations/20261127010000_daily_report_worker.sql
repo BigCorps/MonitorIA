@@ -117,7 +117,7 @@ begin
 end $$;
 revoke all on function private.daily_report_push_bindings(uuid,uuid) from public,anon,authenticated;
 revoke all on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
-grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) to service_role;
+grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) to service_role;
 -- Metadata-only history, never raw snapshot or other recipients' deliveries.
 create or replace function public.daily_report_history(p_org uuid)
 returns table(reference_date date,updated_at timestamptz,completeness text)
