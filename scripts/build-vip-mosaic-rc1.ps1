@@ -42,6 +42,9 @@ foreach ($required in @("runtime/node.exe", "tools/ffmpeg.exe", "tools/ffprobe.e
   if (!$approved.ContainsKey($required)) { throw "Missing VIP pinned dependency: $required" }
 }
 
+$iscc = @("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe") |
+  Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (!$iscc) { throw "Inno Setup 6 is unavailable." }
 $pwsh = (Get-Process -Id $PID).Path
 Push-Location $repo
 try {
@@ -75,9 +78,6 @@ try {
   if (!(Test-Path -LiteralPath $payload -PathType Container) -or (Test-Path -LiteralPath $output)) {
     throw "VIP compile phase was not prepared or release directory already exists."
   }
-  $iscc = @("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe") |
-    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-  if (!$iscc) { throw "Inno Setup 6 is unavailable." }
   New-Item -ItemType Directory -Path $output | Out-Null
   $preview = Join-Path $payload "tools/MonitorIA-VIP-CapturePreview.exe"
   $wrapper = (Resolve-Path ./scripts/sign-inno-authenticode.ps1).Path

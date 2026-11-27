@@ -27,7 +27,6 @@ jobs:
     timeout-minutes: 45
     env:
       MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
-      VIP_RC_WORK: ${{ runner.temp }}/monitoria-vip-rc1-${{ github.run_id }}-${{ github.run_attempt }}
       VIP_DEPENDENCIES: ${{ vars.MONITORIA_VIP_RC1_DEPENDENCY_DIRECTORY }}
       VIP_DEPENDENCIES_SHA: ${{ vars.MONITORIA_VIP_RC1_DEPENDENCY_MANIFEST_SHA256 }}
       VIP_PILOT_ORIGIN: ${{ vars.MONITORIA_VIP_RC1_PILOT_ORIGIN }}
@@ -36,6 +35,11 @@ jobs:
         shell: pwsh
 
     steps:
+      - name: Resolve isolated runner workspace
+        run: |
+          $work = (Join-Path $env:RUNNER_TEMP "monitoria-vip-rc1-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)").Replace([char]92, [char]47)
+          "VIP_RC_WORK=$work" >> $env:GITHUB_ENV
+
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           ref: ${{ github.sha }}
@@ -78,6 +82,7 @@ jobs:
       - name: Build the VIP desktop application
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "VIP dependency install failed." }
           ./scripts/build-vip-mosaic-rc1.ps1 compile $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN
 
       - name: Validate Windows media and capture contracts
