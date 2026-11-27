@@ -527,7 +527,15 @@ async function processClip(service: V102Service, request: any) {
     }).catch(() => undefined);
   } finally {
     if (built?.path && !builtFromPreservedEvidence) {
-      await rm(path.dirname(built.path), { recursive: true, force: true });
+      // Um worker de recuperação pode ter produzido um MP4 preservado
+      // entre as duas consultas. Só limpar a pasta temporária deste pedido,
+      // nunca o diretório de evidências compartilhado pela câmera.
+      const clipRoot = path.resolve(os.tmpdir(), "MonitorIA", "clips");
+      const work = path.resolve(clipRoot, String(request.requestId));
+      if (path.dirname(work) === clipRoot &&
+          path.resolve(built.path) === path.join(work, "clip.mp4")) {
+        await rm(work, { recursive: true, force: true });
+      }
     }
   }
 }
