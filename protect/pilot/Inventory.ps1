@@ -1,10 +1,24 @@
+function Read-ProtectText([string]$Path) {
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    try {
+        $reader = [IO.StreamReader]::new($stream)
+        try { $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Read-ProtectJson([string]$Path) {
+    Read-ProtectText $Path | ConvertFrom-Json
+}
+
 function Read-ProtectDevices([string]$Root) {
     $inventoryPath = Join-Path $Root 'devices.json'
     $legacyPath = Join-Path $Root 'config.json'
     if (Test-Path -LiteralPath $inventoryPath) {
-        (Get-Content -LiteralPath $inventoryPath -Raw | ConvertFrom-Json).devices
+        (Read-ProtectJson $inventoryPath).devices
     } elseif (Test-Path -LiteralPath $legacyPath) {
-        Get-Content -LiteralPath $legacyPath -Raw | ConvertFrom-Json
+        Read-ProtectJson $legacyPath
     }
 }
 

@@ -11,6 +11,7 @@ $task = 'MonitorIA Protect - Piloto'
 $statusPath = Join-Path $root 'status.json'
 $eventPath = Join-Path $root 'events.jsonl'
 $actionsPath = Join-Path $root 'actions.jsonl'
+$testHistoryPath = Join-Path $root 'tests.jsonl'
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'MonitorIA Protect · Piloto'
 $form.Size = [Drawing.Size]::new(850, 755)
@@ -150,7 +151,7 @@ function Stamp($value) {
 }
 
 function Read-ProtectHistory([int]$Limit = 500) {
-    foreach ($path in @($eventPath, $actionsPath)) {
+    foreach ($path in @($eventPath, $actionsPath, $testHistoryPath)) {
         if (-not (Test-Path -LiteralPath $path)) { continue }
         foreach ($line in @(Get-Content -LiteralPath $path -Tail $Limit)) {
             try { ConvertFrom-Json -InputObject $line } catch {}
@@ -160,7 +161,7 @@ function Read-ProtectHistory([int]$Limit = 500) {
 
 function Refresh-View {
     try {
-        $status = if (Test-Path $statusPath) { Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json }
+        $status = if (Test-Path $statusPath) { Read-ProtectJson $statusPath }
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $fresh = $status -and $now - $status.at -le 40
         $inventory = @(Read-ProtectDevices $root)
@@ -231,6 +232,7 @@ function Add-Button([string]$Title, [int]$Left, [int]$Width, [scriptblock]$Actio
     }
     $button.Add_Click($Action)
     $form.Controls.Add($button)
+    return $button
 }
 
 function Show-Result([string]$Message) {
@@ -332,13 +334,15 @@ Add-Button 'Iniciar / reiniciar' 169 145 {
     } catch { Show-Result $_.Exception.Message }
 }
 
-Add-Button 'Testar aviso' 322 120 {
+$testButton = Add-Button 'Testar aviso' 322 120 {
     try {
         $pairingPath = Join-Path $root 'pairing.txt'
         $paired = $false
         if (Test-Path $pairingPath) {
             try {
-                $protected = Get-Content -LiteralPath $pairingPath | ConvertTo-SecureString
+                $encrypted = Read-ProtectText $pairingPath
+                if ($encrypted.StartsWith('"')) { $encrypted = $encrypted | ConvertFrom-Json }
+                $protected = ConvertTo-SecureString $encrypted.Trim()
                 $credential = [PSCredential]::new('piloto', $protected)
                 $parts = $credential.GetNetworkCredential().Password.Split('.')
                 $paired = $parts.Count -eq 3 -and [long]$parts[1] -gt [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -356,13 +360,26 @@ Add-Button 'Testar aviso' 322 120 {
     } catch { Show-Result $_.Exception.Message }
 }
 
+$pairingMenu = [Windows.Forms.ContextMenuStrip]::new()
+$reconnect = $pairingMenu.Items.Add('Reconectar avisos')
+$reconnect.Add_Click({
+    try {
+        $code = [Microsoft.VisualBasic.Interaction]::InputBox(
+            'Gere um novo código da Casa Verde no painel da MonitorIA e cole aqui.', 'Reconectar avisos').Trim()
+        if (-not $code) { return }
+        & "$PSScriptRoot/Protect.ps1" -Mode Pair -PairingCode $code
+        Show-Result 'Avisos vinculados. Clique em Testar aviso para confirmar no celular.'
+    } catch { Show-Result $_.Exception.Message }
+})
+$testButton.ContextMenuStrip = $pairingMenu
+
 Add-Button 'Salvar diagnóstico' 450 148 {
     try {
         $dialog = [Windows.Forms.SaveFileDialog]::new()
         $dialog.Filter = 'Diagnóstico JSON (*.json)|*.json'
         $dialog.FileName = 'MonitorIA-Protect-diagnostico.json'
         if ($dialog.ShowDialog() -ne 'OK') { return }
-        $status = if (Test-Path $statusPath) { Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json }
+        $status = if (Test-Path $statusPath) { Read-ProtectJson $statusPath }
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
             @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus }
         })

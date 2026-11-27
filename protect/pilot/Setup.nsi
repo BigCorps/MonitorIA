@@ -20,6 +20,14 @@ VIAddVersionKey "LegalCopyright" "BigCorps"
 Page instfiles
 
 Section
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "Upgrade-Task.ps1"
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "$PLUGINSDIR\Upgrade-Task.ps1" -Marker "$PLUGINSDIR\resume-protect"' $0
+  StrCmp $0 0 install_files
+  MessageBox MB_ICONSTOP "Não foi possível preparar a atualização do MonitorIA Protect. Feche o piloto e tente novamente."
+  Abort
+  install_files:
   SetOutPath "$INSTDIR"
   File /oname=monitoria-logo.png "..\..\store-assets\logo-300x300.png"
   File "..\..\installer\monitoria.ico"
@@ -35,6 +43,10 @@ Section
   CreateShortcut "$SMPROGRAMS\MonitorIA Protect Piloto\MonitorIA Protect Piloto.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "$INSTDIR\PilotUI.ps1"' "$INSTDIR\monitoria.ico"
   WriteUninstaller "$INSTDIR\Remover.exe"
   CreateShortcut "$SMPROGRAMS\MonitorIA Protect Piloto\Remover Piloto.lnk" "$INSTDIR\Remover.exe"
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "$PLUGINSDIR\Upgrade-Task.ps1" -Marker "$PLUGINSDIR\resume-protect" -Resume' $0
+  StrCmp $0 0 open_pilot
+  MessageBox MB_ICONEXCLAMATION "A atualização foi instalada. Clique em Iniciar / reiniciar para retomar o piloto."
+  open_pilot:
   ExecShell "open" "$SMPROGRAMS\MonitorIA Protect Piloto\MonitorIA Protect Piloto.lnk"
 SectionEnd
 

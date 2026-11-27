@@ -118,7 +118,7 @@ export async function POST(request: Request) {
       headers: { Authorization: "Key " + key, "Content-Type": "application/json" },
       body: JSON.stringify({
         app_id: app.appId, target_channel: "push", include_subscription_ids: [binding.subscription_id],
-        idempotency_key: idempotencyKey, headings: { en: "MonitorIA Protect", pt: "MonitorIA Protect" },
+        idempotency_key: idempotencyKey, ttl: 90, headings: { en: "MonitorIA Protect", pt: "MonitorIA Protect" },
         contents: { en: message, pt: message }, web_url: app.origin + "/dashboard/avisos",
       }),
     });

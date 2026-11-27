@@ -16,7 +16,7 @@ O piloto usa IPv4 diretamente conectado e intervalos de /24 a /30. O Windows sol
 
 A identificação requer um único desaparecimento, retorno e estabilidade após reinício. Endereços locais ou privados são rejeitados de forma conservadora. A verificação de ausência é registrada a partir de 15 segundos. A ausência é confirmada quando uma verificação saudável completa 60 segundos sem evidência do terminal. A busca complementar de DHCP roda em segundo plano e continua após a confirmação. O retorno exige duas confirmações. A falha de rede invalida o estado imediatamente e, após três verificações malsucedidas, registra interrupção geral. Os eventos com falha de envio são mantidos localmente com seu horário e identificador originais. Eventos superados ou com mais de 90 segundos ficam apenas no histórico. A recuperação de processo usa reinício da tarefa na sessão conectada ao Windows. Após reiniciar, o monitoramento retoma quando o usuário entra na mesma conta. A janela pode ficar fechada e a tela pode ficar bloqueada.
 
-O piloto protege um único cadastro. Mudança de endereço do computador ou do roteador exige nova identificação. Redes com isolamento, proxy ARP, VLANs diferentes, IPv6 exclusivo e terminais silenciosos em repouso podem ser incompatíveis. Cada resolução ARP nova substitui uma entrada local de vizinhança. A homologação deve medir o impacto em um computador dedicado antes de testar no host de câmeras. Falha apenas da internet não interrompe a leitura local, porém pode impedir push. Indisponibilidade do computador ou do processo é observável pela data do último estado local. Heartbeat remoto e aviso central de indisponibilidade pertencem à implementação seguinte.
+A versão 0.4 mantém um inventário com vários terminais da mesma rede e lê as alterações sem reiniciar a tarefa. Mudança de endereço do computador ou do roteador exige nova identificação. Redes com isolamento, proxy ARP, VLANs diferentes, IPv6 exclusivo e terminais silenciosos em repouso podem ser incompatíveis. Cada resolução ARP nova substitui uma entrada local de vizinhança. A homologação deve medir o impacto em um computador dedicado antes de testar no host de câmeras. Falha apenas da internet não interrompe a leitura local, porém pode impedir push. Indisponibilidade do computador ou do processo é observável pela data do último estado local. Heartbeat remoto e aviso central de indisponibilidade pertencem à implementação seguinte.
 
 ## Push privado do piloto
 
@@ -24,7 +24,7 @@ As rotas de pareamento e push ficam fechadas na produção. O piloto aceita um c
 
 O preview usa `MONITORIA_PROTECT_PILOT_SITE_ID`, `MONITORIA_PROTECT_PILOT_BINDING_ID`, `MONITORIA_PROTECT_PILOT_PUSH_ORIGIN` e `MONITORIA_PROTECT_PILOT_EXPIRES_AT` restritos à branch. O servidor usa as credenciais existentes do Supabase, do hash de pareamento, da identidade de push e do aplicativo OneSignal. A entrega está restrita a uma inscrição ativa previamente selecionada. O piloto reaproveita o consentimento de push e o vínculo com a organização. Regras e preferências por tipo de evento ainda requerem integração com o dispatcher.
 
-Para monitorar vários terminais no mesmo Windows, a evolução é um inventário persistente por equipamento, atualizável sem parar a tarefa, com uma única fila de consultas e um único estado de saúde da rede. Abrir um segundo monitor independente duplicaria as verificações do roteador e aumentaria a concorrência. A 0.3 mantém um terminal por instalação e preserva o monitor ativo ao recusar uma segunda identificação.
+O Windows compartilha o estado de saúde do roteador e mantém estados de presença independentes por terminal. A descoberta assistida, a verificação recorrente e a busca complementar usam limites de quatro, dois e dois trabalhos paralelos respectivamente. A primeira alteração no inventário preserva o cadastro legado e grava a lista com substituição atômica.
 
 ## Validação executada
 
@@ -37,7 +37,7 @@ Pendente em campo: execução nativa do adaptador, tarefa agendada, repouso e re
 ## Próximos marcos
 
 1. Executar a homologação de 24 horas na Loja de Serviços, com push real, instalação/reinício no Windows e terminais físicos. Calibrar tempos de ausência e medir repouso, mudanças de IP, impacto da atualização ARP e falhas.
-2. Integrar ao serviço oficial por módulos independentes e pelos gates de assinatura atuais. Implementar inventário múltiplo, pareamento, heartbeat remoto, fila durável e estado por estabelecimento.
+2. Integrar ao serviço oficial por módulos independentes e pelos gates de assinatura atuais. Implementar heartbeat remoto, alerta central de indisponibilidade e integração do estado por estabelecimento ao painel web.
 3. Implementar onboarding, dashboard, pausa, manutenção, assinatura independente, avisos e painel administrativo. Ativar o teste após identificação e confirmação de que o monitoramento está operacional.
 4. Implementar landing sem preço, checkout, cancelamento, franquias, relatórios e conversão para câmeras. Liberar comercialmente após homologação e aprovação. Evoluir integrações com evidências, Linux, Android e roteadores após os marcos anteriores.
 

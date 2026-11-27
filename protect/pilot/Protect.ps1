@@ -12,7 +12,7 @@ if ($Graphic) { . "$PSScriptRoot/Prompts.ps1" }
 $root = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
 $null = New-Item -ItemType Directory -Force $root
 $statusFile = Join-Path $root 'status.json'
-$events = Join-Path $root 'events.jsonl'
+$events = Join-Path $root $(if ($Mode -eq 'TestPush') { 'tests.jsonl' } else { 'events.jsonl' })
 $secretFile = Join-Path $root 'pairing.txt'
 $pilotApi = 'https://monitoria-git-feature-monitoria-protect-ithiels-projects.vercel.app/api/protect/pilot'
 if ($Mode -eq 'Pair') {
@@ -21,8 +21,8 @@ if ($Mode -eq 'Pair') {
         $paired = Invoke-RestMethod -Uri "$pilotApi/pair" -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 `
             -ContentType 'application/json' -Body (ConvertTo-Json @{ code = $PairingCode } -Compress)
         if ($paired.token -notmatch '^[a-f0-9-]{36}\.[0-9]{13}\.[a-f0-9]{64}$') { throw 'Resposta inválida.' }
-        ConvertTo-SecureString $paired.token -AsPlainText -Force | ConvertFrom-SecureString |
-            Set-Content -LiteralPath $secretFile -Encoding ASCII
+        $protected = ConvertTo-SecureString $paired.token -AsPlainText -Force | ConvertFrom-SecureString
+        Save-Json $protected $secretFile
     } catch {
         throw 'Não foi possível conectar os avisos. Confira se o código é da Casa Verde, ainda está válido e foi gerado pela conta que ativou os avisos no celular.'
     }
@@ -88,7 +88,9 @@ function Send-Pending($Statuses, [string]$NetworkState) {
         }
         $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, "$pilotApi/push")
         try {
-            $protected = Get-Content -LiteralPath $secretFile | ConvertTo-SecureString
+            $encrypted = Read-ProtectText $secretFile
+            if ($encrypted.StartsWith('"')) { $encrypted = $encrypted | ConvertFrom-Json }
+            $protected = ConvertTo-SecureString $encrypted.Trim()
             $credential = [PSCredential]::new('piloto', $protected)
             $message.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $credential.GetNetworkCredential().Password)
             $body = ConvertTo-Json @{ kind = $event.kind; id = $event.id; at = $event.at } -Compress
@@ -104,7 +106,7 @@ function Send-Pending($Statuses, [string]$NetworkState) {
 
 if ($Mode -eq 'Status') {
     if (-not (Test-Path $statusFile)) { Write-Host 'Monitoramento ainda indisponível.'; return }
-    $snapshot = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+    $snapshot = Read-ProtectJson $statusFile
     $status = @($snapshot.devices)[0]
     if (-not $status) { $status = $snapshot }
     if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $snapshot.at -gt 35) { $status.status = 'unknown' }
@@ -317,7 +319,7 @@ try {
     $backendCheck = $null
     $backend = 'unknown'
     $states = @{}
-    $previous = if (Test-Path -LiteralPath $statusFile) { Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json }
+    $previous = if (Test-Path -LiteralPath $statusFile) { Read-ProtectJson $statusFile }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $networkState = $null
     $healthMisses = 0
@@ -328,7 +330,8 @@ try {
     if ($previous -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
     while ($true) {
         $iteration = [Diagnostics.Stopwatch]::StartNew()
-        $inventory = @(Read-ProtectDevices $root)
+        try { $inventory = @(Read-ProtectDevices $root) }
+        catch [IO.IOException] { Start-Sleep -Milliseconds 500; continue }
         $config = $inventory | Select-Object -First 1
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $active = @($inventory | Where-Object { -not $_.pausedUntil -or $_.pausedUntil -le $now })
@@ -404,6 +407,11 @@ try {
             $healthMisses = 0
         }
 
+        try { $currentInventory = @(Read-ProtectDevices $root) }
+        catch [IO.IOException] { Start-Sleep -Milliseconds 500; continue }
+        $byId = @{}
+        foreach ($entry in $currentInventory) { $byId[$entry.device] = $entry }
+        $inventory = @($inventory | Where-Object { $byId.ContainsKey($_.device) } | ForEach-Object { $byId[$_.device] })
         $statuses = @{}
         $results = @(foreach ($device in $inventory) {
             $state = $states[$device.device]
@@ -414,6 +422,10 @@ try {
                 $state.hits = 0
                 $state.alerted = $false
             } else {
+                if ($state.status -eq 'paused') {
+                    $state.status = 'unknown'
+                    if ($device.pausedUntil) { Add-Event 'reactivated' 'pause_expired' 0 $device.device }
+                }
                 $seen = $healthy -and $observed.ContainsKey($device.mac)
                 if ($seen) {
                     if ($state.lastIp -ne $observed[$device.mac]) { Add-Event 'address_updated' 'fresh_arp' 0 $device.device }
