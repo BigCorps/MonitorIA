@@ -557,25 +557,64 @@ $form.Add_FormClosing({
 })
 Add-Type -TypeDefinition @'
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class ProtectLocalWindow {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr handle);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
+    [DllImport("user32.dll")] private static extern IntPtr GetThreadDesktop(uint threadId);
+    [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder name, uint length, out uint needed);
+
+    private static string DesktopName(IntPtr desktop) {
+        if (desktop == IntPtr.Zero) return null;
+        var name = new StringBuilder(256);
+        uint needed;
+        return GetUserObjectInformation(desktop, 2, name, 512, out needed) ? name.ToString() : null;
+    }
+
+    public static bool IsOnInputDesktop(uint windowThread) {
+        var input = OpenInputDesktop(0, false, 1);
+        if (input == IntPtr.Zero) return false;
+        try {
+            var current = DesktopName(GetThreadDesktop(windowThread));
+            var active = DesktopName(input);
+            return current != null && current == active;
+        } finally { CloseDesktop(input); }
+    }
 }
 '@
-$form.Add_Shown({
-    # Query user32 from the app's own desktop, including on Windows service runners.
-    $owner = [uint32]0
-    $null = [ProtectLocalWindow]::GetWindowThreadProcessId($form.Handle, [ref]$owner)
-    $visible = $form.Visible -and $form.IsHandleCreated -and [ProtectLocalWindow]::IsWindowVisible($form.Handle)
-    Save-Json @{
-        stage = 'shown'; processId = $PID; handle = $form.Handle.ToInt64()
-        title = $form.Text; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        owner = $owner; visible = $visible; sessionId = (Get-Process -Id $PID).SessionId
-    } $startupPath
+$startupTimer = [Windows.Forms.Timer]::new()
+$startupTimer.Interval = 750
+$script:startupSample = 0
+$script:stableVisualSamples = 0
+$startupTimer.Add_Tick({
+    try {
+        $script:startupSample++
+        $owner = [uint32]0
+        $windowThread = [ProtectLocalWindow]::GetWindowThreadProcessId($form.Handle, [ref]$owner)
+        $visible = $form.Visible -and $form.IsHandleCreated -and [ProtectLocalWindow]::IsWindowVisible($form.Handle)
+        $sessionId = (Get-Process -Id $PID).SessionId
+        $interactive = [Environment]::UserInteractive -and $sessionId -ne 0
+        $inputDesktop = $interactive -and [ProtectLocalWindow]::IsOnInputDesktop($windowThread)
+        if ($visible -and $inputDesktop -and $owner -eq $PID) { $script:stableVisualSamples++ }
+        else { $script:stableVisualSamples = 0 }
+        Save-Json @{
+            stage = 'shown'; processId = $PID; handle = $form.Handle.ToInt64()
+            title = $form.Text; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            owner = $owner; visible = $visible; sessionId = $sessionId
+            sample = $script:startupSample; interactive = $interactive
+            inputDesktop = $inputDesktop; stableVisualSamples = $script:stableVisualSamples
+        } $startupPath
+        if ($script:startupSample -ge 64) { $startupTimer.Stop() }
+    } catch { Record-ProtectUiError 'window_probe' $_; $startupTimer.Stop() }
 })
+$form.Add_Shown({ $startupTimer.Start() })
 Save-Json @{ stage = 'opening'; processId = $PID } $startupPath
 $null = $form.ShowDialog()
+$startupTimer.Dispose()
 $tray.Dispose()
 $trayMenu.Dispose()
 $scanTimer.Dispose()

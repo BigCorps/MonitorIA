@@ -71,26 +71,31 @@ try {
     }
     . "$install/Inventory.ps1"
     $opened = $false
+    $functional = $false
     $visibleStage = 'no-startup-record'
+    $lastSample = 0
     for ($i = 0; $i -lt 45 -and -not $opened; $i++) {
         if (Test-Path -LiteralPath $startupPath) {
             $startup = Read-ProtectJson $startupPath
             $visibleStage = $startup.stage
-            if ($startup.stage -eq 'shown' -and $startup.title -eq 'MonitorIA Protect · Piloto') {
+            if ($startup.stage -eq 'shown' -and $startup.title -eq 'MonitorIA Protect · Piloto' -and $startup.sample -gt $lastSample) {
+                $lastSample = $startup.sample
                 $window = [IntPtr]::new([long]$startup.handle)
                 $owner = [uint32]0
                 $thread = [ProtectQualificationWindow]::GetWindowThreadProcessId($window, [ref]$owner)
                 $process = Get-Process -Id $startup.processId -ErrorAction SilentlyContinue
-                $opened = $process -and $process.ProcessName -eq 'powershell' -and $process.SessionId -eq $startup.sessionId -and
-                    $startup.visible -eq $true -and $startup.owner -eq $startup.processId -and
-                    ($thread -eq 0 -or ($owner -eq $startup.processId -and [ProtectQualificationWindow]::IsWindowVisible($window)))
-                Write-Host "Window proof: observedShown=$($startup.visible), appVerifiedOwner=$($startup.owner -eq $startup.processId), runnerCanResolveHandle=$($thread -ne 0), processAlive=$([bool]$process)."
-                if (-not $opened) { break }
+                $functional = [bool]($process -and $process.ProcessName -eq 'powershell' -and
+                    $process.SessionId -eq $startup.sessionId -and $startup.owner -eq $startup.processId)
+                $opened = $functional -and $startup.interactive -eq $true -and $startup.inputDesktop -eq $true -and
+                    $startup.stableVisualSamples -ge 2 -and $startup.visible -eq $true -and
+                    $thread -ne 0 -and $owner -eq $startup.processId -and [ProtectQualificationWindow]::IsWindowVisible($window)
+                Write-Host "Window proof: sample=$lastSample, functional=$functional, interactive=$($startup.interactive), inputDesktop=$($startup.inputDesktop), visible=$($startup.visible), qualified=$opened."
             }
         }
         if (-not $opened) { Start-Sleep -Seconds 1 }
     }
-    if (-not $opened) { throw "Installed Protect window was not visible. Startup stage: $visibleStage." }
+    if (-not $functional) { throw "Installed Protect did not process its WinForms events. Startup stage: $visibleStage." }
+    Write-Host "Functional UI initialization confirmed. Interactive visual qualification: $opened."
     . "$install/State.ps1"
     . "$install/Inventory.ps1"
     Initialize-ProtectInventory $data
@@ -141,6 +146,7 @@ try {
     if ((Get-ScheduledTask -TaskName 'MonitorIA Protect - Piloto').Actions[0].Execute -notmatch 'wscript\.exe$') {
         throw 'Scheduled monitor does not use the hidden launcher.'
     }
+    if (-not $opened) { throw 'Functional tests completed, but the installed window was not visibly confirmed on an interactive input desktop. Distribution is blocked.' }
     Write-Host "Installed and upgraded, parsed with $($PSVersionTable.PSVersion), opened the UI, passed simulated pairing/detection, and observed a real scheduled heartbeat."
 } catch {
     if ($DiagnosticsDirectory) {
