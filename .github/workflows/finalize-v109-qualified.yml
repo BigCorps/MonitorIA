@@ -14,6 +14,10 @@ on:
         type: boolean
         required: false
         default: false
+      store_only:
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -32,9 +36,12 @@ jobs:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
           MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+          STORE_ONLY: ${{ inputs.store_only }}
+          SERVICE_ONLY: ${{ inputs.service_only }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$STORE_ONLY" == true && "$SERVICE_ONLY" == true ]]; then echo 'Select only one installer channel'; exit 1; fi
           for binding in GH_TOKEN MANIFEST_SIGNING_KEY_B64 TRUSTED_RELEASE_FINGERPRINT; do
             [[ -n "${!binding}" ]] || { echo "::error::Missing binding: $binding"; exit 1; }
           done
@@ -50,7 +57,7 @@ jobs:
           echo "Trusted key and qualified drafts verified."
   manifests:
     needs: preflight
-    if: ${{ !inputs.windows_only && !inputs.service_only }}
+    if: ${{ !inputs.windows_only && !inputs.service_only && !inputs.store_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -91,7 +98,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
-          WINDOWS_CHANNEL: ${{ inputs.service_only && 'windows-247' || 'windows' }}
+          WINDOWS_CHANNEL: ${{ inputs.store_only && 'windows-store' || inputs.service_only && 'windows-247' || 'windows' }}
         run: bash scripts/finalize-v109-qualified.sh fetch "$WINDOWS_CHANNEL" "$RUNNER_TEMP/qualified"
       - name: Restore compiled components and verify baseline signatures
         run: |
@@ -104,6 +111,8 @@ jobs:
           if ((Get-FileHash installer/monitoria.iss).Hash -ne (Get-FileHash private-src/installer/monitoria.iss).Hash) { throw 'Installer overlay mismatch' }
           Copy-Item -LiteralPath installer/monitoria-store-v103.iss -Destination private-src/installer/monitoria-store-v103.iss -Force
           if ((Get-FileHash installer/monitoria-store-v103.iss).Hash -ne (Get-FileHash private-src/installer/monitoria-store-v103.iss).Hash) { throw 'Store installer overlay mismatch' }
+          Copy-Item -LiteralPath scripts/release-agent-v107-windows.ps1 -Destination private-src/scripts/release-agent-v107-windows.ps1 -Force
+          if ((Get-FileHash scripts/release-agent-v107-windows.ps1).Hash -ne (Get-FileHash private-src/scripts/release-agent-v107-windows.ps1).Hash) { throw 'Packaging script overlay mismatch' }
           $stage = Join-Path $env:RUNNER_TEMP 'qualified/staging'
           $archive = Join-Path $env:RUNNER_TEMP 'qualified/windows-components-1.0.9.tar.gz'
           New-Item -ItemType Directory -Path $stage | Out-Null
@@ -139,6 +148,7 @@ jobs:
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
           SERVICE_ONLY: ${{ inputs.service_only }}
+          STORE_ONLY: ${{ inputs.store_only }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -156,7 +166,11 @@ jobs:
             $components = @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe')
             $installers = @('MonitorIA-Setup.exe')
             $packageArgs = @('package','-ReleaseVersion','1.0.9')
-            if ($env:SERVICE_ONLY -eq 'true') {
+            if ($env:STORE_ONLY -eq 'true') {
+              $packageArgs += '-StoreOnly'
+              $components = @('monitoria-agent.exe','monitoria-dpapi.exe','mediamtx.exe','monitoria-desktop.exe','monitoria-store-launcher.exe')
+              $installers = @('MonitorIA-Store-Setup.exe')
+            } elseif ($env:SERVICE_ONLY -eq 'true') {
               $packageArgs += '-Windows247Only'
             } else {
               $components += @('monitoria-desktop.exe','monitoria-store-launcher.exe')
@@ -224,11 +238,11 @@ jobs:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
           MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
-          WINDOWS_CHANNEL: ${{ inputs.service_only && 'windows-247' || 'windows' }}
+          WINDOWS_CHANNEL: ${{ inputs.store_only && 'windows-store' || inputs.service_only && 'windows-247' || 'windows' }}
         run: bash scripts/finalize-v109-qualified.sh sign "$WINDOWS_CHANNEL" private-src/release-windows
   android-conventional:
     needs: preflight
-    if: ${{ !inputs.windows_only && !inputs.service_only }}
+    if: ${{ !inputs.windows_only && !inputs.service_only && !inputs.store_only }}
     runs-on: ubuntu-24.04
     environment: android-conventional-signing
     timeout-minutes: 35

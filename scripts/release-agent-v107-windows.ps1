@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory)][ValidateSet("prepare","package")] [string] $Phase,
   [switch] $Windows247Only,
+  [switch] $StoreOnly,
   [ValidateSet("1.0.7","1.0.8","1.0.9")] [string] $ReleaseVersion = "1.0.7"
 )
 $ErrorActionPreference = "Stop"
@@ -19,6 +20,7 @@ function Fetch-Pinned([string]$Url,[string]$Destination,[string]$Sha256) {
 
 $is108 = $ReleaseVersion -eq "1.0.8"
 $is109 = $ReleaseVersion -eq "1.0.9"
+if ($StoreOnly -and (!$is109 -or $Phase -ne "package" -or $Windows247Only)) { throw "StoreOnly requires the qualified v109 package stage" }
 if ($is108 -and !$Windows247Only) { throw "1.0.8 is Windows 24/7 only" }
 $releaseDigits = $ReleaseVersion.Replace(".", "")
 $work = Join-Path $env:RUNNER_TEMP "monitoria-v$releaseDigits-windows"
@@ -27,6 +29,7 @@ $previous108 = Join-Path $work "windows-108-baseline.exe"
 New-Item -Force -ItemType Directory -Path $work,build,build/ffmpeg,agent/dist,sign-stage | Out-Null
 $hosts = @("monitoria-dpapi.exe","monitoria-tray.exe","monitoria-service.exe","mediamtx.exe")
 if (!$Windows247Only) { $hosts += @("monitoria-desktop.exe","monitoria-store-launcher.exe") }
+if ($StoreOnly) { $hosts = @("monitoria-dpapi.exe","mediamtx.exe","monitoria-desktop.exe","monitoria-store-launcher.exe") }
 $baselineWin = Join-Path $work "windows-baseline.exe"
 $baselineStore = Join-Path $work "store-baseline.exe"
 $installArgs = @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-")
@@ -133,8 +136,10 @@ if (!$Windows247Only) {
   $storeInstaller = if ($is109) { "installer/monitoria-store-v109.iss" } else { "installer/monitoria-store-v107.iss" }
   & $iscc "/DSignCommand=1" "/S$signTool" $storeInstaller
 }
-$env:MONITORIA_SIGN_CONTEXT = "windows-247"
-& $iscc "/DSignCommand=1" "/S$signTool" "installer/monitoria-service-v$releaseDigits.iss"
+if (!$StoreOnly) {
+  $env:MONITORIA_SIGN_CONTEXT = "windows-247"
+  & $iscc "/DSignCommand=1" "/S$signTool" "installer/monitoria-service-v$releaseDigits.iss"
+}
 
 function Install-Test([string]$Installer) {
   Assert-Signed $Installer
@@ -147,7 +152,7 @@ function Assert-SamePublisher([string]$Previous, [string]$Candidate) {
   $newPublisher = (Get-AuthenticodeSignature $Candidate).SignerCertificate.Subject
   if (!$priorPublisher -or $priorPublisher -ne $newPublisher) { throw "Installer publisher changed from the signed baseline" }
 }
-Assert-SamePublisher $baselineWin "dist/MonitorIA-Setup.exe"
+if (!$StoreOnly) { Assert-SamePublisher $baselineWin "dist/MonitorIA-Setup.exe" }
 if (!$Windows247Only) {
   Assert-SamePublisher $baselineStore "dist-store-v103/MonitorIA-Store-Setup.exe"
   Install-Test $baselineStore
@@ -164,6 +169,11 @@ if (!$Windows247Only) {
     Assert-Signed "$storeRoot/$name"
   }
   & (Join-Path $storeRoot "monitoria-store-launcher.exe") --self-test
+}
+if ($StoreOnly) {
+  New-Item -Force -ItemType Directory release-windows | Out-Null
+  Copy-Item dist-store-v103/MonitorIA-Store-Setup.exe release-windows/
+  exit 0
 }
 
 if ($is108) {

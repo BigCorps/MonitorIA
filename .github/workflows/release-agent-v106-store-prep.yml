@@ -20,6 +20,10 @@ on:
         description: Retry only Windows and Store signing; keep the completed Linux and PDV drafts.
         type: boolean
         default: false
+      v109_store_only:
+        description: Finalize only the Store installer; preserve all completed candidates.
+        type: boolean
+        default: false
       windows_247_only:
         description: Sign and test the Windows 24/7 candidate in a private draft.
         type: boolean
@@ -49,6 +53,7 @@ jobs:
       allow_temporary_public: ${{ inputs.v109_allow_temporary_public }}
       windows_only: ${{ inputs.v109_retry_windows_only }}
       service_only: ${{ inputs.windows_247_only }}
+      store_only: ${{ inputs.v109_store_only }}
     secrets: inherit
 
   v109-signing-preflight:

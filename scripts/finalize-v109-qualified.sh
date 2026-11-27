@@ -10,12 +10,12 @@ qualification_run=46066298450
 mode="$1"; channel="$2"; dir="$3"
 qual_channel="$channel"
 case "$channel" in
- windows|windows-247)
+ windows|windows-247|windows-store)
    qual_channel=windows
    release=461053793; qualification_id=802016332; qualification_hash=2d0eba9563784d211df0b88ece5af357c658e6d11cf00a711b488150f80e7376
    asset=802016333; filename=windows-components-1.0.9.tar.gz; hash=096e1f3d97f9c8b4f96f908b3d7b6bb7a235568492eec98d450575a26b8ea5b0
    gate=compiled_components_only; final=(MonitorIA-Setup.exe)
-   if [[ "$channel" == windows ]]; then final+=(MonitorIA-Store-Setup.exe); fi ;;
+   if [[ "$channel" == windows ]]; then final+=(MonitorIA-Store-Setup.exe); elif [[ "$channel" == windows-store ]]; then final=(MonitorIA-Store-Setup.exe); fi ;;
  linux-x64)
    release=461053022; qualification_id=802013666; qualification_hash=783ffa554955e23c90b54c4e9415ab0cb197a329b6ed545fecef7bcb946f73af
    asset=802013664; filename=monitoria-agent-linux-x64-1.0.9.tar.gz; hash=cd174f2255a8563849eb066c2539d4d51e416ca706abd169ac36e9744bf7f71c
@@ -75,7 +75,7 @@ trap 'rm -f "$key"' EXIT
 printf '%s' "$MANIFEST_SIGNING_KEY_B64" | base64 -d > "$key"
 [[ "$(openssl pkey -in "$key" -passin pass: -pubout -outform DER | sha256sum | cut -d' ' -f1)" == "$TRUSTED_RELEASE_FINGERPRINT" ]]
 cd "$dir"
-if [[ "$channel" != windows && "$channel" != windows-247 ]]; then printf '%s  %s\n' "$hash" "$filename" | sha256sum -c; fi
+if [[ "$channel" != windows && "$channel" != windows-247 && "$channel" != windows-store ]]; then printf '%s  %s\n' "$hash" "$filename" | sha256sum -c; fi
 printf '%s  %s\n' "$qualification_hash" QUALIFICATION.json | sha256sum -c
 if [[ "$channel" == android-pdv ]]; then printf '%s  %s\n' 181d84392d3db5865b1a4a6f50835c38b9e6e89379ac01940827e69cfd154135 VERIFIED-RELEASE.json | sha256sum -c; fi
 if [[ "$channel" == android-conventional ]]; then
