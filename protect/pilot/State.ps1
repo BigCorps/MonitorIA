@@ -9,7 +9,7 @@
     }
 }
 
-function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [int]$AbsentAfter = 60, [bool]$SweepComplete = $true) {
+function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [int]$AbsentAfter = 60) {
     if (-not $Healthy) {
         $State.status = 'unknown'
         $State.missingSince = $null
@@ -20,25 +20,28 @@ function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [in
         $State.missingSince = $null
         $State.hits++
         if ($State.hits -ge 2) {
+            $previous = $State.status
             $State.status = 'connected'
             if ($State.alerted) {
                 $State.alerted = $false
                 return 'returned'
             }
+            if ($previous -ne 'connected') { return 'presence_reconfirmed' }
         }
         return
     }
     $State.hits = 0
     if ($null -eq $State.missingSince) { $State.missingSince = $Now }
     $elapsed = $Now - $State.missingSince
-    if ($SweepComplete -and $elapsed -ge $AbsentAfter) {
+    if ($elapsed -ge $AbsentAfter) {
         $State.status = 'absent'
         if (-not $State.alerted) {
             $State.alerted = $true
             return 'absent'
         }
-    } elseif ($elapsed -ge 15) {
+    } elseif ($elapsed -ge 15 -and $State.status -ne 'checking') {
         $State.status = 'checking'
+        return 'checking'
     }
 }
 

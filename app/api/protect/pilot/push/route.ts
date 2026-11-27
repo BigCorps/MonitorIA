@@ -1,4 +1,5 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { verifyProtectPilotToken } from "@/src/lib/protect-pilot-pairing";
 import { pushAppForOrigin } from "@/src/avisos/push-config";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -22,15 +23,9 @@ function reply(status: number) {
 /** Private, expiring pilot for one site and one enrolled device. */
 export async function POST(request: Request) {
   const env = process.env;
-  const expected = env.MONITORIA_PROTECT_PILOT_TOKEN_SHA256 ?? "";
   const incoming = request.headers.get("authorization") ?? "";
-  const expires = Date.parse(env.MONITORIA_PROTECT_PILOT_EXPIRES_AT ?? "");
+  const deadline = Date.parse(env.MONITORIA_PROTECT_PILOT_EXPIRES_AT ?? "");
   const now = Date.now();
-  if (!/^[a-f0-9]{64}$/.test(expected) || !/^Bearer [a-f0-9]{64}$/.test(incoming) ||
-      !(expires > now && expires - now <= 7 * 86400_000) ||
-      !timingSafeEqual(Buffer.from(expected, "hex"), createHash("sha256").update(incoming.slice(7)).digest())) {
-    return reply(404);
-  }
 
   const siteId = env.MONITORIA_PROTECT_PILOT_SITE_ID;
   const bindingId = env.MONITORIA_PROTECT_PILOT_BINDING_ID;
@@ -41,6 +36,9 @@ export async function POST(request: Request) {
       !bindingId || !bindingUuid.test(bindingId) || !app || !key || !signingKey || signingKey.length < 32) {
     return reply(404);
   }
+
+  const pairingId = verifyProtectPilotToken(incoming, signingKey, siteId, bindingId, deadline, now);
+  if (!pairingId) return reply(404);
 
   // This endpoint accepts only a small fixed event envelope.
   const length = Number(request.headers.get("content-length"));
@@ -85,6 +83,11 @@ export async function POST(request: Request) {
       .gt("expires_at", new Date(now).toISOString()).maybeSingle();
     if (bindingError) return reply(503);
     if (!binding?.subscription_id || !bindingUuid.test(binding.subscription_id) || !binding.external_alias) return reply(404);
+    const { data: pairing, error: pairingError } = await db.from("agent_pairing_codes").select("id")
+      .eq("id", pairingId).eq("site_id", siteId).eq("organization_id", site.organization_id)
+      .eq("created_by", binding.user_id).is("revoked_at", null).not("used_at", "is", null).maybeSingle();
+    if (pairingError) return reply(503);
+    if (!pairing) return reply(404);
     const { data: member, error: memberError } = await db.from("organization_members")
       .select("user_id").eq("organization_id", site.organization_id).eq("user_id", binding.user_id).maybeSingle();
     if (memberError) return reply(503);

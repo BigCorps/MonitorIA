@@ -9,10 +9,10 @@ RequestExecutionLevel user
 SilentInstall normal
 ShowInstDetails nevershow
 
-VIProductVersion "0.2.1.0"
+VIProductVersion "0.3.0.0"
 VIAddVersionKey "ProductName" "MonitorIA Protect - Piloto"
 VIAddVersionKey "FileDescription" "Instalador experimental do MonitorIA Protect"
-VIAddVersionKey "FileVersion" "0.2.1"
+VIAddVersionKey "FileVersion" "0.3.0"
 VIAddVersionKey "LegalCopyright" "BigCorps"
 
 Page instfiles

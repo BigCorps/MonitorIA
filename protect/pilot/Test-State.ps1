@@ -20,10 +20,11 @@ Update-ProtectState $state $true $true 0
 Update-ProtectState $state $true $true 5
 Assert-Equal $state.status 'connected' 'Two present readings'
 Update-ProtectState $state $true $false 10
-Update-ProtectState $state $true $false 25
+Assert-Equal (Update-ProtectState $state $true $false 25) 'checking' 'Checking transition emitted'
+Assert-Equal (Update-ProtectState $state $true $false 30) $null 'Checking transition deduplicated'
 Assert-Equal $state.status 'checking' 'Checking state'
-Assert-Equal (Update-ProtectState $state $true $false 70 60 $false) $null 'Wait for DHCP sweep'
-Assert-Equal (Update-ProtectState $state $true $false 75) 'absent' 'First absence'
+Assert-Equal (Update-ProtectState $state $true $false 69) $null 'Threshold not reached'
+Assert-Equal (Update-ProtectState $state $true $false 70) 'absent' 'First absence at 60 seconds'
 Assert-Equal (Update-ProtectState $state $true $false 80) $null 'Deduplicated absence'
 Assert-Equal (Update-ProtectState $state $true $true 85) $null 'Single return is inconclusive'
 Assert-Equal (Update-ProtectState $state $true $true 90) 'returned' 'Confirmed return'
