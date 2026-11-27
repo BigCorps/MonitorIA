@@ -48,7 +48,7 @@ test("conventional pairing is atomic, scoped and retryable, and clip claims foll
         ('${firstOrg}','${firstSite}','${foreignCamera}','wrong-camera',now()+interval '15 minutes'),
         ('${firstOrg}','${firstSite}',NULL,'second',now()+interval '15 minutes');
     `);
-    await db.exec(await readFile(new URL("../supabase/migrations/20261123001757_android_conventional_agent.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261127224412_android_conventional_agent_and_channel_version_alerts_v109.sql", import.meta.url), "utf8"));
     const pair = (code: string, token = "first-token") => db.query<{ agent_id: string }>(
       "SELECT * FROM pair_android_conventional_agent($1,$2,$3,$4,'arm64')", [code, token, key, pem],
     );

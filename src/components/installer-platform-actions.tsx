@@ -104,7 +104,7 @@ export function InstallerPlatformActions({ compact = false }: Props) {
         <strong>Android 13+ · versão 0.3.1</strong>
         <p>Ideal para um Android Box ou PDV dedicado, conectado à mesma rede das câmeras.
           O equipamento precisa permanecer ligado e conectado à internet durante todo o monitoramento.
-          Esta edição monitora câmeras sem integração fiscal.</p>
+          Esta edição monitora até duas câmeras previamente cadastradas, em um local sem outro Agent ativo, sem integração fiscal.</p>
         <a className={styles.primary} href="/api/download-agent/android">Baixar MonitorIA para Android (APK)</a>
       </div>
     ) : null;

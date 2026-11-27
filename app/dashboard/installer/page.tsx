@@ -380,7 +380,7 @@ export default async function InstallerPage() {
             {androidInstallerUrl() ? (
               <>
                 <div className={styles.platformDivider}><span>OU INSTALE EM ANDROID</span></div>
-                <p className={styles.platformIntro}>Android 13+ (0.3.1): ideal para Android Box ou PDV dedicado, na mesma rede das câmeras. Mantenha o equipamento ligado e conectado à internet durante todo o monitoramento. Para câmeras sem integração fiscal; o APK PDV integrado permanece no canal próprio.</p>
+                <p className={styles.platformIntro}>Android 13+ (0.3.1): ideal para Android Box ou PDV dedicado, na mesma rede das câmeras. Mantenha o equipamento ligado e conectado à internet durante todo o monitoramento. Até duas câmeras previamente cadastradas, em um local sem outro Agent ativo. Para câmeras sem integração fiscal; o APK PDV integrado permanece no canal próprio.</p>
                 <a className={styles.secondaryDownload} href="/api/installer/android">Baixar APK Android</a>
               </>
             ) : null}

@@ -25,7 +25,7 @@ function apply(version: Version) {
 test("rollout supports 1.0.4 and promotes exactly 1.0.5 when all five settings match", () => {
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
-    assert.equal(CURRENT_AGENT_VERSION, "1.0.6");
+    assert.equal(CURRENT_AGENT_VERSION, "1.0.9");
     for (const key of keys) delete process.env[key];
     assert.equal(installerUrlFor("windows"), DEFAULT_INSTALLER_URLS.windows);
     assert.equal(installerUrlFor("linux-x64"), DEFAULT_INSTALLER_URLS["linux-x64"]);

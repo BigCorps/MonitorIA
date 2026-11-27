@@ -46,7 +46,8 @@ export type InstallerWorkspace = {
  * Atualize este único valor quando uma nova versão direta for publicada.
  * Windows 24/7, Linux e o fallback de versão recomendada usam a mesma fonte.
  */
-export const CURRENT_AGENT_VERSION = "1.0.6"; // Keep the published fallback until the coordinated release cutover.
+export const CURRENT_AGENT_VERSION = "1.0.9";
+const PREVIOUS_AGENT_VERSION = "1.0.6";
 export const NEXT_AGENT_VERSION = "1.0.9";
 export const ANDROID_CONVENTIONAL_RELEASE_VERSION = "0.3.1";
 export const ANDROID_PDV_RELEASE_VERSION = "0.2.22-private";
@@ -66,14 +67,7 @@ export const V109_PDV_URL = DOWNLOADS_ROOT + "rc-v109-339046a946a8-android-pdv/M
  * reaproveitado entre versões e isso pode manter um download antigo em cache.
  * A URL versionada é determinística e imutável para cada release.
  */
-export const DEFAULT_INSTALLER_URLS: Record<InstallerPlatform, string> = {
-  windows:
-    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/MonitorIA-Setup.exe`,
-  "linux-x64":
-    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-x64.tar.gz`,
-  "linux-arm64":
-    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-arm64.tar.gz`,
-};
+export const DEFAULT_INSTALLER_URLS: Record<InstallerPlatform, string> = { ...V109_INSTALLER_URLS };
 
 export const STORE_INSTALLER_FILENAME = "MonitorIA-Store-Setup.exe";
 
@@ -87,6 +81,7 @@ export function storeInstallerUrlFor(version: string): string {
     );
   }
 
+  if (limpa === "1.0.9") return "https://kklpxrro8va9ornx.public.blob.vercel-storage.com/MonitorIA-Store-Setup-1.0.9.exe";
   return (
     "https://github.com/BigCorps/MonitorIA/releases/download/" +
     `agent-v${limpa}/${STORE_INSTALLER_FILENAME}`
@@ -171,7 +166,9 @@ export function androidInstallerUrl(): string {
 }
 
 export function recommendedDesktopVersion(): string {
-  return publishedInstallerVersion() && installerUrlFor("windows") ? publishedInstallerVersion()! : CURRENT_AGENT_VERSION;
+  const published = publishedInstallerVersion();
+  if (published && installerUrlFor("windows")) return published;
+  return process.env.AGENT_RECOMMENDED_VERSION || process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION ? PREVIOUS_AGENT_VERSION : CURRENT_AGENT_VERSION;
 }
 
 export function recommendedVersionForAgent(agent: Pick<InstallerAgent, "version" | "platform">, desktop: string): string | null {
