@@ -18,6 +18,10 @@ on:
         type: boolean
         required: false
         default: false
+      android_conventional_only:
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -38,10 +42,12 @@ jobs:
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
           STORE_ONLY: ${{ inputs.store_only }}
           SERVICE_ONLY: ${{ inputs.service_only }}
+          ANDROID_ONLY: ${{ inputs.android_conventional_only }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$STORE_ONLY" == true && "$SERVICE_ONLY" == true ]]; then echo 'Select only one installer channel'; exit 1; fi
+          if [[ "$STORE_ONLY" == true && "$SERVICE_ONLY" == true ]] || [[ "$ANDROID_ONLY" == true && ( "$STORE_ONLY" == true || "$SERVICE_ONLY" == true || "$WINDOWS_ONLY" == true ) ]]; then echo 'Select only one installer channel'; exit 1; fi
           for binding in GH_TOKEN MANIFEST_SIGNING_KEY_B64 TRUSTED_RELEASE_FINGERPRINT; do
             [[ -n "${!binding}" ]] || { echo "::error::Missing binding: $binding"; exit 1; }
           done
@@ -57,7 +63,7 @@ jobs:
           echo "Trusted key and qualified drafts verified."
   manifests:
     needs: preflight
-    if: ${{ !inputs.windows_only && !inputs.service_only && !inputs.store_only }}
+    if: ${{ !inputs.windows_only && !inputs.service_only && !inputs.store_only && !inputs.android_conventional_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -80,6 +86,7 @@ jobs:
         run: bash scripts/finalize-v109-qualified.sh sign ${{ matrix.channel }} "$RUNNER_TEMP/qualified"
   windows:
     needs: preflight
+    if: ${{ !inputs.android_conventional_only }}
     runs-on: windows-2022
     timeout-minutes: 75
     defaults:

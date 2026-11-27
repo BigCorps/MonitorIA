@@ -177,7 +177,7 @@ export function recommendedDesktopVersion(): string {
 export function recommendedVersionForAgent(agent: Pick<InstallerAgent, "version" | "platform">, desktop: string): string | null {
   if (agent.platform !== "android") return desktop;
   if (desktop !== NEXT_AGENT_VERSION) return null;
-  if (agent.version?.endsWith("-private")) return ANDROID_PDV_RELEASE_VERSION;
+  if (agent.version?.endsWith("-private")) return process.env.MONITORIA_PDV_V109_PUBLISHED === "true" ? ANDROID_PDV_RELEASE_VERSION : null;
   return androidInstallerUrl() ? ANDROID_CONVENTIONAL_RELEASE_VERSION : null;
 }
 

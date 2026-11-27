@@ -13,6 +13,7 @@ test("v109 requires every exact release URL and a separately enabled conventiona
    AGENT_ANDROID_DOWNLOAD_URL:V109_ANDROID_URL,
    MONITORIA_ANDROID_CONVENTIONAL_ENABLED:"true",
    NEXT_PUBLIC_MONITORIA_ANDROID_DOWNLOAD_ENABLED:"true",
+   MONITORIA_PDV_V109_PUBLISHED:"true",
   });
   assert.equal(recommendedDesktopVersion(),"1.0.9");
   assert.equal(installerUrlFor("windows"),V109_INSTALLER_URLS.windows);

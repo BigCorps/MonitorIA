@@ -24,6 +24,10 @@ on:
         description: Finalize only the Store installer; preserve all completed candidates.
         type: boolean
         default: false
+      v109_android_conventional_only:
+        description: Finalize only the first conventional Android APK with the permanent dedicated key.
+        type: boolean
+        default: false
       windows_247_only:
         description: Sign and test the Windows 24/7 candidate in a private draft.
         type: boolean
@@ -54,6 +58,7 @@ jobs:
       windows_only: ${{ inputs.v109_retry_windows_only }}
       service_only: ${{ inputs.windows_247_only }}
       store_only: ${{ inputs.v109_store_only }}
+      android_conventional_only: ${{ inputs.v109_android_conventional_only }}
     secrets: inherit
 
   v109-signing-preflight:
