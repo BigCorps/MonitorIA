@@ -119,7 +119,8 @@ export async function loadDailyReport(scope:Scope){
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
  if(pdv?.connected){
-  const analysis=await fiscalAnalysis(organization.id,pdv.sales,now);
+  const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
+  const analysis=await fiscalAnalysis(organization.id,retainedSales,now);
   // A reconciled row count alone cannot prove upstream synchronization completeness.
   // In particular, never show 100% analysis coverage on an incomplete source.
   fiscal=aggregateReportSales(day,analysis.rows,false);

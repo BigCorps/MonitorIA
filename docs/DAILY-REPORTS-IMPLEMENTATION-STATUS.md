@@ -1,0 +1,6 @@
+# Relatórios diários — estado da implementação (WIP)
+A main não foi alterada. Não aplicar a migration ou ativar env/cron enquanto este PR estiver incompleto.
+Implementado: agregador determinístico, modo fiscal paginado sem alterar o limite da timeline, rota de relatório com data e filtros, escopo Auth/MFA/entitlement, links absolutos, contexto de Pesquisa IA, adaptador OneSignal isolado e migration de persistência/preferências/recibos/outbox com RLS e cascatas.
+A interface lê registros atuais; NÃO usa snapshots persistidos ainda. A migration não foi aplicada. O adaptador não possui chamador de produção. O cron atual de Avisos não foi modificado.
+Pendências bloqueantes: conectar persistência/gerador e retenção, preferências e visualização, claim e revalidação SQL da entrega, agendamento em lotes e atualizações tardias; homologar cobertura real, elegibilidade por venda, sincronização fiscal e permissões específicas VIP/trial. Não publicar dados parciais como completos. Falta validar links em TWA e cenários com múltiplas empresas. Testar CI, migrations e push isolado antes de publicar.
+A integração fiscal existente limita a timeline a 60 linhas; o modo relatório usa paginação limitada e checagem de contagem, sem afirmar uma sincronização upstream completa. Cobertura contínua não é inferida de amostras ou ausência de eventos. Não há chamadas extras a IA.
