@@ -87,19 +87,40 @@ Copy-Item -LiteralPath $license.FullName "$Destination/tools/licenses/FFmpeg-LIC
 Set-DependencyPhase 'tesseract_download'
 $ocr = Join-Path $staging 'tesseract.exe'
 Get-PinnedFile 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe' $ocr 'C885FFF6998E0608BA4BB8AB51436E1C6775C2BAFC2559A19B423E18678B60C9'
-Set-DependencyPhase 'tesseract_install'
+# The upstream MultiUser initializer can select a registry-based install path
+# and in silent mode can uninstall a previous copy. Extract the hash-pinned
+# NSIS payload instead, independent of Program Files, registry and PATH.
+Set-DependencyPhase 'tesseract_extractor'
+$sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+if (!$sevenZip) {
+  $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+}
+if (!(Test-Path -LiteralPath $sevenZip -PathType Leaf)) { Stop-Dependency 'missing_extractor' }
+Set-DependencyPhase 'tesseract_extract'
 $installed = Join-Path $staging 'ocr'
-$process = Start-Process -FilePath $ocr -ArgumentList @('/S', "/D=$installed") -Wait -PassThru
-if ($process.ExitCode -ne 0) { Stop-Dependency 'installer_exit' ([string]$process.ExitCode) }
-if (!(Test-Path -LiteralPath "$installed/tesseract.exe" -PathType Leaf)) { Stop-Dependency 'missing_binary' }
+New-Item -ItemType Directory -Path $installed | Out-Null
+# NSIS extraction is synchronous, and -o is one argument even with spaces.
+& $sevenZip x -tNsis $ocr "-o$installed" -y 'tesseract.exe' '*.dll' 'tessdata/configs/tsv' 'doc/LICENSE' |
+  Out-Null
+if ($LASTEXITCODE -ne 0) { Stop-Dependency 'extractor_exit' ([string]$LASTEXITCODE) }
+Set-DependencyPhase 'tesseract_contents'
+$files = @('tesseract.exe', 'libtesseract-5.dll', 'libleptonica-6.dll', 'tessdata/configs/tsv', 'doc/LICENSE')
+foreach ($file in $files) {
+  if (!(Test-Path -LiteralPath (Join-Path $installed $file) -PathType Leaf)) { Stop-Dependency 'missing_payload_entry' }
+}
 Set-DependencyPhase 'tesseract_copy'
+$ocrHome = Join-Path $Destination 'tools/ocr'
+New-Item -ItemType Directory -Path (Join-Path $ocrHome 'tessdata/configs') | Out-Null
+Copy-Item -LiteralPath (Join-Path $installed 'doc/LICENSE') -Destination (Join-Path $ocrHome LICENSE.txt)
+Copy-Item -LiteralPath (Join-Path $installed 'tessdata/configs/tsv') -Destination (Join-Path $ocrHome 'tessdata/configs/tsv')
 Get-ChildItem -LiteralPath $installed -File | Where-Object {
-  $_.Name -eq 'tesseract.exe' -or $_.Extension -eq '.dll' -or $_.Name -match '^(COPYING|LICENSE|NOTICE)'
-} | ForEach-Object {
-  $name = $_.Name -replace '[^A-Za-z0-9_.-]', '_'
-  $target = Join-Path "$Destination/tools/ocr" $name
-  if (Test-Path -LiteralPath $target) { Stop-Dependency 'filename_collision' }
-  Copy-Item -LiteralPath $_.FullName -Destination $target
+  $_.Name -eq 'tesseract.exe' -or $_.Extension -eq '.dll'
+} | Copy-Item -Destination $ocrHome
+Set-DependencyPhase 'tesseract_version'
+$ocrExe = Join-Path $ocrHome 'tesseract.exe'
+$version = & $ocrExe --version
+if (($version -join "`n") -notmatch '(?m)^tesseract v?5\.4\.0(?:\.20240606)?\s*$') {
+  Stop-Dependency 'unexpected_version'
 }
 $data = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0'
 Set-DependencyPhase 'tessdata_por'
@@ -109,8 +130,18 @@ Get-PinnedFile "$data/eng.traineddata" "$Destination/tools/ocr/tessdata/eng.trai
 
 Set-DependencyPhase 'tesseract_languages'
 $env:TESSDATA_PREFIX = Join-Path $Destination 'tools/ocr/tessdata'
-$languages = & "$Destination/tools/ocr/tesseract.exe" --list-langs
+$languages = & $ocrExe --tessdata-dir $env:TESSDATA_PREFIX --list-langs
 if ('por' -cnotin $languages -or 'eng' -cnotin $languages) { Stop-Dependency 'languages_unavailable' }
+Set-DependencyPhase 'tesseract_runtime'
+$probe = Join-Path $staging 'ocr-test.pgm'
+[IO.File]::WriteAllText($probe, "P2`n64 32`n255`n" + ('255 ' * (64 * 32)))
+# The desktop uses both languages and the TSV config in the same invocation.
+$report = & $ocrExe $probe stdout --tessdata-dir $env:TESSDATA_PREFIX -l por+eng --psm 6 tsv 2>&1
+$reportText = $report -join "`n"
+if ($reportText -match 'Error opening data file|Failed loading language|could not set|read_params_file' -or
+    $reportText -notmatch '(?m)^level	page_num	block_num	par_num	line_num	word_num	left	top	width	height	conf	text') {
+  Stop-Dependency 'ocr_runtime_invalid'
+}
 Set-DependencyPhase 'inno_setup'
 $inno = @("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe")
 if (!($inno | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })) {
