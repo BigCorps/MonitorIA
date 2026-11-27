@@ -13,6 +13,8 @@ import { loadPdvMonitoringSales } from "@/src/pdv-legal/monitoring-sales";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { AssistantBalanceCard } from "./assistant-balance-card";
 import { AssistantChat } from "./assistant-chat";
+import { isReportDate } from "@/src/daily-reports/links";
+import { reportLocalDay } from "@/src/daily-reports/aggregate";
 
 export const metadata = { title: "Pesquisa" };
 export const dynamic = "force-dynamic";
@@ -55,6 +57,13 @@ export default async function SearchPage({
 
   if (!sites.length) redirect("/onboarding");
   const pdv=await fiscalConnection;
+  const reportDate=scalar(rawParams.reportDate);
+  const requestedSite=sites.find(s=>s.id===scalar(rawParams.site));
+  const requestedCamera=cameras.find(c=>c.id===scalar(rawParams.camera)&&(!requestedSite||c.siteId===requestedSite.id));
+  const reportTimezone=sites.find(s=>s.id===(requestedSite?.id??requestedCamera?.siteId))?.timezone??sites[0]?.timezone??"America/Sao_Paulo";
+  const reportContext=isReportDate(reportDate)&&reportDate<=reportLocalDay(new Date().toISOString(),reportTimezone)
+    &&(!scalar(rawParams.site)||requestedSite)&&(!scalar(rawParams.camera)||requestedCamera)
+    ? {date:reportDate,siteId:requestedSite?.id??requestedCamera?.siteId??"",cameraId:requestedCamera?.id??""}:undefined;
 
   return (
     <main className="dashboard-shell">
@@ -99,6 +108,7 @@ export default async function SearchPage({
           }))}
           timeZone={sites[0]?.timezone ?? "America/Sao_Paulo"}
           hasPdvIntegration={pdv.connected}
+          reportContext={reportContext}
         />
       </section>
     </main>

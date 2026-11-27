@@ -1,5 +1,7 @@
 "use client";
 
+import { conventionalReportQuestions,pdvReportQuestions } from "@/src/daily-reports/links";
+
 import { SCOPED_SEARCH_UNAVAILABLE, SCOPED_SEARCH_UNAVAILABLE_MESSAGE } from "@/src/assistant/search-compatibility-v3";
 
 import Link from "next/link";
@@ -45,6 +47,7 @@ type Props = {
   cameras: CameraOption[];
   timeZone: string;
   hasPdvIntegration:boolean;
+  reportContext?: {date:string;siteId:string;cameraId:string};
 };
 
 type QueryResponse = {
@@ -388,22 +391,23 @@ export function AssistantChat({
   cameras,
   timeZone,
   hasPdvIntegration,
+  reportContext,
 }: Props) {
   const router = useRouter();
   const { mode } = useDashboardSourceContext();
   const sourceAllLabel = allSourcesLabel(mode);
-  const suggestions=hasPdvIntegration?pdvSuggestions:standardSuggestions;
+  const suggestions=reportContext?(hasPdvIntegration?pdvReportQuestions:conventionalReportQuestions):(hasPdvIntegration?pdvSuggestions:standardSuggestions);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [threadId, setThreadId] = useState(initialWorkspace.selectedThreadId);
   const [messages, setMessages] = useState(initialWorkspace.messages);
   const [evidence, setEvidence] = useState(initialWorkspace.evidence);
   const [message, setMessage] = useState("");
-  const [siteId, setSiteId] = useState("");
-  const [cameraId, setCameraId] = useState("");
+  const [siteId, setSiteId] = useState(reportContext?.siteId??"");
+  const [cameraId, setCameraId] = useState(reportContext?.cameraId??"");
   const [ageGroup, setAgeGroup] = useState<"" | "child" | "adult">("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
+  const [fromDate, setFromDate] = useState(reportContext?.date??"");
+  const [toDate, setToDate] = useState(reportContext?.date??"");
+  const [showFilters, setShowFilters] = useState(Boolean(reportContext));
   const [showThreads, setShowThreads] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
