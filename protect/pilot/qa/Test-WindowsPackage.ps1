@@ -13,6 +13,17 @@ function Assert-Parsed([string]$Path) {
     }
 }
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ProtectQualificationWindow {
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+}
+'@
+
 function Install-Package([string]$Binary) {
     $process = Start-Process -FilePath $Binary -ArgumentList '/S' -PassThru
     if (-not $process.WaitForExit(60000)) { throw "Installer timed out: $Binary" }
@@ -47,6 +58,8 @@ try {
     } (Join-Path $data 'config.json')
     Save-Json @{ device = $legacyId; status = 'connected'; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } (Join-Path $data 'status.json')
     Set-Content -LiteralPath (Join-Path $data 'events.jsonl') -Encoding UTF8 -Value '{"kind":"monitor_started","at":10}'
+    $startupPath = Join-Path $data 'ui-startup.json'
+    Remove-Item -LiteralPath $startupPath -ErrorAction SilentlyContinue
     Install-Package (Resolve-Path $Setup).Path
     Assert-Parsed $install
     $expected = @('Install-Task.ps1','Inventory.ps1','Open-Pilot.ps1','PilotUI.ps1','Prompts.ps1','Protect.ps1','State.ps1')
@@ -56,16 +69,23 @@ try {
             throw "Installed script differs from validated source: $file"
         }
     }
+    . "$install/Inventory.ps1"
     $opened = $false
-    for ($i = 0; $i -lt 30 -and -not $opened; $i++) {
-        $opened = [bool](Get-Process powershell | Where-Object { $_.MainWindowTitle -eq 'MonitorIA Protect · Piloto' })
+    $visibleStage = 'no-startup-record'
+    for ($i = 0; $i -lt 45 -and -not $opened; $i++) {
+        if (Test-Path -LiteralPath $startupPath) {
+            $startup = Read-ProtectJson $startupPath
+            $visibleStage = $startup.stage
+            if ($startup.stage -eq 'shown' -and $startup.title -eq 'MonitorIA Protect · Piloto') {
+                $window = [IntPtr]::new([long]$startup.handle)
+                $owner = [uint32]0
+                $null = [ProtectQualificationWindow]::GetWindowThreadProcessId($window, [ref]$owner)
+                $opened = $owner -eq $startup.processId -and [ProtectQualificationWindow]::IsWindowVisible($window)
+            }
+        }
         if (-not $opened) { Start-Sleep -Seconds 1 }
     }
-    if (-not $opened) {
-        $log = Join-Path $data 'abertura.log'
-        if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 3 }
-        throw 'Installed Protect window was not found.'
-    }
+    if (-not $opened) { throw "Installed Protect window was not visible. Startup stage: $visibleStage." }
     . "$install/State.ps1"
     . "$install/Inventory.ps1"
     Initialize-ProtectInventory $data

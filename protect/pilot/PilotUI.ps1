@@ -13,6 +13,9 @@ $eventPath = Join-Path $root 'events.jsonl'
 $actionsPath = Join-Path $root 'actions.jsonl'
 $testHistoryPath = Join-Path $root 'tests.jsonl'
 $uiHistoryPath = Join-Path $root 'ui-errors.jsonl'
+$null = New-Item -ItemType Directory -Force -Path $root
+$startupPath = Join-Path $root 'ui-startup.json'
+Save-Json @{ stage = 'initializing'; processId = $PID } $startupPath
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'MonitorIA Protect · Piloto'
 $form.Size = [Drawing.Size]::new(850, 755)
@@ -552,6 +555,15 @@ $form.Add_FormClosing({
         $form.Hide()
     }
 })
+$form.Add_Shown({
+    if ($form.Visible -and $form.IsHandleCreated) {
+        Save-Json @{
+            stage = 'shown'; processId = $PID; handle = $form.Handle.ToInt64()
+            title = $form.Text; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        } $startupPath
+    }
+})
+Save-Json @{ stage = 'opening'; processId = $PID } $startupPath
 $null = $form.ShowDialog()
 $tray.Dispose()
 $trayMenu.Dispose()
