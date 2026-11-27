@@ -50,10 +50,11 @@ function scalar(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
 
-function parseChartHour(value:string) {
+function parseChartHour(value:string,timeZone:string) {
   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value))return null;
   const start=Date.parse(value);
-  if(!Number.isFinite(start)||new Date(start).toISOString()!==value||start+3600_000>Date.now()||start<Date.now()-7*86400_000)return null;
+  if(!Number.isFinite(start)||new Date(start).toISOString()!==value||start>Date.now()||start<Date.now()-7*86400_000||start%60000!==0)return null;
+  if(Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(start)))!==0)return null;
   return {from:value,to:new Date(start+3600_000).toISOString()};
 }
 
@@ -142,17 +143,17 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const today = todayInZone(timeZone);
   const defaultFrom = addDaysToDateOnly(today, -6);
 
-  const chartHour = parseChartHour(scalar(rawParams.chart_hour));
+  const chartHour = parseChartHour(scalar(rawParams.chart_hour),timeZone);
   const chartDate=(iso:string)=>new Intl.DateTimeFormat("en-CA",{timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(iso));
   const chartClock=(iso:string)=>new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(iso));
-  const chartLabel=chartHour?chartClock(chartHour.from)+" – "+chartClock(chartHour.to):null;
+  const chartLabel=chartHour?chartClock(chartHour.from)+" – "+chartClock(new Date(Date.parse(chartHour.to)-1).toISOString()):null;
   const customDateRange = Boolean(chartHour)||scalar(rawParams.range) === "custom";
   const requestedFrom = scalar(rawParams.from);
   const requestedTo = scalar(rawParams.to);
   const fromDate = chartHour?chartDate(chartHour.from):customDateRange && requestedFrom ? requestedFrom : defaultFrom;
   const toDate = chartHour?chartDate(new Date(Date.parse(chartHour.to)-1).toISOString()):customDateRange && requestedTo ? requestedTo : today;
   const fromIso=chartHour?.from??dateOnlyToIso(fromDate,timeZone);
-  const toIso=chartHour?.to??dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone);
+  const toIso=chartHour?new Date(Math.min(Date.parse(chartHour.to),Date.now())).toISOString():dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone);
 
   const eventType = scalar(rawParams.type);
   const fiscalOnly=eventType==="pdv_sale";
