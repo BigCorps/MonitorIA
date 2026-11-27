@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { resolvePaths, writeFileAtomic } from "./paths.js";
+import { resolvePaths, writeFileAtomic, type PathLayout } from "./paths.js";
 import { GlobalVideoDiskBudget } from "./v102/disk-budget.js";
 import type { LocalEventFrame, LocalMotionEvent } from "./types.js";
 
@@ -82,6 +82,7 @@ export class PersistentEventQueue {
     log: (message: string) => void;
     maxBytes?: number;
     maxAgeMs?: number;
+    layout?: Pick<PathLayout, "root" | "queueDirectory">;
   }) {}
 
   // Limites destrutivos só existem quando um operador os fornece
@@ -93,7 +94,7 @@ export class PersistentEventQueue {
 
   async open() {
     if (this.ready) return;
-    const layout = await resolvePaths();
+    const layout = this.options.layout ?? await resolvePaths();
     this.dataRoot = layout.root;
     this.root = layout.queueDirectory;
     this.stateFile = path.join(this.root, STATE_FILE);

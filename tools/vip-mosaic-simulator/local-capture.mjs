@@ -1,0 +1,231 @@
+import { spawn } from "node:child_process";
+import path from "node:path";
+import sharp from "sharp";
+
+const PREVIEW = 0x3150564d;
+const HEARTBEAT = 0x3250564d;
+const CAPTURE = 0x3350564d;
+
+export async function readMosaicEditorStream(source, setFrame, onPacket = () => {}) {
+  const iterator = source[Symbol.asyncIterator]();
+  let remainder = Buffer.alloc(0);
+  let lastSequence = 0;
+  async function read(size) {
+    const result = Buffer.allocUnsafe(size);
+    for (let offset = 0; offset < size;) {
+      if (!remainder.length) {
+        const part = await iterator.next();
+        if (part.done) {
+          if (offset) throw new Error("incomplete_capture_packet");
+          return null;
+        }
+        remainder = part.value;
+      }
+      const used = Math.min(size - offset, remainder.length);
+      remainder.copy(result, offset, 0, used);
+      offset += used;
+      remainder = remainder.subarray(used);
+    }
+    return result;
+  }
+
+  try {
+    for (;;) {
+      const header = await read(12);
+      if (!header) return;
+      const magic = header.readUInt32LE(0);
+      const width = header.readUInt32LE(4);
+      const height = header.readUInt32LE(8);
+      if (magic === HEARTBEAT && width === 0 && height === 0) {
+        onPacket();
+        continue;
+      }
+      if ((magic !== PREVIEW && magic !== CAPTURE) || width > 960 || height > 540 ||
+          (!!width !== !!height) || (magic === CAPTURE && !width)) {
+        throw new Error("invalid_capture_packet");
+      }
+      if (!width) { onPacket(); setFrame(null); continue; }
+      let identity = null;
+      if (magic === CAPTURE) {
+        const record = await read(12);
+        if (!record) throw new Error("incomplete_capture_packet");
+        const sequence = record.readUInt32LE(0);
+        const capturedAtMs = Number(record.readBigUInt64LE(4));
+        if (sequence <= lastSequence || !Number.isSafeInteger(capturedAtMs) || capturedAtMs <= 0) {
+          throw new Error("invalid_capture_sequence");
+        }
+        lastSequence = sequence;
+        identity = { sequence, capturedAtMs };
+      }
+      const data = await read(width * height * 4);
+      if (!data) throw new Error("incomplete_capture_packet");
+      onPacket();
+      setFrame({ width, height, data, identity });
+    }
+  } finally {
+    setFrame(null);
+    await iterator.return?.();
+  }
+}
+
+export function encodeMosaicBgraJpeg({ data, width, height }) {
+  const rgb = Buffer.allocUnsafe(width * height * 3);
+  for (let from = 0, to = 0; from < data.length; from += 4, to += 3) {
+    rgb[to] = data[from + 2];
+    rgb[to + 1] = data[from + 1];
+    rgb[to + 2] = data[from];
+  }
+  return sharp(rgb, { raw: { width, height, channels: 3 } }).jpeg({ quality: 86 }).toBuffer();
+}
+
+export function createMosaicLocalCapture(executable, environment, launch = spawn) {
+  if (!path.isAbsolute(executable)) throw new Error("invalid_capture_executable");
+  let capture;
+  let frame;
+  let shown;
+  let receiver;
+  let watchdog;
+  const checkpoints = new Map();
+  let requestId = 0;
+  let controlReady = false;
+  let consent = 0;
+  let encoding = false;
+  let lastPacketAt = 0;
+  const ready = () => Boolean(frame) && performance.now() - lastPacketAt < 4500;
+  function revoke() {
+    consent++;
+    for (const checkpoint of checkpoints.values()) checkpoint.finish(false);
+    frame = undefined;
+    shown = undefined;
+    receiver?.revoke();
+    receiver = undefined;
+  }
+
+  function stop() {
+    const child = capture;
+    capture = undefined;
+    controlReady = false;
+    revoke();
+    child?.kill();
+    clearInterval(watchdog);
+  }
+
+  function authorize(child, generation, sequence, signal) {
+    if (capture !== child || !controlReady || consent !== generation || signal.aborted || checkpoints.size >= 4) return Promise.resolve(false);
+    const request = Buffer.alloc(8);
+    const id = ++requestId;
+    request.writeUInt32LE(id, 0);
+    request.writeUInt32LE(sequence, 4);
+    return new Promise((resolve) => {
+      const abort = () => finish(false);
+      const finish = (allowed) => {
+        if (!checkpoints.delete(id)) return;
+        signal.removeEventListener("abort", abort);
+        resolve(allowed && capture === child && consent === generation);
+      };
+      checkpoints.set(id, { sequence, finish });
+      signal.addEventListener("abort", abort, { once: true });
+      child.stdin.write(request, (error) => { if (error) finish(false); });
+    });
+  }
+
+  return {
+    stop,
+    state: () => ({ ready: ready(), generation: consent, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
+    attach(generation, approvedReceiver) {
+      const stamp = frame?.identity?.capturedAtMs;
+      if (!controlReady || !ready() || !stamp || stamp > Date.now() || Date.now() - stamp > 5_000 || generation !== consent || receiver) return false;
+      receiver = approvedReceiver;
+      return true;
+    },
+    async reference(generation, sequence) {
+      const snapshot = shown;
+      const child = capture;
+      if (!ready() || !child || snapshot?.identity?.sequence !== sequence ||
+          !await authorize(child, generation, sequence, AbortSignal.timeout(1_500))) return null;
+      return { ...snapshot, data: Buffer.from(snapshot.data) };
+    },
+    async start(reply) {
+      if (!capture) {
+        capture = launch(executable, [], { env: { ...environment, MONITORIA_VIP_EDITOR_PIPE: "1" },
+          shell: false, stdio: ["pipe", "pipe", "pipe"] });
+        const process = capture;
+        let position = 0;
+        const reply = Buffer.alloc(8);
+        process.stdin.on("error", () => { if (capture === process) stop(); });
+        process.stderr.on("data", (chunk) => {
+          if (capture !== process) return;
+          for (const byte of chunk) {
+            reply[position++] = byte;
+            if (position !== reply.length) continue;
+            position = 0;
+            const id = reply.readUInt32LE(0);
+            const sequence = reply.readUInt32LE(4);
+            if (id === 0 && sequence === 0) {
+              controlReady = true;
+              revoke();
+            } else {
+              const checkpoint = checkpoints.get(id);
+              checkpoint?.finish(sequence === checkpoint.sequence);
+            }
+          }
+        });
+        process.stderr.once("end", () => { if (capture === process) stop(); });
+        watchdog = setInterval(() => {
+          if (capture === process && frame && !ready()) stop();
+        }, 1_000);
+        watchdog.unref();
+        process.once("close", () => {
+          if (capture !== process) return;
+          capture = undefined;
+          controlReady = false;
+          clearInterval(watchdog);
+          revoke();
+        });
+        process.once("error", () => { if (capture === process) stop(); });
+        void readMosaicEditorStream(process.stdout, (value) => {
+          if (capture !== process) return;
+          if (!value) {
+            revoke();
+            return;
+          }
+          if (!value.identity && receiver) revoke();
+          frame = value;
+          const generation = consent;
+          if (value.identity) receiver?.offer({ ...value, ...value.identity, generation,
+            authorize: (sequence, signal) => authorize(process, generation, sequence, signal) });
+        }, () => { if (capture === process) lastPacketAt = performance.now(); }).catch(() => { if (capture === process) stop(); });
+        const started = await new Promise((resolve) => {
+          process.once("spawn", () => resolve(true));
+          process.once("error", () => resolve(false));
+        });
+        if (!started) { reply.writeHead(503).end(); return; }
+      }
+      reply.writeHead(202, { "Cache-Control": "no-store" }).end();
+    },
+    async preview(reply) {
+      if (!ready()) { reply.writeHead(204, { "Cache-Control": "no-store" }).end(); return; }
+      if (encoding) { reply.writeHead(429).end(); return; }
+      encoding = true;
+      const generation = consent;
+      try {
+        const snapshot = frame;
+        const jpeg = await encodeMosaicBgraJpeg(snapshot);
+        const nativeConfirmed = !controlReady || !snapshot.identity ||
+          await authorize(capture, generation, snapshot.identity.sequence, AbortSignal.timeout(1_500));
+        if (!nativeConfirmed || !ready() || generation !== consent) {
+          reply.writeHead(204, { "Cache-Control": "no-store" }).end(); return;
+        }
+        const age = Date.now() - (snapshot.identity?.capturedAtMs ?? 0);
+        shown = snapshot.identity && age >= 0 && age <= 5_000 ? snapshot : undefined;
+        reply.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+          "X-MonitorIA-Capture-Generation": String(generation),
+          ...(shown ? { "X-MonitorIA-Capture-Sequence": String(shown.identity.sequence) } : {}) }).end(jpeg);
+      } catch {
+        if (!reply.destroyed) reply.writeHead(503).end();
+      } finally {
+        encoding = false;
+      }
+    },
+  };
+}

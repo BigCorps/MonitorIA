@@ -1,5 +1,6 @@
 import { recommendedDesktopVersion } from "@/src/lib/installer-data";
-import { NextResponse, type NextRequest } from "next/server";
+import { drainVipMosaicOperationalDelivery } from "@/src/lib/vip-mosaic-operational-server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { deployedCommitSha, releaseManifest } from "@/src/lib/release";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 
@@ -24,6 +25,9 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
+  if (process.env.MONITORIA_VIP_MOSAIC_PUBLICATION_ENABLED === "true") {
+    after(() => drainVipMosaicOperationalDelivery(supabase));
+  }
   const { data: run, error: runError } = await supabase
     .from("operational_refresh_runs")
     .insert({ status: "running", metadata: { source: "vercel_cron" } })

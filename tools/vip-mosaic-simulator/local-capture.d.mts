@@ -1,0 +1,30 @@
+import type { Readable } from "node:stream";
+
+export type CaptureFrame = {
+  width: number;
+  height: number;
+  data: Buffer;
+  identity: { sequence: number; capturedAtMs: number } | null;
+};
+
+export function readMosaicEditorStream(
+  source: Readable,
+  setFrame: (frame: CaptureFrame | null) => void,
+  onPacket?: () => void,
+): Promise<void>;
+
+export function encodeMosaicBgraJpeg(frame: Pick<CaptureFrame, "width" | "height" | "data">): Promise<Buffer>;
+
+export function createMosaicLocalCapture(
+  executable: string,
+  environment: NodeJS.ProcessEnv,
+  launch?: typeof import("node:child_process").spawn,
+): {
+  state(): { ready: boolean; generation: number; capturedAtMs: number | null };
+  start(reply: { writeHead(status: number, headers?: Record<string,string>): { end(): unknown } }): Promise<void>;
+  stop(): void;
+  attach(generation: number, receiver: {
+    offer(packet: import("../../agent/src/vip-mosaic/verified-capture.js").MosaicCapturePacket): void;
+    revoke(): unknown;
+  }): boolean;
+};

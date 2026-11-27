@@ -1,0 +1,53 @@
+"use server";
+
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { requireInternalOperator } from "@/src/lib/internal-operator";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+
+export type VipPairingState = { code: string; expiresAt: string } | { error: string } | null;
+
+export async function issueVipMosaicPairingCode(_previous: VipPairingState, form: FormData): Promise<VipPairingState> {
+  await requireInternalOperator();
+  if (process.env.MONITORIA_VIP_MOSAIC_ADMIN_ENABLED !== "true" ||
+      process.env.MONITORIA_VIP_MOSAIC_PAIRING_ENABLED !== "true") {
+    return { error: "O pareamento do Mosaico está indisponível." };
+  }
+  const input = z.object({ site: z.string().uuid(), organization: z.string().uuid() }).safeParse({
+    site: form.get("site"), organization: form.get("organization"),
+  });
+  if (!input.success) return { error: "Informe a organização e um local dedicado ao Mosaico." };
+  const { site, organization } = input.data;
+  const db = createAdminClient();
+  const now = new Date().toISOString();
+  const [location, pilot, installation, standardCode, existingLink] = await Promise.all([
+    db.from("sites").select("id").eq("id", site).eq("organization_id", organization).maybeSingle(),
+    db.from("vip_mosaic_pilots").select("project_id,ends_at").eq("organization_id", organization)
+      .eq("enabled", true).lte("starts_at", now).gt("ends_at", now).maybeSingle(),
+    db.from("agents").select("id").eq("site_id", site).neq("status", "disabled").limit(1).maybeSingle(),
+    db.from("agent_pairing_codes").select("site_id").eq("site_id", site).gt("expires_at", now)
+      .is("used_at", null).is("revoked_at", null).limit(1).maybeSingle(),
+    db.from("agent_cameras").select("camera_id,camera:cameras!inner(id)").eq("enabled", true)
+      .eq("camera.site_id", site).eq("camera.organization_id", organization).limit(1).maybeSingle(),
+  ]);
+  if (location.error || pilot.error || installation.error || standardCode.error || existingLink.error) {
+    return { error: "Não foi possível conferir o local e o piloto." };
+  }
+  if (!location.data || !pilot.data || installation.data || standardCode.data || existingLink.data) {
+    return { error: "Selecione um local dedicado, sem instalação, câmera vinculada ou código ativo, em uma organização com piloto autorizado." };
+  }
+  const { data: project, error: projectError } = await db.from("vip_projects").select("id")
+    .eq("id", pilot.data.project_id).eq("organization_id", organization)
+    .in("status", ["trial_running", "active"]).maybeSingle();
+  if (projectError || !project) return { error: "O projeto VIP precisa estar ativo ou em teste." };
+
+  const expiresAt = new Date(Math.min(Date.now() + 15 * 60_000, Date.parse(pilot.data.ends_at))).toISOString();
+  const code = randomBytes(32).toString("base64url");
+  // The redemption RPC rechecks the scope and active installations while
+  // holding the site lock. Issuance alone changes no existing installation.
+  const { error } = await db.from("vip_mosaic_pairing_codes").insert({
+    code_hash: createHash("sha256").update(code).digest("hex"),
+    organization_id: organization, site_id: site, expires_at: expiresAt,
+  });
+  return error ? { error: "Não foi possível emitir o código de pareamento." } : { code, expiresAt };
+}

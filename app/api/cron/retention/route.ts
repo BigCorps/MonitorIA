@@ -181,7 +181,13 @@ export async function GET(request: NextRequest) {
   if (pdvSaleClipRetention.status === "unavailable") {
     failures.push({ bucket: "pdv-sale-clips", message: "cleanup_unavailable" });
   }
+  const { data: vipMosaicEvidenceRetention, error: mosaicRetentionError } = await supabase.rpc("purge_vip_mosaic_submission_drafts");
+  if (mosaicRetentionError &&
+      (process.env.MONITORIA_VIP_MOSAIC_EVIDENCE_ENABLED === "true" || !["PGRST202", "42883"].includes(mosaicRetentionError.code))) {
+    failures.push({ bucket: "vip-mosaic-results", message: "cleanup_unavailable" });
+  }
   return NextResponse.json({
+    vipMosaicEvidenceRetention: vipMosaicEvidenceRetention ?? undefined,
     ok: failures.length === 0,
     partial: failures.length > 0,
     metadataPurgeError,
