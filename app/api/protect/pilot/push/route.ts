@@ -75,7 +75,7 @@ export async function POST(request: Request) {
   try {
     const db = createAdminClient();
     const { data: site, error: siteError } = await db.from("sites")
-      .select("organization_id").eq("id", siteId).maybeSingle();
+      .select("organization_id,name").eq("id", siteId).maybeSingle();
     if (siteError || !site) return reply(503);
     const { data: binding, error: bindingError } = await db.from("aviso_push_bindings")
       .select("subscription_id,user_id,external_alias").eq("id", bindingId).eq("organization_id", site.organization_id)
@@ -113,13 +113,22 @@ export async function POST(request: Request) {
     const hex = digest.subarray(0, 16).toString("hex");
     const idempotencyKey = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 
+    const siteName = typeof site.name === "string" ? site.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100) : "";
+    const network = siteName ? "na rede de " + siteName : "na rede autorizada";
+    const title = event.kind === "absent" ? "MonitorIA Protect — Maquininha ausente"
+      : event.kind === "returned" ? "MonitorIA Protect — Conexão restabelecida" : "MonitorIA Protect";
+    // Device names exist only in the local inventory and cannot be verified here.
+    const content = event.kind === "absent"
+      ? "A maquininha deixou de ser detectada " + network + ". Verifique se ela permanece no local."
+      : event.kind === "returned" ? "A maquininha voltou a ser detectada " + network + "." : message;
+
     const response = await fetch("https://api.onesignal.com/notifications", {
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(3000),
       headers: { Authorization: "Key " + key, "Content-Type": "application/json" },
       body: JSON.stringify({
         app_id: app.appId, target_channel: "push", include_subscription_ids: [binding.subscription_id],
-        idempotency_key: idempotencyKey, ttl: 90, headings: { en: "MonitorIA Protect", pt: "MonitorIA Protect" },
-        contents: { en: message, pt: message }, web_url: app.origin + "/dashboard/avisos",
+        idempotency_key: idempotencyKey, ttl: 90, headings: { en: title, pt: title },
+        contents: { en: content, pt: content }, web_url: app.origin + "/dashboard/avisos",
       }),
     });
     if (!response.ok) return reply(503);

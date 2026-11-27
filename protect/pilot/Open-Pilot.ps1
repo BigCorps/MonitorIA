@@ -1,6 +1,13 @@
 ﻿$ErrorActionPreference = 'Stop'
 
 try {
+    Add-Type -Path (Join-Path $PSScriptRoot 'WindowsIdentity.cs')
+    [ProtectWindowsIdentity]::SetProcessIdentity()
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'MonitorIA Protect Piloto\MonitorIA Protect Piloto.lnk'
+    if (Test-Path -LiteralPath $shortcut) {
+        try { [ProtectWindowsIdentity]::SetShortcutIdentity($shortcut) }
+        catch { Write-Warning 'O Windows não confirmou a identidade do atalho.' }
+    }
     & (Join-Path $PSScriptRoot 'PilotUI.ps1')
 } catch {
     $startupError = $_

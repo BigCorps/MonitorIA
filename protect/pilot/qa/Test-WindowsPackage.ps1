@@ -99,6 +99,34 @@ try {
     }
     if (-not $functional) { throw "Installed Protect did not process its WinForms events. Startup stage: $visibleStage." }
     Write-Host "Functional UI initialization confirmed. Interactive visual qualification: $opened."
+    . "$install/Prompts.ps1"
+    # Drive the actual modal dialogs and their buttons on the native UI thread.
+    $script:dialogCheck = 0
+    $dialogTimer = [Windows.Forms.Timer]::new()
+    $dialogTimer.Interval = 200
+    $dialogTimer.Add_Tick({
+        $modal = [Windows.Forms.Application]::OpenForms | Select-Object -Last 1
+        if (-not $modal -or -not $modal.Modal) { return }
+        $script:dialogCheck++
+        if ($script:dialogCheck -eq 3) { $modal.CancelButton.PerformClick(); return }
+        $picker = $modal.Controls | Where-Object { $_ -is [Windows.Forms.CheckedListBox] } | Select-Object -First 1
+        if ($picker) {
+            $picker.SetItemChecked(0, $true)
+            $picker.SetItemChecked(1, $true)
+        }
+        $modal.AcceptButton.PerformClick()
+    })
+    $dialogTimer.Start()
+    try {
+        $null = Read-Host 'Confirme a identificação. Pressione Enter'
+        $selected = @(Select-ProtectCandidates @(@{ maker = 'A'; id = 'a' }, @{ maker = 'B'; id = 'b' }))
+        if ($selected.Count -ne 2) { throw 'Automatic candidate dialog did not return both checked devices.' }
+        $cancelled = $false
+        try { $null = Read-Host 'Cancele a identificação. Pressione Enter' }
+        catch { if ($_.Exception.Message -ne 'Identificação cancelada.') { throw }; $cancelled = $true }
+        if (-not $cancelled -or $script:dialogCheck -ne 3) { throw 'Installed dialog button qualification failed.' }
+    } finally { $dialogTimer.Dispose() }
+
     . "$install/State.ps1"
     . "$install/Inventory.ps1"
     Initialize-ProtectInventory $data

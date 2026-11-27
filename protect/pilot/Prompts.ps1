@@ -6,13 +6,14 @@ function Read-Host([string]$Prompt) {
     $confirmation = $Prompt.EndsWith('Pressione Enter')
     $title = if ($confirmation) { 'Identificação assistida' } else { 'Configurar equipamento' }
     $dialog = [Windows.Forms.Form]::new()
+    try { $dialog.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')) } catch {}
     $dialog.Text = 'MonitorIA Protect'
     $dialog.StartPosition = 'CenterScreen'
     $dialog.ClientSize = [Drawing.Size]::new(545, 315)
     $dialog.FormBorderStyle = 'FixedDialog'
     $dialog.MinimizeBox = $false
     $dialog.MaximizeBox = $false
-    $dialog.Font = [Drawing.Font]::new('Segoe UI', 10)
+    $dialog.Font = [Drawing.Font]::new('Segoe UI', [single]10)
     $dialog.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
     $logo = [Windows.Forms.PictureBox]::new()
     $logo.SetBounds(22, 18, 42, 42)
@@ -22,7 +23,7 @@ function Read-Host([string]$Prompt) {
     $heading = [Windows.Forms.Label]::new()
     $heading.SetBounds(78, 24, 435, 35)
     $heading.Text = $title
-    $heading.Font = [Drawing.Font]::new('Segoe UI', 16, 'Bold')
+    $heading.Font = [Drawing.Font]::new('Segoe UI', [single]16, [Drawing.FontStyle]::Bold)
     $dialog.Controls.Add($heading)
     $details = [Windows.Forms.Label]::new()
     $details.SetBounds(22, 80, 500, 153)
@@ -60,6 +61,7 @@ function Read-Host([string]$Prompt) {
 function Select-ProtectCandidates([object[]]$Choices) {
     if (-not $Choices.Count) { throw 'Não encontrei novos aparelhos com identificador estável nessa rede.' }
     $dialog = [Windows.Forms.Form]::new()
+    try { $dialog.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')) } catch {}
     $dialog.Text = 'Selecionar equipamentos · MonitorIA Protect'
     $dialog.ClientSize = [Drawing.Size]::new(540, 392)
     $dialog.StartPosition = 'CenterScreen'

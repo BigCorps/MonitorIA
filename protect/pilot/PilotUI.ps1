@@ -24,7 +24,7 @@ $form.StartPosition = 'CenterScreen'
 $form.AutoScaleMode = 'Dpi'
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
 $form.ForeColor = [Drawing.ColorTranslator]::FromHtml('#112E2B')
-$form.Font = [Drawing.Font]::new('Segoe UI', 10)
+$form.Font = [Drawing.Font]::new('Segoe UI', [single]10)
 $pilotIcon = $null
 try { $pilotIcon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')); $form.Icon = $pilotIcon }
 catch { $form.Icon = [Drawing.SystemIcons]::Application }
@@ -37,7 +37,7 @@ $form.Controls.Add($logo)
 
 $title = [Windows.Forms.Label]::new()
 $title.SetBounds(86, 20, 390, 34)
-$title.Font = [Drawing.Font]::new('Segoe UI', 20, [Drawing.FontStyle]::Bold)
+$title.Font = [Drawing.Font]::new('Segoe UI', [single]20, [Drawing.FontStyle]::Bold)
 $title.Text = 'MonitorIA Protect'
 $form.Controls.Add($title)
 
@@ -52,12 +52,12 @@ $summary.SetBounds(24, 85, 786, 60)
 $summary.Anchor = 'Top, Left, Right'
 $summary.BackColor = [Drawing.Color]::White
 $summary.Padding = [Windows.Forms.Padding]::new(10)
-$summary.Font = [Drawing.Font]::new('Segoe UI', 11)
+$summary.Font = [Drawing.Font]::new('Segoe UI', [single]11)
 $form.Controls.Add($summary)
 
 $historyTitle = [Windows.Forms.Label]::new()
 $historyTitle.SetBounds(24, 408, 420, 26)
-$historyTitle.Font = [Drawing.Font]::new('Segoe UI', 12, [Drawing.FontStyle]::Bold)
+$historyTitle.Font = [Drawing.Font]::new('Segoe UI', [single]12, [Drawing.FontStyle]::Bold)
 $historyTitle.Text = 'Acontecimentos'
 $form.Controls.Add($historyTitle)
 
@@ -429,7 +429,7 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $pairing = if (Test-Path (Join-Path $root 'pairing.txt')) { 'saved' } else { 'not_paired' }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = '0.4.3'
+            version = '0.4.4'
             powerShell = $PSVersionTable.PSVersion.ToString()
             service = [string]$taskState
             pairing = $pairing

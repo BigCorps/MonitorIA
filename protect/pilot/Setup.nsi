@@ -14,10 +14,10 @@ AutoCloseWindow true
 Icon "..\..\installer\monitoria.ico"
 UninstallIcon "..\..\installer\monitoria.ico"
 
-VIProductVersion "0.4.3.0"
+VIProductVersion "0.4.4.0"
 VIAddVersionKey "ProductName" "MonitorIA Protect - Piloto"
 VIAddVersionKey "FileDescription" "Instalador experimental do MonitorIA Protect"
-VIAddVersionKey "FileVersion" "0.4.3"
+VIAddVersionKey "FileVersion" "0.4.4"
 VIAddVersionKey "LegalCopyright" "BigCorps"
 
 Page instfiles
@@ -40,6 +40,7 @@ Section
   File /oname=monitoria-logo.png "..\..\store-assets\logo-300x300.png"
   File "..\..\installer\monitoria.ico"
   File "Network.cs"
+  File "WindowsIdentity.cs"
   File "State.ps1"
   File "Inventory.ps1"
   File "Protect.ps1"
@@ -73,6 +74,7 @@ Section "Uninstall"
   Delete "$INSTDIR\monitoria-logo.png"
   Delete "$INSTDIR\monitoria.ico"
   Delete "$INSTDIR\Network.cs"
+  Delete "$INSTDIR\WindowsIdentity.cs"
   Delete "$INSTDIR\State.ps1"
   Delete "$INSTDIR\Inventory.ps1"
   Delete "$INSTDIR\Protect.ps1"
