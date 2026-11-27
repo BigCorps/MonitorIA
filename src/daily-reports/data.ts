@@ -55,7 +55,10 @@ export async function loadDailyReport(scope:Scope){
  const actor=await requirePushActor();
  const organization=await getCurrentOrganization(actor.userId);
  if(!organization||organization.id!==actor.organizationId||scope.org&&scope.org!==organization.id)return null;
- const client=await createClient();
+ return loadOrganizationDailyReport(organization,scope,await createClient());
+}
+/** Internal cron-only entry, no caller-controlled organization from HTTP. */
+export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>){
  const [sitesRes,camerasRes,entitlements]=await Promise.all([
   client.from("sites").select("id,name,timezone,created_at").eq("organization_id",organization.id).order("created_at").order("id").limit(101),
   client.from("cameras").select("id,site_id,name,source_kind,created_at").eq("organization_id",organization.id).order("id").limit(501),
@@ -84,12 +87,14 @@ export async function loadDailyReport(scope:Scope){
  if(!selected.length)return {organization,day,sites,cameras:visible,report:null};
  const ids=selected.map(c=>String(c.id));
  // PDV reads via the existing authorized gate; its display cap does not apply here.
- const pdv=ids.length<=32?await loadPdvMonitoringSales({organizationId:organization.id,selectedCameraIds:ids,fromIso:from,toIso:to,countDayFromIso:from,completeReportRange:true}):null;
- const fiscalCameraIds=new Set(pdv?.cameraIds??[]);
- // Avoid double counting if the fiscal loader fails closed but an integration is configured.
- const configured=await createAdminClient().from("pdv_legal_camera_bindings").select("camera_id").eq("organization_id",organization.id).in("camera_id",ids).limit(501);
+ // First identify candidate integrated cameras; do not pass unrelated VIP cameras
+ // into the existing PDV loader's 32-camera guard.
+ const configured=await createAdminClient().from("pdv_legal_camera_bindings").select("camera_id,branch_code,terminal_id").eq("organization_id",organization.id).in("camera_id",ids).eq("status","draft").limit(501);
  if(configured.error||!configured.data||configured.data.length>500)return null;
  const configuredIds=new Set(configured.data.map(c=>String(c.camera_id)));
+ const fiscalIds=[...configuredIds];
+ const pdv=fiscalIds.length>0&&fiscalIds.length<=32?await loadPdvMonitoringSales({organizationId:organization.id,selectedCameraIds:fiscalIds,fromIso:from,toIso:to,countDayFromIso:from,completeReportRange:true}):null;
+ const fiscalCameraIds=new Set(pdv?.cameraIds??[]);
  const conventional=ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
  const queryEvents=()=>client.from("events").select("id,started_at,camera_id,trial_run_id,outside_declared_hours,after_confirmed_closing",{count:"exact"})
    .eq("organization_id",organization.id).in("camera_id",conventional).gte("started_at",from).lt("started_at",to).is("deleted_at",null).gt("expires_at",now)
@@ -116,15 +121,30 @@ export async function loadDailyReport(scope:Scope){
  // Current health observations and capture sessions are not continuous guarantees;
  // until the hourly coverage source is verified, absence of events remains unknown.
  const operational=aggregateReportEvents(day,events,Array.from({length:24},()=>"unknown" as const));
+ const [sessions,incidents]=await Promise.all([
+  client.from("site_operating_sessions").select("id,site_id,camera_id,status,opened_at,closed_at,opening_precision,closing_precision,opening_window_start_at,opening_window_end_at,closing_window_start_at,closing_window_end_at")
+   .eq("organization_id",organization.id).in("camera_id",ids).lt("opened_at",to).or("closed_at.is.null,closed_at.gte."+from).order("opened_at").limit(501),
+  client.from("camera_health_incidents").select("id,camera_id,title,severity,incident_type,status,first_observed_at,last_observed_at,resolved_at")
+   .eq("organization_id",organization.id).in("camera_id",ids).lt("first_observed_at",to).or("resolved_at.is.null,resolved_at.gte."+from).neq("status","dismissed").order("first_observed_at").limit(501)
+ ]);
+ // Use retention and trial boundaries even for derived operational records.
+ const withinRights=(cameraId:string,at:string)=>{
+  const e=rights.get(cameraId),t=Date.parse(at);
+  return !!e&&Number.isFinite(t)&&t>=Date.parse(now)-Number(e.metadata_retention_days)*DAY&&
+   (e.access_source!=="trial"||(t>=Date.parse(String(e.period_starts_at))&&t<Date.parse(String(e.capture_ends_at))));
+ };
+ const operatingSessions=!sessions.error&&sessions.data&&sessions.data.length<=500?sessions.data.filter(s=>withinRights(String(s.camera_id),String(s.opened_at))):null;
+ const healthIncidents=!incidents.error&&incidents.data&&incidents.data.length<=500?incidents.data.filter(s=>withinRights(String(s.camera_id),String(s.first_observed_at))):null;
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
   const analysis=await fiscalAnalysis(organization.id,retainedSales,now);
-  // A reconciled row count alone cannot prove upstream synchronization completeness.
-  // In particular, never show 100% analysis coverage on an incomplete source.
-  fiscal=aggregateReportSales(day,analysis.rows,false);
+  const coverage=await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv.reportBranches??[],p_from:from,p_to:to});
+  const complete=!!pdv.reportSourceComplete&&analysis.complete&&retainedSales.length===pdv.sales.length&&
+   fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
+  fiscal=aggregateReportSales(day,analysis.rows,complete);
  }
  return {organization,day,sites,cameras:visible,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
-  fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now}};
+  fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents}};
 }

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import {requireAuthenticatedUser} from "@/src/lib/auth";
 import {loadDailyReport} from "@/src/daily-reports/data";
+import {getDailyReportPreferences} from "@/src/daily-reports/preferences";
+import {saveDailyReportPreferences} from "./actions";
 import {reportActionLinks} from "@/src/daily-reports/links";
 import {addDaysToDateOnly} from "@/src/lib/event-search-data";
 import {DashboardSidebar} from "../../dashboard-sidebar";
@@ -16,6 +18,9 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
  const data=await loadDailyReport(scope).catch(()=>null);
  if(!data)return <main className="dashboard-shell"><section className="dashboard-content"><h1>Relatório indisponível</h1><p>Selecione a empresa correta em Avisos e tente novamente.</p><Link href="/dashboard/avisos">Voltar para Avisos</Link></section></main>;
  const {organization,day,report,sites,cameras}=data;
+ const prefs=await getDailyReportPreferences(organization.id).catch(()=>null);
+ const money=(cents:number|null)=>cents===null?"Indisponível":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100);
+ const clock=(iso:string|null)=>iso?new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",timeZone:day.timezone}).format(new Date(iso)):"Não confirmado";
  const link=(date:string)=>"/dashboard/avisos/relatorios?"+new URLSearchParams({org:organization.id,date,...(scope.site?{site:scope.site}:{}),...(scope.camera?{camera:scope.camera}:{})});
  const actions=reportActionLinks(day.date,{siteId:scope.site,cameraId:scope.camera});
  const maxEvents=Math.max(1,...(report?.operational.hours.map(h=>h.events)??[]));
@@ -32,6 +37,16 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
     <label className={styles.field}>Câmera<select name="camera" defaultValue={scope.camera??""}><option value="">Todas</option>{cameras.filter(c=>!scope.site||c.site_id===scope.site).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     <button className="panel-secondary-action" type="submit">Consultar</button>
    </form><div className={styles.ruleActions}><Link href={link(addDaysToDateOnly(day.date,-1))}>Dia anterior</Link><Link href={link(addDaysToDateOnly(day.date,1))}>Dia seguinte</Link></div></section>
+   <section className={styles.card}><h2>Recebimento do relatório diário</h2><p>O relatório permanece disponível mesmo com as notificações desativadas. Fuso horário: {day.timezone}.</p>
+    {prefs?<form action={saveDailyReportPreferences} className={styles.formGrid}>
+     <input type="hidden" name="org" value={organization.id}/><input type="hidden" name="date" value={day.date}/>
+     <label><input type="checkbox" name="enabled" defaultChecked={prefs.enabled}/> Receber push quando o relatório estiver pronto</label>
+     <label className={styles.field}>Horário<input type="time" name="sendAt" defaultValue={prefs.sendAt} required/></label>
+     <label><input type="checkbox" name="includeEmptyDays" defaultChecked={prefs.includeEmptyDays}/> Receber também em dias sem acontecimentos registrados</label>
+     <button type="submit" className="panel-secondary-action">Salvar preferências</button>
+    </form>:<p>Preferências temporariamente indisponíveis.</p>}
+    {raw.saved==="1"?<p role="status">Preferências salvas.</p>:null}
+   </section>
    {!report?<section className={styles.notice}>Não há dados autorizados disponíveis para esse dia e filtro.</section>:<>
     {report.conventionalCount>0?<section className={styles.card}><h2>Operação</h2><div className={styles.overview}>
       <article><span>Acontecimentos registrados</span><strong>{report.eventComplete?report.operational.totalEvents:"Indisponível"}</strong></article>
@@ -41,10 +56,20 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
     <h3>Acontecimentos por horário</h3><p>Contagem de registros, não de pessoas distintas. Sem registro não significa ausência de movimento.</p>
     {report.eventComplete?<div className={reportStyles.chart} aria-label="Acontecimentos por hora">{report.operational.hours.map(h=><div key={h.hour} className={reportStyles.hour} title={h.hour+"h · "+h.events+" registros · cobertura não comprovada"}><span>{h.events||"–"}</span><div className={reportStyles.track}><div className={reportStyles.bar} style={{height:(h.events/maxEvents*100)+"%"}}/></div><small>{String(h.hour).padStart(2,"0")}</small></div>)}</div>:<p>Não foi possível consolidar todos os registros.</p>}
     <p className={styles.hint}>Cobertura contínua ainda não comprovada pelos dados disponíveis.</p></section>:null}
+    <section className={styles.card}><h2>Abertura, fechamento e saúde das câmeras</h2>
+     {report.operatingSessions===null?<p>Horários indisponíveis.</p>:report.operatingSessions.length?<div className={styles.historyTable}><table><thead><tr><th>Estabelecimento</th><th>Abertura observada</th><th>Fechamento observado</th><th>Duração observada</th></tr></thead><tbody>
+     {report.operatingSessions.map(s=><tr key={s.id}><td>{sites.find(site=>site.id===s.site_id)?.name??"Estabelecimento"}</td><td>{clock(s.opened_at)} {s.opening_precision?"("+s.opening_precision+")":""}</td><td>{clock(s.closed_at)} {s.closing_precision?"("+s.closing_precision+")":""}</td><td>{s.status==="closed"&&s.closed_at&&s.opened_at?Math.max(0,Math.round((Date.parse(s.closed_at)-Date.parse(s.opened_at))/60000))+" min (estimativa)":"Não confirmada"}</td></tr>)}</tbody></table></div>:<p>Nenhuma sessão de abertura ou fechamento confirmada nos registros disponíveis.</p>}
+     <h3>Incidentes de saúde registrados</h3>{report.healthIncidents===null?<p>Consulta indisponível.</p>:report.healthIncidents.length?<div className={styles.historyTable}><table><thead><tr><th>Câmera</th><th>Incidente</th><th>Início</th><th>Resolução</th></tr></thead><tbody>{report.healthIncidents.map(i=><tr key={i.id}><td>{cameras.find(c=>c.id===i.camera_id)?.name??"Câmera"}</td><td>{i.title}</td><td>{clock(i.first_observed_at)}</td><td>{clock(i.resolved_at)}</td></tr>)}</tbody></table></div>:<p>Nenhum incidente registrado. Isso não comprova disponibilidade contínua.</p>}
+    </section>
     {report.fiscalConfigured?<section className={styles.card}><h2>Vendas e análises</h2>
-     {report.fiscalAvailable&&report.fiscal?<><p className={styles.hint}>Dados parciais: a completude da sincronização não foi confirmada.</p><div className={styles.overview}>
+     {report.fiscalAvailable&&report.fiscal?<><p className={styles.hint}>{report.fiscal.sourceComplete?"Janela fiscal sincronizada e conciliada.":"Dados parciais: a completude da sincronização não foi confirmada."}</p><div className={styles.overview}>
        <article><span>Vendas encontradas</span><strong>{report.fiscal.totals.records}</strong></article>
        <article><span>Pagamento registrado, sem estorno</span><strong>{report.fiscal.totals.completed}</strong></article>
+       <article><span>Receita registrada</span><strong>{money(report.fiscal.totals.revenueCents)}</strong></article>
+       <article><span>Ticket médio</span><strong>{money(report.fiscal.totals.revenueCents===null||!report.fiscal.totals.completed?null:Math.round(report.fiscal.totals.revenueCents/report.fiscal.totals.completed))}</strong></article>
+       <article><span>Cobertura da análise</span><strong>{report.fiscal.totals.analysisCoverage===null?"Indeterminada":(report.fiscal.totals.analysisCoverage*100).toFixed(1)+"%"}</strong></article>
+       <article><span>Sem análise concluída</span><strong>{report.fiscal.totals.withoutAnalysis}</strong></article>
+       <article><span>Fora dos critérios de análise</span><strong>{report.fiscal.totals.notEligible}</strong></article>
        <article><span>Com análise concluída</span><strong>{report.fiscal.totals.analyzed}</strong></article>
        <article><span>Pendentes</span><strong>{report.fiscal.totals.pending}</strong></article>
        <article><span>Falhas ou inconclusivas</span><strong>{report.fiscal.totals.failed}</strong></article>

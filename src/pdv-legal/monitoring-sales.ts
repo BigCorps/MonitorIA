@@ -49,6 +49,7 @@ export type PdvMonitoringSnapshot = Readonly<{
   reviewScope?: "server_range" | "recent_only";
   /** Only requested by daily reports. False means a count/scan could not be reconciled. */
   reportSourceComplete?: boolean;
+  reportBranches?: readonly string[];
 }>;
 
 /** Keyset cursor (descending): the next page holds sales strictly before it. */
@@ -458,7 +459,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     cameraIds:[...authorizedCameras.keys()],
     terminals,
     sales:input.completeReportRange?sorted:sorted.slice(0,60),
-    ...(input.completeReportRange?{reportSourceComplete}:{}),
+    ...(input.completeReportRange?{reportSourceComplete:reportSourceComplete&&(!visibleFrom||Date.parse(visibleFrom)<=Date.parse(fromIso)),reportBranches:[...new Set(allowedBindings.map(c=>c.branchCode))]}:{}),
     // Não rotular uma contagem parcial como total em caso de falha de consulta.
     totalSalesCount:requestedDayFrom?(countsComplete?
       results.reduce((sum,row)=>sum+row.periodCount!,0):null):undefined,
