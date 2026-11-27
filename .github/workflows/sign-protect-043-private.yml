@@ -23,7 +23,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 25
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
@@ -135,13 +135,30 @@ jobs:
           } catch { throw 'Signed package failed final qualification. Nothing was published.' }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
-      - name: Stage signed installer as an unpublished Downloads draft
+      - name: Preserve validated signed installer as encrypted recovery artifact
+        shell: bash
+        env:
+          PROTECT_QA_ARTIFACT_KEY: ${{ secrets.PROTECT_QA_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$PROTECT_QA_ARTIFACT_KEY"
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          tar -czf - MonitorIA-Protect-Piloto-Setup.exe SHA256SUMS.txt | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:PROTECT_QA_ARTIFACT_KEY -out protect-signed-recovery.tar.gz.enc
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: protect-signed-recovery
+          path: ${{ runner.temp }}/protect-signed-recovery.tar.gz.enc
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Stage signed installer as an unpublished MonitorIA draft
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-Piloto-Setup.exe'
           $hash = Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt'
-          gh release create $env:PROTECT_DRAFT_TAG $exe $hash --repo BigCorps/MonitorIA-Downloads --target 2041e0054d76ae84105da30e4a15c91e79861c96 --draft --prerelease --title 'MonitorIA Protect 0.4.3 - homologação' --notes 'Candidato experimental para a Loja de Serviços. Distribuição restrita em rascunho.'
-          if ($LASTEXITCODE -ne 0) { throw 'Downloads draft creation failed.' }
+          gh release create $env:PROTECT_DRAFT_TAG $exe $hash --repo BigCorps/MonitorIA --target $env:MONITORIA_SOURCE_SHA --draft --prerelease --title 'MonitorIA Protect 0.4.3 - homologação' --notes 'Candidato experimental para a Loja de Serviços. Rascunho restrito, não publicar.'
+          if ($LASTEXITCODE -ne 0) { throw 'MonitorIA draft creation failed; encrypted signed recovery artifact is preserved.' }
