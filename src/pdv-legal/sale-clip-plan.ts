@@ -45,3 +45,33 @@ export function pdvSaleClipCompleteness(input:Readonly<{
  if(parts.some(p=>p.status==="unavailable"))return "incomplete";
  return parts.every(p=>p.status==="ready")?"ready":"pending";
 }
+
+export const PDV_SALE_CLIP_SOURCE_WINDOW_MS = 35 * 60_000;
+export type PdvClipBinding = Readonly<{cameraId:string;zoneId:string;branchCode:string;terminalId:string;agentId:string}>;
+export type PdvClipSale = Readonly<{branch_code:string;terminal_id:string;sale_id:string;opened_at:string|null;received_at:string}>;
+
+/** Shared by the Agent poll and server reconciliation. Never fabricate a
+ * capture, transfer an existing claim, or resolve an ambiguous binding. */
+export function buildPdvSaleClipRows(organizationId:string,sales:readonly PdvClipSale[],
+ bindings:readonly PdvClipBinding[],now:number){
+ const rows=[];
+ for(const sale of sales){
+  const matches=bindings.filter(a=>a.branchCode===sale.branch_code &&
+    a.terminalId===String(sale.terminal_id).toUpperCase());
+  if(matches.length!==1)continue;
+  const binding=matches[0]!;
+  for(const part of planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at})){
+   if(Date.parse(part.clipEndsAt)>now-1000)continue;
+   const expired=Date.parse(part.clipStartsAt)<now-PDV_SALE_CLIP_SOURCE_WINDOW_MS;
+   rows.push({
+    organization_id:organizationId,branch_code:sale.branch_code,terminal_id:sale.terminal_id,
+    sale_id:sale.sale_id,camera_id:binding.cameraId,zone_id:binding.zoneId,agent_id:binding.agentId,
+    part_index:part.partIndex,part_count:part.partCount,requested_start_at:part.clipStartsAt,
+    requested_end_at:part.clipEndsAt,estimated_start:part.estimatedStart,
+    status:expired?"unavailable":"pending",error_code:expired?"source_expired_before_request":null,
+    expires_at:new Date(Date.parse(sale.received_at)+7*86400_000).toISOString(),
+   });
+  }
+ }
+ return rows;
+}
