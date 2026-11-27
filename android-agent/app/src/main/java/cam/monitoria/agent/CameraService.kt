@@ -145,16 +145,34 @@ class CameraService:Service() {
         startForeground(ID,notification("Verificando solicitação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         val prefs=getSharedPreferences("ui",MODE_PRIVATE)
         if(intent?.action=="pause"){
-            prefs.edit().putBoolean("autoResumeArmed",false).apply()
+            prefs.edit().putBoolean("autoResumeArmed",false)
+                .putBoolean("processRecoveryArmed",false).commit()
             stopSelfResult(startId);return START_NOT_STICKY
         }
-        // No implicit replay after Android kills the process: a null Intent
-        // from START_STICKY is never evidence of operator approval.
-        // Manual and verified current-version BOOT intents are the only
-        // two ways to start a retail-terminal capture.
-        if(intent?.action!=MANUAL_START_ACTION &&
+        // A null intent is only a recovery request from Android, not consent.
+        val processRestart=intent==null
+        if(!processRestart && intent?.action!=MANUAL_START_ACTION &&
             intent?.action!=BOOT_RESUME_ACTION){
             stopSelfResult(startId);return START_NOT_STICKY
+        }
+        if(processRestart){
+            val saved=runCatching {vault.read()}.getOrNull()
+            val allowed=ProcessRecoveryPolicy.allowed(
+                prefs.getBoolean("processRecoveryEnabled",false),
+                prefs.getBoolean("processRecoveryArmed",false),
+                prefs.getBoolean("requested",false),
+                prefs.getString("processRecoveryApprovedVersion","").orEmpty(),
+                BuildConfig.VERSION_NAME,saved?.has("agentId")==true,
+                (saved?.optJSONObject("cameras")?.length()?:0)>0)
+            val attempt=if(allowed)ProcessRecoveryPolicy.nextAttempt(
+                SystemClock.elapsedRealtime(),prefs.getLong("processRecoveryWindow",-1L),
+                prefs.getInt("processRecoveryAttempts",0)) else null
+            if(attempt==null || !prefs.edit()
+                    .putLong("processRecoveryWindow",attempt.windowStartedAt)
+                    .putInt("processRecoveryAttempts",attempt.count).commit()){
+                prefs.edit().putBoolean("processRecoveryArmed",false).apply()
+                stopSelfResult(startId);return START_NOT_STICKY
+            }
         }
         if(intent?.action==BOOT_RESUME_ACTION){
             val saved=runCatching {vault.read()}.getOrNull()
@@ -172,9 +190,15 @@ class CameraService:Service() {
         }
         if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED||backend==null){stopSelfResult(startId);return START_NOT_STICKY}
         startForeground(ID,notification("Validando autorização e câmeras…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",true).apply()
+        val recoveryEnabled=prefs.getBoolean("processRecoveryEnabled",false) &&
+            prefs.getString("processRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
+        val edit=prefs.edit().putBoolean("requested",true)
+            .putBoolean("processRecoveryArmed",recoveryEnabled)
+        if(!processRestart)edit.putLong("processRecoveryWindow",-1L).putInt("processRecoveryAttempts",0)
+        // Do not ask Android to recreate a service without a durable approval.
+        val persisted=edit.commit()
         if(lastTick==0L){lastTick=SystemClock.elapsedRealtime();lastCpu=Process.getElapsedCpuTime();main.post(tick)}
-        return START_NOT_STICKY
+        return if(recoveryEnabled && persisted) START_STICKY else START_NOT_STICKY
     }
     private fun state(message:String){if(stopped)return;val text=if(queue.purgedTemporalCount()>0)message+" • ${queue.purgedTemporalCount()} sequência(s) com imagens expiradas após 24h; recibos locais preservados por 7 dias." else message;getSharedPreferences("ui",MODE_PRIVATE).edit().putString("state",text).putLong("stateAt",System.currentTimeMillis()).putLong("queued",queue.count()).apply();getSystemService(NotificationManager::class.java).notify(ID,notification(text))}
     private val tick=object:Runnable { override fun run(){
@@ -541,6 +565,7 @@ class CameraService:Service() {
             }
             if(stopped)return@execute
             client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
+                .put("processRecoveryAttempts",getSharedPreferences("ui",MODE_PRIVATE).getInt("processRecoveryAttempts",0))
                 .put("thermalStatus",lastThermalLevel)
                 .put("supervisedThermal",supervisedThermal)
                 .put("agentCpuOneCorePercent",observedAgentCpuPercent)
