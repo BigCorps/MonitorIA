@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/src/lib/auth";
-import { installerUrlFor, isInstallerPlatform } from "@/src/lib/installer-data";
+import { androidInstallerUrl, installerUrlFor, isInstallerPlatform } from "@/src/lib/installer-data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +26,11 @@ export async function GET(
   }
 
   const { platform } = await context.params;
+  if (platform === "android") {
+    const android = androidInstallerUrl();
+    return android ? NextResponse.redirect(android, 307)
+      : NextResponse.json({ ok: false, error: "installer_not_published" }, { status: 503 });
+  }
 
   if (!isInstallerPlatform(platform)) {
     return NextResponse.json(

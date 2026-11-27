@@ -1,3 +1,4 @@
+import { recommendedDesktopVersion } from "@/src/lib/installer-data";
 import { NextResponse, type NextRequest } from "next/server";
 import { deployedCommitSha, releaseManifest } from "@/src/lib/release";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
   };
 
   const alertResult = await supabase.rpc("refresh_operational_alerts_v1", {
-    p_recommended_agent_version: process.env.AGENT_RECOMMENDED_VERSION?.trim() || "1.0.1",
+    p_recommended_agent_version: recommendedDesktopVersion(),
   });
   if (alertResult.error) {
     console.error("Falha ao atualizar alertas operacionais:", alertResult.error.message);

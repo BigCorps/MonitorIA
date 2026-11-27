@@ -8,6 +8,7 @@ type DeviceKind =
   | "windows"
   | "linux-x64"
   | "linux-arm64"
+  | "android"
   | "mobile"
   | "apple"
   | "other";
@@ -23,6 +24,7 @@ function detectDevice(): DeviceKind {
   const platform = navigator.platform || "";
   const touchMac = /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
 
+  if (/Android/i.test(ua) && process.env.NEXT_PUBLIC_MONITORIA_ANDROID_DOWNLOAD_ENABLED === "true") return "android";
   if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua) || touchMac) return "mobile";
   if (/Windows/i.test(ua) || /Win/i.test(platform)) return "windows";
   if (/Linux/i.test(ua) || /Linux/i.test(platform)) {
@@ -96,10 +98,22 @@ export function InstallerPlatformActions({ compact = false }: Props) {
     );
   }
 
+  function androidOption() {
+    return process.env.NEXT_PUBLIC_MONITORIA_ANDROID_DOWNLOAD_ENABLED === "true" ? (
+      <div className={styles.platformOption}>
+        <strong>Android 13+ · versão 0.3.1</strong>
+        <p>Ideal para um Android Box ou PDV dedicado, conectado à mesma rede das câmeras.
+          O equipamento precisa permanecer ligado e conectado à internet durante todo o monitoramento.
+          Esta edição monitora câmeras sem integração fiscal.</p>
+        <a className={styles.primary} href="/api/download-agent/android">Baixar MonitorIA para Android (APK)</a>
+      </div>
+    ) : null;
+  }
+
   if (showAllPlatforms) {
     return (
       <div className={styles.root}>
-        <div className={styles.status}>Escolha a plataforma deste computador</div>
+        <div className={styles.status}>Escolha a plataforma do equipamento</div>
 
         <div className={styles.platformOptions}>
           <div className={styles.platformOption}>
@@ -118,6 +132,7 @@ export function InstallerPlatformActions({ compact = false }: Props) {
             </a>
           </div>
 
+          {androidOption()}
           <div className={styles.platformOption}>
             <strong>Linux · ARM64</strong>
             <p>Para computadores e dispositivos Linux ARM64.</p>
@@ -136,6 +151,10 @@ export function InstallerPlatformActions({ compact = false }: Props) {
         </button>
       </div>
     );
+  }
+
+  if (device === "android") {
+    return <div className={styles.root}>{androidOption()}{otherPlatformsButton()}</div>;
   }
 
   if (device === "mobile") {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  androidInstallerUrl,
   installerUrlFor,
   isInstallerPlatform,
 } from "@/src/lib/installer-data";
@@ -19,6 +20,11 @@ export async function GET(
   context: { params: Promise<{ platform: string }> },
 ) {
   const { platform } = await context.params;
+  if (platform === "android") {
+    const android = androidInstallerUrl();
+    return android ? NextResponse.redirect(android, 307)
+      : NextResponse.json({ ok: false, error: "installer_not_published" }, { status: 503 });
+  }
 
   if (!isInstallerPlatform(platform)) {
     return NextResponse.json(
