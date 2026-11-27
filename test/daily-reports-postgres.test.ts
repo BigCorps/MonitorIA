@@ -50,7 +50,7 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  select set_config('test.role','service_role',false);
  `);
  stage="migrations";
- for(const file of ["20261127004100_daily_report_state.sql","20261127010000_daily_report_worker.sql"]){
+ for(const file of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql"]){
   const migration=readFileSync(new URL("../supabase/migrations/"+file,import.meta.url),"utf8");
   try{await db.exec(migration);}catch(err){
    const e=err as {position?:string;internalPosition?:string;message?:string};
