@@ -41,3 +41,10 @@ function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [in
         $State.status = 'checking'
     }
 }
+
+function Save-Json($Value, [string]$Path) {
+    $temporary = "$Path.$PID.tmp"
+    [IO.File]::WriteAllText($temporary, (ConvertTo-Json $Value -Depth 8), [Text.UTF8Encoding]::new($false))
+    if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, [NullString]::Value) }
+    else { [IO.File]::Move($temporary, $Path) }
+}

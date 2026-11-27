@@ -31,4 +31,12 @@ Update-ProtectState $state $true $false 95
 Update-ProtectState $state $false $false 155
 Assert-Equal $state.status 'unknown' 'Network outage'
 Assert-Equal (Update-ProtectState $state $true $false 160) $null 'Outage clears absence timer'
+$file = Join-Path ([IO.Path]::GetTempPath()) ("protect-test-" + [guid]::NewGuid() + ".json")
+try {
+    Save-Json @{ status = 'connected' } $file
+    Save-Json @{ status = 'absent' } $file
+    Assert-Equal (Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).status 'absent' 'Atomic replacement'
+} finally {
+    Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+}
 Write-Host 'Protect state tests passed.'

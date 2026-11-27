@@ -14,13 +14,6 @@ $statusFile = Join-Path $root 'status.json'
 $events = Join-Path $root 'events.jsonl'
 $secretFile = Join-Path $root 'push.txt'
 
-function Save-Json($Value, [string]$Path) {
-    $temporary = "$Path.$PID.tmp"
-    [IO.File]::WriteAllText($temporary, (ConvertTo-Json $Value -Depth 8), [Text.UTF8Encoding]::new($false))
-    if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, $null) }
-    else { [IO.File]::Move($temporary, $Path) }
-}
-
 function Add-Event([string]$Kind) {
     $event = @{ kind = $Kind; id = [guid]::NewGuid().ToString(); at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
     Add-Content -LiteralPath $events -Value (ConvertTo-Json $event -Compress) -Encoding UTF8
