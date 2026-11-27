@@ -17,7 +17,8 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  create table public.organizations(id uuid primary key,name text not null);
  create table public.organization_members(organization_id uuid references public.organizations(id) on delete cascade,user_id uuid,primary key(organization_id,user_id));
  create table public.sites(id uuid primary key default gen_random_uuid(),organization_id uuid,timezone text,created_at timestamptz default now());
- create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int);
+ create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int,camera_id uuid,access_source text default 'subscription',period_starts_at timestamptz,capture_ends_at timestamptz);
+ create table public.camera_health_observations(organization_id uuid,camera_id uuid,captured_at timestamptz);
  create table public.pdv_legal_sync_checkpoints(organization_id uuid,branch_code text,status text,last_successful_at timestamptz);
  create table public.pdv_legal_sync_batches(organization_id uuid,branch_code text,state text,window_from timestamptz,window_to timestamptz);
  create table public.aviso_push_bindings(organization_id uuid,user_id uuid,app_id uuid,origin text,subscription_id uuid,external_alias text,device_id uuid,revoked_at timestamptz,expires_at timestamptz,generation int);
@@ -37,7 +38,7 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  insert into public.organizations values ('${org}','Synthetic A'),('${other}','Synthetic B');
  insert into public.organization_members values ('${org}','${user}'),('${other}','${user2}');
  insert into public.sites(organization_id,timezone) values ('${org}','America/Sao_Paulo'),('${other}','America/Sao_Paulo');
- insert into public.camera_entitlements values ('${org}',true,7),('${other}',false,7);
+ insert into public.camera_entitlements(organization_id,assistant_access_allowed,metadata_retention_days,camera_id) values ('${org}',true,7,'${device}'),('${other}',false,7,'${session}');
  insert into private.aviso_pilot_allowlist values ('${org}',true),('${other}',true);
  insert into private.aviso_runtime values (true,true);
  insert into auth.sessions values ('${session}','${user}',now()+interval '1 day','aal2');
@@ -65,6 +66,9 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[other]),false);
  await db.exec("delete from public.pdv_legal_sync_batches where window_to='2026-11-26T03:00:00Z'");
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[org]),false);
+ await db.query("insert into public.camera_health_observations values($1,$2,now()-interval '1 minute'),($3,$4,now()-interval '1 minute')",[org,device,other,session]);
+ assert.equal(await scalar("select sum(camera_count)::int v from public.daily_report_observation_hours($1,array[$2]::uuid[],now()-interval '1 hour',now(),'America/Sao_Paulo')",[org,device]),1);
+ assert.equal(await scalar("select count(*)::int v from public.daily_report_observation_hours($1,array[$2]::uuid[],now()-interval '1 hour',now(),'America/Sao_Paulo')",[org,session]),0);
  stage="generation-claim";
  const job=await scalar<any>("select public.daily_report_claim_run() v");
  assert.equal(job.organizationId,org);assert.equal(await scalar("select public.daily_report_claim_run() v"),null);

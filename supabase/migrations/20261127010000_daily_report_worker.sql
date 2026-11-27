@@ -118,6 +118,25 @@ end $$;
 revoke all on function private.daily_report_push_bindings(uuid,uuid) from public,anon,authenticated;
 revoke all on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
 grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) to service_role;
+-- Service-only, read-only observations: count cameras with evidence in each
+-- local clock hour. No claim of full monitoring or zero movement.
+create or replace function public.daily_report_observation_hours(p_org uuid,p_camera_ids uuid[],p_from timestamptz,p_to timestamptz,p_timezone text)
+returns table(hour integer,camera_count bigint)
+language sql stable security invoker set search_path='' as $observation$
+ select extract(hour from h.captured_at at time zone p_timezone)::integer,count(distinct h.camera_id)
+ from public.camera_health_observations h
+ join public.camera_entitlements e on e.organization_id=h.organization_id and e.camera_id=h.camera_id
+ where h.organization_id=p_org and h.camera_id=any(p_camera_ids)
+ and cardinality(p_camera_ids) between 1 and 500
+ and p_from<p_to and p_to-p_from<=interval '26 hours'
+ and h.captured_at>=p_from and h.captured_at<p_to
+ and e.assistant_access_allowed and e.metadata_retention_days>0
+ and h.captured_at>=now()-e.metadata_retention_days*interval '1 day'
+ and (e.access_source<>'trial' or (h.captured_at>=e.period_starts_at and h.captured_at<e.capture_ends_at))
+ group by 1 order by 1
+$observation$;
+revoke all on function public.daily_report_observation_hours(uuid,uuid[],timestamptz,timestamptz,text) from public,anon,authenticated;
+grant execute on function public.daily_report_observation_hours(uuid,uuid[],timestamptz,timestamptz,text) to service_role;
 -- Metadata-only history, never raw snapshot or other recipients' deliveries.
 create or replace function public.daily_report_history(p_org uuid)
 returns table(reference_date date,updated_at timestamptz,completeness text)
@@ -127,6 +146,7 @@ language sql stable security definer set search_path='' as $$
  where r.organization_id=p_org and q.user_id=(select auth.uid())
  and private.is_org_member(p_org) and (select public.current_session_meets_mfa_policy())
  and r.ready and r.expires_at>now()
+ and exists(select 1 from public.camera_entitlements e where e.organization_id=p_org and e.assistant_access_allowed and e.metadata_retention_days>0)
  order by r.reference_date desc limit 31;
 $$;
 revoke all on function public.daily_report_history(uuid) from public,anon;

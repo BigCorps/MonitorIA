@@ -8,8 +8,9 @@ import {loadPdvMonitoringSales,isPdvDifferenceCandidate,type PdvMonitoringSale} 
 import {planPdvSaleClipParts,pdvSaleClipCompleteness} from "@/src/pdv-legal/sale-clip-plan";
 import {aggregateReportEvents,aggregateReportSales,reportLocalDay,previousReportDay,type ReportSale} from "./aggregate";
 import {isReportDate} from "./links";
+import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
 const DAY=86400_000, MAX_EVENTS=10000;
-type Scope={site?:string;camera?:string;date?:string;org?:string};
+type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
 type Client=Awaited<ReturnType<typeof createClient>>;
 type Clip={sale_id:string;branch_code:string;terminal_id:string;camera_id:string;zone_id:string;part_index:number;part_count:number;status:string;analysis_state:string;analysis_probable_items:number|null;analysis_count_limited:boolean|null;expires_at:string};
 function saleIdentity(s:PdvMonitoringSale){return decodeURIComponent(s.key.split(":").at(-1)??"");}
@@ -72,7 +73,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const selectedSite=scope.site??cameraRows.find(c=>c.id===scope.camera)?.site_id;
  const timezone=String(sites.find(s=>s.id===selectedSite)?.timezone??sites[0]!.timezone??"America/Sao_Paulo");
  const now=new Date().toISOString(),date=scope.date??previousReportDay(now,timezone);
- if(!isReportDate(date)||date>reportLocalDay(now,timezone))return null;
+ if(!isReportDate(date)||date>reportLocalDay(now,timezone)||scope.branch&&scope.branch.length>100||scope.terminal&&scope.terminal.length>100)return null;
  const from=dateOnlyToIso(date,timezone),to=dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
  if(!from||!to||Date.parse(from)>=Date.parse(to))return null;
  const day={date,timezone}, rights=new Map(entitlements.data.map(e=>[String(e.camera_id),e]));
@@ -95,7 +96,12 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const fiscalIds=[...configuredIds];
  const pdv=fiscalIds.length>0&&fiscalIds.length<=32?await loadPdvMonitoringSales({organizationId:organization.id,selectedCameraIds:fiscalIds,fromIso:from,toIso:to,countDayFromIso:from,completeReportRange:true}):null;
  const fiscalCameraIds=new Set(pdv?.cameraIds??[]);
- const conventional=ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
+ const bindings=pdv?.reportBindings??[];
+ const fiscalFilter=Boolean(scope.branch||scope.terminal);
+ const matchedBindings=bindings.filter(b=>(!scope.branch||b.branchCode===scope.branch)&&(!scope.terminal||b.terminalId===scope.terminal));
+ if(fiscalFilter&&!matchedBindings.length)return null;
+ const reportCameraIds=fiscalFilter?[...new Set(matchedBindings.map(b=>b.cameraId))]:ids;
+ const conventional=fiscalFilter?[]:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
  const queryEvents=()=>client.from("events").select("id,started_at,camera_id,trial_run_id,outside_declared_hours,after_confirmed_closing",{count:"exact"})
    .eq("organization_id",organization.id).in("camera_id",conventional).gte("started_at",from).lt("started_at",to).is("deleted_at",null).gt("expires_at",now)
    .or("human_verdict.is.null,human_verdict.neq.irrelevant").order("started_at").order("id");
@@ -120,31 +126,40 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  }
  // Current health observations and capture sessions are not continuous guarantees;
  // until the hourly coverage source is verified, absence of events remains unknown.
- const operational=aggregateReportEvents(day,events,Array.from({length:24},()=>"unknown" as const));
- const [sessions,incidents]=await Promise.all([
+ const [observations,sessions,incidents,intelligent,technical]=await Promise.all([
+  conventional.length?createAdminClient().rpc("daily_report_observation_hours",{p_org:organization.id,p_camera_ids:conventional,p_from:from,p_to:to,p_timezone:timezone}):Promise.resolve({data:[],error:null}),
   client.from("site_operating_sessions").select("id,site_id,camera_id,status,opened_at,closed_at,opening_precision,closing_precision,opening_window_start_at,opening_window_end_at,closing_window_start_at,closing_window_end_at")
-   .eq("organization_id",organization.id).in("camera_id",ids).lt("opened_at",to).or("closed_at.is.null,closed_at.gte."+from).order("opened_at").limit(501),
+   .eq("organization_id",organization.id).in("camera_id",reportCameraIds).lt("opened_at",to).or("closed_at.is.null,closed_at.gte."+from).order("opened_at").limit(501),
   client.from("camera_health_incidents").select("id,camera_id,title,severity,incident_type,status,first_observed_at,last_observed_at,resolved_at")
-   .eq("organization_id",organization.id).in("camera_id",ids).lt("first_observed_at",to).or("resolved_at.is.null,resolved_at.gte."+from).neq("status","dismissed").order("first_observed_at").limit(501)
+   .eq("organization_id",organization.id).in("camera_id",reportCameraIds).lt("first_observed_at",to).or("resolved_at.is.null,resolved_at.gte."+from).neq("status","dismissed").order("first_observed_at").limit(501),
+  client.from("intelligent_alerts").select("id,camera_id,alert_code,title,severity,first_observed_at").eq("organization_id",organization.id).in("camera_id",reportCameraIds).in("alert_code",AVISO_KINDS.filter(k=>k.source==="intelligent").map(k=>k.code)).gte("first_observed_at",from).lt("first_observed_at",to).order("first_observed_at",{ascending:false}).limit(1001),
+  client.from("operational_alerts").select("id,camera_id,alert_code,title,severity,first_observed_at").eq("organization_id",organization.id).in("camera_id",reportCameraIds).in("alert_code",AVISO_KINDS.filter(k=>k.source==="operational").map(k=>k.code)).gte("first_observed_at",from).lt("first_observed_at",to).order("first_observed_at",{ascending:false}).limit(1001)
  ]);
+ const observed=Array.from({length:24},()=>0);
+ if(!observations.error&&Array.isArray(observations.data))for(const r of observations.data as {hour:number;camera_count:number}[]){if(Number.isInteger(r.hour)&&r.hour>=0&&r.hour<24&&Number.isSafeInteger(Number(r.camera_count)))observed[r.hour]=Number(r.camera_count);}
+ // Observations prove only that the camera reported an image at some point in the hour.
+ // A positive observation is partial evidence, never a continuous coverage claim.
+ const operational=aggregateReportEvents(day,events,observed.map(n=>n>0?"partial":"unknown"));
  // Use retention and trial boundaries even for derived operational records.
  const withinRights=(cameraId:string,at:string)=>{
   const e=rights.get(cameraId),t=Date.parse(at);
   return !!e&&Number.isFinite(t)&&t>=Date.parse(now)-Number(e.metadata_retention_days)*DAY&&
    (e.access_source!=="trial"||(t>=Date.parse(String(e.period_starts_at))&&t<Date.parse(String(e.capture_ends_at))));
  };
+ const alertRows=[intelligent,technical].every(r=>!r.error&&r.data&&r.data.length<=1000)?[...intelligent.data!,...technical.data!].filter(a=>withinRights(String(a.camera_id),String(a.first_observed_at))).sort((a,b)=>Date.parse(b.first_observed_at)-Date.parse(a.first_observed_at)):null;
  const operatingSessions=!sessions.error&&sessions.data&&sessions.data.length<=500?sessions.data.filter(s=>withinRights(String(s.camera_id),String(s.opened_at))):null;
  const healthIncidents=!incidents.error&&incidents.data&&incidents.data.length<=500?incidents.data.filter(s=>withinRights(String(s.camera_id),String(s.first_observed_at))):null;
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
-  const analysis=await fiscalAnalysis(organization.id,retainedSales,now);
-  const coverage=await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv.reportBranches??[],p_from:from,p_to:to});
+  const selectedSales=retainedSales.filter(s=>(!scope.branch||s.branchCode===scope.branch)&&(!scope.terminal||s.terminalId===scope.terminal));
+  const analysis=await fiscalAnalysis(organization.id,selectedSales,now);
+  const coverage=await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:fiscalFilter?[...new Set(matchedBindings.map(b=>b.branchCode))]:pdv.reportBranches??[],p_from:from,p_to:to});
   const complete=!!pdv.reportSourceComplete&&analysis.complete&&retainedSales.length===pdv.sales.length&&
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
  }
  return {organization,day,sites,cameras:visible,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
-  fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents}};
+  fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }

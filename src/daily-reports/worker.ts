@@ -20,8 +20,8 @@ export async function runDailyReportCycle(){
    // Persist only aggregates; no evidence, customer names, session rows or media.
    const snapshot={operational:r.operational,fiscal:r.fiscal,eventComplete:r.eventComplete,outside:r.outside};
    const settled=await admin.rpc("daily_report_finish_run",{p_id:job.id,p_token:job.token,p_snapshot:snapshot,p_modules:modules,
-    p_activity:r.operational.totalEvents>0||!!r.fiscal?.totals.records||!!r.healthIncidents?.length||!!r.operatingSessions?.length||!r.eventComplete||(r.fiscalConfigured&&r.fiscal?.sourceComplete!==true),
-    p_complete:r.eventComplete&&(!r.fiscalConfigured||r.fiscal?.sourceComplete===true)});
+    p_activity:r.operational.totalEvents>0||!!r.fiscal?.totals.records||!!r.healthIncidents?.length||!!r.operatingSessions?.length||!!r.alertCount||!r.eventComplete||(r.fiscalConfigured&&r.fiscal?.sourceComplete!==true),
+    p_complete:r.eventComplete&&r.alertCount!==null&&r.operatingSessions!==null&&r.healthIncidents!==null&&(!r.fiscalConfigured||r.fiscal?.sourceComplete===true)});
    if(settled.error||settled.data!==true)throw Error("report_finish_failed");
   }
  }
