@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
+import {validAndroidAuthorization} from "@/src/lib/android-agent-policy";
 import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS,type PdvClipBinding} from "./sale-clip-plan";
 
@@ -41,14 +42,14 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
    const owner=owners[0]!;
    if(owner.android_conventional===true)continue;
    if(owner.android_private===true || owner.platform==="android"){
-    if(owner.android_private!==true)continue;
+    if(owner.android_private!==true||env.MONITORIA_ANDROID_PRIVATE_AGENT_ENABLED!=="true")continue;
     const [key,policy]=await Promise.all([
       admin.from("agent_installation_keys").select("android_authorization_id,installation_platform").eq("agent_id",owner.id).maybeSingle(),
-      admin.from("android_agent_project_authorizations").select("id,camera_ids,expires_at,enabled")
+      admin.from("android_agent_project_authorizations").select("id,camera_ids,expires_at,enabled,maximum_cameras,second_camera_validated_at")
         .eq("organization_id",org).eq("site_id",owner.site_id).eq("enabled",true).gt("expires_at",new Date(now).toISOString()).limit(33)
     ]);
     if(key.error||policy.error||key.data?.installation_platform!=="android"||
-       !policy.data?.some(p=>p.id===key.data?.android_authorization_id&&Array.isArray(p.camera_ids)&&p.camera_ids.includes(id)))continue;
+       !policy.data?.some(p=>p.id===key.data?.android_authorization_id&&validAndroidAuthorization(p,now)&&Array.isArray(p.camera_ids)&&p.camera_ids.includes(id)))continue;
    }
    for(const a of groups[id]??[]){
     if(a.organizationId===org&&a.cameraId===id)
