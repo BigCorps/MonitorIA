@@ -93,11 +93,11 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       const token = "c".repeat(64);
       const issue = (site: string, actor: string, hash: string) =>
         db.query("select public.protect_issue_pairing_code($1,$2,$3,$4)", [org, site, actor, hash]);
-      const exchange = async (hash: string) => (await db.query<{ id: string | null }>(
-        "select public.protect_exchange_pairing_code($1,$2) as id", [hash, token],
+      const exchange = async (hash: string, expectedSite?: string) => (await db.query<{ id: string | null }>(
+        "select public.protect_exchange_pairing_code($1,$2,$3) as id", [hash, token, expectedSite ?? null],
       )).rows[0].id;
       const config = async () => (await db.query<{
-        site_id: string; site_name: string; mode: string; monitoring_until: Date | null;
+        site_id: string; site_name: string; mode: string; monitoring_until: Date | null; checked_at: Date;
       }>("select * from public.protect_installation_config($1)", [token])).rows[0];
 
       await assert.rejects(() => issue(foreign, owner, code), /protect_pairing_forbidden/);
@@ -105,7 +105,8 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       await issue(monthly, owner, replaced);
       await issue(monthly, owner, code);
       assert.equal(await exchange(replaced), null);
-      assert.ok(await exchange(code));
+      assert.equal(await exchange(code, annual), null);
+      assert.ok(await exchange(code, monthly));
       assert.equal(await exchange(code), null);
       await assert.rejects(() => issue(monthly, owner, replaced), /protect_installation_already_linked/);
       const setup = await config();
@@ -119,6 +120,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       const paid = await db.query<{ paid_until: Date }>("select paid_until from public.protect_subscriptions where site_id = $1", [monthly]);
       assert.equal(monitoring.mode, "monitoring");
       assert.equal(monitoring.monitoring_until?.getTime(), paid.rows[0].paid_until.getTime());
+      assert.ok(paid.rows[0].paid_until.getTime() - monitoring.checked_at.getTime() <= 120_000);
       await db.query("update public.protect_subscriptions set paid_until = now() - interval '1 minute' where site_id = $1", [monthly]);
       assert.equal((await config()).mode, "setup");
 

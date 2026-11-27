@@ -1,6 +1,6 @@
-﻿param([Parameter(Mandatory)][string]$Marker, [switch]$Resume, [string]$InstallPath)
+﻿param([Parameter(Mandatory)][string]$Marker, [switch]$Resume, [string]$InstallPath, [ValidateSet('MonitorIA Protect - Piloto','MonitorIA Protect')][string]$TaskName = 'MonitorIA Protect - Piloto')
 $ErrorActionPreference = 'Stop'
-$name = 'MonitorIA Protect - Piloto'
+$name = $TaskName
 if ($Resume) {
     if (Test-Path -LiteralPath $Marker) {
         if (-not $InstallPath) { throw 'Caminho de atualização ausente.' }

@@ -55,7 +55,7 @@ begin
 end;
 $$;
 
-create function public.protect_exchange_pairing_code(p_hash text, p_token_hash text)
+create function public.protect_exchange_pairing_code(p_hash text, p_token_hash text, p_expected_site uuid default null)
 returns uuid language plpgsql security invoker set search_path = '' as $$
 declare
   v_code public.protect_pairing_codes%rowtype;
@@ -63,7 +63,7 @@ declare
 begin
   -- Use the same site → code lock ordering as code issuance.
   select * into v_code from public.protect_pairing_codes where code_hash = p_hash;
-  if not found then return null; end if;
+  if not found or (p_expected_site is not null and v_code.site_id <> p_expected_site) then return null; end if;
   perform 1 from public.sites where organization_id = v_code.organization_id and id = v_code.site_id for update;
   if not found then return null; end if;
 
@@ -85,11 +85,12 @@ $$;
 -- Return only the installation identified by the opaque credential. Expired plans
 -- keep their setup access, so a later payment does not require another pairing.
 create function public.protect_installation_config(p_token_hash text)
-returns table(installation_id uuid, site_id uuid, site_name text, mode text, monitoring_until timestamptz)
+returns table(installation_id uuid, site_id uuid, site_name text, mode text, monitoring_until timestamptz, checked_at timestamptz)
 language sql stable security invoker set search_path = '' as $$
   select i.id, i.site_id, s.name,
     case when p.paid_until > now() then 'monitoring' else 'setup' end,
-    case when p.paid_until > now() then least(p.paid_until, now() + interval '5 minutes') end
+    case when p.paid_until > now() then least(p.paid_until, now() + interval '5 minutes') end,
+    now()
   from public.protect_installations i
   join public.sites s on s.organization_id = i.organization_id and s.id = i.site_id
   left join public.protect_subscriptions p on p.organization_id = i.organization_id and p.site_id = i.site_id
@@ -117,8 +118,8 @@ end;
 $$;
 
 revoke all on function public.protect_issue_pairing_code(uuid,uuid,uuid,text),
-  public.protect_exchange_pairing_code(text,text), public.protect_installation_config(text),
+  public.protect_exchange_pairing_code(text,text,uuid), public.protect_installation_config(text),
   public.protect_revoke_installation(uuid,uuid,uuid) from public, anon, authenticated;
 grant execute on function public.protect_issue_pairing_code(uuid,uuid,uuid,text),
-  public.protect_exchange_pairing_code(text,text), public.protect_installation_config(text),
+  public.protect_exchange_pairing_code(text,text,uuid), public.protect_installation_config(text),
   public.protect_revoke_installation(uuid,uuid,uuid) to service_role;

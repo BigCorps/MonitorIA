@@ -1,4 +1,4 @@
-function Read-ProtectText([string]$Path) {
+﻿function Read-ProtectText([string]$Path) {
     $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
     $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
     try {
@@ -80,16 +80,26 @@ function Initialize-ProtectInventory([string]$Root) {
     }
 }
 
-function Get-ProtectSnapshot([string]$Root, [long]$Now) {
+function Get-ProtectSnapshot([string]$Root, [long]$Now, [string]$InstallationId, [switch]$Commercial) {
     $path = Join-Path $Root 'status.json'
     $snapshot = $null
     if (Test-Path -LiteralPath $path) { $snapshot = Read-ProtectJson $path }
     $fresh = $snapshot -and $snapshot.schemaVersion -eq 2 -and $Now -ge $snapshot.at -and $Now - $snapshot.at -le 40
+    $access = $null
+    $siteName = $null
+    $eligible = $true
+    if ($Commercial) {
+        $fresh = $fresh -and $InstallationId -and $snapshot.installationId -eq $InstallationId
+        $access = if (-not $InstallationId) { 'pairing_required' } elseif ($fresh) { $snapshot.access } else { 'unconfirmed' }
+        $siteName = if ($fresh) { $snapshot.siteName }
+        $eligible = $access -eq 'monitoring' -and $Now -lt $snapshot.accessValidUntil
+        if ($access -eq 'monitoring' -and -not $eligible) { $access = 'unconfirmed' }
+    } elseif ($snapshot.access) { $fresh = $false }
     $devices = @(foreach ($device in @(Read-ProtectDevices $Root)) {
         $reading = $snapshot.devices | Where-Object { $_.device -eq $device.device } | Select-Object -First 1
         $state = 'unknown'
         if ($device.pausedUntil -gt $Now) { $state = 'paused' }
-        elseif ($fresh -and $reading -and $reading.status -in @('connected','checking','absent','unknown')) { $state = $reading.status }
+        elseif ($fresh -and $eligible -and $reading -and $reading.status -in @('connected','checking','absent','unknown')) { $state = $reading.status }
         $lastDetection = $reading.lastDetection
         if (-not $lastDetection -and $snapshot.device -eq $device.device) { $lastDetection = $snapshot.lastDetection }
         $missingAt = $null
@@ -102,6 +112,9 @@ function Get-ProtectSnapshot([string]$Root, [long]$Now) {
     })
     $router = 'unknown'
     $backend = 'unknown'
-    if ($fresh) { $router = $snapshot.router; $backend = $snapshot.backend }
-    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend }
+    if ($fresh) {
+        if ($eligible) { $router = $snapshot.router }
+        $backend = $snapshot.backend
+    }
+    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend; access = $access; siteName = $siteName }
 }

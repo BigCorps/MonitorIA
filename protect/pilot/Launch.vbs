@@ -21,6 +21,9 @@ Select Case mode
     Case "PrepareUpgrade", "ResumeUpgrade"
         target = "Upgrade-Task.ps1"
         args = " -Marker " & Quote(root & "\resume-protect")
+        If mode = "PrepareUpgrade" And WScript.Arguments.Count = 2 Then
+            args = args & " -TaskName " & Quote(WScript.Arguments(1))
+        End If
         If mode = "ResumeUpgrade" Then
             If WScript.Arguments.Count <> 2 Then WScript.Quit 2
             args = args & " -Resume -InstallPath " & Quote(WScript.Arguments(1))

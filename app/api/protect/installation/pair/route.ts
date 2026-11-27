@@ -35,9 +35,15 @@ export async function POST(request: Request) {
   }
 
   if (bytes !== length) return reply({ error: "invalid_request" }, 400);
-  let code: unknown;
-  try { code = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer))?.code; }
+  let input;
+  try { input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer)); }
   catch { return reply({ error: "invalid_request" }, 400); }
+  const code: unknown = input?.code;
+  const expectedSite: unknown = input?.expected_site;
+  if (expectedSite !== undefined &&
+      (typeof expectedSite !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(expectedSite))) {
+    return reply({ error: "invalid_request" }, 400);
+  }
   if (typeof code !== "string" || !protectPairingCodePattern.test(code)) return reply({ error: "invalid_request" }, 400);
 
   try {
@@ -47,6 +53,7 @@ export async function POST(request: Request) {
     const { data, error } = await createAdminClient().rpc("protect_exchange_pairing_code", {
       p_hash: protectCredentialHash("pair", code),
       p_token_hash: protectCredentialHash("installation", token),
+      p_expected_site: expectedSite ?? null,
     });
     if (error) return reply({ error: "pairing_unavailable" }, 503);
     if (!data) return reply({ error: "invalid_or_expired_code" }, 404);

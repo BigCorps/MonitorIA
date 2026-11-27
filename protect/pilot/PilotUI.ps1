@@ -5,9 +5,12 @@ Add-Type -AssemblyName Microsoft.VisualBasic
 [Windows.Forms.Application]::EnableVisualStyles()
 . "$PSScriptRoot/State.ps1"
 . "$PSScriptRoot/Inventory.ps1"
+. "$PSScriptRoot/Commercial.ps1"
 
-$root = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
-$task = 'MonitorIA Protect - Piloto'
+$root = Join-Path $env:LOCALAPPDATA $(if (Test-ProtectCommercialDirectory $PSScriptRoot) { 'MonitorIAProtect' } else { 'MonitorIAProtectPilot' })
+$commercialApi = Get-ProtectCommercialApi $PSScriptRoot
+$commercialBindingPath = Join-Path $root 'commercial-pairing.json'
+$task = if ($commercialApi) { 'MonitorIA Protect' } else { 'MonitorIA Protect - Piloto' }
 $statusPath = Join-Path $root 'status.json'
 $eventPath = Join-Path $root 'events.jsonl'
 $actionsPath = Join-Path $root 'actions.jsonl'
@@ -17,7 +20,7 @@ $null = New-Item -ItemType Directory -Force -Path $root
 $startupPath = Join-Path $root 'ui-startup.json'
 Save-Json @{ stage = 'initializing'; processId = $PID } $startupPath
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'MonitorIA Protect · Piloto'
+$form.Text = if ($commercialApi) { 'MonitorIA Protect' } else { 'MonitorIA Protect · Piloto' }
 $form.Size = [Drawing.Size]::new(850, 755)
 $form.MinimumSize = $form.Size
 $form.StartPosition = 'CenterScreen'
@@ -44,7 +47,7 @@ $form.Controls.Add($title)
 $siteLabel = [Windows.Forms.Label]::new()
 $siteLabel.SetBounds(88, 54, 390, 25)
 $siteLabel.ForeColor = [Drawing.ColorTranslator]::FromHtml('#47625E')
-$siteLabel.Text = 'Casa Verde · Homologação'
+$siteLabel.Text = if ($commercialApi) { 'Conecte este computador ao seu estabelecimento' } else { 'Casa Verde · Homologação' }
 $form.Controls.Add($siteLabel)
 
 $summary = [Windows.Forms.Label]::new()
@@ -187,10 +190,18 @@ function Record-ProtectUiError([string]$Stage, $Failure) {
     try { Add-Content -LiteralPath $uiHistoryPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8 } catch {}
 }
 
+function Get-CurrentProtectSnapshot([long]$Now) {
+    if ($commercialApi) {
+        $binding = Read-ProtectCommercialBinding $commercialBindingPath $commercialApi
+        return Get-ProtectSnapshot $root $Now -Commercial -InstallationId $binding.installationId
+    }
+    return Get-ProtectSnapshot $root $Now
+}
+
 function Refresh-View {
     try {
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $status = Get-ProtectSnapshot $root $now
+        $status = Get-CurrentProtectSnapshot $now
         $fresh = $status.fresh
         $inventory = $status.devices
         $selected = $devicesList.SelectedItem.id
@@ -222,6 +233,18 @@ function Refresh-View {
         $paired = Test-Path (Join-Path $root 'pairing.txt')
         $pairingLabel = if ($paired) { 'Vínculo local salvo' } else { 'Avisos sem vínculo' }
         $summary.Text = "$router · $backend · $pairingLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
+        if ($commercialApi) {
+            $siteLabel.Text = if ($status.siteName) { $status.siteName } else { 'Conecte este computador ao seu estabelecimento' }
+            $accessLabel = switch ($status.access) {
+                pairing_required { 'Conecte este computador à Central Protect' }
+                setup { 'Configuração disponível · Aguardando assinatura ativa' }
+                monitoring {
+                    if ($status.backend -eq 'ready') { $router } else { 'Proteção ativa · Verificando conexão com a Central' }
+                }
+                default { 'Aguardando confirmação do servidor Protect' }
+            }
+            $summary.Text = "$accessLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
+        }
         if ((Test-Path $eventPath) -or (Test-Path $actionsPath)) {
             $history.BeginUpdate()
             try {
@@ -361,14 +384,32 @@ $scanTimer.Start()
 
 Add-Button 'Iniciar / reiniciar' 420 123 {
     try {
-        if (-not @(Read-ProtectDevices $root).Count) { throw 'Identifique sua maquininha primeiro.' }
+        if (-not $commercialApi -and -not @(Read-ProtectDevices $root).Count) { throw 'Identifique sua maquininha primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
         if ($scheduled -and $scheduled.State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
         & "$PSScriptRoot/Install-Task.ps1"
     } catch { Show-Result $_.Exception.Message }
 }
 
-$testButton = Add-Button 'Testar aviso' 551 104 {
+$linkButtonLabel = if ($commercialApi) { 'Conectar local' } else { 'Testar aviso' }
+$testButton = Add-Button $linkButtonLabel 551 104 {
+    if ($commercialApi) {
+        try {
+            $code = [Microsoft.VisualBasic.Interaction]::InputBox(
+                'Na Central Protect, selecione o estabelecimento deste computador e gere um código. Cole o código aqui.', 'Conectar estabelecimento').Trim()
+            if (-not $code) { return }
+            & "$PSScriptRoot/Protect.ps1" -Mode Pair -PairingCode $code
+            try { & "$PSScriptRoot/Install-Task.ps1" }
+            catch {
+                Record-ProtectUiError 'start_after_pairing' $_
+                Show-Result 'Vínculo salvo. Clique em Iniciar / reiniciar para conectar o monitoramento.'
+                return
+            }
+            Show-Result 'Vínculo salvo. Aguarde a confirmação da Central Protect.'
+        } catch { Show-Result $_.Exception.Message }
+        Refresh-View
+        return
+    }
     try {
         $pairingPath = Join-Path $root 'pairing.txt'
         $paired = $false
@@ -405,7 +446,7 @@ $reconnect.Add_Click({
         Show-Result 'Avisos vinculados. Clique em Testar aviso para confirmar no celular.'
     } catch { Show-Result $_.Exception.Message }
 })
-$testButton.ContextMenuStrip = $pairingMenu
+if (-not $commercialApi) { $testButton.ContextMenuStrip = $pairingMenu }
 
 Add-Button 'Salvar diagnóstico' 663 140 {
     try {
@@ -413,7 +454,7 @@ Add-Button 'Salvar diagnóstico' 663 140 {
         $dialog.Filter = 'Diagnóstico JSON (*.json)|*.json'
         $dialog.FileName = 'MonitorIA-Protect-diagnostico.json'
         if ($dialog.ShowDialog() -ne 'OK') { return }
-        $status = Get-ProtectSnapshot $root ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
             @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; line = $_.line }
         })
@@ -428,6 +469,7 @@ Add-Button 'Salvar diagnóstico' 663 140 {
         $falsePositives = if (Test-Path $falsePositivePath) { @(Read-ProtectJson $falsePositivePath).Count } else { 0 }
         $taskState = (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State
         $pairing = if (Test-Path (Join-Path $root 'pairing.txt')) { 'saved' } else { 'not_paired' }
+        if ($commercialApi) { $pairing = $status.access }
         $payload = @{
             timeZone = $siteTimeZone.Id
             version = '0.4.4'

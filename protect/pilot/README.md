@@ -36,3 +36,9 @@ Atualize na mesma conta do Windows para carregar o cadastro anterior. Clique em 
 Clique com o botão direito no equipamento para editar nome e operadora, escolher uma foto local, ajustar o tempo de ausência, pausar por uma hora, reativar ou remover. Fechar a janela recolhe a interface para a bandeja. O histórico permite selecionar a data, o tipo de acontecimento e o equipamento. Os horários usam o fuso de São Paulo na Casa Verde.
 
 Valide a ausência de um terminal enquanto os outros permanecem conectados. Repita com vendas, tela apagada, troca de IP e perda geral da rede. Após as 24 horas, exporte o diagnóstico e registre o recebimento de cada push no celular.
+
+### Pareamento comercial em homologação
+
+O instalador compilado com o parâmetro NSIS `PROTECT_COMMERCIAL_API` usa a pasta, a tarefa agendada e as credenciais da edição comercial. A edição piloto mantém seus próprios dados e não usa códigos comerciais. Use somente o endereço HTTPS exato do ambiente aprovado, incluindo `/api/protect/installation`. O pacote comercial atual destina-se à validação interna.
+
+Na Central Protect, selecione o estabelecimento, gere um código e cole em **Conectar local** no aplicativo. Na primeira confirmação do servidor, a instalação grava o estabelecimento autorizado. Para recuperar o vínculo, desvincule a instalação na Central e gere um novo código para o mesmo estabelecimento. A descoberta e o cadastro funcionam antes da ativação. O monitoramento contínuo só começa quando o servidor autoriza uma assinatura ativa, e volta ao modo de configuração após o vencimento sem apagar o cadastro.

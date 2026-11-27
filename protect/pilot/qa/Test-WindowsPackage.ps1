@@ -62,7 +62,7 @@ try {
     Remove-Item -LiteralPath $startupPath -ErrorAction SilentlyContinue
     Install-Package (Resolve-Path $Setup).Path
     Assert-Parsed $install
-    $expected = @('Install-Task.ps1','Inventory.ps1','Open-Pilot.ps1','PilotUI.ps1','Prompts.ps1','Protect.ps1','State.ps1')
+    $expected = @('Commercial.ps1','Install-Task.ps1','Inventory.ps1','Open-Pilot.ps1','PilotUI.ps1','Prompts.ps1','Protect.ps1','State.ps1')
     foreach ($file in $expected) {
         if (-not (Test-Path -LiteralPath (Join-Path $install $file))) { throw "Missing installed script: $file" }
         if ((Get-FileHash (Join-Path $install $file)).Hash -ne (Get-FileHash (Join-Path $source $file)).Hash) {

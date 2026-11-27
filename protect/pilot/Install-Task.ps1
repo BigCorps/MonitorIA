@@ -1,6 +1,8 @@
 ﻿param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
-$name = 'MonitorIA Protect - Piloto'
+. "$PSScriptRoot/Commercial.ps1"
+$isCommercial = Test-ProtectCommercialDirectory $PSScriptRoot
+$name = if ($isCommercial) { 'MonitorIA Protect' } else { 'MonitorIA Protect - Piloto' }
 if ($Remove) {
     if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
@@ -9,8 +11,10 @@ if ($Remove) {
     return
 }
 $current = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$config = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot\config.json'
-if (-not ((Test-Path $config) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot\devices.json')))) { throw 'Identifique a maquininha antes de instalar o monitoramento.' }
+$commercialApi = Get-ProtectCommercialApi $PSScriptRoot
+$root = Join-Path $env:LOCALAPPDATA $(if ($isCommercial) { 'MonitorIAProtect' } else { 'MonitorIAProtectPilot' })
+$config = Join-Path $root 'config.json'
+if (-not $commercialApi -and -not ((Test-Path $config) -or (Test-Path (Join-Path $root 'devices.json')))) { throw 'Identifique a maquininha antes de instalar o monitoramento.' }
 
 $launcher = Join-Path $PSScriptRoot 'Launch.vbs'
 $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument ('//B //Nologo "{0}" Monitor' -f $launcher)

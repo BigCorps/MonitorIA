@@ -8,13 +8,41 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/State.ps1"
 . "$PSScriptRoot/Inventory.ps1"
+. "$PSScriptRoot/Commercial.ps1"
 if ($Graphic) { . "$PSScriptRoot/Prompts.ps1" }
-$root = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
+$root = Join-Path $env:LOCALAPPDATA $(if (Test-ProtectCommercialDirectory $PSScriptRoot) { 'MonitorIAProtect' } else { 'MonitorIAProtectPilot' })
 $null = New-Item -ItemType Directory -Force $root
 $statusFile = Join-Path $root 'status.json'
 $events = Join-Path $root $(if ($Mode -eq 'TestPush') { 'tests.jsonl' } else { 'events.jsonl' })
 $secretFile = Join-Path $root 'pairing.txt'
+$commercialApi = Get-ProtectCommercialApi $PSScriptRoot
+$bindingPath = Join-Path $root 'commercial-pairing.json'
+$pinnedSitePath = Join-Path $root 'commercial-site.json'
 $pilotApi = 'https://monitoria-protect-casa-verde.vercel.app/api/protect/pilot'
+if ($Mode -eq 'Pair' -and $commercialApi) {
+    if ($PairingCode -cnotmatch '^MTP-[A-Za-z0-9_-]{22}$') { throw 'Gere um código do Protect na Central e cole o código completo.' }
+    try {
+        $payload = @{ code = $PairingCode }
+        $pinnedSite = Get-ProtectPinnedSite $pinnedSitePath
+        if ($pinnedSite) { $payload.expected_site = $pinnedSite }
+        $paired = Invoke-RestMethod -Uri "$commercialApi/pair" -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 `
+            -ContentType 'application/json' -Body (ConvertTo-Json $payload -Compress)
+    } catch {
+        $status = 0
+        if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+        $entry = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = 'pairing_failed'; reason = 'commercial_pairing'; httpStatus = $status }
+        Add-Content -LiteralPath (Join-Path $root 'tests.jsonl') -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
+        switch ($status) {
+            404 { throw 'Código inválido ou vencido. Gere um novo código para este estabelecimento na Central Protect.' }
+            429 { throw 'Muitas tentativas recentes. Aguarde um minuto antes de tentar novamente.' }
+            default { throw 'A Central Protect está indisponível para este computador. Confira a conexão e tente novamente.' }
+        }
+    }
+    try { Save-ProtectCommercialBinding $paired $commercialApi $bindingPath }
+    catch { throw 'O pareamento não foi salvo neste computador. Desvincule a instalação na Central Protect e gere outro código.' }
+    return
+}
+
 if ($Mode -eq 'Pair') {
     if ($PairingCode -notmatch '^[A-Za-z0-9-]{8,40}$') { throw 'Use o código de conexão da Casa Verde gerado no painel da MonitorIA.' }
     try {
@@ -53,7 +81,7 @@ function Add-Event([string]$Kind, [string]$Reason = $Kind, [int]$HttpStatus = 0,
     if ($DeviceId) { $journal.device = $DeviceId }
     if ($HttpStatus) { $journal.httpStatus = $HttpStatus }
     Add-Content -LiteralPath $events -Value (ConvertTo-Json $journal -Compress) -Encoding UTF8
-    if ($Kind -in @('absent', 'returned', 'interrupted', 'resumed', 'test') -and (Test-Path $secretFile)) {
+    if (-not $commercialApi -and $Kind -in @('absent', 'returned', 'interrupted', 'resumed', 'test') -and (Test-Path $secretFile)) {
         $queued = $event.Clone()
         if ($DeviceId) { $queued.device = $DeviceId }
         Save-Json $queued (Join-Path $root ("pending-" + $event.id + ".json"))
@@ -122,13 +150,15 @@ function Send-Pending($Statuses, [string]$NetworkState) {
 }
 
 if ($Mode -eq 'Status') {
-    if (-not (Test-Path $statusFile)) { Write-Host 'Monitoramento ainda indisponível.'; return }
-    $snapshot = Read-ProtectJson $statusFile
-    $status = @($snapshot.devices)[0]
-    if (-not $status) { $status = $snapshot }
-    if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $snapshot.at -gt 35) { $status.status = 'unknown' }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $snapshot = if ($commercialApi) {
+        $binding = Read-ProtectCommercialBinding $bindingPath $commercialApi
+        Get-ProtectSnapshot $root $now -Commercial -InstallationId $binding.installationId
+    } else { Get-ProtectSnapshot $root $now }
+    if (-not $snapshot.devices.Count) { Write-Host 'Nenhum equipamento cadastrado.'; return }
+    $status = $snapshot.devices[0]
     $labels = @{
-        unknown = 'Monitoramento indisponível'; connected = 'Conectada'
+        paused = 'Pausada'; unknown = 'Monitoramento indisponível'; connected = 'Conectada'
         checking = 'Verificando ausência'; absent = 'Ausente'
     }
     Write-Host ("{0} — {1}" -f $status.name, $labels[$status.status])
@@ -383,6 +413,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
 }
 
 if ($Mode -eq 'TestPush') {
+    if ($commercialApi) { throw 'O teste de avisos comerciais ainda está indisponível.' }
     if (-not (Test-Path $secretFile)) { throw 'Conecte os avisos usando o código do painel da MonitorIA.' }
     Add-Event 'test'
     Write-Host 'O teste foi colocado na fila. Com o monitoramento iniciado, confira o recebimento no celular.'
@@ -407,6 +438,10 @@ try {
     $states = @{}
     $previous = if (Test-Path -LiteralPath $statusFile) { Read-ProtectJson $statusFile }
     $watch = [Diagnostics.Stopwatch]::StartNew()
+    $installationId = $null
+    $siteName = $null
+    $leaseUntil = 0
+    $needsPairing = $false
     $networkState = $null
     $healthMisses = 0
     $rediscoveryOffset = 0
@@ -420,7 +455,80 @@ try {
         catch [IO.IOException] { Start-Sleep -Milliseconds 500; continue }
         $config = $inventory | Select-Object -First 1
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $active = @($inventory | Where-Object { -not $_.pausedUntil -or $_.pausedUntil -le $now })
+        $entitled = $true
+        if ($commercialApi) {
+            $binding = $null
+            try { $binding = Read-ProtectCommercialBinding $bindingPath $commercialApi }
+            catch { $backend = 'unavailable' }
+            $clockNow = $watch.Elapsed.TotalSeconds
+            if ($installationId -ne $binding.installationId) {
+                $installationId = $binding.installationId
+                $siteName = $null
+                $leaseUntil = 0
+                $needsPairing = $false
+                $backend = 'unknown'
+                $nextBackendCheck = 0
+            }
+            if ($backendCheck -and $backendCheck.task.IsCompleted) {
+                try {
+                    $response = $backendCheck.task.GetAwaiter().GetResult()
+                    try {
+                        if ($binding -and $backendCheck.id -eq $installationId) {
+                            if ([int]$response.StatusCode -eq 401) {
+                                $leaseUntil = 0
+                                $needsPairing = $true
+                                $backend = 'unauthorized'
+                            } elseif ($response.IsSuccessStatusCode) {
+                                $reply = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+                                $lease = Get-ProtectCommercialLease $reply $installationId $backendCheck.started
+                                $pinnedSite = Get-ProtectPinnedSite $pinnedSitePath
+                                if ($pinnedSite -and $pinnedSite -ine $lease.siteId) {
+                                    $leaseUntil = 0
+                                    $needsPairing = $true
+                                    $backend = 'different_site'
+                                } else {
+                                    if (-not $pinnedSite) { Save-Json $lease.siteId $pinnedSitePath }
+                                    $leaseUntil = $lease.end
+                                    $siteName = $lease.site
+                                    $needsPairing = $false
+                                    $backend = 'ready'
+                                }
+                            } else { $backend = 'unavailable' }
+                        }
+                    } finally { $response.Dispose() }
+                } catch { $backend = 'unavailable' }
+                finally {
+                    $backendCheck.message.Dispose()
+                    $backendCheck = $null
+                }
+            }
+            if ($binding -and -not $backendCheck -and $clockNow -ge $nextBackendCheck) {
+                $nextBackendCheck = $clockNow + 30
+                $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, "$commercialApi/config")
+                $secure = $null
+                try {
+                    $secure = ConvertTo-SecureString $binding.encrypted
+                    $credential = [PSCredential]::new('protect', $secure)
+                    $message.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $credential.GetNetworkCredential().Password)
+                    $backendCheck = @{ task = $http.SendAsync($message); message = $message; id = $installationId; started = $clockNow }
+                } catch {
+                    $message.Dispose()
+                    $backend = 'unavailable'
+                } finally { if ($secure) { $secure.Dispose() } }
+            }
+            $entitled = [bool]$binding -and $clockNow -lt $leaseUntil
+            if (-not $entitled) {
+                if ($rediscoveryCancel) {
+                    $rediscoveryCancel.Cancel()
+                    $rediscoveryCancel.Dispose()
+                    $rediscoveryCancel = $null
+                    $rediscovery = $null
+                }
+                $networkState = $null
+                $healthMisses = 0
+            }
+        }
+        $active = @($inventory | Where-Object { $entitled -and (-not $_.pausedUntil -or $_.pausedUntil -le $now) })
         $healthy = $false
         $observed = @{}
         foreach ($id in @($states.Keys)) { if ($id -notin $inventory.device) { $states.Remove($id) } }
@@ -476,6 +584,13 @@ try {
             if (-not $probeError) { Add-Event 'internal_error' $_.Exception.GetType().Name }
             $probeError = $true
         }
+        # A probe started within the lease can complete after it expires.
+        if ($commercialApi -and $entitled -and $watch.Elapsed.TotalSeconds -ge $leaseUntil) {
+            $entitled = $false
+            $active = @()
+            $healthy = $false
+            $networkState = $null
+        }
         if (-not $healthy -and $rediscoveryCancel) { $rediscoveryCancel.Cancel() }
         if ($healthy) {
             if ($networkState -eq 'down') { Add-Event 'resumed' }
@@ -502,7 +617,12 @@ try {
         $results = @(foreach ($device in $inventory) {
             $state = $states[$device.device]
             $clock = [int]$watch.Elapsed.TotalSeconds
-            if ($device.pausedUntil -and $device.pausedUntil -gt $now) {
+            if ($commercialApi -and -not $entitled) {
+                $state.status = 'unknown'
+                $state.missingSince = $null
+                $state.hits = 0
+                $state.alerted = $false
+            } elseif ($device.pausedUntil -and $device.pausedUntil -gt $now) {
                 $state.status = 'paused'
                 $state.missingSince = $null
                 $state.hits = 0
@@ -542,7 +662,7 @@ try {
                 evidence = $evidence
             }
         })
-        if ($backendCheck -and $backendCheck.IsCompleted) {
+        if (-not $commercialApi -and $backendCheck -and $backendCheck.IsCompleted) {
             try {
                 $reply = $backendCheck.GetAwaiter().GetResult()
                 try { $backend = if ($reply.IsSuccessStatusCode) { 'ready' } else { 'unavailable' } }
@@ -550,23 +670,35 @@ try {
             } catch { $backend = 'unavailable' }
             $backendCheck = $null
         }
-        if (-not $backendCheck -and $now -ge $nextBackendCheck) {
+        if (-not $commercialApi -and -not $backendCheck -and $now -ge $nextBackendCheck) {
             $backendCheck = $http.GetAsync("$pilotApi/pair")
             $nextBackendCheck = $now + 60
         }
         $routerState = 'unconfirmed'
         if ($healthy) { $routerState = 'confirmed' }
+        $access = $null
+        if ($commercialApi) {
+            $access = if (-not $installationId -or $needsPairing) { 'pairing_required' }
+                elseif ($entitled) { 'monitoring' }
+                elseif ($backend -eq 'ready') { 'setup' }
+                else { 'unconfirmed' }
+        }
         Save-Json @{
+            installationId = $installationId; siteName = $siteName; access = $access
+            accessValidUntil = $(if ($commercialApi -and $entitled) {
+                [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long][Math]::Floor($leaseUntil - $watch.Elapsed.TotalSeconds)
+            })
             schemaVersion = 2; devices = $results; backend = $backend; router = $routerState
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         } $statusFile
         $previous = $null
-        Send-Pending $statuses $networkState
+        if (-not $commercialApi) { Send-Pending $statuses $networkState }
         Start-Sleep -Milliseconds ([Math]::Max(250, 5000 - $iteration.ElapsedMilliseconds))
     }
 } finally {
     if ($rediscoveryCancel) { $rediscoveryCancel.Cancel(); $rediscoveryCancel.Dispose() }
     if ($http) { $http.Dispose() }
+    if ($commercialApi -and $backendCheck) { $backendCheck.message.Dispose() }
     if ($script:dispatch) { $script:dispatch.message.Dispose() }
     $guard.Dispose()
 }

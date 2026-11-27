@@ -1,0 +1,99 @@
+﻿param(
+    [Parameter(Mandatory)][string]$Setup,
+    [Parameter(Mandatory)][string]$ExpectedApi
+)
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.ToString() -notlike '5.1.*') {
+    throw 'Use Windows PowerShell 5.1 to validate the commercial installer.'
+}
+
+$source = Split-Path -Parent $PSScriptRoot
+$app = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectApp'
+$data = Join-Path $env:LOCALAPPDATA 'MonitorIAProtect'
+$pilotData = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
+$task = 'MonitorIA Protect'
+if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $pilotData)) {
+    throw 'Run commercial pairing QA on a clean Windows runner.'
+}
+$null = New-Item -ItemType Directory -Path $pilotData
+$pilotSentinel = Join-Path $pilotData 'qa-sentinel.txt'
+Set-Content -LiteralPath $pilotSentinel -Value 'unchanged'
+try {
+    $process = Start-Process -FilePath $Setup -ArgumentList '/S' -PassThru
+    if (-not $process.WaitForExit(60000) -or $process.ExitCode -ne 0) { throw 'Installation failed.' }
+    foreach ($directory in @($source, $app)) {
+        foreach ($file in Get-ChildItem -LiteralPath $directory -Filter '*.ps1' -Recurse) {
+            $tokens = $null
+            $errors = $null
+            $null = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw "$($file.FullName): $($errors | Out-String)" }
+        }
+    }
+    foreach ($file in @('State.ps1','Inventory.ps1','Commercial.ps1','Protect.ps1','PilotUI.ps1','Install-Task.ps1','Open-Pilot.ps1')) {
+        if ((Get-FileHash (Join-Path $app $file)).Hash -ne (Get-FileHash (Join-Path $source $file)).Hash) {
+            throw "Installed script differs from source: $file"
+        }
+    }
+
+    . "$app/State.ps1"
+    . "$app/Inventory.ps1"
+    . "$app/Commercial.ps1"
+    if ((Get-ProtectCommercialApi $app) -cne $ExpectedApi) { throw 'Incorrect bundled destination.' }
+    & "$source/Test-Commercial.ps1" -ScriptDirectory $app
+
+    $startup = Join-Path $data 'ui-startup.json'
+    $ready = $false
+    for ($sample = 0; $sample -lt 30 -and -not $ready; $sample++) {
+        if (Test-Path -LiteralPath $startup) {
+            $ui = Read-ProtectJson $startup
+            $ready = $ui.stage -in @('shown','ready') -and [bool](Get-Process -Id $ui.processId -ErrorAction SilentlyContinue)
+        }
+        if (-not $ready) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $ready) { throw 'The installed commercial UI did not initialize.' }
+
+    & "$app/Install-Task.ps1"
+    $statusPath = Join-Path $data 'status.json'
+    $heartbeat = $false
+    for ($sample = 0; $sample -lt 20 -and -not $heartbeat; $sample++) {
+        if (Test-Path -LiteralPath $statusPath) { $heartbeat = (Read-ProtectJson $statusPath).access -eq 'pairing_required' }
+        if (-not $heartbeat) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $heartbeat) { throw 'The scheduled commercial monitor did not report its unpaired state.' }
+    Stop-ScheduledTask -TaskName $task
+
+    $fixtureId = [guid]::NewGuid().ToString()
+    $fixtureToken = 'mtp_' + ('a' * 43)
+    $fixtureCode = 'MTP-' + ('b' * 22)
+    $fixtureSite = [guid]::NewGuid().ToString()
+    Save-Json $fixtureSite (Join-Path $data 'commercial-site.json')
+    function Invoke-RestMethod([string]$Uri, [string]$Body) {
+        $request = $Body | ConvertFrom-Json
+        if ($Uri -cne "$ExpectedApi/pair" -or $request.code -cne $fixtureCode -or $request.expected_site -ne $fixtureSite) {
+            throw 'Commercial pairing did not use the bundled address or pinned establishment.'
+        }
+        @{ installation_id = $fixtureId; token = $fixtureToken }
+    }
+    & "$app/Protect.ps1" -Mode Pair -PairingCode $fixtureCode
+    $bindingFile = Join-Path $data 'commercial-pairing.json'
+    $binding = Read-ProtectCommercialBinding $bindingFile $ExpectedApi
+    if ($binding.installationId -ne $fixtureId -or $binding.encrypted -eq $fixtureToken -or
+        (Get-Content -LiteralPath $bindingFile -Raw).Contains($fixtureToken)) {
+        throw 'The fixture credential was not stored safely.'
+    }
+    $secure = ConvertTo-SecureString $binding.encrypted
+    try {
+        if ([PSCredential]::new('protect', $secure).GetNetworkCredential().Password -cne $fixtureToken) {
+            throw 'The installed app cannot recover its Windows-protected credential.'
+        }
+    } finally { $secure.Dispose() }
+    if (@(Get-ChildItem -LiteralPath $pilotData).Count -ne 1 -or (Get-Content -LiteralPath $pilotSentinel) -cne 'unchanged') {
+        throw 'Commercial pairing altered the pilot data.'
+    }
+    Write-Host 'Installed commercial UI, scheduled task, DPAPI pairing and entitlement fixtures passed under Windows PowerShell 5.1.'
+} finally {
+    if (Test-Path -LiteralPath (Join-Path $app 'Install-Task.ps1')) { & "$app/Install-Task.ps1" -Remove }
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+        Where-Object { $_.CommandLine -match '[\\]MonitorIAProtectApp[\\]Open-Pilot\.ps1' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
