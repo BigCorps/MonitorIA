@@ -89,6 +89,9 @@ try {
                 $opened = $functional -and $startup.interactive -eq $true -and $startup.inputDesktop -eq $true -and
                     $startup.stableVisualSamples -ge 2 -and $startup.visible -eq $true -and
                     $thread -ne 0 -and $owner -eq $startup.processId -and [ProtectQualificationWindow]::IsWindowVisible($window)
+                if ($lastSample -le 2 -or $opened) {
+                    Write-Host "Window startup: explicitShow=$($startup.showAttempted), win32Error=$($startup.showError)."
+                }
                 Write-Host "Window proof: sample=$lastSample, functional=$functional, interactive=$($startup.interactive), inputDesktop=$($startup.inputDesktop), visible=$($startup.visible), qualified=$opened."
             }
         }

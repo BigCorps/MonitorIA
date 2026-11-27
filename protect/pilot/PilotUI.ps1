@@ -575,6 +575,16 @@ public static class ProtectLocalWindow {
         return GetUserObjectInformation(desktop, 2, name, 512, out needed) ? name.ToString() : null;
     }
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    public static int ShowProtectWindow(IntPtr window) {
+        const uint KeepGeometryAndOrderWithoutActivation = 0x0001 | 0x0002 | 0x0004 | 0x0010;
+        const uint ShowWindow = 0x0040;
+        return SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0,
+            KeepGeometryAndOrderWithoutActivation | ShowWindow) ? 0 : Marshal.GetLastWin32Error();
+    }
+
     public static bool IsOnInputDesktop(uint windowThread) {
         var input = OpenInputDesktop(0, false, 1);
         if (input == IntPtr.Zero) return false;
@@ -590,11 +600,20 @@ $startupTimer = [Windows.Forms.Timer]::new()
 $startupTimer.Interval = 750
 $script:startupSample = 0
 $script:stableVisualSamples = 0
+$script:startupShowAttempted = $false
+$script:startupShowError = 0
 $startupTimer.Add_Tick({
     try {
         $script:startupSample++
         $owner = [uint32]0
         $windowThread = [ProtectLocalWindow]::GetWindowThreadProcessId($form.Handle, [ref]$owner)
+        # WScript launches powershell.exe with SW_HIDE. On some desktops Windows
+        # applies that startup flag to the first top-level form too.
+        if ($script:startupSample -eq 1 -and $form.IsHandleCreated -and $owner -eq $PID -and
+            -not [ProtectLocalWindow]::IsWindowVisible($form.Handle)) {
+            $script:startupShowAttempted = $true
+            $script:startupShowError = [ProtectLocalWindow]::ShowProtectWindow($form.Handle)
+        }
         $visible = $form.Visible -and $form.IsHandleCreated -and [ProtectLocalWindow]::IsWindowVisible($form.Handle)
         $sessionId = (Get-Process -Id $PID).SessionId
         $interactive = [Environment]::UserInteractive -and $sessionId -ne 0
@@ -607,6 +626,7 @@ $startupTimer.Add_Tick({
             owner = $owner; visible = $visible; sessionId = $sessionId
             sample = $script:startupSample; interactive = $interactive
             inputDesktop = $inputDesktop; stableVisualSamples = $script:stableVisualSamples
+            showAttempted = $script:startupShowAttempted; showError = $script:startupShowError
         } $startupPath
         if ($script:startupSample -ge 64) { $startupTimer.Stop() }
     } catch { Record-ProtectUiError 'window_probe' $_; $startupTimer.Stop() }
