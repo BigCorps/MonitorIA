@@ -3,7 +3,7 @@ name: Sign qualified Protect 0.4.4 in private MonitorIA
 on:
   push:
     branches: [feature/monitoria-protect]
-    paths: ['build-requests/protect-private-sign-044.txt']
+    paths: ['build-requests/protect-private-sign-044.txt', '.github/workflows/sign-protect-044-private.yml']
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ env:
 
 jobs:
   sign:
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private && github.ref == 'refs/heads/feature/monitoria-protect'
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'push' && github.ref == 'refs/heads/feature/monitoria-protect'
     runs-on: windows-2022
     timeout-minutes: 25
     permissions:
