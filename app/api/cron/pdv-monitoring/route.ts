@@ -4,6 +4,7 @@ import { runCurrentPdvTemporalCycle } from "@/src/pdv-legal/temporal-runtime";
 import { runCurrentPdvTemporalReconciliationCycle } from "@/src/pdv-legal/temporal-reconciliation-runtime";
 import { runPdvMonitoringCycle } from "@/src/pdv-legal/live-worker";
 import {snapshotPdvSaleAnalysis} from "@/src/pdv-legal/sale-clip-analysis-snapshot";
+import {reconcilePdvSaleClipRequests} from "@/src/pdv-legal/sale-clip-reconciliation";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -30,8 +31,9 @@ export async function GET(request:NextRequest) {
       temporalStatus=temporal.status;
       reconciliationStatus=reconciliation.status;
     }
+    const clips=await reconcilePdvSaleClipRequests();
     const receipts=await snapshotPdvSaleAnalysis();
-    return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,receiptVideoAnalysisStatus:receipts.status},
+    return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted},
       {headers:{"Cache-Control":"no-store"}});
   }catch {
     // Não emitir credenciais, cupons ou o erro bruto do fornecedor nos logs.
