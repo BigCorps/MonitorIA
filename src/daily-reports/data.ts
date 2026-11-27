@@ -203,7 +203,7 @@ export async function loadRollingActivity(expectedOrganizationId:string){
  const start=Date.parse(from),end=Date.parse(to);
  const hours=Array.from({length:24},(_,i)=>{
   const at=start+i*3600_000,until=at+3600_000;
-  return {label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(until),events:0,sales:0};
+  return {startIso:new Date(at).toISOString(),label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(until),events:0,sales:0};
  });
  function bucket(at:string){
   const t=Date.parse(at);
