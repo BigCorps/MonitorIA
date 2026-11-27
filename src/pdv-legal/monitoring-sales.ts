@@ -47,6 +47,8 @@ export type PdvMonitoringSnapshot = Readonly<{
   nextCursor?: PdvSalesCursor | null;
   /** True when the server-side visual review covered the whole authorized range. */
   reviewScope?: "server_range" | "recent_only";
+  /** Only requested by daily reports. False means a count/scan could not be reconciled. */
+  reportSourceComplete?: boolean;
 }>;
 
 /** Keyset cursor (descending): the next page holds sales strictly before it. */
@@ -212,6 +214,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
    * keyset page at a time. Never loads images or the full history.
    */
   visualReview?: "difference";
+  /** Internal server-only report mode. Existing timeline limits are unchanged. */
+  completeReportRange?: boolean;
   cursor?: PdvSalesCursor | null;
   fromIso: string | null;
   toIso: string | null;
@@ -225,6 +229,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       !Number.isFinite(Date.parse(fromIso)) || !Number.isFinite(Date.parse(toIso)) ||
       Date.parse(toIso)<=Date.parse(fromIso) ||
       Date.parse(toIso)-Date.parse(fromIso)>31*86400_000) return inactiveSnapshot();
+  // Never use an empty selected scope as unrestricted in report mode.
+  if(input.completeReportRange && (!input.selectedCameraIds?.length || input.selectedCameraIds.length>32 || input.visualReview || !input.countDayFromIso || Date.parse(toIso)-Date.parse(fromIso)>26*3600_000)) return inactiveSnapshot();
   const requested=(input.selectedCameraIds??[]).filter(id=>idPattern.test(id)).slice(0,32);
   if (input.selectedCameraIds?.length && !requested.length) return inactiveSnapshot();
 
@@ -398,13 +404,14 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     };
   }
   const results=await Promise.all(allowedBindings.filter(c=>!terminalFilter||c.terminalId===terminalFilter).map(async camera=>{
-    let query=admin.from("pdv_legal_sale_records")
-      .select(saleSelect)
-      .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
-      .eq("terminal_id",camera.terminalId)
-      .gte("received_at",effectiveFrom).lt("received_at",toIso);
-    // Both fiscal creation and receipt times must follow the verified cutoff.
-    if(visibleFrom)query=query.gte("opened_at",visibleFrom);
+    const listQuery=()=>{
+      let query=admin.from("pdv_legal_sale_records").select(saleSelect)
+        .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
+        .eq("terminal_id",camera.terminalId)
+        .gte("received_at",effectiveFrom).lt("received_at",toIso);
+      if(visibleFrom)query=query.gte("opened_at",visibleFrom);
+      return applyFiscalFilter(query);
+    };
     // A contagem usa as mesmas permissões e limites temporais da listagem,
     // mas não transfere registros, imagens nem cupons para calcular o total.
     async function countSales(startIso:string):Promise<number|null>{
@@ -417,24 +424,41 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       const {count,error}=await applyFiscalFilter(countQuery);
       return error||typeof count!=="number"?null:count;
     }
+    if(input.completeReportRange){
+      const countBefore=await countSales(effectiveFrom);
+      // Bounded by design; refuse partial numbers rather than invent totals.
+      if(countBefore===null||countBefore>5000)return {sales:[] as PdvMonitoringSale[],periodCount:null,dayCount:null,complete:false};
+      const sales:PdvMonitoringSale[]=[];
+      for(let offset=0;offset<countBefore;offset+=250){
+        const page=await listQuery().order("received_at",{ascending:true}).order("sale_id",{ascending:true}).range(offset,Math.min(offset+249,countBefore-1));
+        if(page.error||!page.data)return {sales:[] as PdvMonitoringSale[],periodCount:null,dayCount:null,complete:false};
+        sales.push(...page.data.flatMap(row=>toSale(camera,row)));
+      }
+      const countAfter=await countSales(effectiveFrom);
+      const complete=countAfter===countBefore&&sales.length===countBefore&&new Set(sales.map(x=>x.key)).size===countBefore;
+      return {sales,periodCount:complete?countBefore:null,dayCount:complete?countBefore:null,complete};
+    }
     const [listResult,periodCount,dayCount]=await Promise.all([
-      applyFiscalFilter(query).order("received_at",{ascending:sortDirection==="ascending"}).limit(50),
+      listQuery().order("received_at",{ascending:sortDirection==="ascending"}).limit(50),
       requestedDayFrom?countSales(effectiveFrom):Promise.resolve(null),
       requestedDayFrom&&dayLowerBound!==effectiveFrom?countSales(dayLowerBound):Promise.resolve(null),
     ]);
     const {data,error}=listResult;
     const sales=(error||!data?[]:data).flatMap(row=>toSale(camera,row));
-    return {sales,periodCount,dayCount:dayLowerBound===effectiveFrom?periodCount:dayCount};
+    return {sales,periodCount,dayCount:dayLowerBound===effectiveFrom?periodCount:dayCount,complete:false};
   }));
   const countsComplete=!!requestedDayFrom&&results.every(row=>
     typeof row.periodCount==="number"&&typeof row.dayCount==="number");
+  const sorted=results.flatMap(row=>row.sales).sort((a,b)=>sortDirection==="ascending"
+      ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
+      :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key));
+  const reportSourceComplete=results.every(row=>row.complete)&&new Set(sorted.map(row=>row.key)).size===sorted.length&&allowedBindings.length<12&&bindings.data.length<50&&checkpoints.data.length<50;
   return {
     connected:true,
     cameraIds:[...authorizedCameras.keys()],
     terminals,
-    sales:results.flatMap(row=>row.sales).sort((a,b)=>sortDirection==="ascending"
-      ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
-      :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key)).slice(0,60),
+    sales:input.completeReportRange?sorted:sorted.slice(0,60),
+    ...(input.completeReportRange?{reportSourceComplete}:{}),
     // Não rotular uma contagem parcial como total em caso de falha de consulta.
     totalSalesCount:requestedDayFrom?(countsComplete?
       results.reduce((sum,row)=>sum+row.periodCount!,0):null):undefined,
