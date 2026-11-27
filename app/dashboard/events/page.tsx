@@ -87,9 +87,17 @@ async function RollingActivityCard({organizationId}:{organizationId:string}) {
   ];
   if(!series.length)return null;
   return (
-    <section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label="Atividade das últimas 24 horas">
+<section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label="Atividade das últimas 24 horas">
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap",marginBottom:8}}>
+    <div>
       <h2 style={{fontSize:16,margin:"0 0 4px"}}>Últimas 24 horas</h2>
-      <p style={{fontSize:12,margin:"0 0 8px",color:"var(--dashboard-muted,#526a7d)"}}>{activity.period} · Sem registro não significa ausência de movimento.</p>
+      <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{activity.period}</p>
+    </div>
+
+    <Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">
+      Relatórios Diários
+    </Link>
+  </div>
       {series.map(({key,label,available,partial})=>{
         const peak=Math.max(1,...activity.hours.map(h=>h[key]));
         return <div key={key}>
