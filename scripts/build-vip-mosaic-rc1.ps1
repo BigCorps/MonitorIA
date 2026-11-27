@@ -9,8 +9,8 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows) { throw "VIP RC.1 requires Windows and PowerShell 7." }
 if ($Phase -eq "sign" -and ($env:GITHUB_REPOSITORY -cne "BigCorps/MonitorIA" -or
-    $env:MONITORIA_PRIVATE_RUN -cne "true" -or $env:RUNNER_ENVIRONMENT -cne "self-hosted")) {
-  throw "VIP RC.1 signing requires the dedicated private Windows runner."
+    $env:MONITORIA_PRIVATE_RUN -cne "true" -or $env:RUNNER_ENVIRONMENT -cne "github-hosted")) {
+  throw "VIP RC.1 signing requires the GitHub-hosted runner in the private repository."
 }
 $repo = Split-Path $PSScriptRoot -Parent
 $work = [IO.Path]::GetFullPath($WorkDirectory)

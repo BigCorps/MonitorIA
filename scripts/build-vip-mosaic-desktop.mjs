@@ -6,8 +6,8 @@ const [output, backend] = process.argv.slice(2);
 if (!output || !backend) throw new Error("usage: build-vip-mosaic-desktop.mjs OUTPUT BACKEND_ORIGIN");
 const endpoint = new URL(backend);
 if (endpoint.protocol !== "https:" || endpoint.href !== endpoint.origin + "/" ||
-    ["monitoria.cam", "www.monitoria.cam", "vip.monitoria.cam"].includes(endpoint.hostname)) {
-  throw new Error("vip_pilot_backend_required");
+    endpoint.origin !== "https://vip.monitoria.cam") {
+  throw new Error("vip_backend_origin_not_approved");
 }
 const runtime = path.resolve(output, "runtime");
 await mkdir(runtime, { recursive: true });

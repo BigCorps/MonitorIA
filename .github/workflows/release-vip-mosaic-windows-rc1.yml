@@ -3,6 +3,10 @@ name: MonitorIA VIP Mosaico RC.1 Windows
 on:
   workflow_dispatch:
     inputs:
+      preflight_only:
+        description: Verificar acesso e execução privada sem compilar ou assinar
+        type: boolean
+        default: true
       approved_sha:
         description: SHA privado aprovado para a campanha RC.1
         type: string
@@ -23,13 +27,11 @@ jobs:
       github.ref == 'refs/heads/feature/vip-agent-mosaic-1.0.0' &&
       github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' &&
       inputs.approved_sha == github.sha
-    runs-on: [self-hosted, Windows, X64, monitoria-vip-signing]
+    runs-on: windows-latest
     timeout-minutes: 45
     env:
       MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
-      VIP_DEPENDENCIES: ${{ vars.MONITORIA_VIP_RC1_DEPENDENCY_DIRECTORY }}
-      VIP_DEPENDENCIES_SHA: ${{ vars.MONITORIA_VIP_RC1_DEPENDENCY_MANIFEST_SHA256 }}
-      VIP_PILOT_ORIGIN: ${{ vars.MONITORIA_VIP_RC1_PILOT_ORIGIN }}
+      VIP_PILOT_ORIGIN: https://vip.monitoria.cam
     defaults:
       run:
         shell: pwsh
@@ -63,8 +65,7 @@ jobs:
         run: |
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw "Wrong source SHA." }
           $required = @('ESIGNER_USERNAME', 'ESIGNER_PASSWORD', 'ESIGNER_CREDENTIAL_ID', 'ESIGNER_TOTP_SECRET',
-            'MANIFEST_SIGNING_KEY_B64', 'TRUSTED_RELEASE_FINGERPRINT', 'VIP_DEPENDENCIES',
-            'VIP_DEPENDENCIES_SHA', 'VIP_PILOT_ORIGIN')
+            'MANIFEST_SIGNING_KEY_B64', 'TRUSTED_RELEASE_FINGERPRINT')
           foreach ($name in $required) {
             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing binding: $name" }
           }
@@ -79,33 +80,48 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
+      - name: Retrieve pinned Windows dependencies
+        if: inputs.preflight_only == false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/get-vip-mosaic-rc1-dependencies.ps1 (Join-Path $env:VIP_RC_WORK dependencies)
+
       - name: Build the VIP desktop application
+        if: inputs.preflight_only == false
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw "VIP dependency install failed." }
           ./scripts/build-vip-mosaic-rc1.ps1 compile $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN
 
       - name: Validate Windows media and capture contracts
+        if: inputs.preflight_only == false
         run: |
           $env:MONITORIA_VIP_TEST_FFMPEG = Join-Path $env:VIP_RC_WORK 'payload/tools/ffmpeg.exe'
           $env:MONITORIA_VIP_TEST_FFPROBE = Join-Path $env:VIP_RC_WORK 'payload/tools/ffprobe.exe'
           node --import tsx --test test/agent-vip-mosaic.test.ts test/agent-vip-mosaic-evidence.test.ts test/vip-mosaic-fixed-capture.test.ts test/vip-mosaic-verified-capture.test.ts test/vip-mosaic-pairing.test.ts test/vip-mosaic-operational-delivery.test.ts
 
       - name: Initialize SSL.com CodeSignTool
+        if: inputs.preflight_only == false
         uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
         with:
           command: --version
           environment_name: PROD
 
       - name: Sign and test the independent installer
+        if: inputs.preflight_only == false
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
           ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
         run: |
-          ./scripts/build-vip-mosaic-rc1.ps1 sign $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN
+          $log = Join-Path $env:RUNNER_TEMP 'vip-rc1-signing.log'
+          try {
+            ./scripts/build-vip-mosaic-rc1.ps1 sign $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN *> $log
+          } catch { throw "VIP signing or installer packaging failed." }
+          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
       - name: Verify clean Windows install, OCR and signed uninstaller
+        if: inputs.preflight_only == false
         run: |
           $install = Join-Path $env:VIP_RC_WORK installed
           $setup = Join-Path $env:VIP_RC_WORK 'release/MonitorIA-VIP-Setup.exe'
@@ -137,6 +153,7 @@ jobs:
           if ($process.ExitCode -ne 0) { throw 'VIP uninstall failed.' }
 
       - name: Restrict the verified package to a Downloads Draft
+        if: inputs.preflight_only == false
         id: stage
         shell: bash
         env:
@@ -149,12 +166,7 @@ jobs:
         if: always()
         run: |
           if (Test-Path -LiteralPath $env:VIP_RC_WORK) {
-            if ('${{ steps.stage.outcome }}' -eq 'failure') {
-              Get-ChildItem -LiteralPath $env:VIP_RC_WORK | Where-Object Name -ne 'release' | Remove-Item -Recurse -Force
-              Write-Output 'Signed files retained in the private runner release directory for authorized Draft recovery.'
-            } else {
-              Remove-Item -LiteralPath $env:VIP_RC_WORK -Recurse -Force
-            }
+            Remove-Item -LiteralPath $env:VIP_RC_WORK -Recurse -Force
           }
           $signLog = Join-Path $env:RUNNER_TEMP monitoria-inno-signatures.jsonl
           if (Test-Path -LiteralPath $signLog) { Remove-Item -LiteralPath $signLog -Force }

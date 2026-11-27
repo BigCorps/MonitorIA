@@ -37,36 +37,45 @@ campanha.
 
 ### Campanha única do instalador
 
-A branch contém o instalador Inno separado e o workflow
-`release-vip-mosaic-windows-rc1.yml`. O workflow usa runner Windows x64 dedicado, com
-os rótulos `self-hosted`, `Windows`, `X64` e `monitoria-vip-signing`, restrito ao
-repositório privado. O runner precisa de PowerShell 7, Git Bash, GitHub CLI, OpenSSL,
-jq, Inno Setup 6 e Visual Studio Build Tools com Windows SDK e C++/WinRT. O sistema
-Windows do cliente não precisa dessas ferramentas.
+A campanha `release-vip-mosaic-windows-rc1.yml` usa `windows-latest` no MonitorIA
+privado e as mesmas credenciais de assinatura da Standard 1.0.8. A preparação busca
+Node 22 via setup-node, o FFmpeg LGPL fixado de `agent-deps-v1`, o instalador Tesseract
+5.4 fixado por SHA-256 e os modelos `por` e `eng` fixados individualmente. Usa o SDK e
+MSVC disponíveis na imagem e instala Inno Setup 6.4.3 se necessário. O Setup fixa a
+origem HTTPS `https://vip.monitoria.cam`. A instalação preserva o vínculo, o cofre
+local e a revisão durante a mudança de direitos.
 
-No runner de homologação, prepare um diretório somente para leitura com `SHA256SUMS.txt`,
-`runtime/node.exe`, FFmpeg/FFprobe LGPL e bibliotecas em `tools/`, e Tesseract com DLLs,
-licenças e os dados `por` e `eng` em `tools/ocr/`. Use o FFmpeg de `agent-deps-v1`
-já fixado pela distribuição Standard. Cada linha do manifesto usa SHA-256 em minúsculas,
-dois espaços e caminho relativo com barras normais. Configure em MonitorIA as variáveis
-`MONITORIA_VIP_RC1_DEPENDENCY_DIRECTORY`, `MONITORIA_VIP_RC1_DEPENDENCY_MANIFEST_SHA256`
-e `MONITORIA_VIP_RC1_PILOT_ORIGIN` para apontar aos binários aprovados e ao backend
-HTTPS isolado. A campanha reaproveita as credenciais privadas de assinatura e a escrita
-de Draft no Downloads. O acesso anônimo ao release e aos assets precisa retornar HTTP 404. Se só o envio falhar,
-preserve os arquivos assinados no runner privado. Com o mesmo SHA e contexto autorizado
-da campanha, use `bash scripts/stage-vip-mosaic-rc1-draft.sh resume DIRETORIO_RELEASE ID_DO_DRAFT`.
-A retomada exige correspondência de tag, estado Draft, manifesto e hashes dos assets já existentes.
-Quando a falha ocorreu antes da criação do Draft, use `stage DIRETORIO_RELEASE`.
-Remova o diretório temporário do runner depois de confirmar o Draft.
-
-O despacho precisa estar registrado na branch padrão ou ser executado a partir do
-runner privado por um fluxo autorizado. Depois da aprovação do registro e do SHA de
-entrega, o despacho registrado usa:
+O despacho precisa estar registrado na branch padrão por uma alteração somente do
+workflow, aprovada separadamente. Na sessão GitHub autorizada:
 
 ```powershell
 $sha = (git ls-remote https://github.com/BigCorps/MonitorIA.git refs/heads/feature/vip-agent-mosaic-1.0.0).Split()[0]
-gh workflow run release-vip-mosaic-windows-rc1.yml --repo BigCorps/MonitorIA --ref feature/vip-agent-mosaic-1.0.0 -f approved_sha=$sha
+gh workflow run release-vip-mosaic-windows-rc1.yml --repo BigCorps/MonitorIA --ref feature/vip-agent-mosaic-1.0.0 -f approved_sha=$sha -f preflight_only=true
+# Após confirmar o preflight, executar a campanha única
+gh workflow run release-vip-mosaic-windows-rc1.yml --repo BigCorps/MonitorIA --ref feature/vip-agent-mosaic-1.0.0 -f approved_sha=$sha -f preflight_only=false
 ```
+
+Se o GitHub impedir o job privado por faturamento, regularize a capacidade do Actions
+privado antes da assinatura. O runner público do Downloads pode validar compilação
+sem assinatura, como na beta.1. Ele não resolve a indisponibilidade do assinador
+privado. Um runner GitHub-hosted é descartável. Se o envio falhar, inspecione o Draft
+residual e os digests antes de autorizar recuperação ou outro build.
+
+### Aprovação de produção
+
+1. Integre somente as alterações VIP sobre a `main` atual. Um merge da branch inteira
+   traz conflitos no Standard e nos workflows compartilhados. As sete migrations VIP
+   têm versões próprias. Revise e exercite em banco descartável com a cadeia atual
+   antes de aprovar seu rollout.
+2. Publique as rotas VIP e mantenha as flags de pareamento, evidências, publicação e
+   administração desligadas até a liberação. Autorize um projeto e um local dedicado,
+   com orçamento e janela de teste. Emita código único para a instalação. A autorização
+   SQL limita organização, projeto, local, instalação, revisão e câmeras. Para modo fixo,
+   inclua exclusivamente o ID confirmado em `MONITORIA_VIP_MOSAIC_FIXED_PILOT_AGENT_IDS`.
+3. Confirme o provisionamento comercial de sete dias e uma renovação do direito do
+   mesmo projeto e câmeras após a contratação. O contrato técnico já aceita a transição
+   de direitos de teste para contrato sem novo pareamento. O checkout e o cron de
+   expiração devem ser homologados para o piloto antes de cobrar ou ativar preços.
 
 O editor local permite até três grupos por aplicativo, com até 24 quadros por janela e
 até 64 câmeras autorizadas no backend. Use **Abrir configuração de outro grupo**. Cada
