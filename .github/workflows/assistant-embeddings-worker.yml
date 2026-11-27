@@ -11,7 +11,7 @@ jobs:
   batch:
     # Deploying code never authorizes processing. Only the owner can approve
     # this repository variable after the separate operational review.
-    # Prevent scheduled AI work during the temporary-public Windows signing window.
+    # A short temporary-public Windows-signing window must never activate the scheduled AI worker.
     if: github.ref == 'refs/heads/main' && github.event.repository.private == true && vars.MONITORIA_ASSISTANT_WORKER_APPROVED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 2

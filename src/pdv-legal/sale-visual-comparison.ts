@@ -16,17 +16,40 @@ export function countProbablePdvItems(
   if(!parsed.success)return null;
   const o=parsed.data;
   if(new Set(o.tracks.map(t=>t.trackId)).size!==o.tracks.length)return null;
-  let possibleItems=0;
+  // A model track is a proposed trajectory, NOT a reliably unique item.
+  // If two candidate tracks cite even one identical frame, the evidence alone
+  // cannot establish that they are different objects. Treat such tracks as
+  // one *conservative candidate group* (including transitive overlaps), not
+  // two sale units. This may undercount simultaneous objects in one frame:
+  // flag it as limited and leave the receipt and raw AI tracks untouched.
+  const candidates:Array<ReadonlySet<string>>=[];
   let uncertainTracks=0;
   for(const t of o.tracks){
-    // Count distinct visible items once per track, even when they stayed still.
-    // A static observation requires 2 independent frame citations in the schema.
-    // Unknown and low-confidence products remain excluded.
     const known=t.probableClass!==null&&t.probableClass!=="unknown"&&t.probableClass!=="other_object";
     const seen=t.movements.some(m=>(m.movement==="on_counter"||m.movement==="presented"||m.movement==="bagged")&&m.confidence>=0.5);
-    if(known&&seen&&t.confidence>=0.6)possibleItems++;
+    if(known&&seen&&t.confidence>=0.6)
+      candidates.push(new Set(t.movements.flatMap(m=>m.evidenceIds)));
     else uncertainTracks++;
   }
+  const parents=candidates.map((_,i)=>i);
+  const root=(index:number):number=>{
+    while(parents[index]!==index){
+      parents[index]=parents[parents[index]!]!;
+      index=parents[index]!;
+    }
+    return index;
+  };
+  const firstByFrame=new Map<string,number>();
+  for(let i=0;i<candidates.length;i++){
+    for(const frame of candidates[i]!){
+      const first=firstByFrame.get(frame);
+      if(first===undefined)firstByFrame.set(frame,i);
+      else parents[root(i)]=root(first);
+    }
+  }
+  const possibleItems=new Set(candidates.map((_,i)=>root(i))).size;
+  const overlappingTracks=candidates.length-possibleItems;
+  uncertainTracks+=overlappingTracks;
   const limited=!coverage?.sessionComplete||coverage.maximumGapMs>500||
     o.sessionActivity!=="checkout"||o.uncertainties.length>0||uncertainTracks>0;
   return {possibleItems,uncertainTracks,limited};

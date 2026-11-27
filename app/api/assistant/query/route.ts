@@ -24,6 +24,10 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
 import { consumeRateLimit, rateLimitHeaders } from "@/src/lib/rate-limit";
 import { estimateVisionCostBreakdown } from "@/src/vision/cost";
+import {answerPdvIntegrationQuery,classifyPdvQuestion,type PdvQuestionKind} from "@/src/assistant/pdv-integration-query";
+import {loadPdvSaleVisualEvidence,pdvSaleFrameHref} from "@/src/pdv-legal/sale-visual-evidence";
+import {pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
+import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -329,11 +333,16 @@ export async function POST(request: Request) {
   const isNewThread = !body.threadId;
   let threadId = body.threadId;
   let history: AssistantHistoryItemV2[] = [];
+  let previousPdvKind:PdvQuestionKind|null=null;
   if (threadId) {
     const { data: thread } = await admin.from("assistant_threads").select("id").eq("id", threadId).eq("organization_id", organization.id).eq("created_by", user.id).is("archived_at", null).maybeSingle();
     if (!thread) return NextResponse.json({ ok: false, error: "thread_not_found" }, { status: 404 });
     const { data: rows, error: historyError } = await admin.from("assistant_messages").select("role,content,query_plan").eq("organization_id", organization.id).eq("thread_id", threadId).order("created_at", { ascending: false }).limit(12);
     if (historyError) return NextResponse.json({ ok: false, error: "assistant_context_unavailable", message: assistantErrorMessage("assistant_context_unavailable") }, { status: 503 });
+    const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant");
+    const previous=objectValue(objectValue(lastFiscal?.query_plan).pdvIntegration).kind;
+    previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="sales"||
+      previous==="units"||previous==="revenue"||previous==="products"?previous:null;
     history = (rows ?? []).reverse().map((row: any) => ({
       role: row.role === "assistant" ? "assistant" : "user",
       content: String(row.content).slice(0, 1800),
@@ -364,6 +373,122 @@ export async function POST(request: Request) {
         return parsed.success ? parsed.data : null;
       })(),
     }));
+  }
+  // Fiscal questions must never be routed to the events-only planner. Use
+  // the SAME authenticated organization, camera scope, message quota and
+  // durable thread contract, but read sales through the existing PDV gates.
+  let fiscalKind=body.scope?null:classifyPdvQuestion(body.message,previousPdvKind);
+  // A generic "inconsistência" can mean an operational camera anomaly.
+  // Only assume fiscal intent without a fiscal noun when this organization
+  // has a PDV integration configured. An explicit fiscal question still
+  // receives an honest "integration unavailable" instead of camera counts.
+  const explicitFiscal=/\b(pdv|fiscal|vendas?|caixas?|cupons?|itens?|produtos?)\b/i.test(
+    body.message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase());
+  if(fiscalKind==="differences"&&!explicitFiscal&&previousPdvKind!=="differences"){
+    if(process.env.PDV_LEGAL_MONITORING_ENABLED!=="true")fiscalKind=null;
+    else{
+      const {data:connection,error}=await admin.from("pdv_legal_connections")
+        .select("organization_id").eq("organization_id",organization.id).maybeSingle();
+      // Fail closed on lookup errors; do not send actual fiscal questions to
+      // the event-count planner just because a PDV query failed transiently.
+      if(!error&&!connection)fiscalKind=null;
+    }
+  }
+  if(fiscalKind){
+    const balance=await supabase.rpc("get_assistant_balance",{p_organization_id:organization.id});
+    if(balance.error)return NextResponse.json({ok:false,error:"assistant_context_unavailable"},{status:503});
+    if(objectValue(balance.data).accessAllowed!==true)
+      return NextResponse.json({ok:false,error:"assistant_allowance_exhausted",
+        message:assistantErrorMessage("assistant_allowance_exhausted")},{status:402});
+    const fiscalCameraIds=selectedCameraId?[selectedCameraId]:
+      selectedSiteId?cameras.filter(camera=>camera.siteId===selectedSiteId).map(camera=>camera.id):undefined;
+    if(fiscalCameraIds&&fiscalCameraIds.length===0)
+      return NextResponse.json({ok:false,error:"invalid_scope"},{status:400});
+    if(!threadId){
+      const {data:created,error}=await admin.from("assistant_threads").insert({
+        organization_id:organization.id,created_by:user.id,title:body.message.replace(/\s+/g," ").slice(0,80),
+      }).select("id").single();
+      if(error||!created)return NextResponse.json({ok:false,error:"thread_creation_failed"},{status:500});
+      threadId=String(created.id);
+    }
+    const fiscalThreadId=threadId!;
+    const {data:question,error:questionError}=await admin.from("assistant_messages").insert({
+      organization_id:organization.id,thread_id:fiscalThreadId,role:"user",
+      content:body.message,created_by:user.id,
+    }).select("id,created_at").single();
+    if(questionError||!question){
+      if(isNewThread)await admin.from("assistant_threads").delete().eq("id",fiscalThreadId)
+        .eq("organization_id",organization.id).eq("created_by",user.id);
+      return NextResponse.json({ok:false,error:"message_creation_failed"},{status:503});
+    }
+    try{
+      const fiscal=await answerPdvIntegrationQuery({
+        organizationId:organization.id,kind:fiscalKind,message:body.message,
+        today:currentDate,timeZone,fromDate:body.fromDate,toDate:body.toDate,
+        selectedCameraIds:fiscalCameraIds,
+      });
+      executionSignal.throwIfAborted();
+      // Reuse the authorized fiscal details and media endpoints. Never put
+      // receipt identifiers in camera-event evidence IDs or invent thumbnails.
+      const fiscalSales=fiscal.sales.slice(0,12);
+      let visualBySale:Awaited<ReturnType<typeof loadPdvSaleVisualEvidence>>=new Map();
+      if(fiscalSales.length){
+        try{
+          visualBySale=await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:fiscalSales});
+        }catch{
+          // Evidence is optional: fiscal results and receipt links remain usable.
+          console.warn("assistant_pdv_optional_visual_evidence_unavailable");
+        }
+      }
+      const pdvSales=fiscalSales.map(sale=>{
+        const visual=visualBySale.get(sale.key);
+        const display=fiscalSaleEventDisplay(sale);
+        const title=fiscal.kind==="differences"?"Possível diferença para revisão":
+          fiscal.kind==="cancelled"&&sale.hasItemCancellation?"Venda com item cancelado":display.headline;
+        const description=fiscal.kind==="differences"
+          ?`Caixa: ${sale.registeredUnits} unidade(s); estimativa visual: ${sale.visualEstimate?.possibleItems??"indisponível"} (não comprovada).`
+          :display.summary;
+        return {
+          key:sale.key,href:pdvSaleDetailHref(sale),receivedAt:sale.receivedAt,
+          cameraName:sale.cameraName,zoneName:sale.zoneName??"Caixa "+sale.terminalId.slice(-4),
+          headline:title,summary:description.slice(0,360),
+          thumbnailUrl:visual?.image?pdvSaleFrameHref(visual.image):null,
+          hasVideo:Boolean(visual?.videos.length),
+        };
+      });
+      const caution=fiscal.caution;
+      const storedPlan={pdvSales,pdvIntegration:{kind:fiscal.kind,complete:fiscal.complete,
+        fromDate:fiscal.fromDate,toDate:fiscal.toDate},
+        periodLabel:fiscal.periodLabel,caution,suggestions:fiscal.suggestions};
+      const {data:reply,error:replyError}=await admin.from("assistant_messages").insert({
+        organization_id:organization.id,thread_id:fiscalThreadId,role:"assistant",
+        content:fiscal.answer,evidence_event_ids:[],query_plan:storedPlan,
+        model:"deterministic-pdv",usage:ZERO_ASSISTANT_USAGE,
+        estimated_cost_usd:0,created_by:null,
+      }).select("id,created_at").single();
+      if(replyError||!reply)throw new Error("assistant_message_failed");
+      await admin.from("assistant_threads").update({
+        last_message_at:reply.created_at,updated_at:reply.created_at,
+      }).eq("id",fiscalThreadId).eq("organization_id",organization.id).eq("created_by",user.id);
+      return NextResponse.json({ok:true,threadId:fiscalThreadId,
+        userMessage:{id:String(question.id),role:"user",content:body.message,
+          createdAt:String(question.created_at),evidenceEventIds:[],
+          periodLabel:null,caution:null,suggestions:[],chart:null},
+        assistantMessage:{id:String(reply.id),role:"assistant",content:fiscal.answer,
+          createdAt:String(reply.created_at),evidenceEventIds:[],
+          periodLabel:fiscal.periodLabel,caution,suggestions:fiscal.suggestions,chart:null,pdvSales},
+        evidence:[]},{headers:{"Cache-Control":"no-store"}});
+    }catch(error){
+      const cleanup=await admin.from("assistant_messages").delete().eq("id",question.id)
+        .eq("organization_id",organization.id).eq("thread_id",fiscalThreadId)
+        .eq("created_by",user.id);
+      if(cleanup.error)console.error("assistant_pdv_credit_release_unavailable");
+      if(isNewThread)await admin.from("assistant_threads").delete().eq("id",fiscalThreadId)
+        .eq("organization_id",organization.id).eq("created_by",user.id);
+      console.warn("assistant_pdv_query_unavailable",{category:error instanceof Error?error.message:"unknown"});
+      return NextResponse.json({ok:false,error:"assistant_query_failed",
+        message:"Não consegui consultar o PDV Legal agora. Tente novamente."},{status:503});
+    }
   }
   let planned: Awaited<ReturnType<typeof planAssistantQuery>>;
   let plan: AssistantPlanV2;

@@ -29,7 +29,7 @@ test("local RTMP reservation is atomic, scoped and idempotent", async () => {
       create table agent_cameras(agent_id uuid references agents, camera_id uuid references cameras, enabled boolean,
         primary key(agent_id, camera_id));
     `);
-    const sql = await readFile(new URL("../supabase/migrations/20261125180000_agent_rtmp_setup.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../supabase/migrations/20261125142947_agent_rtmp_setup_v108_pilot.sql", import.meta.url), "utf8");
     await db.exec(sql);
     await db.query("insert into auth.users values ($1)", [user]);
     await db.query("insert into agents values ($1,$3,$4,'online'),($2,$3,$4,'online')", [agent, other, organization, site]);

@@ -5,6 +5,9 @@ import {comparePdvSaleItems,countProbablePdvItems} from "../src/pdv-legal/sale-v
 
 const uuid1="00000000-0000-4000-8000-000000000001";
 const uuid2="00000000-0000-4000-8000-000000000002";
+const uuid3="00000000-0000-4000-8000-000000000003";
+const uuid4="00000000-0000-4000-8000-000000000004";
+const uuid5="00000000-0000-4000-8000-000000000005";
 const sample={version:1,sessionActivity:"checkout",uncertainties:[] as string[],
   tracks:[{trackId:"t1",confidence:0.82,probableClass:"produce",
     movements:[{movement:"presented",confidence:0.76,evidenceIds:[uuid1,uuid2]}]}]};
@@ -21,13 +24,13 @@ test("PDV counts only known, sufficiently seen product trajectories",()=>{
   assert.equal(countProbablePdvItems({tracks:[{}]},null),null);
 });
 test("counts each distinct product sitting on checkout counter exactly once",()=>{
- const onCounter=(trackId:string,cls="packaged_item",confidence=.9)=>({
+ const onCounter=(trackId:string,cls="packaged_item",confidence=.9,ids=[uuid1,uuid2])=>({
    trackId,probableClass:cls,confidence,
-   movements:[{movement:"on_counter",confidence:.9,evidenceIds:[uuid1,uuid2]},
-              {movement:"on_counter",confidence:.85,evidenceIds:[uuid1,uuid2]}],
+   movements:[{movement:"on_counter",confidence:.9,evidenceIds:ids},
+              {movement:"on_counter",confidence:.85,evidenceIds:ids}],
  });
  const twoSimilar={version:1,sessionActivity:"checkout",uncertainties:[],
-   tracks:[onCounter("same-brand-a"),onCounter("same-brand-b")]};
+   tracks:[onCounter("same-brand-a"),onCounter("same-brand-b","packaged_item",.9,[uuid3,uuid4])]};
  const sameProduct={...twoSimilar,tracks:[onCounter("one-product")]};
  assert.deepEqual(countProbablePdvItems(twoSimilar,{sessionComplete:false,maximumGapMs:1300}),
    {possibleItems:2,uncertainTracks:0,limited:true});
@@ -40,6 +43,52 @@ test("counts each distinct product sitting on checkout counter exactly once",()=
    {sessionComplete:false,maximumGapMs:1300})?.possibleItems,0);
  assert.equal(countProbablePdvItems({...twoSimilar,tracks:[onCounter("one"),onCounter("one")]},
    {sessionComplete:false,maximumGapMs:1300}),null);
+});
+
+test("Dreams Foods 25/11 18:08: overlapping AI tracks cannot inflate 2 fiscal items to 5",()=>{
+ const track=(trackId:string,ids:string[],cls="packaged_item")=>({
+   trackId,confidence:.82,probableClass:cls,
+   movements:[{movement:"on_counter",confidence:.72,evidenceIds:ids},
+              {movement:"presented",confidence:.69,evidenceIds:ids}],
+ });
+ // The real model proposed five product tracks chained through the same
+ // evidence frames, plus a phone. Shared evidence does not certify identity.
+ const observation={version:1,sessionActivity:"checkout",
+   uncertainties:["occlusion","fast_motion","identity_ambiguous","incomplete_trajectory"],
+   tracks:[
+     track("product-1",[uuid1,uuid2]),
+     track("product-2",[uuid2,uuid3]),
+     track("product-3",[uuid3,uuid4]),
+     track("product-4",[uuid4,uuid5]),
+     track("product-5",[uuid2,uuid4]),
+     track("personal-phone",[uuid4,uuid5],"other_object"),
+   ],
+ };
+ const result=countProbablePdvItems(observation,{sessionComplete:false,maximumGapMs:1474});
+ assert.deepEqual(result,{possibleItems:1,uncertainTracks:5,limited:true});
+ const comparison=comparePdvSaleItems({
+   registeredUnits:2,cancelledUnits:0,possibleItems:result!.possibleItems,
+   limited:result!.limited,videoReady:true,
+ });
+ assert.equal(comparison.status,"inconclusive");
+ assert.equal(comparison.recommendVideo,false);
+});
+
+test("distinct nonoverlapping product evidence still permits a review; overlapping evidence stays limited",()=>{
+ const track=(trackId:string,ids:string[])=>({
+   trackId,confidence:.95,probableClass:"packaged_item",
+   movements:[{movement:"presented",confidence:.91,evidenceIds:ids}],
+ });
+ const distinct={version:1,sessionActivity:"checkout",uncertainties:[],
+   tracks:[track("a",[uuid1,uuid2]),track("b",[uuid3,uuid4]),track("c",[uuid5,uuid1.replace(/1$/,"6")])]};
+ const estimate=countProbablePdvItems(distinct,{sessionComplete:true,maximumGapMs:400});
+ assert.deepEqual(estimate,{possibleItems:3,uncertainTracks:0,limited:false});
+ assert.equal(comparePdvSaleItems({registeredUnits:2,cancelledUnits:0,
+   possibleItems:estimate!.possibleItems,limited:estimate!.limited,videoReady:true}).status,
+   "possible_difference");
+ const overlap={...distinct,tracks:[track("a",[uuid1,uuid2]),track("b",[uuid2,uuid3])]};
+ const grouped=countProbablePdvItems(overlap,{sessionComplete:true,maximumGapMs:400});
+ assert.deepEqual(grouped,{possibleItems:1,uncertainTracks:1,limited:true});
 });
 
 test("only a visual estimate ABOVE the fiscal units is a possible difference",()=>{
