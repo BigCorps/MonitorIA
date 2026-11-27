@@ -10,18 +10,51 @@ $statusPath = Join-Path $root 'status.json'
 $eventPath = Join-Path $root 'events.jsonl'
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'MonitorIA Protect · Piloto'
-$form.Size = [Drawing.Size]::new(670, 582)
+$form.Size = [Drawing.Size]::new(760, 660)
 $form.MinimumSize = $form.Size
 $form.StartPosition = 'CenterScreen'
+$form.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
+$form.ForeColor = [Drawing.ColorTranslator]::FromHtml('#112E2B')
+$form.Font = [Drawing.Font]::new('Segoe UI', 10)
+$form.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico'))
+
+$logo = [Windows.Forms.PictureBox]::new()
+$logo.SetBounds(24, 20, 52, 52)
+$logo.SizeMode = 'Zoom'
+$logo.Image = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'monitoria-logo.png'))
+$form.Controls.Add($logo)
+
+$title = [Windows.Forms.Label]::new()
+$title.SetBounds(86, 20, 390, 34)
+$title.Font = [Drawing.Font]::new('Segoe UI', 20, 'Bold')
+$title.Text = 'MonitorIA Protect'
+$form.Controls.Add($title)
+
+$siteLabel = [Windows.Forms.Label]::new()
+$siteLabel.SetBounds(88, 54, 390, 25)
+$siteLabel.ForeColor = [Drawing.ColorTranslator]::FromHtml('#47625E')
+$siteLabel.Text = 'Casa Verde · Homologação'
+$form.Controls.Add($siteLabel)
 
 $summary = [Windows.Forms.Label]::new()
-$summary.SetBounds(16, 16, 615, 78)
+$summary.SetBounds(24, 95, 692, 91)
+$summary.Anchor = 'Top, Left, Right'
+$summary.BackColor = [Drawing.Color]::White
+$summary.Padding = [Windows.Forms.Padding]::new(12)
 $summary.Font = [Drawing.Font]::new('Segoe UI', 11)
 $form.Controls.Add($summary)
 
+$historyTitle = [Windows.Forms.Label]::new()
+$historyTitle.SetBounds(24, 291, 420, 26)
+$historyTitle.Font = [Drawing.Font]::new('Segoe UI', 12, 'Bold')
+$historyTitle.Text = 'Acontecimentos'
+$form.Controls.Add($historyTitle)
+
 $history = [Windows.Forms.ListBox]::new()
-$history.SetBounds(16, 220, 615, 280)
+$history.SetBounds(24, 323, 692, 260)
 $history.Anchor = 'Top, Bottom, Left, Right'
+$history.BorderStyle = 'None'
+$history.BackColor = [Drawing.Color]::White
 $falsePositivePath = Join-Path $root 'false-positive.json'
 $falsePositiveMenu = [Windows.Forms.ContextMenuStrip]::new()
 $falsePositiveItem = $falsePositiveMenu.Items.Add('Confirmar último aviso de ausência como falso positivo')
@@ -61,11 +94,14 @@ function Refresh-View {
     try {
         $status = if (Test-Path $statusPath) { Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json }
         if (-not $status) {
+            $summary.ForeColor = [Drawing.ColorTranslator]::FromHtml('#47625E')
             $summary.Text = 'Identifique sua maquininha e inicie o monitoramento.'
         } else {
             $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             $fresh = $now - $status.at -le 40
             $label = if ($fresh) { $labels[$status.status] } else { $labels.unknown }
+            $colors = @{ connected = '#086B58'; checking = '#825400'; absent = '#A12D39'; unknown = '#47625E' }
+            $summary.ForeColor = [Drawing.ColorTranslator]::FromHtml($(if ($fresh -and $colors.ContainsKey($status.status)) { $colors[$status.status] } else { $colors.unknown }))
             $duration = '—'
             if ($fresh -and $status.missingAt -and $status.status -in @('checking', 'absent')) {
                 $duration = [TimeSpan]::FromSeconds([Math]::Max(0, $now - $status.missingAt)).ToString('c')
@@ -90,7 +126,14 @@ function Refresh-View {
 function Add-Button([string]$Title, [int]$Left, [int]$Width, [scriptblock]$Action) {
     $button = [Windows.Forms.Button]::new()
     $button.Text = $Title
-    $button.SetBounds($Left, 101, $Width, 38)
+    $button.SetBounds($Left + 8, 199, $Width, 38)
+    $button.FlatStyle = 'Flat'
+    $button.FlatAppearance.BorderColor = [Drawing.ColorTranslator]::FromHtml('#AECFC7')
+    $button.BackColor = [Drawing.Color]::White
+    if ($Left -eq 16) {
+        $button.BackColor = [Drawing.ColorTranslator]::FromHtml('#57E6C7')
+        $button.FlatAppearance.BorderSize = 0
+    }
     $button.Add_Click($Action)
     $form.Controls.Add($button)
 }
@@ -100,17 +143,20 @@ function Show-Result([string]$Message) {
 }
 
 $progressLabel = [Windows.Forms.Label]::new()
-$progressLabel.SetBounds(16, 148, 600, 23)
+$progressLabel.SetBounds(24, 246, 692, 23)
+$progressLabel.Anchor = 'Top, Left, Right'
 $form.Controls.Add($progressLabel)
 $progressBar = [Windows.Forms.ProgressBar]::new()
-$progressBar.SetBounds(16, 175, 420, 22)
+$progressBar.SetBounds(24, 271, 480, 10)
+$progressBar.Anchor = 'Top, Left, Right'
 $form.Controls.Add($progressBar)
 $loaderFrames = @('◐', '◓', '◑', '◒')
 $script:loaderFrame = 0
 $script:identificationJob = $null
 $cancelButton = [Windows.Forms.Button]::new()
 $cancelButton.Text = 'Cancelar busca'
-$cancelButton.SetBounds(450, 170, 148, 31)
+$cancelButton.SetBounds(530, 258, 186, 30)
+$cancelButton.Anchor = 'Top, Right'
 $cancelButton.Enabled = $false
 $cancelButton.Add_Click({
     if ($script:identificationJob) {
@@ -224,7 +270,7 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
         $payload = @{
-            version = '0.3.0'
+            version = '0.3.1'
             parameters = @{ checkingSeconds = 15; absentSeconds = $status.absentAfter; intervalSeconds = 5; concurrencyPerSearch = 8 }
             router = $status.router
             evidence = $status.evidence
@@ -255,4 +301,6 @@ $form.Add_FormClosing({
 $null = $form.ShowDialog()
 $scanTimer.Dispose()
 $timer.Dispose()
+$logo.Image.Dispose()
+$form.Icon.Dispose()
 $form.Dispose()

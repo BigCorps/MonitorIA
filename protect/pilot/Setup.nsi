@@ -8,17 +8,21 @@ InstallDir "$LOCALAPPDATA\MonitorIAProtectPilotApp"
 RequestExecutionLevel user
 SilentInstall normal
 ShowInstDetails nevershow
+Icon "..\..\installer\monitoria.ico"
+UninstallIcon "..\..\installer\monitoria.ico"
 
-VIProductVersion "0.3.0.0"
+VIProductVersion "0.3.1.0"
 VIAddVersionKey "ProductName" "MonitorIA Protect - Piloto"
 VIAddVersionKey "FileDescription" "Instalador experimental do MonitorIA Protect"
-VIAddVersionKey "FileVersion" "0.3.0"
+VIAddVersionKey "FileVersion" "0.3.1"
 VIAddVersionKey "LegalCopyright" "BigCorps"
 
 Page instfiles
 
 Section
   SetOutPath "$INSTDIR"
+  File /oname=monitoria-logo.png "..\..\store-assets\logo-300x300.png"
+  File "..\..\installer\monitoria.ico"
   File "Network.cs"
   File "State.ps1"
   File "Protect.ps1"
@@ -27,7 +31,7 @@ Section
   File "Install-Task.ps1"
   File "vendors.csv"
   CreateDirectory "$SMPROGRAMS\MonitorIA Protect Piloto"
-  CreateShortcut "$SMPROGRAMS\MonitorIA Protect Piloto\MonitorIA Protect Piloto.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "$INSTDIR\PilotUI.ps1"'
+  CreateShortcut "$SMPROGRAMS\MonitorIA Protect Piloto\MonitorIA Protect Piloto.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "$INSTDIR\PilotUI.ps1"' "$INSTDIR\monitoria.ico"
   WriteUninstaller "$INSTDIR\Remover.exe"
   CreateShortcut "$SMPROGRAMS\MonitorIA Protect Piloto\Remover Piloto.lnk" "$INSTDIR\Remover.exe"
   ExecShell "open" "$SMPROGRAMS\MonitorIA Protect Piloto\MonitorIA Protect Piloto.lnk"
@@ -39,6 +43,8 @@ Section "Uninstall"
   MessageBox MB_ICONSTOP "Não foi possível remover a tarefa do MonitorIA Protect."
   Abort
   remove_files:
+  Delete "$INSTDIR\monitoria-logo.png"
+  Delete "$INSTDIR\monitoria.ico"
   Delete "$INSTDIR\Network.cs"
   Delete "$INSTDIR\State.ps1"
   Delete "$INSTDIR\Protect.ps1"
