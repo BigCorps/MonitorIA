@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
-import path from "node:path";
 
 import { CircularClipBuffer } from "../clip-buffer.js";
 import { resolveFfprobe } from "../discovery/binaries.js";
@@ -168,6 +167,13 @@ function normalizeBuiltClip(
   };
 }
 
+// Invalidar o MP4 não equivale a confirmar o upload. Manter as fontes
+// .pinning/.sources até o ACK do servidor, inclusive durante um retry.
+export async function discardIncompletePreservedClipV109(filePath: string) {
+  await rm(filePath, { force: true });
+  await rm(`${filePath}.json`, { force: true });
+}
+
 let installed = false;
 
 /**
@@ -227,10 +233,7 @@ export function installV103ClipIntegrity() {
       // O MP4 preservado está definitivamente incompleto. Removê-lo permite
       // que o mesmo ciclo tente reconstruir a prova usando a timeline ainda
       // disponível, em vez de repetir para sempre o mesmo arquivo curto.
-      await originalRemovePreservedClip.call(
-        this,
-        agentEventId,
-      );
+      await discardIncompletePreservedClipV109(built.path);
       return null;
     }
 
@@ -265,10 +268,9 @@ export function installV103ClipIntegrity() {
     if (!assessment.accepted) {
       // Não faz upload de evidência enganosa. O runtime 1.0.2 que hospeda a
       // fila tratará esta exceção como falha transitória e reagendará o clipe.
-      await rm(path.dirname(built.path), {
-        recursive: true,
-        force: true,
-      }).catch(() => undefined);
+      // buildClip pode devolver um MP4 preservado se ele foi concluído
+      // por outro worker entre as consultas. Nunca apagar seu diretório pai.
+      await discardIncompletePreservedClipV109(built.path).catch(() => undefined);
 
       throw new Error(
         `clip_incomplete_coverage: esperado=${assessment.expectedDurationSeconds.toFixed(
