@@ -41,7 +41,7 @@ const closedSegmentObservation = new WeakMap<CameraTimeline, number>();
 
 // Latest finalized segment actually observed by the evidence worker.
 // Null is unknown, not proof that the recorder failed.
-export function lastObservedClosedSegmentAtV109(timeline: CameraTimeline | undefined) {
+export function lastObservedClosedSegmentAtV109(timeline: CameraTimeline | null | undefined) {
   const ms = timeline ? closedSegmentObservation.get(timeline) : undefined;
   return ms === undefined ? null : new Date(ms).toISOString();
 }
