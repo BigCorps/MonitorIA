@@ -269,3 +269,38 @@ node_modules/.bin/tsc --noEmit -p tsconfig.json
 ```
 
 A leitura financeira usa uma flag inicialmente desligada. Cadastro de grupos, produtor nativo de segmentos, integração dos provedores ao serviço, medição de cobrança e instalador Beta ainda requerem a execução acima. A descrição do estado do simulador e as medidas sintéticas estão no [guia do Mosaico](MOSAICO-BETA.md).
+
+### Compilação pública com assinatura privada
+
+O preflight privado 46010938082 foi bloqueado por faturamento. O workflow
+`build-vip-mosaic-rc1-windows.yml` do Downloads fixa o SHA privado
+`4513b2495c3eb0ba27413f1f8332bd27a89a8654` e produz somente um envelope CMS
+AES-256-GCM, com retenção de três dias. O certificado público fornecido no despacho
+serve apenas à transferência. A chave correspondente permanece no Windows do
+proprietário, fora do GitHub e separada da assinatura de código.
+
+No Windows do proprietário, gere o certificado de transferência no perfil privado.
+Proteja o diretório com ACL para a conta do runner temporário.
+
+```powershell
+$inbox = Join-Path $env:LOCALAPPDATA 'MonitorIA-VIP-RC1-Transfer'
+New-Item -ItemType Directory -Path $inbox
+openssl req -x509 -nodes -newkey rsa:3072 -keyout "$inbox/recipient-key.pem" -out "$inbox/recipient.pem" -subj /CN=MonitorIA-VIP-RC1 -days 3
+openssl x509 -in "$inbox/recipient.pem" -outform DER -out "$inbox/recipient.der"
+$certificate = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$inbox/recipient.der"))
+gh workflow run build-vip-mosaic-rc1-windows.yml --repo BigCorps/MonitorIA-Downloads -f recipient_certificate=$certificate
+```
+
+Após integrar somente o workflow público revisado, despache na main do Downloads.
+Confira o workflow, o SHA público, o SHA privado e o digest CMS no run oficial.
+Baixe apenas o artifact daquele run em `$inbox`. Autorize um runner temporário
+exclusivo do repositório privado com os rótulos `Windows`, `X64` e
+`monitoria-vip-signing`, usando a mesma conta do perfil. O runner precisa de
+PowerShell 7, OpenSSL, Git Bash, GitHub CLI e Inno Setup 6. A revisão seguinte do
+workflow privado precisa de aprovação própria antes de atualizar seu registro na
+main. Despache a branch VIP com `approved_sha` apontando à revisão do assinador,
+`preflight_only=false` e `prepared_manifest_sha256` igual ao digest CMS anotado.
+A etapa privada não recompila, mantém eSigner e a chave de manifesto no repositório
+privado e usa o SHA original da compilação no manifesto. Remova o runner temporário
+e os arquivos de transferência após a entrega. O Draft e o artifact privado assinado
+podem ser recuperados dentro do prazo previsto.

@@ -9,8 +9,11 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows) { throw "VIP RC.1 requires Windows and PowerShell 7." }
 if ($Phase -eq "sign" -and ($env:GITHUB_REPOSITORY -cne "BigCorps/MonitorIA" -or
-    $env:MONITORIA_PRIVATE_RUN -cne "true" -or $env:RUNNER_ENVIRONMENT -cne "github-hosted")) {
-  throw "VIP RC.1 signing requires the GitHub-hosted runner in the private repository."
+    $env:MONITORIA_PRIVATE_RUN -cne "true" -or $env:GITHUB_ACTIONS -cne "true" -or
+    $env:GITHUB_REF -cne "refs/heads/feature/vip-agent-mosaic-1.0.0" -or
+    $env:GITHUB_ACTOR -cne "BigCorps" -or $env:GITHUB_TRIGGERING_ACTOR -cne "BigCorps" -or
+    $env:RUNNER_ENVIRONMENT -cnotin @("github-hosted", "self-hosted"))) {
+  throw "VIP RC.1 signing requires the authorized runner in the private repository."
 }
 $repo = Split-Path $PSScriptRoot -Parent
 $work = [IO.Path]::GetFullPath($WorkDirectory)
@@ -95,7 +98,7 @@ try {
   }
   [ordered]@{
     version = "1.0.0-rc.1"
-    sourceCommit = (git rev-parse HEAD).Trim()
+    sourceCommit = if ($env:VIP_TRANSFER_SOURCE) { $env:VIP_TRANSFER_SOURCE } else { (git rev-parse HEAD).Trim() }
     file = "MonitorIA-VIP-Setup.exe"
     sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
     dependenciesManifestSha256 = $DependencyManifestSha256

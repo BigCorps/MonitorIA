@@ -5,11 +5,13 @@ set -euo pipefail
 [[ "${GITHUB_ACTOR:-}" == BigCorps && "${GITHUB_TRIGGERING_ACTOR:-}" == BigCorps ]]
 [[ "${GITHUB_REF:-}" == refs/heads/feature/vip-agent-mosaic-1.0.0 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]
 [[ "${GITHUB_SHA:-}" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+source_commit="${VIP_TRANSFER_SOURCE:-$GITHUB_SHA}"
+[[ "$source_commit" =~ ^[a-f0-9]{40}$ ]]
 mode="${1:-}"
 if [[ "$mode" != verify-key ]]; then [[ "${GH_TOKEN:-}" =~ ^[A-Za-z0-9_]+$ ]]; fi
 downloads=BigCorps/MonitorIA-Downloads
 api="repos/$downloads/releases"
-tag="vip-mosaic-windows-v1.0.0-rc.1-${GITHUB_SHA:0:12}"
+tag="vip-mosaic-windows-v1.0.0-rc.1-${source_commit:0:12}"
 if [[ "$mode" != verify-key ]]; then
   target="$(gh api "repos/$downloads/commits/main" --jq .sha)"
   [[ "$target" =~ ^[a-f0-9]{40}$ ]]
@@ -29,7 +31,7 @@ if [[ "$mode" != verify-key ]]; then
   setup=MonitorIA-VIP-Setup.exe
   manifest=RELEASE-MANIFEST.json
   actual="$(sha256sum "$setup" | cut -d ' ' -f1)"
-  jq -e --arg source "$GITHUB_SHA" --arg hash "$actual" --arg setup "$setup" '
+  jq -e --arg source "$source_commit" --arg hash "$actual" --arg setup "$setup" '
     .version == "1.0.0-rc.1" and .sourceCommit == $source and .file == $setup and .sha256 == $hash
     and (.dependenciesManifestSha256 | test("^[a-f0-9]{64}$"))
     and (.authenticode.signerSha256 | test("^[a-f0-9]{64}$")) and .authenticode.timestampVerified == true
