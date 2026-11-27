@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$PreviousSetup)
+﻿param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$PreviousSetup, [string]$DiagnosticsDirectory)
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
     throw 'Validate the installer with Windows PowerShell 5.1 (powershell.exe).'
@@ -79,8 +79,13 @@ try {
             if ($startup.stage -eq 'shown' -and $startup.title -eq 'MonitorIA Protect · Piloto') {
                 $window = [IntPtr]::new([long]$startup.handle)
                 $owner = [uint32]0
-                $null = [ProtectQualificationWindow]::GetWindowThreadProcessId($window, [ref]$owner)
-                $opened = $owner -eq $startup.processId -and [ProtectQualificationWindow]::IsWindowVisible($window)
+                $thread = [ProtectQualificationWindow]::GetWindowThreadProcessId($window, [ref]$owner)
+                $process = Get-Process -Id $startup.processId -ErrorAction SilentlyContinue
+                $opened = $process -and $process.ProcessName -eq 'powershell' -and $process.SessionId -eq $startup.sessionId -and
+                    $startup.visible -eq $true -and $startup.owner -eq $startup.processId -and
+                    ($thread -eq 0 -or ($owner -eq $startup.processId -and [ProtectQualificationWindow]::IsWindowVisible($window)))
+                Write-Host "Window proof: observedShown=$($startup.visible), appVerifiedOwner=$($startup.owner -eq $startup.processId), runnerCanResolveHandle=$($thread -ne 0), processAlive=$([bool]$process)."
+                if (-not $opened) { break }
             }
         }
         if (-not $opened) { Start-Sleep -Seconds 1 }
@@ -137,6 +142,41 @@ try {
         throw 'Scheduled monitor does not use the hidden launcher.'
     }
     Write-Host "Installed and upgraded, parsed with $($PSVersionTable.PSVersion), opened the UI, passed simulated pairing/detection, and observed a real scheduled heartbeat."
+} catch {
+    if ($DiagnosticsDirectory) {
+        $failure = $_
+        $null = New-Item -ItemType Directory -Force $DiagnosticsDirectory
+        $chain = @()
+        $exception = $failure.Exception
+        while ($exception) {
+            $chain += @{ type = $exception.GetType().FullName; message = $exception.Message; stack = $exception.StackTrace }
+            $exception = $exception.InnerException
+        }
+        $taskState = Get-ScheduledTask -TaskName 'MonitorIA Protect - Piloto' -ErrorAction SilentlyContinue
+        $record = [ordered]@{
+            script = $failure.InvocationInfo.ScriptName
+            line = $failure.InvocationInfo.ScriptLineNumber
+            instruction = $failure.InvocationInfo.Line
+            stack = $failure.ScriptStackTrace
+            exceptions = $chain
+            shell = $PSVersionTable.PSVersion.ToString()
+            workingDirectory = (Get-Location).Path
+            installDirectory = $install
+            dataDirectory = $data
+            user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+            desktopInteractive = [Environment]::UserInteractive
+            powershellProcesses = @(Get-Process powershell -ErrorAction SilentlyContinue | Select-Object Id,SessionId,HasExited)
+            taskState = [string]$taskState.State
+            dataFiles = @(Get-ChildItem -LiteralPath $data -File | Select-Object Name,Length)
+            dataOwner = (Get-Acl -LiteralPath $data).Owner
+        }
+        $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $DiagnosticsDirectory 'failure.json') -Encoding UTF8
+        foreach ($name in @('abertura.log','ui-startup.json')) {
+            $path = Join-Path $data $name
+            if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $DiagnosticsDirectory }
+        }
+    }
+    throw
 } finally {
     Stop-PilotWindow
     if (Test-Path "$install/Install-Task.ps1") {

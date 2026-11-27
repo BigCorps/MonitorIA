@@ -555,13 +555,24 @@ $form.Add_FormClosing({
         $form.Hide()
     }
 })
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ProtectLocalWindow {
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr handle);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
+}
+'@
 $form.Add_Shown({
-    if ($form.Visible -and $form.IsHandleCreated) {
-        Save-Json @{
-            stage = 'shown'; processId = $PID; handle = $form.Handle.ToInt64()
-            title = $form.Text; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        } $startupPath
-    }
+    # Query user32 from the app's own desktop, including on Windows service runners.
+    $owner = [uint32]0
+    $null = [ProtectLocalWindow]::GetWindowThreadProcessId($form.Handle, [ref]$owner)
+    $visible = $form.Visible -and $form.IsHandleCreated -and [ProtectLocalWindow]::IsWindowVisible($form.Handle)
+    Save-Json @{
+        stage = 'shown'; processId = $PID; handle = $form.Handle.ToInt64()
+        title = $form.Text; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        owner = $owner; visible = $visible; sessionId = (Get-Process -Id $PID).SessionId
+    } $startupPath
 })
 Save-Json @{ stage = 'opening'; processId = $PID } $startupPath
 $null = $form.ShowDialog()
