@@ -15,6 +15,9 @@ export async function proxy(request: NextRequest) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
+  if (/^\/(?:_next\/(?:static|image)|favicon\.ico|manifest\.webmanifest|\.well-known\/assetlinks\.json)/.test(pathname) ||
+      /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname)) return NextResponse.next();
+
   const isMain = hostname === appConfig.domain;
   const isVip = hostname === vipConfig.domain;
   const isPreview = hostname.endsWith(".vercel.app");
@@ -94,9 +97,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    { source: "/:path*", has: [{ type: "host", value: "monitoria-protect-casa-verde\\.vercel\\.app" }] },
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|\\.well-known/assetlinks\\.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
-  ],
+  matcher: ["/:path*"],
 };
-
