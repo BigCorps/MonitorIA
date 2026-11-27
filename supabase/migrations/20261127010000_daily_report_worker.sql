@@ -121,14 +121,14 @@ grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timest
 -- Metadata-only history, never raw snapshot or other recipients' deliveries.
 create or replace function public.daily_report_history(p_org uuid)
 returns table(reference_date date,updated_at timestamptz,completeness text)
-language sql stable security definer set search_path='' as $
+language sql stable security definer set search_path='' as $$
  select r.reference_date,r.updated_at,r.completeness from public.daily_report_runs r
  join public.daily_report_receipts q on q.report_id=r.id and q.organization_id=r.organization_id
  where r.organization_id=p_org and q.user_id=(select auth.uid())
  and private.is_org_member(p_org) and (select public.current_session_meets_mfa_policy())
  and r.ready and r.expires_at>now()
  order by r.reference_date desc limit 31;
-$;
+$$;
 revoke all on function public.daily_report_history(uuid) from public,anon;
 grant execute on function public.daily_report_history(uuid) to authenticated;
 commit;
