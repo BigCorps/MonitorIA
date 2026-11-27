@@ -15,6 +15,7 @@ const PATHS = {
 } as const;
 
 export type VipMosaicConfiguration = {
+  fixedPilotApproved?: boolean;
   cameraLimit: number;
   cameras: { id: string; name: string }[];
   groups: { id: string; revision: string; cameraIds: string[] }[];
@@ -131,7 +132,8 @@ export class VipMosaicInstallation {
   async configuration(): Promise<VipMosaicConfiguration> {
     const reply = await this.request("configuration");
     const value = reply.configuration as VipMosaicConfiguration | null;
-    if (!value || ![12, 24, 64].includes(value.cameraLimit) ||
+    if (!value || (value.fixedPilotApproved !== undefined && typeof value.fixedPilotApproved !== "boolean") ||
+        ![12, 24, 64].includes(value.cameraLimit) ||
         !Array.isArray(value.cameras) || value.cameras.length > 64 ||
         !value.cameras.every((camera) => camera && UUID.test(camera.id) && typeof camera.name === "string" && camera.name.length <= 240) ||
         !Array.isArray(value.groups) || value.groups.length > 64 ||

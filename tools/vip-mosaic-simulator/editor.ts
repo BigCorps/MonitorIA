@@ -68,6 +68,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
   let mode: Editing = "move";
   let pendingImage = 0;
   let liveGeneration: string | null = null;
+  let liveSequence: string | null = null;
   let ocrRunning = false;
   const lossMessages = new Map<string, MosaicRect>();
   let drag: { pointerId: number; id?: string; start: Point; base?: MosaicRect; next: MosaicRect } | undefined;
@@ -75,6 +76,9 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
   const groupEditor = key && fragment.get("parear") === "1" ? mountGroupEditor(key, {
     map: () => frame && tiles.every((tile) => tile.name.trim() && geometryIsValid(tile.rect, tile.id))
       ? { width: frame.width, height: frame.height, tiles: tiles.map((tile) => ({ ...tile })) }
+      : null,
+    reference: () => liveGeneration && liveSequence
+      ? { generation: Number(liveGeneration), sequence: Number(liveSequence) }
       : null,
     redraw: rebuild,
     apply: (layout) => {
@@ -221,7 +225,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       message.textContent = "Use uma imagem entre 160 × 90 e 16 milhões de pixels.";
       return false;
     }
-    liveGeneration = null;
+    liveGeneration = liveSequence = null;
     groupEditor?.clearLinks();
     const keep = frame && Math.abs((width / height) / (frame.width / frame.height) - 1) < .01;
     canvas.width = width;
@@ -260,7 +264,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       } finally {
         checking = false;
         if (!current && liveGeneration === generation) {
-          liveGeneration = null;
+          liveGeneration = liveSequence = null;
           pendingImage++;
           frame = undefined;
           tiles = [];
@@ -296,7 +300,11 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
         if (!response.ok || !generation) throw new Error();
         const image = await createImageBitmap(await response.blob());
         try {
-          if (pending === pendingImage && takeImage(image, image.width, image.height)) liveGeneration = generation;
+          if (pending === pendingImage && takeImage(image, image.width, image.height)) {
+            liveGeneration = generation;
+            liveSequence = response.headers.get("X-MonitorIA-Capture-Sequence");
+            groupEditor?.sync();
+          }
         } finally { image.close(); }
       } catch {
         if (pending === pendingImage) message.textContent = "A imagem da janela está indisponível. Confira a autorização de captura.";

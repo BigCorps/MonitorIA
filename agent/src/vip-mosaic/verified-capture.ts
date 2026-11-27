@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { FixedTileContinuity, openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
 import type { MosaicWindow } from "./layout.js";
 import type { MosaicMonitoringWindow } from "./monitoring.js";
 
@@ -9,9 +10,10 @@ export type MosaicCapturePacket = {
   width: number;
   height: number;
   data: Buffer;
+  authorize?: (sequence: number, signal: AbortSignal) => Promise<boolean>;
 };
 
-type CaptureReference = Omit<MosaicCapturePacket, "data"> & {
+type CaptureReference = Omit<MosaicCapturePacket, "data" | "authorize"> & {
   windowId: string;
   revision: string;
   sha256: string;
@@ -26,10 +28,15 @@ type CaptureOptions = {
   layout: MosaicWindow;
   generation: number;
   monitor: Pick<MosaicMonitoringWindow, "accept" | "close">;
-  identify: (reference: CaptureReference, signal: AbortSignal) => Promise<MosaicSourceReceipt | null>;
   encode: (packet: MosaicCapturePacket, signal: AbortSignal) => Promise<Buffer>;
   clock?: () => number;
-};
+} & ({
+  identify: (reference: CaptureReference, signal: AbortSignal) => Promise<MosaicSourceReceipt | null>;
+  fixed?: never;
+} | {
+  fixed: ReturnType<typeof openAuthorizedFixedMosaic>;
+  identify?: never;
+});
 
 function matches(receipt: MosaicSourceReceipt, reference: CaptureReference) {
   return receipt.generation === reference.generation && receipt.sequence === reference.sequence &&
@@ -84,7 +91,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
   }
 
   async function processPacket(packet: MosaicCapturePacket) {
-    const { width, height, sequence, capturedAtMs, generation } = packet;
+    const { width, height, sequence, capturedAtMs, generation, authorize } = packet;
     const reference = {
       width, height, sequence, capturedAtMs, generation, windowId: layout.windowId,
       revision: layout.revision, sha256: createHash("sha256").update(packet.data).digest("hex"),
@@ -92,22 +99,45 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
     const fresh = () => capturedAtMs <= clock() && clock() - capturedAtMs <= 5_000;
     let content: "mosaic" | "unverified" | "menu" | "unavailable" = "unverified";
     let tileSources: Record<string, string> | undefined;
+    let fixedContinuity: Readonly<Record<string, FixedTileContinuity>> | undefined;
     let jpeg: Buffer = Buffer.alloc(0);
     if (width === layout.width && height === layout.height && fresh()) {
-      const receipt = await bounded(consent.signal, (signal) => options.identify(reference, signal)).catch(() => null);
-      consent.signal.throwIfAborted();
-      if (receipt && matches(receipt, reference) && fresh()) {
-        content = receipt.content;
-        tileSources = Object.fromEntries(layout.tiles.flatMap(({ cameraId }) => {
-          const source = Object.hasOwn(receipt.tileSources, cameraId) ? receipt.tileSources[cameraId] : undefined;
-          return typeof source === "string" && source.length > 0 && source.length <= 256 ? [[cameraId, source]] : [];
-        }));
-        if (content === "mosaic" && Object.keys(tileSources).length) jpeg = await bounded(consent.signal, (signal) => options.encode(packet, signal));
+      if (authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
+        void revoke();
+        return;
+      }
+      if (options.fixed) {
+        const assessed = await bounded(consent.signal, (signal) => options.fixed!.assess(packet, signal)).catch(() => null);
+        consent.signal.throwIfAborted();
+        if (assessed) {
+          content = assessed.content;
+          fixedContinuity = assessed.tiles;
+        }
+        if (content === "mosaic" && fixedContinuity && Object.values(fixedContinuity).includes("consistent")) {
+          jpeg = await bounded(consent.signal, (signal) => options.encode(packet, signal));
+        }
+      } else {
+        const receipt = await bounded(consent.signal, (signal) => options.identify!(reference, signal)).catch(() => null);
+        consent.signal.throwIfAborted();
+        if (receipt && matches(receipt, reference) && fresh()) {
+          content = receipt.content;
+          tileSources = Object.fromEntries(layout.tiles.flatMap(({ cameraId }) => {
+            const source = Object.hasOwn(receipt.tileSources, cameraId) ? receipt.tileSources[cameraId] : undefined;
+            return typeof source === "string" && source.length > 0 && source.length <= 256 ? [[cameraId, source]] : [];
+          }));
+          if (content === "mosaic" && Object.keys(tileSources).length) jpeg = await bounded(consent.signal, (signal) => options.encode(packet, signal));
+        }
+      }
+      if (jpeg.length && authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
+        void revoke();
+        return;
       }
     }
     consent.signal.throwIfAborted();
     const samples = await monitor.accept({ width, height, capturedAtMs, windowId: layout.windowId, revision: layout.revision,
-      content, jpeg, ...(tileSources ? { tileSources } : {}) }, clock());
+      content, jpeg,
+      ...(authorize ? { confirmConsent: (signal: AbortSignal) => bounded(signal, (deadline) => authorize(sequence, deadline)) } : {}),
+      ...(tileSources ? { tileSources } : {}), ...(fixedContinuity ? { fixedContinuity } : {}) }, clock());
     if (!consent.signal.aborted) lastSamples = samples;
   }
 
@@ -157,6 +187,9 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
       }
       return lastSamples;
     },
-    state: () => ({ dropped, failed, revoked: consent.signal.aborted }),
+    state: () => ({
+      dropped, failed, revoked: consent.signal.aborted,
+      observing: lastSamples.some(({ status, observedAtMs }) => status === "available" && clock() - observedAtMs <= 5_000),
+    }),
   };
 }

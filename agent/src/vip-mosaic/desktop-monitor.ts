@@ -1,0 +1,215 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { copyFile, link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import sharp from "sharp";
+import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "./analysis-queue.js";
+import { MosaicEvidenceRenderer } from "./evidence.js";
+import { openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
+import type { VipMosaicInstallation } from "./installation.js";
+import { deliverVipMosaicMedia } from "./media-delivery.js";
+import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "./monitoring.js";
+import type { VipMosaicLayoutDraft } from "./register-layout.js";
+import { createVerifiedMosaicCapture, type MosaicCapturePacket } from "./verified-capture.js";
+
+const run = promisify(execFile);
+const MAX_PENDING = 16;
+
+/** Per-group media and uploads stay under the Windows user's VIP profile. */
+export async function startFixedMosaicDesktop(options: {
+  draft: VipMosaicLayoutDraft;
+  root: string;
+  installation: VipMosaicInstallation;
+  generation: number;
+  reference: Pick<MosaicCapturePacket, "width" | "height" | "data">;
+  ownerApproved: boolean;
+  pilotApproved: boolean;
+  ffmpeg: string;
+  ffprobe: string;
+  h264Encoder?: "libopenh264" | "libx264";
+  env: NodeJS.ProcessEnv;
+  encode: (packet: MosaicCapturePacket) => Promise<Buffer>;
+  readLabels?: NonNullable<Parameters<typeof openAuthorizedFixedMosaic>[0]["readLabels"]>;
+}) {
+  const { draft, installation, reference, generation, ffmpeg, ffprobe, env } = options;
+  if (!options.ownerApproved || !options.pilotApproved) throw new Error("mosaic_fixed_approval_required");
+  const layout = { ...draft, windowId: draft.groupId,
+    tiles: draft.tiles.map(({ cameraId, rect }) => ({ cameraId, rect, sourceId: cameraId })) };
+  const fixed = openAuthorizedFixedMosaic({
+    layout, reference, approval: { owner: true, pilot: true, fixedLayout: true },
+    ...(options.readLabels ? { readLabels: options.readLabels } : {}),
+    originalNames: Object.fromEntries(draft.tiles.flatMap(({ cameraId, originalName }) => originalName ? [[cameraId, originalName]] : [])),
+  });
+  const root = path.join(options.root, "monitoring", draft.groupId, draft.revision);
+  const media = path.join(root, "media");
+  await mkdir(media, { recursive: true, mode: 0o700 });
+  const storage = { root, restricted: true };
+  const queue = await MosaicAnalysisQueue.open(storage);
+  const abort = new AbortController();
+  const h264Encoder = options.h264Encoder ?? "libopenh264";
+  const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder }, { ...storage, childEnv: env });
+  const command = (args: string[], signal?: AbortSignal) => run(ffmpeg, [
+    "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file", ...args,
+  ], { timeout: 30_000, env, windowsHide: true, signal });
+
+  type Pending = VipMosaicQueuedBatch & { representative: Record<string, number> };
+  const folder = (id: string) => path.join(media, id);
+  let processing = false;
+  let deliveryFailed = false;
+  let approvalUntil = Date.now() + 60_000;
+  async function refreshApproval() {
+    const current = await installation.configuration();
+    if (current.fixedPilotApproved !== true ||
+        !current.groups.some(({ id, revision }) => id === draft.groupId && revision === draft.revision)) {
+      void deactivate().catch(() => undefined);
+      return false;
+    }
+    approvalUntil = Date.now() + 60_000;
+    return !abort.signal.aborted && !capture.state().revoked;
+  }
+  async function flush() {
+    if (processing || abort.signal.aborted || capture.state().revoked) return;
+    processing = true;
+    try {
+      if (!await refreshApproval()) return;
+      let failed = false;
+      for (const id of await queue.list()) {
+        abort.signal.throwIfAborted();
+        try {
+          const committed = await readFile(path.join(folder(id), "authorized"), "utf8").catch(() => null);
+          if (committed !== id) continue;
+          const metadata = JSON.parse(await readFile(path.join(folder(id), "media.json"), "utf8")) as Pending;
+          const result = await queue.submit(id, installation, abort.signal);
+          if (result !== "analyzed") {
+            failed = true;
+            continue;
+          }
+          let complete = true;
+          for (const event of metadata.events) {
+            abort.signal.throwIfAborted();
+            const { eventId, startsAtMs, endsAtMs } = event;
+            const peak = metadata.representative[eventId]!;
+            const asset = (label: "start" | "peak" | "end" | "clip", capturedAtMs: number) => ({
+              label, capturedAt: new Date(capturedAtMs).toISOString(),
+              path: path.join(folder(id), eventId, label + (label === "clip" ? ".mp4" : ".jpg")),
+            });
+            try {
+              await deliverVipMosaicMedia({ storage, installation, batchId: id, eventId, signal: abort.signal,
+                assets: [asset("start", startsAtMs), asset("peak", peak), asset("end", endsAtMs - MOSAIC_SAMPLE_MS), asset("clip", startsAtMs)] });
+            } catch {
+              complete = false;
+            }
+          }
+          if (complete) {
+            await queue.complete(id);
+            await rm(folder(id), { recursive: true, force: true });
+          } else failed = true;
+        } catch {
+          failed = true;
+        }
+      }
+      deliveryFailed = failed;
+    } catch {
+      if (!abort.signal.aborted) deliveryFailed = true;
+    } finally {
+      processing = false;
+    }
+  }
+
+  const monitor = await MosaicMonitoringWindow.open({
+    layout, renderer, storage, mode: "fixed", minimumMotionPercent: 3,
+    async decodeLuma(jpeg, width, height) {
+      const { data, info } = await sharp(jpeg, { limitInputPixels: 960 * 540 }).toColourspace("b-w")
+        .raw().toBuffer({ resolveWithObject: true });
+      if (info.width !== width || info.height !== height || info.channels !== 1) throw new Error("mosaic_invalid_luma");
+      return data;
+    },
+    async encodeSegment(frames) {
+      const temporary = await mkdtemp(path.join(root, "segment-"));
+      try {
+        for (const [index, frame] of frames.entries()) await writeFile(path.join(temporary, `frame-${index}.jpg`), frame, { flag: "wx" });
+        const output = path.join(temporary, "output.mp4");
+        await command(["-framerate", String(1000 / MOSAIC_SAMPLE_MS), "-i", path.join(temporary, "frame-%d.jpg"),
+          "-an", "-c:v", h264Encoder, "-pix_fmt", "yuv420p", "-threads", "2", output], abort.signal);
+        return await readFile(output);
+      } finally {
+        await rm(temporary, { recursive: true, force: true });
+      }
+    },
+    async onEvidence() { throw new Error("mosaic_requires_grouped_delivery"); },
+    async onSegment(items, signal, confirmConsent) {
+      for (let offset = 0; offset < items.length; offset += 8) {
+        signal.throwIfAborted();
+        let pendingCount = 0;
+        for (const id of await queue.list()) {
+          if (await readFile(path.join(folder(id), "authorized"), "utf8").catch(() => null) === id) pendingCount++;
+        }
+        if (pendingCount >= MAX_PENDING) throw new Error("mosaic_pending_queue_full");
+        const batchId = randomUUID();
+        const pending: Pending = { batchId, groupId: draft.groupId, revision: draft.revision, events: [], representative: {} };
+        try {
+          for (const item of items.slice(offset, offset + 8)) {
+            const eventId = randomUUID();
+            const { startsAtMs, endsAtMs, cameraId, representativeAtMs, evidence } = item;
+            // Use strictly ordered timestamps even when peak motion is on the first frame.
+            const last = endsAtMs - MOSAIC_SAMPLE_MS;
+            const peak = Math.min(last - 1, Math.max(startsAtMs + 1, representativeAtMs));
+            const directory = path.join(folder(batchId), eventId);
+            await mkdir(directory, { recursive: true, mode: 0o700 });
+            const clip = path.join(directory, "clip.mp4");
+            const start = path.join(directory, "start.jpg");
+            const middle = path.join(directory, "peak.jpg");
+            const end = path.join(directory, "end.jpg");
+            await copyFile(evidence.clip, clip);
+            for (const [at, destination] of [[0, start], [(peak - startsAtMs) / 1000, middle], [(endsAtMs - startsAtMs - MOSAIC_SAMPLE_MS) / 1000, end]] as const) {
+              const { stdout } = await run(ffmpeg, ["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-ss", String(at), "-i", clip,
+                "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-threads", "1", "-"],
+              { env, windowsHide: true, timeout: 15_000, encoding: "buffer", maxBuffer: 524288, signal });
+              await sharp(stdout).resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toFile(destination);
+            }
+            pending.representative[eventId] = peak;
+            pending.events.push({ eventId, cameraId, startsAtMs, endsAtMs,
+              frames: [{ capturedAtMs: startsAtMs, path: start }, { capturedAtMs: peak, path: middle }, { capturedAtMs: last, path: end }] });
+          }
+          await writeFile(path.join(folder(batchId), "media.json"), JSON.stringify(pending), { flag: "wx", flush: true });
+          signal.throwIfAborted();
+          if (!await confirmConsent()) throw new Error("mosaic_monitoring_consent_revoked");
+          await queue.stage(pending);
+          const marker = path.join(folder(batchId), "authorization.pending");
+          await writeFile(marker, batchId, { flag: "wx", flush: true });
+          if (!await confirmConsent()) throw new Error("mosaic_monitoring_consent_revoked");
+          signal.throwIfAborted();
+          // The publisher only reads committed batches. A crash during the
+          // consent check cannot turn an unfinished staging record into work.
+          await link(marker, path.join(folder(batchId), "authorized"));
+        } catch (error) {
+          await queue.complete(batchId);
+          await rm(folder(batchId), { recursive: true, force: true });
+          throw error;
+        }
+      }
+      void flush();
+    },
+  });
+
+  const capture = createVerifiedMosaicCapture({ layout, generation, monitor, fixed, encode: options.encode });
+  const timer = setInterval(() => {
+    if (Date.now() >= approvalUntil) void deactivate().catch(() => undefined);
+    else if (processing) void refreshApproval().catch(() => undefined);
+    else void flush();
+  }, 10_000);
+  timer.unref();
+  function deactivate() { clearInterval(timer); abort.abort(); return capture.revoke(); }
+  return {
+    offer(packet: MosaicCapturePacket) {
+      if (!packet.authorize || Date.now() >= approvalUntil) {
+        void deactivate().catch(() => undefined);
+        return;
+      }
+      capture.offer(packet);
+    },
+    revoke: deactivate,
+    status: () => ({ ...fixed.state(), deliveryFailed, ...capture.state(), ...monitor.state }),
+  };
+}

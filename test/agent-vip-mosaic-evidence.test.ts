@@ -30,7 +30,7 @@ test("renders a bounded individual video and JPEG from a real recording, without
     ], { timeout: 15_000 });
     const recording: MosaicRecording = {
       path: source, windowId: layout.windowId, revision: layout.revision,
-      startsAtMs: 1_000, endsAtMs: 5_000, verifiedCameraIds: ["camera-1"],
+      startsAtMs: 1_000, endsAtMs: 5_000, eligibleCameraIds: ["camera-1"],
     };
     const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder: encoder }, { root, restricted: true });
     const options = { layout, recording, cameraId: "camera-1", startsAtMs: 2_000, endsAtMs: 4_000 };

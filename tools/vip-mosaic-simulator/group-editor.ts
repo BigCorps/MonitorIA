@@ -3,6 +3,7 @@ import type { VipMosaicLayoutDraft } from "../../agent/src/vip-mosaic/register-l
 
 export function mountGroupEditor(key: string, editor: {
   map: () => { width: number; height: number; tiles: (Omit<VipMosaicLayoutDraft["tiles"][number], "cameraId"> & { id: string })[] } | null;
+  reference: () => { generation: number; sequence: number } | null;
   redraw: () => void;
   apply: (layout: VipMosaicLayoutDraft) => string[] | null;
   freeze: (frozen: boolean) => void;
@@ -13,12 +14,20 @@ export function mountGroupEditor(key: string, editor: {
   const restore = document.querySelector<HTMLButtonElement>("#editor-restore-group")!;
   const register = document.querySelector<HTMLButtonElement>("#editor-register")!;
   const message = document.querySelector<HTMLElement>("#editor-registration-status")!;
+  const fixedPanel = document.querySelector<HTMLElement>("#editor-fixed-mode")!;
+  const fixedConsent = document.querySelector<HTMLInputElement>("#editor-fixed-consent")!;
+  const fixedStart = document.querySelector<HTMLButtonElement>("#editor-fixed-start")!;
+  const fixedStop = document.querySelector<HTMLButtonElement>("#editor-fixed-stop")!;
+  const newGroup = document.querySelector<HTMLButtonElement>("#editor-fixed-new-group")!;
+  const fixedStatus = document.querySelector<HTMLElement>("#editor-fixed-status")!;
+  let fixedTarget: { groupId: string; revision: string; generation: number; sequence: number } | undefined;
+  let fixedPoll: number | undefined;
   const links = new Map<string, string>();
   let configuration: VipMosaicConfiguration | undefined;
   let pending: VipMosaicLayoutDraft | undefined;
   let busy = false;
 
-  const request = (route: string, draft?: VipMosaicLayoutDraft | { groupId: string }) => fetch(route, {
+  const request = (route: string, draft?: VipMosaicLayoutDraft | { groupId: string } | { approved: true }) => fetch(route, {
     method: "POST", body: draft ? JSON.stringify(draft) : undefined,
     headers: { "X-MonitorIA-Editor-Key": key, "Content-Type": "application/json" },
     signal: AbortSignal.timeout(35000),
@@ -35,9 +44,72 @@ export function mountGroupEditor(key: string, editor: {
     groups.disabled = busy || !!pending || !configuration;
     restore.disabled = groups.disabled || !groups.value;
     editor.freeze(busy || !!pending);
+    fixedPanel.hidden = configuration?.fixedPilotApproved !== true;
+    const current = editor.reference();
+    fixedStart.disabled = busy || !!fixedPoll || !fixedConsent.checked || !fixedTarget || !current ||
+      current.generation !== fixedTarget.generation || current.sequence !== fixedTarget.sequence;
+    fixedStop.hidden = !fixedPoll;
   }
 
   panel.hidden = false;
+  fixedConsent.addEventListener("change", sync);
+  newGroup.addEventListener("click", async () => {
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) { fixedStatus.textContent = "Permita a abertura de outra aba para configurar o grupo."; return; }
+    tab.opener = null;
+    newGroup.disabled = true;
+    try {
+      const response = await request("/open-mosaic-group", { approved: true });
+      if (!response.ok) throw new Error();
+      const { url } = await response.json();
+      if (typeof url !== "string" || !/^\/#sessao=[A-Za-z0-9_-]{43}&parear=1&captura=1$/.test(url)) throw new Error();
+      tab.location.replace(url);
+    } catch {
+      tab.close();
+      fixedStatus.textContent = "A MonitorIA abre até três grupos por sessão. Use as abas já abertas para trocar de grupo.";
+    } finally {
+      newGroup.disabled = false;
+    }
+  });
+  fixedStart.addEventListener("click", async () => {
+    if (fixedStart.disabled || !fixedTarget) return;
+    busy = true;
+    sync();
+    try {
+      const response = await request("/start-fixed-mosaic", { ...fixedTarget, approved: true });
+      if (!response.ok) throw new Error();
+      fixedStatus.textContent = "Aguardando imagens válidas do mosaico autorizado.";
+      fixedPoll = window.setInterval(async () => {
+        try {
+          const status = (await (await request("/fixed-mosaic-status", { approved: true })).json()).status;
+          fixedStatus.textContent = !status || status.revoked || status.reconfirm
+            ? "Monitoramento suspenso. Confira a janela e confirme novamente."
+            : status.suspended.length ? `${status.suspended.length} quadros precisam de nova confirmação.`
+            : status.deliveryFailed ? "Envio pendente. A MonitorIA tentará novamente."
+            : status.failed || status.processingFailed ? "Falha no processamento. Confira a janela e tente novamente."
+            : status.observing ? "A MonitorIA acompanha os quadros confirmados."
+            : "Aguardando imagens válidas do mosaico autorizado.";
+        } catch {
+          fixedStatus.textContent = "Estado do mosaico indisponível.";
+        }
+      }, 2500);
+    } catch {
+      fixedStatus.textContent = "Não foi possível iniciar. Confira a autorização e carregue a imagem atual da janela.";
+    } finally { busy = false; sync(); }
+  });
+  fixedStop.addEventListener("click", async () => {
+    try {
+      if (!(await request("/stop-fixed-mosaic", { approved: true })).ok) throw new Error();
+      window.clearInterval(fixedPoll);
+      fixedPoll = undefined;
+      fixedTarget = undefined;
+      fixedConsent.checked = false;
+      fixedStatus.textContent = "Monitoramento interrompido.";
+    } catch {
+      fixedStatus.textContent = "Abra a janela de captura e interrompa a prévia para parar o monitoramento.";
+    }
+    sync();
+  });
   reload.addEventListener("click", async () => {
     busy = true;
     sync();
@@ -124,6 +196,9 @@ export function mountGroupEditor(key: string, editor: {
       groups.replaceChildren(option("Novo grupo", ""), ...configuration.groups.map(({ id, cameraIds }, position) =>
         option(`Grupo ${position + 1} · ${cameraIds.length} câmeras`, id)));
       groups.value = updated.id;
+      const reference = editor.reference();
+      fixedTarget = reference ? { ...reference, groupId: pending.groupId, revision: pending.revision } : undefined;
+      fixedConsent.checked = false;
       pending = undefined;
       message.textContent = "Grupo confirmado. A origem de cada quadro será verificada antes do monitoramento.";
     } catch {
@@ -137,6 +212,8 @@ export function mountGroupEditor(key: string, editor: {
   return {
     sync,
     clearLinks(id?: string) {
+      fixedTarget = undefined;
+      fixedConsent.checked = false;
       if (id) links.delete(id);
       else links.clear();
     },

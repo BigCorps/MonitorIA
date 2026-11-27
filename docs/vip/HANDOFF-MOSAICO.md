@@ -14,6 +14,74 @@ de prévias como referência histórica. A compilação privada da prévia foi b
 e o workflow público existente produz apenas o ZIP de prévia. Ambos permanecem fora da próxima
 campanha.
 
+### Modos de captura da RC.1
+
+- **Identidade verificada.** Mantém a prova independente por câmera e por quadro. A prova
+  vincula os pixels, a sequência, o horário e a revisão confirmada. O adaptador pode fornecer
+  a prova quando a origem do monitoramento disponibilizar um identificador confiável.
+- **Mosaico fixo autorizado.** O servidor precisa autorizar explicitamente o ID da instalação
+  pareada em `MONITORIA_VIP_MOSAIC_FIXED_PILOT_AGENT_IDS` e o cliente precisa conferir os
+  vínculos no editor, fixar o layout e desabilitar a alternância automática. O editor vincula
+  a confirmação a uma imagem obtida pelo capturador na sessão atual. Geometria, referências
+  visuais e OCR local fornecem sinais de continuidade. Quadros indistinguíveis ou incongruentes
+  ficam suspensos até nova confirmação. Trocas de página reconhecidas, alterações de dimensões
+  e telas administrativas detectadas exigem reconfirmação. Ambientes semelhantes, transições
+  sutis e telas sem texto reconhecível podem impedir uma atribuição segura ou exigir confirmação
+  adicional. A continuidade visual não comprova a identidade da fonte. Use somente com
+  aprovação explícita do proprietário e do cliente piloto.
+- **Revogação.** A confirmação de sequência usa um canal independente da imagem. O capturador
+  invalida as sequências anteriores ao reset, confirma antes de processar o quadro e confirma
+  novamente antes de aceitar a imagem e entregar o segmento. A perda do processo ou do
+  controle revoga a sessão. O backend continua verificando os direitos no processamento.
+  Acesso interativo ao Windows ainda é necessário para validar WTS, D3D e a ordem real dos pipes.
+
+### Campanha única do instalador
+
+A branch contém o instalador Inno separado e o workflow
+`release-vip-mosaic-windows-rc1.yml`. O workflow usa runner Windows x64 dedicado, com
+os rótulos `self-hosted`, `Windows`, `X64` e `monitoria-vip-signing`, restrito ao
+repositório privado. O runner precisa de PowerShell 7, Git Bash, GitHub CLI, OpenSSL,
+jq, Inno Setup 6 e Visual Studio Build Tools com Windows SDK e C++/WinRT. O sistema
+Windows do cliente não precisa dessas ferramentas.
+
+No runner de homologação, prepare um diretório somente para leitura com `SHA256SUMS.txt`,
+`runtime/node.exe`, FFmpeg/FFprobe LGPL e bibliotecas em `tools/`, e Tesseract com DLLs,
+licenças e os dados `por` e `eng` em `tools/ocr/`. Use o FFmpeg de `agent-deps-v1`
+já fixado pela distribuição Standard. Cada linha do manifesto usa SHA-256 em minúsculas,
+dois espaços e caminho relativo com barras normais. Configure em MonitorIA as variáveis
+`MONITORIA_VIP_RC1_DEPENDENCY_DIRECTORY`, `MONITORIA_VIP_RC1_DEPENDENCY_MANIFEST_SHA256`
+e `MONITORIA_VIP_RC1_PILOT_ORIGIN` para apontar aos binários aprovados e ao backend
+HTTPS isolado. A campanha reaproveita as credenciais privadas de assinatura e a escrita
+de Draft no Downloads. O acesso anônimo ao release e aos assets precisa retornar HTTP 404. Se só o envio falhar,
+preserve os arquivos assinados no runner privado. Com o mesmo SHA e contexto autorizado
+da campanha, use `bash scripts/stage-vip-mosaic-rc1-draft.sh resume DIRETORIO_RELEASE ID_DO_DRAFT`.
+A retomada exige correspondência de tag, estado Draft, manifesto e hashes dos assets já existentes.
+Quando a falha ocorreu antes da criação do Draft, use `stage DIRETORIO_RELEASE`.
+Remova o diretório temporário do runner depois de confirmar o Draft.
+
+O despacho precisa estar registrado na branch padrão ou ser executado a partir do
+runner privado por um fluxo autorizado. Depois da aprovação do registro e do SHA de
+entrega, o despacho registrado usa:
+
+```powershell
+$sha = (git ls-remote https://github.com/BigCorps/MonitorIA.git refs/heads/feature/vip-agent-mosaic-1.0.0).Split()[0]
+gh workflow run release-vip-mosaic-windows-rc1.yml --repo BigCorps/MonitorIA --ref feature/vip-agent-mosaic-1.0.0 -f approved_sha=$sha
+```
+
+O editor local permite até três grupos por aplicativo, com até 24 quadros por janela e
+até 64 câmeras autorizadas no backend. Use **Abrir configuração de outro grupo**. Cada
+grupo conserva autorização e captura independentes. As provas com 64 câmeras em três
+grupos são do simulador. A capacidade simultânea ainda precisa ser medida em Windows.
+
+A validação interativa exige uma sessão Windows desbloqueada. Instale o Setup assinado,
+abra a MonitorIA VIP, abra uma janela do simulador, pareie com o backend de laboratório
+e confirme os quadros no editor. Exercite troca de página, bloqueio da sessão com
+evidência em trânsito e parada manual. Verifique os acontecimentos, fotos, clipes, períodos,
+avisos, Pesquisa IA e transição de teste para contrato no mesmo ID de instalação. O teste
+de análise real, envio de avisos e contratação deve usar apenas configurações explicitamente
+autorizadas. Desinstale pelo menu Windows para o rollback inicial. O diretório da
+instalação e os dados em `%LOCALAPPDATA%\MonitorIA-VIP\Mosaico` são separados do Standard.
+
 ### Validações em desenvolvimento
 
 - O cliente VIP assina o pareamento e as revisões dos grupos com Ed25519. A identidade é
@@ -41,9 +109,11 @@ campanha.
   processo e o fluxo do botão **Usar imagem da janela**. A prévia não arma monitoramento.
   O protocolo MVP3 acrescenta sequência e horário da captura a cada quadro proveniente do WGC.
   O receptor de monitoramento só admite uma geração consentida e exige uma prova independente
-  que vincule os bytes do quadro, o mapa ativo e a origem de cada câmera. O reset revoga o receptor
-  ao chegar pelo pipe. O protocolo atual ordena o reset atrás de qualquer pacote já em trânsito.
-  Sem adaptador confiável de identidade para o VMS, mantenha a captura em prévia.
+  que vincule os bytes do quadro, o mapa ativo e a origem de cada câmera no modo verificado.
+  A validação de consentimento usa a sequência autorizada pelo capturador no canal de controle.
+  A imagem de referência só é elegível quando estava recente ao abrir a prévia. O monitor
+  compara os quadros seguintes com essa referência e suspende os que mudarem.
+  Sem prova de origem, o modo fixo depende da dupla confirmação descrita acima.
 - O caminho compartilhado de monitoramento usa os mesmos quadros para verificar a identidade,
   medir movimento e produzir evidências. A codificação tem um worker e uma espera por janela.
   O excesso de segmentos brutos é contabilizado e o fechamento revoga a entrega em andamento.

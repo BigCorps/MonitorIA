@@ -26,7 +26,15 @@ function record(magic: string, sequence = 0) {
 
 test("monitor receives only fresh capture records and reattaches under new consent after reset", async () => {
   const stdout = new PassThrough();
-  const process = Object.assign(new EventEmitter(), { stdout, kill: () => stdout.destroy() });
+  const stdin = new PassThrough();
+  const stderr = new PassThrough();
+  const process = Object.assign(new EventEmitter(), { stdout, stdin, stderr, kill: () => {} });
+  let nativeRevokedThrough = 0;
+  stdin.on("data", (request: Buffer) => {
+    const sequence = request.readUInt32LE(4);
+    if (sequence <= nativeRevokedThrough) request.writeUInt32LE(0, 4);
+    stderr.write(request);
+  });
   const launch = (() => {
     queueMicrotask(() => process.emit("spawn"));
     return process;
@@ -45,6 +53,7 @@ test("monitor receives only fresh capture records and reattaches under new conse
       return { end() {} };
     } });
     const initialGeneration = capture.state().generation;
+    stderr.write(Buffer.alloc(8)); // Independent control channel ready.
     stdout.write(record("MVP1")); // Initial native reset.
     stdout.write(record("MVP1", 1));
     await setImmediate();
@@ -61,6 +70,11 @@ test("monitor receives only fresh capture records and reattaches under new conse
     stdout.write(record("MVP3", 2));
     await setImmediate();
     assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
+    const signal = AbortSignal.timeout(1_000);
+    assert.equal(await received[0]?.authorize?.(2, signal), true);
+    // The reset in the image pipe is deliberately still in transit.
+    nativeRevokedThrough = 2;
+    assert.equal(await received[0]?.authorize?.(2, signal), false);
     stdout.write(record("MVP1"));
     await setImmediate();
     assert.equal(revocations, 1);
@@ -74,6 +88,9 @@ test("monitor receives only fresh capture records and reattaches under new conse
     await setImmediate();
     assert.equal(revocations, 2);
     assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
+    stdout.write(record("MVP3", 4)); // Bytes from the stopped child must not refill preview.
+    await setImmediate();
+    assert.equal(capture.state().ready, false);
   } finally {
     capture.stop();
   }
@@ -105,4 +122,27 @@ test("revoking consent cancels in-flight identity verification before pixels can
   assert.equal(closeCount, 1);
   assert.equal(capture.state().revoked, true);
   assert.deepEqual(await capture.drain(), []);
+});
+
+test("a frame revoked during encoding never reaches monitoring", async () => {
+  const now = Date.now();
+  let authorized = true;
+  let closed = 0;
+  const capture = createVerifiedMosaicCapture({
+    generation: 1,
+    clock: () => now,
+    layout: { windowId: "window", groupId: "group", revision: "approved", width: 1, height: 1,
+      tiles: [{ cameraId: "camera", sourceId: "source", rect: { left: 0, top: 0, right: 1, bottom: 1 } }] },
+    monitor: {
+      async accept() { assert.fail("revoked frame reached monitoring"); },
+      async close() { closed++; },
+    },
+    async identify(reference) { return { ...reference, content: "mosaic", tileSources: { camera: "source" } }; },
+    async encode() { authorized = false; return Buffer.from("test jpeg"); },
+  });
+  capture.offer({ generation: 1, sequence: 1, capturedAtMs: now, width: 1, height: 1,
+    data: Buffer.alloc(4), async authorize() { return authorized; } });
+  assert.deepEqual(await capture.drain(), []);
+  assert.equal(closed, 1);
+  assert.equal(capture.state().revoked, true);
 });

@@ -46,6 +46,12 @@ public:
         if (GetEnvironmentVariableW(L"MONITORIA_VIP_EDITOR_PIPE", requested, 2) != 1 || requested[0] != L'1') return;
         auto output = GetStdHandle(STD_OUTPUT_HANDLE);
         if (GetFileType(output) != FILE_TYPE_PIPE) return;
+        const auto input = GetStdHandle(STD_INPUT_HANDLE);
+        const auto control = GetStdHandle(STD_ERROR_HANDLE);
+        if (GetFileType(input) == FILE_TYPE_PIPE && GetFileType(control) == FILE_TYPE_PIPE) {
+            input_ = input;
+            control_ = control;
+        }
         writer_ = std::thread([this, output, window, disconnected] { Write(output, window, disconnected); });
     }
 
@@ -69,7 +75,34 @@ public:
             reset_ = true;
         }
         last_frame_ = 0;
+        revoked_through_ = sequence_;
+        revoke_notice_ = true;
         changed_.notify_one();
+    }
+
+    // Called from the window thread after processing pending capture state.
+    // A fence request can only be sent by the parent after reading the pixels.
+    void CheckAuthorization(bool active) {
+        if (!control_) return;
+        if (revoke_notice_) {
+            const std::uint32_t notice[2]{};
+            revoke_notice_ = false;
+            if (!WriteAll(control_, notice, sizeof(notice))) { control_ = nullptr; return; }
+        }
+        DWORD available{};
+        if (!PeekNamedPipe(input_, nullptr, 0, nullptr, &available, nullptr)) { control_ = nullptr; return; }
+        if (available < 2 * sizeof(std::uint32_t)) return;
+        std::uint32_t request[2]{};
+        DWORD received{};
+        if (!ReadFile(input_, request, sizeof(request), &received, nullptr) || received != sizeof(request) || !request[0]) {
+            control_ = nullptr;
+            return;
+        }
+        const auto candidate = request[1];
+        const std::uint32_t response[] = {
+            request[0], active && candidate > revoked_through_ && candidate <= sequence_ ? candidate : 0
+        };
+        if (!WriteAll(control_, response, sizeof(response))) control_ = nullptr;
     }
 
     void Offer(std::vector<std::uint8_t> const& bgra, int width, int height, std::uint64_t now, std::uint64_t captured_at_ms) {
@@ -78,6 +111,12 @@ public:
         Packet packet;
         packet.width = static_cast<std::uint32_t>(std::max(1, int(width * ratio)));
         packet.height = static_cast<std::uint32_t>(std::max(1, int(height * ratio)));
+        // H.264 uses 4:2:0 for the recording. Preserve preview for tiny
+        // windows, but never advertise them as eligible for monitoring.
+        if (packet.width > 1 && packet.height > 1) {
+            packet.width &= ~1u;
+            packet.height &= ~1u;
+        } else captured_at_ms = 0;
         packet.captured_at_ms = captured_at_ms;
         if (captured_at_ms) packet.sequence = ++sequence_;
         const auto pitch = static_cast<std::size_t>(width) * 4;
@@ -159,7 +198,9 @@ private:
     Packet pending_;
     bool stopped_{}, reset_{};
     std::uint64_t last_frame_{};
-    std::uint32_t sequence_{};
+    std::uint32_t sequence_{}, revoked_through_{};
+    HANDLE input_{}, control_{};
+    bool revoke_notice_{};
 };
 
 }

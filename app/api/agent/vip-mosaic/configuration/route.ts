@@ -10,6 +10,8 @@ export async function GET(request: Request) {
   }
   const db = createAdminClient();
   return readVipMosaicConfiguration(request, {
+    fixedPilotApproved: (agentId) => process.env.MONITORIA_VIP_MOSAIC_FIXED_PILOT_AGENT_IDS?.split(",")
+      .some((approved) => approved.trim() === agentId) === true,
     async key(agentId) {
       const { data, error } = await db.from("agent_installation_keys").select("key_id,public_key_pem").eq("agent_id", agentId).maybeSingle();
       return error || !data ? null : { agentId, keyId: String(data.key_id), publicKeyPem: String(data.public_key_pem) };

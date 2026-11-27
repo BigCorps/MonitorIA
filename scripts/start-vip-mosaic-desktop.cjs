@@ -1,0 +1,45 @@
+const { spawn } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const runtime = __dirname;
+const { backend } = JSON.parse(readFileSync(path.join(runtime, "pilot.json"), "utf8"));
+const tools = path.join(runtime, "..", "tools");
+const windows = process.env.SystemRoot;
+if (process.platform !== "win32" || !windows || !path.isAbsolute(windows)) process.exit(1);
+const child = spawn(process.execPath, [path.join(runtime, "server.mjs")], {
+  windowsHide: true,
+  env: {
+    SystemRoot: windows, LOCALAPPDATA: process.env.LOCALAPPDATA, TEMP: process.env.TEMP,
+    MONITORIA_VIP_PACKAGED: "1", MONITORIA_VIP_EDITOR_PAIRING_ORIGIN: backend,
+    MONITORIA_VIP_CAPTURE_EXECUTABLE: path.join(tools, "MonitorIA-VIP-CapturePreview.exe"),
+    MONITORIA_VIP_FFMPEG: path.join(tools, "ffmpeg.exe"),
+    MONITORIA_VIP_FFPROBE: path.join(tools, "ffprobe.exe"),
+    MONITORIA_VIP_OCR_EXECUTABLE: path.join(tools, "ocr", "tesseract.exe"),
+    MONITORIA_VIP_OCR_LANGUAGE: "por+eng", TESSDATA_PREFIX: path.join(tools, "ocr", "tessdata"),
+  },
+  stdio: ["ignore", "pipe", "ignore"],
+});
+let address = "";
+let opened = false;
+const timer = setTimeout(() => { if (!opened) child.kill(); }, 10_000);
+child.stdout.setEncoding("utf8");
+child.stdout.on("data", (chunk) => {
+  if (opened) return;
+  address += chunk;
+  if (address.length > 240) child.kill();
+  else if (address.endsWith("\n")) {
+    address = address.trim();
+    if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/#sessao=[\w-]{43}&parear=1&captura=1$/.test(address)) {
+      child.kill();
+      return;
+    }
+    opened = true;
+    const explorer = spawn(path.join(windows, "explorer.exe"), [address], { detached: true, stdio: "ignore", windowsHide: true });
+    explorer.on("error", () => child.kill());
+    explorer.unref();
+    clearTimeout(timer);
+  }
+});
+child.on("error", () => process.exit(1));
+child.once("close", (code) => process.exit(code || 0));
+process.once("exit", () => child.kill());

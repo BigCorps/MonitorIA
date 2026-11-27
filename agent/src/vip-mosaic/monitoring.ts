@@ -12,12 +12,14 @@ const SEGMENT_MS = SEGMENT_SAMPLES * MOSAIC_SAMPLE_MS;
 const SAMPLE_JITTER_MS = 200;
 const MAX_JPEG_BYTES = 2 * 1024 * 1024;
 
-type SourceFrame = Omit<MosaicCaptureFrame, "luma"> & { jpeg: Buffer };
+type ConsentCheck = (signal: AbortSignal) => Promise<boolean>;
+type SourceFrame = Omit<MosaicCaptureFrame, "luma"> & { jpeg: Buffer; confirmConsent?: ConsentCheck };
 type Config = {
   layout: MosaicWindow;
   storage: { root: string; restricted: boolean };
   ignored?: ReadonlyMap<string, NormalizedPoint[][]>;
   minimumMotionPercent: number;
+  mode?: "verified" | "fixed";
   /** Trusted media adapters. Both operate on the same captured JPEG bytes. */
   decodeLuma: (jpeg: Buffer, width: number, height: number) => Promise<Uint8Array>;
   encodeSegment: (frames: readonly Buffer[]) => Promise<Buffer>;
@@ -28,8 +30,9 @@ type Config = {
     peakMotionPercent: number; framesObserved: number;
     evidence: Awaited<ReturnType<MosaicEvidenceRenderer["render"]>>;
   }, signal: AbortSignal) => Promise<void>;
+  onSegment?: (items: readonly Parameters<Config["onEvidence"]>[0][], signal: AbortSignal, confirmConsent: () => Promise<boolean>) => Promise<void>;
 };
-type Segment = { start: number; frames: Buffer[]; peaks: Map<string, { motion: number; frameIndex: number }> };
+type Segment = { start: number; frames: Buffer[]; peaks: Map<string, { motion: number; frameIndex: number }>; confirmConsent?: ConsentCheck | undefined };
 
 /** One consented window and one confirmed revision. Start a new instance after layout approval. */
 export class MosaicMonitoringWindow {
@@ -45,7 +48,7 @@ export class MosaicMonitoringWindow {
   private readonly consent = new AbortController();
 
   private constructor(private readonly config: Config, private readonly recording: MosaicRecordingBuffer) {
-    this.frames = new MosaicFrameMonitor(config.layout, config.ignored);
+    this.frames = new MosaicFrameMonitor(config.layout, config.ignored, undefined, config.mode);
   }
 
   static async open(config: Config) {
@@ -79,7 +82,7 @@ export class MosaicMonitoringWindow {
   private async process(input: SourceFrame, now: number) {
     try {
       const { layout } = this.config;
-      const { jpeg: source, ...metadata } = input;
+      const { jpeg: source, confirmConsent, ...metadata } = input;
       const { width, height, capturedAtMs, windowId, revision } = metadata;
       const ready = metadata.content === "mosaic" && windowId === layout.windowId &&
         revision === layout.revision && width === layout.width && height === layout.height &&
@@ -109,6 +112,7 @@ export class MosaicMonitoringWindow {
           segment.peaks.set(sample.cameraId, { motion: sample.changedPercent, frameIndex: segment.frames.length });
         }
       }
+      segment.confirmConsent = confirmConsent;
       segment.frames.push(jpeg);
       if (segment.frames.length === SEGMENT_SAMPLES) {
         this.segment = undefined;
@@ -163,31 +167,46 @@ export class MosaicMonitoringWindow {
       await this.recording.prune(end);
       return;
     }
+    const allowed = async () => !this.consent.signal.aborted &&
+      (!segment.confirmConsent || await segment.confirmConsent(this.consent.signal));
+    if (!await allowed()) return;
     const video = await config.encodeSegment(segment.frames);
+    if (!await allowed()) return;
     this.consent.signal.throwIfAborted();
     await this.recording.append({
       windowId: config.layout.windowId, revision: config.layout.revision,
-      startsAtMs: start, endsAtMs: end, verifiedCameraIds: [...segment.peaks.keys()],
+      startsAtMs: start, endsAtMs: end, eligibleCameraIds: [...segment.peaks.keys()],
     }, video, end);
-    for (const [cameraId, peak] of moving) {
-      this.consent.signal.throwIfAborted();
-      const representativeAtMs = start + peak.frameIndex * MOSAIC_SAMPLE_MS;
-      try {
-        const evidence = await this.recording.use(cameraId, start, end, end, (recording) => config.renderer.render({
-          layout: config.layout, cameraId, recording, startsAtMs: start, endsAtMs: end, representativeAtMs,
-        }));
-        const directory = path.dirname(evidence.image);
-        if (this.consent.signal.aborted) {
-          await rm(directory, { recursive: true, force: true });
-          this.consent.signal.throwIfAborted();
+    const items: Parameters<Config["onEvidence"]>[0][] = [];
+    const remove = (item: Parameters<Config["onEvidence"]>[0]) => rm(path.dirname(item.evidence.image), { recursive: true, force: true });
+    try {
+      for (const [cameraId, peak] of moving) {
+        this.consent.signal.throwIfAborted();
+        const representativeAtMs = start + peak.frameIndex * MOSAIC_SAMPLE_MS;
+        try {
+          const evidence = await this.recording.use(cameraId, start, end, end, (recording) => config.renderer.render({
+            layout: config.layout, cameraId, recording, startsAtMs: start, endsAtMs: end, representativeAtMs,
+          }));
+          const directory = path.dirname(evidence.image);
+          if (!await allowed()) {
+            await rm(directory, { recursive: true, force: true });
+            return;
+          }
+          const item = { cameraId, startsAtMs: start, endsAtMs: end, representativeAtMs,
+            peakMotionPercent: peak.motion, framesObserved: segment.frames.length, evidence };
+          if (config.onSegment) items.push(item);
+          else {
+            await config.onEvidence(item, this.consent.signal);
+            await rmdir(directory).catch(() => undefined);
+          }
+        } catch (error) {
+          if (this.consent.signal.aborted) throw error;
+          this.processingFailed = true;
         }
-        await config.onEvidence({ cameraId, startsAtMs: start, endsAtMs: end, representativeAtMs,
-          peakMotionPercent: peak.motion, framesObserved: segment.frames.length, evidence }, this.consent.signal);
-        await rmdir(directory).catch(() => undefined);
-      } catch (error) {
-        if (this.consent.signal.aborted) throw error;
-        this.processingFailed = true;
       }
+      if (items.length && config.onSegment && await allowed()) await config.onSegment(items, this.consent.signal, allowed);
+    } finally {
+      await Promise.all(items.map(remove));
     }
   }
 

@@ -1,4 +1,5 @@
 import { MOTION_HEIGHT, MOTION_WIDTH, buildMotionMask, calculateMotion, isLikelyCameraNoise } from "../motion.js";
+import type { FixedTileContinuity } from "./fixed-mosaic.js";
 import type { NormalizedPoint } from "../types.js";
 import { pixelRect, validateMosaicWindows, type LumaFrame, type MosaicWindow } from "./layout.js";
 
@@ -9,6 +10,8 @@ export type MosaicCaptureFrame = LumaFrame & {
   content: "mosaic" | "unverified" | "menu" | "unavailable";
   /** Current identity from a trusted source adapter, scoped to the window. */
   tileSources?: Readonly<Record<string, string>>;
+  /** Local, explicitly approved fixed mosaic continuity. Never source IDs. */
+  fixedContinuity?: Readonly<Record<string, FixedTileContinuity>>;
 };
 
 export type MosaicTileStatus = "available" | "black" | "stale" | "unverified" | "layout_changed";
@@ -31,7 +34,8 @@ export class MosaicFrameMonitor {
   private readonly tilesNeedingConfirmation = new Set<string>();
 
   constructor(layout: MosaicWindow, ignored: ReadonlyMap<string, NormalizedPoint[][]> = new Map(),
-    private readonly freezeMs = 30_000) {
+    private readonly freezeMs = 30_000,
+    private readonly mode: "verified" | "fixed" = "verified") {
     validateMosaicWindows([layout]);
     if (!Number.isSafeInteger(freezeMs) || freezeMs <= 0) throw new Error("invalid_mosaic_freeze_timeout");
     this.layout = structuredClone(layout);
@@ -65,8 +69,12 @@ export class MosaicFrameMonitor {
     return layout.tiles.map(({ cameraId, sourceId, rect }) => {
       const currentSource = frame.tileSources && Object.hasOwn(frame.tileSources, cameraId)
         ? frame.tileSources[cameraId] : undefined;
-      if (currentSource && currentSource !== sourceId) this.tilesNeedingConfirmation.add(cameraId);
-      if (!currentSource || this.tilesNeedingConfirmation.has(cameraId)) {
+      const fixedStatus = frame.fixedContinuity && Object.hasOwn(frame.fixedContinuity, cameraId)
+        ? frame.fixedContinuity[cameraId] : undefined;
+      const available = this.mode === "verified" ? currentSource === sourceId : fixedStatus === "consistent";
+      const conflict = this.mode === "verified" ? currentSource && currentSource !== sourceId : fixedStatus === "uncertain";
+      if (conflict) this.tilesNeedingConfirmation.add(cameraId);
+      if (!available || this.tilesNeedingConfirmation.has(cameraId)) {
         this.history.delete(cameraId);
         return { cameraId, status: this.tilesNeedingConfirmation.has(cameraId) ? "layout_changed" : "unverified",
           changedPercent: 0, observedAtMs: frame.capturedAtMs };

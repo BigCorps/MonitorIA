@@ -62,3 +62,54 @@ export function createLocalOcr({ executable, language = "eng", env }) {
     }
   };
 }
+
+/** Sample text from the captured mosaic in memory, never from a browser request. */
+export function createMosaicScreenLabels({ executable, language = "por+eng", env, tiles }) {
+  if (!/^[a-z]{3}(?:\+[a-z]{3})?$/.test(language)) throw new Error("invalid_ocr_language");
+  let cached = { screenText: "", tiles: {} };
+  let next = 0;
+  return async ({ data, width, height }, signal) => {
+    if (Date.now() < next) return cached;
+    next = Date.now() + 10_000;
+    const jpeg = await sharp(data, { raw: { width, height, channels: 4 } })
+      .removeAlpha().grayscale().png().toBuffer();
+    signal.throwIfAborted();
+    const report = await new Promise((resolve, reject) => {
+      const child = spawn(executable, ["stdin", "stdout", "-l", language, "--psm", "11", "tsv"], {
+        env, signal, shell: false, stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
+      });
+      const chunks = [];
+      let size = 0;
+      child.stdout.on("data", (chunk) => {
+        if ((size += chunk.length) > 32_768) child.kill();
+        else chunks.push(chunk);
+      });
+      child.stdin.on("error", () => {});
+      child.on("error", reject);
+      child.on("close", (code) => code === 0 && size <= 32_768
+        ? resolve(Buffer.concat(chunks).toString("utf8")) : reject(new Error("local_ocr_failed")));
+      child.stdin.end(jpeg);
+    }).catch(() => null);
+    // OCR is additional context. If its process exceeds the caller deadline,
+    // honor cancellation and discard the sample.
+    signal.throwIfAborted();
+    if (!report) return cached;
+    const words = report.split(/\r?\n/).slice(1).flatMap((line) => {
+      const fields = line.split("\t");
+      const [left, top, w, h, confidence] = fields.slice(6, 11).map(Number);
+      const value = fields[11]?.trim();
+      return fields[0] === "5" && confidence >= 70 && value
+        ? [{ x: (left + w / 2) / width, y: (top + h / 2) / height, value: value.slice(0, 120) }] : [];
+    });
+    cached = {
+      screenText: words.map(({ value }) => value).join(" "),
+      tiles: Object.fromEntries(tiles.flatMap(({ cameraId, rect, originalName }) => {
+        if (!originalName) return [];
+        const label = words.filter(({ x, y }) => x >= rect.left && x <= rect.right &&
+          y >= rect.top && y <= rect.top + (rect.bottom - rect.top) * 0.16).map(({ value }) => value).join(" ");
+        return label && label.length <= 120 ? [[cameraId, label]] : [];
+      })),
+    };
+    return cached;
+  };
+}

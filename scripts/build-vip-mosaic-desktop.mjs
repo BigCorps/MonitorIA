@@ -1,0 +1,25 @@
+import { cp, mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { build } from "esbuild";
+
+const [output, backend] = process.argv.slice(2);
+if (!output || !backend) throw new Error("usage: build-vip-mosaic-desktop.mjs OUTPUT BACKEND_ORIGIN");
+const endpoint = new URL(backend);
+if (endpoint.protocol !== "https:" || endpoint.href !== endpoint.origin + "/" ||
+    ["monitoria.cam", "www.monitoria.cam", "vip.monitoria.cam"].includes(endpoint.hostname)) {
+  throw new Error("vip_pilot_backend_required");
+}
+const runtime = path.resolve(output, "runtime");
+await mkdir(runtime, { recursive: true });
+const source = "tools/vip-mosaic-simulator";
+await Promise.all([
+  build({ entryPoints: [source + "/server.mjs"], outfile: path.join(runtime, "server.mjs"),
+    bundle: true, platform: "node", format: "esm", external: ["sharp", "esbuild"] }),
+  build({ entryPoints: ["agent/src/vip-mosaic/windows-onboarding.ts"], outfile: path.join(runtime, "desktop.mjs"),
+    bundle: true, platform: "node", format: "esm", external: ["sharp"] }),
+  build({ entryPoints: [source + "/simulator.ts"], outfile: path.join(runtime, "editor.js"),
+    bundle: true, platform: "browser" }),
+  cp(source + "/index.html", path.join(runtime, "index.html")),
+  cp("scripts/start-vip-mosaic-desktop.cjs", path.join(runtime, "start.cjs")),
+  writeFile(path.join(runtime, "pilot.json"), JSON.stringify({ backend: endpoint.origin }) + "\n", { flag: "wx" }),
+]);

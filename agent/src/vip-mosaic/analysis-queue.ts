@@ -123,6 +123,10 @@ export class MosaicAnalysisQueue {
     if (await readFile(file, "utf8") !== content) throw new Error("vip_queued_batch_conflict");
   }
 
+  async complete(id: string) {
+    await rm(this.file(id), { force: true });
+  }
+
   async submit(id: string, installation: Pick<VipMosaicInstallation, "submitEvidence">, signal?: AbortSignal) {
     const file = this.file(id);
     const saved = JSON.parse(await readFile(file, "utf8")) as Stored;

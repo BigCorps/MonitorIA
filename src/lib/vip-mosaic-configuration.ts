@@ -5,6 +5,7 @@ import { decodeInstallationProofHeader, INSTALLATION_PROOF_HEADER, type Register
 export const VIP_MOSAIC_CONFIGURATION_PATH = "/api/agent/vip-mosaic/configuration";
 
 type ConfigurationBackend = {
+  fixedPilotApproved?: (agentId: string) => boolean;
   key: (agentId: string) => Promise<RegisteredInstallationKey | null>;
   read: (args: {
     p_agent_id: string; p_key_id: string; p_nonce: string; p_timestamp_ms: number;
@@ -28,7 +29,9 @@ export async function readVipMosaicConfiguration(request: Request, backend: Conf
     });
     if (result.error) return reply(503, { ok: false });
     if (!result.data) return reply(403, { ok: false });
-    return reply(200, { ok: true, configuration: result.data });
+    return reply(200, { ok: true, configuration: {
+      ...(result.data as object), fixedPilotApproved: backend.fixedPilotApproved?.(proof.agentId) === true,
+    } });
   } catch {
     return reply(503, { ok: false });
   }

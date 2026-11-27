@@ -14,8 +14,8 @@ export type MosaicRecording = {
   revision: string;
   startsAtMs: number;
   endsAtMs: number;
-  /** Asserted by the capture recorder after checking the whole interval. */
-  verifiedCameraIds: readonly string[];
+  /** The active capture mode cleared these cameras for the whole interval. */
+  eligibleCameraIds: readonly string[];
 };
 
 async function probe(ffprobe: string, file: string, env?: NodeJS.ProcessEnv) {
@@ -53,7 +53,7 @@ export class MosaicEvidenceRenderer {
       validateMosaicWindows([layout]);
       const tile = layout.tiles.find((item) => item.cameraId === cameraId);
       if (!tile || recording.windowId !== layout.windowId || recording.revision !== layout.revision ||
-          !recording.verifiedCameraIds.includes(cameraId)) throw new Error("mosaic_evidence_unverified");
+          !recording.eligibleCameraIds.includes(cameraId)) throw new Error("mosaic_evidence_unverified");
       const representative = input.representativeAtMs ?? startsAtMs + Math.floor((endsAtMs - startsAtMs) / 2);
       const offset = (startsAtMs - recording.startsAtMs) / 1_000;
       const seconds = (endsAtMs - startsAtMs) / 1_000;

@@ -155,5 +155,5 @@ if (validation) {
   });
 } else {
   mountMosaicEditor(canvas);
-  requestAnimationFrame(paint);
+  if (!document.body.hasAttribute("data-vip-desktop")) requestAnimationFrame(paint);
 }

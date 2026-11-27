@@ -43,10 +43,10 @@ export class MosaicRecordingBuffer {
 
   async append(input: Omit<MosaicRecording, "path">, video: Buffer, now: number) {
     if (this.closed || this.busy) throw new Error("mosaic_buffer_unavailable");
-    const { windowId, revision, startsAtMs, endsAtMs, verifiedCameraIds } = structuredClone(input);
-    if (windowId !== this.windowId || revision !== this.revision || !verifiedCameraIds.length ||
-        new Set(verifiedCameraIds).size !== verifiedCameraIds.length ||
-        verifiedCameraIds.some((id) => !this.allowedCameraIds.has(id)) ||
+    const { windowId, revision, startsAtMs, endsAtMs, eligibleCameraIds } = structuredClone(input);
+    if (windowId !== this.windowId || revision !== this.revision || !eligibleCameraIds.length ||
+        new Set(eligibleCameraIds).size !== eligibleCameraIds.length ||
+        eligibleCameraIds.some((id) => !this.allowedCameraIds.has(id)) ||
         ![startsAtMs, endsAtMs, now].every(Number.isSafeInteger) ||
         startsAtMs < 0 || endsAtMs <= startsAtMs || endsAtMs > now || now - startsAtMs >= this.limits.maximumAgeMs ||
         startsAtMs < this.lastEndMs ||
@@ -64,7 +64,7 @@ export class MosaicRecordingBuffer {
         await rm(file, { force: true });
         throw new Error("mosaic_buffer_write_failed");
       }
-      this.segments.push({ recording: { path: file, windowId, revision, startsAtMs, endsAtMs, verifiedCameraIds },
+      this.segments.push({ recording: { path: file, windowId, revision, startsAtMs, endsAtMs, eligibleCameraIds },
         bytes: video.length, readers: 0 });
       this.bytes += video.length;
       this.lastEndMs = endsAtMs;
@@ -103,7 +103,7 @@ export class MosaicRecordingBuffer {
     const segment = this.segments.find(({ recording }) =>
       now - recording.startsAtMs < this.limits.maximumAgeMs &&
       recording.startsAtMs <= startsAtMs && recording.endsAtMs >= endsAtMs &&
-      recording.verifiedCameraIds.includes(cameraId));
+      recording.eligibleCameraIds.includes(cameraId));
     if (!segment) throw new Error("mosaic_buffer_unverified_interval");
     segment.readers++;
     try {

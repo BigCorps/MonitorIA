@@ -607,6 +607,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         return 0;
     case WM_TIMER:
         PollCapture();
+        editor_stream.CheckAuthorization(authorized && session_available && first_frame && SameWindow());
         return 0;
     case WM_DPICHANGED: {
         const auto* bounds = reinterpret_cast<RECT const*>(lparam);

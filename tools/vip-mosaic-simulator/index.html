@@ -7,6 +7,7 @@
   <style>
     :root { color-scheme: dark; font: 16px system-ui; background: #111210; color: #f0eee4; }
     body { margin: 0 auto; max-width: 1500px; padding: 24px; }
+    body[data-vip-desktop] > :is(form, nav, #mosaic), body[data-vip-desktop] .simulator-only { display: none; }
     h1 { font-size: 1.2rem; margin: 0 0 16px; color: #efca79; }
     form, nav { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
     label { display: grid; gap: 6px; font-size: .85rem; }
@@ -88,8 +89,8 @@
     <div class="editor-bar">
       <button id="editor-start-capture" type="button" hidden>Abrir captura de janela</button>
       <button id="editor-window-image" type="button" hidden>Usar imagem da janela</button>
-      <button id="editor-use-simulator" type="button">Usar imagem do simulador</button>
-      <label>Abrir imagem da janela<input type="file" id="editor-open-image" accept=".bmp,.jpg,.jpeg,.png"></label>
+      <button class="simulator-only" id="editor-use-simulator" type="button">Usar imagem do simulador</button>
+      <label class="simulator-only">Abrir imagem da janela<input type="file" id="editor-open-image" accept=".bmp,.jpg,.jpeg,.png"></label>
       <label>Abrir mapa salvo<input type="file" id="editor-open-map" accept=".json" data-requires-image></label>
     </div>
     <div class="editor-bar">
@@ -128,6 +129,15 @@
       <button id="editor-restore-group" type="button" disabled>Reabrir mapa do grupo</button>
       <button id="editor-register" type="button" disabled>Confirmar grupo</button>
       <p id="editor-registration-status" role="status"></p>
+      <section id="editor-fixed-mode" hidden>
+        <h3>Mosaico fixo autorizado</h3>
+        <p>Mantenha as câmeras nas posições confirmadas e desative a alternância automática de páginas. Mudanças ou imagens parecidas podem exigir nova confirmação.</p>
+        <label><input type="checkbox" id="editor-fixed-consent"> Conferi cada câmera na imagem da janela e autorizo o monitoramento deste mosaico fixo.</label>
+        <button type="button" id="editor-fixed-start" disabled>Iniciar monitoramento</button>
+        <button type="button" id="editor-fixed-stop" hidden>Parar monitoramento</button>
+        <button type="button" id="editor-fixed-new-group">Abrir configuração de outro grupo</button>
+        <p id="editor-fixed-status" role="status"></p>
+      </section>
     </div>
   </section>
 </body>
