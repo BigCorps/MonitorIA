@@ -137,9 +137,16 @@ $labels = @{
     internal_error = 'Falha interna de verificação'; presence_reconfirmed = 'Presença confirmada'
     reactivated = 'Proteção reativada'; removed = 'Equipamento removido'
 }
+try { $siteTimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('E. South America Standard Time') }
+catch { $siteTimeZone = [TimeZoneInfo]::Local }
+
+function Convert-SiteTime($value) {
+    [TimeZoneInfo]::ConvertTime([DateTimeOffset]::FromUnixTimeSeconds($value), $siteTimeZone)
+}
+
 function Stamp($value) {
     if (-not $value) { return '—' }
-    [DateTimeOffset]::FromUnixTimeSeconds($value).LocalDateTime.ToString('dd/MM/yyyy HH:mm:ss')
+    (Convert-SiteTime $value).ToString('dd/MM/yyyy HH:mm:ss')
 }
 
 function Read-ProtectHistory([int]$Limit = 500) {
@@ -194,7 +201,7 @@ function Refresh-View {
                 foreach ($device in $inventory) { $names[$device.device] = $device.name }
                 foreach ($event in $lines) {
                     if ($deviceFilter.Checked -and $event.device -ne $devicesList.SelectedItem.id) { continue }
-                    if ($eventDate.Checked -and [DateTimeOffset]::FromUnixTimeSeconds($event.at).LocalDateTime.Date -ne $eventDate.Value.Date) { continue }
+                    if ($eventDate.Checked -and (Convert-SiteTime $event.at).Date -ne $eventDate.Value.Date) { continue }
                     $matches = switch ($eventType.SelectedIndex) {
                         1 { $event.kind -in @('checking','absent','returned','presence_reconfirmed') }
                         2 { $event.kind -in @('interrupted','resumed','monitor_gap') }
@@ -327,7 +334,17 @@ Add-Button 'Iniciar / reiniciar' 169 145 {
 
 Add-Button 'Testar aviso' 322 120 {
     try {
-        if (-not (Test-Path (Join-Path $root 'pairing.txt'))) {
+        $pairingPath = Join-Path $root 'pairing.txt'
+        $paired = $false
+        if (Test-Path $pairingPath) {
+            try {
+                $protected = Get-Content -LiteralPath $pairingPath | ConvertTo-SecureString
+                $credential = [PSCredential]::new('piloto', $protected)
+                $parts = $credential.GetNetworkCredential().Password.Split('.')
+                $paired = $parts.Count -eq 3 -and [long]$parts[1] -gt [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            } catch {}
+        }
+        if (-not $paired) {
             $code = [Microsoft.VisualBasic.Interaction]::InputBox(
                 'No painel da MonitorIA, gere um código de conexão para a Casa Verde com a mesma conta que ativou os avisos. Cole o código aqui.',
                 'Conectar avisos')
@@ -352,6 +369,7 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
         $payload = @{
+            timeZone = $siteTimeZone.Id
             version = '0.4.0'
             parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 4; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
             devices = @(foreach ($reading in $status.devices) {

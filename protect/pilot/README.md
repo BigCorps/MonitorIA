@@ -33,6 +33,6 @@ Uma ausência representa perda de detecção na rede autorizada. A compatibilida
 
 Atualize na mesma conta do Windows para carregar o cadastro anterior. Clique em **Iniciar / reiniciar** uma vez para atualizar a tarefa. Use **Identificar maquininha** para confirmar um terminal específico ou **Busca automática** para selecionar candidatos encontrados na mesma rede. O fabricante exibido na busca automática é uma sugestão. O monitor ativo continua em execução durante novos cadastros.
 
-Clique com o botão direito no equipamento para editar nome e operadora, escolher uma foto local, ajustar o tempo de ausência, pausar por uma hora, reativar ou remover. Fechar a janela recolhe a interface para a bandeja. O histórico permite selecionar a data, o tipo de acontecimento e o equipamento. Os horários seguem o fuso do Windows.
+Clique com o botão direito no equipamento para editar nome e operadora, escolher uma foto local, ajustar o tempo de ausência, pausar por uma hora, reativar ou remover. Fechar a janela recolhe a interface para a bandeja. O histórico permite selecionar a data, o tipo de acontecimento e o equipamento. Os horários usam o fuso de São Paulo na Casa Verde.
 
 Valide a ausência de um terminal enquanto os outros permanecem conectados. Repita com vendas, tela apagada, troca de IP e perda geral da rede. Após as 24 horas, exporte o diagnóstico e registre o recebimento de cada push no celular.
