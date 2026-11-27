@@ -29,10 +29,11 @@ export async function runDailyReportCycle(){
  // a customer as a side effect of generating or opening a report.
  const automatic=process.env.MONITORIA_DAILY_REPORT_PUSH_ENABLED==="true";
  const testUser=process.env.MONITORIA_DAILY_REPORT_TEST_USER_ID?.trim();
+ const testOrg=process.env.MONITORIA_DAILY_REPORT_TEST_ORGANIZATION_ID?.trim();
  if(process.env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED!=="true"||(!automatic&&!testUser))return;
- if(!automatic&&(!testUser||!/^[0-9a-f-]{36}$/i.test(testUser)))return;
+ if(!automatic&&(!testUser||!testOrg||!/^[0-9a-f-]{36}$/i.test(testUser)||!/^[0-9a-f-]{36}$/i.test(testOrg)))return;
  // Pilot mode is one explicit internal account, never a customer broadcast.
- const delivery=await admin.rpc("daily_report_claim_delivery",{p_test_user:automatic?null:testUser});
+ const delivery=await admin.rpc("daily_report_claim_delivery",{p_test_user:automatic?null:testUser,p_test_org:automatic?null:testOrg});
  if(delivery.error)throw Error("report_delivery_claim_failed");
  if(!delivery.data)return;
  const d=delivery.data as Delivery;

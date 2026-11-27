@@ -17,7 +17,8 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  create table public.organizations(id uuid primary key,name text not null);
  create table public.organization_members(organization_id uuid references public.organizations(id) on delete cascade,user_id uuid,primary key(organization_id,user_id));
  create table public.sites(id uuid primary key default gen_random_uuid(),organization_id uuid,timezone text,created_at timestamptz default now());
- create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int,camera_id uuid,access_source text default 'subscription',period_starts_at timestamptz,capture_ends_at timestamptz);
+ create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int,camera_id uuid,access_source text default 'subscription',period_starts_at timestamptz,capture_ends_at timestamptz,trial_run_id uuid);
+ create table public.trial_runs(id uuid primary key,organization_id uuid,capture_started_at timestamptz,capture_ends_at timestamptz,exploration_ends_at timestamptz);
  create table public.camera_health_observations(organization_id uuid,camera_id uuid,captured_at timestamptz);
  create table public.pdv_legal_sync_checkpoints(organization_id uuid,branch_code text,status text,last_successful_at timestamptz);
  create table public.pdv_legal_sync_batches(organization_id uuid,branch_code text,state text,window_from timestamptz,window_to timestamptz);
@@ -69,6 +70,9 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  await db.query("insert into public.camera_health_observations values($1,$2,now()-interval '1 minute'),($3,$4,now()-interval '1 minute')",[org,device,other,session]);
  assert.equal(await scalar("select sum(camera_count)::int v from public.daily_report_observation_hours($1,array[$2]::uuid[],now()-interval '1 hour',now(),'America/Sao_Paulo')",[org,device]),1);
  assert.equal(await scalar("select count(*)::int v from public.daily_report_observation_hours($1,array[$2]::uuid[],now()-interval '1 hour',now(),'America/Sao_Paulo')",[org,session]),0);
+ await db.query("insert into public.trial_runs values($1,$2,now()-interval '2 hours',now()-interval '30 seconds',now()+interval '1 day')",[session,org]);
+ await db.query("update public.camera_entitlements set access_source='trial',trial_run_id=$1,period_starts_at=null,capture_ends_at=now()-interval '30 seconds' where organization_id=$2",[session,org]);
+ assert.equal(await scalar("select sum(camera_count)::int v from public.daily_report_observation_hours($1,array[$2]::uuid[],now()-interval '1 hour',now(),'America/Sao_Paulo')",[org,device]),1);
  stage="generation-claim";
  const job=await scalar<any>("select public.daily_report_claim_run() v");
  assert.equal(job.organizationId,org);assert.equal(await scalar("select public.daily_report_claim_run() v"),null);
@@ -77,11 +81,13 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['pdv'],true,true) v",[job.id,job.token]),false);
  stage="preferences";
  await db.query("insert into public.daily_report_preferences(organization_id,user_id,enabled,send_at) values($1,$2,true,'00:00')",[org,user]);
- assert.equal(await scalar("select public.daily_report_claim_delivery($1) v",[user2]),null);
+ assert.equal(await scalar("select public.daily_report_claim_delivery($1,$2) v",[user2,org]),null);
  stage="delivery-claim";
- const delivery=await scalar<any>("select public.daily_report_claim_delivery($1) v",[user]);assert.equal(delivery.organizationId,org);
+ assert.equal(await scalar("select public.daily_report_claim_delivery($1,$2) v",[user,other]),null);
+ await db.query("update private.aviso_pilot_allowlist set enabled=false where organization_id=$1",[org]);
+ const delivery=await scalar<any>("select public.daily_report_claim_delivery($1,$2) v",[user,org]);assert.equal(delivery.organizationId,org);
  assert.equal(delivery.bindings[0].subscription_id,sub);
- assert.equal(await scalar("select public.daily_report_claim_delivery($1) v",[user]),null);
+ assert.equal(await scalar("select public.daily_report_claim_delivery($1,$2) v",[user,org]),null);
  stage="revocation";
  await db.query("update public.daily_report_preferences set enabled=false where user_id=$1",[user]);
  assert.equal(await scalar("select public.daily_report_confirm_delivery($1,$2,$3,array[$4]::uuid[]) v",[job.id,user,delivery.token,sub]),false);
@@ -95,7 +101,7 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  await db.query("update public.daily_report_runs set updated_at=now()-interval '7 hours' where id=$1",[job.id]);
  const refresh=await scalar<any>("select public.daily_report_claim_run() v");assert.equal(refresh.id,job.id);
  assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['pdv'],true,true) v",[refresh.id,refresh.token]),true);
- assert.equal(await scalar("select public.daily_report_claim_delivery($1) v",[user]),null);
+ assert.equal(await scalar("select public.daily_report_claim_delivery($1,$2) v",[user,org]),null);
  stage="rls";
  await db.query("select set_config('test.uid',$1,false)",[user]);await db.exec("set role authenticated");
  assert.equal(await scalar("select count(*)::int v from public.daily_report_history($1)",[org]),1);

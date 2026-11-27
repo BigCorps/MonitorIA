@@ -6,7 +6,6 @@ import { reconcileGatewayBatch } from "@/src/avisos/gateway-client";
 import { runAdminPushTest } from "@/src/avisos/admin-push-test";
 import { avisoPilotRuntimeAuthorized } from "@/src/avisos/worker-state";
 import { syncPdvNoticeAuthorization } from "@/src/avisos/pdv-notice-authorization";
-import {runDailyReportCycle} from "@/src/daily-reports/worker";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -17,7 +16,6 @@ const response=(value:unknown,status=200)=>NextResponse.json(value,{status,heade
  * may trigger a send. Separate env, database, tenant, budget, rule and provider
  * gates must all pass. Default is OFF if any configuration is missing. */
 export async function GET(request:NextRequest){
- const started=Date.now();
  const secret=process.env.CRON_SECRET?.trim();
  if(!secret || secret.length<16 ||
   request.headers.get("authorization")!==`Bearer ${secret}`)return response({ok:false,error:"unauthorized"},401);
@@ -79,10 +77,6 @@ export async function GET(request:NextRequest){
   const result=await runAvisoBatch({db,enabled:true,delivery:true,transports,limit:10});
   if(paid && process.env.MONITORIA_AVISOS_RECONCILE_ENABLED==="true")
    await reconcileGatewayBatch({db,enabled:true,secret:hmac,limit:3});
-  // Only use spare worker budget; failures must not change existing Avisos.
-  if(Date.now()-started<15000&&process.env.MONITORIA_DAILY_REPORTS_ENABLED==="true"){
-   try{await runDailyReportCycle();}catch{console.warn("daily_report_cycle_unavailable");}
-  }
   console.info("avisos_pilot_worker_cycle",{status:result.status,processed:result.processed});
   return response({ok:true,...result});
  }catch{

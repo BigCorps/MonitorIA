@@ -67,9 +67,12 @@ language sql stable security definer set search_path='' as $$
  and d.revoked_at is null and d.expires_at>now() and d.user_id=b.user_id and d.organization_id=b.organization_id and d.generation=b.generation
  and (s.not_after is null or s.not_after>now()) and (not private.user_effective_mfa_required(s.user_id) or s.aal='aal2')
  and exists(select 1 from public.camera_entitlements e where e.organization_id=p_org and e.assistant_access_allowed)
- and exists(select 1 from private.aviso_pilot_allowlist p cross join private.aviso_runtime v where p.organization_id=p_org and p.enabled and v.singleton and v.delivery_enabled);
+ -- Report push has its own opt-in and production feature flag. Retain the
+ -- global provider kill switch and exact enrollment, but do not restrict
+ -- entitled users to the historic Avisos pilot allowlist.
+ and exists(select 1 from private.aviso_runtime v where v.singleton and v.delivery_enabled);
 $$;
-create or replace function public.daily_report_claim_delivery(p_test_user uuid default null)
+create or replace function public.daily_report_claim_delivery(p_test_user uuid default null,p_test_org uuid default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare job record; delivery public.daily_report_deliveries; token uuid:=gen_random_uuid(); bindings jsonb;
 begin
@@ -79,7 +82,7 @@ begin
  select q.report_id,q.organization_id,q.user_id,r.reference_date,r.modules,private.aviso_expected_push_origin(q.organization_id) origin into job
  from public.daily_report_receipts q join public.daily_report_runs r on r.id=q.report_id and r.organization_id=q.organization_id
  left join public.daily_report_preferences p on p.organization_id=q.organization_id and p.user_id=q.user_id
- where (p_test_user is null or q.user_id=p_test_user) and r.ready and r.expires_at>now() and r.reference_date=(now() at time zone r.timezone)::date-1
+ where ((p_test_user is null and p_test_org is null) or (p_test_user=q.user_id and p_test_org=q.organization_id)) and r.ready and r.expires_at>now() and r.reference_date=(now() at time zone r.timezone)::date-1
  and (now() at time zone r.timezone)::time>=coalesce(p.send_at,'08:00'::time)
  and coalesce(p.enabled,true) and (coalesce(p.include_empty_days,true) or r.has_activity)
  and not exists(select 1 from public.daily_report_deliveries d where d.report_id=q.report_id and d.user_id=q.user_id)
@@ -116,8 +119,8 @@ begin
  return found;
 end $$;
 revoke all on function private.daily_report_push_bindings(uuid,uuid) from public,anon,authenticated;
-revoke all on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
-grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) to service_role;
+revoke all on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid,uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
+grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid,uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) to service_role;
 -- Service-only, read-only observations: count cameras with evidence in each
 -- local clock hour. No claim of full monitoring or zero movement.
 create or replace function public.daily_report_observation_hours(p_org uuid,p_camera_ids uuid[],p_from timestamptz,p_to timestamptz,p_timezone text)
@@ -132,7 +135,9 @@ language sql stable security invoker set search_path='' as $observation$
  and h.captured_at>=p_from and h.captured_at<p_to
  and e.assistant_access_allowed and e.metadata_retention_days>0
  and h.captured_at>=now()-e.metadata_retention_days*interval '1 day'
- and (e.access_source<>'trial' or (h.captured_at>=e.period_starts_at and h.captured_at<e.capture_ends_at))
+ and (e.access_source<>'trial' or exists(select 1 from public.trial_runs tr
+  where tr.id=e.trial_run_id and tr.organization_id=p_org and tr.exploration_ends_at>now()
+  and h.captured_at>=tr.capture_started_at and h.captured_at<tr.capture_ends_at))
  group by 1 order by 1
 $observation$;
 revoke all on function public.daily_report_observation_hours(uuid,uuid[],timestamptz,timestamptz,text) from public,anon,authenticated;

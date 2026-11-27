@@ -70,13 +70,31 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const cameraRows=camerasRes.data.filter(c=>c.source_kind==="live_camera");
  if(scope.site&&!sites.some(s=>s.id===scope.site))return null;
  if(scope.camera&&!cameraRows.some(c=>c.id===scope.camera&&(!scope.site||c.site_id===scope.site)))return null;
- const selectedSite=scope.site??cameraRows.find(c=>c.id===scope.camera)?.site_id;
+ const selectedSite=scope.site||cameraRows.find(c=>c.id===scope.camera)?.site_id;
  const timezone=String(sites.find(s=>s.id===selectedSite)?.timezone??sites[0]!.timezone??"America/Sao_Paulo");
  const now=new Date().toISOString(),date=scope.date??previousReportDay(now,timezone);
  if(!isReportDate(date)||date>reportLocalDay(now,timezone)||scope.branch&&scope.branch.length>100||scope.terminal&&scope.terminal.length>100)return null;
  const from=dateOnlyToIso(date,timezone),to=dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
  if(!from||!to||Date.parse(from)>=Date.parse(to))return null;
  const day={date,timezone}, rights=new Map(entitlements.data.map(e=>[String(e.camera_id),e]));
+ // The entitlement resolver intentionally leaves period_starts_at null
+ // during trial exploration. Restore only the authorized trial's actual
+ // capture start; never extend its capture or exploration window.
+ const trialIds=[...new Set(entitlements.data.filter(e=>e.assistant_access_allowed===true&&e.access_source==="trial"&&e.trial_run_id).map(e=>String(e.trial_run_id)))];
+ if(trialIds.length){
+  const trials=await createAdminClient().from("trial_runs").select("id,capture_started_at,capture_ends_at,exploration_ends_at")
+   .eq("organization_id",organization.id).in("id",trialIds).limit(501);
+  if(trials.error||!trials.data)return null;
+  const trialById=new Map(trials.data.map(t=>[String(t.id),t]));
+  for(const e of rights.values()){
+   if(e.access_source!=="trial")continue;
+   const t=trialById.get(String(e.trial_run_id));
+   if(!t?.capture_started_at||!t.capture_ends_at||!t.exploration_ends_at||Date.parse(t.exploration_ends_at)<=Date.parse(now)){
+    e.assistant_access_allowed=false;continue;
+   }
+   e.period_starts_at=t.capture_started_at;e.capture_ends_at=t.capture_ends_at;
+  }
+ }
  const visible=cameraRows.filter(c=>{
    const e=rights.get(String(c.id));
    const days=Number(e?.metadata_retention_days);
