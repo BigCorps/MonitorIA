@@ -17,7 +17,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare c record; r public.daily_report_runs; token uuid:=gen_random_uuid();
 begin
  perform private.require_monitoria_service_role();
- delete from public.daily_report_runs where id in(select id from public.daily_report_runs r where r.expires_at<=now() or not exists(select 1 from public.camera_entitlements e where e.organization_id=r.organization_id and e.assistant_access_allowed) limit 100);
+ delete from public.daily_report_runs where id in(select expired.id from public.daily_report_runs expired where expired.expires_at<=now() or not exists(select 1 from public.camera_entitlements e where e.organization_id=expired.organization_id and e.assistant_access_allowed) limit 100);
  select o.id,o.name,s.timezone,(now() at time zone s.timezone)::date-1 as day
  into c from public.organizations o
  cross join lateral(select s.timezone from public.sites s where s.organization_id=o.id order by s.created_at,s.id limit 1)s

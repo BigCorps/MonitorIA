@@ -8,6 +8,7 @@ const device="00000000-0000-4000-8000-000000000005",session="00000000-0000-4000-
 const app="1cb0d906-83af-45b4-9763-38e4cc01cf4e";
 test("daily report SQL: isolated tenants, fiscal coverage, default schedule, late refresh and at-most-once delivery",async()=>{
  const db=new PGlite();
+ let stage="fixture";
  const scalar=async<T=any>(sql:string,params:any[]=[])=>{const r=await db.query<{v:T}>(sql,params);return r.rows[0]?.v;};
  try{
  await db.exec(`
@@ -46,20 +47,27 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  insert into public.pdv_legal_sync_batches values ('${org}','B','committed','2026-11-25T03:00:00Z','2026-11-25T15:00:00Z'),('${org}','B','committed','2026-11-25T15:00:00Z','2026-11-26T03:00:00Z');
  select set_config('test.role','service_role',false);
  `);
+ stage="migrations";
  for(const file of ["20261127004100_daily_report_state.sql","20261127010000_daily_report_worker.sql"])await db.exec(readFileSync(new URL("../supabase/migrations/"+file,import.meta.url),"utf8"));
+ stage="fiscal-coverage";
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[org]),true);
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[other]),false);
  await db.exec("delete from public.pdv_legal_sync_batches where window_to='2026-11-26T03:00:00Z'");
  assert.equal(await scalar("select public.daily_report_fiscal_coverage($1,array['B'],'2026-11-25T03:00:00Z','2026-11-26T03:00:00Z') v",[org]),false);
+ stage="generation-claim";
  const job=await scalar<any>("select public.daily_report_claim_run() v");
  assert.equal(job.organizationId,org);assert.equal(await scalar("select public.daily_report_claim_run() v"),null);
+ stage="generation-finish";
  assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['pdv'],true,true) v",[job.id,job.token]),true);
  assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['pdv'],true,true) v",[job.id,job.token]),false);
+ stage="preferences";
  await db.query("insert into public.daily_report_preferences(organization_id,user_id,enabled,send_at) values($1,$2,true,'00:00')",[org,user]);
  assert.equal(await scalar("select public.daily_report_claim_delivery($1) v",[user2]),null);
+ stage="delivery-claim";
  const delivery=await scalar<any>("select public.daily_report_claim_delivery($1) v",[user]);assert.equal(delivery.organizationId,org);
  assert.equal(delivery.bindings[0].subscription_id,sub);
  assert.equal(await scalar("select public.daily_report_claim_delivery($1) v",[user]),null);
+ stage="revocation";
  await db.query("update public.daily_report_preferences set enabled=false where user_id=$1",[user]);
  assert.equal(await scalar("select public.daily_report_confirm_delivery($1,$2,$3,array[$4]::uuid[]) v",[job.id,user,delivery.token,sub]),false);
  await db.query("update public.daily_report_preferences set enabled=true where user_id=$1",[user]);
@@ -68,19 +76,26 @@ test("daily report SQL: isolated tenants, fiscal coverage, default schedule, lat
  await db.query("update public.aviso_push_bindings set revoked_at=null where user_id=$1",[user]);
  assert.equal(await scalar("select public.daily_report_confirm_delivery($1,$2,$3,array[$4]::uuid[]) v",[job.id,user,delivery.token,sub]),true);
  assert.equal(await scalar("select public.daily_report_finish_delivery($1,$2,$3,'accepted',$4) v",[job.id,user,delivery.token,sub]),true);
+ stage="refresh";
  await db.query("update public.daily_report_runs set updated_at=now()-interval '7 hours' where id=$1",[job.id]);
  const refresh=await scalar<any>("select public.daily_report_claim_run() v");assert.equal(refresh.id,job.id);
  assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['pdv'],true,true) v",[refresh.id,refresh.token]),true);
  assert.equal(await scalar("select public.daily_report_claim_delivery($1) v",[user]),null);
+ stage="rls";
  await db.query("select set_config('test.uid',$1,false)",[user]);await db.exec("set role authenticated");
  assert.equal(await scalar("select count(*)::int v from public.daily_report_history($1)",[org]),1);
  assert.equal(await scalar("select count(*)::int v from public.daily_report_history($1)",[other]),0);
  await assert.rejects(db.query("select * from public.daily_report_runs"));
  await assert.rejects(db.query("select public.daily_report_claim_delivery()"));
  await assert.rejects(db.query("insert into public.daily_report_preferences(organization_id,user_id) values($1,$2)",[other,user2]));
+ stage="cascade";
  await db.exec("reset role");
  await db.query("delete from public.organizations where id=$1",[org]);
  assert.equal(await scalar("select count(*)::int v from public.daily_report_runs"),0);
  assert.equal(await scalar("select count(*)::int v from public.daily_report_deliveries"),0);
+ }catch(err){
+ const e=err as {code?:unknown};
+ console.log("daily-report-fixture-stage="+stage+" sqlstate="+(typeof e.code==="string"&&/^[A-Z0-9]{5}$/.test(e.code)?e.code:"other"));
+ throw err;
  }finally{await db.close();}
 });
