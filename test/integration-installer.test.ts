@@ -5,6 +5,7 @@ import {
   resolveIntegrationWindowsInstaller,
   INTEGRATION_WINDOWS_INSTALLER_URL,
   INTEGRATION_ANDROID_APK_URL,
+  integrationAndroidInstallerUrl,
   type IntegrationInstallerDependencies,
 } from "../src/lib/integration-installer-policy";
 
@@ -75,10 +76,11 @@ test("Android preview uses the same server authorization and a pinned APK target
   const route = readFileSync("app/api/installer/integration/android/route.ts", "utf8");
   assert.match(route, /await getIntegrationWindowsInstaller\(\)/);
   assert.match(route, /result.status === "available"/);
-  assert.match(route, /NextResponse.redirect\(INTEGRATION_ANDROID_APK_URL,/);
+  assert.match(route, /NextResponse.redirect\(integrationAndroidInstallerUrl\(\),/);
   assert.match(route, /private, no-store/);
   assert.match(route, /Vary: "Cookie"/);
   assert.doesNotMatch(route, /searchParams|request\.url|releases\/latest|fetch\(/);
+  assert.equal(integrationAndroidInstallerUrl(), INTEGRATION_ANDROID_APK_URL);
   assert.equal(INTEGRATION_ANDROID_APK_URL,
     "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/android-preview-c37ddd359b60-44767619565/MonitorIA-Android-Preview-0.2.11-private-c37ddd359b60.apk");
 });

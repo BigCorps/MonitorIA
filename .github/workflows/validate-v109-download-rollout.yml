@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Verify rollout and Android policy without production secrets
+      - name: Verify rollout, scoped cloud intake and Android policy without production secrets
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund

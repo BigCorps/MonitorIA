@@ -268,13 +268,18 @@ test("trial choices of 24 hours and 60 minutes remain untouched", () => {
   assert.match(timeline, /24 horas com 1 câmera ou 60 minutos com até 6 câmeras/);
 });
 
-test("dual route front-end has no backend, payment, trial start or Agent dependency", () => {
+test("dual route front-end permits only the scoped cloud intake, not payment, trial start or Agent dependencies", () => {
   for (const source of dualRouteSources) {
     assert.doesNotMatch(source, /from ["'][^"']*supabase|createAdminClient|server-only|"use server"/i);
     assert.doesNotMatch(source, /commercial-choice\/actions|trial\/.*actions|startTrial|start_trial|choose_standard/i);
     assert.doesNotMatch(source, /billing|infinitepay|checkout|payment/i);
     assert.doesNotMatch(source, /from "@\/agent|from "\.\.\/agent/);
-    assert.doesNotMatch(source, /fetch\(/);
+    // The already deployed cloud intake has one scoped first-party POST.
+    // All other fetches remain forbidden in this front-end contract.
+    const reviewed = source === assistant
+      ? source.replace('fetch("/api/onboarding/cloud-assisted", {', 'reviewedCloudIntake({')
+      : source;
+    assert.doesNotMatch(reviewed, /fetch\(/);
   }
 });
 
