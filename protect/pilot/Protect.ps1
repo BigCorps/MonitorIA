@@ -24,7 +24,24 @@ if ($Mode -eq 'Pair') {
         $protected = ConvertTo-SecureString $paired.token -AsPlainText -Force | ConvertFrom-SecureString
         Save-Json $protected $secretFile
     } catch {
-        throw 'Não foi possível conectar os avisos. Confira se o código é da Casa Verde, ainda está válido e foi gerado pela conta que ativou os avisos no celular.'
+        $httpStatus = 0
+        if ($_.Exception.Response) { $httpStatus = [int]$_.Exception.Response.StatusCode }
+        $reason = switch ($httpStatus) {
+            { $_ -in 301, 302, 303, 307, 308, 401, 403 } { 'preview_access_required'; break }
+            404 { 'pairing_code_rejected' }
+            429 { 'too_many_attempts' }
+            503 { 'backend_unavailable' }
+            default { 'connection_failed' }
+        }
+        $entry = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = 'pairing_failed'; reason = $reason; httpStatus = $httpStatus }
+        Add-Content -LiteralPath (Join-Path $root 'tests.jsonl') -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
+        switch ($reason) {
+            'preview_access_required' { throw 'O servidor de homologação pediu autenticação antes de receber o código. O código não foi usado.' }
+            'pairing_code_rejected' { throw 'O código foi recusado. Gere um novo código para a Casa Verde com a conta que ativou os avisos.' }
+            'too_many_attempts' { throw 'Muitas tentativas recentes. Aguarde alguns minutos antes de tentar novamente.' }
+            'backend_unavailable' { throw 'O servidor de homologação está indisponível. O código não pôde ser confirmado.' }
+            default { throw 'Não foi possível confirmar a conexão dos avisos. Salve o diagnóstico para verificar o erro.' }
+        }
     }
     return
 }

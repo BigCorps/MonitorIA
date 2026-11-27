@@ -134,7 +134,7 @@ $labels = @{
     test = 'Teste de aviso solicitado'; push_accepted = 'Aviso aceito pelo serviço'
     monitor_gap = 'Intervalo sem atualização'; monitor_started = 'Monitoramento iniciado'
     address_updated = 'Conexão encontrada após mudança de endereço'
-    push_requested = 'Aviso solicitado'; push_backend_accepted = 'Aviso aceito pelo backend'; push_failed = 'Falha no envio do aviso'
+    pairing_failed = 'Falha na conexão dos avisos'; push_requested = 'Aviso solicitado'; push_backend_accepted = 'Aviso aceito pelo backend'; push_failed = 'Falha no envio do aviso'
     internal_error = 'Falha interna de verificação'; presence_reconfirmed = 'Presença confirmada'
     reactivated = 'Proteção reativada'; removed = 'Equipamento removido'
 }
@@ -206,7 +206,7 @@ function Refresh-View {
                     $matches = switch ($eventType.SelectedIndex) {
                         1 { $event.kind -in @('checking','absent','returned','presence_reconfirmed') }
                         2 { $event.kind -in @('interrupted','resumed','monitor_gap') }
-                        3 { $event.kind -like 'push_*' -or $event.kind -eq 'test' }
+                        3 { $event.kind -like 'push_*' -or $event.kind -in @('test','pairing_failed') }
                         4 { $event.kind -in @('paused','reactivated') }
                         default { $true }
                     }
