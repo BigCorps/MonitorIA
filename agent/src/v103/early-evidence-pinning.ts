@@ -582,7 +582,7 @@ async function buildFromPinnedSources(
 
     try {
       const info = await stat(full);
-      if (info.size <= 0) continue;
+      if (info.size <= 0 || info.size !== segment.bytes) continue;
 
       selected.push({
         path: full,
@@ -596,6 +596,16 @@ async function buildFromPinnedSources(
     }
   }
 
+  // Uma cópia parcial não deve impedir o uso de segmentos fechados ainda
+  // presentes no ring. Deduplicar pela identidade física do segmento.
+  const byName = new Map(selected.map(segment => [segment.name, segment]));
+  const live = await timelineSegments(timeline).catch(() => []);
+  for (const segment of live) {
+    if (!segmentBelongsToEventWindowV103(segment, startMs, endMs)) continue;
+    const previous = byName.get(segment.name);
+    if (!previous || segment.bytes > previous.bytes) byName.set(segment.name, segment);
+  }
+  selected.splice(0, selected.length, ...byName.values());
   selected.sort(
     (left, right) =>
       left.startedAt - right.startedAt,
