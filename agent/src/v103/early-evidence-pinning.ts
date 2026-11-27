@@ -17,6 +17,7 @@ import {
   type TimelineClipRequest,
 } from "../v102/timeline.js";
 import { protectVideoFiles } from "../v102/disk-budget.js";
+import { closedSegmentsV103 } from "./timeline-segment-timing.js";
 
 type TimelineSegmentLike = {
   path: string;
@@ -197,9 +198,15 @@ async function timelineSegments(
       | TimelineSegmentLike[]
       | undefined;
 
-  return Array.isArray(segments)
-    ? segments
-    : [];
+  if (!Array.isArray(segments)) return [];
+  // A pausa entre gravações não prova que o muxer fechou o TS. Copiar o
+  // último arquivo aberto fixa uma versão truncada que nunca será atualizada.
+  const directory = String((timeline as any).directory ?? "");
+  if (!directory) return [];
+  const names = (await readdir(directory, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name.endsWith(".ts"))
+    .map(entry => entry.name);
+  return closedSegmentsV103(segments, names);
 }
 
 function scheduleExpiry(
@@ -312,7 +319,7 @@ async function pinThrough(
   );
 
   for (const segment of selected) {
-    const key = `${segment.startedAt}:${segment.name}`;
+    const key = segment.name;
     if (session.copied.has(key)) continue;
 
     const destination = path.join(
@@ -329,6 +336,10 @@ async function pinThrough(
         destination,
       );
       const info = await stat(destination);
+      if (info.size !== segment.bytes || info.size <= 0) {
+        await rm(destination, { force: true });
+        throw new Error("v109_pin_source_changed_during_copy");
+      }
 
       const pinned: PinnedSegment = {
         file: path.basename(destination),
