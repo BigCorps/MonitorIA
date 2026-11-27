@@ -109,7 +109,7 @@ async function RollingActivityCard({organizationId}:{organizationId:string}) {
               <small>{h.label}</small>
             </div>)}
           </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis.</p>}
-          {available&&partial?<p style={{fontSize:12,margin:"2px 0"}}>Vendas encontradas; sincronização completa ainda não confirmada.</p>:null}
+          {available&&partial?<p style={{fontSize:12,margin:"2px 0"}}>*Vendas registradas por hora.</p>:null}
         </div>;
       })}
     </section>
