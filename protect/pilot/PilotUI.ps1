@@ -387,7 +387,7 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = '0.4.0'
+            version = '0.4.1'
             parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 4; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
             devices = @(foreach ($reading in $status.devices) {
                 @{ id = $reading.device; status = $reading.status; absentSeconds = $reading.absentAfter

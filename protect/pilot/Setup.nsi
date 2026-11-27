@@ -11,10 +11,10 @@ ShowInstDetails nevershow
 Icon "..\..\installer\monitoria.ico"
 UninstallIcon "..\..\installer\monitoria.ico"
 
-VIProductVersion "0.4.0.0"
+VIProductVersion "0.4.1.0"
 VIAddVersionKey "ProductName" "MonitorIA Protect - Piloto"
 VIAddVersionKey "FileDescription" "Instalador experimental do MonitorIA Protect"
-VIAddVersionKey "FileVersion" "0.4.0"
+VIAddVersionKey "FileVersion" "0.4.1"
 VIAddVersionKey "LegalCopyright" "BigCorps"
 
 Page instfiles

@@ -14,7 +14,7 @@ $null = New-Item -ItemType Directory -Force $root
 $statusFile = Join-Path $root 'status.json'
 $events = Join-Path $root $(if ($Mode -eq 'TestPush') { 'tests.jsonl' } else { 'events.jsonl' })
 $secretFile = Join-Path $root 'pairing.txt'
-$pilotApi = 'https://monitoria-git-feature-monitoria-protect-ithiels-projects.vercel.app/api/protect/pilot'
+$pilotApi = 'https://monitoria-protect-casa-verde.vercel.app/api/protect/pilot'
 if ($Mode -eq 'Pair') {
     if ($PairingCode -notmatch '^[A-Za-z0-9-]{8,40}$') { throw 'Use o código de conexão da Casa Verde gerado no painel da MonitorIA.' }
     try {
