@@ -44,7 +44,7 @@ OutputBaseFilename=MonitorIA-Store-Setup
 OutputBaseFilename=MonitorIA-Setup
 #endif
 
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
 ; O pacote Windows inclui runtime Node adicional. Evitar OOM no runner Windows.
@@ -80,7 +80,7 @@ SetupIconFile=monitoria.ico
 ; Restart Manager should force-close locked MonitorIA files during upgrade,
 ; but must not relaunch the OLD tray because [Run] already launches it after.
 ; Do not change Store packaging or prior version behavior.
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifndef StoreBuild
 CloseApplications=force
 RestartApplications=no
@@ -94,7 +94,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Source: "..\agent\dist\monitoria-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\monitoria-dpapi.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\monitoria-service.exe"; DestDir: "{app}"; Flags: ignoreversion
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
 Source: "monitoria-service.xml"; DestDir: "{app}"; Flags: ignoreversion; Check: not NeedsNodeLegacy
@@ -157,7 +157,7 @@ const
   SAIDA_CAMERA_NAO_CONFIGURADA = 8;
   SAIDA_ENTRADA_INVALIDA = 9;
 
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
 function IsProcessorFeaturePresent(Feature: Integer): Boolean;
@@ -222,7 +222,7 @@ var
 begin
   Result := '';
 
-#if AppVersion == "1.0.5" || AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.5" || AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
   TrayClosed := False;
   { Antes de substituir o executavel do tray, encerra-lo. Parar apenas o
     WinSW nao encerra o companion que roda na sessao do usuario. Foi isso que
@@ -348,7 +348,7 @@ var
   ResultCode: Integer;
 begin
   Result := Exec(
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
     AgentExecPath(),
@@ -443,7 +443,7 @@ begin
 
   try
     if not Exec(
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
       AgentExecPath(),
@@ -507,7 +507,7 @@ begin
   if CurStep <> ssPostInstall then
     Exit;
 
-#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8"
+#if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
 #ifdef WindowsLegacyCompat
 #ifndef StoreBuild
   if NeedsNodeLegacy() and (not AgentCheck('self-test')) then

@@ -1,0 +1,75 @@
+name: MonitorIA v109 Inno unsigned packaging preflight
+on:
+  push:
+    branches: [codex/agent-v109-stability]
+    paths: ['.github/workflows/check-v109-inno-unsigned.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v109-inno-unsigned-preflight
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.actor == 'BigCorps' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 339046a946a884d898fb9120c7e109b4c5798c35
+          path: private-src
+          persist-credentials: false
+      - name: Recover exact qualified Windows archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo=BigCorps/MonitorIA-Downloads
+          gh api "repos/$repo/releases/461053793" | jq -e '.draft and .published_at==null and any(.assets[];.id==802016333 and .digest=="sha256:096e1f3d97f9c8b4f96f908b3d7b6bb7a235568492eec98d450575a26b8ea5b0")' >/dev/null
+          gh api "repos/$repo/releases/assets/802016333" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/windows-qualified.tar.gz"
+          printf '%s  %s\n' 096e1f3d97f9c8b4f96f908b3d7b6bb7a235568492eec98d450575a26b8ea5b0 "$RUNNER_TEMP/windows-qualified.tar.gz" | sha256sum -c
+      - name: Restore compiled inputs and reviewed installer overlay
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = Join-Path $env:RUNNER_TEMP 'v109-inno'
+          New-Item -ItemType Directory $stage | Out-Null
+          tar -xzf "$env:RUNNER_TEMP/windows-qualified.tar.gz" -C $stage
+          New-Item -ItemType Directory private-src/agent/dist -Force | Out-Null
+          Copy-Item "$stage/build" -Destination private-src -Recurse -Force
+          Copy-Item "$stage/agent/dist/*" -Destination private-src/agent/dist -Force
+          Copy-Item -LiteralPath installer/monitoria.iss -Destination private-src/installer/monitoria.iss -Force
+          if ((Get-FileHash installer/monitoria.iss).Hash -ne (Get-FileHash private-src/installer/monitoria.iss).Hash) { throw 'Installer overlay mismatch' }
+      - name: Compile both Inno installers without signer or release credentials
+        working-directory: private-src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe","$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Inno install failed' }; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $failed = $false
+          foreach ($name in @('monitoria-store-v109.iss','monitoria-service-v109.iss')) {
+            Write-Host "Starting unsigned compiler: $name"
+            $log = Join-Path $env:RUNNER_TEMP "$name.log"
+            & $iscc "installer/$name" *> $log
+            if ($LASTEXITCODE -ne 0) {
+              $failed = $true
+              # No signing or publishing secrets are supplied to this step.
+              Get-Content $log | Where-Object { $_ -match 'Error on line|Error:|Compile aborted|not enough memory|No files found matching|Compiler Error' } | Select-Object -Last 12 | ForEach-Object { Write-Host $_ }
+              Write-Host "::error::Unsigned Inno compile failed: $name"
+            } else { Write-Host "Passed unsigned compiler: $name" }
+          }
+          if ($failed) { throw 'Unsigned installer compilation failed' }
+          if (!(Test-Path dist/MonitorIA-Setup.exe) -or !(Test-Path dist-store-v103/MonitorIA-Store-Setup.exe)) { throw 'Missing unsigned installer output' }
+          echo 'Both installer definitions compiled; no signature, install, release or distribution performed.'
+      - if: always()
+        run: |
+          Remove-Item private-src,"$env:RUNNER_TEMP/v109-inno","$env:RUNNER_TEMP/windows-qualified.tar.gz" -Recurse -Force -ErrorAction SilentlyContinue

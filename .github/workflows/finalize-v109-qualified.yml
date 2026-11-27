@@ -93,6 +93,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           if ((git -C private-src rev-parse HEAD).Trim() -ne $env:SOURCE_SHA) { throw 'Source SHA mismatch' }
+          # The qualified runtime bytes stay pinned. Apply only the reviewed
+          # installer-layer fix; the signing workflow SHA identifies this overlay.
+          Copy-Item -LiteralPath installer/monitoria.iss -Destination private-src/installer/monitoria.iss -Force
+          if ((Get-FileHash installer/monitoria.iss).Hash -ne (Get-FileHash private-src/installer/monitoria.iss).Hash) { throw 'Installer overlay mismatch' }
           $stage = Join-Path $env:RUNNER_TEMP 'qualified/staging'
           $archive = Join-Path $env:RUNNER_TEMP 'qualified/windows-components-1.0.9.tar.gz'
           New-Item -ItemType Directory -Path $stage | Out-Null
@@ -182,6 +186,14 @@ jobs:
               'missing-path' = 'Cannot find path|could not find a part of the path|The system cannot find the file'
               'self-test-failed' = 'self.test.{0,40}(failed|failure)'
             }
+            # Exact Inno location, without printing raw commands or secret-bearing text.
+            $inno = [regex]::Match($raw,'(?im)Error on line\s+(\d+)\s+in\s+[^\r\n]*?([a-z0-9_-]+\.iss)')
+            if ($inno.Success) {
+              Write-Host "Inno diagnostic: file=$($inno.Groups[2].Value); line=$($inno.Groups[1].Value)"
+            }
+            if ($raw -match '(?i)out of memory|not enough memory|cannot allocate memory') { Write-Host 'Inno diagnostic: memory allocation' }
+            if ($raw -match '(?i)SignTool.{0,80}(failed|error)|signing failed|signing tool failed') { Write-Host 'Inno diagnostic: signing callback failed' }
+            if ($raw -match '(?i)No files found matching|Source file.{0,80}does not exist') { Write-Host 'Inno diagnostic: missing source file' }
             $matched = @($diagnostics.Keys | Where-Object { $raw -match $diagnostics[$_] })
             $reason = if ($matched.Count) { $matched -join ',' } else { 'unclassified; raw log suppressed to protect credentials' }
             Write-Host "::error::Windows stage=$stage; diagnostics=$reason"
