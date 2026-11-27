@@ -43,10 +43,13 @@ test("Protect targets only verified OneSignal IDs and requires a Meta message re
     const body = JSON.parse(String(request?.body));
     assert.deepEqual(body.include_subscription_ids, [subscription]);
     assert.equal(body.app_id, app);
-    assert.match(body.web_url, /\/protect\/central\?event=/);
+    assert.match(body.web_url, /^https:\/\/monitoria-protect-qa-ithiels-projects\.vercel\.app\/protect\/central\?event=/);
     return Response.json({ id: receipt });
   };
-  assert.deepEqual(await sendProtectNotification(push, { MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED: "true", ONESIGNAL_STANDARD_REST_API_KEY: "fixture" }, confirmPush),
+  const key = { MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED: "true", ONESIGNAL_STANDARD_REST_API_KEY: "fixture" };
+  assert.equal((await sendProtectNotification(push, key, confirmPush)).state, "rejected");
+  assert.deepEqual(await sendProtectNotification(push, { ...key,
+    MONITORIA_PROTECT_ALERTS_PREVIEW_URL: "https://monitoria-protect-qa-ithiels-projects.vercel.app" }, confirmPush),
     { state: "accepted", receipt });
 
   const confirmWhatsapp: typeof fetch = async (url, request) => {
