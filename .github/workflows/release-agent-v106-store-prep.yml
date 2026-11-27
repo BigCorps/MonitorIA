@@ -8,6 +8,10 @@ on:
       - ".github/workflows/release-agent-v106-store-prep.yml"
   workflow_dispatch:
     inputs:
+      v109_finalize_qualified:
+        description: Finalize qualified v109 Windows, Linux and PDV drafts using existing private keys (no rebuild).
+        type: boolean
+        default: false
       windows_247_only:
         description: Sign and test the Windows 24/7 candidate in a private draft.
         type: boolean
@@ -30,9 +34,14 @@ env:
   WINSW_SHA256: "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f"
 
 jobs:
+  v109-finalize-qualified:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.event.repository.private == true && inputs.v109_finalize_qualified == true
+    uses: ./.github/workflows/finalize-v109-qualified.yml
+    secrets: inherit
+
   v109-signing-preflight:
     name: MonitorIA 1.0.9 — verify existing private signing bindings only
-    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.event.repository.private == true
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.event.repository.private == true && !inputs.v109_finalize_qualified
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -1,0 +1,153 @@
+name: Finalize exact qualified MonitorIA 1.0.9 candidates in private repository
+on:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: monitoria-v109-private-finalize
+  cancel-in-progress: false
+env:
+  SOURCE_SHA: 339046a946a884d898fb9120c7e109b4c5798c35
+jobs:
+  preflight:
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.event_name == 'workflow_dispatch' && github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm original signing key and draft access
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for binding in GH_TOKEN MANIFEST_SIGNING_KEY_B64 TRUSTED_RELEASE_FINGERPRINT; do
+            [[ -n "${!binding}" ]] || { echo "::error::Missing binding: $binding"; exit 1; }
+          done
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$MANIFEST_SIGNING_KEY_B64" | base64 -d > "$key"
+          [[ "$(openssl pkey -in "$key" -passin pass: -pubout -outform DER | sha256sum | cut -d' ' -f1)" == "$TRUSTED_RELEASE_FINGERPRINT" ]]
+          [[ "$(gh api repos/BigCorps/MonitorIA-Downloads --jq .private)" == false ]]
+          for release in 461053793 461053022 461053024 461056387; do
+            [[ "$(gh api "repos/BigCorps/MonitorIA-Downloads/releases/$release" --jq .draft)" == true ]]
+          done
+          echo "Trusted key and qualified drafts verified."
+  manifests:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [linux-x64, linux-arm64, android-pdv]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Recover exact qualified bytes
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: bash scripts/finalize-v109-qualified.sh fetch ${{ matrix.channel }} "$RUNNER_TEMP/qualified"
+      - name: Sign existing package manifest and stage final draft
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash scripts/finalize-v109-qualified.sh sign ${{ matrix.channel }} "$RUNNER_TEMP/qualified"
+  windows:
+    needs: preflight
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: private-src
+          persist-credentials: false
+      - name: Recover exact compiled Windows inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: bash scripts/finalize-v109-qualified.sh fetch windows "$RUNNER_TEMP/qualified"
+      - name: Restore compiled components and verify baseline signatures
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git -C private-src rev-parse HEAD).Trim() -ne $env:SOURCE_SHA) { throw 'Source SHA mismatch' }
+          $stage = Join-Path $env:RUNNER_TEMP 'qualified/staging'
+          $archive = Join-Path $env:RUNNER_TEMP 'qualified/windows-components-1.0.9.tar.gz'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          tar -xzf $archive -C $stage
+          foreach ($name in @('build','sign-stage','agent/dist','baselines')) {
+            if (!(Test-Path "$stage/$name")) { throw 'Missing qualified component directory' }
+          }
+          $work = Join-Path $env:RUNNER_TEMP 'monitoria-v109-windows'
+          New-Item -ItemType Directory -Path $work,private-src/agent/dist -Force | Out-Null
+          Copy-Item "$stage/build","$stage/sign-stage" -Destination private-src -Recurse -Force
+          Copy-Item "$stage/agent/dist/*" -Destination private-src/agent/dist -Force
+          $hashes = @{
+            'windows-baseline.exe'='6cd19ac020c4978b397b5dd8b28424994a0df3be0e76b9a96131b03adc045191'
+            'windows-108-baseline.exe'='097d0feb77cc0ed66516e2ff931f508969c58afc03aec967a580579d44ee98c6'
+            'store-baseline.exe'='bd63a27427ec2ac87601a931ab2f89ca29481af0a0badc16fd1bcecca62d9e6c'
+          }
+          foreach ($name in $hashes.Keys) {
+            $file = "$stage/baselines/$name"
+            if ((Get-FileHash $file).Hash -ne $hashes[$name]) { throw 'Upgrade baseline hash mismatch' }
+            $sig = Get-AuthenticodeSignature $file
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Upgrade baseline signature invalid' }
+            Copy-Item $file -Destination $work
+          }
+      - uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b
+        with:
+          command: --version
+          environment_name: PROD
+      - name: Sign compiled components, build installers and verify native upgrades
+        working-directory: private-src
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in @('ESIGNER_USERNAME','ESIGNER_PASSWORD','ESIGNER_CREDENTIAL_ID','ESIGNER_TOTP_SECRET')) {
+            if (![Environment]::GetEnvironmentVariable($name)) { throw "Missing signing binding: $name" }
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'v109-private-sign.log'
+          try {
+            & {
+              $env:GITHUB_WORKSPACE = (Get-Location).Path
+              $env:MONITORIA_SIGN_CONTEXT = 'windows-components-v109'
+              New-Item -ItemType Directory sign-stage-signed | Out-Null
+              foreach ($name in @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe','monitoria-desktop.exe','monitoria-store-launcher.exe')) {
+                Copy-Item "sign-stage/$name" "sign-stage-signed/$name"
+                & pwsh -NoProfile -NonInteractive -File ./scripts/sign-inno-authenticode.ps1 "sign-stage-signed/$name"
+                if ($LASTEXITCODE -ne 0) { throw 'Component signature failed' }
+              }
+              & pwsh -NoProfile -NonInteractive -File ./scripts/release-agent-v107-windows.ps1 package -ReleaseVersion 1.0.9
+              if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+              foreach ($name in @('MonitorIA-Setup.exe','MonitorIA-Store-Setup.exe')) {
+                $sig = Get-AuthenticodeSignature "release-windows/$name"
+                if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Final signature invalid' }
+              }
+              Copy-Item "$env:RUNNER_TEMP/qualified/QUALIFICATION.json" release-windows/
+            } *> $log
+          } catch { throw 'Private Windows signing, packaging or native upgrade validation failed.' }
+          finally { Remove-Item $log -Force -ErrorAction SilentlyContinue }
+      - name: Sign final manifests and stage draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash scripts/finalize-v109-qualified.sh sign windows private-src/release-windows
