@@ -6,6 +6,10 @@ on:
         type: boolean
         required: false
         default: false
+      windows_only:
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -42,6 +46,7 @@ jobs:
           echo "Trusted key and qualified drafts verified."
   manifests:
     needs: preflight
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -129,26 +134,61 @@ jobs:
             if (![Environment]::GetEnvironmentVariable($name)) { throw "Missing signing binding: $name" }
           }
           $log = Join-Path $env:RUNNER_TEMP 'v109-private-sign.log'
+          $stage = 'initialize'
+          # Print only fixed stage labels and an allowlist of diagnostic categories.
+          # Raw signer output can contain credentials; never expose it in public Actions.
           try {
-            & {
-              $env:GITHUB_WORKSPACE = (Get-Location).Path
-              $env:MONITORIA_SIGN_CONTEXT = 'windows-components-v109'
-              New-Item -ItemType Directory sign-stage-signed | Out-Null
-              foreach ($name in @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe','monitoria-desktop.exe','monitoria-store-launcher.exe')) {
-                Copy-Item "sign-stage/$name" "sign-stage-signed/$name"
-                & pwsh -NoProfile -NonInteractive -File ./scripts/sign-inno-authenticode.ps1 "sign-stage-signed/$name"
-                if ($LASTEXITCODE -ne 0) { throw 'Component signature failed' }
-              }
-              & pwsh -NoProfile -NonInteractive -File ./scripts/release-agent-v107-windows.ps1 package -ReleaseVersion 1.0.9
-              if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
-              foreach ($name in @('MonitorIA-Setup.exe','MonitorIA-Store-Setup.exe')) {
-                $sig = Get-AuthenticodeSignature "release-windows/$name"
-                if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Final signature invalid' }
-              }
-              Copy-Item "$env:RUNNER_TEMP/qualified/QUALIFICATION.json" release-windows/
-            } *> $log
-          } catch { throw 'Private Windows signing, packaging or native upgrade validation failed.' }
-          finally { Remove-Item $log -Force -ErrorAction SilentlyContinue }
+            $env:GITHUB_WORKSPACE = (Get-Location).Path
+            $env:MONITORIA_SIGN_CONTEXT = 'windows-components-v109'
+            New-Item -ItemType Directory sign-stage-signed -Force | Out-Null
+            foreach ($name in @('monitoria-agent.exe','monitoria-dpapi.exe','monitoria-tray.exe','monitoria-service.exe','mediamtx.exe','monitoria-desktop.exe','monitoria-store-launcher.exe')) {
+              $stage = "sign-$name"
+              Write-Host "Starting: $stage"
+              Copy-Item "sign-stage/$name" "sign-stage-signed/$name"
+              & pwsh -NoProfile -NonInteractive -File ./scripts/sign-inno-authenticode.ps1 "sign-stage-signed/$name" *> $log
+              if ($LASTEXITCODE -ne 0) { throw 'Component signature failed' }
+              $sig = Get-AuthenticodeSignature "sign-stage-signed/$name"
+              if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Component signature validation failed' }
+              Write-Host "Passed: $stage"
+            }
+            $stage = 'package-and-native-upgrade'
+            Write-Host "Starting: $stage"
+            & pwsh -NoProfile -NonInteractive -File ./scripts/release-agent-v107-windows.ps1 package -ReleaseVersion 1.0.9 *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+            Write-Host "Passed: $stage"
+            $stage = 'verify-final-installers'
+            foreach ($name in @('MonitorIA-Setup.exe','MonitorIA-Store-Setup.exe')) {
+              $sig = Get-AuthenticodeSignature "release-windows/$name"
+              if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Final signature invalid' }
+            }
+            Copy-Item "$env:RUNNER_TEMP/qualified/QUALIFICATION.json" release-windows/
+            Write-Host "Passed: $stage"
+          } catch {
+            $raw = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+            $diagnostics = [ordered]@{
+              'ssl-no-signed-output' = 'SSL\.com/eSigner nao produziu'
+              'ssl-authentication-or-otp' = 'invalid[_ ](?:grant|credential|otp)|OTP.{0,40}(?:invalid|expired)|authentication failed|unauthorized'
+              'ssl-quota-or-limit' = 'quota|rate limit|signing limit|insufficient credits'
+              'authenticode-invalid' = 'Assinatura Authenticode invalida|Missing trusted Authenticode'
+              'timestamp-missing' = 'sem carimbo de tempo'
+              'inno-compile-error' = 'Compile aborted|Error on line|Compiler Error'
+              'publisher-mismatch' = 'Installer publisher changed'
+              'store-data-lost' = 'Store data lost during upgrade'
+              'store-service-unexpected' = 'Store installed an NT service'
+              'store-autostart-without-consent' = 'Store autostart without consent'
+              'silent-install-failed' = 'Silent install failed'
+              'pairing-ipc-failed' = 'did not report preserved pairing over IPC'
+              'protected-state-changed' = 'Protected pairing, camera, entropy or queue state changed'
+              'missing-path' = 'Cannot find path|could not find a part of the path|The system cannot find the file'
+              'self-test-failed' = 'self.test.{0,40}(failed|failure)'
+            }
+            $matched = @($diagnostics.Keys | Where-Object { $raw -match $diagnostics[$_] })
+            $reason = if ($matched.Count) { $matched -join ',' } else { 'unclassified; raw log suppressed to protect credentials' }
+            Write-Host "::error::Windows stage=$stage; diagnostics=$reason"
+            throw "Windows failed at $stage"
+          } finally {
+            Remove-Item $log -Force -ErrorAction SilentlyContinue
+          }
       - name: Sign final manifests and stage draft
         shell: bash
         env:
@@ -158,6 +198,7 @@ jobs:
         run: bash scripts/finalize-v109-qualified.sh sign windows private-src/release-windows
   android-conventional:
     needs: preflight
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
     environment: android-conventional-signing
     timeout-minutes: 35

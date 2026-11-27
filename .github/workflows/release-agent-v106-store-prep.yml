@@ -16,6 +16,10 @@ on:
         description: Explicitly allow owner-dispatched v109 signing on a temporarily public source repo.
         type: boolean
         default: false
+      v109_retry_windows_only:
+        description: Retry only Windows and Store signing; keep the completed Linux and PDV drafts.
+        type: boolean
+        default: false
       windows_247_only:
         description: Sign and test the Windows 24/7 candidate in a private draft.
         type: boolean
@@ -43,6 +47,7 @@ jobs:
     uses: ./.github/workflows/finalize-v109-qualified.yml
     with:
       allow_temporary_public: ${{ inputs.v109_allow_temporary_public }}
+      windows_only: ${{ inputs.v109_retry_windows_only }}
     secrets: inherit
 
   v109-signing-preflight:
