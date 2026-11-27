@@ -1,10 +1,12 @@
 ﻿param(
     [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush')][string]$Mode = 'Identify',
     [string]$PushUrl,
-    [Security.SecureString]$PushToken
+    [Security.SecureString]$PushToken,
+    [switch]$Graphic
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/State.ps1"
+if ($Graphic) { . "$PSScriptRoot/Prompts.ps1" }
 $root = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
 $null = New-Item -ItemType Directory -Force $root
 $configFile = Join-Path $root 'config.json'
@@ -46,7 +48,10 @@ function Send-Pending($Config, [string]$Status, [string]$NetworkState) {
             $result = Invoke-RestMethod -Uri $Config.pushUrl -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 `
                 -Headers @{ Authorization = 'Bearer ' + $credential.GetNetworkCredential().Password } `
                 -ContentType 'application/json' -Body (ConvertTo-Json $event -Compress)
-            if ($result.accepted) { Remove-Item -LiteralPath $file.FullName }
+            if ($result.accepted) {
+                Remove-Item -LiteralPath $file.FullName
+                Add-Event 'push_accepted'
+            }
             break
         } catch {
             # Preserve only fresh notices for retry with the original identifier.
@@ -76,10 +81,10 @@ if ($Mode -eq 'Identify') {
         $_.NetAdapter.Status -eq 'Up' -and $_.IPv4Address -and $_.IPv4DefaultGateway
     })
     if ($networks.Count -eq 0) { throw 'Conecte o computador à rede do estabelecimento.' }
-    for ($n = 0; $n -lt $networks.Count; $n++) {
-        Write-Host ("{0}. {1}" -f ($n + 1), $networks[$n].InterfaceAlias)
+    $options = for ($n = 0; $n -lt $networks.Count; $n++) {
+        "{0}. {1}" -f ($n + 1), $networks[$n].InterfaceAlias
     }
-    $choice = Read-Host 'Selecione a conexão autorizada'
+    $choice = Read-Host ("Selecione a conexão autorizada:`n" + ($options -join "`n"))
     if ($choice -notmatch '^[1-9][0-9]{0,2}$' -or [int]$choice -gt $networks.Count) { throw 'Conexão inválida.' }
     $network = $networks[[int]$choice - 1]
     $address = @($network.IPv4Address)[0]
@@ -183,10 +188,12 @@ try {
     if (Test-Path $statusFile) {
         $previous = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
         if ($previous.device -eq $config.device) {
+            if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
             $state.alerted = [bool]$previous.alerted
             $lastDetection = $previous.lastDetection
         }
     }
+    Add-Event 'monitor_started'
     $rediscoveryOffset = 0
     $sweepComplete = $false
     while ($true) {
@@ -205,7 +212,7 @@ try {
                 if ($healthy) { $observed = Get-Observations $targets }
                 if ($healthy -and -not $observed.ContainsKey($config.mac)) {
                     # Recheck a small slice per pass to find the same terminal after DHCP changes.
-                    $end = [Math]::Min($rediscoveryOffset + 7, $range.Count - 1)
+                    $end = [Math]::Min($rediscoveryOffset + 23, $range.Count - 1)
                     $candidates = @($range[$rediscoveryOffset..$end] | Where-Object { $_ -notin $targets })
                     if ($candidates.Count) {
                         $extra = Get-Observations $candidates
@@ -216,6 +223,7 @@ try {
                 }
                 $seen = $healthy -and $observed.ContainsKey($config.mac)
                 if ($seen) {
+                    if ($config.lastIp -ne $observed[$config.mac]) { Add-Event 'address_updated' }
                     $config.lastIp = $observed[$config.mac]
                     $lastDetection = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 }
@@ -241,7 +249,9 @@ try {
         }
         $transition = Update-ProtectState $state $healthy $seen ([int]$watch.Elapsed.TotalSeconds) $config.absentAfter $sweepComplete
         if ($transition) { Add-Event $transition }
-        Save-Json @{ name = $config.name; device = $config.device; alerted = $state.alerted; status = $state.status; lastDetection = $lastDetection; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } $statusFile
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $missingAt = if ($null -ne $state.missingSince) { $now - ([int]$watch.Elapsed.TotalSeconds - $state.missingSince) } else { $null }
+        Save-Json @{ missingAt = $missingAt; name = $config.name; device = $config.device; alerted = $state.alerted; status = $state.status; lastDetection = $lastDetection; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } $statusFile
         Send-Pending $config $state.status $networkState
         Start-Sleep -Seconds 5
     }

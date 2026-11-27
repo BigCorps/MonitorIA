@@ -1,42 +1,30 @@
-# MonitorIA Protect · piloto da Loja de Serviços
+# MonitorIA Protect · homologação na Casa Verde
 
-Piloto para um terminal em um computador Windows dedicado, conectado à rede autorizada. Use uma conta Windows local com senha e permissão de administrador para registrar a tarefa. A tarefa roda com privilégios limitados. Mantenha os arquivos extraídos em uma pasta fixa. O pacote contém scripts experimentais sem assinatura Authenticode. A execução depende da política da máquina, que deve ser respeitada.
+O piloto acompanha uma maquininha na rede autorizada. A janela mostra o estado, a última detecção, o tempo sem detecção e os acontecimentos recentes.
 
-## Instalar
+## Instalação e primeiro teste
 
-1. No Windows PowerShell, abra a pasta extraída e execute `.\Protect.ps1`. Escolha a conexão autorizada e siga as instruções para desconectar, reconectar e reiniciar a maquininha. Aguarde a conexão Wi-Fi antes de confirmar cada retorno. O cadastro recusa resultados ambíguos.
-2. Abra o Windows PowerShell como administrador na mesma conta e execute `.\Install-Task.ps1`. Informe a senha da conta Windows quando solicitada. A tarefa roda em segundo plano e deve retomar após reinício ou encerramento inesperado. Para trocar de equipamento, pare a tarefa, refaça a identificação e inicie-a novamente.
-3. Execute `.\Protect.ps1 -Mode Status` para verificar o nome, o estado e a última detecção. O histórico local fica em `%LOCALAPPDATA%\MonitorIAProtectPilot\events.jsonl`.
+1. Baixe e execute `MonitorIA-Protect-Piloto-Setup.exe`. O instalador abre a janela da MonitorIA Protect e cria atalhos próprios no menu Iniciar.
+2. Na janela, clique em **Identificar maquininha**. Cole o código privado do piloto, quando fornecido. Deixe o campo em branco para testar somente o monitoramento local.
+3. Selecione a conexão autorizada da loja. Siga o assistente para desligar o Wi-Fi da maquininha, reconectar, reiniciar e dar um nome ao equipamento. Aguarde o Wi-Fi voltar antes de confirmar cada etapa.
+4. Clique em **Iniciar monitoramento**. Aguarde até aparecer **Conectada**. Você pode fechar a janela. Mantenha o computador ligado e a conta do Windows conectada. A tela pode ficar bloqueada. Após reiniciar o Windows, entre na mesma conta para retomar.
+5. Com os avisos habilitados, clique em **Testar aviso** e confira o celular.
+6. Desligue só a maquininha ou seu Wi-Fi. Acompanhe **Verificando ausência** e **Ausente**, registre o horário do push, depois reconecte e confirme o aviso de retorno. A mudança pode levar mais de um minuto, conforme o tamanho e a resposta da rede.
 
-Para remover a tarefa, execute `.\Install-Task.ps1 -Remove` no Windows PowerShell elevado. Os dados locais permanecem disponíveis para a homologação.
+O piloto usa pasta, tarefa e atalhos próprios. Para remover, use o atalho **Remover Piloto**. O histórico local permanece disponível para conferência. O instalador experimental precisa de assinatura Authenticode antes de distribuição regular. Siga a política de execução do Windows da loja.
 
-## Ativar e testar os avisos
+## Acompanhamento de 24 horas
 
-O responsável técnico deve disponibilizar a rota do piloto em um ambiente HTTPS de validação autorizado. A conta destinatária deve já ter um dispositivo inscrito em Avisos na organização da Loja de Serviços. A rota usa a inscrição existente e requer uma credencial exclusiva do piloto.
-
-Para cadastrar com push, use a configuração entregue pelo responsável técnico antes de fazer a identificação:
-
-```powershell
-$url = Read-Host 'Endereço HTTPS do serviço do piloto'
-$token = Read-Host 'Código privado do piloto' -AsSecureString
-.\Protect.ps1 -PushUrl $url -PushToken $token
-Remove-Variable token
-```
-
-Com a tarefa em execução, rode `.\Protect.ps1 -Mode TestPush`. Confira o recebimento no celular e anote o horário. O teste local registra a tentativa. O recebimento no celular confirma a entrega.
-
-## Homologar por 24 horas
-
-Comece em um computador Windows que possa ficar ligado, com uma única rede estável. Use os horários do histórico local e do celular para registrar cada cenário. Anote o modelo e o fabricante físico, a operadora informada, o horário da ação, os horários de ausência/retorno, eventual aviso recebido e qualquer falso positivo.
+Comece em um computador Windows que possa ficar ligado, com uma única conexão estável. Anote o modelo e o fabricante físico, a operadora informada, o horário de cada ação, os horários de ausência e retorno, o recebimento no celular e qualquer falso positivo.
 
 | Cenário | Conferência |
 | --- | --- |
-| Desligar a maquininha, desligar apenas o Wi-Fi, sair da cobertura ou alternar para 4G | Aguardar o evento de ausência e medir a latência. |
-| Reconectar, reiniciar ou mudar o IP da maquininha | Verificar retorno com o mesmo identificador e medir a latência. |
-| Repouso e uso normal do computador | Registrar se o terminal responde em repouso e se houve impacto no uso do computador. |
-| Desligar o roteador ou desconectar vários equipamentos | Conferir se aparece interrupção geral quando o roteador fica inacessível e registrar o comportamento com os demais equipamentos. |
-| Interromper apenas a internet | Verificar se o histórico local continua e se avisos vencidos deixam de ser enviados após a volta. |
-| Reiniciar o computador e encerrar a tarefa inesperadamente | Conferir a retomada sem iniciar sessão interativa e medir o intervalo de recuperação. |
-| Deixar em operação normal por ao menos 24 horas | Consolidar interrupções, falsos avisos, tempos reais e compatibilidade do modelo. |
+| Desligar a maquininha, desligar apenas o Wi-Fi, sair da cobertura ou alternar para 4G | Meça a latência do evento de ausência e compare com o horário do push. |
+| Reconectar, reiniciar ou mudar o IP da maquininha | Confira a identificação do mesmo terminal, o tempo de retorno e se houve ausência indevida. |
+| Repouso e uso normal do computador | Registre se a maquininha responde em repouso e se houve impacto no computador ou nas câmeras. |
+| Desligar o roteador ou desconectar vários equipamentos | Confira se aparece interrupção da rede quando o roteador fica inacessível. |
+| Interromper apenas a internet | Confira se o histórico local continua e se avisos vencidos deixam de ser enviados após a volta. |
+| Encerrar a tarefa ou reiniciar o computador | Cronometre a recuperação e confirme a retomada após entrar no Windows. |
+| Operar por pelo menos 24 horas | Clique em **Salvar diagnóstico**. Compartilhe o JSON e as anotações de horário. O arquivo omite credenciais e identificadores de rede. |
 
-Uma ausência representa perda de detecção na rede autorizada. A rede e o modelo só devem ser considerados compatíveis após a validação em campo.
+Uma ausência representa perda de detecção na rede autorizada. A compatibilidade depende da validação do modelo em campo.
