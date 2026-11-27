@@ -1,4 +1,4 @@
-param([switch]$Remove)
+﻿param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 $name = 'MonitorIA Protect - Piloto'
 if ($Remove) {
@@ -10,7 +10,7 @@ if ($Remove) {
 }
 $current = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $config = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot\config.json'
-if (-not (Test-Path $config)) { throw 'Identifique a maquininha antes de instalar o monitoramento.' }
+if (-not ((Test-Path $config) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot\devices.json')))) { throw 'Identifique a maquininha antes de instalar o monitoramento.' }
 
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument ('-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -WindowStyle Hidden -File "{0}\Protect.ps1" -Mode Monitor' -f $PSScriptRoot)
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $current

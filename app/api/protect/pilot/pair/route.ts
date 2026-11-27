@@ -17,11 +17,16 @@ export function GET() {
   const expires = Date.parse(env.MONITORIA_PROTECT_PILOT_EXPIRES_AT ?? "");
   const providerKey = env.MONITORIA_PROTECT_PILOT_PUSH_ORIGIN === "https://vip.monitoria.cam"
     ? env.ONESIGNAL_VIP_REST_API_KEY : env.ONESIGNAL_STANDARD_REST_API_KEY;
-  const ready = env.VERCEL_ENV !== "production" && expires > now && expires - now <= 7 * 86400_000 &&
-    Boolean(env.MONITORIA_PROTECT_PILOT_SITE_ID && env.MONITORIA_PROTECT_PILOT_BINDING_ID &&
-      env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY && providerKey &&
-      (env.MONITORIA_AGENT_SECRET?.length ?? 0) >= 32 && (env.MONITORIA_PUSH_IDENTITY_SECRET?.length ?? 0) >= 32);
-  return Response.json({ ready }, { status: ready ? 200 : 503, headers: { "Cache-Control": "no-store" } });
+  const enabled = env.VERCEL_ENV !== "production" && expires > now && expires - now <= 7 * 86400_000;
+  const missing = !enabled ? ["pilot_window"] : [
+    ...(!env.MONITORIA_PROTECT_PILOT_SITE_ID || !env.MONITORIA_PROTECT_PILOT_BINDING_ID ? ["pilot_scope"] : []),
+    ...(!env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY ? ["database"] : []),
+    ...(!providerKey ? ["push_provider"] : []),
+    ...((env.MONITORIA_AGENT_SECRET?.length ?? 0) < 32 ? ["agent_pairing"] : []),
+    ...((env.MONITORIA_PUSH_IDENTITY_SECRET?.length ?? 0) < 32 ? ["push_identity"] : []),
+  ];
+  return Response.json({ ready: missing.length === 0, missing },
+    { status: missing.length ? 503 : 200, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {

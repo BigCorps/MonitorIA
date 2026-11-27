@@ -62,11 +62,11 @@ public static class ProtectNetwork
         }
     }
 
-    public static Scan Start(uint index, string source, string[] addresses, CancellationToken cancellation)
+    public static Scan Start(uint index, string source, string[] addresses, CancellationToken cancellation, int parallelism = 4)
     {
         string[] targets = addresses.Distinct().ToArray();
         var scan = new Scan { Total = targets.Length };
-        scan.Work = Task.Run(() => Resolve(index, source, targets, scan, cancellation), cancellation);
+        scan.Work = Task.Run(() => Resolve(index, source, targets, scan, cancellation, parallelism), cancellation);
         return scan;
     }
 
@@ -75,10 +75,10 @@ public static class ProtectNetwork
         return Start(index, source, addresses, CancellationToken.None).Work.GetAwaiter().GetResult();
     }
 
-    private static string[] Resolve(uint index, string source, string[] targets, Scan scan, CancellationToken cancellation)
+    private static string[] Resolve(uint index, string source, string[] targets, Scan scan, CancellationToken cancellation, int parallelism)
     {
         var answers = new ConcurrentBag<string>();
-        Parallel.ForEach(targets, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancellation }, ip => {
+        Parallel.ForEach(targets, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = cancellation }, ip => {
             var origin = Address(source);
             var row = new Neighbor { Address = Address(ip), InterfaceIndex = index, PhysicalAddress = new byte[32] };
             long started = Stopwatch.GetTimestamp();

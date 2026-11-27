@@ -3,14 +3,17 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName Microsoft.VisualBasic
 [Windows.Forms.Application]::EnableVisualStyles()
+. "$PSScriptRoot/State.ps1"
+. "$PSScriptRoot/Inventory.ps1"
 
 $root = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
 $task = 'MonitorIA Protect - Piloto'
 $statusPath = Join-Path $root 'status.json'
 $eventPath = Join-Path $root 'events.jsonl'
+$actionsPath = Join-Path $root 'actions.jsonl'
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'MonitorIA Protect · Piloto'
-$form.Size = [Drawing.Size]::new(760, 660)
+$form.Size = [Drawing.Size]::new(850, 755)
 $form.MinimumSize = $form.Size
 $form.StartPosition = 'CenterScreen'
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
@@ -37,24 +40,72 @@ $siteLabel.Text = 'Casa Verde · Homologação'
 $form.Controls.Add($siteLabel)
 
 $summary = [Windows.Forms.Label]::new()
-$summary.SetBounds(24, 95, 692, 91)
+$summary.SetBounds(24, 85, 786, 60)
 $summary.Anchor = 'Top, Left, Right'
 $summary.BackColor = [Drawing.Color]::White
-$summary.Padding = [Windows.Forms.Padding]::new(12)
+$summary.Padding = [Windows.Forms.Padding]::new(10)
 $summary.Font = [Drawing.Font]::new('Segoe UI', 11)
 $form.Controls.Add($summary)
 
 $historyTitle = [Windows.Forms.Label]::new()
-$historyTitle.SetBounds(24, 291, 420, 26)
+$historyTitle.SetBounds(24, 408, 420, 26)
 $historyTitle.Font = [Drawing.Font]::new('Segoe UI', 12, 'Bold')
 $historyTitle.Text = 'Acontecimentos'
 $form.Controls.Add($historyTitle)
 
 $history = [Windows.Forms.ListBox]::new()
-$history.SetBounds(24, 323, 692, 260)
+$history.SetBounds(24, 476, 786, 214)
 $history.Anchor = 'Top, Bottom, Left, Right'
 $history.BorderStyle = 'None'
 $history.BackColor = [Drawing.Color]::White
+$devicesList = [Windows.Forms.ListBox]::new()
+$devicesList.SetBounds(24, 153, 786, 126)
+$devicesList.Anchor = 'Top, Left, Right'
+$devicesList.BackColor = [Drawing.Color]::White
+$devicesList.BorderStyle = 'None'
+$devicesList.DrawMode = 'OwnerDrawFixed'
+$devicesList.ItemHeight = 41
+$devicesList.Add_DrawItem({
+    param($sender, $item)
+    if ($item.Index -lt 0) { return }
+    $item.DrawBackground()
+    $row = $sender.Items[$item.Index]
+    $brush = [Drawing.SolidBrush]::new($(if ($item.State -band [Windows.Forms.DrawItemState]::Selected) {
+        [Drawing.SystemColors]::HighlightText
+    } else { [Drawing.ColorTranslator]::FromHtml($row.color) }))
+    $left = $item.Bounds.X + 9
+    try {
+        if ($row.photo -and (Test-Path -LiteralPath $row.photo)) {
+            try {
+                $image = [Drawing.Image]::FromFile($row.photo)
+                try { $item.Graphics.DrawImage($image, $left, $item.Bounds.Y + 3, 34, 34) }
+                finally { $image.Dispose() }
+                $left += 44
+            } catch {}
+        }
+        $item.Graphics.DrawString($row.title, $sender.Font, $brush, $left, $item.Bounds.Y + 2)
+        $item.Graphics.DrawString($row.detail, $sender.Font, $brush, $left, $item.Bounds.Y + 20)
+    } finally { $brush.Dispose() }
+    $item.DrawFocusRectangle()
+})
+$form.Controls.Add($devicesList)
+$eventType = [Windows.Forms.ComboBox]::new()
+$eventType.SetBounds(24, 438, 192, 27)
+$eventType.DropDownStyle = 'DropDownList'
+$null = $eventType.Items.AddRange([object[]]@('Todos os tipos', 'Ausência e retorno', 'Rede', 'Avisos', 'Pausas'))
+$eventType.SelectedIndex = 0
+$form.Controls.Add($eventType)
+$eventDate = [Windows.Forms.DateTimePicker]::new()
+$eventDate.SetBounds(227, 438, 135, 27)
+$eventDate.Format = 'Short'
+$eventDate.ShowCheckBox = $true
+$eventDate.Checked = $false
+$form.Controls.Add($eventDate)
+$deviceFilter = [Windows.Forms.CheckBox]::new()
+$deviceFilter.SetBounds(374, 438, 228, 27)
+$deviceFilter.Text = 'Somente equipamento selecionado'
+$form.Controls.Add($deviceFilter)
+
 $falsePositivePath = Join-Path $root 'false-positive.json'
 $falsePositiveMenu = [Windows.Forms.ContextMenuStrip]::new()
 $falsePositiveItem = $falsePositiveMenu.Items.Add('Confirmar último aviso de ausência como falso positivo')
@@ -77,46 +128,83 @@ $history.ContextMenuStrip = $falsePositiveMenu
 $form.Controls.Add($history)
 
 $labels = @{
-    unknown = 'Monitoramento indisponível'; connected = 'Conectada'; checking = 'Verificando ausência'; absent = 'Ausente'
+    unknown = 'Monitoramento indisponível'; paused = 'Pausada'; connected = 'Conectada'; checking = 'Verificando ausência'; absent = 'Ausente'
     returned = 'Conexão restabelecida'; interrupted = 'Rede interrompida'; resumed = 'Rede restabelecida'
     test = 'Teste de aviso solicitado'; push_accepted = 'Aviso aceito pelo serviço'
     monitor_gap = 'Intervalo sem atualização'; monitor_started = 'Monitoramento iniciado'
     address_updated = 'Conexão encontrada após mudança de endereço'
-    push_requested = 'Aviso solicitado'; push_failed = 'Falha no envio do aviso'
+    push_requested = 'Aviso solicitado'; push_backend_accepted = 'Aviso aceito pelo backend'; push_failed = 'Falha no envio do aviso'
     internal_error = 'Falha interna de verificação'; presence_reconfirmed = 'Presença confirmada'
+    reactivated = 'Proteção reativada'; removed = 'Equipamento removido'
 }
 function Stamp($value) {
     if (-not $value) { return '—' }
     [DateTimeOffset]::FromUnixTimeSeconds($value).LocalDateTime.ToString('dd/MM/yyyy HH:mm:ss')
 }
 
+function Read-ProtectHistory([int]$Limit = 500) {
+    foreach ($path in @($eventPath, $actionsPath)) {
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        foreach ($line in @(Get-Content -LiteralPath $path -Tail $Limit)) {
+            try { ConvertFrom-Json -InputObject $line } catch {}
+        }
+    }
+}
+
 function Refresh-View {
     try {
         $status = if (Test-Path $statusPath) { Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json }
-        if (-not $status) {
-            $summary.ForeColor = [Drawing.ColorTranslator]::FromHtml('#47625E')
-            $summary.Text = 'Identifique sua maquininha e inicie o monitoramento.'
-        } else {
-            $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-            $fresh = $now - $status.at -le 40
-            $label = if ($fresh) { $labels[$status.status] } else { $labels.unknown }
-            $colors = @{ connected = '#086B58'; checking = '#825400'; absent = '#A12D39'; unknown = '#47625E' }
-            $summary.ForeColor = [Drawing.ColorTranslator]::FromHtml($(if ($fresh -and $colors.ContainsKey($status.status)) { $colors[$status.status] } else { $colors.unknown }))
-            $duration = '—'
-            if ($fresh -and $status.missingAt -and $status.status -in @('checking', 'absent')) {
-                $duration = [TimeSpan]::FromSeconds([Math]::Max(0, $now - $status.missingAt)).ToString('c')
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $fresh = $status -and $now - $status.at -le 40
+        $inventory = @(Read-ProtectDevices $root)
+        $selected = $devicesList.SelectedItem.id
+        $deviceStates = @($status.devices) + @($status)
+        $counts = @{ connected = 0; absent = 0 }
+        $colors = @{ connected = '#086B58'; checking = '#825400'; absent = '#A12D39'; unknown = '#47625E'; paused = '#47625E' }
+        $devicesList.BeginUpdate()
+        try {
+            $devicesList.Items.Clear()
+            foreach ($device in $inventory) {
+                $reading = $deviceStates | Where-Object { $_.device -eq $device.device } | Select-Object -First 1
+                $state = if ($device.pausedUntil -gt $now) { 'paused' } elseif ($fresh -and $reading -and $colors.ContainsKey($reading.status)) { $reading.status } else { 'unknown' }
+                if ($counts.ContainsKey($state)) { $counts[$state]++ }
+                $duration = if ($fresh -and $reading.missingAt -and $state -in @('checking','absent')) {
+                    ' · Sem detecção há ' + [TimeSpan]::FromSeconds([Math]::Max(0, $now - $reading.missingAt)).ToString('c')
+                }
+                $operator = if ($device.operator) { ' · ' + $device.operator }
+                $index = $devicesList.Items.Add([pscustomobject]@{
+                    id = $device.device; photo = $device.photo; title = "$($device.name)$operator · $($labels[$state])"; color = $colors[$state]
+                    detail = "Última detecção: $(Stamp $reading.lastDetection)$duration"
+                })
+                if ($device.device -eq $selected) { $devicesList.SelectedIndex = $index }
             }
-            $summary.Text = "$($status.name) · $label`r`nÚltima detecção: $(Stamp $status.lastDetection)`r`nTempo sem detecção: $duration"
-        }
-        if (Test-Path $eventPath) {
+            if ($devicesList.SelectedIndex -lt 0 -and $devicesList.Items.Count) { $devicesList.SelectedIndex = 0 }
+        } finally { $devicesList.EndUpdate() }
+        $router = if ($fresh -and $status.router -eq 'confirmed') { 'Rede confirmada' } else { 'Monitoramento indisponível' }
+        $backend = if (-not $fresh -or $status.backend -ne 'ready') {
+            'Servidor de avisos indisponível'
+        } elseif (Test-Path (Join-Path $root 'pairing.txt')) { 'Servidor de avisos disponível' } else { 'Avisos aguardando vínculo' }
+        $summary.Text = "$router · $backend`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
+        if ((Test-Path $eventPath) -or (Test-Path $actionsPath)) {
             $history.BeginUpdate()
             try {
                 $history.Items.Clear()
-                $lines = @(Get-Content -LiteralPath $eventPath -Tail 60)
-                [Array]::Reverse($lines)
-                foreach ($line in $lines) {
-                    try { $event = ConvertFrom-Json -InputObject $line } catch { continue }
-                    $null = $history.Items.Add("$(Stamp $event.at)   $($labels[$event.kind])")
+                $lines = @(Read-ProtectHistory | Sort-Object at -Descending | Select-Object -First 500)
+                $names = @{}
+                foreach ($device in $inventory) { $names[$device.device] = $device.name }
+                foreach ($event in $lines) {
+                    if ($deviceFilter.Checked -and $event.device -ne $devicesList.SelectedItem.id) { continue }
+                    if ($eventDate.Checked -and [DateTimeOffset]::FromUnixTimeSeconds($event.at).LocalDateTime.Date -ne $eventDate.Value.Date) { continue }
+                    $matches = switch ($eventType.SelectedIndex) {
+                        1 { $event.kind -in @('checking','absent','returned','presence_reconfirmed') }
+                        2 { $event.kind -in @('interrupted','resumed','monitor_gap') }
+                        3 { $event.kind -like 'push_*' -or $event.kind -eq 'test' }
+                        4 { $event.kind -in @('paused','reactivated') }
+                        default { $true }
+                    }
+                    if (-not $matches) { continue }
+                    $name = if ($event.device -and $names[$event.device]) { ' · ' + $names[$event.device] }
+                    $null = $history.Items.Add("$(Stamp $event.at)   $($labels[$event.kind])$name")
                 }
             } finally { $history.EndUpdate() }
         }
@@ -126,7 +214,7 @@ function Refresh-View {
 function Add-Button([string]$Title, [int]$Left, [int]$Width, [scriptblock]$Action) {
     $button = [Windows.Forms.Button]::new()
     $button.Text = $Title
-    $button.SetBounds($Left + 8, 199, $Width, 38)
+    $button.SetBounds($Left + 8, 293, $Width, 38)
     $button.FlatStyle = 'Flat'
     $button.FlatAppearance.BorderColor = [Drawing.ColorTranslator]::FromHtml('#AECFC7')
     $button.BackColor = [Drawing.Color]::White
@@ -143,11 +231,11 @@ function Show-Result([string]$Message) {
 }
 
 $progressLabel = [Windows.Forms.Label]::new()
-$progressLabel.SetBounds(24, 246, 692, 23)
+$progressLabel.SetBounds(24, 345, 786, 23)
 $progressLabel.Anchor = 'Top, Left, Right'
 $form.Controls.Add($progressLabel)
 $progressBar = [Windows.Forms.ProgressBar]::new()
-$progressBar.SetBounds(24, 271, 480, 10)
+$progressBar.SetBounds(24, 373, 590, 10)
 $progressBar.Anchor = 'Top, Left, Right'
 $form.Controls.Add($progressBar)
 $loaderFrames = @('◐', '◓', '◑', '◒')
@@ -155,7 +243,7 @@ $script:loaderFrame = 0
 $script:identificationJob = $null
 $cancelButton = [Windows.Forms.Button]::new()
 $cancelButton.Text = 'Cancelar busca'
-$cancelButton.SetBounds(530, 258, 186, 30)
+$cancelButton.SetBounds(632, 360, 178, 30)
 $cancelButton.Anchor = 'Top, Right'
 $cancelButton.Enabled = $false
 $cancelButton.Add_Click({
@@ -167,26 +255,25 @@ $cancelButton.Add_Click({
 })
 $form.Controls.Add($cancelButton)
 
-Add-Button 'Identificar maquininha' 16 145 {
+function Start-Identification([string]$Mode) {
     if ($script:identificationJob) { return }
     try {
-        if ((Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State -eq 'Running') {
-            Show-Result 'Esta versão acompanha uma maquininha por instalação. Para trocar a maquininha, encerre antes a tarefa do piloto.'
-            return
-        }
         $worker = [PowerShell]::Create()
         $worker.Runspace = [RunspaceFactory]::CreateRunspace()
         $worker.Runspace.ApartmentState = 'STA'
         $worker.Runspace.Open()
         $progress = [hashtable]::Synchronized(@{ stage = ''; scan = $null })
         $cancellation = [Threading.CancellationTokenSource]::new()
-        $null = $worker.AddCommand("$PSScriptRoot/Protect.ps1").AddParameter('Graphic').AddParameter('Progress', $progress).AddParameter('Cancellation', $cancellation.Token)
+        $null = $worker.AddCommand("$PSScriptRoot/Protect.ps1").AddParameter('Mode', $Mode).AddParameter('Graphic').AddParameter('Progress', $progress).AddParameter('Cancellation', $cancellation.Token)
         $script:identificationJob = @{
             worker = $worker; progress = $progress; cancellation = $cancellation; run = $worker.BeginInvoke()
         }
         $progressLabel.Text = 'Preparando identificação...'
     } catch { Show-Result $_.Exception.Message }
 }
+
+Add-Button 'Identificar maquininha' 16 145 { Start-Identification 'Identify' }
+Add-Button 'Busca automática' 611 192 { Start-Identification 'Discover' }
 
 $scanTimer = [Windows.Forms.Timer]::new()
 $scanTimer.Interval = 140
@@ -227,7 +314,7 @@ $scanTimer.Start()
 
 Add-Button 'Iniciar / reiniciar' 169 145 {
     try {
-        if (-not (Test-Path (Join-Path $root 'config.json'))) { throw 'Identifique sua maquininha primeiro.' }
+        if (-not @(Read-ProtectDevices $root).Count) { throw 'Identifique sua maquininha primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
         if ($scheduled) {
             if ($scheduled.State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
@@ -259,20 +346,20 @@ Add-Button 'Salvar diagnóstico' 450 148 {
         $dialog.FileName = 'MonitorIA-Protect-diagnostico.json'
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = if (Test-Path $statusPath) { Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json }
-        $events = if (Test-Path $eventPath) {
-            foreach ($line in @(Get-Content -LiteralPath $eventPath)) {
-                try {
-                    $item = ConvertFrom-Json -InputObject $line
-                    @{ at = $item.at; kind = $item.kind; reason = $item.reason; httpStatus = $item.httpStatus }
-                } catch {}
-            }
-        }
+        $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus }
+        })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Get-Content -LiteralPath $diagnosticPath -Raw | ConvertFrom-Json }
         $payload = @{
-            version = '0.3.1'
-            parameters = @{ checkingSeconds = 15; absentSeconds = $status.absentAfter; intervalSeconds = 5; concurrencyPerSearch = 8 }
+            version = '0.4.0'
+            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 4; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
+            devices = @(foreach ($reading in $status.devices) {
+                @{ id = $reading.device; status = $reading.status; absentSeconds = $reading.absentAfter
+                    lastDetection = $reading.lastDetection; evidence = $reading.evidence }
+            })
             router = $status.router
+            backend = $status.backend
             evidence = $status.evidence
             falsePositives = if (Test-Path $falsePositivePath) { @(Get-Content -LiteralPath $falsePositivePath -Raw | ConvertFrom-Json).Count } else { 0 }
             identification = $identification
@@ -286,6 +373,96 @@ Add-Button 'Salvar diagnóstico' 450 148 {
     } catch { Show-Result $_.Exception.Message }
 }
 
+$deviceMenu = [Windows.Forms.ContextMenuStrip]::new()
+$configure = $deviceMenu.Items.Add('Editar equipamento')
+$photoDevice = $deviceMenu.Items.Add('Escolher foto…')
+$pauseDevice = $deviceMenu.Items.Add('Pausar por 1 hora')
+$resumeDevice = $deviceMenu.Items.Add('Reativar proteção')
+$deleteDevice = $deviceMenu.Items.Add('Remover equipamento')
+$devicesList.ContextMenuStrip = $deviceMenu
+
+function Change-SelectedDevice([string]$Action) {
+    $id = $devicesList.SelectedItem.id
+    if (-not $id) { return }
+    try {
+        $selected = Read-ProtectDevices $root | Where-Object { $_.device -eq $id } | Select-Object -First 1
+        if (-not $selected) { return }
+        if ($Action -eq 'edit') {
+            $name = [Microsoft.VisualBasic.Interaction]::InputBox('Nome do equipamento', 'MonitorIA Protect', $selected.name).Trim()
+            if (-not $name) { return }
+            $operator = [Microsoft.VisualBasic.Interaction]::InputBox('Operadora do equipamento (opcional)', 'MonitorIA Protect', $selected.operator).Trim()
+            $seconds = [Microsoft.VisualBasic.Interaction]::InputBox('Confirmar ausência após quantos segundos? (60–900)', 'MonitorIA Protect', $selected.absentAfter)
+            $threshold = 0
+            if ($name.Length -gt 80 -or $operator.Length -gt 80 -or -not [int]::TryParse($seconds, [ref]$threshold) -or $threshold -lt 60 -or $threshold -gt 900) {
+                throw 'Confira o nome, a operadora e o tempo para confirmação.'
+            }
+        }
+        if ($Action -eq 'photo') {
+            $picker = [Windows.Forms.OpenFileDialog]::new()
+            $picker.Filter = 'Fotos (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png'
+            try {
+                if ($picker.ShowDialog() -ne 'OK') { return }
+                if ((Get-Item -LiteralPath $picker.FileName).Length -gt 5MB) { throw 'Escolha uma foto de até 5 MB.' }
+                $source = [Drawing.Image]::FromFile($picker.FileName)
+                try {
+                    $thumb = $source.GetThumbnailImage(80, 80, $null, [IntPtr]::Zero)
+                    $photoPath = Join-Path $root ("photo-$id.png")
+                    try { $thumb.Save($photoPath, [Drawing.Imaging.ImageFormat]::Png) } finally { $thumb.Dispose() }
+                } finally { $source.Dispose() }
+            } finally { $picker.Dispose() }
+        }
+        if ($Action -eq 'removed' -and [Windows.Forms.MessageBox]::Show(
+            "Remover $($selected.name) do monitoramento?", 'MonitorIA Protect', 'YesNo', 'Question') -ne 'Yes') { return }
+        $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        Edit-ProtectDevices $root {
+            param($inventory)
+            foreach ($item in $inventory) {
+                if ($item.device -eq $id) {
+                    switch ($Action) {
+                        removed { continue }
+                        edit {
+                            $item | Add-Member NoteProperty name $name -Force
+                            $item | Add-Member NoteProperty operator $operator -Force
+                            $item | Add-Member NoteProperty absentAfter $threshold -Force
+                        }
+                        photo { $item | Add-Member NoteProperty photo $photoPath -Force }
+                        paused { $item | Add-Member NoteProperty pausedUntil ($stamp + 3600) -Force }
+                        reactivated { $item | Add-Member NoteProperty pausedUntil 0 -Force }
+                    }
+                    if ($Action -eq 'removed') { continue }
+                }
+                $item
+            }
+        }
+        if ($Action -eq 'removed' -and $selected.photo) {
+            Remove-Item -LiteralPath (Join-Path $root ("photo-$id.png")) -ErrorAction SilentlyContinue
+        }
+        if ($Action -in @('removed', 'paused', 'reactivated')) {
+            $entry = @{ at = $stamp; kind = $Action; id = [guid]::NewGuid().ToString(); device = $id }
+            Add-Content -LiteralPath $actionsPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
+        }
+        Refresh-View
+    } catch { Show-Result $_.Exception.Message }
+}
+
+$configure.Add_Click({ Change-SelectedDevice 'edit' })
+$photoDevice.Add_Click({ Change-SelectedDevice 'photo' })
+$pauseDevice.Add_Click({ Change-SelectedDevice 'paused' })
+$resumeDevice.Add_Click({ Change-SelectedDevice 'reactivated' })
+$deleteDevice.Add_Click({ Change-SelectedDevice 'removed' })
+$exitTray = $false
+$tray = [Windows.Forms.NotifyIcon]::new()
+$tray.Icon = $form.Icon
+$tray.Text = 'MonitorIA Protect'
+$trayMenu = [Windows.Forms.ContextMenuStrip]::new()
+$openTray = $trayMenu.Items.Add('Abrir MonitorIA Protect')
+$closeTray = $trayMenu.Items.Add('Fechar interface')
+$openTray.Add_Click({ $form.Show(); $form.Activate() })
+$closeTray.Add_Click({ $script:exitTray = $true; $form.Close() })
+$tray.ContextMenuStrip = $trayMenu
+$tray.Add_DoubleClick({ $form.Show(); $form.Activate() })
+$tray.Visible = $true
+
 $timer = [Windows.Forms.Timer]::new()
 $timer.Interval = 3000
 $timer.Add_Tick({ Refresh-View })
@@ -296,9 +473,14 @@ $form.Add_FormClosing({
     if ($script:identificationJob) {
         $closing.Cancel = $true
         if ($cancelButton.Enabled) { $cancelButton.PerformClick() }
+    } elseif (-not $script:exitTray -and $closing.CloseReason -eq 'UserClosing') {
+        $closing.Cancel = $true
+        $form.Hide()
     }
 })
 $null = $form.ShowDialog()
+$tray.Dispose()
+$trayMenu.Dispose()
 $scanTimer.Dispose()
 $timer.Dispose()
 $logo.Image.Dispose()

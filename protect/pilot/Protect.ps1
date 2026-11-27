@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush', 'Pair')][string]$Mode = 'Identify',
+    [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush', 'Pair', 'Discover')][string]$Mode = 'Identify',
     [string]$PairingCode,
     [switch]$Graphic,
     [hashtable]$Progress,
@@ -7,10 +7,10 @@
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/State.ps1"
+. "$PSScriptRoot/Inventory.ps1"
 if ($Graphic) { . "$PSScriptRoot/Prompts.ps1" }
 $root = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
 $null = New-Item -ItemType Directory -Force $root
-$configFile = Join-Path $root 'config.json'
 $statusFile = Join-Path $root 'status.json'
 $events = Join-Path $root 'events.jsonl'
 $secretFile = Join-Path $root 'pairing.txt'
@@ -29,56 +29,85 @@ if ($Mode -eq 'Pair') {
     return
 }
 
-function Add-Event([string]$Kind, [string]$Reason = $Kind, [int]$HttpStatus = 0) {
+function Add-Event([string]$Kind, [string]$Reason = $Kind, [int]$HttpStatus = 0, [string]$DeviceId) {
     $event = @{ kind = $Kind; id = [guid]::NewGuid().ToString(); at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
     $journal = $event.Clone()
     $journal.reason = $Reason
+    if ($DeviceId) { $journal.device = $DeviceId }
     if ($HttpStatus) { $journal.httpStatus = $HttpStatus }
     Add-Content -LiteralPath $events -Value (ConvertTo-Json $journal -Compress) -Encoding UTF8
     if ($Kind -in @('absent', 'returned', 'interrupted', 'resumed', 'test') -and (Test-Path $secretFile)) {
-        Save-Json $event (Join-Path $root ("pending-" + $event.id + ".json"))
-        Add-Event 'push_requested' $Kind
+        $queued = $event.Clone()
+        if ($DeviceId) { $queued.device = $DeviceId }
+        Save-Json $queued (Join-Path $root ("pending-" + $event.id + ".json"))
+        Add-Event 'push_requested' $Kind 0 $DeviceId
     }
 }
 
-function Send-Pending($Config, [string]$Status, [string]$NetworkState) {
+function Send-Pending($Statuses, [string]$NetworkState) {
+    if ($script:dispatch) {
+        if (-not $script:dispatch.request.IsCompleted) { return }
+        $pending = $script:dispatch
+        $script:dispatch = $null
+        $statusCode = 0
+        try {
+            $response = $pending.request.GetAwaiter().GetResult()
+            try {
+                $statusCode = [int]$response.StatusCode
+                if ($response.IsSuccessStatusCode) {
+                    $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+                    if ($body.providerAccepted) {
+                        Add-Event 'push_backend_accepted' $pending.event.kind $statusCode $pending.event.device
+                        Add-Event 'push_accepted' $pending.event.kind $statusCode $pending.event.device
+                        Remove-Item -LiteralPath $pending.path
+                        return
+                    }
+                }
+            } finally { $response.Dispose() }
+        } catch {}
+        finally { $pending.message.Dispose() }
+        Add-Event 'push_failed' $pending.event.kind $statusCode $pending.event.device
+        if ($statusCode -ge 400 -and $statusCode -lt 500 -and $statusCode -ne 429) {
+            Remove-Item -LiteralPath $pending.path
+        }
+        return
+    }
+
     if (-not (Test-Path $secretFile)) { return }
-    $secureToken = Get-Content -LiteralPath $secretFile | ConvertTo-SecureString
-    $credential = [PSCredential]::new('piloto', $secureToken)
     foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter 'pending-*.json' | Sort-Object LastWriteTime | Select-Object -First 4)) {
         $event = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
         $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $event.at
-        $superseded = ($event.kind -eq 'absent' -and $Status -ne 'absent') -or
-            ($event.kind -eq 'returned' -and $Status -ne 'connected') -or
+        $status = if ($event.device -and $Statuses.ContainsKey($event.device)) { $Statuses[$event.device] }
+        $superseded = ($event.kind -eq 'absent' -and $status -ne 'absent') -or
+            ($event.kind -eq 'returned' -and $status -ne 'connected') -or
             ($event.kind -eq 'interrupted' -and $NetworkState -ne 'down') -or
             ($event.kind -eq 'resumed' -and $NetworkState -ne 'up')
         if ($age -gt 90 -or $superseded) {
             Remove-Item -LiteralPath $file.FullName
             continue
         }
+        $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, "$pilotApi/push")
         try {
-            $result = Invoke-RestMethod -Uri "$pilotApi/push" -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 `
-                -Headers @{ Authorization = 'Bearer ' + $credential.GetNetworkCredential().Password } `
-                -ContentType 'application/json' -Body (ConvertTo-Json $event -Compress)
-            if ($result.accepted) {
-                Remove-Item -LiteralPath $file.FullName
-                Add-Event 'push_accepted' $event.kind 200
-            }
-            break
+            $protected = Get-Content -LiteralPath $secretFile | ConvertTo-SecureString
+            $credential = [PSCredential]::new('piloto', $protected)
+            $message.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $credential.GetNetworkCredential().Password)
+            $body = ConvertTo-Json @{ kind = $event.kind; id = $event.id; at = $event.at } -Compress
+            $message.Content = [Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
+            $script:dispatch = @{ request = $http.SendAsync($message); message = $message; event = $event; path = $file.FullName }
         } catch {
-            $statusCode = 0
-            if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
-            Add-Event 'push_failed' $event.kind $statusCode
-            if ($statusCode -ge 400 -and $statusCode -lt 500 -and $statusCode -ne 429) { Remove-Item -LiteralPath $file.FullName }
-            break
+            $message.Dispose()
+            Add-Event 'push_failed' 'local_dispatch' 0 $event.device
         }
+        break
     }
 }
 
 if ($Mode -eq 'Status') {
     if (-not (Test-Path $statusFile)) { Write-Host 'Monitoramento ainda indisponível.'; return }
-    $status = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
-    if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $status.at -gt 35) { $status.status = 'unknown' }
+    $snapshot = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+    $status = @($snapshot.devices)[0]
+    if (-not $status) { $status = $snapshot }
+    if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $snapshot.at -gt 35) { $status.status = 'unknown' }
     $labels = @{
         unknown = 'Monitoramento indisponível'; connected = 'Conectada'
         checking = 'Verificando ausência'; absent = 'Ausente'
@@ -90,8 +119,8 @@ if ($Mode -eq 'Status') {
     return
 }
 
-if ($Mode -ne 'TestPush') { Add-Type -Path "$PSScriptRoot/Network.cs" }
-if ($Mode -eq 'Identify') {
+if ($Mode -ne 'TestPush' -and -not ('ProtectNetwork' -as [type])) { Add-Type -Path "$PSScriptRoot/Network.cs" }
+if ($Mode -in @('Identify', 'Discover')) {
     $networks = @(Get-NetIPConfiguration | Where-Object {
         $_.NetAdapter.Status -eq 'Up' -and $_.IPv4Address -and $_.IPv4DefaultGateway
     })
@@ -110,8 +139,6 @@ if ($Mode -eq 'Identify') {
     }
     if ($config.prefix -lt 24 -or $config.prefix -gt 30) { throw 'Esta rede não é compatível com o piloto.' }
     if ((Read-Host 'Você autoriza a verificação de presença nesta rede? Digite SIM') -cne 'SIM') { return }
-} else {
-    $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json
 }
 
 function Get-NetworkRange($Config) {
@@ -127,7 +154,8 @@ function Get-NetworkRange($Config) {
 function Get-Observations([string[]]$Addresses, [string]$Stage = '') {
     $Cancellation.ThrowIfCancellationRequested()
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $scan = [ProtectNetwork]::Start($config.index, $config.ip, $Addresses, $Cancellation)
+    $parallelism = if ($Mode -eq 'Monitor') { 2 } else { 4 }
+    $scan = [ProtectNetwork]::Start($config.index, $config.ip, $Addresses, $Cancellation, $parallelism)
     if ($Progress -and $Stage) {
         $Progress.scan = $scan
         $Progress.stage = $Stage
@@ -154,15 +182,19 @@ function Confirm-Network($Observed) {
     if ($Observed[$config.gatewayMac] -ne $config.gateway) { throw 'Não foi possível verificar a rede autorizada. Repita quando ela estiver estável.' }
 }
 
-if ($Mode -eq 'Identify') {
+if ($Mode -in @('Identify', 'Discover')) {
     $attempt = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); result = 'network_check' }
     Save-Json $attempt (Join-Path $root 'identification.json')
     $range = @(Get-NetworkRange $config)
     if ($config.gateway -notin $range) { throw 'Esta rede não é compatível com o piloto.' }
-    $null = Read-Host 'Pegue a maquininha, confirme que está ligada e conectada ao Wi-Fi. Pressione Enter'
+    if ($Mode -eq 'Identify') { $null = Read-Host 'Pegue a maquininha, confirme que está ligada e conectada ao Wi-Fi. Pressione Enter' }
     $router = Get-Observations @($config.gateway)
     $config.gatewayMac = @($router.Keys)[0]
     if (-not $config.gatewayMac) { throw 'Não foi possível confirmar a rede. Verifique se os aparelhos podem se comunicar.' }
+    $existing = @(Read-ProtectDevices $root)
+    if ($existing.Count -and -not (Same-ProtectNetwork $existing[0] $config)) {
+        throw 'Escolha a mesma rede autorizada das maquininhas já cadastradas.'
+    }
     $range = @($range | Where-Object { $_ -ne $config.gateway })
     $baselineTimer = [Diagnostics.Stopwatch]::StartNew()
     $known = @(Get-NetNeighbor -InterfaceIndex $config.index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -185,6 +217,25 @@ if ($Mode -eq 'Identify') {
         throw 'O computador não detectou aparelhos estáveis nessa conexão. Confirme que a maquininha está no Wi-Fi da loja, com a tela ligada, e que o computador está na mesma rede. Evite a rede de convidados.'
     }
     Set-IdentificationResult 'baseline_ready'
+    if ($Mode -eq 'Discover') {
+        $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
+        $choices = @(foreach ($id in $baseline.Keys) {
+            if ($id -in $existing.mac -or ([Convert]::ToByte($id.Substring(0, 2), 16) -band 3) -ne 0) { continue }
+            $vendor = $vendors | Where-Object { $_.prefix -eq $id.Substring(0, 8) } | Select-Object -First 1
+            [pscustomobject]@{ id = $id; address = $baseline[$id]; maker = $vendor.manufacturer }
+        })
+        $chosen = @(Select-ProtectCandidates @($choices | Sort-Object @{ Expression = { [bool]$_.maker }; Descending = $true }, maker))
+        if (-not $chosen.Count) { return }
+        $new = @(foreach ($item in $chosen) {
+            $name = (Read-Host ('Nome do equipamento sugerido: ' + $(if ($item.maker) { $item.maker } else { 'fabricante desconhecido' }))).Trim()
+            if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
+            New-ProtectDevice $config $item.id $item.address $name
+        })
+        Add-ProtectDevices $root $new
+        Set-IdentificationResult 'confirmed'
+        return
+    }
+
     $null = Read-Host 'Desligue só o Wi-Fi da maquininha ou desligue o equipamento. Aguarde alguns segundos. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $disconnected = Get-Observations @($baseline.Values) 'Verificando qual aparelho saiu da rede'
@@ -239,14 +290,7 @@ if ($Mode -eq 'Identify') {
     Set-IdentificationResult 'confirmed'
     $name = (Read-Host 'Nome da maquininha').Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
-    $config.name = $name
-    $config.device = [guid]::NewGuid().ToString()
-    $config.mac = $match
-    $config.lastIp = $restarted[$match]
-    $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
-    $vendor = $vendors | Where-Object { $_.prefix -eq $match.Substring(0, 8) } | Select-Object -First 1
-    if ($vendor) { Write-Host ("Possível maquininha de cartão ({0})." -f $vendor.manufacturer) }
-    Save-Json $config $configFile
+    Add-ProtectDevices $root @((New-ProtectDevice $config $match $restarted[$match] $name))
     Write-Host 'Sua maquininha foi cadastrada. Inicie o monitoramento do piloto para acompanhar a conexão.'
     return
 }
@@ -264,102 +308,161 @@ try {
     throw 'O piloto já está em execução.'
 }
 try {
-    $range = @(Get-NetworkRange $config | Where-Object { $_ -ne $config.gateway })
-    $state = @{ status = 'unknown'; missingSince = $null; hits = 0; alerted = $false }
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $http = [Net.Http.HttpClient]::new($handler)
+    $http.Timeout = [TimeSpan]::FromSeconds(10)
+    $nextBackendCheck = 0
+    $backendCheck = $null
+    $backend = 'unknown'
+    $states = @{}
+    $previous = if (Test-Path -LiteralPath $statusFile) { Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $networkState = $null
     $healthMisses = 0
-    $lastDetection = $null
-    if (Test-Path $statusFile) {
-        $previous = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
-        if ($previous.device -eq $config.device) {
-            if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
-            $state.alerted = [bool]$previous.alerted
-            $lastDetection = $previous.lastDetection
-        }
-    }
-    Add-Event 'monitor_started'
     $rediscoveryOffset = 0
     $rediscovery = $null
     $rediscoveryCancel = $null
+    Add-Event 'monitor_started'
+    if ($previous -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
     while ($true) {
+        $iteration = [Diagnostics.Stopwatch]::StartNew()
+        $inventory = @(Read-ProtectDevices $root)
+        $config = $inventory | Select-Object -First 1
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $active = @($inventory | Where-Object { -not $_.pausedUntil -or $_.pausedUntil -le $now })
         $healthy = $false
-        $seen = $false
+        $observed = @{}
+        foreach ($id in @($states.Keys)) { if ($id -notin $inventory.device) { $states.Remove($id) } }
+        foreach ($device in $inventory) {
+            if ($states.ContainsKey($device.device)) { continue }
+            $old = @($previous.devices) + @($previous)
+            $old = $old | Where-Object { $_.device -eq $device.device } | Select-Object -First 1
+            $states[$device.device] = @{
+                status = 'unknown'; missingSince = $null; hits = 0
+                alerted = [bool]$old.alerted; lastDetection = $old.lastDetection; lastIp = $device.lastIp
+            }
+        }
         try {
-            $adapter = Get-NetIPConfiguration -InterfaceIndex $config.index -ErrorAction Stop
-            if ($adapter.NetAdapter.Status -eq 'Up' -and $config.ip -in $adapter.IPv4Address.IPAddress -and $config.gateway -in $adapter.IPv4DefaultGateway.NextHop) {
-                $neighbors = @(Get-NetNeighbor -InterfaceIndex $config.index -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {
-                    $_.LinkLayerAddress -eq $config.mac -and $_.IPAddress -in $range
-                } | Select-Object -First 4 -ExpandProperty IPAddress)
-                $router = Get-Observations @($config.gateway)
-                $healthy = $router[$config.gatewayMac] -eq $config.gateway
-                $targets = @($config.lastIp) + $neighbors
-                if ($rediscovery -and $rediscovery.Work.IsCompleted) {
-                    if ($rediscovery.Work.Status -eq 'RanToCompletion') {
-                        foreach ($candidate in $rediscovery.Work.Result) {
-                            $foundIp, $foundMac = $candidate.Split(' ')
-                            if ($foundMac -eq $config.mac) { $targets += $foundIp }
+            if ($config -and $active.Count) {
+                $range = @(Get-NetworkRange $config | Where-Object { $_ -ne $config.gateway })
+                $adapter = Get-NetIPConfiguration -InterfaceIndex $config.index -ErrorAction Stop
+                if ($adapter.NetAdapter.Status -eq 'Up' -and $config.ip -in $adapter.IPv4Address.IPAddress -and $config.gateway -in $adapter.IPv4DefaultGateway.NextHop) {
+                    $router = Get-Observations @($config.gateway)
+                    $healthy = $router[$config.gatewayMac] -eq $config.gateway
+                }
+                if ($healthy) {
+                    $targets = @($active | ForEach-Object { $states[$_.device].lastIp } | Where-Object { $_ -in $range })
+                    $targets += @(Get-NetNeighbor -InterfaceIndex $config.index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                        Where-Object { $_.LinkLayerAddress -in $active.mac -and $_.IPAddress -in $range } |
+                        Select-Object -ExpandProperty IPAddress -Unique)
+                    if ($rediscovery -and $rediscovery.Work.IsCompleted) {
+                        if ($rediscovery.Work.Status -eq 'RanToCompletion') {
+                            foreach ($candidate in $rediscovery.Work.Result) {
+                                $foundIp, $foundMac = $candidate.Split(' ')
+                                if ($foundMac -in $active.mac) { $targets += $foundIp }
+                            }
                         }
+                        $rediscoveryCancel.Dispose()
+                        $rediscoveryCancel = $null
+                        $rediscovery = $null
                     }
-                    $rediscoveryCancel.Dispose()
-                    $rediscovery = $null
-                    $rediscoveryCancel = $null
-                }
-                $observed = @{}
-                if ($healthy) { $observed = Get-Observations $targets }
-                if ($healthy -and -not $observed.ContainsKey($config.mac) -and -not $rediscovery) {
-                    $end = [Math]::Min($rediscoveryOffset + 23, $range.Count - 1)
-                    $candidates = @($range[$rediscoveryOffset..$end] | Where-Object { $_ -notin $targets })
-                    if ($candidates.Count) {
-                        $rediscoveryCancel = [Threading.CancellationTokenSource]::new()
-                        $rediscovery = [ProtectNetwork]::Start($config.index, $config.ip, $candidates, $rediscoveryCancel.Token)
+                    $observed = Get-Observations $targets
+                    $missing = @($active | Where-Object { -not $observed.ContainsKey($_.mac) })
+                    if ($missing.Count -and -not $rediscovery) {
+                        $end = [Math]::Min($rediscoveryOffset + 15, $range.Count - 1)
+                        $candidates = @($range[$rediscoveryOffset..$end] | Where-Object { $_ -notin $targets })
+                        if ($candidates.Count) {
+                            $rediscoveryCancel = [Threading.CancellationTokenSource]::new()
+                            $rediscovery = [ProtectNetwork]::Start($config.index, $config.ip, $candidates, $rediscoveryCancel.Token, 2)
+                        }
+                        $rediscoveryOffset = ($end + 1) % $range.Count
                     }
-                    $rediscoveryOffset = ($end + 1) % $range.Count
-                }
-                $seen = $healthy -and $observed.ContainsKey($config.mac)
-                if ($seen) {
-                    if ($config.lastIp -ne $observed[$config.mac]) { Add-Event 'address_updated' }
-                    $config.lastIp = $observed[$config.mac]
-                    $lastDetection = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                    if (-not $missing.Count) { $rediscoveryOffset = 0 }
                 }
             }
         } catch {
             $healthy = $false
-            if (-not $probeError) { Add-Event 'internal_error' $_.Exception.GetType().Name }; $probeError = $true
+            if (-not $probeError) { Add-Event 'internal_error' $_.Exception.GetType().Name }
+            $probeError = $true
         }
-        if ($seen -or -not $healthy) {
-            $rediscoveryOffset = 0
-            if ($rediscoveryCancel) { $rediscoveryCancel.Cancel() }
-        }
+        if (-not $healthy -and $rediscoveryCancel) { $rediscoveryCancel.Cancel() }
         if ($healthy) {
             if ($networkState -eq 'down') { Add-Event 'resumed' }
             $networkState = 'up'
             $healthMisses = 0
             $probeError = $false
-        } else {
+        } elseif ($active.Count) {
             $healthMisses++
             if ($healthMisses -ge 3 -and $networkState -ne 'down') {
                 Add-Event 'interrupted'
                 $networkState = 'down'
             }
+        } else {
+            $networkState = $null
+            $healthMisses = 0
         }
-        $transition = Update-ProtectState $state $healthy $seen ([int]$watch.Elapsed.TotalSeconds) $config.absentAfter
-        if ($transition) {
-            $reason = switch ($transition) {
-                checking { 'no_recent_arp_reply' }
-                absent { 'no_arp_reply_60s_router_confirmed' }
-                returned { 'two_fresh_arp_replies' }
-                presence_reconfirmed { 'two_fresh_arp_replies' }
+
+        $statuses = @{}
+        $results = @(foreach ($device in $inventory) {
+            $state = $states[$device.device]
+            $clock = [int]$watch.Elapsed.TotalSeconds
+            if ($device.pausedUntil -and $device.pausedUntil -gt $now) {
+                $state.status = 'paused'
+                $state.missingSince = $null
+                $state.hits = 0
+                $state.alerted = $false
+            } else {
+                $seen = $healthy -and $observed.ContainsKey($device.mac)
+                if ($seen) {
+                    if ($state.lastIp -ne $observed[$device.mac]) { Add-Event 'address_updated' 'fresh_arp' 0 $device.device }
+                    $state.lastIp = $observed[$device.mac]
+                    $state.lastDetection = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                }
+                $transition = Update-ProtectState $state $healthy $seen $clock ([int]$device.absentAfter)
+                if ($transition) {
+                    $reason = switch ($transition) {
+                        checking { 'no_recent_arp_reply' }
+                        absent { 'absence_threshold_router_confirmed' }
+                        returned { 'two_fresh_arp_replies' }
+                        presence_reconfirmed { 'two_fresh_arp_replies' }
+                    }
+                    Add-Event $transition $reason 0 $device.device
+                }
             }
-            Add-Event $transition $reason
+            $statuses[$device.device] = $state.status
+            @{
+                device = $device.device; name = $device.name; operator = $device.operator; photo = $device.photo
+                status = $state.status; alerted = $state.alerted; absentAfter = $device.absentAfter
+                lastDetection = $state.lastDetection
+                missingAt = if ($null -ne $state.missingSince) { $now - ($clock - $state.missingSince) }
+                evidence = if ($state.lastDetection) { 'fresh_arp' }
+            }
+        })
+        if ($backendCheck -and $backendCheck.IsCompleted) {
+            try {
+                $reply = $backendCheck.GetAwaiter().GetResult()
+                try { $backend = if ($reply.IsSuccessStatusCode) { 'ready' } else { 'unavailable' } }
+                finally { $reply.Dispose() }
+            } catch { $backend = 'unavailable' }
+            $backendCheck = $null
         }
-        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $missingAt = if ($null -ne $state.missingSince) { $now - ([int]$watch.Elapsed.TotalSeconds - $state.missingSince) } else { $null }
-        Save-Json @{ router = if ($healthy) { 'confirmed' } else { 'unconfirmed' }; absentAfter = $config.absentAfter; evidence = if ($lastDetection) { 'fresh_arp' }; missingAt = $missingAt; name = $config.name; device = $config.device; alerted = $state.alerted; status = $state.status; lastDetection = $lastDetection; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } $statusFile
-        Send-Pending $config $state.status $networkState
-        Start-Sleep -Seconds 5
+        if (-not $backendCheck -and $now -ge $nextBackendCheck) {
+            $backendCheck = $http.GetAsync("$pilotApi/pair")
+            $nextBackendCheck = $now + 60
+        }
+        Save-Json @{
+            devices = $results; backend = $backend; router = if ($healthy) { 'confirmed' } else { 'unconfirmed' }
+            at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        } $statusFile
+        $previous = $null
+        Send-Pending $statuses $networkState
+        Start-Sleep -Milliseconds ([Math]::Max(250, 5000 - $iteration.ElapsedMilliseconds))
     }
 } finally {
     if ($rediscoveryCancel) { $rediscoveryCancel.Cancel(); $rediscoveryCancel.Dispose() }
+    if ($http) { $http.Dispose() }
+    if ($script:dispatch) { $script:dispatch.message.Dispose() }
     $guard.Dispose()
 }

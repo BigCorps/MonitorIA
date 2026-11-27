@@ -17,7 +17,7 @@ const messages = new Map([
 ]);
 
 function reply(status: number) {
-  return Response.json({ accepted: status === 200 }, { status, headers: { "Cache-Control": "no-store" } });
+  return Response.json({ accepted: status === 200, providerAccepted: status === 200, deviceDeliveryConfirmed: false }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 /** Private, expiring pilot for one site and one enrolled device. */

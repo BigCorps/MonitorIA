@@ -11,10 +11,10 @@ ShowInstDetails nevershow
 Icon "..\..\installer\monitoria.ico"
 UninstallIcon "..\..\installer\monitoria.ico"
 
-VIProductVersion "0.3.1.0"
+VIProductVersion "0.4.0.0"
 VIAddVersionKey "ProductName" "MonitorIA Protect - Piloto"
 VIAddVersionKey "FileDescription" "Instalador experimental do MonitorIA Protect"
-VIAddVersionKey "FileVersion" "0.3.1"
+VIAddVersionKey "FileVersion" "0.4.0"
 VIAddVersionKey "LegalCopyright" "BigCorps"
 
 Page instfiles
@@ -25,6 +25,7 @@ Section
   File "..\..\installer\monitoria.ico"
   File "Network.cs"
   File "State.ps1"
+  File "Inventory.ps1"
   File "Protect.ps1"
   File "Prompts.ps1"
   File "PilotUI.ps1"
@@ -47,6 +48,7 @@ Section "Uninstall"
   Delete "$INSTDIR\monitoria.ico"
   Delete "$INSTDIR\Network.cs"
   Delete "$INSTDIR\State.ps1"
+  Delete "$INSTDIR\Inventory.ps1"
   Delete "$INSTDIR\Protect.ps1"
   Delete "$INSTDIR\Prompts.ps1"
   Delete "$INSTDIR\PilotUI.ps1"
