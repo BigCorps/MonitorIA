@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { newProtectPairingCode, protectCredentialHash, protectInstallationPreviewEnabled } from "@/src/protect/installation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
@@ -74,4 +76,45 @@ export async function manageProtectPix(form: FormData) {
   });
   const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired"]).safeParse(data?.status);
   redirect(destination + "&notice=" + (!error && outcome.success ? "pix_" + outcome.data : "pix_unavailable"));
+}
+
+export async function manageProtectPairing(
+  _previous: { message?: string; code?: string; expiresAt?: string; siteId?: string },
+  form: FormData,
+): Promise<{ message?: string; code?: string; expiresAt?: string; siteId?: string }> {
+  if (!protectInstallationPreviewEnabled()) return { message: "O pareamento está indisponível neste ambiente." };
+  const account = await protectAccount();
+  if (!account.canManage) return { message: "Peça a um administrador para gerenciar a instalação." };
+  if (form.get("organization_id") !== account.organizationId) {
+    return { message: "A organização ativa mudou. Atualize a página e selecione novamente." };
+  }
+  const site = siteId.safeParse(form.get("site_id"));
+  const operation = z.enum(["issue", "revoke"]).safeParse(form.get("operation"));
+  if (!site.success || !operation.success) return { message: "Selecione um estabelecimento." };
+
+  const allowance = await consumeRateLimit({
+    scope: "protect-pairing-management", subject: account.organizationId + ":" + account.userId,
+    limit: 12, windowSeconds: 60,
+  }).catch(() => null);
+  if (!allowance?.allowed) return { message: "Aguarde um minuto antes de tentar novamente." };
+  const db = createAdminClient();
+  const identity = { p_org: account.organizationId, p_site: site.data, p_actor: account.userId };
+  if (operation.data === "revoke") {
+    const { data, error } = await db.rpc("protect_revoke_installation", identity);
+    if (error) return { message: "Não foi possível desvincular a instalação. Confira o estabelecimento." };
+    revalidatePath("/protect/central");
+    return { message: data ? "Instalação Protect desvinculada." : "Códigos anteriores invalidados." };
+  }
+
+  const code = newProtectPairingCode();
+  const { data, error } = await db.rpc("protect_issue_pairing_code", {
+    ...identity, p_hash: protectCredentialHash("pair", code),
+  });
+  if (error?.message === "protect_installation_already_linked") {
+    return { message: "Este estabelecimento já tem uma instalação Protect. Desvincule-a para conectar outro computador." };
+  }
+  if (error || typeof data !== "string") {
+    return { message: "Não foi possível gerar o código. Confira o estabelecimento e tente novamente." };
+  }
+  return { code, expiresAt: data, siteId: site.data };
 }

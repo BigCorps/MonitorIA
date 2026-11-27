@@ -4,6 +4,8 @@ import Link from "next/link";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
+import { protectInstallationPreviewEnabled } from "@/src/protect/installation";
+import { PairingForm } from "./PairingForm";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
 import { createProtectOrder, createProtectSite, manageProtectPix } from "./actions";
@@ -137,6 +139,8 @@ export default async function ProtectCentral({
           <button className={styles.primary} type="submit">Criar estabelecimento</button>
         </form>
       </section>}
+      {protectInstallationPreviewEnabled() && canManage && !!sites.data?.length &&
+        <PairingForm key={organizationId} organizationId={organizationId} sites={sites.data} />}
       <section className={styles.section}>
         <h2>Identificar equipamentos no Windows</h2>
         <div className={styles.grid}>
