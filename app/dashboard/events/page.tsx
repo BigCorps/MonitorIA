@@ -1,4 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { loadRollingActivity } from "@/src/daily-reports/data";
+import reportStyles from "../avisos/relatorios/reports.module.css";
+import reportCardStyles from "../avisos/avisos.module.css";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCameraProfileWorkspace } from "@/src/lib/camera-profile-data";
@@ -73,6 +77,36 @@ type StarterFrame = {
   url: string;
   activeInTrial: boolean;
 };
+
+async function RollingActivityCard({organizationId}:{organizationId:string}) {
+  const activity=await loadRollingActivity(organizationId).catch(()=>null);
+  if(!activity)return null;
+  const series=[
+    ...(activity.hasEvents?[{key:"events" as const,label:"Acontecimentos por horário",available:activity.eventComplete,partial:false}]:[]),
+    ...(activity.hasSales?[{key:"sales" as const,label:"Vendas por horário",available:activity.fiscalAvailable,partial:!activity.fiscalComplete}]:[]),
+  ];
+  if(!series.length)return null;
+  return (
+    <section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label="Atividade das últimas 24 horas">
+      <h2 style={{fontSize:16,margin:"0 0 4px"}}>Últimas 24 horas</h2>
+      <p style={{fontSize:12,margin:"0 0 8px",color:"var(--dashboard-muted,#526a7d)"}}>{activity.period} · Sem registro não significa ausência de movimento.</p>
+      {series.map(({key,label,available,partial})=>{
+        const peak=Math.max(1,...activity.hours.map(h=>h[key]));
+        return <div key={key}>
+          <h3 style={{fontSize:13,margin:"6px 0 2px"}}>{label}</h3>
+          {available?<div className={reportStyles.chart} style={{gridTemplateColumns:"repeat(24,minmax(30px,1fr))",padding:"4px 0 6px"}} aria-label={label} tabIndex={0}>
+            {activity.hours.map((h,i)=><div key={i} className={reportStyles.hour} title={h.range+" · "+h[key]+" registros"}>
+              <span>{h[key]||"–"}</span>
+              <div className={reportStyles.track} style={{height:56}}><div className={reportStyles.bar} style={{height:(h[key]/peak*100)+"%"}}/></div>
+              <small>{h.label}</small>
+            </div>)}
+          </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis.</p>}
+          {available&&partial?<p style={{fontSize:12,margin:"2px 0"}}>Vendas encontradas; sincronização completa ainda não confirmada.</p>:null}
+        </div>;
+      })}
+    </section>
+  );
+}
 
 export default async function EventsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireAuthenticatedUser();
@@ -289,6 +323,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         <AgentStorageWarning warnings={diskWarnings} />
 
         <DashboardSectionTabs group="monitoring" />
+
+        <Suspense fallback={null}>
+          <RollingActivityCard organizationId={organization.id} />
+        </Suspense>
 
         {scalar(rawParams.deleted) === "1" ? (
           <div className={styles.successMessage}>
