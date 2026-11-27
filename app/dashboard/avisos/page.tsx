@@ -122,6 +122,7 @@ export default async function AvisosPage() {
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
+      <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" aria-current="page" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">Relatórios</Link></nav>
       <AvisosPushPanel pilotReady={workspace.pilotReady}/>
       <AvisosPhonePanel/>
 
