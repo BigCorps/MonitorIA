@@ -1,0 +1,101 @@
+.shell {
+  min-height: 100vh;
+  background: #f0f8f6;
+  color: #102e2b;
+  padding: clamp(1rem, 5vw, 4rem);
+}
+
+.brand, .hero, .section {
+  width: min(100%, 70rem);
+  margin-inline: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-weight: 750;
+}
+
+.hero {
+  padding-block: clamp(2rem, 7vw, 5rem);
+}
+
+.hero h1 {
+  max-width: 16ch;
+  margin: 0;
+  font-size: clamp(2.5rem, 7vw, 5.5rem);
+  line-height: 1.02;
+  letter-spacing: -.055em;
+}
+
+.hero p, .section p {
+  max-width: 65ch;
+  line-height: 1.55;
+}
+
+.section { margin-block: 2rem; }
+.section h1, .section h2 { margin-block: .5rem; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+
+.card {
+  border: 1px solid #c6dcd6;
+  border-radius: 1rem;
+  padding: 1.2rem;
+  background: white;
+}
+
+.primary {
+  background: #57e6c7;
+  color: #072b24;
+  border: 0;
+  border-radius: .65rem;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 750;
+  display: inline-block;
+  padding: .7rem 1.1rem;
+  margin-block: .5rem;
+}
+
+.primary:focus-visible, .shell input:focus-visible, .shell select:focus-visible {
+  outline: 3px solid #076452;
+  outline-offset: 3px;
+}
+
+.field { display: block; margin-bottom: .85rem; }
+.field input, .field select {
+  display: block;
+  max-width: 100%;
+  padding: .55rem;
+  margin-top: .3rem;
+  border: 1px solid #83a9a0;
+  border-radius: .4rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.notice {
+  border-left: 3px solid #237965;
+  padding-left: .8rem;
+  margin-block: 1rem;
+}
+
+.history {
+  list-style: none;
+  padding: 0;
+}
+
+.history li {
+  border-bottom: 1px solid #c6dcd6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+  padding: .7rem 0;
+}

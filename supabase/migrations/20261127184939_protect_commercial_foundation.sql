@@ -49,11 +49,11 @@ grant select on public.protect_subscriptions, public.protect_orders, public.prot
 grant select, insert, update on public.protect_subscriptions, public.protect_orders to service_role;
 grant select, insert on public.protect_order_sites to service_role;
 create policy protect_subscriptions_member_read on public.protect_subscriptions
-  for select to authenticated using (public.is_org_member(organization_id));
+  for select to authenticated using (private.is_org_member(organization_id));
 create policy protect_orders_admin_read on public.protect_orders
-  for select to authenticated using (public.has_org_role(organization_id, array['owner','admin']::public.organization_role[]));
+  for select to authenticated using (private.has_org_role(organization_id, array['owner','admin']::public.organization_role[]));
 create policy protect_order_sites_admin_read on public.protect_order_sites
-  for select to authenticated using (public.has_org_role(organization_id, array['owner','admin']::public.organization_role[]));
+  for select to authenticated using (private.has_org_role(organization_id, array['owner','admin']::public.organization_role[]));
 
 -- The service supplies the authenticated actor and line choices. Prices are always computed here.
 create function public.protect_create_order(p_actor uuid, p_org uuid, p_request_id uuid, p_sites jsonb)

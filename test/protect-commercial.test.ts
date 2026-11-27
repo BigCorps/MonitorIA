@@ -20,19 +20,24 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create role authenticated;
       create role service_role bypassrls;
       create schema auth;
+      create schema private;
+      grant usage on schema private to authenticated;
       create table auth.users(id uuid primary key);
       create type public.organization_role as enum ('owner','admin','viewer');
       create table public.organizations(id uuid primary key);
       create table public.organization_members(organization_id uuid, user_id uuid, role public.organization_role);
       create table public.sites(id uuid primary key, organization_id uuid);
-      create function public.is_org_member(target uuid) returns boolean language sql security definer as
+      create function private.is_org_member(target uuid) returns boolean language sql security definer as
         $$select exists(select from public.organization_members where organization_id = target and user_id = current_setting('test.actor')::uuid)$$;
-      create function public.has_org_role(target uuid, roles public.organization_role[]) returns boolean language sql security definer as
+      create function private.has_org_role(target uuid, roles public.organization_role[]) returns boolean language sql security definer as
         $$select exists(select from public.organization_members where organization_id = target and user_id = current_setting('test.actor')::uuid and role = any(roles))$$;
+      create function public.current_session_meets_mfa_policy() returns boolean language sql stable as
+        $$select current_setting('test.aal', true) = 'aal2'$$;
       grant select on public.organization_members, public.sites to service_role;
       grant update on public.sites to service_role;
     `);
     await db.exec(await readFile(new URL("../supabase/migrations/20261127184939_protect_commercial_foundation.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261127190433_protect_commercial_mfa.sql", import.meta.url), "utf8"));
     await db.query("insert into public.organizations values ($1), ($2)", [org, other]);
     await db.query("insert into auth.users values ($1), ($2)", [owner, viewer]);
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
@@ -72,11 +77,17 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       [monthly, "2026-03-28T15:00:00.000Z"], [annual, "2027-01-31T15:00:00.000Z"],
     ]);
     await db.exec("reset role; set role authenticated");
+    await db.query("select set_config('test.aal','aal2',false)");
     await db.query("select set_config('test.actor',$1,false)", [viewer]);
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 0);
     await assert.rejects(() => activate(second, "payment-2", 4990, "2026-02-01T15:00:00Z"), /permission denied/);
     await db.query("select set_config('test.actor',$1,false)", [owner]);
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 2);
+    assert.equal((await db.query("select id from public.protect_orders")).rows.length, 2);
+    await db.query("select set_config('test.aal','aal1',false)");
+    assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 0);
+    assert.equal((await db.query("select id from public.protect_orders")).rows.length, 0);
+    assert.equal((await db.query("select site_id from public.protect_order_sites")).rows.length, 0);
   } finally {
     await db.close();
   }
