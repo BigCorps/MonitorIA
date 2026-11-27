@@ -65,10 +65,18 @@ try {
     $reading = $saved.Clone()
     $reading.network = 'confirmed'
     $local = @(Read-ProtectDevices $temp)
+    $eventId = [guid]::NewGuid().ToString()
+    $eventPath = Join-Path $temp ("commercial-event-" + $eventId + ".json")
+    Save-Json @{ id = $eventId; device = $device.device; kind = 'absent'; at = $now } $eventPath
     $raw = New-ProtectSyncBody $temp $id $site $local $reading $now $true
     $sync = $raw | ConvertFrom-Json
     Assert-Protect ($sync.sequence -eq 1 -and $sync.complete -and $sync.devices[0].state -eq 'connected') 'Failed to prepare a valid inventory snapshot.'
     Assert-Protect (-not ($raw -match '192\.168|00-01-02|gateway|lastIp|photo')) 'Uploaded private network data.'
+    Assert-Protect ($sync.events.Count -eq 1 -and $sync.events[0].id -eq $eventId) 'A durable event was not queued for sync.'
+    Confirm-ProtectEventDelivery $temp @([guid]::NewGuid().ToString())
+    Assert-Protect (Test-Path -LiteralPath $eventPath) 'A different acknowledged event deleted the pending event.'
+    Confirm-ProtectEventDelivery $temp @($eventId)
+    Assert-Protect (-not (Test-Path -LiteralPath $eventPath)) 'An acknowledged event stayed queued.'
     Confirm-ProtectSyncSequence $temp $id 20
     Confirm-ProtectSyncSequence $temp $id 12
     $next = New-ProtectSyncBody $temp $id $site $local $reading ($now + 40) $true | ConvertFrom-Json

@@ -7,6 +7,8 @@ import { runAdminPushTest } from "@/src/avisos/admin-push-test";
 import { avisoPilotRuntimeAuthorized } from "@/src/avisos/worker-state";
 import { syncPdvNoticeAuthorization } from "@/src/avisos/pdv-notice-authorization";
 
+import { runProtectAlertPreview } from "@/src/protect/alert-worker";
+
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
@@ -19,6 +21,10 @@ export async function GET(request:NextRequest){
  const secret=process.env.CRON_SECRET?.trim();
  if(!secret || secret.length<16 ||
   request.headers.get("authorization")!==`Bearer ${secret}`)return response({ok:false,error:"unauthorized"},401);
+ if(process.env.VERCEL_ENV!=="production" && process.env.MONITORIA_PROTECT_ALERTS_PREVIEW==="true") {
+  try { return response({ok:true,...await runProtectAlertPreview()}); }
+  catch { return response({ok:false,error:"protect_preview_worker_unavailable"},503); }
+ }
  // PDV notices only: publish the server-environment authorization before
  // any scan or send. Failure is non-fatal for every other notice kind and
  // fail-closed for PDV ones (the previous snapshot simply expires).

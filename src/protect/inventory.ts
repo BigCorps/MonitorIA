@@ -18,10 +18,12 @@ export const protectInventoryInput = z.object({
   captured_at: epoch,
   network: z.enum(["unknown", "confirmed", "interrupted"]),
   complete: z.boolean(),
+  events: z.array(z.object({ id: uuid, device: uuid, kind: z.enum(["absent", "returned"]), at: epoch }).strict()).max(100),
   removed_ids: z.array(uuid).max(1500),
   devices: z.array(device).max(1500)
     .refine(devices => new Set(devices.map(item => item.id)).size === devices.length),
 }).strict().refine(body => {
   const retired = new Set(body.removed_ids);
-  return retired.size === body.removed_ids.length && body.devices.every(item => !retired.has(item.id));
+  return retired.size === body.removed_ids.length && body.devices.every(item => !retired.has(item.id)) &&
+    new Set(body.events.map(event => event.id)).size === body.events.length;
 });

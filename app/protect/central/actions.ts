@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
 import { protectAccount } from "../commercial";
+import { protectAlertChannels, protectAlertPreviewOrg, protectReadyChannels } from "@/src/protect/alerts";
 
 const plan = z.enum(["monthly", "annual"]);
 const siteId = z.string().uuid();
@@ -71,7 +72,16 @@ export async function manageProtectPix(form: FormData) {
   }).catch(() => null);
   if (!allowance?.allowed) redirect(destination + "&notice=pix_wait");
 
-  const { data, error } = await createAdminClient().functions.invoke("monitoria-protect-pix", {
+  const db = createAdminClient();
+  if (action.data === "create") {
+    const { data: existing, error } = await db.from("protect_orders").select("purpose")
+      .eq("id", order.data).eq("organization_id", account.organizationId).maybeSingle();
+    if (error || !existing || (existing.purpose === "credits" &&
+        (protectAlertPreviewOrg() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")))) {
+      redirect(destination + "&notice=pix_unavailable");
+    }
+  }
+  const { data, error } = await db.functions.invoke("monitoria-protect-pix", {
     body: { order: order.data, organization: account.organizationId, actor: account.userId, action: action.data },
   });
   const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired"]).safeParse(data?.status);
@@ -136,4 +146,42 @@ export async function updateProtectDevice(form: FormData) {
     p_pause_minutes: { rename: null, pause_hour: 60, pause_day: 1440, resume: 0 }[operation.data],
   });
   redirect("/protect/central?notice=" + (!error && data === true ? "device_queued" : "device_failed") + "#equipamentos");
+}
+
+export async function manageProtectNotification(form: FormData) {
+  const account = await protectAccount();
+  const site = siteId.safeParse(form.get("site_id"));
+  const channel = protectAlertChannels.safeParse(form.get("channel"));
+  const operation = z.enum(["enable", "disable", "test"]).safeParse(form.get("operation"));
+  if (!protectInstallationPreviewEnabled() || form.get("organization_id") !== account.organizationId ||
+      !site.success || !channel.success || !operation.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
+  const back = (notice: string) => "/protect/central?notice=alerts_" + notice + "&site=" + site.data + "#avisos-protect";
+  const db = createAdminClient();
+  const identity = { p_org: account.organizationId, p_site: site.data, p_user: account.userId, p_channel: channel.data };
+  if (operation.data === "test") {
+    if (protectAlertPreviewOrg() !== account.organizationId || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
+    const { data, error } = await db.rpc("protect_queue_test", identity);
+    const result = z.enum(["queued", "rate_limited", "unavailable", "consent_required"]).safeParse(data);
+    redirect(back(!error && result.success ? result.data : "unavailable"));
+  }
+  const { data, error } = await db.rpc("protect_save_notification", { ...identity, p_enabled: operation.data === "enable" });
+  redirect(back(!error && data === true ? "saved" : "consent_required"));
+}
+
+export async function buyProtectNotificationCredits(form: FormData) {
+  const account = await protectAccount();
+  if (!protectInstallationPreviewEnabled() || !account.canManage ||
+      form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
+  const site = siteId.safeParse(form.get("site_id"));
+  const request = siteId.safeParse(form.get("request_id"));
+  const pack = z.enum(["assistant_pack_100", "assistant_pack_500", "assistant_pack_2000"]).safeParse(form.get("pack"));
+  if (!site.success || !request.success || !pack.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
+  if (protectAlertPreviewOrg() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")) {
+    redirect("/protect/central?notice=alerts_unavailable#avisos-protect");
+  }
+  const { data, error } = await createAdminClient().rpc("protect_buy_credits", {
+    p_org: account.organizationId, p_site: site.data, p_actor: account.userId, p_request: request.data, p_code: pack.data,
+  });
+  const order = siteId.safeParse(data);
+  redirect(!error && order.success ? "/protect/central?order=" + order.data : "/protect/central?notice=alerts_purchase_failed#avisos-protect");
 }

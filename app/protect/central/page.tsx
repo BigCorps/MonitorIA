@@ -9,11 +9,19 @@ import { PairingForm } from "./PairingForm";
 import { CurrentProtectStatus, LiveInventory } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
-import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice } from "./actions";
+import { protectAlertChannels, protectAlertPreviewOrg, protectReadyChannels } from "@/src/protect/alerts";
+import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits } from "./actions";
 
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
 
 const notices = new Map([
+  ["alerts_invalid", "Confira o estabelecimento e o canal."],
+  ["alerts_queued", "O teste foi enfileirado. Acompanhe a resposta em Envios recentes."],
+  ["alerts_rate_limited", "Aguarde o intervalo permitido antes de solicitar outro teste."],
+  ["alerts_unavailable", "Este canal ainda está indisponível para testes neste ambiente."],
+  ["alerts_consent_required", "Confirme o canal em Avisos e ative-o para este estabelecimento."],
+  ["alerts_saved", "Preferência salva."],
+  ["alerts_purchase_failed", "Não foi possível preparar a compra. Verifique a assinatura do local."],
   ["device_invalid", "Confira o nome e o equipamento selecionado."],
   ["device_queued", "Alteração registrada. O computador vai aplicá-la quando se comunicar com a Central."],
   ["device_failed", "Não foi possível alterar este equipamento. Confira se ele continua vinculado a uma instalação."],
@@ -53,7 +61,7 @@ async function readInventory(supabase: Awaited<ReturnType<typeof protectAccount>
 export default async function ProtectCentral({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string; notice?: string }>;
+  searchParams: Promise<{ order?: string; notice?: string; site?: string; event?: string }>;
 }) {
   let account;
   try {
@@ -75,7 +83,7 @@ export default async function ProtectCentral({
     supabase.from("sites").select("id,name,timezone").eq("organization_id", organizationId).order("name"),
     supabase.from("protect_subscriptions").select("site_id,plan,paid_until").eq("organization_id", organizationId),
     canManage && chosenOrder.success
-      ? supabase.from("protect_orders").select("id,amount_cents,paid_at").eq("organization_id", organizationId).eq("id", chosenOrder.data).maybeSingle()
+      ? supabase.from("protect_orders").select("id,amount_cents,paid_at,purpose").eq("organization_id", organizationId).eq("id", chosenOrder.data).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     canManage
       ? supabase.from("protect_orders").select("id,amount_cents,created_at,paid_at")
@@ -101,6 +109,24 @@ export default async function ProtectCentral({
       .eq("order_id", order.data.id).maybeSingle()
     : { data: null, error: null };
   if (charge.error) throw new Error("protect_charge_unavailable");
+  const requestedEvent = z.string().uuid().safeParse(query.event);
+  const direct = installationEnabled && requestedEvent.success ? await supabase.from("protect_occurrences")
+    .select("id,site_id,kind,observed_at,device_name,device_name").eq("organization_id", organizationId).eq("id", requestedEvent.data).maybeSingle()
+    : null;
+  const alertSite = (sites.data ?? []).find(site => site.id === (direct?.data?.site_id ?? query.site)) ?? sites.data?.[0];
+  const enabledAlertChannels = protectAlertPreviewOrg() === organizationId ? protectReadyChannels() : [];
+  const alerts = installationEnabled && alertSite ? await Promise.all([
+    supabase.from("protect_notification_preferences").select("channel").eq("organization_id", organizationId)
+      .eq("site_id", alertSite.id).eq("user_id", account.userId),
+    supabase.from("protect_occurrences").select("id,kind,observed_at,device_name").eq("organization_id", organizationId)
+      .eq("site_id", alertSite.id).order("observed_at", { ascending: false }).limit(20),
+    supabase.from("protect_deliveries").select("id,channel,state,created_at,occurrence_id")
+      .eq("organization_id", organizationId).eq("site_id", alertSite.id).order("created_at", { ascending: false }).limit(12),
+    createAdminClient().rpc("protect_alert_balance", { p_org: organizationId, p_site: alertSite.id, p_user: account.userId }),
+    canManage ? createAdminClient().from("addon_catalog").select("code,amount_cents,configuration")
+      .in("code", ["assistant_pack_100", "assistant_pack_500", "assistant_pack_2000"])
+      .eq("is_active", true).eq("currency", "BRL").order("amount_cents") : null,
+  ]) : null;
   const now = Date.now();
   const installationBySite = new Map((installations.data ?? []).map(row => [row.site_id, row.id]));
   const registeredBySite = Map.groupBy((devices.data ?? []).sort((first, second) => first.name.localeCompare(second.name, "pt-BR")), device => device.site_id);
@@ -118,7 +144,7 @@ export default async function ProtectCentral({
         <p>Consulte a assinatura de cada estabelecimento e prepare uma contratação ou renovação agrupada.</p>
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {order.data && <section className={styles.card}>
-          <h2>Pedido de {protectMoney(order.data.amount_cents)}</h2>
+          <h2>{order.data.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.data.amount_cents)}</h2>
           {order.data.paid_at ? <p>Pagamento confirmado.</p> : pixEnabled ? <>
             {charge.data?.status === "pending" && Date.parse(charge.data.expires_at) > now &&
               <label className={styles.field}>Pix copia e cola
@@ -246,6 +272,57 @@ export default async function ProtectCentral({
           </article>
         </div>
       </section>
+      {installationEnabled && alertSite && alerts && <section id="avisos-protect" className={styles.section}>
+        <h2>Avisos do Protect</h2>
+        <form action="/protect/central">
+          <label className={styles.field}>Estabelecimento
+            <select name="site" defaultValue={alertSite.id} key={alertSite.id}>
+              {(sites.data ?? []).map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+            </select>
+          </label>
+          <button type="submit">Exibir local</button>
+        </form>
+        <p>Ative os avisos que deseja receber neste local. Para verificar seu celular ou ativar notificações neste aparelho, abra <Link href="/dashboard/avisos">Avisos</Link>.</p>
+        <div className={styles.grid}>
+          {protectAlertChannels.options.map(channel => {
+            const enabled = alerts[0].data?.some(item => item.channel === channel);
+            const title = { push: "Neste aparelho", sms: "SMS", whatsapp: "WhatsApp" }[channel];
+            return <form key={channel} action={manageProtectNotification} className={styles.card}>
+              <h3>{title}</h3><p>{enabled ? "Ativado" : "Desativado"} · {channel === "push" ? "Sem débito" : "1 crédito reservado por envio"}</p>
+              <input type="hidden" name="organization_id" value={organizationId} />
+              <input type="hidden" name="site_id" value={alertSite.id} />
+              <input type="hidden" name="channel" value={channel} />
+              <button name="operation" value={enabled ? "disable" : "enable"}>{enabled ? "Desativar" : "Ativar"}</button>{" "}
+              <button name="operation" value="test" disabled={!enabled || !enabledAlertChannels.includes(channel)}>Testar {title}</button>
+            </form>;
+          })}
+        </div>
+        {alerts[3].error ? <p>Saldo temporariamente indisponível.</p> : <p><strong>{alerts[3].data ?? 0} créditos disponíveis</strong> para SMS e WhatsApp. A franquia de 90 créditos é renovada no início de cada mês com a assinatura ativa. Uma recusa do provedor libera o crédito.</p>}
+        {canManage && enabledAlertChannels.some(channel => channel !== "push") && !!alerts[4]?.data?.length && Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <form action={buyProtectNotificationCredits}>
+          <input name="organization_id" type="hidden" value={organizationId} />
+          <input name="site_id" type="hidden" value={alertSite.id} />
+          <input name="request_id" type="hidden" value={randomUUID()} />
+          <label className={styles.field}>Pacote de créditos
+            <select name="pack">{alerts[4].data.map(pack => <option key={pack.code} value={pack.code}>
+              {pack.configuration.interactions} créditos · {protectMoney(pack.amount_cents)}
+            </option>)}</select>
+          </label>
+          <button type="submit">Comprar créditos por Pix</button>
+        </form>}
+        <h3>Acontecimentos recentes</h3>
+        <ul className={styles.history}>
+          {[...direct?.data && !alerts[1].data?.some(item => item.id === direct.data?.id) ? [direct.data] : [], ...(alerts[1].data ?? [])].map(item =>
+            <li key={item.id} id={"acontecimento-" + item.id}>{item.kind === "absent" ? "Ausência confirmada" : "Conexão restabelecida"} · {item.device_name} · {stamp.format(new Date(item.observed_at))}</li>
+          )}
+        </ul>
+        <h3>Envios recentes</h3>
+        <ul className={styles.history}>{(alerts[2].data ?? []).map(item => <li key={item.id}>
+          {item.channel === "push" ? "Push" : item.channel === "sms" ? "SMS" : "WhatsApp"} · {item.occurrence_id ? "Acontecimento" : "Teste"} · {{
+            pending: "Na fila", sending: "Enviando", accepted: "Aceito pelo provedor", rejected: "Recusado pelo provedor",
+            unknown: "Aguardando conciliação", skipped: "Envio não realizado",
+          }[item.state as "pending" | "sending" | "accepted" | "rejected" | "unknown" | "skipped"]} · {stamp.format(new Date(item.created_at))}
+        </li>)}</ul>
+      </section>}
       {history.data?.length ? <section className={styles.section}>
         <h2>Pedidos recentes</h2>
         <ul className={styles.history}>

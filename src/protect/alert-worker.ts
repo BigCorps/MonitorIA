@@ -1,0 +1,31 @@
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { protectAlertPreviewOrg, protectReadyChannels, sendProtectNotification } from "./alerts";
+
+export async function runProtectAlertPreview() {
+  const organization = protectAlertPreviewOrg();
+  const channels = protectReadyChannels();
+  if (!organization || !channels.length) return { status: "off", processed: 0 } as const;
+  const db = createAdminClient();
+  const now = new Date().toISOString();
+  const { error: expired } = await db.from("protect_deliveries").update({ state: "skipped", settled_at: now })
+    .eq("organization_id", organization).eq("state", "pending").lte("valid_until", now);
+  if (expired) throw new Error("protect_alert_expiry_unavailable");
+  const { error: recovered } = await db.from("protect_deliveries").update({ state: "unknown", settled_at: now })
+    .eq("organization_id", organization).eq("state", "sending").lt("claimed_at", new Date(Date.now() - 90_000).toISOString());
+  if (recovered) throw new Error("protect_alert_recovery_unavailable");
+
+  let processed = 0;
+  for (let attempt = 0; attempt < 8 && processed < 5; attempt++) {
+    const { data, error } = await db.rpc("protect_claim_notification", { p_org: organization, p_channels: channels });
+    if (error) throw new Error("protect_alert_claim_unavailable");
+    if (!data) break;
+    if (data.skipped) continue;
+    const outcome = await sendProtectNotification(data, process.env);
+    const { data: settled, error: settle } = await db.rpc("protect_settle_notification", {
+      p_org: organization, p_id: data.id, p_state: outcome.state, p_receipt: outcome.receipt,
+    });
+    if (settle || settled !== true) throw new Error("protect_alert_settlement_unavailable");
+    processed++;
+  }
+  return { status: "processed", processed } as const;
+}

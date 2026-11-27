@@ -23,6 +23,21 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create schema private;
       grant usage on schema private to authenticated;
       create table auth.users(id uuid primary key);
+      create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,aal text);
+      create function auth.uid() returns uuid language sql as $$select current_setting('test.actor',true)::uuid$$;
+      grant usage on schema auth to authenticated;
+      create function private.require_monitoria_service_role() returns void language plpgsql as $$
+        begin if current_setting('role') <> 'service_role' then raise exception 'unauthorized'; end if; end$$;
+      create function private.aviso_expected_push_origin(uuid) returns text language sql as $$select 'https://monitoria.cam'::text$$;
+      create function private.user_effective_mfa_required(uuid) returns boolean language sql as $$select false$$;
+      create table public.aviso_recipient_consents(organization_id uuid,user_id uuid,channel text,phone_e164 text,
+        phone_verified_at timestamptz,consented_at timestamptz,revoked_at timestamptz);
+      create table private.aviso_push_devices(origin text,device_id uuid,generation int,organization_id uuid,user_id uuid,app_id uuid,
+        external_alias text,session_id uuid,revoked_at timestamptz,expires_at timestamptz);
+      create table public.aviso_push_bindings(origin text,device_id uuid,generation int,organization_id uuid,user_id uuid,app_id uuid,
+        external_alias text,subscription_id uuid,revoked_at timestamptz,expires_at timestamptz);
+      create table public.addon_catalog(code text primary key,amount_cents int,configuration jsonb,is_active boolean,currency text);
+      grant select,insert on public.aviso_recipient_consents,public.addon_catalog to service_role;
       create type public.organization_role as enum ('owner','admin','viewer');
       create table public.organizations(id uuid primary key);
       create table public.organization_members(organization_id uuid, user_id uuid, role public.organization_role);
@@ -41,6 +56,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127190946_protect_pix_checkout.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
     await db.query("insert into public.organizations values ($1), ($2)", [org, other]);
     await db.query("insert into auth.users values ($1), ($2)", [owner, viewer]);
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
@@ -110,7 +126,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       assert.ok(await exchange(code, monthly));
       assert.equal(await exchange(code), null);
       await assert.rejects(() => issue(monthly, owner, replaced), /protect_installation_already_linked/);
-      await t.test("Windows sync fences tenants, retries, subscriptions and remote operations", async () => {
+      await t.test("Windows sync fences tenants, retries, subscriptions and remote operations", async (t) => {
         const id = randomUUID();
         const device = { id, name: "Caixa", operator: "", state: "connected", last_detection: Math.floor(Date.now() / 1000), paused_until: 0, revision: 0 };
         type Reply = { mode: string; last_sequence: number; commands: { name: string | null; paused_until: number | null; revision: number; removed: boolean }[] };
@@ -153,6 +169,76 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         const resumed = { ...updated, revision: resume.revision, paused_until: 0, state: "connected" };
         assert.equal((await sync(5, monthly, [resumed]))?.mode, "monitoring");
         assert.equal((await current()).state, "connected");
+        await t.test("protect notifications deduplicate and spend site credits only after authorization", async () => {
+          await db.query("insert into public.aviso_recipient_consents values ($1,$2,'sms','5511999999999',now(),now(),null), ($1,$2,'whatsapp','5511999999999',now(),now(),null)", [org, owner]);
+          const preference = (site: string, channel: string) => db.query<{ saved: boolean }>("select public.protect_save_notification($1,$2,$3,$4,true) as saved", [org, site, owner, channel]);
+          assert.equal((await preference(foreign, "sms")).rows[0].saved, false);
+          assert.equal((await preference(monthly, "sms")).rows[0].saved, true);
+          assert.equal((await preference(monthly, "whatsapp")).rows[0].saved, true);
+          const queue = (site: string, channel: string) => db.query<{ result: string }>("select public.protect_queue_test($1,$2,$3,$4) as result",[org,site,owner,channel]);
+          assert.equal((await queue(foreign, "sms")).rows[0].result, "unavailable");
+          assert.equal((await queue(monthly, "sms")).rows[0].result, "queued");
+          assert.equal((await queue(monthly, "sms")).rows[0].result, "rate_limited");
+          assert.equal((await queue(monthly, "whatsapp")).rows[0].result, "queued");
+          type Claim = { id?: string; skipped?: boolean; kind?: string; phone?: string };
+          const claim = async (organization: string, channel: string) => (await db.query<{ result: Claim | null }>(
+            "select public.protect_claim_notification($1,ARRAY[$2]) as result", [organization, channel])).rows[0].result;
+          assert.equal(await claim(other,"sms"), null);
+          const testClaim = await claim(org,"sms");
+          assert.equal(testClaim?.kind,"test");
+          assert.equal(testClaim?.phone,"5511999999999");
+          const testWhatsApp = await claim(org,"whatsapp");
+          assert.equal(testWhatsApp?.kind,"test");
+          await db.query("update public.protect_deliveries set state = 'accepted' where id = $1", [testWhatsApp?.id]);
+          const credits = async (site = monthly) => (await db.query<{ balance: number }>(
+            "select public.protect_alert_balance($1,$2,$3) as balance", [org,site,owner])).rows[0].balance;
+          assert.equal(await credits(),90);
+          await db.query("update public.protect_deliveries set state = 'accepted' where id = $1", [testClaim?.id]);
+
+          const order = async () => (await db.query<{ id: string | null }>("select public.protect_buy_credits($1,$2,$3,$4,'assistant_pack_100') as id",
+            [org,monthly,owner,purchaseRequest])).rows[0].id;
+          const purchaseRequest = randomUUID();
+          await db.query("insert into public.addon_catalog values ('assistant_pack_100',1990,$1,true,'BRL')",
+            [JSON.stringify({kind:"assistant_credit_pack",interactions:100,validityDays:365})]);
+          const purchase = await order();
+          assert.ok(purchase);
+          assert.equal(await order(),purchase);
+          const startPix = async (tenant = org, actor = owner) => (await db.query<{ claimed: boolean }>(
+            "select public.protect_claim_pix_charge($1,$2,$3) as claimed",[purchase,tenant,actor])).rows[0].claimed;
+          await assert.rejects(() => startPix(other,viewer),/protect_order_forbidden/);
+          assert.equal(await startPix(),true);
+          assert.equal(await startPix(),false);
+          assert.equal(await credits(),90);
+          const settle = (cost: number) => db.query<{ applied: boolean }>("select public.protect_apply_credit_payment($1,'pix','credit-bank-ref',$2,now()) as applied", [purchase,cost]);
+          await assert.rejects(() => settle(100),/protect_payment_mismatch/);
+          assert.equal((await settle(1990)).rows[0].applied,true);
+          assert.equal((await settle(1990)).rows[0].applied,false);
+          assert.equal(await credits(),190);
+          assert.equal(await credits(annual),90);
+
+          const event = { id: randomUUID(), device: id, kind:"absent", at:Math.floor(Date.now()/1000)+1 };
+          const report = async (reportId: string) => db.query("select public.protect_sync_with_events($1,$2,5,$3,'confirmed',true,$4,'[]',$5)",
+            [token,monthly,event.at,JSON.stringify([{...resumed,state:"absent"}]),JSON.stringify([{...event,id:reportId}])]);
+          await report(event.id);
+          await report(randomUUID());
+          assert.equal((await db.query("select id from public.protect_occurrences")).rows.length,1);
+          // A repeated sequence cannot change the state used to authorize a delivery.
+          assert.equal(await (await claim(org,"sms"))?.skipped,true);
+          await db.query("update public.protect_devices set state='absent' where device_id=$1",[id]);
+          await db.query("insert into public.protect_deliveries(organization_id,site_id,recipient_id,channel,state,credit_period,valid_until) select $1,$2,$3,'sms','accepted',date_trunc('month',now() at time zone 'America/Sao_Paulo')::date,now() from generate_series(1,90)",[org,monthly,owner]);
+          const paid = await claim(org,"whatsapp");
+          assert.equal(paid?.kind,"absent");
+          assert.equal(await credits(),99);
+          const settleDelivery = async (state: string, proof: string | null) => (await db.query<{ result: boolean }>(
+            "select public.protect_settle_notification($1,$2,$3,null,$4) as result", [org, paid?.id, state, proof])).rows[0].result;
+          assert.equal(await settleDelivery("accepted",null),false);
+          assert.equal(await settleDelivery("unknown",null),true);
+          assert.equal(await credits(),99);
+          assert.equal(await settleDelivery("rejected",null),false);
+          assert.equal(await settleDelivery("rejected","fixture-gateway-confirmed-rejection"),true);
+          assert.equal(await credits(),100);
+          await db.query("update public.protect_devices set state='connected' where device_id=$1",[id]);
+        });
         await sync(6, monthly, [resumed], "interrupted");
         assert.equal((await current()).state, "unknown");
         await sync(7, monthly, [resumed], "confirmed", 10);
@@ -222,7 +308,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await assert.rejects(() => activate(second, "payment-2", 4990, "2026-02-01T15:00:00Z"), /permission denied/);
     await db.query("select set_config('test.actor',$1,false)", [owner]);
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 2);
-    assert.equal((await db.query("select id from public.protect_orders")).rows.length, 2);
+    assert.equal((await db.query("select id from public.protect_orders where purpose = 'subscription'")).rows.length, 2);
     await db.query("select set_config('test.aal','aal1',false)");
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 0);
     assert.equal((await db.query("select id from public.protect_orders")).rows.length, 0);

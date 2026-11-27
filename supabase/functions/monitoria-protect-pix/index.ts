@@ -36,7 +36,7 @@ Deno.serve(async (request: Request) => {
     .select("role").eq("organization_id", organization).eq("user_id", actor).maybeSingle();
   if (memberError || !member || !["owner", "admin"].includes(member.role)) return reply({ error: "forbidden" }, 403);
   const { data: invoice, error: orderError } = await admin.from("protect_orders")
-    .select("amount_cents,paid_at").eq("id", order).eq("organization_id", organization).maybeSingle();
+    .select("amount_cents,paid_at,purpose").eq("id", order).eq("organization_id", organization).maybeSingle();
   if (orderError) return reply({ error: "order_unavailable" }, 503);
   if (!invoice) return reply({ error: "order_not_found" }, 404);
   if (invoice.paid_at) return reply({ status: "paid" });
@@ -45,6 +45,9 @@ Deno.serve(async (request: Request) => {
     .eq("order_id", order).maybeSingle();
 
   if (action === "create") {
+    if (invoice.purpose === "credits" && Deno.env.get("MONITORIA_PROTECT_ALERTS_PREVIEW_ORG") !== organization) {
+      return reply({ error: "credit_checkout_unavailable" }, 403);
+    }
     const { data: claimed, error } = await admin.rpc("protect_claim_pix_charge", {
       p_order: order, p_org: organization, p_actor: actor,
     });
@@ -92,7 +95,7 @@ Deno.serve(async (request: Request) => {
       if (!response.ok) return reply({ error: "bank_check_unavailable" }, 503);
       const confirmation = confirmProtectPix(await response.json(), charge.txid, invoice.amount_cents);
       if (confirmation.status === "confirmed") {
-        const { error } = await admin.rpc("protect_apply_confirmed_payment", {
+        const { error } = await admin.rpc(invoice.purpose === "credits" ? "protect_apply_credit_payment" : "protect_apply_confirmed_payment", {
           p_order: order, p_provider: "pix", p_payment_id: confirmation.paymentId,
           p_amount_cents: invoice.amount_cents, p_paid_at: confirmation.paidAt,
         });

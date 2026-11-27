@@ -47,7 +47,7 @@ test("Protect installation endpoints stay closed in production and reject invali
 
 test("inventory rejects duplicate IDs, local network data and invalid observations", () => {
   const device = { id: randomUUID(), name: "Caixa", operator: "", state: "unknown", paused_until: 0, last_detection: null, revision: 0 };
-  const body = { site_id: randomUUID(), sequence: 1, captured_at: 1000, network: "unknown", complete: true, removed_ids: [], devices: [device] };
+  const body = { site_id: randomUUID(), sequence: 1, captured_at: 1000, network: "unknown", complete: true, removed_ids: [], events: [], devices: [device] };
   assert.equal(protectInventoryInput.safeParse(body).success, true);
   assert.equal(protectInventoryInput.safeParse({ ...body, removed_ids: [device.id] }).success, false);
   assert.equal(protectInventoryInput.safeParse({ ...body, devices: [device, { ...device, id: device.id.toUpperCase() }] }).success, false);

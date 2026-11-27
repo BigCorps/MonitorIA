@@ -81,6 +81,9 @@ function Add-Event([string]$Kind, [string]$Reason = $Kind, [int]$HttpStatus = 0,
     if ($DeviceId) { $journal.device = $DeviceId }
     if ($HttpStatus) { $journal.httpStatus = $HttpStatus }
     Add-Content -LiteralPath $events -Value (ConvertTo-Json $journal -Compress) -Encoding UTF8
+    if ($commercialApi -and $installationId -and $DeviceId -and $Kind -in @('absent','returned')) {
+        Save-Json @{ id = $event.id; device = $DeviceId; kind = $Kind; at = $event.at } (Join-Path $root ("commercial-event-" + $event.id + ".json"))
+    }
     if (-not $commercialApi -and $Kind -in @('absent', 'returned', 'interrupted', 'resumed', 'test') -and (Test-Path $secretFile)) {
         $queued = $event.Clone()
         if ($DeviceId) { $queued.device = $DeviceId }
@@ -495,6 +498,7 @@ try {
                                     $siteName = $lease.site
                                     $needsPairing = $false
                                     $backend = 'ready'
+                                    Confirm-ProtectEventDelivery $root @($reply.event_ack)
                                     Confirm-ProtectSyncSequence $root $installationId $reply.last_sequence
                                     Apply-ProtectSyncCommands $root @($reply.commands | Where-Object { $_ })
                                     if ($reply.commands.Count -gt 0) {

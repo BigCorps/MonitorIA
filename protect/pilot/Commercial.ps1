@@ -76,7 +76,10 @@ function New-ProtectSyncBody([string]$Root, [string]$InstallationId, [string]$Si
             paused_until = [long]$entry.pausedUntil; last_detection = $item.lastDetection; revision = [int]$entry.syncRevision
         }
     })
+    $events = @(Get-ChildItem -LiteralPath $Root -Filter 'commercial-event-*.json' -File |
+        Sort-Object LastWriteTime | Select-Object -First 100 | ForEach-Object { Read-ProtectJson $_.FullName })
     return (ConvertTo-Json -InputObject @{
+        events = $events
         complete = $Complete; removed_ids = @($RemovedIds | Where-Object { $_ })
         site_id = $SiteId; sequence = $sequence; captured_at = $captured; network = $network; devices = $devices
     } -Depth 5 -Compress)
@@ -109,5 +112,15 @@ function Confirm-ProtectSyncSequence([string]$Root, [string]$InstallationId, [lo
     $local = if (Test-Path -LiteralPath $path) { Read-ProtectJson $path }
     if ($local.installationId -eq $InstallationId -and $Sequence -gt $local.sequence) {
         Save-Json @{ installationId = $InstallationId; sequence = $Sequence } $path
+    }
+}
+
+
+function Confirm-ProtectEventDelivery([string]$Root, [object[]]$Ids) {
+    foreach ($id in $Ids) {
+        if ($id -match '^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$') {
+            $path = Join-Path $Root ("commercial-event-" + $id + ".json")
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+        }
     }
 }
