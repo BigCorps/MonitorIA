@@ -3,6 +3,14 @@ import {redirect} from "next/navigation";
 import {requirePushActor} from "@/src/avisos/push-auth";
 import {createClient} from "@/src/lib/supabase/server";
 import {isReportDate,reportHref} from "@/src/daily-reports/links";
+export async function selectReportOrganization(form:FormData){
+ const org=String(form.get("org")??""),date=String(form.get("date")??"");
+ const href=reportHref(org,date);
+ const client=await createClient();
+ const {data,error}=await client.rpc("aviso_select_organization",{p_organization:org});
+ if(error||data!==org)throw Error("Não foi possível selecionar esta organização.");
+ redirect(href);
+}
 export async function saveDailyReportPreferences(form:FormData){
  const actor=await requirePushActor();
  const org=String(form.get("org")??""),date=String(form.get("date")??""),sendAt=String(form.get("sendAt")??"");

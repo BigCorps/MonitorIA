@@ -26,8 +26,8 @@ export async function sendDailyReportPush(permit:DailyPushPermit,deps:{
   const r=await (deps.fetch??fetch)("https://api.onesignal.com/notifications",{
    method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000),
    headers:{Authorization:"Key "+key,"Content-Type":"application/json"},
-   body:JSON.stringify({app_id:app.appId,include_subscription_ids:[...permit.subscriptions],idempotency_key:permit.idempotencyKey,
-    headings:{en:title,pt:title},contents:{en:body,pt:body},url:app.origin+href})
+   body:JSON.stringify({app_id:app.appId,target_channel:"push",include_subscription_ids:[...permit.subscriptions],idempotency_key:permit.idempotencyKey,
+    headings:{en:title,pt:title},contents:{en:body,pt:body},web_url:app.origin+href,url:app.origin+href})
   });
   const raw=await r.text();if(raw.length>16384)return {state:"unknown"};
   const data=JSON.parse(raw) as {id?:unknown;errors?:unknown};

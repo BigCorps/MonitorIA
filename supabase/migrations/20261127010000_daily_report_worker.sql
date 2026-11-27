@@ -17,7 +17,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare c record; r public.daily_report_runs; token uuid:=gen_random_uuid();
 begin
  perform private.require_monitoria_service_role();
- delete from public.daily_report_runs where id in(select id from public.daily_report_runs where expires_at<=now() limit 100);
+ delete from public.daily_report_runs where id in(select id from public.daily_report_runs r where r.expires_at<=now() or not exists(select 1 from public.camera_entitlements e where e.organization_id=r.organization_id and e.assistant_access_allowed) limit 100);
  select o.id,o.name,s.timezone,(now() at time zone s.timezone)::date-1 as day
  into c from public.organizations o
  cross join lateral(select s.timezone from public.sites s where s.organization_id=o.id order by s.created_at,s.id limit 1)s
@@ -69,30 +69,30 @@ language sql stable security definer set search_path='' as $$
  and exists(select 1 from public.camera_entitlements e where e.organization_id=p_org and e.assistant_access_allowed)
  and exists(select 1 from private.aviso_pilot_allowlist p cross join private.aviso_runtime v where p.organization_id=p_org and p.enabled and v.singleton and v.delivery_enabled);
 $$;
-create or replace function public.daily_report_claim_delivery()
+create or replace function public.daily_report_claim_delivery(p_test_user uuid default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare r record; d public.daily_report_deliveries; token uuid:=gen_random_uuid(); bindings jsonb;
+declare job record; delivery public.daily_report_deliveries; token uuid:=gen_random_uuid(); bindings jsonb;
 begin
  perform private.require_monitoria_service_role();
  -- An interrupted sending operation remains unknown; never auto-resend.
  update public.daily_report_deliveries set state='unknown',updated_at=now() where state='sending' and claimed_at<now()-interval '5 minutes';
- select q.report_id,q.organization_id,q.user_id,r.reference_date,r.modules,private.aviso_expected_push_origin(q.organization_id) origin into r
+ select q.report_id,q.organization_id,q.user_id,r.reference_date,r.modules,private.aviso_expected_push_origin(q.organization_id) origin into job
  from public.daily_report_receipts q join public.daily_report_runs r on r.id=q.report_id and r.organization_id=q.organization_id
  left join public.daily_report_preferences p on p.organization_id=q.organization_id and p.user_id=q.user_id
- where r.ready and r.expires_at>now() and r.reference_date=(now() at time zone r.timezone)::date-1
+ where (p_test_user is null or q.user_id=p_test_user) and r.ready and r.expires_at>now() and r.reference_date=(now() at time zone r.timezone)::date-1
  and (now() at time zone r.timezone)::time>=coalesce(p.send_at,'08:00'::time)
  and coalesce(p.enabled,true) and (coalesce(p.include_empty_days,true) or r.has_activity)
  and not exists(select 1 from public.daily_report_deliveries d where d.report_id=q.report_id and d.user_id=q.user_id)
  and exists(select 1 from private.daily_report_push_bindings(q.organization_id,q.user_id))
  order by r.reference_date,q.report_id,q.user_id limit 1;
  if not found then return null;end if;
- select jsonb_agg(to_jsonb(b)) into bindings from (select * from private.daily_report_push_bindings(r.organization_id,r.user_id) limit 21)b;
+ select jsonb_agg(to_jsonb(b)) into bindings from (select * from private.daily_report_push_bindings(job.organization_id,job.user_id) limit 21)b;
  if bindings is null or jsonb_array_length(bindings)>20 then return null;end if;
  insert into public.daily_report_deliveries(report_id,organization_id,user_id,origin,state,claim_token,claimed_at,attempts)
- values(r.report_id,r.organization_id,r.user_id,r.origin,'sending',token,now(),1)
- on conflict do nothing returning * into d;
+ values(job.report_id,job.organization_id,job.user_id,job.origin,'sending',token,now(),1)
+ on conflict do nothing returning * into delivery;
  if not found then return null;end if;
- return jsonb_build_object('reportId',d.report_id,'userId',d.user_id,'organizationId',d.organization_id,'token',token,'idempotencyKey',d.idempotency_key,'date',r.reference_date,'pdv','pdv'=any(r.modules),'origin',d.origin,'bindings',bindings);
+ return jsonb_build_object('reportId',delivery.report_id,'userId',delivery.user_id,'organizationId',delivery.organization_id,'token',token,'idempotencyKey',delivery.idempotency_key,'date',job.reference_date,'pdv','pdv'=any(job.modules),'origin',delivery.origin,'bindings',bindings);
 end $$;
 create or replace function public.daily_report_confirm_delivery(p_report uuid,p_user uuid,p_token uuid,p_subscriptions uuid[])
 returns boolean language plpgsql security definer set search_path='' as $$
@@ -101,7 +101,7 @@ begin
  perform private.require_monitoria_service_role();
  select * into d from public.daily_report_deliveries where report_id=p_report and user_id=p_user and claim_token=p_token and state='sending' and claimed_at>now()-interval '1 minute' for update;
  if not found or cardinality(p_subscriptions) not between 1 and 20 then return false;end if;
- if exists(select 1 from public.daily_report_preferences where organization_id=d.organization_id and user_id=p_user and not enabled) or
+ if not exists(select 1 from public.daily_report_runs r left join public.daily_report_preferences p on p.organization_id=d.organization_id and p.user_id=p_user where r.id=p_report and r.organization_id=d.organization_id and r.ready and r.expires_at>now() and r.reference_date=(now() at time zone r.timezone)::date-1 and coalesce(p.enabled,true) and (coalesce(p.include_empty_days,true) or r.has_activity) and (now() at time zone r.timezone)::time>=coalesce(p.send_at,'08:00'::time)) or
  (select count(distinct b.subscription_id) from private.daily_report_push_bindings(d.organization_id,p_user)b where b.origin=d.origin and b.subscription_id=any(p_subscriptions))<>cardinality(p_subscriptions) then return false;end if;
  update public.daily_report_deliveries set subscription_ids=p_subscriptions,updated_at=now() where report_id=p_report and user_id=p_user and claim_token=p_token;
  return true;
@@ -116,6 +116,19 @@ begin
  return found;
 end $$;
 revoke all on function private.daily_report_push_bindings(uuid,uuid) from public,anon,authenticated;
-revoke all on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
+revoke all on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(uuid),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
 grant execute on function public.daily_report_fiscal_coverage(uuid,text[],timestamptz,timestamptz),public.daily_report_claim_run(),public.daily_report_finish_run(uuid,uuid,jsonb,text[],boolean,boolean),public.daily_report_claim_delivery(),public.daily_report_confirm_delivery(uuid,uuid,uuid,uuid[]),public.daily_report_finish_delivery(uuid,uuid,uuid,text,uuid) to service_role;
+-- Metadata-only history, never raw snapshot or other recipients' deliveries.
+create or replace function public.daily_report_history(p_org uuid)
+returns table(reference_date date,updated_at timestamptz,completeness text)
+language sql stable security definer set search_path='' as $
+ select r.reference_date,r.updated_at,r.completeness from public.daily_report_runs r
+ join public.daily_report_receipts q on q.report_id=r.id and q.organization_id=r.organization_id
+ where r.organization_id=p_org and q.user_id=(select auth.uid())
+ and private.is_org_member(p_org) and (select public.current_session_meets_mfa_policy())
+ and r.ready and r.expires_at>now()
+ order by r.reference_date desc limit 31;
+$;
+revoke all on function public.daily_report_history(uuid) from public,anon;
+grant execute on function public.daily_report_history(uuid) to authenticated;
 commit;

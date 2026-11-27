@@ -20,15 +20,19 @@ export async function runDailyReportCycle(){
    // Persist only aggregates; no evidence, customer names, session rows or media.
    const snapshot={operational:r.operational,fiscal:r.fiscal,eventComplete:r.eventComplete,outside:r.outside};
    const settled=await admin.rpc("daily_report_finish_run",{p_id:job.id,p_token:job.token,p_snapshot:snapshot,p_modules:modules,
-    p_activity:r.operational.totalEvents>0||!!r.fiscal?.totals.records||!!r.healthIncidents?.length||!!r.operatingSessions?.length,
+    p_activity:r.operational.totalEvents>0||!!r.fiscal?.totals.records||!!r.healthIncidents?.length||!!r.operatingSessions?.length||!r.eventComplete||(r.fiscalConfigured&&r.fiscal?.sourceComplete!==true),
     p_complete:r.eventComplete&&(!r.fiscalConfigured||r.fiscal?.sourceComplete===true)});
    if(settled.error||settled.data!==true)throw Error("report_finish_failed");
   }
  }
  // Automatic delivery is independently OFF until approved. No test send to
  // a customer as a side effect of generating or opening a report.
- if(process.env.MONITORIA_DAILY_REPORT_PUSH_ENABLED!=="true"||process.env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED!=="true")return;
- const delivery=await admin.rpc("daily_report_claim_delivery");
+ const automatic=process.env.MONITORIA_DAILY_REPORT_PUSH_ENABLED==="true";
+ const testUser=process.env.MONITORIA_DAILY_REPORT_TEST_USER_ID?.trim();
+ if(process.env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED!=="true"||(!automatic&&!testUser))return;
+ if(!automatic&&(!testUser||!/^[0-9a-f-]{36}$/i.test(testUser)))return;
+ // Pilot mode is one explicit internal account, never a customer broadcast.
+ const delivery=await admin.rpc("daily_report_claim_delivery",{p_test_user:automatic?null:testUser});
  if(delivery.error)throw Error("report_delivery_claim_failed");
  if(!delivery.data)return;
  const d=delivery.data as Delivery;
