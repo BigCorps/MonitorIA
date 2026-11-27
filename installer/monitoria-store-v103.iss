@@ -41,9 +41,17 @@ MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
 OutputDir=..\dist-store-v103
 OutputBaseFilename=MonitorIA-Store-Setup
+#if AppVersion == "1.0.9"
+; Use the same bounded compression as the qualified Windows 24/7 installer.
+Compression=lzma2/normal
+SolidCompression=yes
+LZMANumBlockThreads=1
+LZMADictionarySize=2048
+#else
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMANumBlockThreads=4
+#endif
 
 ; Na RC assinada, o Inno chama o mesmo eSigner usado pelo pipeline.
 ; Isso assina o Setup e também o unins???.exe antes de ele ser embutido.

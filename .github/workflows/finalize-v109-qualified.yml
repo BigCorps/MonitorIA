@@ -102,6 +102,8 @@ jobs:
           # installer-layer fix; the signing workflow SHA identifies this overlay.
           Copy-Item -LiteralPath installer/monitoria.iss -Destination private-src/installer/monitoria.iss -Force
           if ((Get-FileHash installer/monitoria.iss).Hash -ne (Get-FileHash private-src/installer/monitoria.iss).Hash) { throw 'Installer overlay mismatch' }
+          Copy-Item -LiteralPath installer/monitoria-store-v103.iss -Destination private-src/installer/monitoria-store-v103.iss -Force
+          if ((Get-FileHash installer/monitoria-store-v103.iss).Hash -ne (Get-FileHash private-src/installer/monitoria-store-v103.iss).Hash) { throw 'Store installer overlay mismatch' }
           $stage = Join-Path $env:RUNNER_TEMP 'qualified/staging'
           $archive = Join-Path $env:RUNNER_TEMP 'qualified/windows-components-1.0.9.tar.gz'
           New-Item -ItemType Directory -Path $stage | Out-Null

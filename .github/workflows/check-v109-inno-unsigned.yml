@@ -48,6 +48,8 @@ jobs:
           Copy-Item "$stage/agent/dist/*" -Destination private-src/agent/dist -Force
           Copy-Item -LiteralPath installer/monitoria.iss -Destination private-src/installer/monitoria.iss -Force
           if ((Get-FileHash installer/monitoria.iss).Hash -ne (Get-FileHash private-src/installer/monitoria.iss).Hash) { throw 'Installer overlay mismatch' }
+          Copy-Item -LiteralPath installer/monitoria-store-v103.iss -Destination private-src/installer/monitoria-store-v103.iss -Force
+          if ((Get-FileHash installer/monitoria-store-v103.iss).Hash -ne (Get-FileHash private-src/installer/monitoria-store-v103.iss).Hash) { throw 'Store installer overlay mismatch' }
       - name: Diagnose Store Inno compiler without signer or release credentials
         working-directory: private-src
         run: |
