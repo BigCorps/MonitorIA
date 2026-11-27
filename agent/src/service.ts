@@ -331,8 +331,8 @@ export class AgentService {
     this.config = await loadConfig();
     this.ipc = await startIpcServer(this.handlers(), this.logger.log);
     const version = getReportedRuntimeVersion();
-    const managedRtmp = version === "1.0.8" && process.platform === "win32" && !isWindowsDesktopHost();
-    if (version === "1.0.7" || managedRtmp) {
+    const managedRtmp = (version === "1.0.8" || version === "1.0.9") && process.platform === "win32" && !isWindowsDesktopHost();
+    if (version === "1.0.7" || managedRtmp || version === "1.0.9") {
       this.rtmpBridge = new RtmpBridge(layout, this.logger, managedRtmp);
       if (managedRtmp) this.localRtmpSetup = new LocalRtmpSetup(this.rtmpBridge, this.vault);
     }
@@ -1341,7 +1341,7 @@ export class AgentService {
         const cameraId = requireString(payload, "cameraId");
         const rtspUrl = requireString(payload, "rtspUrl");
 
-        if (["1.0.7", "1.0.8"].includes(getReportedRuntimeVersion() ?? "")) {
+        if (["1.0.7", "1.0.8", "1.0.9"].includes(getReportedRuntimeVersion() ?? "")) {
           return this.setValidatedCameraSource(config, cameraId, rtspUrl);
         }
         if (!rtspUrl.toLowerCase().startsWith("rtsp://")) {

@@ -409,7 +409,7 @@ export async function POST(
   if (parsed.data.status === "ready") {
     // Android's new MP4 producer is only allowed to ACK durable evidence.
     // Do not affect the existing Linux/Windows completion behavior.
-    if (agent.androidMode) {
+    if (agent.androidMode || agent.version === "1.0.9") {
       if (!parsed.data.contentSha256 ||
           !integrity.accepted ||
           !parsed.data.byteSize ||
@@ -462,7 +462,7 @@ export async function POST(
       );
     }
 
-    await supabase
+    const { error: readyError, data: readyRow } = await supabase
       .from("clip_generation_requests")
       .update({
         status: "ready",
@@ -477,7 +477,14 @@ export async function POST(
         updated_at:
           new Date().toISOString(),
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("organization_id", agent.organizationId)
+      .eq("agent_id", agent.id)
+      .select("id")
+      .maybeSingle();
+    if (readyError || !readyRow) {
+      return NextResponse.json({ ok: false, error: "clip_request_update_failed" }, { status: 500 });
+    }
 
     await supabase
       .from("audit_logs")

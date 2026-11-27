@@ -21,7 +21,7 @@ function response(data: object, status = 200) {
 
 export async function POST(request: NextRequest) {
   const agent = await authenticateAgent(request);
-  if (!agent?.installationProved || agent.androidMode || agent.platform !== "win32" || agent.version !== "1.0.8") return response({ ok: false }, 401);
+  if (!agent?.installationProved || agent.androidMode || agent.platform !== "win32" || !["1.0.8", "1.0.9"].includes(agent.version)) return response({ ok: false }, 401);
   const input = bodySchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return response({ ok: false }, 400);
   const body = input.data;

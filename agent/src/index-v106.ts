@@ -145,7 +145,7 @@ if (command === "self-test") {
   }
 
   const reported = getReportedRuntimeVersion();
-  const releaseStatus = reported === "1.0.7" || reported === "1.0.8"
+  const releaseStatus = reported === "1.0.7" || reported === "1.0.8" || reported === "1.0.9"
     ? `Autoteste MonitorIA Agent v${reported} aprovado`
     : "Autoteste MonitorIA Agent v1.0.6 aprovado";
   console.log(`${releaseStatus} (Core ${AGENT_V103_VERSION}).`);

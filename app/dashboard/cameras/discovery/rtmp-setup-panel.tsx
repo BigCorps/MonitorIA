@@ -101,7 +101,7 @@ export function RtmpSetupPanel({ siteId }: { siteId?: string }) {
       const key = await createRtmpKey();
       const id = await startRtmpSetup(agent, key.publicKey, replace);
       if (!id) {
-        setMessage("Confira se o computador está conectado à MonitorIA 1.0.8 e se outra configuração já está em andamento.");
+        setMessage("Confira se o computador está conectado à MonitorIA 1.0.8 ou 1.0.9 e se outra configuração já está em andamento.");
         return;
       }
       setSession({ ...key, id, agent });
@@ -123,7 +123,7 @@ export function RtmpSetupPanel({ siteId }: { siteId?: string }) {
           </select>
         </label>
       ) : null}
-      {opened && !loadingAgents && !agent ? <p>Atualize o programa deste computador para a versão 1.0.8 e confirme que ele está conectado.</p> : null}
+      {opened && !loadingAgents && !agent ? <p>Atualize o programa deste computador para a versão 1.0.8 ou 1.0.9 e confirme que ele está conectado.</p> : null}
       {!session ? <button type="button" className={styles.secondary} disabled={busy || !agent} onClick={() => void start()}>Gerar link de conexão</button> : null}
       <p role="status">{message}</p>
       {url ? (

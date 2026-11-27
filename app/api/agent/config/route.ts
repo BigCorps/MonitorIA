@@ -505,7 +505,7 @@ export async function GET(request: NextRequest) {
   let rtmpSetup = null;
   let rtmpSetupAvailable = false;
   let rtmpRevoke: { id: string; camera_id: string }[] = [];
-  if (agent.installationProved && !agent.androidMode && agent.platform === "win32" && agent.version === "1.0.8") {
+  if (agent.installationProved && !agent.androidMode && agent.platform === "win32" && ["1.0.8", "1.0.9"].includes(agent.version)) {
     const now = new Date().toISOString();
     const active = ["pending", "waiting", "ready", "confirm"];
     await supabase.from("agent_rtmp_setups").update({ state: "failed", browser_key: null, agent_key: null, envelope: null })
@@ -542,7 +542,7 @@ export async function GET(request: NextRequest) {
           }:{})};
       }),
       discovery: discovery.pending,
-      ...(!agent.androidMode && agent.platform === "win32" && agent.version === "1.0.8" ? { rtmpSetup, rtmpRevoke, rtmpSetupAvailable } : {}),
+      ...(!agent.androidMode && agent.platform === "win32" && ["1.0.8", "1.0.9"].includes(agent.version) ? { rtmpSetup, rtmpRevoke, rtmpSetupAvailable } : {}),
       pollSeconds: discovery.active || rtmpSetup || rtmpRevoke.length ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
       serverTime: new Date().toISOString(),
     },

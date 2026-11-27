@@ -37,6 +37,14 @@ type RunResult = {
 };
 
 let installed = false;
+const closedSegmentObservation = new WeakMap<CameraTimeline, number>();
+
+// Latest finalized segment actually observed by the evidence worker.
+// Null is unknown, not proof that the recorder failed.
+export function lastObservedClosedSegmentAtV109(timeline: CameraTimeline | undefined) {
+  const ms = timeline ? closedSegmentObservation.get(timeline) : undefined;
+  return ms === undefined ? null : new Date(ms).toISOString();
+}
 
 function safeId(value: string) {
   return value.replace(/[^a-zA-Z0-9-]/g, "");
@@ -520,6 +528,10 @@ export function installV103TimelineSegmentTiming() {
         all,
         fileNames,
       );
+      const latest = closed.reduce((max, segment) => Math.max(max, segment.modifiedAt), 0);
+      if (latest > (closedSegmentObservation.get(this) ?? 0)) {
+        closedSegmentObservation.set(this, latest);
+      }
 
       if (
         closed.some((segment) =>
