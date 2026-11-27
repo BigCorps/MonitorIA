@@ -31,7 +31,7 @@ test("monitor receives only fresh capture records and reattaches under new conse
     queueMicrotask(() => process.emit("spawn"));
     return process;
   }) as unknown as typeof spawn;
-  const capture = createMosaicLocalCapture(path.resolve("preview.exe"), {}, launch);
+  const capture = createMosaicLocalCapture(path.resolve("preview.exe"), { NODE_ENV: "test" }, launch);
   const received: MosaicCapturePacket[] = [];
   let revocations = 0;
   const receiver = {
