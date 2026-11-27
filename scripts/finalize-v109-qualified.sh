@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$GITHUB_REPOSITORY" == BigCorps/MonitorIA && "$GITHUB_REF" == refs/heads/codex/agent-v109-stability && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+[[ "$GITHUB_ACTOR" == BigCorps && "${GITHUB_TRIGGERING_ACTOR:-}" == BigCorps ]]
 [[ "$(gh api repos/BigCorps/MonitorIA-Downloads --jq .private)" == false ]]
 repo=BigCorps/MonitorIA-Downloads
 source=339046a946a884d898fb9120c7e109b4c5798c35
 qualification_workflow=1d3aa85367393642673e7ac23aaa2e54179dd9bb
 qualification_run=46066298450
 mode="$1"; channel="$2"; dir="$3"
+qual_channel="$channel"
 case "$channel" in
  windows)
    release=461053793; qualification_id=802016332; qualification_hash=2d0eba9563784d211df0b88ece5af357c658e6d11cf00a711b488150f80e7376
@@ -24,6 +26,11 @@ case "$channel" in
    release=461056387; qualification_id=802026622; qualification_hash=3aea6e2a140f03b0494bf2fd56f9cacc07a5ecfbfefa34fe6fc9d9db0203b9f8
    asset=802026612; filename=MonitorIA-Android-PDV-0.2.22-private.apk; hash=d2f62d6ec5d1c162b13ca057ff63a7680002c444e0332be018a8c7e9e3e298e6
    gate=certificate_and_upgrade_verified; final=("$filename" VERIFIED-RELEASE.json) ;;
+ android-conventional)
+   release=461061104; qualification_id=802045197; qualification_hash=e383cd9784b8f710ae6030a06014ed21b942d724251e806c8c4b5832f548c6d7
+   asset=802045195; filename=MonitorIA-Android-0.3.1-UNSIGNED-NOT-FOR-INSTALL.apk; hash=f1b762a486a8e1f4984adcc27eb3c1ff322e86f29e67e4f45c5529b1a2074549
+   qualification_workflow=69c31a6ca3e497715ba29ffb7c39a036d8aa325c; qualification_run=46067170808
+   qual_channel=android-conventional-unsigned; gate=compile-lint-jvm-only; final=(MonitorIA-Android-0.3.1.apk VERIFIED-RELEASE.json) ;;
  *) exit 2 ;;
 esac
 tag="rc-v109-339046a946a8-$channel"
@@ -42,10 +49,14 @@ fetch_asset() {
 if [[ "$mode" == fetch ]]; then
  check_final_tag
  record="$(gh api "repos/$repo/releases/$release")"
- jq -e --arg tag "qual-v109-339046a946a8-$channel" --arg target "$qualification_workflow" '.draft and .prerelease and .published_at==null and .tag_name==$tag and .target_commitish==$target' <<< "$record" >/dev/null
+ jq -e --arg tag "qual-v109-339046a946a8-$qual_channel" --arg target "$qualification_workflow" '.draft and .prerelease and .published_at==null and .tag_name==$tag and .target_commitish==$target' <<< "$record" >/dev/null
  mkdir -p "$dir"; cd "$dir"
  fetch_asset "$qualification_id" QUALIFICATION.json "$qualification_hash"
- jq -e --arg channel "$channel" --arg source "$source" --arg workflow "$qualification_workflow" --arg run "$qualification_run" --arg gate "$gate" '.channel==$channel and .sourceCommit==$source and .workflowCommit==$workflow and (.workflowRun|tostring)==$run and .qualification==$gate and .distribution=="qualification-only"' QUALIFICATION.json >/dev/null
+ if [[ "$channel" == android-conventional ]]; then
+   jq -e --arg source "$source" --arg workflow "$qualification_workflow" --arg run "$qualification_run" '.sourceCommit==$source and .workflowCommit==$workflow and (.workflowRun|tostring)==$run and .qualification=="compile-lint-jvm-only" and .distribution=="not-for-install" and .signature=="missing" and .package=="cam.monitoria.agent" and .versionCode==2 and .versionName=="0.3.1"' QUALIFICATION.json >/dev/null
+ else
+  jq -e --arg channel "$channel" --arg source "$source" --arg workflow "$qualification_workflow" --arg run "$qualification_run" --arg gate "$gate" '.channel==$channel and .sourceCommit==$source and .workflowCommit==$workflow and (.workflowRun|tostring)==$run and .qualification==$gate and .distribution=="qualification-only"' QUALIFICATION.json >/dev/null
+ fi
  fetch_asset "$asset" "$filename" "$hash"
  if [[ "$channel" == android-pdv ]]; then
    fetch_asset 802026611 VERIFIED-RELEASE.json 181d84392d3db5865b1a4a6f50835c38b9e6e89379ac01940827e69cfd154135
@@ -65,6 +76,12 @@ cd "$dir"
 if [[ "$channel" != windows ]]; then printf '%s  %s\n' "$hash" "$filename" | sha256sum -c; fi
 printf '%s  %s\n' "$qualification_hash" QUALIFICATION.json | sha256sum -c
 if [[ "$channel" == android-pdv ]]; then printf '%s  %s\n' 181d84392d3db5865b1a4a6f50835c38b9e6e89379ac01940827e69cfd154135 VERIFIED-RELEASE.json | sha256sum -c; fi
+if [[ "$channel" == android-conventional ]]; then
+  cert="$(printf '%s' "${EXPECTED_CERT_SHA256:-}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+  [[ "$cert" =~ ^[a-f0-9]{64}$ ]]
+  signed_hash="$(sha256sum MonitorIA-Android-0.3.1.apk | cut -d' ' -f1)"
+  jq -e --arg source "$source" --arg cert "$cert" --arg hash "$signed_hash" '.sourceCommit==$source and .package=="cam.monitoria.agent" and .versionCode==2 and .versionName=="0.3.1" and .certificateSha256==$cert and .sha256==$hash' VERIFIED-RELEASE.json >/dev/null
+fi
 for file in "${final[@]}"; do test -s "$file"; done
 target="$(gh api "repos/$repo/commits/main" --jq .sha)"
 [[ "$target" =~ ^[a-f0-9]{40}$ ]]
