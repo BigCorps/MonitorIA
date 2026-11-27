@@ -59,7 +59,7 @@ export async function loadDailyReport(scope:Scope){
  return loadOrganizationDailyReport(organization,scope,await createClient());
 }
 /** Internal cron-only entry, no caller-controlled organization from HTTP. */
-export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>){
+async function loadReportWindow(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,rolling=false){
  const [sitesRes,camerasRes,entitlements]=await Promise.all([
   client.from("sites").select("id,name,timezone,created_at").eq("organization_id",organization.id).order("created_at").order("id").limit(101),
   client.from("cameras").select("id,site_id,name,source_kind,created_at").eq("organization_id",organization.id).order("id").limit(501),
@@ -72,9 +72,9 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  if(scope.camera&&!cameraRows.some(c=>c.id===scope.camera&&(!scope.site||c.site_id===scope.site)))return null;
  const selectedSite=scope.site||cameraRows.find(c=>c.id===scope.camera)?.site_id;
  const timezone=String(sites.find(s=>s.id===selectedSite)?.timezone??sites[0]!.timezone??"America/Sao_Paulo");
- const now=new Date().toISOString(),date=scope.date??previousReportDay(now,timezone);
+ const now=new Date().toISOString(),date=rolling?reportLocalDay(now,timezone):scope.date??previousReportDay(now,timezone);
  if(!isReportDate(date)||date>reportLocalDay(now,timezone)||scope.branch&&scope.branch.length>100||scope.terminal&&scope.terminal.length>100)return null;
- const from=dateOnlyToIso(date,timezone),to=dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
+ const from=rolling?new Date(Date.parse(now)-DAY).toISOString():dateOnlyToIso(date,timezone),to=rolling?now:dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
  if(!from||!to||Date.parse(from)>=Date.parse(to))return null;
  const day={date,timezone}, rights=new Map(entitlements.data.map(e=>[String(e.camera_id),e]));
  // The entitlement resolver intentionally leaves period_starts_at null
@@ -103,7 +103,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    return true;
  });
  const selected=visible.filter(c=>(!selectedSite||c.site_id===selectedSite)&&(!scope.camera||c.id===scope.camera));
- if(!selected.length)return {organization,day,sites,cameras:visible,report:null};
+ if(!selected.length)return {empty:true as const,organization,day,sites,cameras:visible};
  const ids=selected.map(c=>String(c.id));
  // PDV reads via the existing authorized gate; its display cap does not apply here.
  // First identify candidate integrated cameras; do not pass unrelated VIP cameras
@@ -140,8 +140,15 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    if(rawCount>=countBefore)break;
    if(result.data.length<500){eventComplete=false;break;}
   }
-  if(countBefore!==rawCount)eventComplete=false;
+  if(conventional.length&&countBefore!==rawCount)eventComplete=false;
  }
+ return {empty:false as const,organization,day,sites,cameras:visible,selected,rights,now,from,to,timezone,configuredIds,fiscalIds,fiscalCameraIds,pdv,bindings,fiscalFilter,matchedBindings,reportCameraIds,conventional,events,eventComplete};
+}
+export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>){
+ const window=await loadReportWindow(organization,scope,client);
+ if(!window)return null;
+ if(window.empty)return {organization,day:window.day,sites:window.sites,cameras:window.cameras,report:null};
+ const {day,sites,cameras:visible,selected,rights,now,from,to,timezone,configuredIds,fiscalIds,fiscalCameraIds,pdv,bindings,fiscalFilter,matchedBindings,reportCameraIds,conventional,events,eventComplete}=window;
  // Current health observations and capture sessions are not continuous guarantees;
  // until the hourly coverage source is verified, absence of events remains unknown.
  const [observations,sessions,incidents,intelligent,technical]=await Promise.all([
@@ -180,4 +187,42 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  }
  return {organization,day,sites,cameras:visible,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
   fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
+}
+
+/** Same authorization, retention and fiscal visibility as the daily report.
+ * No historical report generation, media, analysis, or push dispatch. */
+export async function loadRollingActivity(expectedOrganizationId:string){
+ const actor=await requirePushActor();
+ const organization=await getCurrentOrganization(actor.userId);
+ if(!organization||organization.id!==actor.organizationId||organization.id!==expectedOrganizationId)return null;
+ const window=await loadReportWindow(organization,{},await createClient(),true);
+ if(!window||window.empty)return null;
+ const {from,to,timezone,events,eventComplete,conventional,configuredIds,fiscalIds,fiscalCameraIds,pdv,rights,selected}=window;
+ const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone:timezone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ const start=Date.parse(from),end=Date.parse(to);
+ const hours=Array.from({length:24},(_,i)=>{
+  const at=start+i*3600_000,until=at+3600_000;
+  return {label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(until),events:0,sales:0};
+ });
+ function bucket(at:string){
+  const t=Date.parse(at);
+  return Number.isFinite(t)&&t>=start&&t<end?hours[Math.floor((t-start)/3600_000)]:undefined;
+ }
+ const seenEvents=new Set<string>();
+ for(const event of events){
+  if(seenEvents.has(event.id))continue;
+  const hour=bucket(event.at);if(hour){hour.events++;seenEvents.add(event.id);}
+ }
+ const seenSales=new Set<string>();
+ for(const sale of pdv?.sales??[]){
+  const e=rights.get(sale.cameraId),t=Date.parse(sale.receivedAt);
+  if(!e||!selected.some(c=>c.id===sale.cameraId)||t<end-Number(e.metadata_retention_days)*DAY||
+    (e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))||seenSales.has(sale.key))continue;
+  const hour=bucket(sale.receivedAt);if(hour){hour.sales++;seenSales.add(sale.key);}
+ }
+ const fiscalAvailable=!!pdv?.connected;
+ const coverage=fiscalAvailable?await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv?.reportBranches??[],p_from:from,p_to:to}):null;
+ const fiscalComplete=!!pdv?.reportSourceComplete&&seenSales.size===pdv.sales.length&&fiscalIds.every(id=>fiscalCameraIds.has(id))&&!!coverage&&!coverage.error&&coverage.data===true;
+ return {hours,period:dateTime.format(start)+" – "+dateTime.format(end),hasEvents:conventional.length>0,eventComplete,hasSales:configuredIds.size>0,fiscalAvailable,fiscalComplete};
 }
