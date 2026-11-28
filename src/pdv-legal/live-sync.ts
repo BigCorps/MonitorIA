@@ -101,24 +101,12 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
       organizationId:input.organizationId,branchId:input.branchId,
       batchId:lease.batchId,stage,reason:safeCode,
     });
-    // A stuck historical window must be distinguished from a provider-wide outage.
-    // One read-only page per failed historical attempt; all existing lease and
-    // distributed budget protections apply. Never commit or advance checkpoint here.
-    if(stage==="provider_read" && message==="pdv_read_failed" && source &&
-       Date.now()-Date.parse(lease.window.to)>35*60_000){
-      try{
-        const to=Date.now()-60_000;
-        const probe=await source.list({from:new Date(to-180_000).toISOString(),
-          to:new Date(to).toISOString(),recheck:true},input.branchId,null);
-        console.info("pdv_sync_recent_probe",{organizationId:input.organizationId,
-          branchId:input.branchId,status:"read_ok",references:probe.references.length,
-          hasNextPage:probe.nextCursor!==null});
-      }catch(probeError){
-        const code=probeError instanceof Error && /^pdv_[a-z0-9_]{1,60}$/.test(probeError.message)
-          ? probeError.message : "unclassified";
-        console.warn("pdv_sync_recent_probe",{organizationId:input.organizationId,
-          branchId:input.branchId,status:"read_failed",reason:code});
-      }
+    // Diagnose only this already authorized branch; do not repeat current
+    // sales probes after both list routes have failed. No raw access payloads.
+    if(stage==="provider_read" && message==="pdv_read_failed" && source){
+      const access=await source.diagnoseAccess();
+      console.info("pdv_sync_access_diagnostic",{organizationId:input.organizationId,
+        branchId:input.branchId,...access});
       if(leaseLost)return {status:"lease_lost",salesStored:0};
     }
     const known=message==="pdv_rate_limited"

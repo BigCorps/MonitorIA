@@ -43,7 +43,7 @@ export async function classifyTabletCloudBadRequest(result: Response): Promise<s
     if(!s.trim())return "empty_body";
     if(/nenhum(a)? (registro|venda|cupom|dado)|no (records|sales|data) found/.test(s))return "no_records_message";
     if(/data inicial|data final|datainicial|datafinal|intervalo|date.?time|date range|invalid date|periodo/.test(s))return "date_or_interval";
-    if(/token|credencial|unauthorized|autenticacao|access denied|permissao/.test(s))return "auth_or_permission";
+    if(/invalid_credentials|invalid_grant|token|credencial|unauthorized|autenticacao|access denied|permissao/.test(s))return "auth_or_permission";
     if(/filial|loja|branch/.test(s))return "branch_or_scope";
     if(/timeout|timed out|tempo limite|object reference|nullable object|sql exception|erro interno|internal server error|exception/.test(s))return "provider_processing";
     if(/rate limit|too many requests|limite de requisicoes/.test(s))return "rate_limit_message";
@@ -110,6 +110,20 @@ export async function readTabletCloudBranches(token: string, allowedBranchIds: r
   });
 }
 
+/** Project only boolean comparisons; dataaccess may contain partner secrets. */
+export async function readTabletCloudAccessSummary(token:string, companyCode:string, branchId:string, request:typeof fetch=fetch){
+  id(companyCode);id(branchId);
+  const row=record(await response(request,"/dataaccess",get(token)));
+  const company=row.codEmpresa??row.CodEmpresa,branch=row.codLoja??row.CodLoja;
+  const prod=row.ambienteProducao??row.AmbienteProducao;
+  const master=row.isMaster??row.IsMaster;
+  return {
+    companyMatches:company==null?null:String(company)===companyCode,
+    branchMatches:branch==null?null:String(branch)===branchId,
+    production:typeof prod==="boolean"?prod:null,
+    master:typeof master==="boolean"?master:null,
+  };
+}
 /** Preserve offset-less provider timestamps. Storage/conference will fail closed until calibrated. */
 export function projectTabletCloudSale(payload: unknown, ref: PdvSaleReference) {
   const row = record(payload);

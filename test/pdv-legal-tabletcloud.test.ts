@@ -153,3 +153,18 @@ test("official unpaged fallback after first-page 400 preserves scope and refuses
   paths.length=0;await assert.rejects(()=>read([raw],null,400,"Filial inválida"),/pdv_read_failed/);assert.equal(paths.length,1);
   paths.length=0;await assert.rejects(()=>read([raw],null,400,"generic error",false),/pdv_read_failed/);assert.equal(paths.length,1);
 });
+
+test("diagnose access projects booleans only and consumes budget for each authorized request",async()=>{
+  let slots=0;
+  const source=createTabletCloudSource({organizationId:"org-a",authorizedOrganizationId:"org-a",branchId:"37766",terminalIds:[ref.terminalId],supplierScopeVerified:true,verifiedTimeZone:"America/Sao_Paulo",credentials,
+    async beforeRequest(){},async reserveRequestSlot(){slots++;},request:(async(url)=>{
+      const path=new URL(String(url)).pathname;
+      if(path==="/token")return Response.json({access_token:"SYNTHETIC",token_type:"bearer",expires_in:43199});
+      if(path==="/filial/get")return Response.json([{codigo:37766,nome:"IDEAL",tokenP:"PRIVATE"},{codigo:37651,nome:"OTHER"}]);
+      if(path==="/dataaccess")return Response.json({codEmpresa:31142,codLoja:37766,ambienteProducao:true,isMaster:false,parceiro:{client_secret:"PRIVATE"}});
+      throw Error("unexpected");
+    }) as typeof fetch});
+  const result=await source.diagnoseAccess();
+  assert.deepEqual(result,{branchVisible:true,branchCheck:"read_ok",accessCheck:"read_ok",companyMatches:true,branchMatches:true,production:true,master:false});
+  assert.equal(slots,3);assert.doesNotMatch(JSON.stringify(result),/PRIVATE|OTHER|31142/);
+});
