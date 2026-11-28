@@ -2,6 +2,9 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/src/lib/supabase/server";
 import { normalizeNextPath } from "@/src/lib/auth";
+import { protectEntryDestination } from "@/src/protect/entry";
+import { AUTH_CANONICAL_ORIGIN } from "@/src/lib/auth-origin";
+import { protectPreviewAuthOrigin } from "@/src/protect/installation";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -12,7 +15,16 @@ export async function GET(request: NextRequest) {
   if (tokenHash && type) {
     const supabase = await createClient();
     const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
-    if (!error) return NextResponse.redirect(new URL(next, request.url));
+    if (!error) {
+      const protect = await protectEntryDestination(supabase, next);
+      const path = protect ?? next;
+      const origin = (path === "/protect/start" || path === "/protect/central")
+        ? process.env.VERCEL_ENV === "production"
+          ? AUTH_CANONICAL_ORIGIN
+          : protectPreviewAuthOrigin("/protect/start") ?? request.url
+        : request.url;
+      return NextResponse.redirect(new URL(path, origin));
+    }
   }
 
   return NextResponse.redirect(new URL("/auth/error", request.url));

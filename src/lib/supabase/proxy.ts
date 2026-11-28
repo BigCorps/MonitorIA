@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { serverAuthCookieOptions } from "./auth-cookie-options";
 import { dashboardOriginRedirect, parseDashboardContext } from "../dashboard-origin";
+import { protectEntryDestination } from "@/src/protect/entry";
 
 const protectedPrefixes = [
   "/dashboard",
@@ -294,6 +295,8 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (signedIn && (pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname.startsWith("/avisos/e/"))) {
+    const protect = await protectEntryDestination(supabase, pathname);
+    if (protect) return redirectWithSession(new URL(protect, request.nextUrl.origin));
     const receipt = pathname.match(/^\/avisos\/e\/([0-9a-f-]{36})$/i)?.[1];
     const { data: raw, error: contextError } = await supabase.rpc("current_dashboard_context", receipt ? { p_receipt: receipt } : {});
     const context = !contextError ? parseDashboardContext(raw) : null;
@@ -313,6 +316,11 @@ export async function updateSession(request: NextRequest) {
       }
       return clearLegacyHostOnlyAuthCookies(redirectResponse, request);
     }
+  }
+
+  if (signedIn && (pathname === "/onboarding" || pathname === "/onboarding/complete")) {
+    const protect = await protectEntryDestination(supabase, pathname);
+    if (protect) return redirectWithSession(new URL(protect, request.nextUrl.origin));
   }
 
   return response;

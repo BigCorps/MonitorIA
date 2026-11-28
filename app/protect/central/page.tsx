@@ -7,17 +7,19 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
 import { protectInstallationEnabled } from "@/src/protect/installation";
 import { protectInstaller, protectProductionEnabled } from "@/src/protect/release";
+import { protectEntryDestination } from "@/src/protect/entry";
 import { PairingForm } from "./PairingForm";
 import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
 import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
-import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits } from "./actions";
+import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
 
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
 
 const notices = new Map([
+  ["camera_setup_unavailable", "Não foi possível abrir a configuração de câmeras agora. Tente novamente em instantes."],
   ["alerts_invalid", "Confira o estabelecimento e o canal."],
   ["alerts_queued", "O teste foi enfileirado. Acompanhe a resposta em Envios recentes."],
   ["alerts_rate_limited", "Aguarde o intervalo permitido antes de solicitar outro teste."],
@@ -88,6 +90,7 @@ export default async function ProtectCentral({
   const query = await searchParams;
   const chosenOrder = z.string().uuid().safeParse(query.order);
   const { supabase, organizationId, canManage } = account;
+  const canStartCameras = canManage && (await protectEntryDestination(supabase, "/dashboard")) === "/protect/central";
   const installationEnabled = protectInstallationEnabled();
   const [sites, subscriptions, order, history, organization, devices, health, openIncidents, installations] = await Promise.all([
     supabase.from("sites").select("id,name,timezone").eq("organization_id", organizationId).order("name"),
@@ -326,6 +329,13 @@ export default async function ProtectCentral({
           </article>
         </div>
       </section>
+      {canStartCameras && <section className={styles.section}>
+        <h2>Adicionar monitoramento por câmeras</h2>
+        <p>Use a mesma conta e os estabelecimentos que você já cadastrou.</p>
+        <form action={startProtectCameraSetup}>
+          <button className={styles.primary}>Conhecer o monitoramento por câmeras</button>
+        </form>
+      </section>}
       {installationEnabled && alertSite && alerts && <section id="avisos-protect" className={styles.section}>
         <h2>Avisos do Protect</h2>
         <form action="/protect/central">

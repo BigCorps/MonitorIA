@@ -1,4 +1,6 @@
 import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
+import { protectEntryDestination } from "@/src/protect/entry";
+import { createClient } from "@/src/lib/supabase/server";
 import {
   NextResponse,
   type NextRequest,
@@ -44,6 +46,8 @@ export async function GET(
       ),
     );
   }
+  const protect = await protectEntryDestination(await createClient(), "/onboarding/complete");
+  if (protect) return NextResponse.redirect(destination(protect));
 
   const pending =
     await readPendingOnboarding();

@@ -43,8 +43,7 @@ export function normalizeNextPath(
   const candidate = typeof value === "string" ? value : "/dashboard";
   return candidate.startsWith("/") &&
     !candidate.startsWith("//") &&
-    !candidate.includes("\\") &&
-    !candidate.includes("\0")
+    !/[\\\u0000-\u001f\u007f]/.test(candidate)
     ? candidate
     : "/dashboard";
 }

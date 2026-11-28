@@ -6,6 +6,7 @@ import { createClient } from "@/src/lib/supabase/server";
 import { normalizeNextPath } from "@/src/lib/auth";
 import { AUTH_CANONICAL_ORIGIN } from "@/src/lib/auth-origin";
 import { protectPreviewAuthOrigin } from "@/src/protect/installation";
+import { protectEntryDestination } from "@/src/protect/entry";
 
 /**
  * Destino final do callback.
@@ -45,11 +46,12 @@ function appDestination(
 function loginError(
   request: NextRequest,
   message: string,
+  next?: string,
 ) {
   return NextResponse.redirect(
     appDestination(
       request,
-      `/login?error=${encodeURIComponent(message)}`,
+      `/login?error=${encodeURIComponent(message)}${next ? "&next=" + encodeURIComponent(next) : ""}`,
     ),
   );
 }
@@ -70,10 +72,11 @@ export async function GET(request: NextRequest) {
     searchParams.get("error_description") ??
     searchParams.get("error");
   const code = searchParams.get("code");
-  const next = normalizeNextPath(
+  const requestedNext = normalizeNextPath(
     searchParams.get("next"),
   );
-  const protectOrigin = protectPreviewAuthOrigin(next);
+  const protectOrigin = protectPreviewAuthOrigin(requestedNext);
+  const protectRetry = requestedNext === "/protect/start" ? requestedNext : undefined;
   function destination(path: string) {
     return protectOrigin ? new URL(path, protectOrigin).toString() : appDestination(request, path);
   }
@@ -87,6 +90,7 @@ export async function GET(request: NextRequest) {
     return loginError(
       request,
       "A autenticação foi cancelada ou não pôde ser concluída.",
+      protectRetry,
     );
   }
 
@@ -94,6 +98,7 @@ export async function GET(request: NextRequest) {
     return loginError(
       request,
       "O link de autenticação é inválido ou expirou.",
+      protectRetry,
     );
   }
 
@@ -112,19 +117,25 @@ export async function GET(request: NextRequest) {
 
     return loginError(
       request,
-      normalized.includes("auth_method_disabled")
+      protectRetry
+        ? "Entre com o mesmo e-mail e senha para continuar o cadastro do Protect."
+        : normalized.includes("auth_method_disabled")
         ? "Esta forma de entrar não está liberada para a sua conta. Tente outra opção da lista."
         : "Não foi possível concluir o acesso. Tente novamente.",
+      protectRetry,
     );
   }
 
   const [
     { data: claimsData },
     { data: settingsData },
+    protect,
   ] = await Promise.all([
     supabase.auth.getClaims(),
     supabase.rpc("get_current_user_auth_settings"),
+    protectEntryDestination(supabase, requestedNext),
   ]);
+  const next = protect ?? requestedNext;
 
   const claims = objectValue(claimsData?.claims);
   const settings = objectValue(settingsData);

@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -26,12 +27,17 @@ export async function signUpForProtect(formData: FormData) {
     .safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!credentials.success) redirect(startPath + "?status=credentials");
   if (protectProductionEnabled() && !protectReleaseEmailAllowed(credentials.data.email)) redirect(startPath + "?status=restricted");
+  const nonce = randomUUID();
+  const intent = await createAdminClient().rpc("protect_reserve_signup", {
+    p_email: credentials.data.email, p_nonce: nonce,
+  });
+  if (intent.error) redirect(startPath + "?status=unavailable");
   const callback = new URL("/auth/callback", origin);
   callback.searchParams.set("next", startPath);
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     ...credentials.data,
-    options: { emailRedirectTo: callback.toString() },
+    options: { emailRedirectTo: callback.toString(), data: { protect_signup_nonce: nonce } },
   });
   if (error) redirect(startPath + "?status=signup");
   redirect(data.session ? startPath : startPath + "?status=confirm");
@@ -61,10 +67,12 @@ export async function createProtectWorkspace(formData: FormData) {
   if (!site.success) redirect(startPath + "?status=site");
   try {
     const db = createAdminClient();
-    const scope = { p_actor: data.user.id, p_site_name: site.data };
-    const result = protectProductionEnabled() && !protectGeneralEnabled()
-      ? await db.rpc("protect_prepare_release_workspace", { ...scope, p_expected_org: protectReleaseOrg() })
-      : await db.rpc("protect_prepare_workspace", scope);
+    const controlledRelease = protectProductionEnabled() && !protectGeneralEnabled();
+    const expectedOrganization = controlledRelease ? protectReleaseOrg() : null;
+    if (controlledRelease && !expectedOrganization) throw new Error("protect_workspace_unavailable");
+    const result = await db.rpc("protect_begin_workspace", {
+      p_actor: data.user.id, p_site_name: site.data, p_expected_org: expectedOrganization,
+    });
     if (result.error) throw new Error("protect_workspace_unavailable");
   } catch {
     redirect(startPath + "?status=unavailable");

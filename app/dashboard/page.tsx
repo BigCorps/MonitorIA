@@ -18,7 +18,8 @@ import {
 } from "@/src/lib/event-labels";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { ProtectDashboardCard } from "@/app/protect/ProtectDashboardCard";
-import { protectCommercialEnabled } from "@/src/protect/release";
+import { protectEntryDestination } from "@/src/protect/entry";
+import { createClient } from "@/src/lib/supabase/server";
 import { EventsRealtimeRefresh } from "./events/events-realtime-refresh";
 import { AgentStorageWarning } from "./agent-storage-warning";
 import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
@@ -77,6 +78,8 @@ function eventTime(value: string, timeZone: string) {
 
 export default async function DashboardPage({ searchParams }: Props) {
   const user = await requireAuthenticatedUser();
+  const protect = await protectEntryDestination(await createClient(), "/dashboard");
+  if (protect) redirect(protect);
   const organization = await getCurrentOrganization(user.id);
 
   if (!organization) redirect("/onboarding");
@@ -103,10 +106,6 @@ export default async function DashboardPage({ searchParams }: Props) {
     getFirstRunStatusAction(),
     getVipProjectForOrganization(organization.id),
   ]);
-
-  if (protectCommercialEnabled() && organization.slug === `protect-${organization.id}` && cameras.length === 0 && !vipProject) {
-    redirect("/protect/central");
-  }
 
   if (firstRun.stage < 5) {
     const intake = readOnboardingIntake(user.user_metadata);

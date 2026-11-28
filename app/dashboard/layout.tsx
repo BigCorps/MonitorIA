@@ -16,6 +16,7 @@ import {
 } from "@/src/lib/passkey-login-hint";
 import { PasskeyLoginHint } from "./passkey-login-hint";
 import { parseDashboardContext } from "@/src/lib/dashboard-origin";
+import { protectEntryDestination } from "@/src/protect/entry";
 import "@/app/vip/dashboard/vip-shared-theme.css";
 
 export const metadata: Metadata = {
@@ -158,7 +159,8 @@ export default async function PrivateAreaLayout({
     }
   }
 
-  const standardState = currentOrganizationId && !activeVipProject
+  const protectEntry = userId ? await protectEntryDestination(supabase, "/dashboard") : null;
+  const standardState = currentOrganizationId && !activeVipProject && !protectEntry
     ? await getStandardOnboardingState(currentOrganizationId)
     : null;
   const pathname = (await headers()).get("x-monitoria-path") ?? "/dashboard";

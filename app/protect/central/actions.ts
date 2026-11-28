@@ -14,6 +14,14 @@ const plan = z.enum(["monthly", "annual"]);
 const siteId = z.string().uuid();
 const name = z.string().trim().min(1).max(160);
 
+export async function startProtectCameraSetup() {
+  const account = await protectAccount();
+  if (!account.canManage) redirect("/protect/central?notice=permission");
+  const { data, error } = await account.supabase.rpc("protect_start_camera_setup", { p_org: account.organizationId });
+  if (error || data !== true) redirect("/protect/central?notice=camera_setup_unavailable");
+  redirect("/dashboard/installer");
+}
+
 export async function createProtectSite(form: FormData) {
   const account = await protectAccount();
   if (!account.canManage) redirect("/protect/central?notice=permission");

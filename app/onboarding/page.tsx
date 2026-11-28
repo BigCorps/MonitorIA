@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { protectEntryDestination } from "@/src/protect/entry";
+import { createClient } from "@/src/lib/supabase/server";
 import {
   requireAuthenticatedUser,
 } from "@/src/lib/auth";
@@ -48,6 +50,8 @@ export default async function OnboardingPage({
 }: Props) {
   const user =
     await requireAuthenticatedUser();
+  const protect = await protectEntryDestination(await createClient(), "/onboarding");
+  if (protect) redirect(protect);
   const organization =
     await getCurrentOrganization(user.id);
   const sites = organization

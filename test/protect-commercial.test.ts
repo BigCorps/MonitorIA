@@ -22,7 +22,8 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create schema auth;
       create schema private;
       grant usage on schema private to authenticated;
-      create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
+      create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, created_at timestamptz not null default now(),
+        raw_user_meta_data jsonb not null default '{}');
       create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,aal text);
       create function auth.uid() returns uuid language sql as $$select current_setting('test.actor',true)::uuid$$;
       grant usage on schema auth to authenticated;
@@ -51,6 +52,8 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         timezone text default 'America/Sao_Paulo', created_at timestamptz default now());
       create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int,camera_id uuid,
         access_source text,period_starts_at timestamptz,capture_ends_at timestamptz,trial_run_id uuid);
+      create table public.cameras(id uuid primary key default gen_random_uuid(), organization_id uuid);
+      create table public.vip_projects(id uuid primary key default gen_random_uuid(), organization_id uuid, status text);
       create table public.trial_runs(id uuid primary key,organization_id uuid,capture_started_at timestamptz,capture_ends_at timestamptz,exploration_ends_at timestamptz);
       create table public.camera_health_observations(organization_id uuid,camera_id uuid,captured_at timestamptz);
       create table public.pdv_legal_sync_checkpoints(organization_id uuid,branch_code text,status text,last_successful_at timestamptz);
@@ -75,7 +78,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -83,6 +86,49 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
     await db.query("insert into public.sites (id,organization_id) values ($1,$4), ($2,$4), ($3,$5)", [monthly, annual, foreign, org, other]);
     await db.exec("set role service_role");
+
+    await t.test("Protect intent survives a new authenticated session and preserves camera paths", async () => {
+      const invited = randomUUID(), nonce = randomUUID(), cameraSignup = randomUUID();
+      const email = "journey@example.test";
+      await db.query("select public.protect_reserve_signup($1,$2)", [email,nonce]);
+      await db.exec("reset role");
+      await db.query("insert into auth.users(id,email,raw_user_meta_data) values ($1,$2,$3)", [invited,email,{protect_signup_nonce:nonce}]);
+      await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'camera@example.test',now())",[cameraSignup]);
+      await db.exec("set role service_role");
+      await db.query("select public.protect_reserve_signup('camera@example.test',$1)", [nonce]);
+      await db.exec("reset role");
+      await db.query("update auth.users set raw_user_meta_data=$1 where id=$2",[{protect_signup_nonce:nonce},cameraSignup]);
+      const actor = async (user: string) => {
+        await db.exec("reset role; set role authenticated");
+        await db.query("select set_config('test.actor',$1,false),set_config('test.aal','aal2',false)",[user]);
+        return (await db.query<{entry: string | null}>("select public.protect_entry_context() as entry")).rows[0].entry;
+      };
+      assert.equal(await actor(invited), null);
+      await assert.rejects(() => db.query("select public.protect_reserve_signup($1,$2)", [email,nonce]), /permission denied/);
+      assert.equal(await actor(cameraSignup), null);
+      await db.exec("reset role");
+      await db.query("update auth.users set email_confirmed_at=now() where id=$1", [invited]);
+      assert.equal(await actor(invited), "setup");
+      assert.equal(await actor(owner), null);
+      await db.exec("reset role");
+      await db.query("insert into public.vip_projects(organization_id,status) values($1,'active')", [other]);
+      assert.equal(await actor(viewer), null);
+      await db.exec("reset role; set role service_role");
+      await db.query("select public.protect_begin_workspace($1, 'Local Protect', null)", [invited]);
+      const workspace = (await db.query<{organization_id: string}>("select organization_id from public.organization_members where user_id=$1", [invited])).rows[0].organization_id;
+      assert.equal(await actor(invited), "central");
+      await db.exec("reset role");
+      await db.query("insert into public.cameras(organization_id) values($1)", [workspace]);
+      assert.equal(await actor(invited), null);
+      await db.exec("reset role");
+      await db.query("delete from public.cameras where organization_id=$1",[workspace]);
+      assert.equal(await actor(invited), "central");
+      assert.equal((await db.query<{started: boolean}>("select public.protect_start_camera_setup($1) as started", [other])).rows[0].started, false);
+      assert.equal((await db.query<{started: boolean}>("select public.protect_start_camera_setup($1) as started", [workspace])).rows[0].started, true);
+      assert.equal(await actor(invited), null);
+      await db.exec("reset role; set role service_role");
+      assert.equal((await db.query<{sites: number}>("select count(*)::int as sites from public.sites where organization_id=$1",[workspace])).rows[0].sites, 1);
+    });
 
     await t.test("the production canary grants the reserved workspace only to the verified invitee", async () => {
       const invited = randomUUID();

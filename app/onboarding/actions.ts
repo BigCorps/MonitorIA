@@ -1,6 +1,7 @@
 "use server";
 
 import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
+import { protectEntryDestination } from "@/src/protect/entry";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -39,11 +40,17 @@ function onboardingError(
   );
 }
 
+async function continueCameraOnboarding() {
+  const protect = await protectEntryDestination(await createClient(), "/onboarding");
+  if (protect) redirect(protect);
+}
+
 export async function createWorkspace(
   formData: FormData,
 ) {
   const user =
     await requireAuthenticatedUser();
+  await continueCameraOnboarding();
   const organizationName = cleanText(
     formData.get("organization_name"),
     160,
@@ -221,6 +228,7 @@ export async function createFirstSite(
 ) {
   const user =
     await requireAuthenticatedUser();
+  await continueCameraOnboarding();
   const organization =
     await getCurrentOrganization(user.id);
 
