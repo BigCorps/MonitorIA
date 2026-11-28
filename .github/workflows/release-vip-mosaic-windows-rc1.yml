@@ -7,6 +7,10 @@ on:
         description: Verificar acesso e execução privada sem compilar ou assinar
         type: boolean
         default: true
+      prepared_manifest_sha256:
+        description: SHA-256 do pacote CMS verificado no run público autorizado
+        type: string
+        required: false
       recovery_run_id:
         description: Run privado que produziu o instalador assinado
         type: string
@@ -36,10 +40,12 @@ jobs:
       github.ref == 'refs/heads/feature/vip-agent-mosaic-1.0.0' &&
       github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' &&
       inputs.approved_sha == github.sha
-    runs-on: windows-latest
+    runs-on: ${{ fromJSON(inputs.prepared_manifest_sha256 == '' && '["windows-latest"]' || '["self-hosted","Windows","X64","monitoria-vip-signing"]') }}
     timeout-minutes: 45
     env:
       MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
+      VIP_TRANSFER_SOURCE: ${{ inputs.prepared_manifest_sha256 != '' && 'f153a50d8d8ba5cf67ae8bda5000ad042df0e93d' || '' }}
+      APPROVED_PUBLIC_SOURCE: f153a50d8d8ba5cf67ae8bda5000ad042df0e93d
       VIP_PILOT_ORIGIN: https://vip.monitoria.cam
     defaults:
       run:
@@ -91,24 +97,30 @@ jobs:
         with:
           node-version: '22'
       - name: Retrieve pinned Windows dependencies
-        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/get-vip-mosaic-rc1-dependencies.ps1 (Join-Path $env:VIP_RC_WORK dependencies)
 
       - name: Build the VIP desktop application
-        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw "VIP dependency install failed." }
           ./scripts/build-vip-mosaic-rc1.ps1 compile $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN
 
       - name: Validate Windows media and capture contracts
-        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
         run: |
           $env:MONITORIA_VIP_TEST_FFMPEG = Join-Path $env:VIP_RC_WORK 'payload/tools/ffmpeg.exe'
           $env:MONITORIA_VIP_TEST_FFPROBE = Join-Path $env:VIP_RC_WORK 'payload/tools/ffprobe.exe'
           node --import tsx --test test/agent-vip-mosaic.test.ts test/agent-vip-mosaic-evidence.test.ts test/vip-mosaic-fixed-capture.test.ts test/vip-mosaic-verified-capture.test.ts test/vip-mosaic-pairing.test.ts test/vip-mosaic-operational-delivery.test.ts
+
+      - name: Recover the approved encrypted public build
+        if: inputs.preflight_only == false && inputs.prepared_manifest_sha256 != '' && inputs.recovery_run_id == ''
+        env:
+          TRANSFER_DIGEST: ${{ inputs.prepared_manifest_sha256 }}
+        run: ./scripts/receive-vip-rc1-build.ps1 $env:VIP_RC_WORK $env:TRANSFER_DIGEST $env:APPROVED_PUBLIC_SOURCE
 
       - name: Initialize SSL.com CodeSignTool
         if: inputs.preflight_only == false && inputs.recovery_run_id == ''
@@ -128,7 +140,13 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'vip-rc1-signing.log'
           try {
             ./scripts/build-vip-mosaic-rc1.ps1 sign $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN *> $log
-          } catch { throw "VIP signing or installer packaging failed." }
+          } catch {
+            $phase = Get-Content -LiteralPath $log -ErrorAction SilentlyContinue |
+              Where-Object { $_ -cmatch '^VIP_RC1 phase=[a-z0-9_]+$' } | Select-Object -Last 1
+            $exit = if ($_.Exception.PSObject.Properties['ExitCode']) { [int]$_.Exception.ExitCode } else { 1 }
+            if (!$phase) { $phase = 'VIP_RC1 phase=signing_setup' }
+            throw "$phase exit=$exit"
+          }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
       - name: Verify clean Windows install, OCR and signed uninstaller
         if: inputs.preflight_only == false && inputs.recovery_run_id == ''
@@ -186,6 +204,9 @@ jobs:
               $run.event -cne 'workflow_dispatch' -or $run.status -cne 'completed' -or
               $run.head_repository.full_name -cne 'BigCorps/MonitorIA' -or $run.conclusion -cne 'failure') {
             throw 'Unexpected source run.'
+          }
+          if ('${{ inputs.prepared_manifest_sha256 != '' }}' -eq 'true') {
+            "VIP_TRANSFER_SOURCE=$env:APPROVED_PUBLIC_SOURCE" >> $env:GITHUB_ENV
           }
           $releasePath = Join-Path $env:VIP_RC_WORK release
           gh run download $env:RECOVERY_RUN --repo BigCorps/MonitorIA --name "vip-rc1-signed-$env:GITHUB_SHA" --dir $releasePath
