@@ -274,7 +274,7 @@ A leitura financeira usa uma flag inicialmente desligada. Cadastro de grupos, pr
 
 O preflight privado 46010938082 foi bloqueado por faturamento. O workflow
 `build-vip-mosaic-rc1-windows.yml` do Downloads fixa o SHA privado
-`f153a50d8d8ba5cf67ae8bda5000ad042df0e93d` e produz somente um envelope CMS
+`8f409e2e0e446e93a77c53af7becb1839392bbd9` e produz somente um envelope CMS
 AES-256-GCM, com retenção de três dias. O certificado público fornecido no despacho
 serve apenas à transferência. A chave correspondente permanece no Windows do
 proprietário, fora do GitHub e separada da assinatura de código.
