@@ -472,7 +472,7 @@ Add-Button 'Salvar diagnóstico' 663 140 {
         if ($commercialApi) { $pairing = $status.access }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = '0.4.4'
+            version = $(if ($commercialApi) { '1.0.0' } else { '0.4.4' })
             powerShell = $PSVersionTable.PSVersion.ToString()
             service = [string]$taskState
             pairing = $pairing

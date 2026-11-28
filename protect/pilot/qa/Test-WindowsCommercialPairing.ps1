@@ -7,6 +7,9 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.ToStri
     throw 'Use Windows PowerShell 5.1 to validate the commercial installer.'
 }
 
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Setup).FileVersion -ne '1.0.0') {
+    throw 'The commercial package has the wrong version metadata.'
+}
 $source = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectApp'
 $data = Join-Path $env:LOCALAPPDATA 'MonitorIAProtect'
@@ -89,6 +92,15 @@ try {
     } finally { $secure.Dispose() }
     if (@(Get-ChildItem -LiteralPath $pilotData).Count -ne 1 -or (Get-Content -LiteralPath $pilotSentinel) -cne 'unchanged') {
         throw 'Commercial pairing altered the pilot data.'
+    }
+    $device = New-ProtectDevice @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' } '00-01-02-03-04-05' '192.168.1.8' 'Caixa'
+    Add-ProtectDevices $data @($device)
+    $inventoryHash = (Get-FileHash (Join-Path $data 'devices.json')).Hash
+    $bindingHash = (Get-FileHash $bindingFile).Hash
+    $upgrade = Start-Process -FilePath $Setup -ArgumentList '/S' -PassThru
+    if (-not $upgrade.WaitForExit(60000) -or $upgrade.ExitCode -ne 0) { throw 'Commercial update failed.' }
+    if ((Get-FileHash (Join-Path $data 'devices.json')).Hash -ne $inventoryHash -or (Get-FileHash $bindingFile).Hash -ne $bindingHash) {
+        throw 'Commercial update changed the local inventory or pairing.'
     }
     Write-Host 'Installed commercial UI, scheduled task, DPAPI pairing and entitlement fixtures passed under Windows PowerShell 5.1.'
 } finally {

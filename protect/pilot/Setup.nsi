@@ -3,11 +3,15 @@ Unicode true
 Var ScriptHost
 !ifdef PROTECT_COMMERCIAL_API
 !define PROTECT_PRODUCT "MonitorIA Protect"
+!define PROTECT_VERSION "1.0.0"
+!define PROTECT_DESCRIPTION "Instalador do MonitorIA Protect"
 !define PROTECT_APP_DIR "MonitorIAProtectApp"
 !define PROTECT_SHORTCUT "MonitorIA Protect"
 !define PROTECT_UNINSTALL "Remover"
 !else
 !define PROTECT_PRODUCT "MonitorIA Protect - Piloto"
+!define PROTECT_VERSION "0.4.4"
+!define PROTECT_DESCRIPTION "Instalador experimental do MonitorIA Protect"
 !define PROTECT_APP_DIR "MonitorIAProtectPilotApp"
 !define PROTECT_SHORTCUT "MonitorIA Protect Piloto"
 !define PROTECT_UNINSTALL "Remover Piloto"
@@ -25,10 +29,10 @@ AutoCloseWindow true
 Icon "..\..\installer\monitoria.ico"
 UninstallIcon "..\..\installer\monitoria.ico"
 
-VIProductVersion "0.4.4.0"
+VIProductVersion "${PROTECT_VERSION}.0"
 VIAddVersionKey "ProductName" "${PROTECT_PRODUCT}"
-VIAddVersionKey "FileDescription" "Instalador experimental do MonitorIA Protect"
-VIAddVersionKey "FileVersion" "0.4.4"
+VIAddVersionKey "FileDescription" "${PROTECT_DESCRIPTION}"
+VIAddVersionKey "FileVersion" "${PROTECT_VERSION}"
 VIAddVersionKey "LegalCopyright" "BigCorps"
 
 Page instfiles
