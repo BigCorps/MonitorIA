@@ -14,6 +14,9 @@ jobs:
     if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private && github.ref == 'refs/heads/feature/monitoria-protect'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
     env:
       GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
       PROTECT_QA_ARTIFACT_KEY: ${{ secrets.PROTECT_QA_ARTIFACT_KEY }}
@@ -23,20 +26,42 @@ jobs:
       ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
     steps:
       - name: Verify private bindings and Downloads artifact access
+        id: bindings
         shell: bash
         run: |
           set -euo pipefail
           missing=0
+          reason=""
           for binding in PROTECT_QA_ARTIFACT_KEY ESIGNER_USERNAME ESIGNER_PASSWORD ESIGNER_CREDENTIAL_ID ESIGNER_TOTP_SECRET GH_TOKEN; do
             if [[ -z "${!binding}" ]]; then
               echo "::error::Missing private binding: $binding"
               missing=1
+              reason="${reason:+$reason,}$binding"
             fi
           done
           if [[ -n "$GH_TOKEN" ]]; then
             if ! gh api repos/BigCorps/MonitorIA-Downloads/actions/artifacts --jq .total_count > /dev/null 2>&1; then
               echo "::error::MONITORIA_DOWNLOADS_PUBLISH_TOKEN needs Actions read access in Downloads."
               missing=1
+              reason="${reason:+$reason,}Downloads Actions read"
             fi
           fi
-          [[ "$missing" == 0 ]]
+          if [[ "$missing" != 0 ]]; then
+            echo "description=Missing: $reason" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo 'description=Signing bindings and artifact read access are available' >> "$GITHUB_OUTPUT"
+      - name: Record the safe result on the private commit
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.bindings.outcome }}
+          DESCRIPTION: ${{ steps.bindings.outputs.description }}
+        run: |
+          set -euo pipefail
+          [[ "$STATUS" == success ]] || STATUS=failure
+          [[ -n "$DESCRIPTION" ]] || DESCRIPTION="Private status check did not complete"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$STATUS" -f context=protect/private-signing-readiness -f description="${DESCRIPTION:0:130}" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
