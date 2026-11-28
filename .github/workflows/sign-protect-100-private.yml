@@ -23,13 +23,14 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 25
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
 
-      - name: Verify release authorization and check for an existing draft
+      - name: Verify release authorization and check for existing signed recovery
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,10 +41,14 @@ jobs:
             grep -Fxq "temporary-public-signing-approved $MONITORIA_SOURCE_SHA 15245609742" +              build-requests/protect-private-sign-100.txt ||
               { echo 'The holder of the repository has not authorized the temporary public signing request.'; exit 1; }
           fi
-          if gh api "repos/BigCorps/MonitorIA/releases" --paginate --jq '.[].tag_name' | grep -Fx "$PROTECT_DRAFT_TAG" > prior-release; then
+          recovery="protect-signed-recovery-1.0.0-${MONITORIA_SOURCE_SHA:0:12}"
+          gh api "repos/BigCorps/MonitorIA/releases" --paginate --jq '.[].tag_name' > release-tags
+          gh api "repos/BigCorps/MonitorIA/actions/artifacts?name=$recovery" --jq '[.artifacts[] | select(.expired == false)] | length' > prior-recovery
+          if grep -Fxq "$PROTECT_DRAFT_TAG" release-tags || [[ "$(cat prior-recovery)" != 0 ]]; then
             echo 'A signed candidate is already staged. Recover it instead of signing again.'
             exit 1
           fi
+          printf 'PROTECT_SIGNED_RECOVERY=%s\n' "$recovery" >> "$GITHUB_ENV"
 
       - name: Verify approved Downloads run and recover its original package
         shell: bash
@@ -176,7 +181,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: protect-signed-recovery
+          name: ${{ env.PROTECT_SIGNED_RECOVERY }}
           path: ${{ runner.temp }}/protect-signed-recovery.tar.gz.enc
           retention-days: 7
           if-no-files-found: error
