@@ -1,5 +1,6 @@
 import { NextRequest,NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 import { runCurrentPdvTemporalCycle } from "@/src/pdv-legal/temporal-runtime";
 import { runCurrentPdvTemporalReconciliationCycle } from "@/src/pdv-legal/temporal-reconciliation-runtime";
 import { runPdvMonitoringCycle } from "@/src/pdv-legal/live-worker";
@@ -19,6 +20,12 @@ export async function GET(request:NextRequest) {
   const left=Buffer.from(supplied.slice(7)),right=Buffer.from(secret);
   if(left.length!==right.length||!timingSafeEqual(left,right))
     return new NextResponse(null,{status:401});
+  // Independent health check, before any slow provider request. Failure of
+  // the alert path must never stop fiscal import or evidence processing.
+  try {
+    const health=await createAdminClient().rpc("refresh_pdv_sync_health_v1");
+    if(health.error) console.warn("pdv_sync_health_check_failed");
+  } catch { console.warn("pdv_sync_health_check_failed"); }
   if(process.env.PDV_LEGAL_CRON_ENABLED!=="true")
     return NextResponse.json({status:"off"},{headers:{"Cache-Control":"no-store"}});
   try{
