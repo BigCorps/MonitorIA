@@ -30,6 +30,7 @@ async function database():Promise<PGlite>{
     "20261016050000_pdv_legal_atomic_batch_off.sql",
     "20261016060000_pdv_legal_leased_sync_off.sql",
     "20261019190000_pdv_legal_live_camera_gate_off.sql",
+    "20261119115603_pdv_product_name_from_fiscal_item.sql",
   ]) await db.exec(readFileSync("supabase/migrations/"+migration,"utf8"));
   return db;
 }
