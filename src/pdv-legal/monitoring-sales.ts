@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
-import { pdvVisualEstimateExceedsFiscal } from "./sale-visual-comparison";
+import { pdvVisualEstimateExceedsFiscal, pdvReceiptVisualEstimate } from "./sale-visual-comparison";
 
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
@@ -104,15 +104,14 @@ const DIFFERENCE_SCAN_ROWS = 200;
 const DIFFERENCE_SCAN_PAGES = 10;
 const DIFFERENCE_BUCKET_ROWS = 1000;
 type DifferenceClip = Readonly<{
-  camera_id: string; zone_id: string; part_count: number; status: string;
-  analysis_probable_items: number | null; analysis_count_limited?: boolean | null; expires_at: string;
+  camera_id: string; zone_id: string; part_index?:number; part_count: number; status: string;
+  analysis_probable_items: number | null; analysis_counter_visible_items?:number|null; analysis_count_limited?: boolean | null; expires_at: string;
 }>;
 /**
  * Pure selection used after the database already restricted the rows to the
  * authorized organization/branch/terminal/camera/zone. A candidate requires
- * exactly ONE ready, unexpired, single-part clip of THIS receipt with a
- * persisted visual count (no new AI call) strictly above the fiscal units.
- * Multi-part sales are excluded: summing parts could count one object twice.
+ * all receipt parts ready and unexpired; maximum corroborated simultaneous
+ * inventory across parts, never a sum or a comparison with another terminal.
  */
 export function isPdvDifferenceCandidate(row: Readonly<{
   registered_units: unknown; cancelled_units: unknown; has_item_cancellation: unknown;
@@ -120,13 +119,11 @@ export function isPdvDifferenceCandidate(row: Readonly<{
 }>, binding: Readonly<{cameraId:string;zoneId:string}>, nowMs: number): boolean {
   if (row.is_reversed === true || row.has_payment_record !== true) return false;
   const clips = Array.isArray(row.pdv_sale_clips) ? row.pdv_sale_clips as DifferenceClip[] : [];
-  if (clips.length !== 1) return false;
-  const clip = clips[0]!;
-  if (clip.camera_id !== binding.cameraId || clip.zone_id !== binding.zoneId ||
-      clip.part_count !== 1 || clip.status !== "ready" ||
-      !(Date.parse(clip.expires_at) > nowMs)) return false;
+  if (!clips.length||clips.some(clip=>clip.camera_id!==binding.cameraId||clip.zone_id!==binding.zoneId||
+      clip.status!=="ready"||!(Date.parse(clip.expires_at)>nowMs)))return false;
+  const estimate=pdvReceiptVisualEstimate(clips);
   return pdvVisualEstimateExceedsFiscal({
-    possibleItems: clip.analysis_probable_items,
+    possibleItems: estimate?.possibleItems,
     registeredUnits: Number(row.registered_units),
     cancelledUnits: Number(row.cancelled_units),
     hasItemCancellation: row.has_item_cancellation === true,
@@ -366,13 +363,12 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       // listing; the clip must belong to this exact receipt, camera and zone.
       const base=()=>{
         let query=admin.from("pdv_legal_sale_records")
-          .select(saleSelect+",pdv_sale_clips!inner(camera_id,zone_id,part_count,status,analysis_probable_items,analysis_count_limited,expires_at)")
+          .select(saleSelect+",pdv_sale_clips!inner(camera_id,zone_id,part_index,part_count,status,analysis_probable_items,analysis_counter_visible_items,analysis_count_limited,expires_at)")
           .eq("organization_id",organizationId).eq("branch_code",camera.branchCode)
           .eq("terminal_id",camera.terminalId)
           .eq("is_reversed",false).eq("has_payment_record",true)
           .eq("pdv_sale_clips.camera_id",camera.cameraId).eq("pdv_sale_clips.zone_id",camera.zoneId)
-          .eq("pdv_sale_clips.part_count",1).eq("pdv_sale_clips.status","ready")
-          .gt("pdv_sale_clips.analysis_probable_items",0).gt("pdv_sale_clips.expires_at",nowIso)
+          .eq("pdv_sale_clips.status","ready").gt("pdv_sale_clips.expires_at",nowIso)
           .gte("received_at",effectiveFrom);
         if(visibleFrom)query=query.gte("opened_at",visibleFrom);
         return applyFiscalFilter(query);
@@ -390,9 +386,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         toSale:row=>{
           const [sale]=toSale(camera,row);
           if(!sale)return null;
-          const clip=Array.isArray(row.pdv_sale_clips)?row.pdv_sale_clips[0] as DifferenceClip|undefined:undefined;
-          return clip?{...sale,visualEstimate:{possibleItems:Number(clip.analysis_probable_items),
-            limited:clip.analysis_count_limited!==false}}:sale;
+          const estimate=pdvReceiptVisualEstimate(Array.isArray(row.pdv_sale_clips)?row.pdv_sale_clips as DifferenceClip[]:[]);
+          return estimate?{...sale,visualEstimate:{possibleItems:estimate.possibleItems,limited:estimate.limited}}:sale;
         },
         isCandidate:row=>isPdvDifferenceCandidate(row,camera,nowMs),
       });

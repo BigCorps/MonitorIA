@@ -18,7 +18,7 @@ test("grouped sequence makes one request and preserves actual provider usage",as
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="low"),true);
  assert.doesNotMatch(body.messages[1].content[0].text,/registeredUnits|sales|receipt|saleId/);
- assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v3");
+ assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v4");
  assert.equal(body.messages[0].content,PDV_COUNTER_PROMPT);
  assert.match(PDV_COUNTER_PROMPT,/PRODUTO FÍSICO DISTINTO/);
  assert.match(PDV_COUNTER_PROMPT,/SOBRE O BALCÃO/);

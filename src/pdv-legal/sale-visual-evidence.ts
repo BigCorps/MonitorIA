@@ -9,7 +9,7 @@ import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./s
 import {pdvSaleClipCompleteness} from "./sale-clip-plan";
 import {selectPdvRepresentativeFrames,selectPdvSaleThumbnailFrame,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
 import {estimateSimultaneouslyVisibleItems,maximumVisibleEstimate} from "./counter-visible-estimate";
-import {countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
+import {pdvReceiptVisualEstimate,countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
 export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
@@ -240,21 +240,13 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
-      const onePart=parts.length===1&&parts[0]?.part_count===1&&parts[0].status==="ready"?parts[0]:null;
-      const liveCount=onePart?bySession.get(onePart.id)?.count:null;
-      // The persisted snapshot is the single source used by the server-side
-      // review filter and by Avisos; the temporary session is only a fallback.
-      // A saved 0 is not evidence of zero products: keep the live count then.
-      const persistedCount=onePart&&Number.isInteger(onePart.analysis_probable_items)&&
-        Number(onePart.analysis_probable_items)>0?onePart.analysis_probable_items:null;
-      const probableItems=persistedCount??liveCount?.possibleItems??null;
-      // Zero identified candidate tracks is *not* evidence that no items moved:
-      // the camera may simply have missed/obscured all products.
-      const reportableItems=typeof probableItems==="number"&&probableItems>0?probableItems:null;
-      const limited=persistedCount!==null?(onePart?.analysis_count_limited??true):(liveCount?.limited??true);
+      const estimate=pdvReceiptVisualEstimate(parts.map(p=>({...p,
+        analysis_probable_items:p.analysis_probable_items??bySession.get(p.id)?.count?.possibleItems??null,
+        analysis_counter_visible_items:p.analysis_counter_visible_items??bySession.get(p.id)?.simultaneousVisibleItems??null,
+      })));
       const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
-        cancelledUnits:sale.cancelledUnits,possibleItems:reportableItems,
-        limited,videoReady:complete==="ready",isReversed:sale.isReversed,
+        cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
+        simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,

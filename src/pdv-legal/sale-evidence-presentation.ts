@@ -69,8 +69,11 @@ export function summarizePdvTemporalObservation(raw:unknown):{
     track.movements.map(movement=>movementLabels[movement.movement]??"Movimento visual incerto"),
   ))].slice(0,8);
 
+  const excludedLabels:Record<string,string>={phone:"celular",payment_card:"cartão",keys:"chaves",wallet:"carteira",payment_terminal:"maquininha de cartão",receipt:"comprovante",personal_object:"objeto pessoal"};
+  const excluded=[...new Set((observation.excludedObjects??[]).filter(o=>o.confidence>=.8).map(o=>excludedLabels[o.kind]))].filter(Boolean);
+  const excludedText=excluded.length?" Objetos não comerciais observados e excluídos da contagem: "+excluded.join(", ")+".":"";
   if(!tracks.length){
-    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa.",movements};
+    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa."+excludedText,movements};
   }
 
   // Follow each proposed track in its model-provided order; repeated events
@@ -93,7 +96,7 @@ export function summarizePdvTemporalObservation(raw:unknown):{
   const caution=uncertain.length?
     " Há limitações como "+uncertain.join(" e ")+".":" A continuidade entre quadros não é garantida.";
   const intro="Nas imagens amostradas, a IA sugeriu estas observações de produtos e movimentos: ";
-  const closing=" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
+  const closing=excludedText+" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
   // Never truncate a trajectory in mid-sentence. Keep the two or three full
   // observations which fit together with the mandatory uncertainty/receipt
   // disclaimer, and omit the remainder rather than storing broken prose.
