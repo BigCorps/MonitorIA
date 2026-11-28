@@ -115,80 +115,101 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   });
   if(activation.error||typeof activation.data!=="string")return off();
   const checkpoint=await admin.from("pdv_legal_sync_checkpoints")
-    .select("status,last_successful_at,activation_started_at")
+    .select("status,last_successful_at,activation_started_at,last_recent_successful_at")
     .eq("organization_id",org).eq("branch_code",branch).maybeSingle();
   if(checkpoint.error||checkpoint.data?.status!=="enabled")return off();
 
-  // Não adicionar uma janela por cron enquanto já há trabalho fiscal pendente:
-  // isso criava uma fila de janelas sobrepostas que envelhecia na mesma
-  // velocidade do relógio, atrasando a venda além dos 35 min de vídeo local.
-  // A RPC continua escolhendo o lote mais antigo; nunca pulamos uma lacuna.
-  const outstanding=await admin.from("pdv_legal_sync_batches")
-    .select("id").eq("organization_id",org).eq("branch_code",branch)
-    .neq("state","committed").limit(1);
-  if(outstanding.error)return {status:"manual_review",salesStored:0};
-  // Recover a transient validation/transport failure without skipping the
-  // original fiscal window. At most two automatic replays (three total claims).
-  // A genuinely invalid payload remains fail-closed for manual investigation.
-  const blocked=await admin.from("pdv_legal_sync_batches")
-    .select("id,attempt_count,failure_code,retry_after")
-    .eq("organization_id",org).eq("branch_code",branch)
-    .eq("state","exhausted").limit(1);
-  if(blocked.error)return {status:"manual_review",salesStored:0};
-  if(blocked.data?.length){
-    const batch=blocked.data[0];
-    const retryable=batch.failure_code==="invalid_payload" &&
-      Number(batch.attempt_count)<3 &&
-      !!batch.retry_after && Date.parse(String(batch.retry_after))<=now.getTime();
-    if(!retryable){
-      console.error("pdv_sync_requires_review",{
-        organizationId:org,branchId:branch,batchId:batch.id,
-        reason:batch.failure_code??"unknown",
-      });
-      return {status:"manual_review",salesStored:0};
-    }
-    // Optimistic conditions ensure a second cron cannot reset an active lease.
-    const reset=await admin.from("pdv_legal_sync_batches")
-      .update({state:"prepared",failure_code:null,retry_after:now.toISOString()})
-      .eq("id",batch.id).eq("organization_id",org).eq("branch_code",branch)
-      .eq("state","exhausted").eq("attempt_count",batch.attempt_count)
-      .eq("failure_code","invalid_payload").lte("retry_after",now.toISOString())
-      .select("id");
-    if(reset.error){
-      console.error("pdv_sync_retry_reset_failed",{
-        organizationId:org,branchId:branch,batchId:batch.id,
-        code:typeof reset.error.code==="string" && /^[A-Z0-9]{5}$/.test(reset.error.code) ? reset.error.code : "unknown",
-      });
-      return {status:"manual_review",salesStored:0};
-    }
-    if(!reset.data?.length)return idle();
-    console.warn("pdv_sync_retry_released",{
-      organizationId:org,branchId:branch,batchId:batch.id,
-      previousAttempts:batch.attempt_count,
-    });
-  }
   const lastSuccess=checkpoint.data.last_successful_at
-    ? Date.parse(String(checkpoint.data.last_successful_at)):NaN;
-  if(Number.isFinite(lastSuccess) && now.getTime()-lastSuccess>30*60_000){
-    console.warn("pdv_sync_checkpoint_lag",{
-      organizationId:org,branchId:branch,
-      lagMinutes:Math.floor((now.getTime()-lastSuccess)/60_000),
-    });
-  }
-  if(!outstanding.data?.length){
-    const window=nextLivePdvWindow({
-      activatedAt:String(activation.data),
-      lastSuccessfulAt:checkpoint.data.last_successful_at
-        ? String(checkpoint.data.last_successful_at):null,
-      now:now.toISOString(),
-    });
-    if(window){
-      const scheduled=await admin.from("pdv_legal_sync_batches").upsert({
-        organization_id:org,branch_code:branch,
-        window_from:window.from,window_to:window.to,state:"prepared",
-      },{onConflict:"organization_id,branch_code,window_from,window_to",ignoreDuplicates:true});
-      if(scheduled.error)return {status:"manual_review",salesStored:0};
+    ? Date.parse(String(checkpoint.data.last_successful_at)):Date.parse(String(activation.data));
+  const recentAt=checkpoint.data.last_recent_successful_at
+    ? Date.parse(String(checkpoint.data.last_recent_successful_at)):NaN;
+  const recentHealthy=Number.isFinite(recentAt)&&now.getTime()-recentAt<=4*60_000;
+  // Prioritize current receipts whenever contiguous fiscal recovery lags.
+  // One in three scheduler minutes is available to history after recent success.
+  const useRecent=Number.isFinite(lastSuccess)&&now.getTime()-lastSuccess>10*60_000 &&
+    (!recentHealthy || now.getUTCMinutes()%3!==0);
+  if(!useRecent){
+    // Não adicionar uma janela por cron enquanto já há trabalho fiscal pendente:
+    // isso criava uma fila de janelas sobrepostas que envelhecia na mesma
+    // velocidade do relógio, atrasando a venda além dos 35 min de vídeo local.
+    // A RPC continua escolhendo o lote mais antigo; nunca pulamos uma lacuna.
+    const outstanding=await admin.from("pdv_legal_sync_batches")
+      .select("id").eq("organization_id",org).eq("branch_code",branch).eq("sync_lane","history")
+      .neq("state","committed").limit(1);
+    if(outstanding.error)return {status:"manual_review",salesStored:0};
+    // Recover a transient validation/transport failure without skipping the
+    // original fiscal window. At most two automatic replays (three total claims).
+    // A genuinely invalid payload remains fail-closed for manual investigation.
+    const blocked=await admin.from("pdv_legal_sync_batches")
+      .select("id,attempt_count,failure_code,retry_after")
+      .eq("organization_id",org).eq("branch_code",branch)
+      .eq("sync_lane","history").eq("state","exhausted").order("window_from",{ascending:true}).limit(1);
+    if(blocked.error)return {status:"manual_review",salesStored:0};
+    if(blocked.data?.length){
+      const batch=blocked.data[0];
+      const retryable=batch.failure_code==="invalid_payload" &&
+        Number(batch.attempt_count)<3 &&
+        !!batch.retry_after && Date.parse(String(batch.retry_after))<=now.getTime();
+      const transientRetry=(batch.failure_code==="provider_unavailable"||batch.failure_code==="rate_limited") &&
+        !!batch.retry_after && Date.parse(String(batch.retry_after))+15*60_000<=now.getTime() &&
+        recentHealthy;
+      if(!retryable&&!transientRetry){
+        console.error("pdv_sync_requires_review",{
+          organizationId:org,branchId:branch,batchId:batch.id,
+          reason:batch.failure_code??"unknown",
+        });
+        return {status:"manual_review",salesStored:0};
+      }
+      // Optimistic conditions ensure a second cron cannot reset an active lease.
+      const reset=transientRetry?await admin.from("pdv_legal_sync_batches")
+        .update({state:"prepared",attempt_count:0,failure_code:null,retry_after:now.toISOString()})
+        .eq("id",batch.id).eq("organization_id",org).eq("branch_code",branch)
+        .eq("sync_lane","history").eq("state","exhausted").eq("attempt_count",batch.attempt_count)
+        .eq("failure_code",batch.failure_code).lte("retry_after",new Date(now.getTime()-15*60_000).toISOString())
+        .select("id"):
+        await admin.from("pdv_legal_sync_batches")
+        .update({state:"prepared",failure_code:null,retry_after:now.toISOString()})
+        .eq("id",batch.id).eq("organization_id",org).eq("branch_code",branch)
+        .eq("state","exhausted").eq("attempt_count",batch.attempt_count)
+        .eq("failure_code","invalid_payload").lte("retry_after",now.toISOString())
+        .select("id");
+      if(reset.error){
+        console.error("pdv_sync_retry_reset_failed",{
+          organizationId:org,branchId:branch,batchId:batch.id,
+          code:typeof reset.error.code==="string" && /^[A-Z0-9]{5}$/.test(reset.error.code) ? reset.error.code : "unknown",
+        });
+        return {status:"manual_review",salesStored:0};
+      }
+      if(!reset.data?.length)return idle();
+      console.warn("pdv_sync_retry_released",{
+        organizationId:org,branchId:branch,batchId:batch.id,
+        previousAttempts:batch.attempt_count,
+      });
     }
+  
+    if(Number.isFinite(lastSuccess) && now.getTime()-lastSuccess>30*60_000){
+      console.warn("pdv_sync_checkpoint_lag",{
+        organizationId:org,branchId:branch,
+        lagMinutes:Math.floor((now.getTime()-lastSuccess)/60_000),
+      });
+    }
+    if(!outstanding.data?.length){
+      const window=nextLivePdvWindow({
+        activatedAt:String(activation.data),
+        lastSuccessfulAt:checkpoint.data.last_successful_at
+          ? String(checkpoint.data.last_successful_at):null,
+        now:now.toISOString(),
+      });
+      if(window){
+        const scheduled=await admin.from("pdv_legal_sync_batches").upsert({
+          organization_id:org,branch_code:branch,
+          window_from:window.from,window_to:window.to,state:"prepared",sync_lane:"history",
+        },{onConflict:"organization_id,branch_code,window_from,window_to",ignoreDuplicates:true});
+        if(scheduled.error)return {status:"manual_review",salesStored:0};
+      }
+    }
+  
+  
   }
 
   let secure;
@@ -222,6 +243,6 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
       clockCalibrated,liveCameraLinked:!fiscalOnly,
       fiscalOnlyEnabled:fiscalOnly,
     },
-    queue:makePdvInternalQueue(rpc),reserveGlobalSlot:reserve,
+    queue:makePdvInternalQueue(rpc,useRecent?"recent":"history"),reserveGlobalSlot:reserve,
   });
 }

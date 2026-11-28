@@ -258,3 +258,31 @@ test("migração de nome fiscal preserva lotes legados, escopo, privilégios e a
     await db.close();
   }
 });
+
+test("recent lane imports with exhausted history, never advances contiguous cursor, and preserves exclusive leases",async()=>{
+  const db=await database();
+  try{
+    await db.exec(readFileSync("supabase/migrations/20261128212635_pdv_independent_recent_fiscal_lane.sql","utf8"));
+    await db.query("insert into public.organizations(id) values($1),($2)",[ORG,OTHER]);
+    await enabled(db);
+    await db.query("update public.pdv_legal_sync_checkpoints set activation_started_at='2026-10-15T08:00:00Z',last_successful_at='2026-10-15T08:00:00Z' where organization_id=$1",[ORG]);
+    await db.query("update public.pdv_legal_sync_batches set state='exhausted',attempt_count=4,failure_code='provider_unavailable' where id=$1",[BATCH_1]);
+    assert.equal(await claim(db),null);
+    const recent=await db.query<Lease>("select * from public.pdv_legal_claim_recent_batch($1::uuid,'37651',90)",[ORG]);
+    const lease=recent.rows[0];assert.ok(lease);
+    assert.notEqual(lease.out_batch_id,BATCH_1);
+    assert.equal((await db.query<Lease>("select * from public.pdv_legal_claim_recent_batch($1::uuid,'37651',90)",[ORG])).rows.length,0);
+    assert.equal(await claim(db),null);
+    assert.equal((await commit(db,lease)).rows[0]?.total,1);
+    const cp=await db.query<{history:string,recent:string}>("select last_successful_at::text as history,last_recent_successful_at::text as recent from public.pdv_legal_sync_checkpoints where organization_id=$1",[ORG]);
+    assert.match(cp.rows[0]!.history,/2026-10-15 08:00:00/);assert.ok(cp.rows[0]!.recent);
+    assert.equal(await claim(db),null);
+    await db.query("update public.pdv_legal_sync_batches set state='prepared',attempt_count=0,failure_code=null where id=$1",[BATCH_1]);
+    const historical=await claim(db);assert.ok(historical);assert.equal(historical.out_batch_id,BATCH_1);
+    assert.equal((await commit(db,historical)).rows[0]?.total,1);
+    const count=await db.query<{count:number}>("select count(*)::int as count from public.pdv_legal_sale_records where organization_id=$1",[ORG]);
+    assert.equal(count.rows[0]?.count,1,"overlap remains deduplicated");
+    const privilege=await db.query<{ok:boolean}>("select not has_function_privilege('anon','public.pdv_legal_claim_recent_batch(uuid,text,integer)','EXECUTE') and has_function_privilege('service_role','public.pdv_legal_claim_recent_batch(uuid,text,integer)','EXECUTE') as ok");
+    assert.equal(privilege.rows[0]?.ok,true);
+  }finally{await db.close();}
+});

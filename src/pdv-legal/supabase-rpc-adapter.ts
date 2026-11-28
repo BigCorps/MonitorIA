@@ -9,6 +9,7 @@ import type { PdvAuditStorageRows } from "./storage-rows";
 export type PdvInternalRpc = (
   operation:
     | "pdv_legal_claim_batch"
+    | "pdv_legal_claim_recent_batch"
     | "pdv_legal_renew_batch_lease"
     | "pdv_legal_release_failed_batch"
     | "pdv_legal_commit_prepared_batch"
@@ -39,11 +40,11 @@ function leaseOk(l:LeasedPdvBatch):boolean{
   return uuid.test(l.organizationId)&&uuid.test(l.batchId)&&uuid.test(l.leaseToken)&&
     branch.test(l.branchId);
 }
-export function makePdvInternalQueue(rpc:PdvInternalRpc): PdvBatchQueue {
+export function makePdvInternalQueue(rpc:PdvInternalRpc,lane:"history"|"recent"="history"): PdvBatchQueue {
   return {
     async claim(organizationId,branchId){
       if(!uuid.test(organizationId)||!branch.test(branchId))fail("pdv_rpc_scope_invalid");
-      const raw=await call(rpc,"pdv_legal_claim_batch",{
+      const raw=await call(rpc,lane==="recent"?"pdv_legal_claim_recent_batch":"pdv_legal_claim_batch",{
         p_organization_id:organizationId,p_branch_code:branchId,p_lease_seconds:90,
       });
       if(!Array.isArray(raw)||raw.length>1)fail("pdv_rpc_lease_invalid");
