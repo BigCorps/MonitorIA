@@ -17,6 +17,7 @@ import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
 
 const onboardingSteps = [
@@ -93,7 +94,7 @@ export default async function ProtectCentral({
     </section></main>;
     if (error.message === "organization_required") return <main className={styles.shell}><section className={styles.section}>
       <h1>Central Protect</h1><p>Não foi possível selecionar um estabelecimento da sua conta. Confira seu cadastro ou entre novamente.</p>
-      <Link className={styles.primary} href="/protect/start">Voltar à configuração Protect</Link>
+      <Link className={styles.primary} href="/protect/start?recover=1" prefetch={false}>Voltar à configuração Protect</Link>
     </section></main>;
     if (error.message === "protect_release_unavailable") return <main className={styles.shell}><section className={styles.section}>
       <h1>Central Protect</h1><p>O acesso está reservado à etapa de validação.</p><Link href="/dashboard">Voltar para minha conta</Link>
@@ -139,9 +140,14 @@ export default async function ProtectCentral({
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
   const pixEnabled = protectPixAllowed(organizationId);
   const onboarding = canManage && installationEnabled && (subscriptions.data?.length ?? 0) === 0;
-  const previousOrder = onboarding && pixEnabled
-    ? history.data?.find(item => item.purpose === "subscription" && !item.paid_at)
-    : undefined;
+  const unpaidOrders = onboarding && pixEnabled && !chosenOrder.success
+    ? (history.data ?? []).filter(item => item.purpose === "subscription" && !item.paid_at)
+    : [];
+  const closedOrders = unpaidOrders.length ? await createAdminClient().from("protect_pix_charges")
+    .select("order_id").eq("status", "closed_unpaid").in("order_id", unpaidOrders.map(item => item.id)) : null;
+  if (closedOrders?.error) throw new Error("protect_charge_unavailable");
+  const closedIds = new Set((closedOrders?.data ?? []).map(row => row.order_id));
+  const previousOrder = unpaidOrders.find(item => !closedIds.has(item.id));
   const order = selectedOrder.data ?? (!chosenOrder.success ? previousOrder : undefined);
   const [charge, orderSites] = await Promise.all([
     pixEnabled && order && !order.paid_at
@@ -217,8 +223,8 @@ export default async function ProtectCentral({
   const stamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
   return (
-    <LiveInventory measuredAt={now} refreshEnabled={installationEnabled ||
-      (pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
+    <LiveInventory measuredAt={now} refreshEnabled={(installationEnabled && (show("install") || show("identify") || show("alerts"))) ||
+      (showOrder && pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
     <main className={onboarding ? `standard-onboarding-shell ${styles.wizard}` : styles.shell}>
       {onboarding ? <>
         <header className="standard-onboarding-header">
@@ -284,7 +290,7 @@ export default async function ProtectCentral({
         <h2>Estabelecimentos</h2>
         {onboarding && returningToOrder && <p><Link href={stepHref(4)}>Voltar ao pedido já preparado</Link></p>}
         {sites.data?.length ? <>
-          <form action={createProtectOrder}>
+          <form action={createProtectOrder} data-protect-editing>
             <input type="hidden" name="request_id" value={randomUUID()} />
             <input type="hidden" name="organization_id" value={organizationId} />
             <div className={styles.grid}>
@@ -327,7 +333,7 @@ export default async function ProtectCentral({
       {show("install") && canManage && <section className={styles.section}>
         <details open={!onboarding || !sites.data?.length}>
           <summary>Adicionar estabelecimento</summary>
-          <form action={createProtectSite}>
+          <form action={createProtectSite} data-protect-editing>
             <input type="hidden" name="organization_id" value={organizationId} />
             <label className={styles.field}>Nome do estabelecimento<input name="name" required maxLength={160} /></label>
             <button className={styles.primary} type="submit">Criar estabelecimento</button>
@@ -370,7 +376,7 @@ export default async function ProtectCentral({
                       {device.last_detection && <p>Última detecção registrada em {stamp.format(new Date(device.last_detection * 1000))}</p>}
                       {pending && <p>Alteração aguardando confirmação do computador.</p>}
                     </div>
-                    {!onboarding && canManage && device.installation_id === installation && <form action={updateProtectDevice}>
+                    {!onboarding && canManage && device.installation_id === installation && <form action={updateProtectDevice} data-protect-editing>
                       <input type="hidden" name="organization_id" value={organizationId} />
                       <input type="hidden" name="site_id" value={site.id} />
                       <input type="hidden" name="device_id" value={device.device_id} />
@@ -390,6 +396,7 @@ export default async function ProtectCentral({
       </section>}
       {show("identify") && <section className={styles.section}>
         <h2>Opções de identificação no aplicativo</h2>
+
         <div className={styles.grid}>
           <article className={styles.card}>
             <h3>Identificar em lote</h3>
