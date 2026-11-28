@@ -332,7 +332,7 @@ $importButton.Add_Click({
             throw 'Aguarde a confirmação da Central Protect.'
         }
         $choice = [Windows.Forms.MessageBox]::Show($form,
-            "Confirme se os equipamentos da instalação anterior pertencem a $($status.siteName). O histórico ficará neste computador.",
+            "Confirme se os aparelhos da instalação anterior pertencem a $($status.siteName). O histórico ficará neste computador.",
             'Importar cadastro anterior', [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Question,
             [Windows.Forms.MessageBoxDefaultButton]::Button2)
         if ($choice -ne [Windows.Forms.DialogResult]::Yes) { return }
@@ -481,7 +481,7 @@ Add-Button 'Iniciar / reiniciar' 420 123 {
 }
 
 $linkButtonLabel = if ($commercialApi) { 'Vincular conta' } else { 'Testar aviso' }
-$testButton = Add-Button $linkButtonLabel 551 104 {
+$testButton = Add-Button $linkButtonLabel 551 $(if ($commercialApi) { 164 } else { 104 }) {
     if ($commercialApi) {
         try {
             $code = [Microsoft.VisualBasic.Interaction]::InputBox(
@@ -650,9 +650,9 @@ function Change-SelectedDevice([string]$Action) {
         $selected = Read-ProtectDevices $root | Where-Object { $_.device -eq $id } | Select-Object -First 1
         if (-not $selected) { return }
         if ($Action -eq 'edit') {
-            $name = [Microsoft.VisualBasic.Interaction]::InputBox('Nome do equipamento', 'MonitorIA Protect', $selected.name).Trim()
+            $name = [Microsoft.VisualBasic.Interaction]::InputBox('Nome do aparelho', 'MonitorIA Protect', $selected.name).Trim()
             if (-not $name) { return }
-            $operator = [Microsoft.VisualBasic.Interaction]::InputBox('Operadora do equipamento (opcional)', 'MonitorIA Protect', $selected.operator).Trim()
+            $operator = [Microsoft.VisualBasic.Interaction]::InputBox('Operadora do aparelho (opcional)', 'MonitorIA Protect', $selected.operator).Trim()
             $seconds = [Microsoft.VisualBasic.Interaction]::InputBox('Confirmar ausência após quantos segundos? (60–900)', 'MonitorIA Protect', $selected.absentAfter)
             $threshold = 0
             if ($name.Length -gt 80 -or $operator.Length -gt 80 -or -not [int]::TryParse($seconds, [ref]$threshold) -or $threshold -lt 60 -or $threshold -gt 900) {

@@ -77,7 +77,7 @@ function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
     $list.CheckOnClick = $true
     for ($i = 0; $i -lt $Choices.Count; $i++) {
         $maker = $Choices[$i].maker
-        $label = if ($maker) { "Possível maquininha · $maker" } else { 'Aparelho desconhecido' }
+        $label = if ($maker) { "Aparelho sugerido · $maker" } else { 'Aparelho desconhecido' }
         if ($Batch -and -not $maker) { $label = 'Aparelho confirmado · fabricante desconhecido' }
         $null = $list.Items.Add(("{0}. {1}" -f ($i + 1), $label), [bool]$Batch)
     }

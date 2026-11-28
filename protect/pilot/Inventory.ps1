@@ -56,7 +56,7 @@ function Edit-ProtectDevices([string]$Root, [scriptblock]$Change, [string[]]$Rem
 
 function Import-ProtectPilotInventory([string]$Root, [string]$PreviousRoot) {
     $previous = @(Read-ProtectDevices $PreviousRoot)
-    if (-not $previous.Count) { throw 'Nenhum equipamento foi encontrado na instalação anterior.' }
+    if (-not $previous.Count) { throw 'Nenhum aparelho foi encontrado na instalação anterior.' }
     $known = @{}
     $addresses = @{}
     foreach ($device in $previous) {

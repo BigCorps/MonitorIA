@@ -513,7 +513,7 @@ if ($Mode -eq 'TestPush') {
 try {
     $guard = [IO.File]::Open((Join-Path $root 'monitor.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 } catch [IO.IOException] {
-    throw 'O piloto já está em execução.'
+    throw 'O monitoramento já está em execução.'
 }
 try {
     Add-Type -AssemblyName System.Net.Http
