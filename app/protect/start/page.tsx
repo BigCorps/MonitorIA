@@ -20,15 +20,24 @@ const notices = new Map([
 
 export const metadata = { title: "Experimente a proteção das suas maquininhas", robots: { index: false } };
 
-export default async function ProtectStart({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function ProtectStart({ searchParams }: { searchParams: Promise<{ status?: string; recover?: string }> }) {
   requireProtectCommercial();
   const origin = (await headers()).get("x-monitoria-origin");
-  if (protectProductionEnabled() && origin !== appConfig.url) redirect(appConfig.url + "/protect/start");
-  const [user, query] = await Promise.all([getAuthenticatedUser(), searchParams]);
+  const query = await searchParams;
+  if (protectProductionEnabled() && origin !== appConfig.url) redirect(appConfig.url + "/protect/start" + (query.recover === "1" ? "?recover=1" : ""));
+  const user = await getAuthenticatedUser();
   if (user) {
     const supabase = await createClient();
     const membership = await supabase.from("organization_members").select("organization_id").eq("user_id", user.id).limit(1);
-    if (membership.data?.length) redirect("/protect/central");
+    if (membership.data?.length) {
+      if (query.recover !== "1") redirect("/protect/central");
+      return <main className={styles.shell}><section className={styles.section}>
+        <h1>Retomar a configuração Protect</h1>
+        <p>Sua conta já tem um estabelecimento. Abra a Central Protect para retomar ou encerre a sessão para trocar de conta.</p>
+        <Link className={styles.primary} href="/protect/central" prefetch={false}>Abrir a Central Protect</Link>
+        <form action="/auth/signout" method="post"><button type="submit">Encerrar sessão</button></form>
+      </section></main>;
+    }
     if (membership.error) return <main className={styles.shell}><h1>MonitorIA Protect</h1><p>Tente abrir sua conta novamente em instantes.</p></main>;
   }
   const notice = query.status && notices.get(query.status);

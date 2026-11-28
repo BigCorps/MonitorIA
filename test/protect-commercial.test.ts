@@ -78,7 +78,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128192000_protect_site_demo.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -86,6 +86,26 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
     await db.query("insert into public.sites (id,organization_id) values ($1,$4), ($2,$4), ($3,$5)", [monthly, annual, foreign, org, other]);
     await db.exec("set role service_role");
+
+    await t.test("preview allows one demonstration for a registered device at an unpaid site", async () => {
+      const installation = randomUUID(), device = randomUUID(), hash = "d".repeat(64);
+      await db.exec("begin");
+      try {
+        await db.query("insert into public.protect_installations(id,organization_id,site_id,token_hash) values($1,$2,$3,$4)",
+          [installation, org, monthly, hash]);
+        const begin = async (key: string, id: string) => (await db.query<{result: string}>(
+          "select public.protect_begin_site_demo($1,$2) as result", [key,id])).rows[0].result;
+        assert.equal(await begin("e".repeat(64), device), "unauthorized");
+        assert.equal(await begin(hash, device), "device_pending");
+        await db.query(`insert into public.protect_devices(installation_id,organization_id,site_id,device_id,name,operator,state)
+          values($1,$2,$3,$4,'Demo','','unknown')`, [installation,org,monthly,device]);
+        assert.deepEqual(await Promise.all([begin(hash, device), begin(hash, device)]), ["started", "demo_used"]);
+        await db.query("update public.protect_installations set revoked_at=now() where id=$1",[installation]);
+        assert.equal(await begin(hash, device), "unauthorized");
+        await db.exec("set local role authenticated");
+        await assert.rejects(() => begin(hash,device), /permission denied/);
+      } finally { await db.exec("rollback"); }
+    });
 
     await t.test("Protect intent survives a new authenticated session and preserves camera paths", async () => {
       const invited = randomUUID(), nonce = randomUUID(), cameraSignup = randomUUID();

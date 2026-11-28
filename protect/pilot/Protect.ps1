@@ -1,6 +1,7 @@
 ﻿param(
-    [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush', 'Pair', 'Discover', 'Batch')][string]$Mode = 'Identify',
+    [ValidateSet('Identify', 'Monitor', 'Status', 'TestPush', 'Pair', 'Discover', 'Batch', 'Demo')][string]$Mode = 'Identify',
     [string]$PairingCode,
+    [string]$DeviceId,
     [switch]$Graphic,
     [hashtable]$Progress,
     [Threading.CancellationToken]$Cancellation = [Threading.CancellationToken]::None
@@ -158,7 +159,7 @@ if ($Mode -eq 'Status') {
         $binding = Read-ProtectCommercialBinding $bindingPath $commercialApi
         Get-ProtectSnapshot $root $now -Commercial -InstallationId $binding.installationId
     } else { Get-ProtectSnapshot $root $now }
-    if (-not $snapshot.devices.Count) { Write-Host 'Nenhum equipamento cadastrado.'; return }
+    if (-not $snapshot.devices.Count) { Write-Host 'Nenhum aparelho cadastrado.'; return }
     $status = $snapshot.devices[0]
     $labels = @{
         paused = 'Pausada'; unknown = 'Monitoramento indisponível'; connected = 'Conectada'
@@ -177,12 +178,21 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $networks = @($allNetworks | Where-Object {
         $_.NetAdapter.Status -eq 'Up' -and $_.IPv4Address -and $_.IPv4DefaultGateway
     })
-    if ($networks.Count -eq 0) { throw 'Conecte o computador à rede do estabelecimento.' }
+
+    function Get-AdapterLabel($Adapter) {
+        $type = switch -Regex ([string]$Adapter.NdisPhysicalMedium) {
+            '^(1|9)$|Wireless|802[_. ]?11' { 'Wi-Fi'; break }
+            '^(14|802[_. ]?3)$|Ethernet' { 'Ethernet / Cabo'; break }
+            default { 'Rede' }
+        }
+        return "$type — $($Adapter.Name)"
+    }
     $options = for ($n = 0; $n -lt $networks.Count; $n++) {
-        "{0}. {1}" -f ($n + 1), $networks[$n].InterfaceAlias
+        "{0}. {1}" -f ($n + 1), (Get-AdapterLabel $networks[$n].NetAdapter)
     }
     $eligibleIndexes = @($networks | ForEach-Object { $_.InterfaceIndex })
-    $unavailable = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.ifIndex -notin $eligibleIndexes } | ForEach-Object { $_.Name })
+    $unavailable = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.ifIndex -notin $eligibleIndexes } | ForEach-Object { Get-AdapterLabel $_ })
+    if ($networks.Count -eq 0) { throw ('Conecte o computador à rede do estabelecimento. Conexões indisponíveis: ' + ($unavailable -join ', ')) }
     $networkHint = if ($unavailable.Count) { "`nConexões não disponíveis para busca: " + ($unavailable -join ', ') + ". Verifique o cabo, a conexão e o roteador." } else { '' }
     $choice = Read-Host ("Selecione a conexão autorizada:`n" + ($options -join "`n") + $networkHint)
     if ($choice -notmatch '^[1-9][0-9]{0,2}$' -or [int]$choice -gt $networks.Count) { throw 'Conexão inválida.' }
@@ -193,7 +203,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         index = $network.InterfaceIndex; ip = $address.IPAddress
         prefix = $address.PrefixLength; gateway = $gateway; absentAfter = 60
     }
-    if ($config.prefix -lt 24 -or $config.prefix -gt 30) { throw 'Esta rede não é compatível com o piloto.' }
+    if ($config.prefix -lt 24 -or $config.prefix -gt 30) { throw 'Esta rede não é compatível com a busca de aparelhos.' }
     if ((Read-Host 'Você autoriza a verificação de presença nesta rede? Digite SIM') -cne 'SIM') { return }
 }
 
@@ -210,7 +220,7 @@ function Get-NetworkRange($Config) {
 function Get-Observations([string[]]$Addresses, [string]$Stage = '') {
     $Cancellation.ThrowIfCancellationRequested()
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $parallelism = if ($Mode -eq 'Monitor') { 2 } else { 4 }
+    $parallelism = if ($Mode -in @('Monitor','Demo')) { 2 } elseif ($Addresses.Count -ge 32) { 8 } else { 4 }
     $scan = [ProtectNetwork]::Start($config.index, $config.ip, $Addresses, $Cancellation, $parallelism)
     if ($Progress -and $Stage) {
         $Progress.scan = $scan
@@ -238,11 +248,65 @@ function Confirm-Network($Observed) {
     if ($Observed[$config.gatewayMac] -ne $config.gateway) { throw 'Não foi possível verificar a rede autorizada. Repita quando ela estiver estável.' }
 }
 
+if ($Mode -eq 'Demo') {
+    if (-not $Progress) { $Progress = @{} }
+    if (-not $commercialApi) { throw 'A demonstração está disponível depois de vincular uma conta.' }
+    $binding = Read-ProtectCommercialBinding $bindingPath $commercialApi
+    if (-not $binding) { throw 'Vincule a conta antes de iniciar a demonstração.' }
+    $config = Read-ProtectDevices $root | Where-Object { $_.device -eq $DeviceId } | Select-Object -First 1
+    if (-not $config) { throw 'Escolha um aparelho cadastrado.' }
+    Confirm-Network (Get-Observations @($config.gateway))
+    $target = [string]$config.lastIp
+    $range = @(Get-NetworkRange $config)
+    if ($target -notin $range -or -not (Get-Observations @($target)).ContainsKey($config.mac)) {
+        throw 'O aparelho não respondeu. Confira se ele está ligado, na mesma rede e com a tela ativa. Caso tenha mudado de endereço, refaça a identificação.'
+    }
+
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $secure = ConvertTo-SecureString $binding.encrypted
+    try {
+        $credential = [PSCredential]::new('protect', $secure)
+        $auth = @{ Authorization = 'Bearer ' + $credential.GetNetworkCredential().Password }
+        $result = Invoke-RestMethod -Uri "$commercialApi/demo" -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 `
+            -Headers $auth -ContentType 'application/json' -Body (ConvertTo-Json -Compress @{ device = $DeviceId })
+    } catch { throw 'Não foi possível autorizar a demonstração. Confira o vínculo com a Central Protect e tente novamente.' }
+    finally { $secure.Dispose() }
+    switch ($result.result) {
+        device_pending { throw 'Aguarde a sincronização do aparelho com a Central Protect e tente novamente.' }
+        demo_used { throw 'Este estabelecimento já usou a demonstração. Acesse a Central Protect para escolher seu plano.' }
+        subscription_active { throw 'Sua assinatura já está ativa. Acompanhe os aparelhos na Central Protect.' }
+        started { }
+        default { throw 'A demonstração está temporariamente indisponível.' }
+    }
+    $until = [Math]::Min(300, [int]$result.duration_seconds)
+    $state = @{ status = 'unknown'; hits = 0; alerted = $false; missingSince = $null }
+    $connected = $false
+    $Progress.demo = 'Confirmando a presença do aparelho.'
+    while ($watch.Elapsed.TotalSeconds -lt $until) {
+        $Cancellation.ThrowIfCancellationRequested()
+        Confirm-Network (Get-Observations @($config.gateway))
+        $seen = (Get-Observations @($target)).ContainsKey($config.mac)
+        if ($watch.Elapsed.TotalSeconds -ge $until) { break }
+        $transition = Update-ProtectState $state $true $seen ([int]$watch.Elapsed.TotalSeconds) 60
+        switch ($transition) {
+            presence_reconfirmed { $connected = $true; $Progress.demo = 'Aparelho conectado. Desligue apenas o Wi-Fi dele.' }
+            checking { if ($connected) { $Progress.demo = 'Verificando ausência. Mantenha o Wi-Fi do aparelho desligado.' } }
+            absent {
+                if (-not $connected) { throw 'A presença inicial não foi confirmada. Mantenha o aparelho na rede no início do teste.' }
+                $Progress.demo = 'Aparelho ausente. Ligue o Wi-Fi dele novamente.'
+            }
+            returned { $Progress.demo = 'Conexão restabelecida. Teste concluído.'; return }
+        }
+        if ($Cancellation.WaitHandle.WaitOne(4000)) { $Cancellation.ThrowIfCancellationRequested() }
+    }
+    throw 'O tempo da demonstração acabou. Os aparelhos cadastrados continuam disponíveis na Central Protect.'
+}
+
 if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $attempt = @{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); result = 'network_check' }
     Save-Json $attempt (Join-Path $root 'identification.json')
     $range = @(Get-NetworkRange $config)
-    if ($config.gateway -notin $range) { throw 'Esta rede não é compatível com o piloto.' }
+    if ($config.gateway -notin $range) { throw 'Esta rede não é compatível com a busca de aparelhos.' }
     if ($Mode -eq 'Identify') { $null = Read-Host 'Pegue o aparelho, confirme que está ligado e conectado à rede. Pressione Enter' }
     $router = Get-Observations @($config.gateway)
     $config.gatewayMac = @($router.Keys)[0]
@@ -283,7 +347,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         $chosen = @(Select-ProtectCandidates @($choices | Sort-Object @{ Expression = { [bool]$_.maker }; Descending = $true }, maker))
         if (-not $chosen.Count) { return }
         $new = @(foreach ($item in $chosen) {
-            $name = (Read-Host ('Nome do equipamento sugerido: ' + $(if ($item.maker) { $item.maker } else { 'fabricante desconhecido' }))).Trim()
+            $name = (Read-Host ('Nome do aparelho sugerido: ' + $(if ($item.maker) { $item.maker } else { 'fabricante desconhecido' }))).Trim()
             if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
             New-ProtectDevice $config $item.id $item.address $name
         })
@@ -378,7 +442,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         return
     }
 
-    $null = Read-Host 'Desconecte apenas o aparelho da rede (Wi-Fi ou cabo) ou desligue o equipamento. Aguarde alguns segundos. Pressione Enter'
+    $null = Read-Host 'Desconecte apenas o aparelho da rede (Wi-Fi ou cabo) ou desligue o aparelho. Aguarde alguns segundos. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $disconnected = Get-Observations @($baseline.Values) 'Verificando qual aparelho saiu da rede'
     $missing = @($baseline.Keys | Where-Object { -not $disconnected.ContainsKey($_) })
@@ -410,7 +474,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     }
     if (-not $after.ContainsKey($candidate)) {
         Set-IdentificationResult 'no_return'
-        throw 'O aparelho que sumiu ainda não voltou à rede. Verifique se o aparelho voltou à mesma rede. Depois repita a identificação.'
+        throw 'O aparelho não voltou com a mesma identidade. Confirme a rede e, se o celular usar endereço privado, escolha a opção fixa para este Wi-Fi. Depois repita a identificação.'
     }
     Set-IdentificationResult 'return_confirmed'
     $null = Read-Host 'Reinicie o aparelho. Aguarde a conexão à rede e mantenha a tela ligada quando aplicável. Pressione Enter'
@@ -422,17 +486,18 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     }
     if (-not $restarted.ContainsKey($candidate)) {
         Set-IdentificationResult 'not_seen_after_restart'
-        throw 'O aparelho não foi reconhecido após reiniciar. Pode ter demorado para voltar ao Wi-Fi ou mudado de identificador. Confira a conexão e tente novamente.'
+        throw 'O aparelho não voltou com a mesma identidade após reiniciar. Confirme a rede e, se o celular usar endereço privado, escolha a opção fixa para este Wi-Fi. Depois repita a identificação.'
     }
-    $match = Find-ProtectMatch $baseline $disconnected $after $restarted
+    $match = Find-ProtectMatch $baseline $disconnected $after $restarted -AllowStablePrivate
     if (-not $match) {
         Set-IdentificationResult 'private_identifier'
-        throw 'O aparelho usa um identificador de rede privado. O piloto ainda não consegue garantir o monitoramento desse aparelho.'
+        throw 'A identidade do aparelho mudou. No Wi-Fi deste local, procure a opção de endereço privado fixo. Se a opção não existir, use outro aparelho ou siga a orientação do suporte.'
     }
-    Set-IdentificationResult 'confirmed'
+    $attempt.privateIdentifiers = [int](([Convert]::ToByte($match.Substring(0, 2), 16) -band 2) -ne 0)
     $name = (Read-Host 'Nome do aparelho').Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
     Add-ProtectDevices $root @((New-ProtectDevice $config $match $restarted[$match] $name))
+    Set-IdentificationResult 'confirmed'
     Write-Host 'Seu aparelho foi cadastrado. Confira o status da configuração.'
     return
 }

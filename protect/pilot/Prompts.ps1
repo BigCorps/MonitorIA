@@ -4,7 +4,7 @@ Add-Type -AssemblyName Microsoft.VisualBasic
 
 function Read-Host([string]$Prompt) {
     $confirmation = $Prompt.EndsWith('Pressione Enter')
-    $title = if ($confirmation) { 'Identificação assistida' } else { 'Configurar equipamento' }
+    $title = if ($confirmation) { 'Identificação assistida' } else { 'Configurar aparelho' }
     $dialog = [Windows.Forms.Form]::new()
     try { $dialog.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')) } catch {}
     $dialog.Text = 'MonitorIA Protect'
@@ -62,12 +62,12 @@ function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
     if (-not $Choices.Count) { throw 'Não encontrei novos aparelhos com identificador estável nessa rede.' }
     $dialog = [Windows.Forms.Form]::new()
     try { $dialog.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'monitoria.ico')) } catch {}
-    $dialog.Text = 'Selecionar equipamentos · MonitorIA Protect'
+    $dialog.Text = 'Selecionar aparelhos · MonitorIA Protect'
     $dialog.ClientSize = [Drawing.Size]::new(540, 392)
     $dialog.StartPosition = 'CenterScreen'
     $instructions = [Windows.Forms.Label]::new()
     $instructions.SetBounds(16, 16, 510, 42)
-    $instructions.Text = 'Marque os equipamentos que deseja proteger. O fabricante é uma sugestão. Para confirmar um aparelho específico, use a identificação assistida.'
+    $instructions.Text = 'Marque os aparelhos que deseja proteger. O fabricante é uma sugestão. Para confirmar um aparelho específico, use a identificação assistida.'
     if ($Batch) {
         $instructions.Text = 'Confira os aparelhos que saíram e voltaram à rede. Todos estão marcados. Desmarque os que não deseja cadastrar.'
     }
@@ -77,7 +77,7 @@ function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
     $list.CheckOnClick = $true
     for ($i = 0; $i -lt $Choices.Count; $i++) {
         $maker = $Choices[$i].maker
-        $label = if ($maker) { "Possível maquininha · $maker" } else { 'Equipamento desconhecido' }
+        $label = if ($maker) { "Possível maquininha · $maker" } else { 'Aparelho desconhecido' }
         if ($Batch -and -not $maker) { $label = 'Aparelho confirmado · fabricante desconhecido' }
         $null = $list.Items.Add(("{0}. {1}" -f ($i + 1), $label), [bool]$Batch)
     }

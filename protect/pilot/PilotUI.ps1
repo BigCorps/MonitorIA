@@ -23,12 +23,15 @@ Save-Json @{ stage = 'initializing'; processId = $PID } $startupPath
 $form = [Windows.Forms.Form]::new()
 $form.Text = if ($commercialApi) { 'MonitorIA Protect' } else { 'MonitorIA Protect · Piloto' }
 $form.Size = [Drawing.Size]::new(850, 755)
-$form.MinimumSize = [Drawing.Size]::new(480, 360)
+$form.MinimumSize = [Drawing.Size]::new(320, 240)
+$form.AutoScroll = $true
 $form.Add_Shown({
     # DPI scaling occurs before Shown. Clamp the actual window to its monitor work area.
     $area = [Windows.Forms.Screen]::FromControl($form).WorkingArea
     if ($form.Width -gt $area.Width -or $form.Height -gt $area.Height) {
-        $contentSize = $form.ClientSize
+        $width = ($form.Controls | Measure-Object -Property Right -Maximum).Maximum + 20
+        $height = ($form.Controls | Measure-Object -Property Bottom -Maximum).Maximum + 20
+        $contentSize = [Drawing.Size]::new([int]$width, [int]$height)
         foreach ($control in $form.Controls) { $control.Anchor = [Windows.Forms.AnchorStyles]::Top -bor [Windows.Forms.AnchorStyles]::Left }
         $form.AutoScroll = $true
         $form.AutoScrollMinSize = $contentSize
@@ -67,7 +70,7 @@ $siteLabel.Text = if ($commercialApi) { 'Conecte este computador ao seu estabele
 $form.Controls.Add($siteLabel)
 
 $importButton = [Windows.Forms.Button]::new()
-$importButton.SetBounds(584, 25, 226, 38)
+$importButton.SetBounds(530, 25, 226, 38)
 $importButton.Anchor = 'Top, Right'
 $importButton.Text = 'Importar cadastro anterior'
 $importButton.Visible = $false
@@ -137,7 +140,7 @@ $eventDate.Checked = $false
 $form.Controls.Add($eventDate)
 $deviceFilter = [Windows.Forms.CheckBox]::new()
 $deviceFilter.SetBounds(374, 438, 375, 27)
-$deviceFilter.Text = 'Somente equipamento selecionado'
+$deviceFilter.Text = 'Somente aparelho selecionado'
 $form.Controls.Add($deviceFilter)
 
 $falsePositivePath = Join-Path $root 'false-positive.json'
@@ -162,14 +165,14 @@ $history.ContextMenuStrip = $falsePositiveMenu
 $form.Controls.Add($history)
 
 $labels = @{
-    unknown = 'Monitoramento indisponível'; paused = 'Pausada'; connected = 'Conectada'; checking = 'Verificando ausência'; absent = 'Ausente'
+    unknown = 'Monitoramento indisponível'; paused = 'Pausado'; connected = 'Conectado'; checking = 'Verificando ausência'; absent = 'Ausente'
     returned = 'Conexão restabelecida'; interrupted = 'Rede interrompida'; resumed = 'Rede restabelecida'
     test = 'Teste de aviso solicitado'; push_accepted = 'Aviso aceito pelo serviço'
     monitor_gap = 'Intervalo sem atualização'; monitor_started = 'Monitoramento iniciado'
     address_updated = 'Conexão encontrada após mudança de endereço'
     pairing_failed = 'Falha na conexão dos avisos'; push_requested = 'Aviso solicitado'; push_backend_accepted = 'Aviso aceito pelo backend'; push_failed = 'Falha no envio do aviso'
     internal_error = 'Falha interna de verificação'; presence_reconfirmed = 'Presença confirmada'
-    reactivated = 'Proteção reativada'; removed = 'Equipamento removido'
+    reactivated = 'Proteção reativada'; removed = 'Aparelho removido'
 }
 try { $siteTimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('E. South America Standard Time') }
 catch { $siteTimeZone = [TimeZoneInfo]::Local }
@@ -206,11 +209,28 @@ function Read-ProtectHistory([int]$Limit = 500) {
     }
 }
 
-function Record-ProtectUiError([string]$Stage, $Failure) {
+function Record-ProtectUiError([string]$Stage, $Failure, $WorkerFailure) {
+    $origin = if ($WorkerFailure) { $WorkerFailure } else { $Failure }
+    $rootException = $origin.Exception
+    $stack = $origin.ScriptStackTrace
+    $line = $origin.InvocationInfo.ScriptLineNumber
+    for ($i = 0; $i -lt 12 -and $rootException; $i++) {
+        if ($rootException -is [Management.Automation.RuntimeException] -and $rootException.ErrorRecord) {
+            $runtime = $rootException.ErrorRecord
+            if ($runtime.InvocationInfo.ScriptLineNumber -gt 0) { $line = $runtime.InvocationInfo.ScriptLineNumber }
+            if ($runtime.ScriptStackTrace) { $stack = $runtime.ScriptStackTrace }
+        }
+        if ($rootException -is [AggregateException]) { $rootException = $rootException.Flatten().InnerExceptions[0] }
+        elseif ($rootException.InnerException) { $rootException = $rootException.InnerException }
+        else { break }
+    }
+    # Record only file names and line numbers. Raw exceptions can include command arguments.
+    $frames = @([regex]::Matches([string]$stack, '(?i)([A-Za-z0-9_-]+\.ps1): (?:line|linha) ([0-9]+)') | ForEach-Object { $_.Value })
     $entry = @{
         at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = 'internal_error'; reason = $Stage
-        errorType = $Failure.Exception.GetType().Name; line = $Failure.InvocationInfo.ScriptLineNumber
-        innerErrorType = if ($Failure.Exception.InnerException) { $Failure.Exception.InnerException.GetType().Name } else { $null }
+        errorType = $Failure.Exception.GetType().Name; line = $line; scriptFrames = $frames
+        innerErrorType = $rootException.GetType().Name; hresult = $rootException.HResult
+        nativeError = if ($rootException -is [ComponentModel.Win32Exception]) { $rootException.NativeErrorCode }
     }
     try { Add-Content -LiteralPath $uiHistoryPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8 } catch {}
 }
@@ -374,20 +394,21 @@ $cancelButton.Add_Click({
 })
 $form.Controls.Add($cancelButton)
 
-function Start-Identification([string]$Mode) {
+function Start-Identification([string]$Mode, [string]$DeviceId) {
     if ($script:identificationJob) { return }
     try {
         $worker = [PowerShell]::Create()
         $worker.Runspace = [RunspaceFactory]::CreateRunspace()
         $worker.Runspace.ApartmentState = 'STA'
         $worker.Runspace.Open()
-        $progress = [hashtable]::Synchronized(@{ stage = ''; scan = $null })
+        $progress = [hashtable]::Synchronized(@{ stage = ''; scan = $null; demo = '' })
         $cancellation = [Threading.CancellationTokenSource]::new()
         $null = $worker.AddCommand("$PSScriptRoot/Protect.ps1").AddParameter('Mode', $Mode).AddParameter('Graphic').AddParameter('Progress', $progress).AddParameter('Cancellation', $cancellation.Token)
+        if ($DeviceId) { $null = $worker.AddParameter('DeviceId', $DeviceId) }
         $script:identificationJob = @{
-            worker = $worker; progress = $progress; cancellation = $cancellation; run = $worker.BeginInvoke()
+            worker = $worker; progress = $progress; cancellation = $cancellation; run = $worker.BeginInvoke(); mode = $Mode
         }
-        $progressLabel.Text = 'Preparando identificação...'
+        $progressLabel.Text = if ($Mode -eq 'Demo') { 'Autorizando a demonstração…' } else { 'Preparando identificação...' }
     } catch { Show-Result $_.Exception.Message }
 }
 
@@ -406,13 +427,18 @@ $scanTimer.Add_Tick({
         try {
             $null = $job.worker.EndInvoke($job.run)
             if ($job.worker.HadErrors) { throw $job.worker.Streams.Error[0] }
-            $progressLabel.Text = 'Identificação concluída.'
+            $progressLabel.Text = if ($job.mode -eq 'Demo') { $job.progress.demo } else { 'Identificação concluída.' }
+            if ($job.mode -eq 'Demo') {
+                $choice = [Windows.Forms.MessageBox]::Show('Conexão restabelecida. Teste concluído. Deseja abrir a Central Protect para testar os avisos e escolher seu plano?', 'Demonstração Protect', 'YesNo', 'Information')
+                if ($choice -eq 'Yes') { Start-Process (([Uri]$commercialApi).GetLeftPart([UriPartial]::Authority) + '/protect/central?step=alerts') }
+            }
         } catch {
             if ($job.cancellation.IsCancellationRequested) { $progressLabel.Text = 'Busca cancelada.' }
             else {
-                Record-ProtectUiError 'identification' $_
-                $progressLabel.Text = 'A identificação foi interrompida.'
-                $message = $_.Exception.Message
+                $workerFailure = $job.worker.Streams.Error | Select-Object -First 1
+                Record-ProtectUiError $job.mode $_ $workerFailure
+                $progressLabel.Text = if ($job.mode -eq 'Demo') { 'A demonstração foi interrompida.' } else { 'A identificação foi interrompida.' }
+                $message = if ($workerFailure) { $workerFailure.Exception.Message } else { $_.Exception.Message }
                 if ($message.Length -gt 220 -or $message -match 'EndInvoke|ParseError|linha:|At line:') {
                     $message = 'A identificação encontrou um erro interno. Salve o diagnóstico para o suporte.'
                 }
@@ -424,6 +450,11 @@ $scanTimer.Add_Tick({
             $job.cancellation.Dispose()
         }
         Refresh-View
+        return
+    }
+    if ($job.mode -eq 'Demo') {
+        $cancelButton.Enabled = -not $job.cancellation.IsCancellationRequested
+        if ($job.progress.demo -and $cancelButton.Enabled) { $progressLabel.Text = $job.progress.demo }
         return
     }
     $stage = $job.progress.stage
@@ -442,7 +473,7 @@ $scanTimer.Start()
 
 Add-Button 'Iniciar / reiniciar' 420 123 {
     try {
-        if (-not $commercialApi -and -not @(Read-ProtectDevices $root).Count) { throw 'Identifique sua maquininha primeiro.' }
+        if (-not $commercialApi -and -not @(Read-ProtectDevices $root).Count) { throw 'Identifique seu aparelho primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
         if ($scheduled -and $scheduled.State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
         & "$PSScriptRoot/Install-Task.ps1"
@@ -454,7 +485,7 @@ $testButton = Add-Button $linkButtonLabel 551 104 {
     if ($commercialApi) {
         try {
             $code = [Microsoft.VisualBasic.Interaction]::InputBox(
-                'Na Central Protect, selecione o estabelecimento deste computador e gere um código. Cole o código aqui.', 'Conectar estabelecimento').Trim()
+                'Na Central Protect, selecione o estabelecimento deste computador e gere um código. Cole o código aqui.', 'Vincular conta').Trim()
             if (-not $code) { return }
             & "$PSScriptRoot/Protect.ps1" -Mode Pair -PairingCode $code
             try { & "$PSScriptRoot/Install-Task.ps1" }
@@ -516,7 +547,7 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
-            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line }
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }
@@ -532,11 +563,11 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($commercialApi) { $pairing = $status.access }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = $(if ($commercialApi) { '1.0.0' } else { '0.4.4' })
+            version = $(if ($commercialApi) { '1.0.1' } else { '0.4.4' })
             powerShell = $PSVersionTable.PSVersion.ToString()
             service = [string]$taskState
             pairing = $pairing
-            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 4; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
+            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 8; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
             devices = $terminalReadings
             router = $status.router
             backend = $status.backend
@@ -557,12 +588,59 @@ $diagnosticButton.AccessibleName = 'Salvar diagnóstico para suporte'
 $diagnosticTip = [Windows.Forms.ToolTip]::new()
 $diagnosticTip.SetToolTip($diagnosticButton, 'Salvar diagnóstico para suporte')
 
+if ($commercialApi) {
+    $settings = [Windows.Forms.Button]::new()
+    $settings.Text = '⚙'
+    $settings.AccessibleName = 'Configurações'
+    $settings.SetBounds(766, 25, 44, 38)
+    $settings.Anchor = 'Top, Right'
+    $diagnosticTip.SetToolTip($settings, 'Configurações')
+    $settingsMenu = [Windows.Forms.ContextMenuStrip]::new()
+    $demoItem = $settingsMenu.Items.Add('Demonstrar aparelho selecionado')
+    $demoItem.Add_Click({
+        if ($script:identificationJob -or -not $devicesList.SelectedItem) {
+            Show-Result 'Selecione um aparelho e aguarde a busca atual terminar.'
+            return
+        }
+        $choice = [Windows.Forms.MessageBox]::Show('Este estabelecimento pode fazer uma demonstração. Mantenha o aparelho ligado e a tela ativa. O teste dura até cinco minutos. Começar agora?', 'Demonstração Protect', 'YesNo', 'Question')
+        if ($choice -eq 'Yes') { Start-Identification 'Demo' $devicesList.SelectedItem.id }
+    })
+    $resetItem = $settingsMenu.Items.Add('Recomeçar configuração')
+    $resetItem.Add_Click({
+        try {
+            if ($script:identificationJob) { Show-Result 'Cancele ou conclua a busca antes de recomeçar.'; return }
+            $binding = Read-ProtectCommercialBinding $commercialBindingPath $commercialApi
+            $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+            if ($binding -and ($status.backend -ne 'unauthorized' -or $status.access -ne 'pairing_required')) {
+                Show-Result 'Para recomeçar, primeiro desvincule este computador na Central Protect. Depois que Vincular conta aparecer aqui, abra Configurações novamente.'
+                Start-Process (([Uri]$commercialApi).GetLeftPart([UriPartial]::Authority) + '/protect/central?step=install')
+                return
+            }
+            $answer = [Windows.Forms.MessageBox]::Show('Recomeçar a configuração deste computador? Será preciso vincular novamente e identificar os aparelhos. Assinaturas, pagamentos e dados dos outros locais serão preservados.', 'Recomeçar configuração', 'YesNo', 'Warning')
+            if ($answer -ne 'Yes') { return }
+            $archive = Join-Path $root ('inventory-archive-' + [guid]::NewGuid().ToString() + '.json')
+            Edit-ProtectDevices $root {
+                param($current)
+                Save-Json @{ devices = @($current) } $archive
+            }
+            if (Test-Path -LiteralPath $commercialBindingPath) { Remove-Item -LiteralPath $commercialBindingPath }
+            Refresh-View
+            Show-Result 'Configuração reiniciada. Gere um código na Central Protect e use Vincular conta.'
+        } catch {
+            Record-ProtectUiError 'reset_configuration' $_
+            Show-Result 'Não foi possível concluir a configuração. Salve o diagnóstico e tente novamente.'
+        }
+    })
+    $settings.Add_Click({ $settingsMenu.Show($settings, 0, $settings.Height) })
+    $form.Controls.Add($settings)
+}
+
 $deviceMenu = [Windows.Forms.ContextMenuStrip]::new()
-$configure = $deviceMenu.Items.Add('Editar equipamento')
+$configure = $deviceMenu.Items.Add('Editar aparelho')
 $photoDevice = $deviceMenu.Items.Add('Escolher foto…')
 $pauseDevice = $deviceMenu.Items.Add('Pausar por 1 hora')
 $resumeDevice = $deviceMenu.Items.Add('Reativar proteção')
-$deleteDevice = $deviceMenu.Items.Add('Remover equipamento')
+$deleteDevice = $deviceMenu.Items.Add('Remover aparelho')
 $devicesList.ContextMenuStrip = $deviceMenu
 
 function Change-SelectedDevice([string]$Action) {

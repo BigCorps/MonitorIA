@@ -44,10 +44,10 @@ try {
     if (@(Find-ProtectBatchCandidates $baseline $baseline $returned $returned @()).Count -ne 0) {
         throw 'A device that never disappeared was accepted.'
     }
-    Edit-ProtectDevices $root { param($items) $items[0].name = 'Maquininha 01'; $items }
+    Edit-ProtectDevices $root { param($items) $items[0].name = 'Aparelho 01'; $items }
     Add-ProtectDevices $root @($third, $fourth) -SequentialNames
     $named = @(Read-ProtectDevices $root)
-    if (($named.name -join '|') -ne 'Maquininha 01|Maquininha 02|Maquininha 03') {
+    if (($named.name -join '|') -ne 'Aparelho 01|Aparelho 02|Aparelho 03') {
         throw 'Batch enrollment did not preserve existing names and assign unique sequential names.'
     }
     Edit-ProtectDevices $root { param($inventory) }

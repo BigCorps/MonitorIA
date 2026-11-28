@@ -29,13 +29,13 @@ export async function protectDashboardLink(organizationId: string) {
     : { href: "/protect/start", label: "Experimentar Protect", contracted: false };
 }
 
-export async function protectAccount() {
+export async function protectAccount(redirectOnAuthenticationRequired = true) {
   requireProtectCommercial();
   let actor;
   try {
     actor = await requirePushActor();
   } catch (error) {
-    if (error instanceof Error && error.message === "authentication_required") redirect("/login?next=%2Fprotect%2Fcentral");
+    if (redirectOnAuthenticationRequired && error instanceof Error && error.message === "authentication_required") redirect("/login?next=%2Fprotect%2Fcentral");
     throw error;
   }
   if (!protectReleaseAccountAllowed(actor.organizationId)) {

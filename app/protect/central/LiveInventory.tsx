@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 const InventoryClock = createContext(0);
@@ -10,21 +10,37 @@ export function LiveInventory({ measuredAt, refreshEnabled, children }: {
 }) {
   const router = useRouter();
   const [clock, setClock] = useState({ measuredAt, elapsed: 0 });
+  const [pending, startRefresh] = useTransition();
+  const lastRefresh = useRef(0);
 
   useEffect(() => {
     const started = performance.now();
     const update = () => setClock({ measuredAt, elapsed: performance.now() - started });
     const tick = window.setInterval(update, 5_000);
-    const refresh = refreshEnabled ? window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine) router.refresh();
-    }, 30_000) : undefined;
     document.addEventListener("visibilitychange", update);
     return () => {
       window.clearInterval(tick);
-      window.clearInterval(refresh);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [measuredAt, refreshEnabled, router]);
+  }, [measuredAt]);
+
+  useEffect(() => {
+    if (!refreshEnabled || pending) return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine || performance.now() - lastRefresh.current < 30_000) return;
+      if (document.querySelector("form[data-protect-editing]:focus-within")) return;
+      lastRefresh.current = performance.now();
+      startRefresh(() => router.refresh());
+    };
+    const interval = window.setInterval(refresh, 30_000);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [refreshEnabled, pending, router]);
 
   return <InventoryClock.Provider value={measuredAt + (clock.measuredAt === measuredAt ? clock.elapsed : 0)}>
     {children}

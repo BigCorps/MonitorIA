@@ -109,15 +109,15 @@ function Add-ProtectDevices([string]$Root, [object[]]$NewDevices, [switch]$Seque
             $usedNames = @($existing | ForEach-Object { $_.name })
             $number = 1
             foreach ($device in $NewDevices) {
-                do { $label = 'Maquininha {0:D2}' -f $number; $number++ } while ($label -in $usedNames)
+                do { $label = 'Aparelho {0:D2}' -f $number; $number++ } while ($label -in $usedNames)
                 $device.name = $label
                 $usedNames += $label
             }
         }
         $seen = @{}
         foreach ($device in @($existing + $NewDevices)) {
-            if (-not (Same-ProtectNetwork $reference $device)) { throw 'Use a mesma rede autorizada das maquininhas já cadastradas.' }
-            if ($seen.ContainsKey($device.mac)) { throw 'Essa maquininha já está cadastrada.' }
+            if (-not (Same-ProtectNetwork $reference $device)) { throw 'Use a mesma rede autorizada dos aparelhos já cadastrados.' }
+            if ($seen.ContainsKey($device.mac)) { throw 'Esse aparelho já está cadastrado.' }
             $seen[$device.mac] = $true
             $device
         }
