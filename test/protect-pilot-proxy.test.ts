@@ -23,4 +23,13 @@ test("the Casa Verde hostname serves only the preview pilot routes", async (cont
   }
   process.env.VERCEL_ENV = "production";
   assert.equal((await proxy(request("/api/protect/pilot/pair"))).status, 404);
+  for (const host of ["monitoria-old-deployment.vercel.app", "vip.monitoria.cam"]) {
+    for (const route of ["pair", "sync", "config"]) {
+      const response = await proxy(new NextRequest(`https://${host}/api/protect/installation/${route}`));
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+    }
+  }
+  const oldCentral = await proxy(new NextRequest("https://monitoria-old-deployment.vercel.app/protect/central"));
+  assert.equal(oldCentral.status, 404);
 });

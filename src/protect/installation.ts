@@ -1,15 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
+import { protectCommercialEnabled, protectProductionEnabled } from "./release";
 
-export function protectInstallationPreviewEnabled() {
-  return protectCommercialPreviewEnabled() && process.env.MONITORIA_PROTECT_INSTALLATION_PREVIEW === "true";
-}
-
-export function protectCommercialPreviewEnabled() {
-  return process.env.VERCEL_ENV !== "production" && process.env.MONITORIA_PROTECT_COMMERCIAL_PREVIEW === "true";
+export function protectInstallationEnabled(env: Record<string, string | undefined> = process.env) {
+  return protectCommercialEnabled(env) && (env.VERCEL_ENV === "production"
+    ? protectProductionEnabled(env) && env.MONITORIA_PROTECT_INSTALLATION_ENABLED === "true"
+    : env.MONITORIA_PROTECT_INSTALLATION_PREVIEW === "true");
 }
 
 export function protectPreviewAuthOrigin(next: string) {
-  if (next !== "/protect/start" || !protectCommercialPreviewEnabled()) return null;
+  if (next !== "/protect/start" || process.env.VERCEL_ENV === "production" || !protectCommercialEnabled()) return null;
   const configured = process.env.MONITORIA_PROTECT_TEST_ORIGIN;
   if (!configured) return null;
   try {

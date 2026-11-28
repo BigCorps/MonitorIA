@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { classifyOtpSmsResponse } from "@/src/avisos/otp-sms-response";
 import { pushAppForOrigin } from "@/src/avisos/push-config";
+import { protectReleaseOrg } from "./release";
 
 export const protectAlertChannels = z.enum(["push", "sms", "whatsapp"]);
 type Channel = z.infer<typeof protectAlertChannels>;
@@ -23,6 +24,11 @@ export function protectAlertPreviewOrg(env: Record<string, string | undefined> =
   return env.VERCEL_ENV !== "production" && env.MONITORIA_PROTECT_ALERTS_PREVIEW === "true" && org.success ? org.data : null;
 }
 
+export function protectAlertOrganization(env: Record<string, string | undefined> = process.env) {
+  if (env.VERCEL_ENV !== "production") return protectAlertPreviewOrg(env);
+  return env.MONITORIA_PROTECT_ALERTS_RELEASE_ENABLED === "true" ? protectReleaseOrg(env) : null;
+}
+
 export function protectPreviewLinkOrigin(env: Record<string, string | undefined>) {
   const origin = env.MONITORIA_PROTECT_ALERTS_PREVIEW_URL?.trim();
   return origin && /^https:\/\/monitoria-[a-z0-9-]+-ithiels-projects\.vercel\.app$/.test(origin) ? origin : null;
@@ -30,10 +36,12 @@ export function protectPreviewLinkOrigin(env: Record<string, string | undefined>
 
 export function protectReadyChannels(env: Record<string, string | undefined> = process.env): Channel[] {
   const channels: Channel[] = [];
-  if (env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED === "true" && protectPreviewLinkOrigin(env) &&
+  const production = env.VERCEL_ENV === "production";
+  const paidApproved = (production ? env.MONITORIA_PROTECT_PAID_RELEASE_APPROVED : env.MONITORIA_PROTECT_PAID_PREVIEW_APPROVED) === "true";
+  if (env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED === "true" && (production ? protectAlertOrganization(env) : protectPreviewLinkOrigin(env)) &&
       (env.ONESIGNAL_STANDARD_REST_API_KEY || env.ONESIGNAL_VIP_REST_API_KEY)) channels.push("push");
-  if (env.MONITORIA_PROTECT_PAID_PREVIEW_APPROVED === "true" && env.APIBRASIL_API_TOKEN) channels.push("sms");
-  if (env.MONITORIA_PROTECT_PAID_PREVIEW_APPROVED === "true" && env.MONITORIA_PROTECT_WHATSAPP_TEMPLATE_APPROVED === "true" &&
+  if (paidApproved && env.APIBRASIL_API_TOKEN) channels.push("sms");
+  if (paidApproved && env.MONITORIA_PROTECT_WHATSAPP_TEMPLATE_APPROVED === "true" &&
       /^\d+$/.test(env.WHATSAPP_CLOUD_PHONE_NUMBER_ID ?? "") && env.WHATSAPP_CLOUD_API_TOKEN) channels.push("whatsapp");
   return channels;
 }
@@ -73,6 +81,7 @@ function pushId(id: string, app: string) {
 }
 
 export async function sendProtectNotification(raw: unknown, env: Record<string, string | undefined>, provider = fetch): Promise<Outcome> {
+  if (env.VERCEL_ENV === "production" && !protectAlertOrganization(env)) return rejected;
   const parsed = permitSchema.safeParse(raw);
   if (!parsed.success) return rejected;
   const permit = parsed.data;
@@ -96,7 +105,7 @@ export async function sendProtectNotification(raw: unknown, env: Record<string, 
             app_id: app.appId, include_subscription_ids: [...new Set(entries.map(entry => entry.subscription_id))],
             idempotency_key: pushId(permit.id, app.appId), ttl: 300, target_channel: "push",
             headings: { en: message.title, pt: message.title }, contents: { en: message.body, pt: message.body },
-            web_url: protectPreviewLinkOrigin(env) + path,
+            web_url: (env.VERCEL_ENV === "production" ? app.origin : protectPreviewLinkOrigin(env)) + path,
           });
           const receipt = await result.json().catch(() => null);
           if (result.ok && z.string().uuid().safeParse(receipt?.id).success) return accepted(receipt.id);

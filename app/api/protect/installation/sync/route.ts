@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { protectCredentialHash, protectInstallationPreviewEnabled, protectInstallationTokenPattern } from "@/src/protect/installation";
+import { protectCredentialHash, protectInstallationEnabled, protectInstallationTokenPattern } from "@/src/protect/installation";
 import { protectInventoryInput } from "@/src/protect/inventory";
 
 export const runtime = "nodejs";
@@ -34,7 +34,7 @@ async function readInventory(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!protectInstallationPreviewEnabled()) return reply({ error: "not_found" }, 404);
+  if (!protectInstallationEnabled()) return reply({ error: "not_found" }, 404);
   const bearer = request.headers.get("authorization");
   const token = bearer?.startsWith("Bearer ") ? bearer.slice(7) : "";
   if (!protectInstallationTokenPattern.test(token)) return reply({ error: "unauthorized" }, 401);

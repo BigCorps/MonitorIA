@@ -8,7 +8,7 @@ import {loadPdvMonitoringSales,isPdvDifferenceCandidate,type PdvMonitoringSale} 
 import {planPdvSaleClipParts,pdvSaleClipCompleteness} from "@/src/pdv-legal/sale-clip-plan";
 import {aggregateReportEvents,aggregateReportSales,reportLocalDay,previousReportDay,type ReportSale} from "./aggregate";
 import {isReportDate} from "./links";
-import {protectInstallationPreviewEnabled} from "@/src/protect/installation";
+import {protectInstallationEnabled} from "@/src/protect/installation";
 import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
 const DAY=86400_000, MAX_EVENTS=10000;
@@ -152,7 +152,7 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
 export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,protectAccess?:"session"|"worker"){
  const window=await loadReportWindow(organization,scope,client);
  if(!window)return null;
- const protectAllowed=protectAccess&&protectInstallationPreviewEnabled()&&!scope.camera&&!scope.branch&&!scope.terminal;
+ const protectAllowed=protectAccess&&protectInstallationEnabled()&&!scope.camera&&!scope.branch&&!scope.terminal;
  const protectPromise=protectAllowed
    ? Promise.resolve(client.rpc(protectAccess==="worker"?"protect_daily_report_internal":"protect_daily_report",
       {p_org:organization.id,p_site:scope.site??null,p_date:window.day.date})).then(({data,error})=>{

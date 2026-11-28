@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/src/lib/supabase/client";
+import { loginWithPassword } from "./actions";
 import styles from "./login-auth.module.css";
 
 type Props = { next: string };
@@ -64,7 +65,8 @@ export function PasswordLoginForm({ next }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="auth-form" aria-busy={loading}>
+    <form action={loginWithPassword} onSubmit={handleSubmit} className="auth-form" aria-busy={loading}>
+      <input type="hidden" name="next" value={next} />
       {errorMessage ? <div className="form-alert error" role="alert">{errorMessage}</div> : null}
 
       <label>

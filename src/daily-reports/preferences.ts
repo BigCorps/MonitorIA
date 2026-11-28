@@ -1,12 +1,12 @@
 import "server-only";
 import {requirePushActor} from "@/src/avisos/push-auth";
-import {protectInstallationPreviewEnabled} from "@/src/protect/installation";
+import {protectInstallationEnabled} from "@/src/protect/installation";
 import {createClient} from "@/src/lib/supabase/server";
 export async function getDailyReportHistory(org:string){
  const actor=await requirePushActor();if(actor.organizationId!==org)return [];
  const client=await createClient();
  const standard=client.rpc("daily_report_history",{p_org:org});
- const protective=protectInstallationPreviewEnabled()?client.rpc("protect_daily_report_history",{p_org:org}):null;
+ const protective=protectInstallationEnabled()?client.rpc("protect_daily_report_history",{p_org:org}):null;
  const rows=await Promise.all([protective,standard]);
  type Entry={reference_date:string;updated_at:string;completeness:string};
  const entries=new Map<string,Entry>();

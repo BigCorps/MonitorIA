@@ -1,8 +1,8 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { protectAlertPreviewOrg, protectReadyChannels, sendProtectNotification } from "./alerts";
+import { protectAlertOrganization, protectReadyChannels, sendProtectNotification } from "./alerts";
 
-export async function runProtectAlertPreview() {
-  const organization = protectAlertPreviewOrg();
+export async function runProtectAlertCycle() {
+  const organization = protectAlertOrganization();
   const channels = protectReadyChannels();
   if (!organization) return { status: "off", processed: 0 } as const;
   const db = createAdminClient();

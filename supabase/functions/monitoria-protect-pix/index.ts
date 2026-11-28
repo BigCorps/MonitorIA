@@ -23,7 +23,8 @@ async function isServiceCaller(request: Request) {
   return left.reduce((diff, value, i) => diff | (value ^ right[i]), 0) === 0;
 }
 
-const authorizedOrganization = Deno.env.get("MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
+const releaseScope = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE") === "release";
+const authorizedOrganization = Deno.env.get(releaseScope ? "MONITORIA_PROTECT_RELEASE_ORG" : "MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
 const ports = {
   rpc: async (name: string, args: Record<string, unknown>) => {
     const { data, error } = await admin.rpc(name, args);
@@ -88,7 +89,10 @@ Deno.serve(async (request: Request) => {
     .eq("order_id", order).maybeSingle();
 
   if (action === "create") {
-    if (invoice.purpose === "credits" && Deno.env.get("MONITORIA_PROTECT_ALERTS_PREVIEW_ORG") !== organization) {
+    const alertsOrg = releaseScope
+      ? (Deno.env.get("MONITORIA_PROTECT_PIX_RELEASE_CREDITS_ENABLED") === "true" ? authorizedOrganization : null)
+      : Deno.env.get("MONITORIA_PROTECT_ALERTS_PREVIEW_ORG")?.trim().toLowerCase();
+    if (invoice.purpose === "credits" && alertsOrg !== organization) {
       return reply({ error: "credit_checkout_unavailable" }, 403);
     }
     const { data: claimed, error } = await admin.rpc("protect_claim_pix_charge", {

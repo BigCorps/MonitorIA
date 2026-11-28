@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { appConfig } from "@/src/lib/app-config";
+import { protectProductionEnabled } from "@/src/protect/release";
 import { getAuthenticatedUser } from "@/src/lib/auth";
 import { createClient } from "@/src/lib/supabase/server";
-import { requireProtectCommercialPreview } from "../commercial";
+import { requireProtectCommercial } from "../commercial";
 import styles from "../protect.module.css";
 import { createProtectWorkspace, signUpForProtect } from "./actions";
 
@@ -12,12 +15,15 @@ const notices = new Map([
   ["confirm", "Confira seu e-mail e siga o link de confirmação. Se você já tem conta na MonitorIA, entre abaixo."],
   ["site", "Informe o nome do primeiro estabelecimento."],
   ["unavailable", "Não conseguimos preparar seu estabelecimento agora. Tente novamente em instantes."],
+  ["restricted", "O cadastro está reservado à etapa de validação."],
 ]);
 
 export const metadata = { title: "Experimente a proteção das suas maquininhas", robots: { index: false } };
 
 export default async function ProtectStart({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  requireProtectCommercialPreview();
+  requireProtectCommercial();
+  const origin = (await headers()).get("x-monitoria-origin");
+  if (protectProductionEnabled() && origin !== appConfig.url) redirect(appConfig.url + "/protect/start");
   const [user, query] = await Promise.all([getAuthenticatedUser(), searchParams]);
   if (user) {
     const supabase = await createClient();

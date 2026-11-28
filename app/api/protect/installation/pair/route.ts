@@ -1,14 +1,15 @@
+import { isIP } from "node:net";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
 import {
-  newProtectInstallationToken, protectCredentialHash, protectInstallationPreviewEnabled, protectPairingCodePattern,
+  newProtectInstallationToken, protectCredentialHash, protectInstallationEnabled, protectPairingCodePattern,
 } from "@/src/protect/installation";
 
 export const runtime = "nodejs";
 const reply = (data: object, status: number) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
-  if (!protectInstallationPreviewEnabled()) return reply({ error: "not_found" }, 404);
+  if (!protectInstallationEnabled()) return reply({ error: "not_found" }, 404);
   const length = Number(request.headers.get("content-length"));
   if (!request.body || !Number.isInteger(length) || length < 1 || length > 128) return reply({ error: "invalid_request" }, 400);
   const reader = request.body.getReader();
@@ -47,7 +48,16 @@ export async function POST(request: Request) {
   if (typeof code !== "string" || !protectPairingCodePattern.test(code)) return reply({ error: "invalid_request" }, 400);
 
   try {
-    const limit = await consumeRateLimit({ scope: "protect-commercial-pairing-exchange", subject: "preview", limit: 300, windowSeconds: 60 });
+    const environment = process.env.VERCEL_ENV === "production" ? "production" : "preview";
+    const forwarded = request.headers.get("x-vercel-forwarded-for")?.trim() ?? "";
+    if (environment === "production" && isIP(forwarded)) {
+      const origin = await consumeRateLimit({
+        scope: "protect-commercial-pairing-origin",
+        subject: protectCredentialHash("pair", forwarded), limit: 20, windowSeconds: 60,
+      });
+      if (!origin.allowed) return reply({ error: "too_many_attempts" }, 429);
+    }
+    const limit = await consumeRateLimit({ scope: "protect-commercial-pairing-exchange", subject: environment, limit: 300, windowSeconds: 60 });
     if (!limit.allowed) return reply({ error: "too_many_attempts" }, 429);
     const token = newProtectInstallationToken();
     const { data, error } = await createAdminClient().rpc("protect_exchange_pairing_code", {

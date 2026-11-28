@@ -21,6 +21,11 @@ export async function proxy(request: NextRequest) {
   const isMain = hostname === appConfig.domain;
   const isVip = hostname === vipConfig.domain;
   const isPreview = hostname.endsWith(".vercel.app");
+  if (process.env.VERCEL_ENV === "production" &&
+      ((pathname.startsWith("/api/protect/installation/") && !isMain) ||
+       ((pathname === "/protect" || pathname.startsWith("/protect/")) && !isMain && !isVip))) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
   const isLocal =
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||

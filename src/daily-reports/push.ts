@@ -18,7 +18,6 @@ export async function sendDailyReportPush(permit:DailyPushPermit,deps:{
    !permit.subscriptions.length||permit.subscriptions.length>2000||
    !permit.subscriptions.every(s=>uuid.test(s))||new Set(permit.subscriptions).size!==permit.subscriptions.length)return {state:"rejected"};
  let href:string;try{href=reportHref(permit.organizationId,permit.date);}catch{return {state:"rejected"};}
- if(permit.protectOnly&&!permit.linkOrigin)return {state:"rejected"};
  if(permit.linkOrigin&&!/^https:\/\/monitoria-[a-z0-9-]+-ithiels-projects\.vercel\.app$/.test(permit.linkOrigin))return {state:"rejected"};
  const destination=(permit.linkOrigin??app.origin)+href;
  const title=permit.protectOnly?"Seu relatório do Protect está pronto!":permit.pdv?"Seu relatório de vendas está pronto!":"Seu relatório diário está pronto!";

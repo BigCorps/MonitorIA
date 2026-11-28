@@ -4,15 +4,16 @@ import {loadOrganizationDailyReport} from "./data";
 import {pushAppForOrigin} from "@/src/avisos/push-config";
 import {sendDailyReportPush,type DailyPushResult} from "./push";
 import {protectAlertPreviewOrg,protectPreviewLinkOrigin} from "@/src/protect/alerts";
-import {protectInstallationPreviewEnabled} from "@/src/protect/installation";
+import {protectInstallationEnabled} from "@/src/protect/installation";
 type Generation={id:string;token:string;organizationId:string;name:string;date:string;timezone:string};
 type Binding={app_id:string;origin:string;subscription_id:string;external_alias:string};
 type Delivery={reportId:string;userId:string;organizationId:string;token:string;idempotencyKey:string;date:string;origin:string;pdv:boolean;protectOnly?:boolean;bindings:Binding[]};
 const keyForApp=(id:string)=>id==="1cb0d906-83af-45b4-9763-38e4cc01cf4e"?process.env.ONESIGNAL_STANDARD_REST_API_KEY:id==="6857c8d2-8ed4-407c-962c-5ed295cebddd"?process.env.ONESIGNAL_VIP_REST_API_KEY:undefined;
-export async function runDailyReportCycle(){
+export async function runDailyReportCycle(release?: { organizationId: string; testUserId?: string }){
  if(process.env.MONITORIA_DAILY_REPORTS_ENABLED!=="true")return;
  const admin=createAdminClient();
- const protectOrg=protectInstallationPreviewEnabled()?protectAlertPreviewOrg():null;
+ const protectOrg=protectInstallationEnabled()?(release?.organizationId??protectAlertPreviewOrg()):null;
+ if(release&&!protectOrg)return;
  if(process.env.VERCEL_ENV!=="production"&&process.env.MONITORIA_PROTECT_ALERTS_PREVIEW==="true"&&!protectOrg)return;
  const claim=protectOrg
   ?await admin.rpc("protect_daily_report_claim_run",{p_org:protectOrg})
@@ -41,10 +42,10 @@ export async function runDailyReportCycle(){
  // Automatic delivery is independently OFF until approved. No test send to
  // a customer as a side effect of generating or opening a report.
  const automatic=!protectOrg&&process.env.MONITORIA_DAILY_REPORT_PUSH_ENABLED==="true";
- const testUser=process.env.MONITORIA_DAILY_REPORT_TEST_USER_ID?.trim();
- const testOrg=process.env.MONITORIA_DAILY_REPORT_TEST_ORGANIZATION_ID?.trim();
+ const testUser=release?release.testUserId:process.env.MONITORIA_DAILY_REPORT_TEST_USER_ID?.trim();
+ const testOrg=release?release.organizationId:process.env.MONITORIA_DAILY_REPORT_TEST_ORGANIZATION_ID?.trim();
  if(process.env.MONITORIA_AVISOS_PROVIDER_PUSH_APPROVED!=="true"||(!automatic&&!testUser))return;
- if(protectOrg&&(testOrg!==protectOrg||!protectPreviewLinkOrigin(process.env)))return;
+ if(protectOrg&&(testOrg!==protectOrg||(!release&&!protectPreviewLinkOrigin(process.env))))return;
  if(!automatic&&(!testUser||!testOrg||!/^[0-9a-f-]{36}$/i.test(testUser)||!/^[0-9a-f-]{36}$/i.test(testOrg)))return;
  // Pilot mode is one explicit internal account, never a customer broadcast.
  const delivery=await admin.rpc(protectOrg?"protect_daily_report_claim_delivery":"daily_report_claim_delivery",{p_test_user:automatic?null:testUser,p_test_org:automatic?null:testOrg});
@@ -70,7 +71,7 @@ export async function runDailyReportCycle(){
    subscriptions.push(...new Set(verified.filter((v):v is string=>v!==null)));
    if(subscriptions.length){
     const confirm=await admin.rpc("daily_report_confirm_delivery",{p_report:d.reportId,p_user:d.userId,p_token:d.token,p_subscriptions:subscriptions});
-    if(!confirm.error&&confirm.data===true)outcome=await sendDailyReportPush({organizationId:d.organizationId,date:d.date,origin:d.origin,appId:app.appId,subscriptions,idempotencyKey:d.idempotencyKey,pdv:d.pdv,protectOnly:d.protectOnly,linkOrigin:protectOrg?protectPreviewLinkOrigin(process.env)??undefined:undefined},{approved:true,keyForApp});
+    if(!confirm.error&&confirm.data===true)outcome=await sendDailyReportPush({organizationId:d.organizationId,date:d.date,origin:d.origin,appId:app.appId,subscriptions,idempotencyKey:d.idempotencyKey,pdv:d.pdv,protectOnly:d.protectOnly,linkOrigin:protectOrg&&!release?protectPreviewLinkOrigin(process.env)??undefined:undefined},{approved:true,keyForApp});
    }
   }
  }catch{outcome={state:"unknown"};}

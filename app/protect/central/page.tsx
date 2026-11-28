@@ -5,13 +5,14 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
-import { protectInstallationPreviewEnabled } from "@/src/protect/installation";
+import { protectInstallationEnabled } from "@/src/protect/installation";
+import { protectInstaller, protectProductionEnabled } from "@/src/protect/release";
 import { PairingForm } from "./PairingForm";
 import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
-import { protectPixPreviewOrganization } from "@/src/protect/payments";
-import { protectAlertChannels, protectAlertPreviewOrg, protectReadyChannels } from "@/src/protect/alerts";
+import { protectPixOrganization } from "@/src/protect/payments";
+import { protectAlertChannels, protectAlertOrganization, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits } from "./actions";
 
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
@@ -74,6 +75,9 @@ export default async function ProtectCentral({
   } catch (error) {
     if (!(error instanceof PushAccessError)) throw error;
     if (error.message === "organization_required") redirect("/protect/start");
+    if (error.message === "protect_release_unavailable") return <main className={styles.shell}><section className={styles.section}>
+      <h1>Central Protect</h1><p>O acesso está reservado à etapa de validação.</p><Link href="/dashboard">Voltar para minha conta</Link>
+    </section></main>;
     const hint = error.message === "mfa_required"
       ? "Confirme a autenticação em duas etapas da sua conta e volte à Central Protect."
       : "A Central Protect precisa de uma organização ativa na sua conta MonitorIA.";
@@ -84,7 +88,7 @@ export default async function ProtectCentral({
   const query = await searchParams;
   const chosenOrder = z.string().uuid().safeParse(query.order);
   const { supabase, organizationId, canManage } = account;
-  const installationEnabled = protectInstallationPreviewEnabled();
+  const installationEnabled = protectInstallationEnabled();
   const [sites, subscriptions, order, history, organization, devices, health, openIncidents, installations] = await Promise.all([
     supabase.from("sites").select("id,name,timezone").eq("organization_id", organizationId).order("name"),
     supabase.from("protect_subscriptions").select("site_id,plan,paid_until").eq("organization_id", organizationId),
@@ -112,7 +116,7 @@ export default async function ProtectCentral({
   if (sites.error || subscriptions.error || order.error || history.error || organization.error || !organization.data) throw new Error("protect_central_unavailable");
   const activeBySite = new Map((subscriptions.data ?? []).map(row => [row.site_id, row]));
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
-  const pixEnabled = protectPixPreviewOrganization() === organizationId;
+  const pixEnabled = protectPixOrganization() === organizationId;
   const [charge, orderSites] = await Promise.all([
     pixEnabled && order.data && !order.data.paid_at
       ? createAdminClient().from("protect_pix_charges").select("status,copy_code,expires_at,created_at")
@@ -133,7 +137,7 @@ export default async function ProtectCentral({
       .select("id,site_id,cause,started_at,ended_at,closure").eq("organization_id", organizationId).eq("id", requestedIncident.data).maybeSingle() : null,
   ]);
   const alertSite = (sites.data ?? []).find(site => site.id === (direct?.data?.site_id ?? incident?.data?.site_id ?? query.site)) ?? sites.data?.[0];
-  const enabledAlertChannels = protectAlertPreviewOrg() === organizationId ? protectReadyChannels() : [];
+  const enabledAlertChannels = protectAlertOrganization() === organizationId ? protectReadyChannels() : [];
   const alerts = installationEnabled && alertSite ? await Promise.all([
     supabase.from("protect_notification_preferences").select("channel").eq("organization_id", organizationId)
       .eq("site_id", alertSite.id).eq("user_id", account.userId),
@@ -243,7 +247,14 @@ export default async function ProtectCentral({
         </form>
       </section>}
       {installationEnabled && canManage && !!sites.data?.length &&
-        <PairingForm key={organizationId} organizationId={organizationId} sites={sites.data} />}
+        <>
+          {protectProductionEnabled() && <section className={styles.section}>
+            <h2>Instalar no Windows</h2>
+            <p>Baixe o instalador no computador conectado à rede das suas maquininhas. Depois, gere o código para o estabelecimento que você quer proteger.</p>
+            <a className={styles.primary} href={protectInstaller.url}>Baixar instalador para Windows · {protectInstaller.version}</a>
+          </section>}
+          <PairingForm key={organizationId} organizationId={organizationId} sites={sites.data} />
+        </>}
       {installationEnabled && <section id="equipamentos" className={styles.section}>
         <h2>Equipamentos e instalações</h2>
         {devices.error || health.error || installations.error || openIncidents.error

@@ -2,13 +2,13 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { newProtectPairingCode, protectCredentialHash, protectInstallationPreviewEnabled } from "@/src/protect/installation";
+import { newProtectPairingCode, protectCredentialHash, protectInstallationEnabled } from "@/src/protect/installation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
-import { protectPixPreviewOrganization } from "@/src/protect/payments";
+import { protectPixOrganization } from "@/src/protect/payments";
 import { protectAccount } from "../commercial";
-import { protectAlertChannels, protectAlertPreviewOrg, protectReadyChannels } from "@/src/protect/alerts";
+import { protectAlertChannels, protectAlertOrganization, protectReadyChannels } from "@/src/protect/alerts";
 
 const plan = z.enum(["monthly", "annual"]);
 const siteId = z.string().uuid();
@@ -66,7 +66,7 @@ export async function manageProtectPix(form: FormData) {
   const action = z.enum(["create", "check"]).safeParse(form.get("action"));
   if (!order.success || !action.success) redirect("/protect/central?notice=selection");
   const destination = "/protect/central?order=" + order.data;
-  if (protectPixPreviewOrganization() !== account.organizationId) redirect(destination + "&notice=pix_disabled");
+  if (protectPixOrganization() !== account.organizationId) redirect(destination + "&notice=pix_disabled");
 
   const allowance = await consumeRateLimit({
     scope: "protect-pix", subject: account.organizationId + ":" + account.userId, limit: 12, windowSeconds: 60,
@@ -78,7 +78,7 @@ export async function manageProtectPix(form: FormData) {
     const { data: existing, error } = await db.from("protect_orders").select("purpose")
       .eq("id", order.data).eq("organization_id", account.organizationId).maybeSingle();
     if (error || !existing || (existing.purpose === "credits" &&
-        (protectAlertPreviewOrg() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")))) {
+        (protectAlertOrganization() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")))) {
       redirect(destination + "&notice=pix_unavailable");
     }
   }
@@ -93,7 +93,7 @@ export async function manageProtectPairing(
   _previous: { message?: string; code?: string; expiresAt?: string; siteId?: string },
   form: FormData,
 ): Promise<{ message?: string; code?: string; expiresAt?: string; siteId?: string }> {
-  if (!protectInstallationPreviewEnabled()) return { message: "O pareamento está indisponível neste ambiente." };
+  if (!protectInstallationEnabled()) return { message: "O pareamento está indisponível neste ambiente." };
   const account = await protectAccount();
   if (!account.canManage) return { message: "Peça a um administrador para gerenciar a instalação." };
   if (form.get("organization_id") !== account.organizationId) {
@@ -132,7 +132,7 @@ export async function manageProtectPairing(
 
 export async function updateProtectDevice(form: FormData) {
   const account = await protectAccount();
-  if (!protectInstallationPreviewEnabled() || !account.canManage ||
+  if (!protectInstallationEnabled() || !account.canManage ||
       form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
   const site = siteId.safeParse(form.get("site_id"));
   const device = siteId.safeParse(form.get("device_id"));
@@ -154,13 +154,13 @@ export async function manageProtectNotification(form: FormData) {
   const site = siteId.safeParse(form.get("site_id"));
   const channel = protectAlertChannels.safeParse(form.get("channel"));
   const operation = z.enum(["enable", "disable", "test"]).safeParse(form.get("operation"));
-  if (!protectInstallationPreviewEnabled() || form.get("organization_id") !== account.organizationId ||
+  if (!protectInstallationEnabled() || form.get("organization_id") !== account.organizationId ||
       !site.success || !channel.success || !operation.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
   const back = (notice: string) => "/protect/central?notice=alerts_" + notice + "&site=" + site.data + "#avisos-protect";
   const db = createAdminClient();
   const identity = { p_org: account.organizationId, p_site: site.data, p_user: account.userId, p_channel: channel.data };
   if (operation.data === "test") {
-    if (protectAlertPreviewOrg() !== account.organizationId || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
+    if (protectAlertOrganization() !== account.organizationId || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
     const { data, error } = await db.rpc("protect_queue_test", identity);
     const result = z.enum(["queued", "rate_limited", "unavailable", "consent_required"]).safeParse(data);
     redirect(back(!error && result.success ? result.data : "unavailable"));
@@ -171,13 +171,13 @@ export async function manageProtectNotification(form: FormData) {
 
 export async function buyProtectNotificationCredits(form: FormData) {
   const account = await protectAccount();
-  if (!protectInstallationPreviewEnabled() || !account.canManage ||
+  if (!protectInstallationEnabled() || !account.canManage ||
       form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
   const site = siteId.safeParse(form.get("site_id"));
   const request = siteId.safeParse(form.get("request_id"));
   const pack = z.enum(["assistant_pack_100", "assistant_pack_500", "assistant_pack_2000"]).safeParse(form.get("pack"));
   if (!site.success || !request.success || !pack.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
-  if (protectAlertPreviewOrg() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")) {
+  if (protectAlertOrganization() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")) {
     redirect("/protect/central?notice=alerts_unavailable#avisos-protect");
   }
   const { data, error } = await createAdminClient().rpc("protect_buy_credits", {

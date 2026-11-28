@@ -11,7 +11,7 @@ import { Assistant, Closing, Faq, Plans, Trial } from "@/src/components/landing/
 import { appConfig } from "@/src/lib/app-config";
 import { createPageMetadata } from "@/src/lib/seo";
 import styles from "@/src/components/landing/landing.module.css";
-import { protectCommercialPreviewEnabled } from "@/src/protect/installation";
+import { protectCommercialEnabled } from "@/src/protect/release";
 import protectStyles from "./protect/protect.module.css";
 
 export const metadata = createPageMetadata({
@@ -47,7 +47,7 @@ export default function HomePage() {
       <Hero />
       <StandardAdvantages />
       <SearchDemonstration experience="standard" />
-      {protectCommercialPreviewEnabled() && (
+      {protectCommercialEnabled() && (
         <section className={protectStyles.section}>
           <div className={protectStyles.card}>
             <h2>MonitorIA Protect</h2>

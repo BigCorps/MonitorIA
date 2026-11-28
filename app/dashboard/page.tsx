@@ -18,7 +18,7 @@ import {
 } from "@/src/lib/event-labels";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { ProtectDashboardCard } from "@/app/protect/ProtectDashboardCard";
-import { protectCommercialPreviewEnabled } from "@/src/protect/installation";
+import { protectCommercialEnabled } from "@/src/protect/release";
 import { EventsRealtimeRefresh } from "./events/events-realtime-refresh";
 import { AgentStorageWarning } from "./agent-storage-warning";
 import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
@@ -104,7 +104,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     getVipProjectForOrganization(organization.id),
   ]);
 
-  if (protectCommercialPreviewEnabled() && organization.slug === `protect-${organization.id}` && cameras.length === 0 && !vipProject) {
+  if (protectCommercialEnabled() && organization.slug === `protect-${organization.id}` && cameras.length === 0 && !vipProject) {
     redirect("/protect/central");
   }
 

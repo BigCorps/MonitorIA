@@ -6,13 +6,15 @@ import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
 import { protectPreviewAuthOrigin } from "@/src/protect/installation";
-import { requireProtectCommercialPreview } from "../commercial";
+import { appConfig } from "@/src/lib/app-config";
+import { protectProductionEnabled, protectReleaseEmailAllowed } from "@/src/protect/release";
+import { requireProtectCommercial } from "../commercial";
 
 const startPath = "/protect/start";
 
 async function requireAuthorizedOrigin() {
-  requireProtectCommercialPreview();
-  const configured = protectPreviewAuthOrigin(startPath);
+  requireProtectCommercial();
+  const configured = protectProductionEnabled() ? appConfig.url : protectPreviewAuthOrigin(startPath);
   const origin = (await headers()).get("origin");
   if (!configured || !origin || configured !== origin) redirect(startPath + "?status=unavailable");
   return configured;
@@ -23,6 +25,7 @@ export async function signUpForProtect(formData: FormData) {
   const credentials = z.object({ email: z.string().trim().email().max(254), password: z.string().min(8).max(128) })
     .safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!credentials.success) redirect(startPath + "?status=credentials");
+  if (protectProductionEnabled() && !protectReleaseEmailAllowed(credentials.data.email)) redirect(startPath + "?status=restricted");
   const callback = new URL("/auth/callback", origin);
   callback.searchParams.set("next", startPath);
   const supabase = await createClient();
@@ -39,6 +42,9 @@ export async function createProtectWorkspace(formData: FormData) {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) redirect("/login?next=%2Fprotect%2Fstart");
+  if (protectProductionEnabled() && (!data.user.email_confirmed_at || !protectReleaseEmailAllowed(data.user.email))) {
+    redirect(startPath + "?status=restricted");
+  }
   const [memberships, settings, assurance] = await Promise.all([
     supabase.from("organization_members").select("organization_id").eq("user_id", data.user.id).limit(1),
     supabase.rpc("get_current_user_auth_settings"),

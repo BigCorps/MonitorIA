@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { protectMoney, protectPlans, requireProtectCommercialPreview } from "./commercial";
+import { protectMoney, protectPlans, requireProtectCommercial } from "./commercial";
 import styles from "./protect.module.css";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 export default function ProtectLanding() {
-  requireProtectCommercialPreview();
+  requireProtectCommercial();
   return (
     <main className={styles.shell}>
       <header className={styles.brand}><Image src="/logo.png" alt="" width={36} height={36} /> MonitorIA Protect</header>
