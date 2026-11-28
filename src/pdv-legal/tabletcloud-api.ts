@@ -1,5 +1,6 @@
 import { normalizePdvLegalSale } from "./contract";
 import { pdvTransportFailure } from "./read-client";
+import { instantFromPdvLocal } from "./provider-time";
 import type { TokenGrant } from "./token-lease";
 import type { PdvListingPage, PdvSaleReference } from "./sync-batch";
 import type { SyncWindow } from "./sync-plan";
@@ -169,6 +170,59 @@ export function tabletCloudSalesPath(window: SyncWindow, branchId: string, curso
   if (!verifiedTimeZone) throw new Error("pdv_storage_timezone_required");
   return `/cupom/get/${page}/${encodeURIComponent(localDate(window.from, verifiedTimeZone))}/${encodeURIComponent(localDate(window.to, verifiedTimeZone))}/${branchId}`;
 }
+/** A same-date unpaged request is documented by TabletCloud as uncapped.
+ * Only use it after BOTH exact-window routes reject with HTTP 400. Never
+ * treat an empty/possibly truncated or malformed day as proven coverage.
+ * Scope and timestamp checks precede the existing per-sale detail reads.
+ */
+async function readTabletCloudDayFallback(token: string, window: SyncWindow,
+  branchId: string, verifiedTimeZone: string, request: typeof fetch): Promise<PdvListingPage> {
+  const from = Date.parse(window.from), to = Date.parse(window.to);
+  const first = localDate(window.from, verifiedTimeZone).slice(0, 10);
+  const last = localDate(window.to, verifiedTimeZone).slice(0, 10);
+  const days = first === last ? [first] : [first, last];
+  if (days.length === 2 && Date.parse(last) - Date.parse(first) !== 86400000)
+    throw new Error("pdv_day_fallback_window_invalid");
+  const refs = new Map<string, PdvSaleReference>();
+  for (const day of days) {
+    const payload = await response(request, `/cupom/get/${day}/${day}/${branchId}`, get(token));
+    // Exactly 100 can be a silently capped ordinary response. A zero-row day
+    // does not prove the alternate date interpretation is valid.
+    if (!Array.isArray(payload) || payload.length === 0 || payload.length === 100 || payload.length >= 500)
+      throw new Error("pdv_day_fallback_coverage_unverified");
+    let hasRequestedDay = false;
+    for (const value of payload) {
+      const sale = record(value);
+      if (id(sale.loja_id) !== branchId) throw new Error("pdv_batch_branch_or_key_invalid");
+      const ref = { vendaId: id(sale.venda_id), branchId, terminalId: mac(sale.terminal_id) };
+      const dates = [sale.dtmovimento, sale.dtabertura, sale.dtrecebimento, sale.dtestorno];
+      if (Array.isArray(sale.itens)) for (const item of sale.itens) {
+        const row = record(item);
+        dates.push(row.dtmovimento, row.dtcancelamento);
+      }
+      const times = dates.map(value => instantFromPdvLocal(value, verifiedTimeZone))
+        .filter((value): value is string => value !== null);
+      if (!times.length) throw new Error("pdv_day_fallback_time_missing");
+      if (times.some(time => localDate(time, verifiedTimeZone).slice(0, 10) === day))
+        hasRequestedDay = true;
+      else throw new Error("pdv_day_fallback_wrong_date");
+      // The normal route truncates query dates to seconds; retain its
+      // overlap semantics without treating the entire day as a batch.
+      if (times.some(time => Date.parse(time) >= Math.floor(from / 1000) * 1000 &&
+          Date.parse(time) <= Math.floor(to / 1000) * 1000 + 999))
+        refs.set(ref.terminalId + ":" + ref.vendaId, ref);
+      if (refs.size > 100) throw new Error("pdv_batch_sale_limit");
+    }
+    if (!hasRequestedDay) throw new Error("pdv_day_fallback_coverage_unverified");
+  }
+  console.info("pdv_daily_fallback_ok", { days: days.length, references: refs.size });
+  return { references: [...refs.values()], nextCursor: null };
+}
+function mayFallbackFromBadRequest(error: unknown): error is TabletCloudHttpFailure {
+  return error instanceof TabletCloudHttpFailure && error.status === 400 &&
+    !["auth_or_permission", "branch_or_scope", "rate_limit_message"].includes(error.diagnostic);
+}
+
 export async function readTabletCloudSalesPage(token: string, window: SyncWindow, branchId: string,
   cursor: string | null, verifiedTimeZone: string, request: typeof fetch = fetch,
   allowUnpagedFallback = false): Promise<PdvListingPage> {
@@ -177,12 +231,27 @@ export async function readTabletCloudSalesPage(token: string, window: SyncWindow
   let payload:unknown;
   try{payload=await response(request,path,get(token));}
   catch(error){
-    if(!allowUnpagedFallback || page!==1 || !(error instanceof TabletCloudHttpFailure) ||
-      error.status!==400 || ["auth_or_permission","branch_or_scope","rate_limit_message"].includes(error.diagnostic))throw error;
+    if(!allowUnpagedFallback || page!==1 || !mayFallbackFromBadRequest(error))throw error;
     // Official same-provider route, same exact authorized interval and branch.
     // No fallback after a partial page sequence. A capped response is not complete.
     const fallbackPath=path.replace(/^\/cupom\/get\/1\//,"/cupom/get/");
-    const fallback=await response(request,fallbackPath,get(token));
+    let fallback: unknown;
+    try { fallback=await response(request,fallbackPath,get(token)); }
+    catch (unpagedError) {
+      if (!mayFallbackFromBadRequest(unpagedError)) throw unpagedError;
+      try {
+        return await readTabletCloudDayFallback(token,window,branchId,verifiedTimeZone,request);
+      } catch (dailyError) {
+        // Unproven alternate coverage must not turn the existing transient
+        // fiscal outage into a manual-review dead end. Keep the original
+        // retryable 400 for coverage failures; preserve auth/rate/lease errors.
+        if (dailyError instanceof Error && /^pdv_day_fallback_(?:coverage_unverified|time_missing|wrong_date|window_invalid)$/.test(dailyError.message)) {
+          console.warn("pdv_daily_fallback_inconclusive", { reason: dailyError.message });
+          throw unpagedError;
+        }
+        throw dailyError;
+      }
+    }
     if(!Array.isArray(fallback)||fallback.length>=100)throw new Error("pdv_batch_page_invalid");
     const references=fallback.map(value=>{
       const sale=record(value);

@@ -168,3 +168,26 @@ test("diagnose access projects booleans only and consumes budget for each author
   assert.deepEqual(result,{branchVisible:true,branchCheck:"read_ok",accessCheck:"read_ok",companyMatches:true,branchMatches:true,production:true,master:false});
   assert.equal(slots,3);assert.doesNotMatch(JSON.stringify(result),/PRIVATE|OTHER|31142/);
 });
+
+
+test("same-day fiscal fallback after both timed HTTP 400 responses preserves exact interval and scope",async()=>{
+  const paths:string[]=[];
+  const range={...window,from:"2026-11-28T21:35:00Z",to:"2026-11-28T21:41:00Z"};
+  const current={...raw,dtabertura:"2026-11-28T18:36:00",dtrecebimento:"2026-11-28T18:37:00",dtmovimento:"2026-11-28T18:37:00",dtestorno:null,itens:[]};
+  const old={...current,venda_id:12345,dtabertura:"2026-11-28T12:00:00",dtrecebimento:"2026-11-28T12:01:00",dtmovimento:"2026-11-28T12:01:00"};
+  const read=(rows:unknown,secondStatus=400,secondBody="generic error")=>readTabletCloudSalesPage("SYNTHETIC",range,"37766",null,"America/Sao_Paulo",(async(url)=>{
+    const path=new URL(String(url)).pathname;paths.push(path);
+    if(paths.length===1)return new Response("generic error",{status:400});
+    if(paths.length===2)return new Response(secondBody,{status:secondStatus});
+    return Response.json(rows);
+  }) as typeof fetch,true);
+  assert.deepEqual(await read([old,current,current]),{references:[ref],nextCursor:null});
+  assert.equal(paths[2],"/cupom/get/2026-11-28/2026-11-28/37766");
+  paths.length=0;await assert.rejects(()=>read([]),/pdv_read_failed/);
+  paths.length=0;await assert.rejects(()=>read(Array.from({length:100},()=>current)),/pdv_read_failed/);
+  paths.length=0;await assert.rejects(()=>read([{...current,loja_id:37651}]),/branch/);
+  paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:null,dtrecebimento:null,dtmovimento:null}]),/pdv_read_failed/);
+  paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:"2026-11-27T18:00:00",dtrecebimento:"2026-11-27T18:01:00",dtmovimento:"2026-11-27T18:01:00"}]),/pdv_read_failed/);
+  paths.length=0;await assert.rejects(()=>read([current],403),/pdv_auth_rejected/);assert.equal(paths.length,2);
+  paths.length=0;await assert.rejects(()=>read([current],400,"Filial inválida"),/pdv_read_failed/);assert.equal(paths.length,2);
+});
