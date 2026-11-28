@@ -17,6 +17,7 @@ export const supportErrorCatalog: SupportErrorEntry[] = [
   { code: "payment_divergent", title: "Pagamento divergente", action: "Não gere uma segunda cobrança. Envie o número da fatura ao suporte." },
   { code: "trial_overdue", title: "Trial encerrado", action: "Abra Planos e cobrança para escolher as câmeras que continuarão ativas." },
   { code: "outdated_agent", title: "Agent desatualizado", action: "Baixe a versão recomendada na página de instalação e execute o instalador no mesmo computador." },
+  { code: "pdv_sync_delayed", title: "Sincronização fiscal atrasada", action: "Verifique a integração fiscal e o último checkpoint. Não reinicie o Agent apenas por atraso de vendas." },
   { code: "assistant_unavailable", title: "Assistente indisponível", action: "Tente novamente em alguns minutos; nenhuma interação é consumida quando a resposta falha." },
   { code: "opening_late", title: "Abertura atrasada", action: "Confira a evidência e valide se houve uma exceção conhecida na rotina do local." },
   { code: "closing_missing", title: "Fechamento não observado", action: "Verifique se o local encerrou a operação e se a câmera responsável pelo estado de fechamento está online." },
