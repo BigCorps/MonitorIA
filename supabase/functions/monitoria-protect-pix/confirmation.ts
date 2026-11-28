@@ -3,12 +3,22 @@ import { bankResponseData, normalizeBankStatus, PAID_BANK_STATUSES } from "../_s
 
 export const protectBankTxid = /^[a-zA-Z0-9]{26,35}$/;
 
-type Confirmation = { status: "pending" | "review" } | { status: "confirmed"; paidAt: string; paymentId: string };
+type Confirmation = { status: "pending" } | { status: "review" } | { status: "unavailable" } | { status: "closed_unpaid" }
+  | { status: "confirmed"; paidAt: string; paymentId: string };
+const unpaidStatuses = new Set(["ATIVA", "PENDENTE"]);
+const closedStatuses = new Set(["REMOVIDA_PELO_USUARIO_RECEBEDOR", "REMOVIDA_PELO_PSP", "EXPIRADA"]);
 
 export function confirmProtectPix(response: unknown, txid: string, amountCents: number): Confirmation {
   const data = bankResponseData(response);
   const status = normalizeBankStatus(data.status ?? data.situacao ?? data.state);
-  if (!PAID_BANK_STATUSES.has(status)) return { status: "pending" };
+  if (closedStatuses.has(status)) {
+    if (data.txid !== txid || (data.pix != null && (!Array.isArray(data.pix) || data.pix.length > 0))) return { status: "review" };
+    return { status: "closed_unpaid" };
+  }
+  if (!PAID_BANK_STATUSES.has(status)) {
+    if (!unpaidStatuses.has(status)) return { status: "unavailable" };
+    return data.txid === txid ? { status: "pending" } : { status: "review" };
+  }
   if (data.txid !== txid || !Array.isArray(data.pix) || data.pix.length !== 1) return { status: "review" };
   const payment = data.pix[0];
   if (!payment || typeof payment !== "object" || payment.txid !== txid ||
@@ -20,4 +30,20 @@ export function confirmProtectPix(response: unknown, txid: string, amountCents: 
     ? Date.parse(payment.horario) : NaN;
   return confirmedCents === amountCents && Number.isFinite(paidAt)
     ? { status: "confirmed", paidAt: new Date(paidAt).toISOString(), paymentId: payment.endToEndId } : { status: "review" };
+}
+
+
+export function readProtectCharge(response: unknown, deadline: string) {
+  const data = bankResponseData(response);
+  if (typeof data.txid !== "string" || !protectBankTxid.test(data.txid) ||
+      typeof data.pixCopiaECola !== "string" || !/^[ -~]{40,4096}$/.test(data.pixCopiaECola)) return null;
+  const maxExpiry = Date.parse(deadline);
+  if (!Number.isFinite(maxExpiry)) return null;
+  const calendar = data.calendario as { criacao?: unknown; expiracao?: unknown } | undefined;
+  const starts = typeof calendar?.criacao === "string" && /(?:Z|[+-]\d{2}:\d{2})$/.test(calendar.criacao)
+    ? Date.parse(calendar.criacao) : NaN;
+  const seconds = calendar?.expiracao;
+  const expiry = typeof seconds === "number" && Number.isInteger(seconds) && seconds > 0 && Number.isFinite(starts)
+    ? Math.min(maxExpiry, starts + seconds * 1000) : maxExpiry;
+  return { txid: data.txid, copyCode: data.pixCopiaECola, expiresAt: new Date(expiry).toISOString() };
 }

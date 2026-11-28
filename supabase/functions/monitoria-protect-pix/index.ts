@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.110.9";
-import { confirmProtectPix, protectBankTxid } from "./confirmation.ts";
+import { readProtectCharge } from "./confirmation.ts";
+import { reconcileProtectCharge, type ChargeClaim } from "./reconcile.ts";
 
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const bankKey = Deno.env.get("BANCO_INTER_API_KEY") ?? "";
@@ -22,16 +23,58 @@ async function isServiceCaller(request: Request) {
   return left.reduce((diff, value, i) => diff | (value ^ right[i]), 0) === 0;
 }
 
+const authorizedOrganization = Deno.env.get("MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
+const ports = {
+  rpc: async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await admin.rpc(name, args);
+    return { data, error };
+  },
+  readBank: async (txid: string) => {
+    const response = await fetch(bridge + "/get.php?txid=" + encodeURIComponent(txid), {
+      headers: bankHeaders, redirect: "error", signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error("bank_check_unavailable");
+    return await response.json() as unknown;
+  },
+};
+
+async function reconcile(organization: string, order: string | null) {
+  const { data, error } = await admin.rpc("protect_claim_pix_checks", {
+    p_org: organization, p_order: order, p_limit: order ? 1 : 5,
+  });
+  if (error) throw new Error("protect_pix_claim_failed");
+  return await Promise.all(((data ?? []) as ChargeClaim[]).map(claim =>
+    reconcileProtectCharge(claim, organization, ports).catch(() => "unavailable" as const)));
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   if (!(await isServiceCaller(request))) return reply({ error: "forbidden" }, 403);
-  if (!bankKey || Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "true") return reply({ error: "protect_pix_disabled" }, 503);
+  if (!bankKey || Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "true" || !authorizedOrganization || !uuid.test(authorizedOrganization)) {
+    return reply({ error: "protect_pix_disabled" }, 503);
+  }
 
   const payload = await request.json().catch(() => null);
-  if (!payload || ![payload.order, payload.organization, payload.actor].every(value => typeof value === "string" && uuid.test(value))
-      || !["create", "check"].includes(payload.action)) return reply({ error: "invalid_request" }, 400);
+  if (!payload || typeof payload.organization !== "string" || !uuid.test(payload.organization)) return reply({ error: "invalid_request" }, 400);
+  const organization = payload.organization.toLowerCase();
+  if (organization !== authorizedOrganization) return reply({ error: "forbidden" }, 403);
+  if (payload.action === "reconcile") {
+    if (Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "true" ||
+        Object.keys(payload).some(key => !["organization", "action"].includes(key))) return reply({ error: "reconciliation_disabled" }, 403);
+    try {
+      const { data: flagged, error } = await admin.rpc("protect_flag_unconfirmed_pix", { p_org: organization });
+      if (error) throw new Error("protect_pix_recovery_failed");
+      const outcomes = await reconcile(organization, null);
+      return reply({ status: "processed", checked: outcomes.length, confirmed: outcomes.filter(item => item === "paid").length,
+        review: Number(flagged ?? 0) + outcomes.filter(item => item === "review").length,
+        unavailable: outcomes.filter(item => item === "unavailable").length });
+    } catch { return reply({ error: "reconciliation_unavailable" }, 503); }
+  }
 
-  const { order, organization, actor, action } = payload;
+  if (![payload.order, payload.actor].every(value => typeof value === "string" && uuid.test(value)) ||
+      !["create", "check"].includes(payload.action)) return reply({ error: "invalid_request" }, 400);
+
+  const { order, actor, action } = payload;
   const { data: member, error: memberError } = await admin.from("organization_members")
     .select("role").eq("organization_id", organization).eq("user_id", actor).maybeSingle();
   if (memberError || !member || !["owner", "admin"].includes(member.role)) return reply({ error: "forbidden" }, 403);
@@ -41,7 +84,7 @@ Deno.serve(async (request: Request) => {
   if (!invoice) return reply({ error: "order_not_found" }, 404);
   if (invoice.paid_at) return reply({ status: "paid" });
 
-  const loadCharge = () => admin.from("protect_pix_charges").select("status,txid,copy_code,expires_at")
+  const loadCharge = () => admin.from("protect_pix_charges").select("status,expires_at,created_at,check_lease_until")
     .eq("order_id", order).maybeSingle();
 
   if (action === "create") {
@@ -51,9 +94,12 @@ Deno.serve(async (request: Request) => {
     const { data: claimed, error } = await admin.rpc("protect_claim_pix_charge", {
       p_order: order, p_org: organization, p_actor: actor,
     });
+    if (error?.message === "protect_pix_already_open") return reply({ status: "already_open" });
     if (error) return reply({ error: "charge_unavailable" }, 409);
     if (claimed === true) {
       try {
+        const draft = await loadCharge();
+        if (draft.error || !draft.data || draft.data.status !== "preparing") throw new Error("charge_unavailable");
         const response = await fetch(bridge + "/cob.php", {
           method: "POST", headers: bankHeaders, redirect: "error", signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
@@ -61,65 +107,35 @@ Deno.serve(async (request: Request) => {
             expiresIn: 1800, displayText: "MonitorIA Protect " + order.replace(/-/g, ""), modalidadeAlteracao: 0,
           }),
         });
-        if (!response.ok) throw new Error("provider_rejected");
-        const charge = await response.json();
-        if (typeof charge.txid !== "string" || !protectBankTxid.test(charge.txid) ||
-            typeof charge.pixCopiaECola !== "string" || charge.pixCopiaECola.length < 1 || charge.pixCopiaECola.length > 4096) {
-          throw new Error("provider_response_invalid");
-        }
-        const { error: storeError } = await admin.from("protect_pix_charges")
-          .update({ status: "pending", txid: charge.txid, copy_code: charge.pixCopiaECola })
-          .eq("order_id", order).eq("status", "preparing");
-        if (storeError) throw storeError;
+        if (!response.ok) throw new Error("provider_response_unconfirmed");
+        const charge = readProtectCharge(await response.json(), draft.data.expires_at);
+        if (!charge) throw new Error("provider_response_invalid");
+        const { data: saved, error: storeError } = await admin.from("protect_pix_charges")
+          .update({ status: "pending", txid: charge.txid, copy_code: charge.copyCode, expires_at: charge.expiresAt })
+          .eq("order_id", order).eq("status", "preparing").select("order_id").maybeSingle();
+        if (storeError || !saved) throw new Error("charge_storage_unconfirmed");
       } catch {
-        await admin.from("protect_pix_charges").update({ status: "review" }).eq("order_id", order).eq("status", "preparing");
+        await admin.from("protect_pix_charges").update({ status: "review", review_reason: "issuance_unconfirmed" })
+          .eq("order_id", order).eq("status", "preparing");
         return reply({ status: "review" });
       }
     }
   }
-
-  const { data: charge, error: chargeError } = await loadCharge();
-  if (chargeError) return reply({ error: "charge_unavailable" }, 503);
-  if (!charge) return reply({ status: "not_started" });
-  if (charge.status === "review" || (charge.status === "preparing" && Date.parse(charge.expires_at) <= Date.now())) {
-    return reply({ status: "review" });
-  }
-  if (charge.status === "preparing") return reply({ status: "preparing" });
 
   if (action === "check") {
     try {
-      if (!charge.txid || !protectBankTxid.test(charge.txid)) return reply({ status: "review" });
-      const response = await fetch(bridge + "/get.php?txid=" + encodeURIComponent(charge.txid), {
-        headers: bankHeaders, redirect: "error", signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) return reply({ error: "bank_check_unavailable" }, 503);
-      const confirmation = confirmProtectPix(await response.json(), charge.txid, invoice.amount_cents);
-      if (confirmation.status === "confirmed") {
-        const { error } = await admin.rpc(invoice.purpose === "credits" ? "protect_apply_credit_payment" : "protect_apply_confirmed_payment", {
-          p_order: order, p_provider: "pix", p_payment_id: confirmation.paymentId,
-          p_amount_cents: invoice.amount_cents, p_paid_at: confirmation.paidAt,
-        });
-        if (error) {
-          const needsReview = error.code === "23505" || (error.code === "P0001" && [
-            "protect_site_no_longer_available", "protect_payment_mismatch", "protect_invalid_payment",
-            "protect_payment_predates_order", "protect_order_lines_mismatch", "protect_order_already_paid",
-          ].includes(error.message));
-          if (!needsReview) return reply({ error: "activation_unavailable" }, 503);
-          await admin.from("protect_pix_charges").update({ status: "review" }).eq("order_id", order);
-          return reply({ status: "review" });
-        }
-        return reply({ status: "paid" });
-      }
-      if (confirmation.status === "review") {
-        await admin.from("protect_pix_charges").update({ status: "review" }).eq("order_id", order);
-        return reply({ status: "review" });
-      }
-    } catch {
-      return reply({ error: "bank_check_unavailable" }, 503);
-    }
+      const [outcome] = await reconcile(organization, order);
+      if (outcome && outcome !== "pending") return reply({ status: outcome });
+    } catch { return reply({ error: "bank_check_unavailable" }, 503); }
   }
 
-  return Date.parse(charge.expires_at) <= Date.now()
-    ? reply({ status: "expired" })
-    : reply({ status: "pending", copy_code: charge.copy_code, expires_at: charge.expires_at });
+  const { data: charge, error } = await loadCharge();
+  if (error) return reply({ error: "charge_unavailable" }, 503);
+  if (!charge) return reply({ status: "not_started" });
+  if (charge.status === "review" || (charge.status === "preparing" && Date.parse(charge.created_at) <= Date.now() - 60_000)) {
+    return reply({ status: "review" });
+  }
+  if (charge.status === "paid" || charge.status === "preparing" || charge.status === "closed_unpaid") return reply({ status: charge.status });
+  if (charge.check_lease_until && Date.parse(charge.check_lease_until) > Date.now()) return reply({ status: "checking" });
+  return reply({ status: Date.parse(charge.expires_at) <= Date.now() ? "expired" : "pending" });
 });

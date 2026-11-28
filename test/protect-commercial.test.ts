@@ -67,7 +67,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -436,6 +436,87 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     assert.equal((await db.query("select site_id from public.protect_subscriptions")).rows.length, 0);
     assert.equal((await db.query("select id from public.protect_orders")).rows.length, 0);
     assert.equal((await db.query("select site_id from public.protect_order_sites")).rows.length, 0);
+    await db.exec("reset role; set role service_role");
+    await t.test("Pix worker leases one scoped check and settles an expired code without issuing a second charge", async () => {
+      const appointment = await order(selection);
+      const overlapping = await order([selection[0]]);
+      const scalar = async <T,>(sql: string, args: unknown[] = []) =>
+        (await db.query<{ result: T }>(sql, args)).rows[0]?.result;
+      const issue = (id: string) => scalar<boolean>("select public.protect_claim_pix_charge($1,$2,$3) as result",[id,org,owner]);
+      assert.equal(await issue(appointment),true);
+      assert.equal(await issue(appointment),false);
+      await assert.rejects(() => issue(overlapping),/protect_pix_already_open/);
+      const txid = "a".repeat(31);
+      const bank = "E" + "b".repeat(31);
+      await db.query("update public.protect_pix_charges set status='pending',txid=$1,copy_code='fixture',expires_at=now()-interval '1 hour' where order_id=$2",[txid,appointment]);
+      await assert.rejects(() => issue(overlapping),/protect_pix_already_open/);
+      const take = async (tenant = org, target: string | null = null) =>
+        (await db.query<{order_id:string;txid:string;amount_cents:number;check_token:string}>(
+          "select * from public.protect_claim_pix_checks($1,$2,5)",[tenant,target])).rows;
+      assert.deepEqual(await take(other,appointment),[]);
+      const first = (await take(org,appointment))[0];
+      assert.equal(first.txid,txid);
+      assert.equal(first.amount_cents,54980);
+      assert.deepEqual(await take(org,appointment),[]);
+      const paidAt = new Date().toISOString();
+      const settle = (tenant: string, token: string, actual: string, payment = bank) =>
+        scalar<boolean>("select public.protect_settle_verified_pix($1,$2,$3,$4,54980,$5,$6) as result",
+          [tenant,appointment,token,actual,payment,paidAt]);
+      assert.equal(await settle(other,first.check_token,txid),false);
+      assert.equal(await settle(org,randomUUID(),txid),false);
+      assert.equal(await settle(org,first.check_token,"b".repeat(31)),false);
+      assert.equal(await scalar("select public.protect_finish_pix_check($1,$2,$3,'bank_unavailable') as result",[org,appointment,first.check_token]),true);
+      assert.deepEqual(await take(),[]);
+      await db.query("update public.protect_pix_charges set next_check_at=now()-interval '1 second' where order_id=$1",[appointment]);
+      const second = (await take()).find(item=>item.order_id===appointment);
+      assert.ok(second);
+      assert.notEqual(second.check_token,first.check_token);
+      assert.equal(await settle(org,first.check_token,txid),false);
+      assert.equal(await settle(org,second.check_token,txid),true);
+      const dates = async () => (await db.query<{site_id:string;paid_until:Date}>("select site_id,paid_until from public.protect_subscriptions order by site_id")).rows;
+      const renewed = await dates();
+      assert.ok(renewed.every(row=>row.paid_until.getTime()>Date.parse(paidAt)));
+      assert.equal(await settle(org,second.check_token,txid),true);
+      assert.equal(await settle(org,second.check_token,txid,"E"+"c".repeat(31)),false);
+      assert.deepEqual(await dates(),renewed);
+      assert.equal(await scalar("select status as result from public.protect_pix_charges where order_id=$1",[appointment]),"paid");
+      assert.equal(await scalar("select copy_code as result from public.protect_pix_charges where order_id=$1",[appointment]),null);
+
+      const unpaidOrder=await order([selection[1]]);
+      const replacement=await order([selection[1]]);
+      assert.equal(await issue(unpaidOrder),true);
+      await db.query("update public.protect_pix_charges set status='pending',txid=$1,copy_code='fixture',expires_at=now()-interval '5 minutes' where order_id=$2",["c".repeat(31),unpaidOrder]);
+      await assert.rejects(() => issue(replacement),/protect_pix_already_open/);
+      const unpaid = (await take(org,unpaidOrder))[0];
+      assert.equal(await scalar("select public.protect_finish_pix_check($1,$2,$3,'closed_unpaid') as result",[org,unpaidOrder,unpaid.check_token]),true);
+      assert.equal(await issue(replacement),true);
+
+      assert.equal(await issue(overlapping),true);
+      await db.query("update public.protect_pix_charges set created_at=now()-interval '61 seconds' where order_id=$1",[overlapping]);
+      assert.equal(await scalar("select public.protect_flag_unconfirmed_pix($1) as result",[org]),1);
+      assert.equal(await issue(overlapping),false);
+      assert.deepEqual(await take(org,overlapping),[]);
+      assert.equal(await scalar("select review_reason as result from public.protect_pix_charges where order_id=$1",[overlapping]),"issuance_unconfirmed");
+
+      const creditOrder=await scalar<string>("select public.protect_buy_credits($1,$2,$3,$4,'assistant_pack_100') as result",
+        [org,monthly,owner,randomUUID()]);
+      assert.equal(await issue(creditOrder),true);
+      const creditTxid="d".repeat(31);
+      const creditReference="E"+"d".repeat(31);
+      await db.query("update public.protect_pix_charges set status='pending',txid=$1,copy_code='fixture' where order_id=$2",[creditTxid,creditOrder]);
+      const credit=(await take(org,creditOrder))[0];
+      const settleCredit=(reference:string)=>scalar<boolean>("select public.protect_settle_verified_pix($1,$2,$3,$4,1990,$5,now()) as result",
+        [org,creditOrder,credit.check_token,creditTxid,reference]);
+      await assert.rejects(() => settleCredit(bank),/duplicate key/);
+      assert.equal(await settleCredit(creditReference),true);
+      assert.deepEqual(await dates(),renewed);
+
+      await db.exec("reset role; set role authenticated");
+      try {
+        await assert.rejects(() => take(), /permission denied/);
+        await assert.rejects(() => settle(org,second.check_token,txid), /permission denied/);
+      } finally { await db.exec("reset role; set role service_role"); }
+    });
   } finally {
     await db.close();
   }

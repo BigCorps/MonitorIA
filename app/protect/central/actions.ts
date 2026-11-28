@@ -6,6 +6,7 @@ import { newProtectPairingCode, protectCredentialHash, protectInstallationPrevie
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
+import { protectPixPreviewOrganization } from "@/src/protect/payments";
 import { protectAccount } from "../commercial";
 import { protectAlertChannels, protectAlertPreviewOrg, protectReadyChannels } from "@/src/protect/alerts";
 
@@ -65,7 +66,7 @@ export async function manageProtectPix(form: FormData) {
   const action = z.enum(["create", "check"]).safeParse(form.get("action"));
   if (!order.success || !action.success) redirect("/protect/central?notice=selection");
   const destination = "/protect/central?order=" + order.data;
-  if (process.env.MONITORIA_PROTECT_PIX_PREVIEW !== "true") redirect(destination + "&notice=pix_disabled");
+  if (protectPixPreviewOrganization() !== account.organizationId) redirect(destination + "&notice=pix_disabled");
 
   const allowance = await consumeRateLimit({
     scope: "protect-pix", subject: account.organizationId + ":" + account.userId, limit: 12, windowSeconds: 60,
@@ -84,7 +85,7 @@ export async function manageProtectPix(form: FormData) {
   const { data, error } = await db.functions.invoke("monitoria-protect-pix", {
     body: { order: order.data, organization: account.organizationId, actor: account.userId, action: action.data },
   });
-  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired"]).safeParse(data?.status);
+  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired", "already_open", "checking", "unavailable", "closed_unpaid"]).safeParse(data?.status);
   redirect(destination + "&notice=" + (!error && outcome.success ? "pix_" + outcome.data : "pix_unavailable"));
 }
 

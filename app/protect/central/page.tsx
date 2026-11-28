@@ -6,9 +6,10 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
 import { protectInstallationPreviewEnabled } from "@/src/protect/installation";
 import { PairingForm } from "./PairingForm";
-import { CurrentProtectStatus, LiveInventory } from "./LiveInventory";
+import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
+import { protectPixPreviewOrganization } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertPreviewOrg, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits } from "./actions";
 
@@ -31,6 +32,9 @@ const notices = new Map([
   ["site_failed", "Não foi possível criar o estabelecimento."],
   ["site_created", "Estabelecimento criado."],
   ["selection", "Selecione um plano para ao menos um estabelecimento."],
+  ["pix_already_open", "Há um Pix aguardando conclusão para pelo menos um dos locais escolhidos. Consulte o pedido anterior em Pedidos recentes."],
+  ["pix_closed_unpaid", "O banco encerrou a cobrança sem pagamento. Você já pode preparar outro pedido."],
+  ["pix_checking", "O pagamento está sendo consultado. A página vai atualizar o resultado."],
   ["pix_disabled", "A geração de Pix ainda está desabilitada neste ambiente."],
   ["pix_wait", "Aguarde alguns instantes antes de consultar ou gerar outra cobrança."],
   ["pix_unavailable", "Não foi possível consultar a cobrança agora. Tente novamente."],
@@ -38,7 +42,7 @@ const notices = new Map([
   ["pix_preparing", "A cobrança está sendo preparada. Aguarde antes de consultar novamente."],
   ["pix_pending", "O banco ainda não confirmou o pagamento."],
   ["pix_paid", "Pagamento confirmado e assinaturas atualizadas."],
-  ["pix_expired", "O código Pix expirou. Se você já pagou, consulte a confirmação antes de preparar outro pedido."],
+  ["pix_expired", "O código Pix expirou. Aguardamos a confirmação do banco antes de liberar outro pedido para os mesmos locais."],
   ["pix_review", "A cobrança precisa de conferência. Aguarde antes de pagar novamente."],
   ["order_failed", "Não foi possível preparar o pedido. Confira os locais e planos selecionados."],
 ]);
@@ -86,7 +90,7 @@ export default async function ProtectCentral({
       ? supabase.from("protect_orders").select("id,amount_cents,paid_at,purpose").eq("organization_id", organizationId).eq("id", chosenOrder.data).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     canManage
-      ? supabase.from("protect_orders").select("id,amount_cents,created_at,paid_at")
+      ? supabase.from("protect_orders").select("id,amount_cents,created_at,paid_at,purpose")
         .eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(20)
       : Promise.resolve({ data: null, error: null }),
     supabase.from("organizations").select("name").eq("id", organizationId).single(),
@@ -106,12 +110,18 @@ export default async function ProtectCentral({
   if (sites.error || subscriptions.error || order.error || history.error || organization.error || !organization.data) throw new Error("protect_central_unavailable");
   const activeBySite = new Map((subscriptions.data ?? []).map(row => [row.site_id, row]));
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
-  const pixEnabled = process.env.MONITORIA_PROTECT_PIX_PREVIEW === "true";
-  const charge = pixEnabled && order.data && !order.data.paid_at
-    ? await createAdminClient().from("protect_pix_charges").select("status,copy_code,expires_at")
-      .eq("order_id", order.data.id).maybeSingle()
-    : { data: null, error: null };
-  if (charge.error) throw new Error("protect_charge_unavailable");
+  const pixEnabled = protectPixPreviewOrganization() === organizationId;
+  const [charge, orderSites] = await Promise.all([
+    pixEnabled && order.data && !order.data.paid_at
+      ? createAdminClient().from("protect_pix_charges").select("status,copy_code,expires_at,created_at")
+        .eq("order_id", order.data.id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    order.data?.purpose === "subscription"
+      ? supabase.from("protect_order_sites").select("site_id,plan,amount_cents")
+        .eq("organization_id", organizationId).eq("order_id", order.data.id).order("site_id")
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (charge.error || orderSites.error) throw new Error("protect_charge_unavailable");
   const requestedEvent = z.string().uuid().safeParse(query.event);
   const requestedIncident = z.string().uuid().safeParse(query.incident);
   const [direct, incident] = await Promise.all([
@@ -137,6 +147,10 @@ export default async function ProtectCentral({
       .eq("site_id",alertSite.id).order("started_at",{ascending:false}).limit(10),
   ]) : null;
   const now = Date.now();
+  const pixExpiry = charge.data ? Date.parse(charge.data.expires_at) : 0;
+  const pixInReview = charge.data?.status === "review" ||
+    (charge.data?.status === "preparing" && now - Date.parse(charge.data.created_at) >= 60_000);
+  const siteNames = new Map((sites.data ?? []).map(site => [site.id, site.name]));
   const installationBySite = new Map((installations.data ?? []).map(row => [row.site_id, row.id]));
   const registeredBySite = Map.groupBy((devices.data ?? []).sort((first, second) => first.name.localeCompare(second.name, "pt-BR")), device => device.site_id);
   const interruptionsBySite = new Map((openIncidents.data ?? []).map(row => [row.site_id,row]));
@@ -146,6 +160,8 @@ export default async function ProtectCentral({
   const stamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
   return (
+    <LiveInventory measuredAt={now} refreshEnabled={installationEnabled ||
+      (pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
     <main className={styles.shell}>
       <header className={styles.brand}><Link href="/protect">MonitorIA Protect</Link></header>
       <section className={styles.section}>
@@ -155,13 +171,25 @@ export default async function ProtectCentral({
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {order.data && <section className={styles.card}>
           <h2>{order.data.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.data.amount_cents)}</h2>
-          {order.data.paid_at ? <p>Pagamento confirmado.</p> : pixEnabled ? <>
-            {charge.data?.status === "pending" && Date.parse(charge.data.expires_at) > now &&
+          {!!orderSites.data?.length && <ul className={styles.history}>
+            {orderSites.data.map(line => <li key={line.site_id}>
+              <strong>{siteNames.get(line.site_id) ?? "Estabelecimento"}</strong>
+              <span>{line.plan === "annual" ? protectPlans.annual.title : protectPlans.monthly.title}</span>
+              <span>{protectMoney(line.amount_cents)}</span>
+            </li>)}
+          </ul>}
+          {order.data.paid_at ? <p>Pagamento confirmado em {stamp.format(new Date(order.data.paid_at))}.</p> : pixEnabled ? <>
+            {charge.data?.status === "pending" && <ProtectValidUntil until={pixExpiry} expired={
+              <p>O código Pix expirou. Aguardamos a confirmação do banco antes de liberar outro pedido para os mesmos locais.</p>
+            }>
+              <p>Aguardando confirmação do banco. O código vence em <ProtectTimeLeft until={pixExpiry}/>.</p>
               <label className={styles.field}>Pix copia e cola
                 <textarea value={charge.data.copy_code} readOnly rows={3} />
-              </label>}
-            {charge.data?.status === "review" ? <p>A cobrança precisa de conferência antes de um novo pagamento.</p>
-              : <form action={manageProtectPix}>
+              </label>
+            </ProtectValidUntil>}
+            {charge.data?.status === "preparing" && !pixInReview && <p>Preparando o Pix. Acompanhe nesta página.</p>}
+            {charge.data?.status === "closed_unpaid" ? <p>O banco encerrou esta cobrança sem pagamento.</p>
+              : pixInReview ? <p>A cobrança precisa de conferência antes de um novo pagamento.</p>              : <form action={manageProtectPix}>
                 <input type="hidden" name="organization_id" value={organizationId} />
                 <input type="hidden" name="order_id" value={order.data.id} />
                 {charge.data
@@ -186,7 +214,9 @@ export default async function ProtectCentral({
                 }).format(paidUntil) : null;
                 return <article className={styles.card} key={site.id}>
                   <h3>{site.name}</h3>
-                  <p>{paidUntil ? (paidUntil.getTime() > now ? "Ativa até " : "Vencida em ") + validity : "Sem assinatura Protect"}</p>
+                  <p>{paidUntil ? <ProtectValidUntil until={paidUntil.getTime()} expired={<>Vencida em {validity}</>}>
+                    Ativa até {validity} · restam <ProtectTimeLeft until={paidUntil.getTime()}/>
+                  </ProtectValidUntil> : "Sem assinatura Protect"}</p>
                   {canManage && <label className={styles.field}>
                     Plano para {site.name}
                     <select name={"plan:" + site.id} defaultValue="">
@@ -212,7 +242,7 @@ export default async function ProtectCentral({
       </section>}
       {installationEnabled && canManage && !!sites.data?.length &&
         <PairingForm key={organizationId} organizationId={organizationId} sites={sites.data} />}
-      {installationEnabled && <LiveInventory measuredAt={now}><section id="equipamentos" className={styles.section}>
+      {installationEnabled && <section id="equipamentos" className={styles.section}>
         <h2>Equipamentos e instalações</h2>
         {devices.error || health.error || installations.error || openIncidents.error
           ? <p>Não foi possível consultar as instalações agora.</p>
@@ -265,7 +295,7 @@ export default async function ProtectCentral({
               </ul>
             </article>;
           })}
-      </section></LiveInventory>}
+      </section>}
       <section className={styles.section}>
         <h2>Identificar equipamentos no Windows</h2>
         <div className={styles.grid}>
@@ -348,7 +378,7 @@ export default async function ProtectCentral({
         <h2>Pedidos recentes</h2>
         <ul className={styles.history}>
           {history.data.map(item => <li key={item.id}>
-            <Link href={"/protect/central?order=" + item.id}>{protectMoney(item.amount_cents)}</Link>
+            <Link href={"/protect/central?order=" + item.id}>{item.purpose === "credits" ? "Créditos" : "Assinatura"} · {protectMoney(item.amount_cents)}</Link>
             <span>{item.paid_at ? "Pago" : "Aguardando pagamento"}</span>
             <time dateTime={item.created_at}>{new Intl.DateTimeFormat("pt-BR", {
               dateStyle: "short", timeZone: "America/Sao_Paulo",
@@ -357,5 +387,6 @@ export default async function ProtectCentral({
         </ul>
       </section> : null}
     </main>
+    </LiveInventory>
   );
 }
