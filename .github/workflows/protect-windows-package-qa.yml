@@ -1,0 +1,46 @@
+name: Protect Windows package qualification
+
+# Opt-in qualification tag or manual run. Do not build Windows on ordinary pushes or PRs.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'protect-windows-qa-0.4.3-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protect-windows-qualification
+  cancel-in-progress: false
+
+jobs:
+  installed-windows-powershell:
+    if: github.repository == 'BigCorps/MonitorIA'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Confirm native Windows PowerShell
+        run: |
+          if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.ToString() -notlike '5.1.*') {
+            throw 'This gate requires powershell.exe 5.1.'
+          }
+      - name: Build Windows qualification candidate
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install NSIS.' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-0.4.3-QA.exe'
+          & $compiler /V2 "/DOUTPUT=$candidate" protect/pilot/Setup.nsi
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $candidate)) { throw 'Installer build failed.' }
+      - name: Validate installed payload, migration, window, pairing and monitoring
+        run: |
+          $previous = (Resolve-Path 'protect/pilot/artifacts/MonitorIA-Protect-Piloto-Setup.exe').Path
+          $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-0.4.3-QA.exe'
+          & ./protect/pilot/qa/Test-WindowsPackage.ps1 -Setup $candidate -PreviousSetup $previous

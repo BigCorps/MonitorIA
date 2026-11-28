@@ -16,6 +16,12 @@ test("login por senha não usa redirecionamento via Server Action/RSC", () => {
   assert.doesNotMatch(form, /router\.push\(|redirect\(/);
 });
 
+test("login sem JavaScript envia a senha por POST com o destino original", () => {
+  const form = readFileSync("app/login/password-login-form.tsx", "utf8");
+  assert.match(form, /<form action=\{loginWithPassword\} onSubmit=\{handleSubmit\}/);
+  assert.match(form, /<input type="hidden" name="next" value=\{next\}/);
+});
+
 test("login e autenticador exibem feedback visual durante a autenticação", () => {
   const password = readFileSync("app/login/password-login-form.tsx", "utf8");
   const social = readFileSync("app/login/auth-buttons.tsx", "utf8");

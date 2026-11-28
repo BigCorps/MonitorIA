@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProtectDashboardCard } from "@/app/protect/ProtectDashboardCard";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization, getOrganizationSites } from "@/src/lib/dashboard-data";
@@ -74,6 +75,8 @@ export default async function VipDashboardPage() {
         </div>
         <Link href="/vip/closing" className="back-link">Voltar ao pagamento →</Link>
       </header>
+
+      <ProtectDashboardCard organizationId={organization.id} />
 
       <section className={overview.aiCard}>
         <div className={overview.aiCopy}>

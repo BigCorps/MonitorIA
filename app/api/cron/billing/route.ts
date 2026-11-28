@@ -1,4 +1,6 @@
 import { reconcilePendingCardPayments } from "@/src/lib/billing/infinitepay-card";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { protectPixPreviewOrganization } from "@/src/protect/payments";
 import { NextResponse, type NextRequest } from "next/server";
 
 export const runtime = "nodejs";
@@ -20,6 +22,22 @@ export async function GET(request: NextRequest) {
       { ok: false, error: "unauthorized" },
       { status: 401 },
     );
+  }
+
+  if (process.env.VERCEL_ENV !== "production" && process.env.MONITORIA_PROTECT_PIX_RECONCILIATION_PREVIEW === "true") {
+    const organization = protectPixPreviewOrganization();
+    const headers = { "Cache-Control": "no-store" };
+    if (!organization) return NextResponse.json({ ok: true, status: "off" }, { headers });
+    try {
+      const { data, error } = await createAdminClient().functions.invoke("monitoria-protect-pix", {
+        body: { action: "reconcile", organization }, signal: AbortSignal.timeout(45_000),
+      });
+      if (error || data?.status !== "processed") throw new Error("protect_reconciliation_unavailable");
+      return NextResponse.json({ ok: true, status: "processed", checked: data.checked,
+        confirmed: data.confirmed, review: data.review, unavailable: data.unavailable }, { headers });
+    } catch {
+      return NextResponse.json({ ok: false, error: "protect_reconciliation_unavailable" }, { status: 503, headers });
+    }
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

@@ -1,0 +1,188 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { newProtectPairingCode, protectCredentialHash, protectInstallationEnabled } from "@/src/protect/installation";
+import { z } from "zod";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { consumeRateLimit } from "@/src/lib/rate-limit";
+import { protectPixAllowed } from "@/src/protect/payments";
+import { protectAccount } from "../commercial";
+import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
+
+const plan = z.enum(["monthly", "annual"]);
+const siteId = z.string().uuid();
+const name = z.string().trim().min(1).max(160);
+
+export async function createProtectSite(form: FormData) {
+  const account = await protectAccount();
+  if (!account.canManage) redirect("/protect/central?notice=permission");
+  if (form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=organization_changed");
+  const parsed = name.safeParse(form.get("name"));
+  if (!parsed.success) redirect("/protect/central?notice=site_name");
+
+  // Keep the existing sites table and its authorization policies as source of truth.
+  const { error } = await account.supabase.from("sites").insert({
+    organization_id: account.organizationId,
+    name: parsed.data,
+  });
+  redirect(error ? "/protect/central?notice=site_failed" : "/protect/central?notice=site_created");
+}
+
+export async function createProtectOrder(form: FormData) {
+  const account = await protectAccount();
+  if (!account.canManage) redirect("/protect/central?notice=permission");
+  if (form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=organization_changed");
+  const request = siteId.safeParse(form.get("request_id"));
+  if (!request.success) redirect("/protect/central?notice=selection");
+
+  const sites: { site_id: string; plan: z.infer<typeof plan> }[] = [];
+  for (const [key, value] of form) {
+    if (!key.startsWith("plan:") || value === "") continue;
+    const id = siteId.safeParse(key.slice(5));
+    const choice = plan.safeParse(value);
+    if (!id.success || !choice.success || sites.length >= 200) redirect("/protect/central?notice=selection");
+    sites.push({ site_id: id.data, plan: choice.data });
+  }
+  if (sites.length === 0) redirect("/protect/central?notice=selection");
+
+  // The database rechecks membership and ownership, and computes amounts.
+  const { data, error } = await createAdminClient().rpc("protect_create_order", {
+    p_actor: account.userId,
+    p_org: account.organizationId,
+    p_request_id: request.data,
+    p_sites: sites,
+  });
+  const order = siteId.safeParse(data);
+  if (error || !order.success) redirect("/protect/central?notice=order_failed");
+  redirect("/protect/central?order=" + order.data);
+}
+
+export async function manageProtectPix(form: FormData) {
+  const account = await protectAccount();
+  if (!account.canManage) redirect("/protect/central?notice=permission");
+  if (form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=organization_changed");
+  const order = siteId.safeParse(form.get("order_id"));
+  const action = z.enum(["create", "check"]).safeParse(form.get("action"));
+  if (!order.success || !action.success) redirect("/protect/central?notice=selection");
+  const destination = "/protect/central?order=" + order.data;
+  if (!protectPixAllowed(account.organizationId)) redirect(destination + "&notice=pix_disabled");
+
+  const allowance = await consumeRateLimit({
+    scope: "protect-pix", subject: account.organizationId + ":" + account.userId, limit: 12, windowSeconds: 60,
+  }).catch(() => null);
+  if (!allowance?.allowed) redirect(destination + "&notice=pix_wait");
+
+  const db = createAdminClient();
+  if (action.data === "create") {
+    const { data: existing, error } = await db.from("protect_orders").select("purpose")
+      .eq("id", order.data).eq("organization_id", account.organizationId).maybeSingle();
+    if (error || !existing || (existing.purpose === "credits" &&
+        (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().some(channel => channel !== "push")))) {
+      redirect(destination + "&notice=pix_unavailable");
+    }
+  }
+  const { data, error } = await db.functions.invoke("monitoria-protect-pix", {
+    body: { order: order.data, organization: account.organizationId, actor: account.userId, action: action.data },
+  });
+  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired", "already_open", "checking", "unavailable", "closed_unpaid"]).safeParse(data?.status);
+  redirect(destination + "&notice=" + (!error && outcome.success ? "pix_" + outcome.data : "pix_unavailable"));
+}
+
+export async function manageProtectPairing(
+  _previous: { message?: string; code?: string; expiresAt?: string; siteId?: string },
+  form: FormData,
+): Promise<{ message?: string; code?: string; expiresAt?: string; siteId?: string }> {
+  if (!protectInstallationEnabled()) return { message: "O pareamento está indisponível neste ambiente." };
+  const account = await protectAccount();
+  if (!account.canManage) return { message: "Peça a um administrador para gerenciar a instalação." };
+  if (form.get("organization_id") !== account.organizationId) {
+    return { message: "A organização ativa mudou. Atualize a página e selecione novamente." };
+  }
+  const site = siteId.safeParse(form.get("site_id"));
+  const operation = z.enum(["issue", "revoke"]).safeParse(form.get("operation"));
+  if (!site.success || !operation.success) return { message: "Selecione um estabelecimento." };
+
+  const allowance = await consumeRateLimit({
+    scope: "protect-pairing-management", subject: account.organizationId + ":" + account.userId,
+    limit: 12, windowSeconds: 60,
+  }).catch(() => null);
+  if (!allowance?.allowed) return { message: "Aguarde um minuto antes de tentar novamente." };
+  const db = createAdminClient();
+  const identity = { p_org: account.organizationId, p_site: site.data, p_actor: account.userId };
+  if (operation.data === "revoke") {
+    const { data, error } = await db.rpc("protect_revoke_installation", identity);
+    if (error) return { message: "Não foi possível desvincular a instalação. Confira o estabelecimento." };
+    revalidatePath("/protect/central");
+    return { message: data ? "Instalação Protect desvinculada." : "Códigos anteriores invalidados." };
+  }
+
+  const code = newProtectPairingCode();
+  const { data, error } = await db.rpc("protect_issue_pairing_code", {
+    ...identity, p_hash: protectCredentialHash("pair", code),
+  });
+  if (error?.message === "protect_installation_already_linked") {
+    return { message: "Este estabelecimento já tem uma instalação Protect. Desvincule-a para conectar outro computador." };
+  }
+  if (error || typeof data !== "string") {
+    return { message: "Não foi possível gerar o código. Confira o estabelecimento e tente novamente." };
+  }
+  return { code, expiresAt: data, siteId: site.data };
+}
+
+export async function updateProtectDevice(form: FormData) {
+  const account = await protectAccount();
+  if (!protectInstallationEnabled() || !account.canManage ||
+      form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
+  const site = siteId.safeParse(form.get("site_id"));
+  const device = siteId.safeParse(form.get("device_id"));
+  const operation = z.enum(["rename", "pause_hour", "pause_day", "resume"]).safeParse(form.get("operation"));
+  const deviceName = z.string().trim().min(1).max(80).safeParse(form.get("device_name"));
+  if (!site.success || !device.success || !operation.success ||
+      (operation.data === "rename" && !deviceName.success)) redirect("/protect/central?notice=device_invalid");
+
+  const { data, error } = await createAdminClient().rpc("protect_edit_device", {
+    p_org: account.organizationId, p_site: site.data, p_device: device.data, p_actor: account.userId,
+    p_name: operation.data === "rename" ? deviceName.data : null,
+    p_pause_minutes: { rename: null, pause_hour: 60, pause_day: 1440, resume: 0 }[operation.data],
+  });
+  redirect("/protect/central?notice=" + (!error && data === true ? "device_queued" : "device_failed") + "#equipamentos");
+}
+
+export async function manageProtectNotification(form: FormData) {
+  const account = await protectAccount();
+  const site = siteId.safeParse(form.get("site_id"));
+  const channel = protectAlertChannels.safeParse(form.get("channel"));
+  const operation = z.enum(["enable", "disable", "test"]).safeParse(form.get("operation"));
+  if (!protectInstallationEnabled() || form.get("organization_id") !== account.organizationId ||
+      !site.success || !channel.success || !operation.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
+  const back = (notice: string) => "/protect/central?notice=alerts_" + notice + "&site=" + site.data + "#avisos-protect";
+  const db = createAdminClient();
+  const identity = { p_org: account.organizationId, p_site: site.data, p_user: account.userId, p_channel: channel.data };
+  if (operation.data === "test") {
+    if (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
+    const { data, error } = await db.rpc("protect_queue_test", identity);
+    const result = z.enum(["queued", "rate_limited", "unavailable", "consent_required"]).safeParse(data);
+    redirect(back(!error && result.success ? result.data : "unavailable"));
+  }
+  const { data, error } = await db.rpc("protect_save_notification", { ...identity, p_enabled: operation.data === "enable" });
+  redirect(back(!error && data === true ? "saved" : "consent_required"));
+}
+
+export async function buyProtectNotificationCredits(form: FormData) {
+  const account = await protectAccount();
+  if (!protectInstallationEnabled() || !account.canManage ||
+      form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
+  const site = siteId.safeParse(form.get("site_id"));
+  const request = siteId.safeParse(form.get("request_id"));
+  const pack = z.enum(["assistant_pack_100", "assistant_pack_500", "assistant_pack_2000"]).safeParse(form.get("pack"));
+  if (!site.success || !request.success || !pack.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
+  if (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().some(channel => channel !== "push")) {
+    redirect("/protect/central?notice=alerts_unavailable#avisos-protect");
+  }
+  const { data, error } = await createAdminClient().rpc("protect_buy_credits", {
+    p_org: account.organizationId, p_site: site.data, p_actor: account.userId, p_request: request.data, p_code: pack.data,
+  });
+  const order = siteId.safeParse(data);
+  redirect(!error && order.success ? "/protect/central?order=" + order.data : "/protect/central?notice=alerts_purchase_failed#avisos-protect");
+}

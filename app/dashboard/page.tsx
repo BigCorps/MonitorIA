@@ -17,6 +17,8 @@ import {
   eventTypeLabel,
 } from "@/src/lib/event-labels";
 import { DashboardSidebar } from "./dashboard-sidebar";
+import { ProtectDashboardCard } from "@/app/protect/ProtectDashboardCard";
+import { protectCommercialEnabled } from "@/src/protect/release";
 import { EventsRealtimeRefresh } from "./events/events-realtime-refresh";
 import { AgentStorageWarning } from "./agent-storage-warning";
 import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
@@ -101,6 +103,10 @@ export default async function DashboardPage({ searchParams }: Props) {
     getFirstRunStatusAction(),
     getVipProjectForOrganization(organization.id),
   ]);
+
+  if (protectCommercialEnabled() && organization.slug === `protect-${organization.id}` && cameras.length === 0 && !vipProject) {
+    redirect("/protect/central");
+  }
 
   if (firstRun.stage < 5) {
     const intake = readOnboardingIntake(user.user_metadata);
@@ -195,6 +201,8 @@ export default async function DashboardPage({ searchParams }: Props) {
             Abrir monitoramento →
           </Link>
         </header>
+
+        <ProtectDashboardCard organizationId={organization.id} />
 
         {message ? (
           <div

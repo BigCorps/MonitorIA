@@ -3,12 +3,29 @@ import { updateSession } from "@/src/lib/supabase/proxy";
 import { appConfig } from "@/src/lib/app-config";
 import { vipConfig } from "@/src/vip/config";
 
+const protectPilotHost = "monitoria-protect-casa-verde.vercel.app";
+
 export async function proxy(request: NextRequest) {
   const hostname = request.nextUrl.hostname.toLowerCase();
   const pathname = request.nextUrl.pathname;
+  if (hostname === protectPilotHost) {
+    const pair = pathname === "/api/protect/pilot/pair" && ["GET", "POST"].includes(request.method);
+    const push = pathname === "/api/protect/pilot/push" && request.method === "POST";
+    if (process.env.VERCEL_ENV === "preview" && (pair || push)) return NextResponse.next();
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (/^\/(?:_next\/(?:static|image)|favicon\.ico|manifest\.webmanifest|\.well-known\/assetlinks\.json)/.test(pathname) ||
+      /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname)) return NextResponse.next();
+
   const isMain = hostname === appConfig.domain;
   const isVip = hostname === vipConfig.domain;
   const isPreview = hostname.endsWith(".vercel.app");
+  if (process.env.VERCEL_ENV === "production" &&
+      ((pathname.startsWith("/api/protect/installation/") && !isMain) ||
+       ((pathname === "/protect" || pathname.startsWith("/protect/")) && !isMain && !isVip))) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
   const isLocal =
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
@@ -85,8 +102,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|\\.well-known/assetlinks\\.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
-  ],
+  matcher: ["/:path*"],
 };
-

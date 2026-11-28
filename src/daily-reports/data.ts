@@ -8,6 +8,8 @@ import {loadPdvMonitoringSales,isPdvDifferenceCandidate,type PdvMonitoringSale} 
 import {planPdvSaleClipParts,pdvSaleClipCompleteness} from "@/src/pdv-legal/sale-clip-plan";
 import {aggregateReportEvents,aggregateReportSales,reportLocalDay,previousReportDay,type ReportSale} from "./aggregate";
 import {isReportDate} from "./links";
+import {protectInstallationEnabled} from "@/src/protect/installation";
+import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
 const DAY=86400_000, MAX_EVENTS=10000;
 type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
@@ -56,7 +58,7 @@ export async function loadDailyReport(scope:Scope){
  const actor=await requirePushActor();
  const organization=await getCurrentOrganization(actor.userId);
  if(!organization||organization.id!==actor.organizationId||scope.org&&scope.org!==organization.id)return null;
- return loadOrganizationDailyReport(organization,scope,await createClient());
+ return loadOrganizationDailyReport(organization,scope,await createClient(),"session");
 }
 /** Internal cron-only entry, no caller-controlled organization from HTTP. */
 async function loadReportWindow(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,rolling=false){
@@ -147,10 +149,18 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  }
  return {empty:false as const,organization,day,sites,cameras:visible,selected,rights,now,from,to,timezone,configuredIds,fiscalIds,fiscalCameraIds,pdv,bindings,fiscalFilter,matchedBindings,reportCameraIds,conventional,events,eventComplete};
 }
-export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>){
+export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,protectAccess?:"session"|"worker"){
  const window=await loadReportWindow(organization,scope,client);
  if(!window)return null;
- if(window.empty)return {organization,day:window.day,sites:window.sites,cameras:window.cameras,report:null};
+ const protectAllowed=protectAccess&&protectInstallationEnabled()&&!scope.camera&&!scope.branch&&!scope.terminal;
+ const protectPromise=protectAllowed
+   ? Promise.resolve(client.rpc(protectAccess==="worker"?"protect_daily_report_internal":"protect_daily_report",
+      {p_org:organization.id,p_site:scope.site??null,p_date:window.day.date})).then(({data,error})=>{
+       const parsed=protectDailyReport.safeParse(data);
+       return !error&&parsed.success?{sites:parsed.data,failed:false}:{sites:[],failed:true};
+      }).catch(()=>({sites:[],failed:true}))
+   : Promise.resolve({sites:[],failed:false});
+ if(window.empty)return {organization,day:window.day,sites:window.sites,cameras:window.cameras,protect:await protectPromise,report:null};
  const {day,sites,cameras:visible,selected,rights,now,from,to,timezone,configuredIds,fiscalIds,fiscalCameraIds,pdv,bindings,fiscalFilter,matchedBindings,reportCameraIds,conventional,events,eventComplete}=window;
  // Current health observations and capture sessions are not continuous guarantees;
  // until the hourly coverage source is verified, absence of events remains unknown.
@@ -188,7 +198,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
  }
- return {organization,day,sites,cameras:visible,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
+ return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
   fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }
 

@@ -10,6 +10,7 @@ import { EMPTY_SOURCE_CONTEXT } from "@/src/lib/source-mode";
 import { DashboardSourceProvider } from "@/app/dashboard/dashboard-source-context";
 import { DashboardSidebarClient } from "@/app/dashboard/dashboard-sidebar-client";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
+import { protectDashboardLink } from "@/app/protect/commercial";
 import "./vip-shared-theme.css";
 import styles from "./vip-dashboard.module.css";
 
@@ -51,6 +52,7 @@ export default async function VipDashboardLayout({ children }: Readonly<{ childr
           active="overview"
           variant="vip"
           preview={Boolean(eligiblePreview)}
+          protectLink={await protectDashboardLink(organization.id)}
         />
         <section className={styles.main}>
         {eligiblePreview ? (

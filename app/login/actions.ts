@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { protectPreviewAuthOrigin } from "@/src/protect/installation";
 import {
   createClient,
 } from "@/src/lib/supabase/server";
@@ -481,6 +483,11 @@ export async function sendMagicLink(
   const next = normalizeNextPath(
     formData.get("next"),
   );
+  const protectOrigin = protectPreviewAuthOrigin(next);
+  if (protectOrigin && (await headers()).get("origin") !== protectOrigin) {
+    authError("Abra o endereço autorizado do Protect para receber o link.", next);
+  }
+  const callback = new URL(authCallbackUrl(next));
 
   if (!email) {
     authError(
@@ -496,7 +503,7 @@ export async function sendMagicLink(
       email,
       options: {
         emailRedirectTo:
-          authCallbackUrl(next),
+          protectOrigin ? new URL(callback.pathname + callback.search, protectOrigin).toString() : callback.toString(),
         shouldCreateUser: false,
       },
     });

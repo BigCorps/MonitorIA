@@ -1,0 +1,62 @@
+﻿function Find-ProtectMatch($Before, $Disconnected, $After, $Restarted) {
+    $candidates = @($Before.Keys | Where-Object {
+        -not $Disconnected.ContainsKey($_)
+    })
+    if ($candidates.Count -ne 1) { return }
+    $id = $candidates[0]
+    if ($After.ContainsKey($id) -and $Restarted.ContainsKey($id) -and ([Convert]::ToByte($id.Substring(0, 2), 16) -band 3) -eq 0) {
+        return $id
+    }
+}
+
+function Find-ProtectBatchCandidates($Before, $Disconnected, $Returned, $Confirmed, [string[]]$Registered) {
+    foreach ($id in ($Before.Keys | Sort-Object)) {
+        if ($id -in $Registered -or $Disconnected.ContainsKey($id) -or
+            -not $Returned.ContainsKey($id) -or -not $Confirmed.ContainsKey($id)) { continue }
+        if (([Convert]::ToByte($id.Substring(0, 2), 16) -band 3) -ne 0) { continue }
+        [pscustomobject]@{ id = $id; address = $Confirmed[$id] }
+    }
+}
+
+function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [int]$AbsentAfter = 60) {
+    if (-not $Healthy) {
+        $State.status = 'unknown'
+        $State.missingSince = $null
+        $State.hits = 0
+        return
+    }
+    if ($Seen) {
+        $State.missingSince = $null
+        $State.hits++
+        if ($State.hits -ge 2) {
+            $previous = $State.status
+            $State.status = 'connected'
+            if ($State.alerted) {
+                $State.alerted = $false
+                return 'returned'
+            }
+            if ($previous -ne 'connected') { return 'presence_reconfirmed' }
+        }
+        return
+    }
+    $State.hits = 0
+    if ($null -eq $State.missingSince) { $State.missingSince = $Now }
+    $elapsed = $Now - $State.missingSince
+    if ($elapsed -ge $AbsentAfter) {
+        $State.status = 'absent'
+        if (-not $State.alerted) {
+            $State.alerted = $true
+            return 'absent'
+        }
+    } elseif ($elapsed -ge 15 -and $State.status -ne 'checking') {
+        $State.status = 'checking'
+        return 'checking'
+    }
+}
+
+function Save-Json($Value, [string]$Path) {
+    $temporary = "$Path.$PID.tmp"
+    [IO.File]::WriteAllText($temporary, (ConvertTo-Json $Value -Depth 8), [Text.UTF8Encoding]::new($false))
+    if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, [NullString]::Value) }
+    else { [IO.File]::Move($temporary, $Path) }
+}

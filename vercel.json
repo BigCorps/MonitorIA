@@ -62,6 +62,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/protect",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/pdv-monitoring",
       "schedule": "* * * * *"
     },

@@ -8,6 +8,7 @@ import {addDaysToDateOnly} from "@/src/lib/event-search-data";
 import {DashboardSidebar} from "../../dashboard-sidebar";
 import styles from "../avisos.module.css";
 import reportStyles from "./reports.module.css";
+import {ProtectReport} from "./protect-report";
 export const metadata={title:"Relatórios",robots:{index:false,follow:false,noarchive:true}};
 export const dynamic="force-dynamic";
 const scalar=(value:string|string[]|undefined)=>typeof value==="string"?value:undefined;
@@ -17,7 +18,7 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
  const scope={date:scalar(raw.date),site:scalar(raw.site),camera:scalar(raw.camera),org:scalar(raw.org),branch:scalar(raw.branch),terminal:scalar(raw.terminal)};
  const data=await loadDailyReport(scope).catch(()=>null);
  if(!data)return <main className="dashboard-shell"><section className="dashboard-content"><h1>Relatório indisponível</h1><p>Selecione a empresa correta em Avisos e tente novamente.</p>{scope.org&&/^[0-9a-f-]{36}$/i.test(scope.org)&&scope.date&&isReportDate(scope.date)?<form action={selectReportOrganization}><input type="hidden" name="org" value={scope.org}/><input type="hidden" name="date" value={scope.date}/><button type="submit" className="panel-secondary-action">Selecionar empresa do relatório</button></form>:null}<Link href="/dashboard/avisos">Voltar para Avisos</Link></section></main>;
- const {organization,day,report,sites,cameras}=data;
+ const {organization,day,report,sites,cameras,protect}=data;
  const [prefs,history]=await Promise.all([getDailyReportPreferences(organization.id).catch(()=>null),getDailyReportHistory(organization.id).catch(()=>[])]);
  const money=(cents:number|null)=>cents===null?"Indisponível":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100);
  const clock=(iso:string|null)=>iso?new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",timeZone:day.timezone}).format(new Date(iso)):"Não confirmado";
@@ -36,7 +37,7 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
     <input type="hidden" name="org" value={organization.id}/>
     <label className={styles.field}>Data<input type="date" name="date" defaultValue={day.date} required/></label>
     <label className={styles.field}>Estabelecimento<select name="site" defaultValue={scope.site??""}><option value="">Todos</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-    <label className={styles.field}>Câmera<select name="camera" defaultValue={scope.camera??""}><option value="">Todas</option>{cameras.filter(c=>!scope.site||c.site_id===scope.site).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+    {cameras.length>0&&<label className={styles.field}>Câmera<select name="camera" defaultValue={scope.camera??""}><option value="">Todas</option>{cameras.filter(c=>!scope.site||c.site_id===scope.site).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
     {report?.bindings.length?<><label className={styles.field}>Filial PDV<select name="branch" defaultValue={scope.branch??""}><option value="">Todas</option>{[...new Set(report.bindings.map(b=>b.branchCode))].map(b=><option key={b} value={b}>{b}</option>)}</select></label><label className={styles.field}>Terminal PDV<select name="terminal" defaultValue={scope.terminal??""}><option value="">Todos</option>{[...new Map(report.bindings.filter(b=>!scope.branch||b.branchCode===scope.branch).map(b=>[b.terminalId,b])).values()].map(b=><option key={b.terminalId} value={b.terminalId}>{b.label}</option>)}</select></label></>:null}
     <button className="panel-secondary-action" type="submit">Consultar</button>
    </form><div className={styles.ruleActions}><Link href={link(addDaysToDateOnly(day.date,-1))}>Dia anterior</Link><Link href={link(addDaysToDateOnly(day.date,1))}>Dia seguinte</Link></div></section>
@@ -51,7 +52,8 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
     </form>:<p>Preferências temporariamente indisponíveis.</p>}
     {raw.saved==="1"?<p role="status">Preferências salvas.</p>:null}
    </section>
-   {!report?<section className={styles.notice}>Não há dados autorizados disponíveis para esse dia e filtro.</section>:<>
+   <ProtectReport sites={protect.sites} failed={protect.failed}/>
+   {!report?(protect.sites.length||protect.failed?null:<section className={styles.notice}>Não há dados autorizados disponíveis para esse dia e filtro.</section>):<>
     {report.conventionalCount>0?<section className={styles.card}><h2>Operação</h2><div className={styles.overview}>
       <article><span>Acontecimentos registrados</span><strong>{report.eventComplete?report.operational.totalEvents:"Indisponível"}</strong></article>
       <article><span>Câmeras convencionais no escopo</span><strong>{report.conventionalCount}</strong></article>
