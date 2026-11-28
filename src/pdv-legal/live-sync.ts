@@ -71,6 +71,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
       beforeRequest:requireLease,
       reserveRequestSlot:input.reserveGlobalSlot,
       request:input.request,
+      allowUnpagedFallback:true,
     });
     const batch=await preparePdvLegalBatch({
       organizationId:input.organizationId,

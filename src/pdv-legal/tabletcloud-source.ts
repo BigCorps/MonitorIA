@@ -14,6 +14,7 @@ export function createTabletCloudSource(input: Readonly<{
   credentials: TabletCloudCredentials;
   beforeRequest(): Promise<void>; reserveRequestSlot(): Promise<void>;
   request?: typeof fetch;
+  allowUnpagedFallback?: boolean;
 }>): PdvBatchSource {
   if (!input.organizationId || input.organizationId !== input.authorizedOrganizationId ||
       !input.supplierScopeVerified || !/^[1-9]\d{0,9}$/.test(input.branchId) ||
@@ -31,7 +32,7 @@ export function createTabletCloudSource(input: Readonly<{
     beforeRequest: input.beforeRequest,
     async list(window, branch, cursor) {
       if (branch !== branchId) throw new Error("pdv_batch_branch_or_key_invalid");
-      const page = await withPdvToken(lease, token => readTabletCloudSalesPage(token, window, branch, cursor, timeZone, request));
+      const page = await withPdvToken(lease, token => readTabletCloudSalesPage(token, window, branch, cursor, timeZone, request, input.allowUnpagedFallback===true));
       return { ...page, references: page.references.filter(ref => terminals.has(ref.terminalId)) };
     },
     async details(ref) {

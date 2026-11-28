@@ -144,3 +144,16 @@ test("exhausted batch recovery preserves the non-null retry timestamp",async()=>
   assert.match(source,/\.update\(\{state:"prepared",failure_code:null,retry_after:now\.toISOString\(\)\}\)/);
   assert.doesNotMatch(source,/retry_after:null/);
 });
+
+test("unpaged fallback consumes an additional budget slot and commits only verified details",async()=>{
+  const f=fixture();let paged=0,unpaged=0,calls=0;
+  const request:typeof fetch=async(input,init)=>{
+    calls++;const path=new URL(String(input)).pathname;
+    if(/^\/cupom\/get\/1\//.test(path)){paged++;return new Response("generic failure",{status:400});}
+    if(path.startsWith("/cupom/get/")){unpaged++;return Response.json([{loja_id:37766,venda_id:17,terminal_id:term}]);}
+    return f.args.request(input,init);
+  };
+  assert.deepEqual(await executeTabletCloudSyncBatch({...f.args,request}),{status:"committed",salesStored:1});
+  assert.equal(paged,1);assert.equal(unpaged,1);assert.equal(calls,4);assert.equal(f.metrics().reserved,4);
+  assert.equal(f.metrics().commits,1);
+});

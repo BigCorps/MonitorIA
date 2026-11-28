@@ -136,3 +136,20 @@ test("provider 400 diagnostics emit only safe categories, never raw messages",as
     assert.equal(await classifyTabletCloudBadRequest(new Response(body,{status:400})),expected);
   }
 });
+
+test("official unpaged fallback after first-page 400 preserves scope and refuses truncation",async()=>{
+  const paths:string[]=[];
+  const read=(rows:unknown,cursor:string|null=null,status=400,body="generic error",enabled=true)=>readTabletCloudSalesPage("SYNTHETIC",window,"37766",cursor,"America/Sao_Paulo",(async(url)=>{
+    const path=new URL(String(url)).pathname;paths.push(path);
+    return /^\/cupom\/get\/\d+\//.test(path)?new Response(body,{status}):Response.json(rows);
+  }) as typeof fetch,enabled);
+  assert.deepEqual(await read([raw]),{references:[ref],nextCursor:null});
+  assert.equal(paths.length,2);
+  assert.equal(paths[1],paths[0].replace("/get/1/","/get/"));
+  await assert.rejects(()=>read(Array.from({length:100},()=>raw)),/page_invalid/);
+  await assert.rejects(()=>read([{...raw,loja_id:37651}]),/branch/);
+  paths.length=0;await assert.rejects(()=>read([raw],"2"),/pdv_read_failed/);assert.equal(paths.length,1);
+  paths.length=0;await assert.rejects(()=>read([raw],null,403),/pdv_auth_rejected/);assert.equal(paths.length,1);
+  paths.length=0;await assert.rejects(()=>read([raw],null,400,"Filial inválida"),/pdv_read_failed/);assert.equal(paths.length,1);
+  paths.length=0;await assert.rejects(()=>read([raw],null,400,"generic error",false),/pdv_read_failed/);assert.equal(paths.length,1);
+});

@@ -50,6 +50,9 @@ export async function classifyTabletCloudBadRequest(result: Response): Promise<s
     return "unclassified_body";
   }catch{return "body_unavailable";}
 }
+class TabletCloudHttpFailure extends Error {
+  constructor(message:string, readonly status:number, readonly diagnostic:string) { super(message); }
+}
 async function response(request: typeof fetch, path: string, init: RequestInit): Promise<unknown> {
   let result: Response;
   try {
@@ -64,11 +67,11 @@ async function response(request: typeof fetch, path: string, init: RequestInit):
     const diagnostic = result.status === 400 && endpoint === "sale_list"
       ? await classifyTabletCloudBadRequest(result) : "not_inspected";
     console.warn("pdv_provider_http_failure", { endpoint, status: result.status, diagnostic });
-    throw new Error(result.status === 401 ?
+    throw new TabletCloudHttpFailure(result.status === 401 ?
       (path === "/token" ? "pdv_auth_rejected" : "pdv_token_expired") :
       result.status === 403 || (path === "/token" && result.status === 400) ? "pdv_auth_rejected" :
       result.status === 429 ? "pdv_rate_limited" : result.status >= 500 || result.status === 408 || result.status === 425
-        ? "pdv_provider_unavailable" : "pdv_read_failed");
+        ? "pdv_provider_unavailable" : "pdv_read_failed", result.status, diagnostic);
   }
   try { return await result.json() as unknown; } catch { throw new Error("pdv_payload_invalid"); }
 }
@@ -153,9 +156,29 @@ export function tabletCloudSalesPath(window: SyncWindow, branchId: string, curso
   return `/cupom/get/${page}/${encodeURIComponent(localDate(window.from, verifiedTimeZone))}/${encodeURIComponent(localDate(window.to, verifiedTimeZone))}/${branchId}`;
 }
 export async function readTabletCloudSalesPage(token: string, window: SyncWindow, branchId: string,
-  cursor: string | null, verifiedTimeZone: string, request: typeof fetch = fetch): Promise<PdvListingPage> {
+  cursor: string | null, verifiedTimeZone: string, request: typeof fetch = fetch,
+  allowUnpagedFallback = false): Promise<PdvListingPage> {
   const page = Number(cursor ?? "1");
-  const row = record(await response(request, tabletCloudSalesPath(window, branchId, cursor, verifiedTimeZone), get(token)));
+  const path=tabletCloudSalesPath(window,branchId,cursor,verifiedTimeZone);
+  let payload:unknown;
+  try{payload=await response(request,path,get(token));}
+  catch(error){
+    if(!allowUnpagedFallback || page!==1 || !(error instanceof TabletCloudHttpFailure) ||
+      error.status!==400 || ["auth_or_permission","branch_or_scope","rate_limit_message"].includes(error.diagnostic))throw error;
+    // Official same-provider route, same exact authorized interval and branch.
+    // No fallback after a partial page sequence. A capped response is not complete.
+    const fallbackPath=path.replace(/^\/cupom\/get\/1\//,"/cupom/get/");
+    const fallback=await response(request,fallbackPath,get(token));
+    if(!Array.isArray(fallback)||fallback.length>=100)throw new Error("pdv_batch_page_invalid");
+    const references=fallback.map(value=>{
+      const sale=record(value);
+      if(id(sale.loja_id)!==branchId)throw new Error("pdv_batch_branch_or_key_invalid");
+      return {vendaId:id(sale.venda_id),branchId,terminalId:mac(sale.terminal_id)};
+    });
+    console.info("pdv_unpaged_fallback_ok",{references:references.length});
+    return {references,nextCursor:null};
+  }
+  const row=record(payload);
   if (row.current_page !== page || !Number.isInteger(row.total_pages) || (row.total_pages as number) < 0 ||
       (row.total_pages as number) > 99999 || ((row.total_pages as number) < page && !(page === 1 && row.total_pages === 0)) ||
       !Array.isArray(row.data) || row.data.length > 100 || row.total_on_this_page !== row.data.length ||
