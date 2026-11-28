@@ -430,7 +430,7 @@ Add-Button 'Iniciar / reiniciar' 420 123 {
     } catch { Show-Result $_.Exception.Message }
 }
 
-$linkButtonLabel = if ($commercialApi) { 'Conectar local' } else { 'Testar aviso' }
+$linkButtonLabel = if ($commercialApi) { 'Vincular conta' } else { 'Testar aviso' }
 $testButton = Add-Button $linkButtonLabel 551 104 {
     if ($commercialApi) {
         try {
@@ -487,8 +487,10 @@ $reconnect.Add_Click({
 })
 if (-not $commercialApi) { $testButton.ContextMenuStrip = $pairingMenu }
 
-Add-Button 'Salvar diagnóstico' 663 140 {
+$diagnosticButton = Add-Button '▤' 755 48 {
     try {
+        $confirmation = [Windows.Forms.MessageBox]::Show('Deseja salvar um relatório de diagnóstico para enviar ao suporte MonitorIA? O arquivo será salvo neste computador e não será enviado automaticamente.', 'Diagnóstico de suporte', [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Question)
+        if ($confirmation -ne [Windows.Forms.DialogResult]::Yes) { return }
         $dialog = [Windows.Forms.SaveFileDialog]::new()
         $dialog.Filter = 'Diagnóstico JSON (*.json)|*.json'
         $dialog.FileName = 'MonitorIA-Protect-diagnostico.json'
@@ -531,6 +533,10 @@ Add-Button 'Salvar diagnóstico' 663 140 {
         Show-Result 'Diagnóstico salvo.'
     } catch { Show-Result $_.Exception.Message }
 }
+
+$diagnosticButton.AccessibleName = 'Salvar diagnóstico para suporte'
+$diagnosticTip = [Windows.Forms.ToolTip]::new()
+$diagnosticTip.SetToolTip($diagnosticButton, 'Salvar diagnóstico para suporte')
 
 $deviceMenu = [Windows.Forms.ContextMenuStrip]::new()
 $configure = $deviceMenu.Items.Add('Editar equipamento')
