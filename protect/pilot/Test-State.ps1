@@ -14,6 +14,9 @@ Assert-Equal (Find-ProtectMatch $one $one $one $one) $null 'Never disappeared'
 Assert-Equal (Find-ProtectMatch $one @{} $one @{}) $null 'Identifier changed after restart'
 $privateAddress = @{ '02-01-02-03-04-05' = 'before' }
 Assert-Equal (Find-ProtectMatch $privateAddress @{} $privateAddress $privateAddress) $null 'Locally administered address'
+Assert-Equal (Find-ProtectMatch $privateAddress @{} $privateAddress $privateAddress -AllowStablePrivate) '02-01-02-03-04-05' 'Private address stable across disconnect and reboot'
+Assert-Equal (Find-ProtectMatch $privateAddress @{} $privateAddress @{} -AllowStablePrivate) $null 'Private address changed after reboot'
+
 
 $state = @{ status = 'unknown'; missingSince = $null; hits = 0; alerted = $false }
 Update-ProtectState $state $true $true 0

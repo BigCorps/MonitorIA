@@ -81,6 +81,8 @@ export default async function ProtectCentral({
 }: {
   searchParams: Promise<{ order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string }>;
 }) {
+  const query = await searchParams;
+  const recoveryPath = query.step === "install" ? "/protect/central?step=install" : "/protect/central";
   let account;
   try {
     account = await protectAccount(false);
@@ -88,9 +90,9 @@ export default async function ProtectCentral({
     if (!(error instanceof PushAccessError)) throw error;
     if (error.message === "authentication_required" || error.message === "auth_unavailable") return <main className={styles.shell}><section className={styles.section}>
       <h1>Central Protect</h1><p>Não foi possível validar sua sessão. Para evitar redirecionamentos repetidos, entre novamente ou atualize a página.</p>
-      <Link className={styles.primary} href="/login?next=%2Fprotect%2Fcentral">Entrar na conta</Link>
+      <Link className={styles.primary} href={"/login?" + new URLSearchParams({ next: recoveryPath })}>Entrar na conta</Link>
       <form action="/auth/signout" method="post"><button type="submit">Encerrar sessão e entrar novamente</button></form>
-      <p><Link href="/protect/central" prefetch={false}>Tentar novamente</Link></p>
+      <p><Link href={recoveryPath} prefetch={false}>Tentar novamente</Link></p>
     </section></main>;
     if (error.message === "organization_required") return <main className={styles.shell}><section className={styles.section}>
       <h1>Central Protect</h1><p>Não foi possível selecionar um estabelecimento da sua conta. Confira seu cadastro ou entre novamente.</p>
@@ -106,7 +108,6 @@ export default async function ProtectCentral({
       <h1>Central Protect</h1><p>{hint}</p><Link className={styles.primary} href="/dashboard">Abrir minha conta</Link>
     </section></main>;
   }
-  const query = await searchParams;
   const chosenOrder = z.string().uuid().safeParse(query.order);
   const { supabase, organizationId, canManage } = account;
   const canStartCameras = canManage && (await protectEntryDestination(supabase, "/dashboard")) === "/protect/central";
@@ -197,7 +198,9 @@ export default async function ProtectCentral({
   const returningToOrder = !!order && (selectedOrder.data != null || charge.data?.status !== "closed_unpaid");
   const hasRegisteredEquipment = devices.data?.some(device => installationBySite.get(device.site_id) === device.installation_id) ?? false;
   const setupStep = !installationBySite.size ? 0 : !hasRegisteredEquipment ? 1 : 2;
-  const suggestedStep = returningToOrder ? 4 : setupStep;
+  const waitingForExpiredPix = charge.data?.status === "pending" && pixExpiry <= now;
+  const recoverInstallation = setupStep === 0 && !selectedOrder.data && waitingForExpiredPix;
+  const suggestedStep = returningToOrder && !recoverInstallation ? 4 : setupStep;
   const latestAvailableStep = returningToOrder ? 4 : setupStep === 2 ? 3 : setupStep;
   const stepIndex = requestedStep < 0 ? suggestedStep : Math.min(requestedStep, latestAvailableStep);
   const step = onboardingSteps[stepIndex];
@@ -250,6 +253,10 @@ export default async function ProtectCentral({
           <p>Consulte a assinatura de cada estabelecimento e prepare uma contratação ou renovação agrupada.</p>
         </>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
+        {onboarding && step.key === "install" && waitingForExpiredPix && <p className={styles.notice}>
+          Você já pode configurar seus aparelhos. O banco ainda está conferindo o Pix vencido.{" "}
+          <Link href={stepHref(4)}>Consultar cobrança anterior</Link>
+        </p>}
         {showOrder && order && <section className={styles.card}>
           <h2>{order.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.amount_cents)}</h2>
           {!!orderSites.data?.length && <ul className={styles.history}>
@@ -396,7 +403,7 @@ export default async function ProtectCentral({
       </section>}
       {show("identify") && <section className={styles.section}>
         <h2>Opções de identificação no aplicativo</h2>
-
+        {onboarding && hasRegisteredEquipment && <p>No Windows, selecione um aparelho e abra <strong>Configurações → Demonstrar aparelho selecionado</strong> para testar uma desconexão e um retorno antes de contratar.</p>}
         <div className={styles.grid}>
           <article className={styles.card}>
             <h3>Identificar em lote</h3>

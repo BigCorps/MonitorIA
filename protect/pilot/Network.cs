@@ -78,7 +78,7 @@ public static class ProtectNetwork
     private static string[] Resolve(uint index, string source, string[] targets, Scan scan, CancellationToken cancellation, int parallelism)
     {
         var answers = new ConcurrentBag<string>();
-        Parallel.ForEach(targets, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = cancellation }, ip => {
+        Action<string> probe = ip => {
             var origin = Address(source);
             var row = new Neighbor { Address = Address(ip), InterfaceIndex = index, PhysicalAddress = new byte[32] };
             long started = Stopwatch.GetTimestamp();
@@ -94,7 +94,17 @@ public static class ProtectNetwork
             // ERROR_BAD_NET_NAME indicates that Windows received no reply.
             if (result != 0 && result != 67)
                 throw new Win32Exception((int)result);
-        });
+        };
+
+        // A small first group preserves the responsiveness of healthy LANs.
+        // Only background/full discovery asks for up to eight concurrent probes.
+        int initial = parallelism > 4 && targets.Length >= 32 ? 12 : targets.Length;
+        var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, parallelism), CancellationToken = cancellation };
+        Parallel.ForEach(targets.Take(initial), options, probe);
+        for (int offset = initial; offset < targets.Length; offset += 24) {
+            options.MaxDegreeOfParallelism = Math.Min(scan.MeanMilliseconds > 350 ? 8 : 4, parallelism);
+            Parallel.ForEach(targets.Skip(offset).Take(24), options, probe);
+        }
         return answers.ToArray();
     }
 }

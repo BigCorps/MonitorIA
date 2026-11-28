@@ -1,10 +1,12 @@
-﻿function Find-ProtectMatch($Before, $Disconnected, $After, $Restarted) {
+﻿function Find-ProtectMatch($Before, $Disconnected, $After, $Restarted, [switch]$AllowStablePrivate) {
     $candidates = @($Before.Keys | Where-Object {
         -not $Disconnected.ContainsKey($_)
     })
     if ($candidates.Count -ne 1) { return }
     $id = $candidates[0]
-    if ($After.ContainsKey($id) -and $Restarted.ContainsKey($id) -and ([Convert]::ToByte($id.Substring(0, 2), 16) -band 3) -eq 0) {
+    $bits = [Convert]::ToByte($id.Substring(0, 2), 16) -band 3
+    if ($After.ContainsKey($id) -and $Restarted.ContainsKey($id) -and
+        ($bits -eq 0 -or ($AllowStablePrivate -and $bits -eq 2))) {
         return $id
     }
 }
