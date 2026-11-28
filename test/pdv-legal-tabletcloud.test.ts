@@ -129,3 +129,10 @@ test("one-shot discovery connects credentials to authorized branches and observe
   assert.deepEqual(result,[{code:"37766",name:"IDEAL LIFE",terminalIds:[ref.terminalId]}]);
   assert.equal(calls,3);assert.equal(slots,3);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
 });
+
+test("provider 400 diagnostics emit only safe categories, never raw messages",async()=>{
+  const {classifyTabletCloudBadRequest}=await import("../src/pdv-legal/tabletcloud-api");
+  for(const [body,expected] of [["Data inicial inválida SECRET","date_or_interval"],["Nenhum registro encontrado","no_records_message"],["Object reference not set","provider_processing"],["PRIVATE_CUSTOMER","unclassified_body"],["","empty_body"]] as const){
+    assert.equal(await classifyTabletCloudBadRequest(new Response(body,{status:400})),expected);
+  }
+});

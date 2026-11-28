@@ -52,6 +52,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
   const activeLease=lease;
   let leaseLost=false;
   let stage:"provider_read"|"storage_mapping"|"commit"="provider_read";
+  let source: ReturnType<typeof createTabletCloudSource> | undefined;
   async function requireLease(){
     if(!(await input.queue.renew(activeLease))){
       leaseLost=true;
@@ -59,7 +60,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
     }
   }
   try{
-    const source=createTabletCloudSource({
+    source=createTabletCloudSource({
       organizationId:input.organizationId,
       authorizedOrganizationId:input.organizationId,
       branchId:input.branchId,
@@ -99,6 +100,26 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
       organizationId:input.organizationId,branchId:input.branchId,
       batchId:lease.batchId,stage,reason:safeCode,
     });
+    // A stuck historical window must be distinguished from a provider-wide outage.
+    // One read-only page per failed historical attempt; all existing lease and
+    // distributed budget protections apply. Never commit or advance checkpoint here.
+    if(stage==="provider_read" && message==="pdv_read_failed" && source &&
+       Date.now()-Date.parse(lease.window.to)>35*60_000){
+      try{
+        const to=Date.now()-60_000;
+        const probe=await source.list({from:new Date(to-180_000).toISOString(),
+          to:new Date(to).toISOString(),recheck:true},input.branchId,null);
+        console.info("pdv_sync_recent_probe",{organizationId:input.organizationId,
+          branchId:input.branchId,status:"read_ok",references:probe.references.length,
+          hasNextPage:probe.nextCursor!==null});
+      }catch(probeError){
+        const code=probeError instanceof Error && /^pdv_[a-z0-9_]{1,60}$/.test(probeError.message)
+          ? probeError.message : "unclassified";
+        console.warn("pdv_sync_recent_probe",{organizationId:input.organizationId,
+          branchId:input.branchId,status:"read_failed",reason:code});
+      }
+      if(leaseLost)return {status:"lease_lost",salesStored:0};
+    }
     const known=message==="pdv_rate_limited"
       ? {code:"rate_limited" as const,delay:60,status:"retry_queued" as const}
       :message==="pdv_provider_unavailable" || (stage==="provider_read" && message==="pdv_read_failed")

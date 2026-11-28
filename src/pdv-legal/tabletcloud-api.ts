@@ -22,6 +22,34 @@ function mac(value: unknown): string {
   if (typeof value !== "string" || !/^[A-Fa-f0-9]{12}$/.test(value)) throw new Error("pdv_identifier_invalid");
   return value.toUpperCase();
 }
+/** Bounded body read; emit only an allowlisted category, never arbitrary text. */
+export async function classifyTabletCloudBadRequest(result: Response): Promise<string> {
+  try {
+    const reader=result.body?.getReader();
+    if(!reader)return "empty_body";
+    const decoder=new TextDecoder();let body="",size=0;
+    try{
+      while(size<8192){
+        const {value,done}=await reader.read();
+        if(done)break;
+        if(!value)continue;
+        const remaining=8192-size;
+        body+=decoder.decode(value.subarray(0,remaining),{stream:true});
+        size+=Math.min(value.length,remaining);
+      }
+      body+=decoder.decode();
+    }finally{void reader.cancel().catch(()=>{});}
+    const s=body.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    if(!s.trim())return "empty_body";
+    if(/nenhum(a)? (registro|venda|cupom|dado)|no (records|sales|data) found/.test(s))return "no_records_message";
+    if(/data inicial|data final|datainicial|datafinal|intervalo|date.?time|date range|invalid date|periodo/.test(s))return "date_or_interval";
+    if(/token|credencial|unauthorized|autenticacao|access denied|permissao/.test(s))return "auth_or_permission";
+    if(/filial|loja|branch/.test(s))return "branch_or_scope";
+    if(/timeout|timed out|tempo limite|object reference|nullable object|sql exception|erro interno|internal server error|exception/.test(s))return "provider_processing";
+    if(/rate limit|too many requests|limite de requisicoes/.test(s))return "rate_limit_message";
+    return "unclassified_body";
+  }catch{return "body_unavailable";}
+}
 async function response(request: typeof fetch, path: string, init: RequestInit): Promise<unknown> {
   let result: Response;
   try {
@@ -32,7 +60,10 @@ async function response(request: typeof fetch, path: string, init: RequestInit):
   if (!result.ok) {
     const endpoint = path === "/token" ? "token" : path.startsWith("/cupom/getByMac/") ? "sale_detail" :
       path.startsWith("/cupom/get/") ? "sale_list" : "other";
-    console.warn("pdv_provider_http_failure", { endpoint, status: result.status });
+    // Never log the provider's raw body, which may contain fiscal/customer data.
+    const diagnostic = result.status === 400 && endpoint === "sale_list"
+      ? await classifyTabletCloudBadRequest(result) : "not_inspected";
+    console.warn("pdv_provider_http_failure", { endpoint, status: result.status, diagnostic });
     throw new Error(result.status === 401 ?
       (path === "/token" ? "pdv_auth_rejected" : "pdv_token_expired") :
       result.status === 403 || (path === "/token" && result.status === 400) ? "pdv_auth_rejected" :
