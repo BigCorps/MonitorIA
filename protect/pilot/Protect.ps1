@@ -173,14 +173,17 @@ if ($Mode -eq 'Status') {
 
 if ($Mode -ne 'TestPush' -and -not ('ProtectNetwork' -as [type])) { Add-Type -Path "$PSScriptRoot/Network.cs" }
 if ($Mode -in @('Identify', 'Discover', 'Batch')) {
-    $networks = @(Get-NetIPConfiguration | Where-Object {
+    $allNetworks = @(Get-NetIPConfiguration)
+    $networks = @($allNetworks | Where-Object {
         $_.NetAdapter.Status -eq 'Up' -and $_.IPv4Address -and $_.IPv4DefaultGateway
     })
     if ($networks.Count -eq 0) { throw 'Conecte o computador à rede do estabelecimento.' }
     $options = for ($n = 0; $n -lt $networks.Count; $n++) {
         "{0}. {1}" -f ($n + 1), $networks[$n].InterfaceAlias
     }
-    $choice = Read-Host ("Selecione a conexão autorizada:`n" + ($options -join "`n"))
+    $unavailable = @($allNetworks | Where-Object { $_.NetAdapter.Status -ne 'Up' -or -not $_.IPv4Address -or -not $_.IPv4DefaultGateway } | ForEach-Object { $_.InterfaceAlias })
+    $networkHint = if ($unavailable.Count) { "`nConexões não disponíveis para busca: " + ($unavailable -join ', ') + ". Verifique o cabo, a conexão e o roteador." } else { '' }
+    $choice = Read-Host ("Selecione a conexão autorizada:`n" + ($options -join "`n") + $networkHint)
     if ($choice -notmatch '^[1-9][0-9]{0,2}$' -or [int]$choice -gt $networks.Count) { throw 'Conexão inválida.' }
     $network = $networks[[int]$choice - 1]
     $address = @($network.IPv4Address)[0]
@@ -316,7 +319,19 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
 
         $null = Read-Host 'Reconecte todos os aparelhos do lote à mesma rede. Aguarde voltarem à rede e mantenha as telas dos celulares ligadas. Pressione Enter'
         Confirm-Network (Get-Observations @($config.gateway))
-        $returned = Get-Observations @($range) 'Procurando o retorno dos aparelhos'
+        # Prefer previously verified addresses; use a full scan only when a device changed IP.
+        $returned = @{}
+        $returnAddresses = @($missing | ForEach-Object { $before[$_] })
+        for ($try = 0; $try -lt 3; $try++) {
+            $Cancellation.ThrowIfCancellationRequested()
+            $sample = Get-Observations $returnAddresses 'Aguardando o retorno dos aparelhos'
+            foreach ($id in $sample.Keys) { $returned[$id] = $sample[$id] }
+            if (@($missing | Where-Object { -not $returned.ContainsKey($_) }).Count -eq 0) { break }
+            if ($try -lt 2) { if ($Cancellation.WaitHandle.WaitOne(2000)) { $Cancellation.ThrowIfCancellationRequested() } }
+        }
+        if (@($missing | Where-Object { -not $returned.ContainsKey($_) }).Count) {
+            $returned = Get-Observations @($range) 'Procurando aparelhos que mudaram de endereço'
+        }
         Confirm-Network (Get-Observations @($config.gateway))
         $returnedAddresses = @($missing | Where-Object { $returned.ContainsKey($_) } | ForEach-Object { $returned[$_] })
         $confirmed = @{}
@@ -326,7 +341,13 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         Confirm-Network (Get-Observations @($config.gateway))
         $candidates = @(Find-ProtectBatchCandidates $before $off $returned $confirmed $registered)
         $attempt.returned = $candidates.Count
+        $attempt.returnObserved = @($missing | Where-Object { $returned.ContainsKey($_) -and $confirmed.ContainsKey($_) }).Count
+        $attempt.privateIdentifiers = @($missing | Where-Object { $returned.ContainsKey($_) -and $confirmed.ContainsKey($_) -and (([Convert]::ToByte($_.Substring(0, 2), 16) -band 3) -ne 0) }).Count
         if ($candidates.Count -ne [int]$expected) {
+            if ($attempt.privateIdentifiers -gt 0) {
+                Set-IdentificationResult 'batch_private_identifier'
+                throw 'Um ou mais aparelhos usam um endereço de rede privado. Para testar nesta rede autorizada, use o endereço MAC do aparelho nas configurações do Wi-Fi ou escolha outros aparelhos. Não altere essa configuração em redes públicas.'
+            }
             Set-IdentificationResult 'batch_return_ambiguous'
             throw 'Não foi possível confirmar o retorno de todo o lote com identificadores estáveis. Confira a conexão dos aparelhos e repita.'
         }
