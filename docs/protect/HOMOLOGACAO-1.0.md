@@ -7,7 +7,8 @@ A branch `feature/monitoria-protect` contém a publicação candidata. As rotas 
 | Etapa | Evidência |
 | --- | --- |
 | Windows PowerShell 5.1 | O Downloads validou instalação, inicialização, tarefa oculta, pareamento DPAPI, fixtures de inventário e eventos e atualização com a janela anterior aberta. [Execução](https://github.com/BigCorps/MonitorIA-Downloads/actions/runs/46102279685) |
-| Candidato qualificado | Arquivo 1.0.0 compilado do commit `ddfbe813e9f876c7e3ede49e1ac29993a35dd803`, preservado criptografado com o manifesto interno. [Artefato no Downloads](https://github.com/BigCorps/MonitorIA-Downloads/actions/runs/46102279685/artifacts/15245519083) |
+| Candidato qualificado | Arquivo 1.0.0 compilado do commit `ddfbe813e9f876c7e3ede49e1ac29993a35dd803`, preservado criptografado com o manifesto interno. O SHA-256 do executável sem assinatura é `263d80c052ded7809fad1b8fe0044706d1e12728cb9594f92e81337aae9af705`. [Artefato no Downloads](https://github.com/BigCorps/MonitorIA-Downloads/actions/runs/46102279685/artifacts/15245519083) |
+| Assinatura | A pré-verificação privada terminou antes de executar as etapas de credenciais. [Execução privada](https://github.com/BigCorps/MonitorIA/actions/runs/46102319806) |
 | Preview web | A Vercel bloqueou a implantação na etapa de colaboração da equipe, antes do build. [Implantação bloqueada](https://vercel.com/ithiels-projects/monitoria/4gxEnHWKrT6RsBoP1Ujh7aMcVbGA) |
 
 O artefato qualificado é interno e ainda não possui assinatura. O workflow de assinatura no repositório privado valida o resultado da execução, o digest do arquivo criptografado, o commit, o destino embarcado e o SHA-256 do executável. A assinatura SSL.com exige os vínculos privados existentes. O workflow faz uma segunda instalação do pacote assinado e verifica Authenticode e carimbo de tempo antes de guardar uma cópia criptografada e um rascunho privado.

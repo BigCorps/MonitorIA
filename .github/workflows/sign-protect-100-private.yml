@@ -58,6 +58,7 @@ jobs:
           test "$(cat source.sha)" = "$MONITORIA_SOURCE_SHA"
           test "$(cat endpoint.txt)" = "$PROTECT_API"
           sha256sum --check candidate.sha256
+          printf '%s  MonitorIA-Protect-1.0.0-Setup.exe\n' '263d80c052ded7809fad1b8fe0044706d1e12728cb9594f92e81337aae9af705' | sha256sum --check
           mv MonitorIA-Protect-1.0.0-Setup.exe ..
           cd ..
           rm -rf approved.zip recovered
