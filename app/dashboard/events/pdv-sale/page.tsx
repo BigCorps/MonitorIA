@@ -129,7 +129,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.stats}>
      <div><span>Unidades do caixa</span><strong>{units(sale.registeredUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
-     <div><span>Possíveis produtos nas imagens</span><strong>{visual?.comparison?.possibleItems??"—"}</strong></div>
+     <div><span>{visual?.simultaneousVisibleItems!=null?"Produtos visíveis simultaneamente (estimativa)":"Possíveis produtos nas imagens"}</span><strong>{visual?.simultaneousVisibleItems??visual?.comparison?.possibleItems??"—"}</strong></div>
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
     </div>
    </section>
@@ -139,8 +139,9 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><span>CONFERÊNCIA AUTOMÁTICA · ESTIMATIVA</span><h2>{visual?.comparison?.title??"Conferência ainda não disponível"}</h2></div>
     </div>
     <p>{visual?.comparison?.summary??"Aguardando a análise das imagens da venda."}</p>
+    {visual?.simultaneousVisibleItems!=null?<p><strong>Estimativa independente: {visual.simultaneousVisibleItems} produto(s) simultaneamente visível(is) no balcão.</strong> O número é o maior observado em quadros corroborados, não uma soma dos vídeos nem confirmação de entrega.</p>:null}
     {visual?.comparison?.recommendVideo?<p className={styles.caution}>As quantidades podem estar incompletas. Veja o vídeo para esclarecer, antes de considerar uma divergência real.</p>:
-     <p className={styles.footnote}>A contagem visual é uma estimativa de trajetórias de objetos, não uma verificação certificada de produtos.</p>}
+     <p className={styles.footnote}>A contagem por trajetórias e a estimativa de produtos simultaneamente visíveis são independentes. Nenhuma comprova entrega.</p>}
    </section>
 
    <section className={styles.panel} aria-label="Registros visuais da venda">

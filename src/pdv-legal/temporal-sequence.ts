@@ -30,6 +30,7 @@ export const pdvTemporalObservationSchema=z.object({
  version:z.literal(1),sessionActivity:z.enum(["checkout","abandoned","uncertain"]),
  tracks:z.array(z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),confidence:z.number().min(0).max(1),
   probableClass:z.enum(["packaged_item","bottle_or_can","produce","other_object","unknown"]).nullable(),movements:z.array(movement).min(1).max(20)}).strict()).max(100),
+ counterSnapshots:z.array(z.object({evidenceId:uuid,visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6).optional(),
  uncertainties:z.array(z.enum(["occlusion","fast_motion","unidentified_object","identity_ambiguous","incomplete_trajectory","insufficient_sequence","camera_angle","lighting","other"])).max(9),
 }).strict();
 export type PdvTemporalObservation=z.infer<typeof pdvTemporalObservationSchema>;

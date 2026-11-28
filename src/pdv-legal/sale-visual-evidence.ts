@@ -8,6 +8,7 @@ import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
 import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
 import {pdvSaleClipCompleteness} from "./sale-clip-plan";
 import {selectPdvRepresentativeFrames,selectPdvSaleThumbnailFrame,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
+import {estimateSimultaneouslyVisibleItems,maximumVisibleEstimate} from "./counter-visible-estimate";
 import {countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
@@ -19,6 +20,7 @@ export type PdvSaleVisualInfo=Readonly<{
   shared:boolean;status:"analyzed"|"pending"|"inconclusive";
   videoStatus?:"ready"|"pending"|"incomplete";
   comparison?:PdvVisualComparison;
+  simultaneousVisibleItems?:number|null;
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -26,7 +28,7 @@ export function pdvSaleFrameHref(image:PdvSaleImage){
 const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
 type Candidate=SaleVisualSequence&Readonly<{
   images:readonly PdvSaleImage[];description:string;movements:readonly string[];
-  status:PdvSaleVisualInfo["status"];count:PdvCandidateCount|null;
+  status:PdvSaleVisualInfo["status"];count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;
 }>;
 function describe(raw:unknown,state:string){
   if(state==="exhausted")return {status:"inconclusive" as const,
@@ -76,7 +78,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
       analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
-      analysis_count_limited:boolean|null;
+      analysis_count_limited:boolean|null;analysis_counter_visible_items:number|null;
     }>;
     let receiptClips:ReceiptClip[]=[];
     if(receiptMode){
@@ -84,7 +86,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // filter over 31 days) must not lose older clips to a time-window cap.
       const saleIds=[...new Set(sales.map(sale=>decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited")
+        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -161,6 +163,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         images:s.frames.map(f=>({sessionId:s.sessionId,evidenceId:f.evidenceId})),
         description:interpretation.description,
         movements:interpretation.movements,status:interpretation.status,count,
+        simultaneousVisibleItems:visual?.analysis.status==="completed"?estimateSimultaneouslyVisibleItems(visual.analysis.result,s.frames.map(f=>f.evidenceId)):null,
       });
     }
     const linked=associatePdvSaleVisuals(sales,candidates,3);
@@ -270,6 +273,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
         comparison,
+        simultaneousVisibleItems:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });
     }
     return result;
