@@ -57,9 +57,20 @@ try {
         }
         $prior = Start-Process -FilePath $PreviousCommercialSetup -ArgumentList '/S' -PassThru
         if (-not $prior.WaitForExit(60000) -or $prior.ExitCode -ne 0) { throw 'Previous commercial installation failed.' }
-        $network = @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' }
         . "$app/State.ps1"
         . "$app/Inventory.ps1"
+        $priorStartup = Join-Path $data 'ui-startup.json'
+        $priorReady = $false
+        for ($sample = 0; $sample -lt 30 -and -not $priorReady; $sample++) {
+            if (Test-Path -LiteralPath $priorStartup) {
+                $initialUi = Read-ProtectJson $priorStartup
+                $priorReady = $initialUi.stage -in @('shown','ready') -and [bool](Get-Process -Id $initialUi.processId -ErrorAction SilentlyContinue)
+            }
+            if (-not $priorReady) { Start-Sleep -Seconds 1 }
+        }
+        if (-not $priorReady) { throw 'The 1.0.0 fixture did not start its interface.' }
+        & "$app/Install-Task.ps1"
+        $network = @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' }
         $original = New-ProtectDevice $network '00-01-02-03-04-05' '192.168.1.8' 'Caixa preservado'
         Add-ProtectDevices $data @($original)
         Add-Content -LiteralPath (Join-Path $data 'events.jsonl') -Value '{"kind":"qa_preserve_history"}'
