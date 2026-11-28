@@ -19,6 +19,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 $work = [IO.Path]::GetFullPath($WorkDirectory)
 $payload = Join-Path $work "payload"
 $output = Join-Path $work "release"
+Write-Output 'VIP_RC1 phase=manifest'
 $manifest = Join-Path $DependencyDirectory "SHA256SUMS.txt"
 if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $DependencyManifestSha256) {
   throw "VIP dependency manifest digest mismatch."
@@ -45,6 +46,7 @@ foreach ($required in @("runtime/node.exe", "tools/ffmpeg.exe", "tools/ffprobe.e
   if (!$approved.ContainsKey($required)) { throw "Missing VIP pinned dependency: $required" }
 }
 
+Write-Output 'VIP_RC1 phase=inno_preflight'
 $iscc = @("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe") |
   Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 if (!$iscc) { throw "Inno Setup 6 is unavailable." }
@@ -52,6 +54,7 @@ $pwsh = (Get-Process -Id $PID).Path
 Push-Location $repo
 try {
   if ($Phase -eq "compile") {
+    Write-Output 'VIP_RC1 phase=payload_copy'
     if (Test-Path -LiteralPath $payload) { throw "Use an empty VIP RC.1 work directory." }
     New-Item -ItemType Directory -Path $payload -Force | Out-Null
     foreach ($relative in $approved.Keys) {
@@ -59,21 +62,33 @@ try {
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
       Copy-Item -LiteralPath $approved[$relative] -Destination $destination
     }
+    Write-Output 'VIP_RC1 phase=esbuild'
     node ./scripts/build-vip-mosaic-desktop.mjs $payload $PilotOrigin
-    foreach ($module in @("sharp", "@img/sharp-win32-x64", "@img/colour", "semver", "detect-libc")) {
+    Write-Output 'VIP_RC1 phase=sharp_copy'
+    $modules = @("sharp", "@img/sharp-win32-x64", "@img/colour", "semver", "detect-libc")
+    foreach ($module in $modules) {
+      if (!(Test-Path -LiteralPath (Join-Path $repo "node_modules/$module/package.json") -PathType Leaf)) {
+        throw "A lockfile-pinned Sharp module is missing."
+      }
       $destination = Join-Path $payload "runtime/node_modules/$module"
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
       Copy-Item -LiteralPath (Join-Path $repo "node_modules/$module") -Destination $destination -Recurse
     }
+    Write-Output 'VIP_RC1 phase=native_capture'
     & $pwsh -NoProfile -NonInteractive -File ./scripts/build-vip-mosaic-preview.ps1 -OutputDirectory (Join-Path $work "native")
     Copy-Item -LiteralPath (Join-Path $work "native/MonitorIA-VIP-CapturePreview.exe") -Destination (Join-Path $payload "tools")
+    Write-Output 'VIP_RC1 phase=sharp_runtime'
     Push-Location (Join-Path $payload "runtime")
-    try { & ./node.exe -e "require('sharp').versions.vips || process.exit(1)" } finally { Pop-Location }
+    try { & ./node.exe -e "if(process.platform!=='win32'||process.arch!=='x64')process.exit(2); require('sharp')({create:{width:8,height:8,channels:3,background:'black'}}).jpeg().toBuffer().catch(()=>process.exitCode=1)" } finally { Pop-Location }
+    Write-Output 'VIP_RC1 phase=ocr_runtime'
     $env:TESSDATA_PREFIX = Join-Path $payload "tools/ocr/tessdata"
     $languages = & (Join-Path $payload "tools/ocr/tesseract.exe") --list-langs
-    if ("por" -cnotin $languages -or "eng" -cnotin $languages) { throw "VIP OCR language smoke failed." }
+    if (!(Test-Path -LiteralPath (Join-Path $env:TESSDATA_PREFIX "configs/tsv") -PathType Leaf) -or
+        "por" -cnotin $languages -or "eng" -cnotin $languages) { throw "VIP OCR language smoke failed." }
+    Write-Output 'VIP_RC1 phase=ffmpeg_openh264'
     $encoders = & (Join-Path $payload "tools/ffmpeg.exe") -hide_banner -encoders
     if (($encoders -join "`n") -notmatch '\blibopenh264\b') { throw "VIP FFmpeg encoding smoke failed." }
+    Write-Output 'VIP_RC1 phase=ffprobe_runtime'
     & (Join-Path $payload "tools/ffprobe.exe") -version | Out-Null
     return
   }
@@ -81,13 +96,24 @@ try {
   if (!(Test-Path -LiteralPath $payload -PathType Container) -or (Test-Path -LiteralPath $output)) {
     throw "VIP compile phase was not prepared or release directory already exists."
   }
+  Write-Output 'VIP_RC1 phase=payload_recheck'
+  foreach ($relative in $approved.Keys) {
+    $member = Get-Item -LiteralPath (Join-Path $payload $relative)
+    if ($member.PSIsContainer -or $member.LinkType -or
+        (Get-FileHash -LiteralPath $member.FullName).Hash -cne (Get-FileHash -LiteralPath $approved[$relative]).Hash) {
+      throw "Transferred dependency differs from its verified source."
+    }
+  }
   New-Item -ItemType Directory -Path $output | Out-Null
   $preview = Join-Path $payload "tools/MonitorIA-VIP-CapturePreview.exe"
   $wrapper = (Resolve-Path ./scripts/sign-inno-authenticode.ps1).Path
+  Write-Output 'VIP_RC1 phase=capture_signature'
   $env:MONITORIA_SIGN_CONTEXT = "vip-mosaic-rc1"
   & $pwsh -NoProfile -NonInteractive -File $wrapper $preview
   $command = '$q' + $pwsh + '$q -NoLogo -NoProfile -NonInteractive -File $q' + $wrapper + '$q $f'
+  Write-Output 'VIP_RC1 phase=inno_package'
   & $iscc "/DVipPayload=$payload" "/DVipOutput=$output" "/DVipSign=1" "/Smonitoria=$command" "installer/monitoria-vip-mosaic.iss"
+  Write-Output 'VIP_RC1 phase=authenticode'
   $setup = Join-Path $output "MonitorIA-VIP-Setup.exe"
   $signedSetup = Get-AuthenticodeSignature -LiteralPath $setup
   $signedCapture = Get-AuthenticodeSignature -LiteralPath $preview
@@ -96,6 +122,7 @@ try {
       $signedSetup.SignerCertificate.Thumbprint -cne $signedCapture.SignerCertificate.Thumbprint) {
     throw "VIP Authenticode verification failed."
   }
+  Write-Output 'VIP_RC1 phase=release_manifest'
   [ordered]@{
     version = "1.0.0-rc.1"
     sourceCommit = if ($env:VIP_TRANSFER_SOURCE) { $env:VIP_TRANSFER_SOURCE } else { (git rev-parse HEAD).Trim() }
