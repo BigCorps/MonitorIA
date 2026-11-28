@@ -18,7 +18,7 @@ test("grouped sequence makes one request and preserves actual provider usage",as
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="low"),true);
  assert.doesNotMatch(body.messages[1].content[0].text,/registeredUnits|sales|receipt|saleId/);
- assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v2");
+ assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v3");
  assert.equal(body.messages[0].content,PDV_COUNTER_PROMPT);
  assert.match(PDV_COUNTER_PROMPT,/PRODUTO FÍSICO DISTINTO/);
  assert.match(PDV_COUNTER_PROMPT,/SOBRE O BALCÃO/);
@@ -93,4 +93,15 @@ test("OpenAI cost estimate is conservative about missing tokens and cache bounds
  assert.equal(estimatePdvOpenAiCostUsd(-1,0,5),null);
  assert.equal(selectPdvVisionFrameIndices(2).length,2);
  assert.throws(()=>selectPdvVisionFrameIndices(65),/frame_limit_invalid/);
+});
+
+test("short frame references map to immutable IDs and validated snapshot survives invalid trajectory citations",async()=>{
+ const valid={version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"t",probableClass:"bottle_or_can",confidence:.9,movements:[{movement:"on_counter",confidence:.9,evidenceIds:["1","2"]}]}],counterSnapshots:[{frameNumber:1,visibleItems:8,confidence:.95},{frameNumber:2,visibleItems:8,confidence:.95}]};
+ const result=await analyzePdvTemporalSequence(sequence,images,{client:client(async()=>response(valid))});
+ assert.equal(result.status,"completed");
+ assert.deepEqual(result.result?.tracks[0]?.movements[0]?.evidenceIds,[id,second]);
+ assert.deepEqual(result.result?.counterSnapshots?.map(s=>s.evidenceId),[id,second]);
+ const invalid={...valid,tracks:[{...valid.tracks[0],movements:[{...valid.tracks[0]!.movements[0],evidenceIds:["1","99"]}]}]};
+ const salvaged=await analyzePdvTemporalSequence(sequence,images,{client:client(async()=>response(invalid))});
+ assert.equal(salvaged.status,"completed");assert.deepEqual(salvaged.result?.tracks,[]);assert.equal(salvaged.result?.counterSnapshots?.length,2);
 });
