@@ -23,7 +23,19 @@ Save-Json @{ stage = 'initializing'; processId = $PID } $startupPath
 $form = [Windows.Forms.Form]::new()
 $form.Text = if ($commercialApi) { 'MonitorIA Protect' } else { 'MonitorIA Protect · Piloto' }
 $form.Size = [Drawing.Size]::new(850, 755)
-$form.MinimumSize = $form.Size
+$form.MinimumSize = [Drawing.Size]::new(480, 360)
+$form.Add_Shown({
+    # DPI scaling occurs before Shown. Clamp the actual window to its monitor work area.
+    $area = [Windows.Forms.Screen]::FromControl($form).WorkingArea
+    if ($form.Width -gt $area.Width -or $form.Height -gt $area.Height) {
+        $contentSize = $form.ClientSize
+        foreach ($control in $form.Controls) { $control.Anchor = [Windows.Forms.AnchorStyles]::Top -bor [Windows.Forms.AnchorStyles]::Left }
+        $form.AutoScroll = $true
+        $form.AutoScrollMinSize = $contentSize
+        $form.Size = [Drawing.Size]::new([Math]::Min($form.Width, $area.Width), [Math]::Min($form.Height, $area.Height))
+        $form.Location = [Drawing.Point]::new($area.Left, $area.Top)
+    }
+})
 $form.StartPosition = 'CenterScreen'
 $form.AutoScaleMode = 'Dpi'
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml('#F1F7F6')
@@ -198,6 +210,7 @@ function Record-ProtectUiError([string]$Stage, $Failure) {
     $entry = @{
         at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = 'internal_error'; reason = $Stage
         errorType = $Failure.Exception.GetType().Name; line = $Failure.InvocationInfo.ScriptLineNumber
+        innerErrorType = if ($Failure.Exception.InnerException) { $Failure.Exception.InnerException.GetType().Name } else { $null }
     }
     try { Add-Content -LiteralPath $uiHistoryPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8 } catch {}
 }
@@ -487,7 +500,7 @@ $reconnect.Add_Click({
 })
 if (-not $commercialApi) { $testButton.ContextMenuStrip = $pairingMenu }
 
-$diagnosticButton = Add-Button '▤' 755 48 {
+$diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar diagnóstico' }) $(if ($commercialApi) { 755 } else { 663 }) $(if ($commercialApi) { 48 } else { 140 }) {
     try {
         $confirmation = [Windows.Forms.MessageBox]::Show('Deseja salvar um relatório de diagnóstico para enviar ao suporte MonitorIA? O arquivo será salvo neste computador e não será enviado automaticamente.', 'Diagnóstico de suporte', [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Question)
         if ($confirmation -ne [Windows.Forms.DialogResult]::Yes) { return }
@@ -497,7 +510,7 @@ $diagnosticButton = Add-Button '▤' 755 48 {
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
-            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; line = $_.line }
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }
