@@ -22,6 +22,7 @@ import AvisoNavegadorInterno from "@/src/components/aviso-navegador-interno";
 type Props = {
   next: string;
   showPasskey: boolean;
+  protectOrigin?: string;
 };
 
 function normalizedError(error: unknown) {
@@ -84,6 +85,7 @@ function clearPasskeyHint() {
 export function AuthButtons({
   next,
   showPasskey,
+  protectOrigin,
 }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const navegadorInterno = useNavegadorInterno();
@@ -104,13 +106,19 @@ export function AuthButtons({
     showPasskey && webAuthnAvailable;
 
   async function signInWithGoogle() {
-    if (!ensureCanonicalAuthOrigin()) return;
+    if (protectOrigin) {
+      if (window.location.origin !== protectOrigin) {
+        setError("Abra o endereço autorizado do Protect para entrar com Google.");
+        return;
+      }
+    } else if (!ensureCanonicalAuthOrigin()) return;
 
     setLoading("google");
     setError(null);
 
     try {
-      const redirectTo = authCallbackUrl(next);
+      const target = new URL(authCallbackUrl(next));
+      const redirectTo = protectOrigin ? new URL(target.pathname + target.search, protectOrigin).toString() : target.toString();
 
       const { error: authError } =
         await supabase.auth.signInWithOAuth({

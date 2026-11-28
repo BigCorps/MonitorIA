@@ -1,0 +1,63 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { z } from "zod";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { createClient } from "@/src/lib/supabase/server";
+import { protectPreviewAuthOrigin } from "@/src/protect/installation";
+import { requireProtectCommercialPreview } from "../commercial";
+
+const startPath = "/protect/start";
+
+async function requireAuthorizedOrigin() {
+  requireProtectCommercialPreview();
+  const configured = protectPreviewAuthOrigin(startPath);
+  const origin = (await headers()).get("origin");
+  if (!configured || !origin || configured !== origin) redirect(startPath + "?status=unavailable");
+  return configured;
+}
+
+export async function signUpForProtect(formData: FormData) {
+  const origin = await requireAuthorizedOrigin();
+  const credentials = z.object({ email: z.string().trim().email().max(254), password: z.string().min(8).max(128) })
+    .safeParse({ email: formData.get("email"), password: formData.get("password") });
+  if (!credentials.success) redirect(startPath + "?status=credentials");
+  const callback = new URL("/auth/callback", origin);
+  callback.searchParams.set("next", startPath);
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    ...credentials.data,
+    options: { emailRedirectTo: callback.toString() },
+  });
+  if (error) redirect(startPath + "?status=signup");
+  redirect(data.session ? startPath : startPath + "?status=confirm");
+}
+
+export async function createProtectWorkspace(formData: FormData) {
+  await requireAuthorizedOrigin();
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) redirect("/login?next=%2Fprotect%2Fstart");
+  const [memberships, settings, assurance] = await Promise.all([
+    supabase.from("organization_members").select("organization_id").eq("user_id", data.user.id).limit(1),
+    supabase.rpc("get_current_user_auth_settings"),
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+  ]);
+  if (memberships.error || settings.error || assurance.error ||
+      typeof settings.data?.effective_mfa_required !== "boolean" ||
+      !["aal1", "aal2"].includes(assurance.data?.currentLevel ?? "")) redirect(startPath + "?status=unavailable");
+  if (settings.data.effective_mfa_required && assurance.data?.currentLevel !== "aal2") {
+    redirect("/auth/mfa?next=%2Fprotect%2Fstart");
+  }
+  if (memberships.data.length) redirect("/protect/central");
+  const site = z.string().trim().min(2).max(160).safeParse(formData.get("site_name"));
+  if (!site.success) redirect(startPath + "?status=site");
+  try {
+    const result = await createAdminClient().rpc("protect_prepare_workspace", { p_actor: data.user.id, p_site_name: site.data });
+    if (result.error) throw new Error("protect_workspace_unavailable");
+  } catch {
+    redirect(startPath + "?status=unavailable");
+  }
+  redirect("/protect/central");
+}

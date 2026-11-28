@@ -1,9 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { requirePushActor } from "@/src/avisos/push-auth";
 import { createClient } from "@/src/lib/supabase/server";
+import { protectCommercialPreviewEnabled } from "@/src/protect/installation";
 
 export function requireProtectCommercialPreview() {
-  if (process.env.VERCEL_ENV === "production" || process.env.MONITORIA_PROTECT_COMMERCIAL_PREVIEW !== "true") notFound();
+  if (!protectCommercialPreviewEnabled()) notFound();
 }
 
 export const protectPlans = {
@@ -13,6 +14,17 @@ export const protectPlans = {
 
 export function protectMoney(cents: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+}
+
+export async function protectDashboardLink(organizationId: string) {
+  if (!protectCommercialPreviewEnabled()) return null;
+  const supabase = await createClient();
+  const { count, error } = await supabase.from("protect_subscriptions").select("site_id", { head: true, count: "exact" })
+    .eq("organization_id", organizationId);
+  if (error) return { href: "/protect/central", label: "Abrir Central Protect", contracted: null };
+  return count
+    ? { href: "/protect/central", label: "Acessar Protect", contracted: true }
+    : { href: "/protect/start", label: "Experimentar Protect", contracted: false };
 }
 
 export async function protectAccount() {

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FunctioningGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import { ClarityScript } from "@/src/components/analytics/clarity";
 import { MonitoriaStructuredData } from "@/src/components/seo/monitoria-structured-data";
@@ -10,6 +11,8 @@ import { Assistant, Closing, Faq, Plans, Trial } from "@/src/components/landing/
 import { appConfig } from "@/src/lib/app-config";
 import { createPageMetadata } from "@/src/lib/seo";
 import styles from "@/src/components/landing/landing.module.css";
+import { protectCommercialPreviewEnabled } from "@/src/protect/installation";
+import protectStyles from "./protect/protect.module.css";
 
 export const metadata = createPageMetadata({
   title: `${appConfig.name} — Pesquise o que aconteceu nas suas câmeras`,
@@ -44,6 +47,15 @@ export default function HomePage() {
       <Hero />
       <StandardAdvantages />
       <SearchDemonstration experience="standard" />
+      {protectCommercialPreviewEnabled() && (
+        <section className={protectStyles.section}>
+          <div className={protectStyles.card}>
+            <h2>MonitorIA Protect</h2>
+            <p>Receba avisos quando uma maquininha compatível sair da rede da loja e quando voltar. A proteção por estabelecimento também funciona com outros dispositivos compatíveis e pode ser contratada independentemente das câmeras.</p>
+            <Link className={protectStyles.primary} href="/protect">Conhecer o Protect</Link>
+          </div>
+        </section>
+      )}
       <Problem />
       <SalesProof experience="standard" />
       <Sectors />

@@ -3,6 +3,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { protectDashboardLink } from "@/app/protect/commercial";
 import {
   DashboardSidebarClient,
   type DashboardSection,
@@ -111,6 +112,7 @@ export async function DashboardSidebar(props: Props) {
       organizationRole={organization?.role ?? "viewer"}
       isInternalOperator={isInternalOperatorEmail(user.email)}
       variant={vipActive ? "vip" : "standard"}
+      protectLink={organization ? await protectDashboardLink(organization.id) : null}
     />
   );
 }

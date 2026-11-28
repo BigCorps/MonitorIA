@@ -14,6 +14,7 @@ import {
   PASSKEY_LOGIN_HINT_COOKIE,
 } from "@/src/lib/passkey-login-hint";
 import loginStyles from "./login-page.module.css";
+import { protectPreviewAuthOrigin } from "@/src/protect/installation";
 
 export const metadata = { title: "Entrar" };
 export const dynamic = "force-dynamic";
@@ -56,6 +57,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const message = firstValue(params.message);
   const error = firstValue(params.error);
   const next = normalizeNextPath(firstValue(params.next) ?? "/dashboard");
+  const protectOrigin = protectPreviewAuthOrigin(next);
   const wantsSignup = params.criar === "1";
   const isVipLogin = next.startsWith("/vip/");
 
@@ -121,7 +123,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           ) : (
             <>
 
-              <AuthButtons next={next} showPasskey={showPasskey} />
+              <AuthButtons next={next} showPasskey={showPasskey && !protectOrigin} protectOrigin={protectOrigin ?? undefined} />
 
               <div className="auth-divider">
                 <span>ou use sua senha</span>
@@ -156,7 +158,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             href={
               wantsSignup
                 ? `/login?next=${encodeURIComponent(next)}`
-                : `/login?criar=1&next=${encodeURIComponent(next)}`
+                : protectOrigin ? next : `/login?criar=1&next=${encodeURIComponent(next)}`
             }
           >
             {wantsSignup ? "Voltar para o login" : "Criar uma nova conta"}

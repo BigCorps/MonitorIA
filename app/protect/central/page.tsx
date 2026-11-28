@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
@@ -72,6 +73,7 @@ export default async function ProtectCentral({
     account = await protectAccount();
   } catch (error) {
     if (!(error instanceof PushAccessError)) throw error;
+    if (error.message === "organization_required") redirect("/protect/start");
     const hint = error.message === "mfa_required"
       ? "Confirme a autenticação em duas etapas da sua conta e volte à Central Protect."
       : "A Central Protect precisa de uma organização ativa na sua conta MonitorIA.";

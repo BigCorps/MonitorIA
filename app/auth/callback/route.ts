@@ -5,6 +5,7 @@ import {
 import { createClient } from "@/src/lib/supabase/server";
 import { normalizeNextPath } from "@/src/lib/auth";
 import { AUTH_CANONICAL_ORIGIN } from "@/src/lib/auth-origin";
+import { protectPreviewAuthOrigin } from "@/src/protect/installation";
 
 /**
  * Destino final do callback.
@@ -72,6 +73,10 @@ export async function GET(request: NextRequest) {
   const next = normalizeNextPath(
     searchParams.get("next"),
   );
+  const protectOrigin = protectPreviewAuthOrigin(next);
+  function destination(path: string) {
+    return protectOrigin ? new URL(path, protectOrigin).toString() : appDestination(request, path);
+  }
 
   if (providerError) {
     console.error(
@@ -141,11 +146,11 @@ export async function GET(request: NextRequest) {
       `/auth/mfa?next=${encodeURIComponent(next)}`;
 
     return NextResponse.redirect(
-      appDestination(request, mfaPath),
+      destination(mfaPath),
     );
   }
 
   return NextResponse.redirect(
-    appDestination(request, next),
+    destination(next),
   );
 }

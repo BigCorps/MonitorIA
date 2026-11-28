@@ -20,7 +20,7 @@ export default function ProtectLanding() {
       <section className={styles.hero}>
         <h1>Sua maquininha saiu da rede? Você fica sabendo.</h1>
         <p>A MonitorIA avisa quando uma maquininha compatível deixa de responder na rede da loja e quando volta a ser detectada.</p>
-        <Link className={styles.primary} href="/protect/central">Acessar o Protect</Link>
+        <Link className={styles.primary} href="/protect/start">Experimentar gratuitamente</Link>
       </section>
       <section className={styles.section}>
         <h2>Como funciona</h2>

@@ -39,9 +39,15 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create table public.addon_catalog(code text primary key,amount_cents int,configuration jsonb,is_active boolean,currency text);
       grant select,insert on public.aviso_recipient_consents,public.addon_catalog to service_role;
       create type public.organization_role as enum ('owner','admin','viewer');
-      create table public.organizations(id uuid primary key, name text not null default 'Organização');
+      create table public.organizations(id uuid primary key, name text not null default 'Organização',
+        slug text unique, created_by uuid references auth.users(id));
       create table public.organization_members(organization_id uuid, user_id uuid, role public.organization_role, primary key(organization_id,user_id));
-      create table public.sites(id uuid primary key, organization_id uuid, name text default 'Loja de teste',
+      create function private.fixture_create_owner() returns trigger language plpgsql security definer as $$
+        begin if new.created_by is not null then
+          insert into public.organization_members values (new.id, new.created_by, 'owner');
+        end if; return new; end $$;
+      create trigger fixture_create_owner after insert on public.organizations for each row execute function private.fixture_create_owner();
+      create table public.sites(id uuid primary key default gen_random_uuid(), organization_id uuid, name text default 'Loja de teste',
         timezone text default 'America/Sao_Paulo', created_at timestamptz default now());
       create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int,camera_id uuid,
         access_source text,period_starts_at timestamptz,capture_ends_at timestamptz,trial_run_id uuid);
@@ -59,6 +65,8 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create function public.current_session_meets_mfa_policy() returns boolean language sql stable as
         $$select current_setting('test.aal', true) = 'aal2'$$;
       grant select on public.organization_members, public.sites to service_role;
+      grant select,insert on public.organizations to service_role;
+      grant insert on public.sites to service_role;
       grant update on public.sites to service_role;
     `);
     await db.exec(await readFile(new URL("../supabase/migrations/20261127184939_protect_commercial_foundation.sql", import.meta.url), "utf8"));
@@ -67,7 +75,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -75,6 +83,25 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
     await db.query("insert into public.sites (id,organization_id) values ($1,$4), ($2,$4), ($3,$5)", [monthly, annual, foreign, org, other]);
     await db.exec("set role service_role");
+
+    await t.test("creates one Protect workspace and does not change existing Standard or VIP memberships", async () => {
+      const newUser = "20000000-0000-4000-8000-000000000003";
+      const prepare = async (actor: string, site: string) => (await db.query<{ created: boolean }>(
+        "select public.protect_prepare_workspace($1, $2) as created", [actor, site],
+      )).rows[0].created;
+      await db.exec("reset role");
+      await db.query("insert into auth.users values ($1)", [newUser]);
+      await db.exec("set role service_role");
+      await assert.rejects(() => prepare(newUser, ""), /protect_invalid_workspace/);
+      assert.equal(await prepare(owner, "não cria"), false);
+      assert.equal(await prepare(viewer, "não cria"), false);
+      assert.deepEqual(await Promise.all([prepare(newUser, "Posto Central"), prepare(newUser, "Outro local")]), [true, false]);
+      assert.deepEqual((await db.query("select s.name from public.sites s join public.organization_members m on m.organization_id=s.organization_id where m.user_id=$1", [newUser])).rows,
+        [{ name: "Posto Central" }]);
+      await db.exec("reset role; set role authenticated");
+      try { await assert.rejects(() => prepare(newUser, "Outro local"), /permission denied/); }
+      finally { await db.exec("reset role; set role service_role"); }
+    });
 
     const order = async (sites: object[], actor = owner, request = randomUUID()) => {
       const { rows } = await db.query<{ id: string }>("select public.protect_create_order($1,$2,$3,$4) as id",

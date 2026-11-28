@@ -47,6 +47,7 @@ type Props = {
   isInternalOperator: boolean;
   variant?: "standard" | "vip";
   preview?: boolean;
+  protectLink?: { href: string; label: string } | null;
 };
 
 type NavigationItem = {
@@ -330,16 +331,21 @@ function Account({
   userEmail,
   settingsActive,
   preview = false,
+  protectLink,
 }: {
   organizationName: string;
   userEmail: string | null;
   settingsActive: boolean;
   preview?: boolean;
+  protectLink?: Props["protectLink"];
 }) {
   const initial = organizationName.trim().charAt(0).toUpperCase() || "M";
 
   return (
     <div className={`sidebar-account ${styles.account}`}>
+      {protectLink && <Link className={styles.accountSettings} href={protectLink.href}>
+        <span>{protectLink.label}</span>
+      </Link>}
       {preview ? <div className={styles.accountIdentity}>
         <span className={styles.accountAvatar} aria-hidden="true">{initial}</span>
         <div><span>{organizationName}</span><small>{userEmail ?? "Usuário autenticado"}</small></div>
@@ -382,6 +388,7 @@ export function DashboardSidebarClient({
   isInternalOperator,
   variant = "standard",
   preview = false,
+  protectLink,
 }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -434,6 +441,7 @@ export function DashboardSidebarClient({
             userEmail={userEmail}
             settingsActive={current === "settings"}
             preview={preview}
+            protectLink={protectLink}
           />
         </div>
 
@@ -495,6 +503,7 @@ export function DashboardSidebarClient({
           userEmail={userEmail}
           settingsActive={current === "settings"}
             preview={preview}
+          protectLink={protectLink}
         />
       </aside>
     </>

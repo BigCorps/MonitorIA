@@ -13,13 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: ddfbe813e9f876c7e3ede49e1ac29993a35dd803
+  MONITORIA_SOURCE_SHA: 32873e70962aca5aa7b1f4a74e96b771990c9fd6
   PROTECT_DRAFT_TAG: protect-windows-1.0.0-homologacao
   PROTECT_API: https://monitoria.cam/api/protect/installation
 
 jobs:
   sign:
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private && github.ref == 'refs/heads/feature/monitoria-protect'
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/feature/monitoria-protect'
     runs-on: windows-2022
     timeout-minutes: 25
     permissions:
@@ -28,6 +28,22 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
+
+      - name: Verify release authorization and check for an existing draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          if [[ "$REPO_PRIVATE" != true ]]; then
+            grep -Fxq "temporary-public-signing-approved $MONITORIA_SOURCE_SHA 15245609742" +              build-requests/protect-private-sign-100.txt ||
+              { echo 'The holder of the repository has not authorized the temporary public signing request.'; exit 1; }
+          fi
+          if gh api "repos/BigCorps/MonitorIA/releases" --paginate --jq '.[].tag_name' | grep -Fx "$PROTECT_DRAFT_TAG" > prior-release; then
+            echo 'A signed candidate is already staged. Recover it instead of signing again.'
+            exit 1
+          fi
 
       - name: Verify approved Downloads run and recover its original package
         shell: bash
@@ -39,13 +55,13 @@ jobs:
           test -n "$GH_TOKEN" || { echo "::error::MONITORIA_DOWNLOADS_PUBLISH_TOKEN is unavailable"; exit 1; }
           test -n "$PROTECT_QA_ARTIFACT_KEY" || { echo "::error::PROTECT_QA_ARTIFACT_KEY is unavailable in private MonitorIA"; exit 1; }
           repo=BigCorps/MonitorIA-Downloads
-          run=46102279685
-          artifact=15245519083
-          expected=sha256:32570c741cdf15bfd1bce5937bd799eabbcf630548bd93e7f364bb54cdc8e2b5
+          run=46103853302
+          artifact=15245609742
+          expected=sha256:65ec2a8b02aafc674e79ce668f4952594b4d5ab9d319a76f13390141ac8a2c63
           gh api -X GET "repos/$repo/actions/runs/$run" --jq '[.conclusion,.head_branch,.path,.head_sha] | @tsv' > qa-run.tsv ||
             { echo "::error::The Downloads token needs Actions read access to recover the approved run"; exit 1; }
           IFS=$'\t' read -r conclusion branch workflow head < qa-run.tsv
-          [[ "$conclusion" == success && "$branch" == ci/protect-windows-100 && "$workflow" == .github/workflows/qualify-protect-windows-100.yml && "$head" == 56844a2c683de8b5786db40fcc17d8b8129ed04f ]]
+          [[ "$conclusion" == success && "$branch" == ci/protect-100-upgrade && "$workflow" == .github/workflows/qualify-protect-windows-100.yml && "$head" == 12108834b8ef283192e32635ec1840f14d0cbf7b ]]
           metadata="$(gh api -X GET "repos/$repo/actions/artifacts/$artifact" --jq '[.name,.digest,.workflow_run.id,.expired] | @tsv')"
           IFS=$'\t' read -r name digest artifact_run expired <<< "$metadata"
           [[ "$name" == protect-1.0.0-qualified && "$digest" == "$expected" && "$artifact_run" == "$run" && "$expired" == false ]]
@@ -53,13 +69,14 @@ jobs:
           gh api -X GET "repos/$repo/actions/artifacts/$artifact/zip" > approved.zip
           printf '%s  approved.zip\n' "${expected#sha256:}" | sha256sum --check
           mkdir recovered
-          unzip -p approved.zip protect-1.0.0-qualified.tar.gz.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PROTECT_QA_ARTIFACT_KEY | tar -xzf - -C recovered
+          unzip -p approved.zip protect-1.0.0-qualified.tar.gz.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PROTECT_QA_ARTIFACT_KEY | tar -xzf - -C recovered -- MonitorIA-Protect-1.0.0-Setup.exe MonitorIA-Protect-0.4.4-Fixture.exe candidate.sha256 pilot.sha256 endpoint.txt source.sha
           cd recovered
           test "$(cat source.sha)" = "$MONITORIA_SOURCE_SHA"
           test "$(cat endpoint.txt)" = "$PROTECT_API"
           sha256sum --check candidate.sha256
-          printf '%s  MonitorIA-Protect-1.0.0-Setup.exe\n' '263d80c052ded7809fad1b8fe0044706d1e12728cb9594f92e81337aae9af705' | sha256sum --check
-          mv MonitorIA-Protect-1.0.0-Setup.exe ..
+          printf '%s  MonitorIA-Protect-1.0.0-Setup.exe\n' 'eb77257378fb089232dbafd2be8f20083aae6e5198bc7a6bdd778aa3ea7d1870' | sha256sum --check
+          sha256sum --check pilot.sha256
+          mv MonitorIA-Protect-1.0.0-Setup.exe MonitorIA-Protect-0.4.4-Fixture.exe ..
           cd ..
           rm -rf approved.zip recovered
 
@@ -77,6 +94,23 @@ jobs:
           ref: ${{ env.MONITORIA_SOURCE_SHA }}
           path: private-src
           persist-credentials: false
+
+      - name: Verify the official Agent release signing identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $reference = Join-Path $env:RUNNER_TEMP 'MonitorIA-Agent-1.0.9-Reference.exe'
+          $uri = 'https://github.com/BigCorps/MonitorIA-Downloads/releases/download/rc-v109-339046a946a8-windows-247/MonitorIA-Setup.exe'
+          Invoke-WebRequest -Uri $uri -OutFile $reference
+          if ((Get-FileHash -LiteralPath $reference -Algorithm SHA256).Hash -ine '2325210183404d6da5010ab329794844f01b853f49cf7337ba194cc7ac081066') {
+            throw 'The official Agent reference differs from its pinned SHA-256.'
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $reference
+          if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or -not $signature.SignerCertificate.Thumbprint) {
+            throw 'Could not verify the existing MonitorIA signing identity.'
+          }
+          "EXPECTED_SIGNER_THUMBPRINT=$($signature.SignerCertificate.Thumbprint)" >> $env:GITHUB_ENV
+          Remove-Item -LiteralPath $reference
 
       - name: Initialize existing SSL.com CodeSignTool
         uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b
@@ -108,7 +142,8 @@ jobs:
           try {
             & ./scripts/sign-inno-authenticode.ps1 $candidate *> $log
             $signature = Get-AuthenticodeSignature -LiteralPath $candidate
-            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'Authenticode verification failed.' }
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+                $signature.SignerCertificate.Thumbprint -ine $env:EXPECTED_SIGNER_THUMBPRINT) { throw 'Authenticode verification failed.' }
           } catch {
             # The helper invokes vendor code with credentials. Never print its transcript.
             $message = $_.Exception.Message
@@ -120,21 +155,14 @@ jobs:
           }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
-      - name: Qualify signed installer under native Windows PowerShell 5.1
-        shell: powershell
-        working-directory: private-src
+      - name: Record SHA-256 before preserving the signed installer
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-1.0.0-Setup.exe'
-          $log = Join-Path $env:RUNNER_TEMP 'protect-signed-qa.log'
-          try {
-            & ./protect/pilot/qa/Test-WindowsCommercialPairing.ps1 -Setup $candidate -ExpectedApi $env:PROTECT_API *> $log
-            Get-Content -LiteralPath $log | Select-String '^Installed commercial UI,'
-            $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
-            Write-Host "Signed installer SHA-256: $hash"
-            Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt') -Value "$hash  MonitorIA-Protect-1.0.0-Setup.exe" -Encoding ASCII
-          } catch { throw 'Signed package failed final qualification. Nothing was published.' }
-          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+          $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Signed installer SHA-256: $hash"
+          Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt') -Value "$hash  MonitorIA-Protect-1.0.0-Setup.exe" -Encoding ASCII
 
       - name: Preserve validated signed installer as encrypted recovery artifact
         shell: bash
@@ -152,6 +180,23 @@ jobs:
           path: ${{ runner.temp }}/protect-signed-recovery.tar.gz.enc
           retention-days: 7
           if-no-files-found: error
+
+      - name: Qualify signed installer under native Windows PowerShell 5.1
+        shell: powershell
+        working-directory: private-src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-1.0.0-Setup.exe'
+          $log = Join-Path $env:RUNNER_TEMP 'protect-signed-qa.log'
+          try {
+            & ./protect/pilot/qa/Test-WindowsCommercialPairing.ps1 -Setup $candidate -ExpectedApi $env:PROTECT_API -PilotSetup (Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-0.4.4-Fixture.exe') *> $log
+            Get-Content -LiteralPath $log | Select-String '^Installed (0.4.4|commercial UI)'
+            $expected = (Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt')).Split(' ')[0]
+            if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ine $expected) {
+              throw 'The qualified installer differs from the preserved signed installer.'
+            }
+          } catch { throw 'Signed package failed final qualification. Nothing was published.' }
+          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
       - name: Stage signed installer as an unpublished MonitorIA draft
         shell: pwsh
