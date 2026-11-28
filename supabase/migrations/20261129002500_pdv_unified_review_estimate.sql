@@ -1,6 +1,9 @@
 BEGIN;
 SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='30s';
+ALTER TABLE public.pdv_sale_clips ADD COLUMN analysis_excluded_object_kinds text[]
+ CHECK (analysis_excluded_object_kinds <@ ARRAY['phone','payment_card','keys','wallet','payment_terminal','receipt','personal_object']::text[] AND cardinality(analysis_excluded_object_kinds)<=7);
+
 -- Shared, fail-closed review estimate. All clip parts must be available.
 CREATE FUNCTION private.pdv_receipt_review_estimate(p_clip uuid)
 RETURNS integer LANGUAGE sql STABLE SET search_path='' AS $$

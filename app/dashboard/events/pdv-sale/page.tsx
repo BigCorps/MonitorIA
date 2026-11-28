@@ -168,6 +168,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.analysis}>
      <h3>Descrição dos movimentos observados</h3>
      <p>{visual?.comparison?.summary??"A interpretação da câmera ainda não está disponível para esta venda."}</p>
+     {visual?.excludedObjects?.length?<div className={styles.analysisDetail}><h4>Objetos não comerciais desconsiderados</h4><p>{visual.excludedObjects.join(", ")}. Não incluídos na estimativa de mercadorias.</p></div>:null}
      {visual?.description?<div className={styles.analysisDetail}>
       <h4>Explicação detalhada da IA</h4><p>{visual.description}</p>
      </div>:null}
