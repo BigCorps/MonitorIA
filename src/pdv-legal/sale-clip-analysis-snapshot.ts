@@ -1,7 +1,7 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {pdvTemporalSequenceSchema} from "./temporal-sequence";
-import {LEGACY_PDV_GENERIC_SUMMARY,OLD_PDV_NARRATIVE_PREFIX,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
+import {LEGACY_PDV_GENERIC_SUMMARY,OLD_PDV_NARRATIVE_PREFIX,summarizePdvTemporalObservation,pdvExcludedObjectKinds} from "./sale-evidence-presentation";
 import {parseStoredTemporalVisual} from "./temporal-storage";
 import {countProbablePdvItems} from "./sale-visual-comparison";
 import {estimateSimultaneouslyVisibleItems} from "./counter-visible-estimate";
@@ -97,6 +97,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
      analysis_state:analyzed?"analyzed":"inconclusive",
      analysis_summary:summary,analysis_movements:interpretation?.movements??[],
      analysis_probable_items:count?.possibleItems??null,
+     analysis_excluded_object_kinds:analyzed?pdvExcludedObjectKinds(visual.analysis.result,sequence.data.frames.map(f=>f.evidenceId)):[],
      analysis_counter_visible_items:analyzed?estimateSimultaneouslyVisibleItems(visual.analysis.result,sequence.data.frames.map(f=>f.evidenceId)):null,
      analysis_uncertain_tracks:count?.uncertainTracks??null,
      analysis_count_limited:count?.limited??null,

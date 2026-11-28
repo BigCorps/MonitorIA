@@ -151,7 +151,7 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
     assert.equal(q.get("organization_id"), "eq." + org);
     assert.ok(q.get("select")?.includes("pdv_sale_clips!inner("), "embedded clip join");
     assert.equal(q.get("pdv_sale_clips.camera_id"), "eq." + camera);
-    assert.equal(q.get("pdv_sale_clips.part_count"), "eq.1");
+    assert.equal(q.get("pdv_sale_clips.part_count"), null);
     assert.equal(q.get("pdv_sale_clips.status"), "eq.ready");
     assert.equal(q.get("is_reversed"), "eq.false");
     const limit = Number(q.get("limit"));
@@ -167,7 +167,7 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
     const data = rows.filter(r => "eq." + r.organization_id === q.get("organization_id") &&
       "eq." + r.branch_code === q.get("branch_code") && "eq." + r.terminal_id === q.get("terminal_id") &&
       received.every(c => pass(String(r.received_at), c)))
-      .map((r): Row => ({ ...r, pdv_sale_clips: r.pdv_sale_clips.filter(c => c.zone_id === zone && Number(c.analysis_probable_items) > 0) }))
+      .map((r): Row => ({ ...r, pdv_sale_clips: r.pdv_sale_clips.filter(c => c.zone_id === zone && c.status==="ready") }))
       .filter(r => r.pdv_sale_clips.length > 0)
       .sort((a, b) => Date.parse(String(b.received_at)) - Date.parse(String(a.received_at)) || String(b.sale_id).localeCompare(String(a.sale_id)))
       .slice(0, limit);

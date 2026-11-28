@@ -18,7 +18,7 @@ test("grouped sequence makes one request and preserves actual provider usage",as
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,2);
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="low"),true);
  assert.doesNotMatch(body.messages[1].content[0].text,/registeredUnits|sales|receipt|saleId/);
- assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v3");
+ assert.equal(PDV_COUNTER_PROMPT_VERSION,"counter-items-v4");
  assert.equal(body.messages[0].content,PDV_COUNTER_PROMPT);
  assert.match(PDV_COUNTER_PROMPT,/PRODUTO FÍSICO DISTINTO/);
  assert.match(PDV_COUNTER_PROMPT,/SOBRE O BALCÃO/);
@@ -104,4 +104,11 @@ test("short frame references map to immutable IDs and validated snapshot survive
  const invalid={...valid,tracks:[{...valid.tracks[0],movements:[{...valid.tracks[0]!.movements[0],evidenceIds:["1","99"]}]}]};
  const salvaged=await analyzePdvTemporalSequence(sequence,images,{client:client(async()=>response(invalid))});
  assert.equal(salvaged.status,"completed");assert.deepEqual(salvaged.result?.tracks,[]);assert.equal(salvaged.result?.counterSnapshots?.length,2);
+});
+
+test("excluded personal objects use sampled evidence and low confidence or foreign frames are discarded",async()=>{
+ const result=await analyzePdvTemporalSequence(sequence,images,{client:client(async()=>response({...output,excludedObjects:[
+  {kind:"phone",frameNumber:1,confidence:.95},{kind:"payment_card",frameNumber:2,confidence:.91},{kind:"keys",frameNumber:3,confidence:.95},{kind:"wallet",frameNumber:1,confidence:.4}
+ ]}))});
+ assert.equal(result.status,"completed");assert.deepEqual(result.result?.excludedObjects?.map(o=>[o.kind,o.evidenceId]),[["phone",id],["payment_card",second]]);
 });

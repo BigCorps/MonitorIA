@@ -58,19 +58,31 @@ export function selectPdvSaleThumbnailFrame<T>(
   return frames[Math.floor(frames.length/2)]??fallback;
 }
 
+const excludedLabels={phone:"celular",payment_card:"cartão",keys:"chaves",wallet:"carteira",payment_terminal:"maquininha de cartão",receipt:"comprovante",personal_object:"objeto pessoal"} as const;
+export function pdvExcludedObjectLabels(kinds:unknown):string[]{
+ if(!Array.isArray(kinds))return [];
+ return [...new Set(kinds.filter((k):k is keyof typeof excludedLabels=>typeof k==="string"&&Object.prototype.hasOwnProperty.call(excludedLabels,k)))].map(k=>excludedLabels[k]);
+}
+export function pdvExcludedObjectKinds(raw:unknown,allowedFrameIds?:readonly string[]):string[]{
+ const parsed=pdvTemporalObservationSchema.safeParse(raw);if(!parsed.success)return [];
+ const allowed=allowedFrameIds?new Set(allowedFrameIds):null;
+ return [...new Set((parsed.data.excludedObjects??[]).filter(o=>o.confidence>=.8&&(!allowed||allowed.has(o.evidenceId))).map(o=>o.kind))];
+}
 export function summarizePdvTemporalObservation(raw:unknown):{
   description:string;movements:string[];
 }|null{
   const parsed=pdvTemporalObservationSchema.safeParse(raw);
   if(!parsed.success)return null;
   const observation=parsed.data;
-  const tracks=observation.tracks;
+  const tracks=observation.tracks.filter(t=>t.probableClass!=="other_object");
   const movements=[...new Set(tracks.flatMap(track=>
     track.movements.map(movement=>movementLabels[movement.movement]??"Movimento visual incerto"),
   ))].slice(0,8);
 
+  const excluded=pdvExcludedObjectLabels(pdvExcludedObjectKinds(raw));
+  const excludedText=excluded.length?" Objetos não comerciais observados e excluídos da contagem: "+excluded.join(", ")+".":"";
   if(!tracks.length){
-    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa.",movements};
+    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa."+excludedText,movements};
   }
 
   // Follow each proposed track in its model-provided order; repeated events
@@ -93,7 +105,7 @@ export function summarizePdvTemporalObservation(raw:unknown):{
   const caution=uncertain.length?
     " Há limitações como "+uncertain.join(" e ")+".":" A continuidade entre quadros não é garantida.";
   const intro="Nas imagens amostradas, a IA sugeriu estas observações de produtos e movimentos: ";
-  const closing=" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
+  const closing=excludedText+" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
   // Never truncate a trajectory in mid-sentence. Keep the two or three full
   // observations which fit together with the mandatory uncertainty/receipt
   // disclaimer, and omit the remainder rather than storing broken prose.

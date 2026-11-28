@@ -129,7 +129,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.stats}>
      <div><span>Unidades do caixa</span><strong>{units(sale.registeredUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
-     <div><span>{visual?.simultaneousVisibleItems!=null?"Produtos visíveis simultaneamente (estimativa)":"Possíveis produtos nas imagens"}</span><strong>{visual?.simultaneousVisibleItems??visual?.comparison?.possibleItems??"—"}</strong></div>
+     <div><span>Estimativa de mercadorias pela IA</span><strong>{visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems??"—"}</strong></div>
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
     </div>
    </section>
@@ -139,7 +139,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><span>CONFERÊNCIA AUTOMÁTICA · ESTIMATIVA</span><h2>{visual?.comparison?.title??"Conferência ainda não disponível"}</h2></div>
     </div>
     <p>{visual?.comparison?.summary??"Aguardando a análise das imagens da venda."}</p>
-    {visual?.simultaneousVisibleItems!=null?<p><strong>Estimativa independente: {visual.simultaneousVisibleItems} produto(s) simultaneamente visível(is) no balcão.</strong> O número é o maior observado em quadros corroborados, não uma soma dos vídeos nem confirmação de entrega.</p>:null}
+    {visual?.simultaneousVisibleItems!=null?<p><strong>Evidência simultânea: {visual.simultaneousVisibleItems} produto(s) simultaneamente visível(is) no balcão.</strong> O número é o maior observado em quadros corroborados, não uma soma dos vídeos nem confirmação de entrega.</p>:null}
     {visual?.comparison?.recommendVideo?<p className={styles.caution}>As quantidades podem estar incompletas. Veja o vídeo para esclarecer, antes de considerar uma divergência real.</p>:
      <p className={styles.footnote}>A contagem por trajetórias e a estimativa de produtos simultaneamente visíveis são independentes. Nenhuma comprova entrega.</p>}
    </section>
@@ -168,6 +168,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.analysis}>
      <h3>Descrição dos movimentos observados</h3>
      <p>{visual?.comparison?.summary??"A interpretação da câmera ainda não está disponível para esta venda."}</p>
+     {visual?.excludedObjects?.length?<div className={styles.analysisDetail}><h4>Objetos não comerciais desconsiderados</h4><p>{visual.excludedObjects.join(", ")}. Não incluídos na estimativa de mercadorias.</p></div>:null}
      {visual?.description?<div className={styles.analysisDetail}>
       <h4>Explicação detalhada da IA</h4><p>{visual.description}</p>
      </div>:null}

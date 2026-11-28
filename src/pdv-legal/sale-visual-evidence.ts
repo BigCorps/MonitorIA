@@ -7,9 +7,9 @@ import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
 import {associatePdvSaleVisuals,pdvSaleWindow,type SaleVisualSequence} from "./sale-visual-association";
 import {pdvSaleClipCompleteness} from "./sale-clip-plan";
-import {selectPdvRepresentativeFrames,selectPdvSaleThumbnailFrame,summarizePdvTemporalObservation} from "./sale-evidence-presentation";
+import {selectPdvRepresentativeFrames,selectPdvSaleThumbnailFrame,summarizePdvTemporalObservation,pdvExcludedObjectKinds,pdvExcludedObjectLabels} from "./sale-evidence-presentation";
 import {estimateSimultaneouslyVisibleItems,maximumVisibleEstimate} from "./counter-visible-estimate";
-import {countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
+import {pdvReceiptVisualEstimate,countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never}>;
 export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
@@ -21,6 +21,7 @@ export type PdvSaleVisualInfo=Readonly<{
   videoStatus?:"ready"|"pending"|"incomplete";
   comparison?:PdvVisualComparison;
   simultaneousVisibleItems?:number|null;
+  excludedObjects?:readonly string[];
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -28,7 +29,7 @@ export function pdvSaleFrameHref(image:PdvSaleImage){
 const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
 type Candidate=SaleVisualSequence&Readonly<{
   images:readonly PdvSaleImage[];description:string;movements:readonly string[];
-  status:PdvSaleVisualInfo["status"];count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;
+  status:PdvSaleVisualInfo["status"];count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;excludedObjectKinds:string[];
 }>;
 function describe(raw:unknown,state:string){
   if(state==="exhausted")return {status:"inconclusive" as const,
@@ -78,7 +79,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
       analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
-      analysis_count_limited:boolean|null;analysis_counter_visible_items:number|null;
+      analysis_count_limited:boolean|null;analysis_counter_visible_items:number|null;analysis_excluded_object_kinds:unknown;
     }>;
     let receiptClips:ReceiptClip[]=[];
     if(receiptMode){
@@ -86,7 +87,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // filter over 31 days) must not lose older clips to a time-window cap.
       const saleIds=[...new Set(sales.map(sale=>decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items")
+        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -163,6 +164,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         images:s.frames.map(f=>({sessionId:s.sessionId,evidenceId:f.evidenceId})),
         description:interpretation.description,
         movements:interpretation.movements,status:interpretation.status,count,
+        excludedObjectKinds:visual?.analysis.status==="completed"?pdvExcludedObjectKinds(visual.analysis.result,s.frames.map(f=>f.evidenceId)):[],
         simultaneousVisibleItems:visual?.analysis.status==="completed"?estimateSimultaneouslyVisibleItems(visual.analysis.result,s.frames.map(f=>f.evidenceId)):null,
       });
     }
@@ -240,21 +242,13 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
-      const onePart=parts.length===1&&parts[0]?.part_count===1&&parts[0].status==="ready"?parts[0]:null;
-      const liveCount=onePart?bySession.get(onePart.id)?.count:null;
-      // The persisted snapshot is the single source used by the server-side
-      // review filter and by Avisos; the temporary session is only a fallback.
-      // A saved 0 is not evidence of zero products: keep the live count then.
-      const persistedCount=onePart&&Number.isInteger(onePart.analysis_probable_items)&&
-        Number(onePart.analysis_probable_items)>0?onePart.analysis_probable_items:null;
-      const probableItems=persistedCount??liveCount?.possibleItems??null;
-      // Zero identified candidate tracks is *not* evidence that no items moved:
-      // the camera may simply have missed/obscured all products.
-      const reportableItems=typeof probableItems==="number"&&probableItems>0?probableItems:null;
-      const limited=persistedCount!==null?(onePart?.analysis_count_limited??true):(liveCount?.limited??true);
+      const estimate=pdvReceiptVisualEstimate(parts.map(p=>({...p,
+        analysis_probable_items:p.analysis_probable_items??bySession.get(p.id)?.count?.possibleItems??null,
+        analysis_counter_visible_items:p.analysis_counter_visible_items??bySession.get(p.id)?.simultaneousVisibleItems??null,
+      })));
       const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
-        cancelledUnits:sale.cancelledUnits,possibleItems:reportableItems,
-        limited,videoReady:complete==="ready",isReversed:sale.isReversed,
+        cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
+        simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
@@ -273,6 +267,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
         comparison,
+        excludedObjects:pdvExcludedObjectLabels(parts.filter(p=>p.status==="ready").flatMap(p=>[...(Array.isArray(p.analysis_excluded_object_kinds)?p.analysis_excluded_object_kinds:[]),...(bySession.get(p.id)?.excludedObjectKinds??[])])),
         simultaneousVisibleItems:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });
     }

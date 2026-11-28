@@ -91,6 +91,7 @@ export function comparePdvSaleItems(input:{
   registeredUnits:number;cancelledUnits:number;possibleItems:number|null;
   limited:boolean;videoReady:boolean;isReversed?:boolean;hasPaymentRecord?:boolean;
   hasItemCancellation?:boolean;
+  simultaneousItems?:number|null;
 }):PdvVisualComparison {
   // registeredUnits is already NET of cancelled item lines at ingestion; never subtract twice.
   const net=input.registeredUnits;
@@ -127,6 +128,11 @@ export function comparePdvSaleItems(input:{
       summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(input.possibleItems)}. A câmera pode não ter visto todos os itens; isso não indica inconsistência.`,
       recommendVideo:false,partialEvidence:input.limited};
   }
+  if(!cancelled&&input.simultaneousItems===net&&input.possibleItems===net){
+    return {...base,status:"no_clear_difference",title:"Quantidade visível compatível com o caixa",
+      summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(net)} simultaneamente. Sem inconsistência aparente na quantidade visível; não confirma entrega.`,
+      recommendVideo:false,partialEvidence:true};
+  }
   if(input.limited||input.possibleItems!==net){
     return {...base,status:"inconclusive",title:"Conferência visual parcial",
       summary:`Caixa: ${unitsLabel(net)}. IA: até ${itemsLabel(input.possibleItems)}. As imagens não permitem uma comparação completa.`,
@@ -135,4 +141,21 @@ export function comparePdvSaleItems(input:{
   return {...base,status:"no_clear_difference",title:"Sem diferença visual aparente",
     summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(input.possibleItems)}. Comparação indicativa, não confirmação de entrega.`,
     recommendVideo:false};
+}
+
+/** Same estimate for receipt detail, review filter, assistant and daily report.
+ * Do not sum parts. Multipart trajectory identities are not comparable; only
+ * corroborated simultaneous inventory may contribute across different parts. */
+export type PdvEstimatePart=Readonly<{part_index?:number;part_count:number;status:string;analysis_probable_items:number|null;analysis_counter_visible_items?:number|null;analysis_count_limited?:boolean|null}>;
+export function pdvReceiptVisualEstimate(parts:readonly PdvEstimatePart[]):Readonly<{possibleItems:number;limited:boolean;simultaneousItems:number|null}>|null{
+ const first=parts[0];if(!first||first.part_count<1||first.part_count>8||parts.length!==first.part_count)return null;
+ if(parts.some(p=>p.part_count!==first.part_count||p.status!=="ready"))return null;
+ const indices=parts.map(p=>p.part_index??(parts.length===1?0:-1));
+ if(new Set(indices).size!==parts.length||indices.some(i=>!Number.isInteger(i)||i<0||i>=parts.length))return null;
+ const valid=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=100;
+ const snapshots=parts.map(p=>p.analysis_counter_visible_items).filter(valid);
+ const simultaneousItems=snapshots.length?Math.max(...snapshots):null;
+ const trajectory=parts.length===1&&valid(first.analysis_probable_items)?first.analysis_probable_items:null;
+ const possibleItems=Math.max(simultaneousItems??0,trajectory??0);
+ return possibleItems?{possibleItems,limited:simultaneousItems!==null||parts.length!==1||first.analysis_count_limited!==false,simultaneousItems}:null;
 }
