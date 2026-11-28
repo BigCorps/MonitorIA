@@ -4,8 +4,11 @@ import { protectAlertPreviewOrg, protectReadyChannels, sendProtectNotification }
 export async function runProtectAlertPreview() {
   const organization = protectAlertPreviewOrg();
   const channels = protectReadyChannels();
-  if (!organization || !channels.length) return { status: "off", processed: 0 } as const;
+  if (!organization) return { status: "off", processed: 0 } as const;
   const db = createAdminClient();
+  const { error: health } = await db.rpc("protect_scan_health", { p_org: organization });
+  if (health) throw new Error("protect_health_scan_unavailable");
+  if (!channels.length) return { status: "health_only", processed: 0 } as const;
   const now = new Date().toISOString();
   const { error: expired } = await db.from("protect_deliveries").update({ state: "skipped", settled_at: now })
     .eq("organization_id", organization).eq("state", "pending").lte("valid_until", now);

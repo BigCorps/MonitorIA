@@ -39,9 +39,19 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create table public.addon_catalog(code text primary key,amount_cents int,configuration jsonb,is_active boolean,currency text);
       grant select,insert on public.aviso_recipient_consents,public.addon_catalog to service_role;
       create type public.organization_role as enum ('owner','admin','viewer');
-      create table public.organizations(id uuid primary key);
-      create table public.organization_members(organization_id uuid, user_id uuid, role public.organization_role);
-      create table public.sites(id uuid primary key, organization_id uuid, name text default 'Loja de teste');
+      create table public.organizations(id uuid primary key, name text not null default 'Organização');
+      create table public.organization_members(organization_id uuid, user_id uuid, role public.organization_role, primary key(organization_id,user_id));
+      create table public.sites(id uuid primary key, organization_id uuid, name text default 'Loja de teste',
+        timezone text default 'America/Sao_Paulo', created_at timestamptz default now());
+      create table public.camera_entitlements(organization_id uuid,assistant_access_allowed boolean,metadata_retention_days int,camera_id uuid,
+        access_source text,period_starts_at timestamptz,capture_ends_at timestamptz,trial_run_id uuid);
+      create table public.trial_runs(id uuid primary key,organization_id uuid,capture_started_at timestamptz,capture_ends_at timestamptz,exploration_ends_at timestamptz);
+      create table public.camera_health_observations(organization_id uuid,camera_id uuid,captured_at timestamptz);
+      create table public.pdv_legal_sync_checkpoints(organization_id uuid,branch_code text,status text,last_successful_at timestamptz);
+      create table public.pdv_legal_sync_batches(organization_id uuid,branch_code text,state text,window_from timestamptz,window_to timestamptz);
+      create table private.aviso_runtime(singleton boolean,delivery_enabled boolean);
+      insert into private.aviso_runtime values(true,true);
+      grant usage on schema private,auth to service_role;
       create function private.is_org_member(target uuid) returns boolean language sql security definer as
         $$select exists(select from public.organization_members where organization_id = target and user_id = current_setting('test.actor')::uuid)$$;
       create function private.has_org_role(target uuid, roles public.organization_role[]) returns boolean language sql security definer as
@@ -57,7 +67,10 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    await db.query("insert into public.organizations values ($1), ($2)", [org, other]);
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql"]) {
+      await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
+    }
+    await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
     await db.query("insert into auth.users values ($1), ($2)", [owner, viewer]);
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
     await db.query("insert into public.sites (id,organization_id) values ($1,$4), ($2,$4), ($3,$5)", [monthly, annual, foreign, org, other]);
@@ -238,6 +251,116 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
           assert.equal(await settleDelivery("rejected","fixture-gateway-confirmed-rejection"),true);
           assert.equal(await credits(),100);
           await db.query("update public.protect_devices set state='connected' where device_id=$1",[id]);
+        });
+        await t.test("health opens one incident, suppresses individual delivery and creates a camera-free daily report", async () => {
+          const site = annual;
+          const siteCode = "f".repeat(64);
+          const siteToken = "e".repeat(64);
+          const terminal = randomUUID();
+          const scalar = async <T,>(query: string, args: unknown[] = []) => (await db.query<{ value: T }>(query,args)).rows[0].value;
+          await issue(site, owner, siteCode);
+          const linked = await scalar<string>("select public.protect_exchange_pairing_code($1,$2,$3) as value",[siteCode,siteToken,site]);
+          await db.query("select public.protect_save_notification($1,$2,$3,'sms',true)",[org,site,owner]);
+          const item = {...device,id:terminal};
+          const updated = async (sequence: number, network: string, state = "connected", events: object[] = []) =>
+            db.query("select public.protect_sync_with_events($1,$2,$3,extract(epoch from now())::bigint,$4,true,$5,'[]',$6)",
+              [siteToken,site,sequence,network,JSON.stringify([{...item,state}]),JSON.stringify(events)]);
+          const statuses = async () => (await db.query<{cause: string; recovery_samples: number; closure: string | null}>(
+            "select cause,recovery_samples,closure from public.protect_health_incidents where site_id=$1 order by started_at",[site])).rows;
+          await updated(1,"confirmed");
+          await updated(2,"interrupted","unknown");
+          await updated(3,"interrupted","unknown");
+          assert.deepEqual(await statuses(),[{cause:"network",recovery_samples:0,closure:null}]);
+          type HealthDelivery={id:string;kind:string;incident:string;skipped?:boolean};
+          const claim = async () => scalar<HealthDelivery | null>("select public.protect_claim_notification($1,ARRAY['sms']) as value",[org]);
+          const first = await claim();
+          assert.equal(first?.kind,"network_interrupted");
+          await db.query("select public.protect_settle_notification($1,$2,'accepted','fixture-health-message')",[org,first?.id]);
+          const absent = {id:randomUUID(),device:terminal,kind:"absent",at:Math.floor(Date.now()/1000)+1};
+          await updated(4,"confirmed","absent",[absent]);
+          await updated(4,"confirmed","absent",[absent]);
+          assert.equal((await statuses())[0].recovery_samples,1);
+          assert.equal((await claim())?.skipped,true);
+          await updated(5,"confirmed","connected");
+          assert.equal((await statuses())[0].closure,"restored");
+          const returned = await claim();
+          assert.equal(returned?.kind,"restored");
+          assert.equal(returned?.incident,first?.incident);
+
+          await db.query("update public.protect_installation_health set last_sync_at=now()-interval '3 minutes' where installation_id=$1",[linked]);
+          assert.equal(await scalar("select public.protect_scan_health($1) as value",[other]),0);
+          assert.equal(await scalar("select public.protect_scan_health($1) as value",[org]),1);
+          assert.equal(await scalar("select public.protect_scan_health($1) as value",[org]),0);
+          assert.equal((await statuses()).find(i=>i.closure===null)?.cause,"installation");
+          await updated(6,"confirmed");
+          assert.equal((await statuses()).find(i=>i.cause==="installation")?.recovery_samples,1);
+          await updated(7,"confirmed");
+          assert.equal((await statuses()).find(i=>i.cause==="installation")?.closure,"restored");
+          // A heartbeat returning between scans still preserves the previous missed-contact interval.
+          await db.query("update public.protect_installation_health set last_sync_at=now()-interval '3 minutes' where installation_id=$1",[linked]);
+          await updated(8,"confirmed");
+          assert.equal((await statuses()).find(i=>i.closure===null)?.recovery_samples,1);
+          await updated(9,"confirmed");
+          assert.equal((await statuses()).filter(i=>i.cause==="installation"&&i.closure==="restored").length,2);
+          assert.equal(await scalar("select public.protect_daily_report_claim_run($1) as value",[other]),null);
+          const report = await scalar<{id:string;token:string;date:string}>("select public.protect_daily_report_claim_run($1) as value",[org]);
+          assert.ok(report.id);
+          const reportDate = new Date(Date.parse(report.date + "T00:00:00Z") - 172_800_000).toISOString().slice(0,10);
+          const bounds = (await db.query<{start: Date; end: Date}>(
+            "select $1::date::timestamp at time zone 'America/Sao_Paulo' as start,($1::date+1)::timestamp at time zone 'America/Sao_Paulo' as end",[reportDate])).rows[0];
+          await db.query("update public.protect_devices set registered_at=$1::timestamptz - interval '1 hour' where device_id=$2",[bounds.start,terminal]);
+          await db.query("insert into public.protect_report_contact_days values($1,$2,$3,$4)",[org,site,reportDate,bounds.start]);
+          await db.query("insert into public.protect_health_incidents(organization_id,site_id,installation_id,cause,started_at,ended_at,closure) values($1,$2,$3,'network',$4::timestamptz-interval '5 minutes',$4::timestamptz+interval '5 minutes','restored')",[org,site,linked,bounds.end]);
+          await db.query("insert into public.protect_occurrences (id,organization_id,site_id,installation_id,device_id,device_name,kind,observed_at) values ($1,$2,$3,$4,$5,'Caixa','absent',$6::timestamptz + interval '10 minutes'),($7,$2,$3,$4,$5,'Caixa','returned',$6::timestamptz+interval '15 minutes')",
+            [randomUUID(),org,site,linked,terminal,bounds.start,randomUUID()]);
+          const summary = await scalar<{devices:number;contact:boolean;absences:number;returns:number;outageSeconds:number;absenceSeconds:number}[]>(
+            "select public.protect_daily_report_internal($1,$2,$3) as value",[org,site,reportDate]);
+          assert.deepEqual(summary.map(s=>[s.devices,s.contact,s.absences,s.returns,s.outageSeconds,s.absenceSeconds]),[[1,true,1,1,300,300]]);
+          assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['protect'],true,true) as value",[report.id,report.token]),true);
+          assert.equal(await scalar("select public.daily_report_claim_run() as value"),null);
+          assert.equal(await scalar("select public.daily_report_claim_delivery() as value"),null);
+          assert.equal(await scalar("select public.protect_daily_report_claim_delivery(null,$1) as value",[org]),null);
+          const app = "1cb0d906-83af-45b4-9763-38e4cc01cf4e";
+          const deviceBinding = randomUUID();
+          const authSession = randomUUID();
+          const pushSubscription = randomUUID();
+          await db.exec("reset role");
+          try {
+            await db.query("insert into auth.sessions values($1,$2,now()+interval '1 day','aal2')",[authSession,owner]);
+            await db.query("insert into private.aviso_push_devices values('https://monitoria.cam',$1,1,$2,$3,$4,'fixture',$5,null,now()+interval '1 day')",
+              [deviceBinding,org,owner,app,authSession]);
+            await db.query("insert into public.aviso_push_bindings values('https://monitoria.cam',$1,1,$2,$3,$4,'fixture',$5,null,now()+interval '1 day')",
+              [deviceBinding,org,owner,app,pushSubscription]);
+          } finally { await db.exec("set role service_role"); }
+          await db.query("insert into public.daily_report_preferences(organization_id,user_id,enabled,send_at) values($1,$2,true,'00:00')",[org,owner]);
+          const protectivePush = await scalar<{reportId:string;token:string} | null>(
+            "select public.protect_daily_report_claim_delivery($1,$2) as value",[owner,org]);
+          assert.equal(protectivePush?.reportId,report.id);
+          assert.equal(await scalar("select public.daily_report_confirm_delivery($1,$2,$3,array[$4]::uuid[]) as value",
+            [report.id,owner,protectivePush?.token,pushSubscription]),true);
+          assert.equal(await scalar("select public.daily_report_claim_delivery($1,$2) as value",[owner,org]),null);
+
+          await db.exec("reset role");
+          try { await db.query("insert into public.camera_entitlements(organization_id,assistant_access_allowed,metadata_retention_days) values($1,true,7)",[org]); }
+          finally { await db.exec("set role service_role"); }
+          const camera = await scalar<{id:string;token:string}>("select public.daily_report_claim_run() as value");
+          assert.notEqual(camera.id,report.id);
+          assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['protect'],true,true) as value",[camera.id,camera.token]),false);
+          assert.equal(await scalar("select public.daily_report_finish_run($1,$2,'{}',array['conventional'],true,true) as value",[camera.id,camera.token]),true);
+          const cameraPush=await scalar<{reportId:string;token:string} | null>("select public.daily_report_claim_delivery() as value");
+          assert.equal(cameraPush?.reportId,camera.id);
+          await db.exec("reset role");
+          try { await db.query("update public.camera_entitlements set assistant_access_allowed=false where organization_id=$1",[org]); }
+          finally { await db.exec("set role service_role"); }
+          assert.equal(await scalar("select public.daily_report_confirm_delivery($1,$2,$3,array[$4]::uuid[]) as value",
+            [camera.id,owner,cameraPush?.token,pushSubscription]),false);
+          await db.exec("reset role; set role authenticated");
+          try {
+            await db.query("select set_config('test.actor',$1,false),set_config('test.aal','aal2',false)",[owner]);
+            assert.equal(await scalar("select count(*)::int as value from public.protect_daily_report_history($1)",[org]),1);
+            assert.equal(await scalar("select public.protect_daily_report($1,$2,$3) as value",[other,foreign,report.date]),null);
+            await assert.rejects(() => db.query("select public.protect_scan_health($1)",[org]),/permission denied/);
+          } finally { await db.exec("reset role; set role service_role"); }
         });
         await sync(6, monthly, [resumed], "interrupted");
         assert.equal((await current()).state, "unknown");

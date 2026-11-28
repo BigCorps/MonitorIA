@@ -15,3 +15,11 @@ A franquia de 90 créditos de SMS e WhatsApp reinicia no primeiro dia do mês em
 ## Conciliação
 
 Dê baixa apenas com evidência do provedor. Uma resposta de transporte inconclusiva mantém o crédito reservado e não dispara outro envio. A operação autorizada pode usar `protect_settle_notification` com a referência da evidência verificada para confirmar ou liberar a reserva. Apenas o papel de serviço executa essa função. Para aceitação é obrigatório registrar o recibo do provedor.
+
+## Saúde da instalação e relatórios
+
+O mesmo cron de avisos verifica os estabelecimentos autorizados e registra um incidente geral após 90 segundos sem comunicação. Uma falha de rede confirmada pelo Windows também abre um incidente. Novos avisos individuais ficam suspensos durante a interrupção, e dois retornos consecutivos de comunicação com rede confirmada encerram o incidente. A normalização avisa apenas destinatários que tiveram um envio de interrupção aceito, em andamento ou sem confirmação conclusiva. Vencimento, desvinculação e pausa de todos os equipamentos encerram o incidente sem aviso de retorno.
+
+O relatório diário usa o fuso do estabelecimento. O tempo de ausência exclui os períodos de interrupção do monitoramento. A presença de comunicação registrada no dia é uma indicação de contato, sem comprovação de cobertura contínua. As preferências ficam na aba **Relatórios** da MonitorIA.
+
+A geração em Preview usa `/api/cron/daily-reports` com a autorização atual do cron, `MONITORIA_DAILY_REPORTS_ENABLED` e os gates do Protect. A homologação de Push exige a conta e a organização designadas em `MONITORIA_DAILY_REPORT_TEST_USER_ID` e `MONITORIA_DAILY_REPORT_TEST_ORGANIZATION_ID`. A conta deve salvar explicitamente a preferência de recebimento. Os relatórios do Protect em Preview usam a mesma infraestrutura com uma fila separada dos relatórios de câmeras.

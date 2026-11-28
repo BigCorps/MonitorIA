@@ -8,6 +8,8 @@ import {loadPdvMonitoringSales,isPdvDifferenceCandidate,type PdvMonitoringSale} 
 import {planPdvSaleClipParts,pdvSaleClipCompleteness} from "@/src/pdv-legal/sale-clip-plan";
 import {aggregateReportEvents,aggregateReportSales,reportLocalDay,previousReportDay,type ReportSale} from "./aggregate";
 import {isReportDate} from "./links";
+import {protectInstallationPreviewEnabled} from "@/src/protect/installation";
+import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
 const DAY=86400_000, MAX_EVENTS=10000;
 type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
@@ -56,10 +58,10 @@ export async function loadDailyReport(scope:Scope){
  const actor=await requirePushActor();
  const organization=await getCurrentOrganization(actor.userId);
  if(!organization||organization.id!==actor.organizationId||scope.org&&scope.org!==organization.id)return null;
- return loadOrganizationDailyReport(organization,scope,await createClient());
+ return loadOrganizationDailyReport(organization,scope,await createClient(), "session");
 }
 /** Internal cron-only entry, no caller-controlled organization from HTTP. */
-export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>){
+export async function loadOrganizationDailyReport(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>, protectAccess?: "session" | "worker"){
  const [sitesRes,camerasRes,entitlements]=await Promise.all([
   client.from("sites").select("id,name,timezone,created_at").eq("organization_id",organization.id).order("created_at").order("id").limit(101),
   client.from("cameras").select("id,site_id,name,source_kind,created_at").eq("organization_id",organization.id).order("id").limit(501),
@@ -76,6 +78,14 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  if(!isReportDate(date)||date>reportLocalDay(now,timezone)||scope.branch&&scope.branch.length>100||scope.terminal&&scope.terminal.length>100)return null;
  const from=dateOnlyToIso(date,timezone),to=dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
  if(!from||!to||Date.parse(from)>=Date.parse(to))return null;
+ const protectAllowed=protectAccess&&protectInstallationPreviewEnabled()&&!scope.camera&&!scope.branch&&!scope.terminal;
+ const protectPromise=protectAllowed
+   ? Promise.resolve(client.rpc(protectAccess==="worker"?"protect_daily_report_internal":"protect_daily_report",
+      {p_org:organization.id,p_site:scope.site??null,p_date:date})).then(({data,error})=>{
+       const parsed=protectDailyReport.safeParse(data);
+       return !error&&parsed.success?{sites:parsed.data,failed:false}:{sites:[],failed:true};
+      }).catch(()=>({sites:[],failed:true}))
+   : Promise.resolve({sites:[],failed:false});
  const day={date,timezone}, rights=new Map(entitlements.data.map(e=>[String(e.camera_id),e]));
  // The entitlement resolver intentionally leaves period_starts_at null
  // during trial exploration. Restore only the authorized trial's actual
@@ -103,7 +113,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    return true;
  });
  const selected=visible.filter(c=>(!selectedSite||c.site_id===selectedSite)&&(!scope.camera||c.id===scope.camera));
- if(!selected.length)return {organization,day,sites,cameras:visible,report:null};
+ if(!selected.length)return {organization,day,sites,cameras:visible,protect:await protectPromise,report:null};
  const ids=selected.map(c=>String(c.id));
  // PDV reads via the existing authorized gate; its display cap does not apply here.
  // First identify candidate integrated cameras; do not pass unrelated VIP cameras
@@ -178,6 +188,6 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
  }
- return {organization,day,sites,cameras:visible,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
+ return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
   fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }

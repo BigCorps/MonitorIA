@@ -61,7 +61,7 @@ async function readInventory(supabase: Awaited<ReturnType<typeof protectAccount>
 export default async function ProtectCentral({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string; notice?: string; site?: string; event?: string }>;
+  searchParams: Promise<{ order?: string; notice?: string; site?: string; event?: string; incident?: string }>;
 }) {
   let account;
   try {
@@ -79,7 +79,7 @@ export default async function ProtectCentral({
   const chosenOrder = z.string().uuid().safeParse(query.order);
   const { supabase, organizationId, canManage } = account;
   const installationEnabled = protectInstallationPreviewEnabled();
-  const [sites, subscriptions, order, history, organization, devices, health, installations] = await Promise.all([
+  const [sites, subscriptions, order, history, organization, devices, health, openIncidents, installations] = await Promise.all([
     supabase.from("sites").select("id,name,timezone").eq("organization_id", organizationId).order("name"),
     supabase.from("protect_subscriptions").select("site_id,plan,paid_until").eq("organization_id", organizationId),
     canManage && chosenOrder.success
@@ -97,6 +97,9 @@ export default async function ProtectCentral({
       ? supabase.from("protect_installation_health").select("site_id,installation_id,last_sync_at,network").eq("organization_id", organizationId)
       : Promise.resolve({ data: null, error: null }),
     installationEnabled
+      ? supabase.from("protect_health_incidents").select("site_id,cause,started_at").eq("organization_id",organizationId).is("ended_at",null)
+      : Promise.resolve({ data: null, error: null }),
+    installationEnabled
       ? createAdminClient().from("protect_installations").select("id,site_id").eq("organization_id", organizationId).is("revoked_at", null)
       : Promise.resolve({ data: null, error: null }),
   ]);
@@ -110,26 +113,33 @@ export default async function ProtectCentral({
     : { data: null, error: null };
   if (charge.error) throw new Error("protect_charge_unavailable");
   const requestedEvent = z.string().uuid().safeParse(query.event);
-  const direct = installationEnabled && requestedEvent.success ? await supabase.from("protect_occurrences")
-    .select("id,site_id,kind,observed_at,device_name,device_name").eq("organization_id", organizationId).eq("id", requestedEvent.data).maybeSingle()
-    : null;
-  const alertSite = (sites.data ?? []).find(site => site.id === (direct?.data?.site_id ?? query.site)) ?? sites.data?.[0];
+  const requestedIncident = z.string().uuid().safeParse(query.incident);
+  const [direct, incident] = await Promise.all([
+    installationEnabled && requestedEvent.success ? supabase.from("protect_occurrences")
+      .select("id,site_id,kind,observed_at,device_name").eq("organization_id", organizationId).eq("id", requestedEvent.data).maybeSingle() : null,
+    installationEnabled && requestedIncident.success ? supabase.from("protect_health_incidents")
+      .select("id,site_id,cause,started_at,ended_at,closure").eq("organization_id", organizationId).eq("id", requestedIncident.data).maybeSingle() : null,
+  ]);
+  const alertSite = (sites.data ?? []).find(site => site.id === (direct?.data?.site_id ?? incident?.data?.site_id ?? query.site)) ?? sites.data?.[0];
   const enabledAlertChannels = protectAlertPreviewOrg() === organizationId ? protectReadyChannels() : [];
   const alerts = installationEnabled && alertSite ? await Promise.all([
     supabase.from("protect_notification_preferences").select("channel").eq("organization_id", organizationId)
       .eq("site_id", alertSite.id).eq("user_id", account.userId),
     supabase.from("protect_occurrences").select("id,kind,observed_at,device_name").eq("organization_id", organizationId)
       .eq("site_id", alertSite.id).order("observed_at", { ascending: false }).limit(20),
-    supabase.from("protect_deliveries").select("id,channel,state,created_at,occurrence_id")
+    supabase.from("protect_deliveries").select("id,channel,state,created_at,occurrence_id,incident_id,incident_stage")
       .eq("organization_id", organizationId).eq("site_id", alertSite.id).order("created_at", { ascending: false }).limit(12),
     createAdminClient().rpc("protect_alert_balance", { p_org: organizationId, p_site: alertSite.id, p_user: account.userId }),
     canManage ? createAdminClient().from("addon_catalog").select("code,amount_cents,configuration")
       .in("code", ["assistant_pack_100", "assistant_pack_500", "assistant_pack_2000"])
       .eq("is_active", true).eq("currency", "BRL").order("amount_cents") : null,
+    supabase.from("protect_health_incidents").select("id,site_id,cause,started_at,ended_at,closure").eq("organization_id",organizationId)
+      .eq("site_id",alertSite.id).order("started_at",{ascending:false}).limit(10),
   ]) : null;
   const now = Date.now();
   const installationBySite = new Map((installations.data ?? []).map(row => [row.site_id, row.id]));
   const registeredBySite = Map.groupBy((devices.data ?? []).sort((first, second) => first.name.localeCompare(second.name, "pt-BR")), device => device.site_id);
+  const interruptionsBySite = new Map((openIncidents.data ?? []).map(row => [row.site_id,row]));
   const healthByInstallation = new Map((health.data ?? []).map(row => [row.installation_id, row]));
   const deviceLabels = { unknown: "Estado desconhecido", connected: "Conectado", checking: "Verificando ausência",
     absent: "Ausente", paused: "Proteção pausada" };
@@ -204,7 +214,7 @@ export default async function ProtectCentral({
         <PairingForm key={organizationId} organizationId={organizationId} sites={sites.data} />}
       {installationEnabled && <LiveInventory measuredAt={now}><section id="equipamentos" className={styles.section}>
         <h2>Equipamentos e instalações</h2>
-        {devices.error || health.error || installations.error
+        {devices.error || health.error || installations.error || openIncidents.error
           ? <p>Não foi possível consultar as instalações agora.</p>
           : (sites.data ?? []).map(site => {
             const installation = installationBySite.get(site.id);
@@ -214,8 +224,9 @@ export default async function ProtectCentral({
             const paidUntil = Date.parse(activeBySite.get(site.id)?.paid_until ?? "") || 0;
             const active = paidUntil > now;
             const registered = registeredBySite.get(site.id) ?? [];
+            const interrupted = active && interruptionsBySite.has(site.id);
             const summary = !installation ? "Computador aguardando vínculo" : !fresh ? "Computador sem comunicação recente"
-              : !active ? "Aguardando assinatura ativa" : heartbeat.network === "interrupted" ? "Rede interrompida"
+              : !active ? "Aguardando assinatura ativa" : interrupted ? "Monitoramento interrompido · Confirmando recuperação" : heartbeat.network === "interrupted" ? "Rede interrompida"
                 : heartbeat.network === "confirmed" ? "Rede confirmada" : "Verificando a rede";
             return <article className={styles.card} key={site.id}>
               <h3>{site.name}</h3>
@@ -225,7 +236,7 @@ export default async function ProtectCentral({
               <ul className={styles.history}>
                 {registered.map(device => {
                   const pending = device.revision > device.applied_revision;
-                  const current = fresh && active && device.installation_id === installation;
+                  const current = fresh && active && !interrupted && device.installation_id === installation;
                   const state = current && heartbeat.network === "confirmed" && device.state !== "paused"
                     ? deviceLabels[device.state as keyof typeof deviceLabels]
                     : device.paused_until * 1000 > now && current ? deviceLabels.paused : deviceLabels.unknown;
@@ -315,9 +326,19 @@ export default async function ProtectCentral({
             <li key={item.id} id={"acontecimento-" + item.id}>{item.kind === "absent" ? "Ausência confirmada" : "Conexão restabelecida"} · {item.device_name} · {stamp.format(new Date(item.observed_at))}</li>
           )}
         </ul>
+        <h3>Interrupções de monitoramento</h3>
+        <Link href={"/dashboard/avisos/relatorios?" + new URLSearchParams({org:organizationId,site:alertSite.id})}>Ver relatório diário deste local</Link>
+        <ul className={styles.history}>
+          {[...(incident?.data&&!alerts[5].data?.some(item=>item.id===incident.data?.id)?[incident.data]:[]),...(alerts[5].data??[])].map(item=>
+            <li key={item.id} id={"incidente-"+item.id}>
+              {item.cause==="network"?"Falha da rede":"Computador sem comunicação"} · {stamp.format(new Date(item.started_at))}
+              {item.ended_at ? " · " + (item.closure==="restored"?"Restabelecido em ":"Encerrado em ") + stamp.format(new Date(item.ended_at)) : " · Em aberto"}
+            </li>
+          )}
+        </ul>
         <h3>Envios recentes</h3>
         <ul className={styles.history}>{(alerts[2].data ?? []).map(item => <li key={item.id}>
-          {item.channel === "push" ? "Push" : item.channel === "sms" ? "SMS" : "WhatsApp"} · {item.occurrence_id ? "Acontecimento" : "Teste"} · {{
+          {item.channel === "push" ? "Push" : item.channel === "sms" ? "SMS" : "WhatsApp"} · {item.occurrence_id ? "Acontecimento" : item.incident_stage === "interrupted" ? "Interrupção" : item.incident_stage === "restored" ? "Restabelecimento" : "Teste"} · {{
             pending: "Na fila", sending: "Enviando", accepted: "Aceito pelo provedor", rejected: "Recusado pelo provedor",
             unknown: "Aguardando conciliação", skipped: "Envio não realizado",
           }[item.state as "pending" | "sending" | "accepted" | "rejected" | "unknown" | "skipped"]} · {stamp.format(new Date(item.created_at))}

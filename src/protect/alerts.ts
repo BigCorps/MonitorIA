@@ -6,8 +6,8 @@ import { pushAppForOrigin } from "@/src/avisos/push-config";
 export const protectAlertChannels = z.enum(["push", "sms", "whatsapp"]);
 type Channel = z.infer<typeof protectAlertChannels>;
 const permitSchema = z.object({
-  id: z.string().uuid(), occurrence: z.string().uuid().nullable(), channel: protectAlertChannels,
-  kind: z.enum(["test", "absent", "returned"]), site: z.string(), device: z.string().nullable(),
+  id: z.string().uuid(), incident: z.string().uuid().nullable().optional(), occurrence: z.string().uuid().nullable(), channel: protectAlertChannels,
+  kind: z.enum(["test", "absent", "returned", "network_interrupted", "installation_interrupted", "restored"]), site: z.string(), device: z.string().nullable(),
   phone: z.string().regex(/^55[1-9][0-9]{9,10}$/).nullable(),
   push: z.array(z.object({ origin: z.string(), app_id: z.string().uuid(), subscription_id: z.string().uuid() })).max(2000).nullable(),
 });
@@ -23,7 +23,7 @@ export function protectAlertPreviewOrg(env: Record<string, string | undefined> =
   return env.VERCEL_ENV !== "production" && env.MONITORIA_PROTECT_ALERTS_PREVIEW === "true" && org.success ? org.data : null;
 }
 
-function protectPreviewLinkOrigin(env: Record<string, string | undefined>) {
+export function protectPreviewLinkOrigin(env: Record<string, string | undefined>) {
   const origin = env.MONITORIA_PROTECT_ALERTS_PREVIEW_URL?.trim();
   return origin && /^https:\/\/monitoria-[a-z0-9-]+-ithiels-projects\.vercel\.app$/.test(origin) ? origin : null;
 }
@@ -51,6 +51,16 @@ export function protectMessage(permit: Pick<Permit, "kind" | "site" | "device">)
     title: "MonitorIA Protect — Conexão restabelecida", site,
     body: `${device} voltou a ser detectado na rede de ${site}.`,
   };
+  if (permit.kind === "network_interrupted" || permit.kind === "installation_interrupted") return {
+    title: "MonitorIA Protect — Monitoramento interrompido", site,
+    body: permit.kind === "network_interrupted"
+      ? `A rede de ${site} apresentou uma interrupção. Confira o roteador e o computador do Protect.`
+      : `O computador do Protect em ${site} parou de se comunicar. Confira se está ligado e conectado à internet.`,
+  };
+  if (permit.kind === "restored") return {
+    title: "MonitorIA Protect — Monitoramento restabelecido", site,
+    body: `O monitoramento de ${site} voltou após a confirmação da rede.`,
+  };
   return { title: "MonitorIA Protect — Aviso de teste", site, body: `Canal de avisos confirmado para ${site}.` };
 }
 
@@ -68,7 +78,7 @@ export async function sendProtectNotification(raw: unknown, env: Record<string, 
   const permit = parsed.data;
   if (!protectReadyChannels(env).includes(permit.channel)) return rejected;
   const message = protectMessage(permit);
-  const path = permit.occurrence ? "/protect/central?event=" + permit.occurrence + "#acontecimento-" + permit.occurrence : "/protect/central#avisos-protect";
+  const path = permit.occurrence ? "/protect/central?event=" + permit.occurrence + "#acontecimento-" + permit.occurrence : permit.incident ? "/protect/central?incident=" + permit.incident + "#incidente-" + permit.incident : "/protect/central#avisos-protect";
   const post = (url: string, authorization: string, body: object) => provider(url, {
     method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
     body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4500),

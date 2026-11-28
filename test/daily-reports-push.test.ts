@@ -28,3 +28,15 @@ test("no send without approval or matching app; ambiguous timeout not accepted",
  assert.equal(calls,0);
  assert.equal((await sendDailyReportPush(permit,deps)).state,"unknown");assert.equal(calls,1);
 });
+
+test("Protect-only report links stay in the authorized preview while OneSignal keeps its usual app",async()=>{
+ const deps={approved:true,keyForApp:()=>"fixture",fetch:async(_url:URL|RequestInfo,init?:RequestInit)=>{
+  const body=JSON.parse(String(init?.body));
+  assert.equal(body.app_id,permit.appId);
+  assert.equal(body.headings.pt,"Seu relatório do Protect está pronto!");
+  assert.equal(new URL(body.url).origin,"https://monitoria-protect-qa-ithiels-projects.vercel.app");
+  return Response.json({id});
+ }};
+ assert.equal((await sendDailyReportPush({...permit,pdv:false,protectOnly:true,linkOrigin:"https://unrelated.vercel.app"},deps)).state,"rejected");
+ assert.equal((await sendDailyReportPush({...permit,pdv:false,protectOnly:true,linkOrigin:"https://monitoria-protect-qa-ithiels-projects.vercel.app"},deps)).state,"accepted");
+});
