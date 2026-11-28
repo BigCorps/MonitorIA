@@ -289,15 +289,15 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     }
 
     if ($Mode -eq 'Batch') {
-        $expected = Read-Host 'Quantas maquininhas novas você vai cadastrar? Deixe as já protegidas ligadas.'
+        $expected = Read-Host 'Quantos aparelhos novos você vai cadastrar? Deixe os já protegidos ligados.'
         if ($expected -notmatch '^[1-9][0-9]{0,2}$' -or [int]$expected -gt $baseline.Count) {
-            throw 'Informe a quantidade de maquininhas novas detectáveis na rede.'
+            throw 'Informe a quantidade de aparelhos novos detectáveis na rede.'
         }
         $registered = @($existing | ForEach-Object { $_.mac })
         $before = @{}
         foreach ($id in $baseline.Keys) { if ($id -notin $registered) { $before[$id] = $baseline[$id] } }
         if ($before.Count -lt [int]$expected) { throw 'Há menos aparelhos novos detectados do que o lote informado.' }
-        $null = Read-Host 'Desligue o Wi-Fi de todas as maquininhas novas do lote. Mantenha as já protegidas ligadas. Pressione Enter'
+        $null = Read-Host 'Desconecte da rede todos os aparelhos novos do lote (Wi-Fi ou cabo). Mantenha os já protegidos ligados. Pressione Enter'
         Confirm-Network (Get-Observations @($config.gateway))
         $off = Get-Observations @($baseline.Values) 'Identificando os aparelhos que saíram da rede'
         Confirm-Network (Get-Observations @($config.gateway))
@@ -314,9 +314,9 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
             throw 'A quantidade de aparelhos que saíram da rede difere do lote informado. Religue o Wi-Fi e repita o processo.'
         }
 
-        $null = Read-Host 'Religue o Wi-Fi de todas as maquininhas do lote. Aguarde voltarem à rede. Pressione Enter'
+        $null = Read-Host 'Reconecte todos os aparelhos do lote à mesma rede. Aguarde voltarem à rede e mantenha as telas dos celulares ligadas. Pressione Enter'
         Confirm-Network (Get-Observations @($config.gateway))
-        $returned = Get-Observations @($range) 'Procurando o retorno das maquininhas'
+        $returned = Get-Observations @($range) 'Procurando o retorno dos aparelhos'
         Confirm-Network (Get-Observations @($config.gateway))
         $returnedAddresses = @($missing | Where-Object { $returned.ContainsKey($_) } | ForEach-Object { $returned[$_] })
         $confirmed = @{}
@@ -328,7 +328,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         $attempt.returned = $candidates.Count
         if ($candidates.Count -ne [int]$expected) {
             Set-IdentificationResult 'batch_return_ambiguous'
-            throw 'Não foi possível confirmar o retorno de todo o lote com identificadores estáveis. Confira o Wi-Fi das maquininhas e repita.'
+            throw 'Não foi possível confirmar o retorno de todo o lote com identificadores estáveis. Confira a conexão dos aparelhos e repita.'
         }
         $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
         foreach ($item in $candidates) {
