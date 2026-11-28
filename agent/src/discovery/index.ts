@@ -7,6 +7,7 @@ import {
   normalizeVendor,
 } from "./catalog.js";
 import { isLikelySameVisualStream } from "./frame-fingerprint.js";
+import { numberedStream, scanPhysicalChannels } from "./dvr-channels.js";
 import { onvifCoversRequestedChannels } from "./dvr-coverage.js";
 import {
   getDeviceInformation,
@@ -17,6 +18,7 @@ import {
   withCredentials,
 } from "./onvif.js";
 import { NS } from "./soap.js";
+import { describeStatusMessage, describeStream } from "./rtsp.js";
 import { openRtspPorts, scanLocalNetwork } from "./scan.js";
 import { validateStream } from "./validate.js";
 import { probeOnvifDevices } from "./wsdiscovery.js";
@@ -239,6 +241,7 @@ export async function discoverDeviceStreams(options: {
   device: DiscoveredDevice;
   credentials: Credentials;
   channels?: number[];
+  preservePhysicalChannels?: boolean;
   tools?: Tools;
   log?: (message: string) => void;
 }): Promise<DiscoveryResult> {
@@ -247,6 +250,7 @@ export async function discoverDeviceStreams(options: {
   const logger = options.log;
 
   const onvifPorts = new Set<number>();
+  const onvifValidationByUri = new Map<string, StreamValidationResult>();
   const canalPorFonte = new Map<string, number>();
 
   const result: DiscoveryResult = {
@@ -299,7 +303,7 @@ export async function discoverDeviceStreams(options: {
         log(
           logger,
           `GetStreamUri falhou no perfil "${profile.name}" (${onvif.generation}): ` +
-            `${error instanceof Error ? error.message : "erro desconhecido"}`,
+            `${options.preservePhysicalChannels ? "operação recusada" : error instanceof Error ? error.message : "erro desconhecido"}`,
         );
 
         const alternativa =
@@ -325,9 +329,8 @@ export async function discoverDeviceStreams(options: {
             logger,
             `GetStreamUri também falhou em ${alternativa}: ` +
               `${
-                segundoErro instanceof Error
-                  ? segundoErro.message
-                  : "erro desconhecido"
+                options.preservePhysicalChannels ? "operação recusada" :
+                  segundoErro instanceof Error ? segundoErro.message : "erro desconhecido"
               }`,
           );
           continue;
@@ -346,12 +349,9 @@ export async function discoverDeviceStreams(options: {
         uri,
         credentials,
       );
-      const validation = await validateStream({
-        ...tools,
-        rtspUrl,
-        credentials,
-        ...(logger ? { log: logger } : {}),
-      });
+      const validation = (options.preservePhysicalChannels ? onvifValidationByUri.get(rtspUrl) : undefined) ??
+        await validateStream({ ...tools, rtspUrl, credentials, ...(logger ? { log: logger } : {}) });
+      if (options.preservePhysicalChannels) onvifValidationByUri.set(rtspUrl, validation);
 
       let port = 554;
       try {
@@ -421,6 +421,7 @@ export async function discoverDeviceStreams(options: {
     );
 
     if (
+      !options.preservePhysicalChannels &&
       onvifCoversRequestedChannels(
         fontesComVideo.size,
         fontesEsperadas,
@@ -445,8 +446,45 @@ export async function discoverDeviceStreams(options: {
     }
   }
 
-  const channels =
-    options.channels ?? [1];
+  const channels = options.channels ?? [1];
+  if (options.preservePhysicalChannels) {
+    const requested = channels.filter((channel) => Number.isInteger(channel) && channel >= 1 && channel <= 64);
+    // This model exposes 16 physical inputs even when its ONVIF list is partial.
+    const model = result.information?.model ?? device.hardwareHint ?? "";
+    const modelCapacity = /\bMHDX[ -]*1016(?:-C)?\b/i.test(model) ? 16 : 1;
+    if (!result.vendor && modelCapacity === 16) result.vendor = "dahua";
+    const bound = Math.min(64, Math.max(modelCapacity, canalPorFonte.size, ...requested, 1));
+    const hasHigherNumber = result.streams.some((stream) => (numberedStream(stream.rtspUrl)?.channel ?? 1) > 1);
+    if (bound > 1 || hasHigherNumber) {
+      const ports = [...new Set([...onvifPorts, ...await openRtspPorts(device.host)])];
+      const scan = await scanPhysicalChannels({
+        result,
+        channels: Array.from({ length: bound }, (_, index) => index + 1),
+        ports,
+        probe: async (candidate, port, channel) => {
+          const rtspUrl = buildCandidateUrl({ candidate, host: device.host, port, channel, credentials });
+          const cached = onvifValidationByUri.get(rtspUrl);
+          if (cached) return { rtspUrl, validation: cached };
+          // Avoid launching FFprobe twice per empty input and retrying login
+          // on both transports when the recorder explicitly rejects it.
+          const response = await describeStream(rtspUrl, credentials).catch(() => null);
+          if (response && [0, 401, 403, 404, 410].includes(response.status)) {
+            return { rtspUrl, validation: {
+              success: false, firstFrameDecoded: false, blackFrameDetected: false,
+              rtspStatus: response.status, errorCode: `rtsp_${response.status}`,
+              errorMessage: describeStatusMessage(response.status),
+            } };
+          }
+          return { rtspUrl, validation: await validateStream({ ...tools, rtspUrl, credentials, ...(logger ? { log: logger } : {}) }) };
+        },
+      });
+      result.streams = scan.streams;
+      result.failure = scan.failure;
+      if (result.streams.length || result.failure) return result;
+    } else if (result.streams.some((stream) => stream.validation.success)) {
+      return result;
+    }
+  }
   const candidates = candidatesFor({
     vendor: result.vendor,
     includeGeneric: true,

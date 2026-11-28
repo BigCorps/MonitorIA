@@ -74,7 +74,9 @@ test("orçamento global sacrifica timeline antes da evidência", async () => {
     await writeFile(path.join(evidenceDir, "event.mp4"), Buffer.alloc(8_000, 2));
     await writeFile(path.join(evidenceDir, "event.mp4.json"), "{}\n");
 
-    const budget = new GlobalVideoDiskBudget(root);
+    const budget = new GlobalVideoDiskBudget(root, async () => ({
+      bsize: 4096, bavail: 20 * 1024 ** 3 / 4096, blocks: 100 * 1024 ** 3 / 4096,
+    }));
     await budget.prune(Date.now() - 15 * 60_000);
     const stats = await budget.stats();
     assert.equal(stats.timelineBytes, 0);

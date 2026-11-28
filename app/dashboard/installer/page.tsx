@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
-import { getInstallerWorkspace } from "@/src/lib/installer-data";
+import { getInstallerWorkspace, androidInstallerUrl, recommendedVersionForAgent } from "@/src/lib/installer-data";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import styles from "./installer.module.css";
 import { InstallationKeyRecovery } from "./installation-key-recovery";
@@ -200,7 +200,7 @@ export default async function InstallerPage() {
                 <ul>
                   <li>Instalação da MonitorIA sem privilégio administrativo.</li>
                   <li>Ícone de status na bandeja do Windows.</li>
-                  <li>Atualizações seguem o canal da Microsoft Store.</li>
+                  <li>Consulte a versão disponível na Microsoft Store para instalar a atualização.</li>
                 </ul>
 
                 {workspace.storeDistribution.available &&
@@ -218,7 +218,7 @@ export default async function InstallerPage() {
                     <strong>Em preparação para a Microsoft Store</strong>
                     <p>
                       Este botão será liberado somente depois da aprovação da
-                      versão 1.0.3 pela Microsoft.
+                      nova publicação pela Microsoft.
                     </p>
                   </div>
                 )}
@@ -328,7 +328,7 @@ export default async function InstallerPage() {
             </div>
 
             <p className={styles.platformIntro}>
-              Linux usa o mesmo núcleo de monitoramento da versão 1.0.3 e é uma
+              Linux usa o mesmo núcleo de monitoramento do Agent Windows e é uma
               ótima opção para mini PCs dedicados. O processo inicia com o
               sistema e não depende de login gráfico. A instalação exige
               conhecimento técnico.
@@ -339,7 +339,7 @@ export default async function InstallerPage() {
                 <span>1</span>
                 <div>
                   <strong>Baixe e extraia o pacote</strong>
-                  <code>tar xzf monitoria-agent-linux-x64.tar.gz</code>
+                  <code>tar xzf {workspace.recommendedVersion === "1.0.9" ? "monitoria-agent-linux-x64-1.0.9.tar.gz" : "monitoria-agent-linux-x64.tar.gz"}</code>
                 </div>
               </li>
               <li>
@@ -377,6 +377,13 @@ export default async function InstallerPage() {
                 ),
               )}
             </div>
+            {androidInstallerUrl() ? (
+              <>
+                <div className={styles.platformDivider}><span>OU INSTALE EM ANDROID</span></div>
+                <p className={styles.platformIntro}>Android 13+ (0.3.1): ideal para Android Box ou PDV dedicado, na mesma rede das câmeras. Mantenha o equipamento ligado e conectado à internet durante todo o monitoramento. Até duas câmeras previamente cadastradas, em um local sem outro Agent ativo. Para câmeras sem integração fiscal; o APK PDV integrado permanece no canal próprio.</p>
+                <a className={styles.secondaryDownload} href="/api/installer/android">Baixar APK Android</a>
+              </>
+            ) : null}
           </section>
 
           <section className={styles.agentList}>
@@ -415,15 +422,15 @@ export default async function InstallerPage() {
                         <dt>Versão</dt>
                         <dd>
                           {agent.version ?? "—"}
-                          {agent.version ? (
+                          {agent.version && recommendedVersionForAgent(agent, workspace.recommendedVersion) ? (
                             <small
                               className={
-                                agent.version === workspace.recommendedVersion
+                                agent.version === recommendedVersionForAgent(agent, workspace.recommendedVersion)
                                   ? styles.currentVersion
                                   : styles.outdatedVersion
                               }
                             >
-                              {agent.version === workspace.recommendedVersion
+                              {agent.version === recommendedVersionForAgent(agent, workspace.recommendedVersion)
                                 ? "Atualizado"
                                 : "Atualização disponível"}
                             </small>

@@ -175,14 +175,17 @@ export class GlobalVideoDiskBudget {
   private evidenceEvictionsTotal = 0;
   private persistentPinningEvictionsTotal = 0;
 
-  constructor(private readonly dataRoot: string) {}
+  constructor(
+    private readonly dataRoot: string,
+    private readonly readFilesystem: (root: string) => Promise<{ bavail: number; bsize: number; blocks: number }> = statfs,
+  ) {}
 
   private async limits() {
     const configuredGb = Number(process.env.MONITORIA_VIDEO_BUFFER_MAX_GB ?? "");
     let filesystemFree = 20 * GB;
     let filesystemTotal = 100 * GB;
     try {
-      const fs = await statfs(this.dataRoot);
+      const fs = await this.readFilesystem(this.dataRoot);
       filesystemFree = Number(fs.bavail) * Number(fs.bsize);
       filesystemTotal = Number(fs.blocks) * Number(fs.bsize);
     } catch { /* fallback seguro */ }

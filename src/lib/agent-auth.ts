@@ -1,4 +1,4 @@
-import { androidPathAllowed, androidPilotEnabled, validAndroidAuthorization } from "@/src/lib/android-agent-policy";
+import { androidConventionalEnabled, androidConventionalPathAllowed, androidPathAllowed, androidPilotEnabled, validAndroidAuthorization } from "@/src/lib/android-agent-policy";
 import type { NextRequest } from "next/server";
 import { hashAgentToken } from "@/src/lib/agent-security";
 import { verifyInstallationHttpRequest } from "@/src/lib/agent-proof-request";
@@ -13,7 +13,8 @@ export type AuthenticatedAgent = {
   platform: string;
   installationProved: boolean;
   metadata: Record<string, unknown>;
-  androidAuthorization?: { id: string; maximumCameras: number; cameraIds: string[] };
+  androidMode?: "conventional" | "pdv";
+  androidAuthorization?: { id: string; maximumCameras: number; cameraIds: string[]; expiresAt?: string };
 };
 
 export async function authenticateAgent(request: NextRequest): Promise<AuthenticatedAgent | null> {
@@ -53,10 +54,14 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   // Separate immutable agent marker prevents deletion of a key row from enabling legacy bearer auth.
   if (data.android_private === true && installation?.installation_platform !== "android") return null;
   if (installation?.installation_platform === "android" && data.android_private !== true) return null;
+  const conventional = data.android_conventional === true;
+  if ((installation?.installation_platform === "android-conventional") !== conventional) return null;
+  const path = new URL(request.url).pathname;
+  if (conventional && (!androidConventionalEnabled() || !androidConventionalPathAllowed(path))) return null;
   let androidAuthorization: AuthenticatedAgent["androidAuthorization"];
   // The marker is on a service-owned immutable key row, never agent telemetry.
   if (installation?.installation_platform === "android") {
-    if (!androidPilotEnabled() || !androidPathAllowed(new URL(request.url).pathname)) return null;
+    if (!androidPilotEnabled() || !androidPathAllowed(path)) return null;
     const { data: policy, error: policyError } = await supabase.from("android_agent_project_authorizations")
       .select("id,organization_id,site_id,enabled,expires_at,maximum_cameras,camera_ids,second_camera_validated_at")
       .eq("id", installation.android_authorization_id).maybeSingle();
@@ -64,7 +69,10 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
     const { data: scopedCameras, error: cameraScopeError } = await supabase.from("cameras").select("id")
       .in("id", policy.camera_ids).eq("organization_id", data.organization_id).eq("site_id", data.site_id);
     if (cameraScopeError || !scopedCameras || scopedCameras.length !== policy.camera_ids.length) return null;
-    androidAuthorization = { id: String(policy.id), maximumCameras: Number(policy.maximum_cameras), cameraIds: policy.camera_ids as string[] };
+    androidAuthorization = {
+      id: String(policy.id), maximumCameras: Number(policy.maximum_cameras),
+      cameraIds: policy.camera_ids as string[], expiresAt: String(policy.expires_at),
+    };
   }
 
   if (installation) {
@@ -86,7 +94,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
         // UNIQUE(agent_id,nonce) torna a rejeição de replay atômica.
         return !nonceError;
       },
-      androidAuthorization ? {maxBodyBytes:4*1024*1024,maxReadMs:10000} : {},
+      androidAuthorization || conventional ? {maxBodyBytes:4*1024*1024,maxReadMs:10000} : {},
     );
     if (!allowed) return null;
   }
@@ -104,6 +112,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
     name: String(data.name),
     version: String(data.version ?? ""),
     metadata,
-    ...(androidAuthorization ? { androidAuthorization } : {}),
+    ...(androidAuthorization ? { androidAuthorization, androidMode: "pdv" as const } : {}),
+    ...(conventional ? { androidMode: "conventional" as const } : {}),
   };
 }

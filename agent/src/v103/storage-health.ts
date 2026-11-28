@@ -11,12 +11,8 @@ export function storageHealthV103(
   diskFreeBytes: number | null | undefined,
   videoBudgetBytes: number | null | undefined,
 ) {
-  const free = Number(
-    diskFreeBytes,
-  );
-  const budget = Number(
-    videoBudgetBytes,
-  );
+  const free = diskFreeBytes == null ? NaN : Number(diskFreeBytes);
+  const budget = videoBudgetBytes == null ? NaN : Number(videoBudgetBytes);
 
   if (!Number.isFinite(free)) {
     return {

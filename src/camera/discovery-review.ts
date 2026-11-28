@@ -232,6 +232,22 @@ export function mappingIsOperational(mapping: DiscoveryCameraMapping) {
   return mapping.enabled && mapping.agentStatus !== "disabled";
 }
 
+/** A Windows Agent can exclude links it has already assigned to other streams. */
+export function excludeOccupiedDiscoveryMappings(
+  cameras: DiscoveryInventoryCamera[],
+  occupiedCameraIds: string[],
+  agent: { id: string; siteId: string },
+) {
+  if (!occupiedCameraIds.length) return cameras;
+  const occupied = new Set(occupiedCameraIds);
+  return cameras.filter((camera) => !(
+    occupied.has(camera.id) &&
+    camera.siteId === agent.siteId &&
+    camera.mappings.some((mapping) => mapping.agentId === agent.id && mappingIsOperational(mapping)) &&
+    !camera.mappings.some((mapping) => mapping.agentId !== agent.id && mappingIsOperational(mapping))
+  ));
+}
+
 export function chooseReusableDiscoveryCamera(
   cameras: DiscoveryInventoryCamera[],
   signal: DiscoverySignal,

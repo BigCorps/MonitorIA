@@ -7,16 +7,16 @@ const migration = new URL("../supabase/migrations/20261018152120_agent_v104_inst
 const cron = new URL("../app/api/cron/retention/route.ts", import.meta.url);
 const vercel = new URL("../vercel.json", import.meta.url);
 
-test("once-daily retention can purge at least 80,000 old PoP nonces instead of only 2,000", async () => {
+test("three-hour retention can purge at least 80,000 old PoP nonces per execution", async () => {
   const source = await readFile(cron, "utf8");
   const jobs = JSON.parse(await readFile(vercel, "utf8")) as {
     crons: { path: string; schedule: string }[];
   };
   assert.deepEqual(jobs.crons.filter(job => job.path === "/api/cron/retention"),
-    [{ path: "/api/cron/retention", schedule: "20 3 * * *" }]);
+    [{ path: "/api/cron/retention", schedule: "20 */3 * * *" }]);
   const batch = Number(source.match(/const AGENT_NONCE_PURGE_BATCH = ([\d_]+);/)?.[1]?.replaceAll("_", ""));
   const loops = Number(source.match(/const AGENT_NONCE_PURGE_MAX_BATCHES = ([\d_]+);/)?.[1]?.replaceAll("_", ""));
-  assert.ok(batch * loops >= 80_000, "a once-daily cleanup must handle multi-camera installations");
+  assert.ok(batch * loops >= 80_000, "bounded cleanup must handle multi-camera installations");
   assert.ok(source.includes("agentProofNonceBacklogPossible"),
     "backlog at the cleanup cap must be exposed to operators");
   assert.ok(source.includes("agentProofNoncesDeleted"));

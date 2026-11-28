@@ -10,6 +10,7 @@ import {
 } from "../camera-failure.js";
 import { CircularClipBuffer } from "../clip-buffer.js";
 import { activeTimeline } from "../v102/timeline.js";
+import { lastObservedClosedSegmentAtV109 } from "./timeline-segment-timing.js";
 import { v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
 import { resolveConfigDirectory } from "../config.js";
 import {
@@ -621,20 +622,20 @@ async function tickHeartbeatV103(
             return [camera.id, {
               receivingFrames: health?.receivingFrames ?? false,
               lastFrameAt: health?.lastFrameAt ?? null,
+              lastObservedClosedSegmentAt: lastObservedClosedSegmentAtV109(activeTimeline(camera.id)),
               reconnects: health?.reconnects ?? 0,
             }];
           }))
       : null;
 
-    const videoRuntime = runtimes.find(
-      (runtime: any) =>
-        runtime.clipBuffer?.diskStats,
-    );
-    const videoStats = videoRuntime
-      ? await videoRuntime.clipBuffer
-          .diskStats()
-          .catch(() => null)
-      : null;
+    let videoStats: any = null;
+    // A buffer can exist before its timeline starts. Do not treat a null
+    // observation as a zero budget or stop at the first inactive buffer.
+    for (const runtime of runtimes) {
+      if (!runtime.clipBuffer?.diskStats) continue;
+      videoStats = await runtime.clipBuffer.diskStats().catch(() => null);
+      if (videoStats) break;
+    }
 
     const eventsTotal = Number(
       this.__v102EventsSentTotal ?? 0,
@@ -682,9 +683,7 @@ async function tickHeartbeatV103(
     const storageHealth =
       storageHealthV103(
         metrics.diskFreeBytes,
-        Number(
-          videoStats?.maxVideoBytes ?? 0,
-        ),
+        videoStats?.maxVideoBytes ?? null,
       );
 
     await sendHeartbeat(
@@ -749,9 +748,14 @@ async function tickHeartbeatV103(
           videoEvidenceBytes: Number(
             videoStats?.evidenceBytes ?? 0,
           ),
-          videoBudgetBytes: Number(
-            videoStats?.maxVideoBytes ?? 0,
-          ),
+          videoBudgetBytes: videoStats?.maxVideoBytes ?? null,
+          videoBudgetKnown: videoStats !== null,
+          persistentPinningBytes: videoStats?.persistentPinningBytes ?? null,
+          persistentPinningEvictionsTotal: videoStats?.persistentPinningEvictionsTotal ?? null,
+          lastEventAckAt: this.__v109LastEventAckAt ?? null,
+          lastClipAckAt: this.__v109LastClipAckAt ?? null,
+          lastClipFailure: this.__v109LastClipFailure ?? null,
+          clipPollPauseReason: this.__v107ClipPauseReason ?? null,
           videoEvidenceEvictionsTotal,
           videoTimelineEvictionsTotal,
           storageHealthV103:
@@ -853,6 +857,7 @@ export function installV103Runtime() {
         this,
         args,
       );
+    if (this.shuttingDown) return result;
 
     void flushEvidenceGapsV103(this);
 

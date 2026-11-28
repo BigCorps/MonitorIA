@@ -17,11 +17,20 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
-  const { data, error } = await supabase.rpc("claim_monitoria_clip_request", {
+  const legacyClaim = () => supabase.rpc("claim_monitoria_clip_request", {
     p_agent_id: agent.id,
     p_organization_id: agent.organizationId,
     p_lease_seconds: 900,
   });
+  let result = agent.androidMode ? await supabase.rpc("claim_android_monitoria_clip_request", {
+    p_agent_id: agent.id,
+    p_organization_id: agent.organizationId,
+    p_site_id: agent.siteId,
+    p_camera_ids: agent.androidAuthorization?.cameraIds ?? null,
+  }) : await legacyClaim();
+  // A rolling API/DB update preserves the already deployed private Agents.
+  if (agent.androidMode === "pdv" && result.error?.code === "PGRST202") result = await legacyClaim();
+  const { data, error } = result;
 
   if (error) {
     console.error("Falha ao reservar clipe:", error.message);
@@ -36,6 +45,17 @@ export async function GET(request: NextRequest) {
   }
 
   const storagePath = String(row.storage_path);
+  if (agent.androidAuthorization && !agent.androidAuthorization.cameraIds.includes(String(row.camera_id))) {
+    await supabase.from("clip_generation_requests").update({
+      status: "pending",
+      claim_token: null,
+      claim_expires_at: null,
+      attempt_count: Math.max(0, Number(row.attempt_count) - 1),
+      next_attempt_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+      updated_at: new Date().toISOString(),
+    }).eq("id", row.request_id).eq("claim_token", row.claim_token);
+    return NextResponse.json({ ok: true, request: null }, { headers: { "Cache-Control": "no-store" } });
+  }
   const { data: signed, error: signedError } = await supabase.storage
     .from("event-clips")
     .createSignedUploadUrl(storagePath, { upsert: true });

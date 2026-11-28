@@ -233,6 +233,22 @@ export async function POST(
     );
   }
 
+  if (agent.androidMode) {
+    const cameraId = String(clipRequest.camera_id);
+    const { data: scope, error: scopeError } = await supabase
+      .from("agent_cameras")
+      .select("camera_id,camera:cameras!inner(id)")
+      .eq("agent_id", agent.id)
+      .eq("camera_id", cameraId)
+      .eq("enabled", true)
+      .eq("camera.organization_id", agent.organizationId)
+      .eq("camera.site_id", agent.siteId)
+      .maybeSingle();
+    if (scopeError || !scope || (agent.androidAuthorization && !agent.androidAuthorization.cameraIds.includes(cameraId))) {
+      return NextResponse.json({ ok: false, error: "clip_camera_not_authorized" }, { status: 403 });
+    }
+  }
+
   if (
     String(clipRequest.storage_asset_id) !==
     parsed.data.assetId
@@ -393,7 +409,7 @@ export async function POST(
   if (parsed.data.status === "ready") {
     // Android's new MP4 producer is only allowed to ACK durable evidence.
     // Do not affect the existing Linux/Windows completion behavior.
-    if (agent.androidAuthorization) {
+    if (agent.androidMode || agent.version === "1.0.9") {
       if (!parsed.data.contentSha256 ||
           !integrity.accepted ||
           !parsed.data.byteSize ||
@@ -446,7 +462,7 @@ export async function POST(
       );
     }
 
-    await supabase
+    const { error: readyError, data: readyRow } = await supabase
       .from("clip_generation_requests")
       .update({
         status: "ready",
@@ -461,7 +477,14 @@ export async function POST(
         updated_at:
           new Date().toISOString(),
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("organization_id", agent.organizationId)
+      .eq("agent_id", agent.id)
+      .select("id")
+      .maybeSingle();
+    if (readyError || !readyRow) {
+      return NextResponse.json({ ok: false, error: "clip_request_update_failed" }, { status: 500 });
+    }
 
     await supabase
       .from("audit_logs")

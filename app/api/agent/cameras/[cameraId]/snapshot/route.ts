@@ -45,6 +45,14 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (!authenticated) {
     return NextResponse.json({ ok: false, error: "invalid_agent_camera" }, { status: authRejection.status });
   }
+  if (authenticated.agent.androidMode === "conventional") {
+    const { data: rights, error } = await authenticated.supabase.from("camera_entitlements")
+      .select("monitoring_allowed,reason")
+      .eq("organization_id", authenticated.agent.organizationId).eq("camera_id", cameraId).maybeSingle();
+    if (error || !(rights?.monitoring_allowed || rights?.reason === "trial_not_started")) {
+      return NextResponse.json({ ok: false, error: "snapshot_not_authorized" }, { status: 403 });
+    }
+  }
 
   const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (contentType !== "image/jpeg") {

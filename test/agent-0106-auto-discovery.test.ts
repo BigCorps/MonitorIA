@@ -41,7 +41,7 @@ test("cadastro automático preserva segredos localmente e limita o Agent", async
   assert.doesNotMatch(route, /rtspUrl|cameraHost|password/);
   assert.match(service, /configuredHosts/);
   assert.match(service, /registerDiscoveredCamera/);
-  assert.match(service, /configuradas\.has\(this\.streamKey\(stream\.rtspUrl\)\)/);
+  assert.match(service, /this\.streamKeys\(stream\.rtspUrl\)\.some\(\(key\) => configuradas\.has\(key\)\)/);
   assert.doesNotMatch(service, /configuredHosts\.has\(entry\.device\.host\)/);
 });
 

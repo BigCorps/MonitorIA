@@ -249,7 +249,7 @@ async function commandCamera() {
   if (!cameraId?.trim()) throw new Error("O ID da câmera é obrigatório.");
 
   const inline = argumentValue("--rtsp");
-  const rtspUrl = inline ?? (await promptSecret("URL RTSP (usuário e senha inclusos)"));
+  const rtspUrl = inline ?? (await promptSecret("Endereço da fonte de vídeo"));
 
   await callAgent("camera.set-rtsp", {
     cameraId: cameraId.trim(),

@@ -1,0 +1,36 @@
+package cam.monitoria.agent
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProcessRecoveryPolicyTest {
+    private fun allowed(enabled:Boolean=true,armed:Boolean=true,requested:Boolean=true,
+                        approved:String="0.2.22-private",current:String="0.2.22-private",
+                        paired:Boolean=true,source:Boolean=true)=
+        ProcessRecoveryPolicy.allowed(enabled,armed,requested,approved,current,paired,source)
+
+    @Test fun recoveryRequiresCurrentExplicitConsentAndPriorRunningPairing() {
+        assertTrue(allowed())
+        assertFalse(allowed(enabled=false))
+        assertFalse(allowed(armed=false))
+        assertFalse(allowed(requested=false))
+        assertFalse(allowed(approved=""))
+        assertFalse(allowed(current="0.2.23-private"))
+        assertFalse(allowed(paired=false))
+        assertFalse(allowed(source=false))
+    }
+
+    @Test fun crashLoopIsBoundedAndWindowExpires() {
+        val a=ProcessRecoveryPolicy.nextAttempt(1000L,-1L,0)!!
+        val b=ProcessRecoveryPolicy.nextAttempt(2000L,a.windowStartedAt,a.count)!!
+        val c=ProcessRecoveryPolicy.nextAttempt(3000L,b.windowStartedAt,b.count)!!
+        assertEquals(1,a.count)
+        assertEquals(2,b.count)
+        assertEquals(3,c.count)
+        assertNull(ProcessRecoveryPolicy.nextAttempt(4000L,c.windowStartedAt,c.count))
+        val after=ProcessRecoveryPolicy.nextAttempt(1000L+ProcessRecoveryPolicy.WINDOW_MS,c.windowStartedAt,c.count)!!
+        assertEquals(1,after.count)
+        assertEquals(1,ProcessRecoveryPolicy.nextAttempt(500L,c.windowStartedAt,c.count)!!.count)
+        assertNull(ProcessRecoveryPolicy.nextAttempt(-1L,c.windowStartedAt,c.count))
+    }
+}

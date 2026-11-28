@@ -141,7 +141,7 @@ export async function resolveFfmpeg() {
 
 export function sanitizeFfmpegError(value: string) {
   return value
-    .replace(/rtsp:\/\/[^\s'"]+/gi, "[URL RTSP ocultada]")
+    .replace(/(?:rtsps?|rtmps?):\/\/[^\s'"]+/gi, "[endereço de vídeo ocultado]")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 800);

@@ -400,6 +400,7 @@ export function installV102Scheduler() {
         this,
         args,
       );
+    if (this.shuttingDown) return result;
 
     const timers =
       Array.isArray(this.timers)

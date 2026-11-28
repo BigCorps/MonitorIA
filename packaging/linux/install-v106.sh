@@ -80,7 +80,7 @@ rollback_if_needed() {
   local exit_code=$?
   local restore_failed=0
   if [[ "$ROLLBACK_ARMED" -eq 1 && "$exit_code" -ne 0 && -n "$BACKUP_DIR" ]]; then
-    echo "Atualização 1.0.6 falhou: recuperando binários anteriores." >&2
+    echo "A atualização falhou. Restaurando os binários anteriores." >&2
     # Se não conseguimos parar o serviço, não substituir arquivos em uso.
     if systemctl stop "$UNIT_NAME" >/dev/null 2>&1; then
       if [[ -d "$BACKUP_DIR/monitoria" ]]; then
@@ -153,6 +153,10 @@ fi
 echo "Instalando em ${PREFIX}..."
 install -d -m 0755 "$PREFIX" "${PREFIX}/ffmpeg" "${PREFIX}/ffmpeg/lib"
 install -m 0755 "${SOURCE_DIR}/monitoria-agent" "${PREFIX}/monitoria-agent"
+if [[ -f "${SOURCE_DIR}/mediamtx" ]]; then
+  install -m 0755 "${SOURCE_DIR}/mediamtx" "${PREFIX}/mediamtx"
+  install -m 0644 "${SOURCE_DIR}/MEDIAMTX-LICENSE.txt" "${PREFIX}/MEDIAMTX-LICENSE.txt"
+fi
 install -m 0755 "${SOURCE_DIR}/ffmpeg" "${PREFIX}/ffmpeg/ffmpeg"
 install -m 0755 "${SOURCE_DIR}/ffprobe" "${PREFIX}/ffmpeg/ffprobe"
 cp -a "${SOURCE_DIR}/lib/." "${PREFIX}/ffmpeg/lib/"
@@ -168,7 +172,7 @@ install -m 0644 "${SOURCE_DIR}/${UNIT_NAME}" "$UNIT_PATH"
 systemctl daemon-reload
 systemctl enable "$UNIT_NAME" >/dev/null
 # Forçar start/restart mesmo quando a unit já existia antes do upgrade.
-systemctl restart "$UNIT_NAME" || die "Falha ao iniciar o Agent 1.0.6."
+systemctl restart "$UNIT_NAME" || die "Falha ao iniciar o Agent."
 
 # O serviço precisa estar no ar antes do pareamento: quem pareia é ele, pelo
 # canal local. O instalador só repassa o código.

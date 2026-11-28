@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
       );
   if (healthError) console.error("Falha ao consultar saúde da retenção:", healthError.message);
 
-  // Agent 1.0.4: 24-hour replay ledger. The existing once-daily
+  // Agent 1.0.4: 24-hour replay ledger. The existing three-hour
   // CRON_SECRET-protected job must keep up with dozens of cameras; the old
   // 4x500 ceiling (2,000/day) could leak thousands of rows every day.
   // Each service_role RPC is bounded and uses SKIP LOCKED. Most days require
@@ -169,7 +169,7 @@ export async function GET(request: NextRequest) {
     if (count < AGENT_NONCE_PURGE_BATCH) break;
     if (batch === AGENT_NONCE_PURGE_MAX_BATCHES - 1) {
       agentProofNonceBacklogPossible = true;
-      console.warn("Retenção Agent 1.0.4 atingiu limite diário de limpeza de nonces; revisar backlog.");
+      console.warn("Retenção Agent 1.0.4 atingiu o limite de limpeza de nonces desta execução.");
     }
   }
 

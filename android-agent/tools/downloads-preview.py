@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Private CI driver. Public runner may expose ONLY the explicit three-file APK package."""
+"""Validate and sign one isolated Android pilot draft in Downloads."""
 import base64, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, xml.etree.ElementTree as ET, zipfile
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 APP=ROOT/'android-agent'
 PACKAGE='cam.monitoria.agent.privatepilot'
 SOURCE='BigCorps/MonitorIA'
 DEST='BigCorps/MonitorIA-Downloads'
+PILOT_REF='refs/heads/preview/android-sk210-code22'
 SECRETS=('MONITORIA_ANDROID_SIGNING_STORE_B64','MONITORIA_ANDROID_STORE_PASSWORD','MONITORIA_ANDROID_KEY_ALIAS','MONITORIA_ANDROID_KEY_PASSWORD')
 MANIFEST_FIELDS=frozenset(('package','versionCode','versionName','certificateSha256','sha256','contractVersion','channel','sourceCommit','filename','workflowRun','workflowCommit','tests','physicalSK210Validated','changesProductionConfiguration'))
 PUBLIC_FAILURES={
@@ -119,7 +120,8 @@ def fetch_asset(asset,folder,repo=DEST):
     return path
 
 def preflight():
-    sha=head();require(os.environ.get('GITHUB_REPOSITORY')==DEST and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_REF')=='refs/heads/main','manual destination only')
+    checkpoint('source')
+    sha=head();require(os.environ.get('GITHUB_REPOSITORY')==DEST and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_REF')==PILOT_REF,'manual destination only')
     require(api(SOURCE,token=os.environ['SOURCE_TOKEN']).get('private') is True,'source must be private')
     require(api(DEST).get('private') is False,'expected public Downloads destination')
     releases=api(DEST,'releases?per_page=100')
@@ -129,6 +131,7 @@ def preflight():
         folder=pathlib.Path(tempfile.mkdtemp(prefix='baseline-',dir=private_dir()))
         return json.loads(fetch_asset(asset,folder).read_text())
     baseline(releases,cert(),int(os.environ['EXPECTED_VERSION_CODE']),sha,manifest)
+    checkpoint('ci_driver',expected=41)
     run('preview-driver-tests',['python3','android-agent/tools/test-downloads-preview.py'])
 
 def validate():
@@ -142,15 +145,15 @@ def validate():
 def instrumented():
     head();run('instrumented',['timeout','480','bash','android-agent/tools/instrumented.sh'])
 def summary():
-    checkpoint('jvm',expected=37)
+    checkpoint('jvm',expected=75)
     suites=list((APP/'app/build/test-results/testDebugUnitTest').glob('TEST-*.xml'));require(bool(suites),'JVM reports')
     total=0
     for path in suites:
         r=ET.parse(path).getroot();require(all(int(r.get(k,'0'))==0 for k in ('failures','errors','skipped')),'JVM failures');total+=int(r.get('tests','0'))
-    checkpoint('jvm',observed=total,expected=37)
-    require(total==37,'JVM count')
+    checkpoint('jvm',observed=total,expected=75)
+    require(total==75,'JVM count')
     device=0
-    for name,count in [('permission-denied',1),('device',24),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
+    for name,count in [('permission-denied',1),('device',30),('remote-support',1),('upgrade-seed',1),('upgrade-verify',1),('boot',1)]:
         gate={'permission-denied':'android_permission','device':'android_device','remote-support':'android_device','upgrade-seed':'android_upgrade_seed','upgrade-verify':'android_upgrade_verify','boot':'android_boot'}[name]
         checkpoint(gate,expected=count)
         text=(APP/f'app/build/reports/instrumented/{name}.txt').read_text()
@@ -239,7 +242,7 @@ def inventory(folder,manifest):
     return names
 
 def publish():
-    sha=head();require(os.environ.get('GITHUB_REPOSITORY')==DEST and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_REF')=='refs/heads/main','manual destination only')
+    sha=head();require(os.environ.get('GITHUB_REPOSITORY')==DEST and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_REF')==PILOT_REF,'manual destination only')
     require(api(SOURCE,token=os.environ['SOURCE_TOKEN']).get('private') is True,'source must remain private')
     require(api(DEST).get('private') is False,'public Downloads destination')
     folder=out_dir();m=json.loads((folder/'android-preview-manifest.json').read_text());names=inventory(folder,m)
@@ -254,21 +257,22 @@ def publish():
     tag=f'android-preview-{sha[:12]}-{os.environ["GITHUB_RUN_ID"]}'
     releases=api(DEST,'releases?per_page=100');require(len(releases)<100 and not any(r['tag_name']==tag for r in releases),'existing tag: no overwrite/rebuild')
     latest=api(DEST,'releases/latest')['tag_name']
-    # Create the public tag explicitly: never let an existing tag override target_commitish.
-    api(DEST,'git/refs',method='POST',body={'ref':'refs/tags/'+tag,'sha':os.environ['GITHUB_SHA']})
-    require(api(DEST,'git/ref/tags/'+tag)['object']['sha']==os.environ['GITHUB_SHA'],'public tag identity')
     release=api(DEST,'releases',method='POST',body={'tag_name':tag,'target_commitish':os.environ['GITHUB_SHA'],'name':f'MonitorIA Android SK210 — prévia {m["versionName"]}','draft':True,'prerelease':True,'make_latest':'false','body':f'Prévia Android separada para piloto acompanhado. Fonte: {sha}. Pacote: {PACKAGE}. Homologação física SK210/PDV pendente; não ativa backend. Baixe APK, manifesto e checksums. Não desinstale para atualizar enquanto houver fila. Não altera Windows/Linux, Store ou versão padrão.'})
-    for name in sorted(names):run('upload-'+name,['gh','release','upload',tag,str(folder/name),'--repo',DEST],env=public_env())
+    release_id=release['id']
+    require(type(release_id) is int and release_id>0,'draft release identity')
+    for name in sorted(names):
+        url=f'https://uploads.github.com/repos/{DEST}/releases/{release_id}/assets?name={name}'
+        run('upload-'+name,['gh','api',url,'--method','POST','--input',str(folder/name),
+            '-H','Content-Type: application/octet-stream'],env=public_env())
     saved=api(DEST,f'releases/{release["id"]}');require(saved.get('draft') is True and saved.get('prerelease') is True and {a['name'] for a in saved['assets']}==names,'draft/asset allowlist')
     roundtrip=pathlib.Path(tempfile.mkdtemp(prefix='roundtrip-',dir=private_dir()))
     for asset in saved['assets']:
         downloaded=fetch_asset(asset,roundtrip)
-        require(digest(downloaded)==digest(folder/asset['name']),'published bytes')
-    api(DEST,f'releases/{release["id"]}',method='PATCH',body={'draft':False,'prerelease':True,'make_latest':'false'})
+        require(digest(downloaded)==digest(folder/asset['name']),'draft bytes')
     require(api(DEST,'releases/latest')['tag_name']==latest,'default release changed unexpectedly')
     final=api(DEST,f'releases/{release["id"]}')
-    require(final.get('draft') is False and final.get('prerelease') is True and {a['name'] for a in final['assets']}==names,'final published assets')
-    result={'preview':final['html_url'],'downloads':{a['name']:a['browser_download_url'] for a in final['assets']},'sourceCommit':sha,'package':PACKAGE,'version':m['versionName'],'sha256':m['sha256'],'certificateSha256':m['certificateSha256'],'tests':m['tests'],'physicalSK210Validated':False}
+    require(final.get('draft') is True and final.get('prerelease') is True and {a['name'] for a in final['assets']}==names,'final draft assets')
+    result={'preview':final['html_url'],'sourceCommit':sha,'package':PACKAGE,'version':m['versionName'],'sha256':m['sha256'],'certificateSha256':m['certificateSha256'],'tests':m['tests'],'physicalSK210Validated':False}
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('## Android preview\n```json\n'+json.dumps(result,indent=2)+'\n```\n')
     print(json.dumps(result,indent=2))

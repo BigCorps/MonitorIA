@@ -1,3 +1,4 @@
+import { recommendedDesktopVersion } from "@/src/lib/installer-data";
 import { createClient } from "@/src/lib/supabase/server";
 import { appConfig } from "@/src/lib/app-config";
 
@@ -74,7 +75,7 @@ export async function buildSupportDiagnostics(input: {
     },
     application: {
       version: appConfig.version,
-      recommendedAgentVersion: process.env.AGENT_RECOMMENDED_VERSION ?? "1.0.1",
+      recommendedAgentVersion: recommendedDesktopVersion(),
     },
     organization: {
       id: input.organizationId,

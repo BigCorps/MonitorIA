@@ -46,7 +46,19 @@ export type InstallerWorkspace = {
  * Atualize este único valor quando uma nova versão direta for publicada.
  * Windows 24/7, Linux e o fallback de versão recomendada usam a mesma fonte.
  */
-export const CURRENT_AGENT_VERSION = "1.0.6";
+export const CURRENT_AGENT_VERSION = "1.0.9";
+const PREVIOUS_AGENT_VERSION = "1.0.6";
+export const NEXT_AGENT_VERSION = "1.0.9";
+export const ANDROID_CONVENTIONAL_RELEASE_VERSION = "0.3.1";
+export const ANDROID_PDV_RELEASE_VERSION = "0.2.22-private";
+const DOWNLOADS_ROOT = "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/";
+export const V109_INSTALLER_URLS = {
+  windows: DOWNLOADS_ROOT + "rc-v109-339046a946a8-windows-247/MonitorIA-Setup.exe",
+  "linux-x64": DOWNLOADS_ROOT + "rc-v109-339046a946a8-linux-x64/monitoria-agent-linux-x64-1.0.9.tar.gz",
+  "linux-arm64": DOWNLOADS_ROOT + "rc-v109-339046a946a8-linux-arm64/monitoria-agent-linux-arm64-1.0.9.tar.gz",
+} as const;
+export const V109_ANDROID_URL = DOWNLOADS_ROOT + "rc-v109-339046a946a8-android-conventional/MonitorIA-Android-0.3.1.apk";
+export const V109_PDV_URL = DOWNLOADS_ROOT + "rc-v109-339046a946a8-android-pdv/MonitorIA-Android-PDV-0.2.22-private.apk";
 
 /**
  * Downloads diretos usam a URL versionada da release.
@@ -55,14 +67,7 @@ export const CURRENT_AGENT_VERSION = "1.0.6";
  * reaproveitado entre versões e isso pode manter um download antigo em cache.
  * A URL versionada é determinística e imutável para cada release.
  */
-export const DEFAULT_INSTALLER_URLS: Record<InstallerPlatform, string> = {
-  windows:
-    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/MonitorIA-Setup.exe`,
-  "linux-x64":
-    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-x64.tar.gz`,
-  "linux-arm64":
-    `https://github.com/BigCorps/MonitorIA-Downloads/releases/download/agent-v${CURRENT_AGENT_VERSION}/monitoria-agent-linux-arm64.tar.gz`,
-};
+export const DEFAULT_INSTALLER_URLS: Record<InstallerPlatform, string> = { ...V109_INSTALLER_URLS };
 
 export const STORE_INSTALLER_FILENAME = "MonitorIA-Store-Setup.exe";
 
@@ -76,6 +81,7 @@ export function storeInstallerUrlFor(version: string): string {
     );
   }
 
+  if (limpa === "1.0.9") return "https://kklpxrro8va9ornx.public.blob.vercel-storage.com/MonitorIA-Store-Setup-1.0.9.exe";
   return (
     "https://github.com/BigCorps/MonitorIA/releases/download/" +
     `agent-v${limpa}/${STORE_INSTALLER_FILENAME}`
@@ -106,17 +112,18 @@ const INSTALLER_PLATFORMS: readonly InstallerPlatform[] = ["windows", "linux-x64
  * ships; 1.0.5 is selected only when all settings are promoted together.
  * Fail closed on partial/invalid production configuration.
  */
-function publishedInstallerVersion(): "1.0.4" | "1.0.5" | "1.0.6" | null {
+function publishedInstallerVersion(): "1.0.4" | "1.0.5" | "1.0.6" | "1.0.9" | null {
   const recommended = process.env.AGENT_RECOMMENDED_VERSION?.trim();
   const published = process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION?.trim();
   if (recommended !== published ||
-      (published !== "1.0.4" && published !== "1.0.5" && published !== "1.0.6")) return null;
+      (published !== "1.0.4" && published !== "1.0.5" && published !== "1.0.6" && published !== "1.0.9")) return null;
   return published;
 }
 
-function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.0.5" | "1.0.6"): string | null {
+function validatedReleaseUrl(platform: InstallerPlatform, version: "1.0.4" | "1.0.5" | "1.0.6" | "1.0.9"): string | null {
   const raw = process.env[INSTALLER_DOWNLOAD_ENV[platform]]?.trim();
   if (!raw) return null;
+  if (version === "1.0.9") return raw === V109_INSTALLER_URLS[platform] ? raw : null;
   try {
     const url = new URL(raw);
     const releaseRepo = version === "1.0.5" || version === "1.0.6" ? "MonitorIA-Downloads" : "MonitorIA";
@@ -147,6 +154,28 @@ export function installerUrlFor(platform: InstallerPlatform): string {
   if (!version) return "";
   if (INSTALLER_PLATFORMS.some((p) => !validatedReleaseUrl(p, version))) return "";
   return validatedReleaseUrl(platform, version) ?? "";
+}
+
+/** Public APK is separately gated; no pilot APK or unsigned draft can be returned. */
+export function androidInstallerUrl(): string {
+  if (publishedInstallerVersion() !== NEXT_AGENT_VERSION ||
+      !installerUrlFor("windows") ||
+      process.env.MONITORIA_ANDROID_CONVENTIONAL_ENABLED !== "true" ||
+      process.env.NEXT_PUBLIC_MONITORIA_ANDROID_DOWNLOAD_ENABLED !== "true") return "";
+  return process.env.AGENT_ANDROID_DOWNLOAD_URL?.trim() === V109_ANDROID_URL ? V109_ANDROID_URL : "";
+}
+
+export function recommendedDesktopVersion(): string {
+  const published = publishedInstallerVersion();
+  if (published && installerUrlFor("windows")) return published;
+  return process.env.AGENT_RECOMMENDED_VERSION || process.env.AGENT_DOWNLOAD_PUBLISHED_VERSION ? PREVIOUS_AGENT_VERSION : CURRENT_AGENT_VERSION;
+}
+
+export function recommendedVersionForAgent(agent: Pick<InstallerAgent, "version" | "platform">, desktop: string): string | null {
+  if (agent.platform !== "android") return desktop;
+  if (desktop !== NEXT_AGENT_VERSION) return null;
+  if (agent.version?.endsWith("-private")) return process.env.MONITORIA_PDV_V109_PUBLISHED === "true" ? ANDROID_PDV_RELEASE_VERSION : null;
+  return androidInstallerUrl() ? ANDROID_CONVENTIONAL_RELEASE_VERSION : null;
 }
 
 export function publicStoreUrl() {
@@ -293,7 +322,7 @@ export async function getInstallerWorkspace(
       (camera: any) => camera.pairing_status === "paired",
     ).length,
     recommendedVersion:
-      process.env.AGENT_RECOMMENDED_VERSION?.trim() || CURRENT_AGENT_VERSION,
+      recommendedDesktopVersion(),
     downloads,
     storeDistribution: {
       label: "Microsoft Store",

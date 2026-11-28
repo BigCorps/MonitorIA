@@ -1,0 +1,89 @@
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {createAdminClient} from "@/src/lib/supabase/admin";
+import {validAndroidAuthorization} from "@/src/lib/android-agent-policy";
+import {loadIntegrationAssignmentGroups} from "./integration-assignment";
+import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS,type PdvClipBinding} from "./sale-clip-plan";
+
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+type Candidate={id:string;site_id:string;status:string;platform:string;android_private:boolean|null;android_conventional:boolean|null};
+
+/** No request is created when the integration/camera authorization is absent
+ * or when multiple enabled Agents own the camera. Offline is not disabled.
+ * The Agent claim endpoint continues to enforce its own authorization. */
+export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=process.env,now=Date.now()){
+ const org=env.PDV_LEGAL_PILOT_ORGANIZATION_ID??"";
+ if(env.PDV_SALE_CLIP_RECONCILE_ENABLED!=="true"||
+    env.PDV_SALE_CLIPS_ENABLED!=="true"||env.PDV_TEMPORAL_API_ENABLED!=="true"||
+    env.PDV_LEGAL_CRON_ENABLED!=="true"||!uuid.test(org))
+   return {status:"off",planned:0,inserted:0};
+ const admin=db??createAdminClient();
+ const unavailable={status:"unavailable",planned:0,inserted:0};
+ try{
+  const cameras=await admin.from("cameras").select("id,site_id")
+    .eq("organization_id",org).eq("pairing_status","paired").limit(33);
+  if(cameras.error||!cameras.data||cameras.data.length>32)return unavailable;
+  if(!cameras.data.length)return {status:"idle",planned:0,inserted:0};
+  const groups=await loadIntegrationAssignmentGroups(admin,org,cameras.data.map(c=>String(c.id)),{env,nowMs:now});
+  const ids=Object.keys(groups);
+  if(!ids.length)return {status:"idle",planned:0,inserted:0};
+  const [links,agents]=await Promise.all([
+    admin.from("agent_cameras").select("camera_id,agent_id").in("camera_id",ids).eq("enabled",true).limit(129),
+    admin.from("agents").select("id,site_id,status,platform,android_private,android_conventional")
+      .eq("organization_id",org).neq("status","disabled").limit(129),
+  ]);
+  if(links.error||agents.error||!links.data||!agents.data||links.data.length>128||agents.data.length>128)return unavailable;
+  const candidates=new Map<string,Candidate>(agents.data.map(a=>[String(a.id),a as Candidate]));
+  const bindings:PdvClipBinding[]=[];
+  for(const id of ids){
+   const camera=cameras.data.find(c=>c.id===id);
+   const owners=[...new Set(links.data.filter(l=>l.camera_id===id).map(l=>String(l.agent_id)))]
+     .map(a=>candidates.get(a)).filter((a):a is Candidate=>!!a&&a.site_id===camera?.site_id);
+   if(owners.length!==1)continue;
+   const owner=owners[0]!;
+   if(owner.android_conventional===true)continue;
+   if(owner.android_private===true || owner.platform==="android"){
+    if(owner.android_private!==true||env.MONITORIA_ANDROID_PRIVATE_AGENT_ENABLED!=="true")continue;
+    const [key,policy]=await Promise.all([
+      admin.from("agent_installation_keys").select("android_authorization_id,installation_platform").eq("agent_id",owner.id).maybeSingle(),
+      admin.from("android_agent_project_authorizations").select("id,camera_ids,expires_at,enabled,maximum_cameras,second_camera_validated_at")
+        .eq("organization_id",org).eq("site_id",owner.site_id).eq("enabled",true).gt("expires_at",new Date(now).toISOString()).limit(33)
+    ]);
+    if(key.error||policy.error||key.data?.installation_platform!=="android"||
+       !policy.data?.some(p=>p.id===key.data?.android_authorization_id&&validAndroidAuthorization(p,now)&&Array.isArray(p.camera_ids)&&p.camera_ids.includes(id)))continue;
+   }
+   for(const a of groups[id]??[]){
+    if(a.organizationId===org&&a.cameraId===id)
+      bindings.push({cameraId:id,zoneId:a.zoneId,branchCode:a.branchId,terminalId:a.terminalId.toUpperCase(),agentId:owner.id});
+   }
+  }
+  if(!bindings.length)return {status:"idle",planned:0,inserted:0};
+  // Process only the existing source window: no retroactive reassignment of
+  // older receipts to a newly paired camera/Agent.
+  const sales=await admin.from("pdv_legal_sale_records")
+    .select("branch_code,terminal_id,sale_id,opened_at,received_at").eq("organization_id",org)
+    .in("branch_code",[...new Set(bindings.map(b=>b.branchCode))])
+    .gte("received_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
+    .lte("received_at",new Date(now-2000).toISOString()).order("received_at",{ascending:false}).limit(150);
+  if(sales.error||!sales.data)return unavailable;
+  const rows=buildPdvSaleClipRows(org,sales.data,bindings,now);
+  let inserted=0;
+  if(rows.length){
+   const result=await admin.from("pdv_sale_clips").upsert(rows,{
+    onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
+   }).select("id");
+   if(result.error)return unavailable;
+   inserted=result.data?.length??0;
+  }
+  // When an offline Agent never polls again, show an explicit missing-source
+  // state rather than leaving requests silently pending indefinitely.
+  for(const binding of bindings){
+   const expired=await admin.from("pdv_sale_clips").update({
+    status:"unavailable",error_code:"source_expired_before_capture",updated_at:new Date(now).toISOString(),
+   }).eq("organization_id",org).eq("agent_id",binding.agentId).eq("camera_id",binding.cameraId)
+     .eq("zone_id",binding.zoneId).eq("branch_code",binding.branchCode).eq("terminal_id",binding.terminalId)
+     .in("status",["pending","retry"]).lt("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString());
+   if(expired.error)return {status:"unavailable",planned:rows.length,inserted};
+  }
+  return {status:"ok",planned:rows.length,inserted};
+ }catch{return unavailable;}
+}

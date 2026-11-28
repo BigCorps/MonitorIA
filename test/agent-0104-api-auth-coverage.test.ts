@@ -20,8 +20,15 @@ test("all Agent API endpoints enforce PoP via central auth, except narrow pairin
   assert.ok(paths.length >= 19, "Agent API inventory unexpectedly shrank");
   const exceptions = new Map([
     ["pair", /consume_agent_pairing_code/],
+    ["android/pair", /verifyAndroidPairProof\(input\)/],
     ["installation/enroll", /authenticateAgent\(request\)/],
     ["installation/recover", /verifyInstallationHttpRequest\(/],
+  ]);
+  const delegates = new Map([
+    ["android/conventional/pair", /import\s*\{\s*POST as pairAndroid\s*\}\s*from "\.\.\/\.\.\/pair\/route"[\s\S]*return pairAndroid\(request\)/],
+    ["android/config", /import\s*\{\s*GET as sharedConfig\s*\}\s*from "\.\.\/\.\.\/config\/route"[\s\S]*return sharedConfig\(request\)/],
+    ["android/cameras/[cameraId]/events", /import\s*\{\s*POST as ingest\s*\}\s*from "\.\.\/\.\.\/\.\.\/\.\.\/v2\/cameras\/\[cameraId\]\/events\/route"[\s\S]*await ingest\(request, context\)/],
+    ["android/cameras/[cameraId]/pdv/sequences", /import\s*\{\s*POST as ingest\s*\}\s*from ['"]@\/app\/api\/agent\/pdv\/sequences\/route['"][\s\S]*return ingest\(request\)/],
   ]);
   let checked = 0;
   for (const file of paths) {
@@ -29,7 +36,7 @@ test("all Agent API endpoints enforce PoP via central auth, except narrow pairin
     const source = await readFile(file, "utf8");
     assert.match(source, /export async function (POST|GET|PATCH|PUT|DELETE)/,
       `Route without HTTP handler: ${relative}`);
-    const exception = exceptions.get(relative);
+    const exception = exceptions.get(relative) ?? delegates.get(relative);
     if (exception) {
       assert.match(source, exception, `Security exception changed: ${relative}`);
       checked += 1;

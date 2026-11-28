@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {planPdvSaleClipParts,pdvSaleClipCompleteness} from "../src/pdv-legal/sale-clip-plan";
+import {planPdvSaleClipParts,pdvSaleClipCompleteness,buildPdvSaleClipRows} from "../src/pdv-legal/sale-clip-plan";
 
 test("every fiscal sale requests actual video covering its opened and received period",()=>{
  const parts=planPdvSaleClipParts({
@@ -28,4 +28,20 @@ test("customer video only displays as complete when every part has a ready objec
  assert.equal(pdvSaleClipCompleteness({parts:[{partIndex:0,partCount:2,status:"ready"},{partIndex:1,partCount:2,status:"ready"}]}),"ready");
  assert.equal(pdvSaleClipCompleteness({parts:[{partIndex:0,partCount:2,status:"ready"}]}),"incomplete");
  assert.equal(pdvSaleClipCompleteness({parts:[{partIndex:0,partCount:2,status:"ready"},{partIndex:1,partCount:2,status:"retry"}]}),"pending");
+});
+
+test("server can plan a sale before the Agent contacts it, with stable unique keys",()=>{
+ const org="org",now=Date.parse("2026-11-27T16:00:00Z");
+ const sale={branch_code:"37766",terminal_id:"ABCDEF123456",sale_id:"sale-1",opened_at:"2026-11-27T15:58:00Z",received_at:"2026-11-27T15:58:30Z"};
+ const binding={cameraId:"camera",zoneId:"zone",branchCode:"37766",terminalId:"ABCDEF123456",agentId:"offline-agent"};
+ const rows=buildPdvSaleClipRows(org,[sale],[binding],now);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0]?.status,"pending");
+ assert.equal(rows[0]?.agent_id,"offline-agent");
+ assert.deepEqual(buildPdvSaleClipRows(org,[sale],[binding],now),rows);
+ assert.deepEqual(buildPdvSaleClipRows(org,[sale],[binding,{...binding,agentId:"other"}],now),[]);
+ assert.deepEqual(buildPdvSaleClipRows(org,[sale],[],now),[]);
+ assert.equal(buildPdvSaleClipRows(org,[sale],[binding],now+36*60_000)[0]?.status,"unavailable");
+ assert.equal(buildPdvSaleClipRows(org,[sale],[binding],now+36*60_000)[0]?.error_code,"source_expired_before_request");
+ assert.deepEqual(buildPdvSaleClipRows(org,[sale],[binding],Date.parse(sale.received_at)),[]);
 });

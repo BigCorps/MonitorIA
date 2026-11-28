@@ -28,7 +28,7 @@ import {
 import { AGENT_V103_VERSION } from "./v103/version.js";
 import { runV103StatusCommand } from "./v103/status-command.js";
 import { installV104Runtime } from "./v104/service-runtime.js";
-import { enableV106RuntimeVersion } from "./v104/signer-state.js";
+import { enableV106RuntimeVersion, getReportedRuntimeVersion } from "./v104/signer-state.js";
 
 /**
  * Entrada do piloto de manutenção da 1.0.6, mantendo Core 1.0.3 e defesa 1.0.4.
@@ -144,9 +144,11 @@ if (command === "self-test") {
     );
   }
 
-  console.log(
-    `Autoteste MonitorIA Agent v1.0.6 aprovado (Core ${AGENT_V103_VERSION}).`,
-  );
+  const reported = getReportedRuntimeVersion();
+  const releaseStatus = reported === "1.0.7" || reported === "1.0.8" || reported === "1.0.9"
+    ? `Autoteste MonitorIA Agent v${reported} aprovado`
+    : "Autoteste MonitorIA Agent v1.0.6 aprovado";
+  console.log(`${releaseStatus} (Core ${AGENT_V103_VERSION}).`);
   console.log(
     `Core: ${V103_CORE_CONTRACT.core}`,
   );

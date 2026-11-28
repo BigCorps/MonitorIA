@@ -9,15 +9,51 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 
-/** Boot never silently claims monitoring or bypasses background-start/MDM restrictions. */
-class BootReceiver:BroadcastReceiver(){
-    override fun onReceive(context:Context,intent:Intent){
+/** Boot may resume only a previously active, explicitly opted-in installation.
+ * No pairing, source replacement, or fiscal authorization can occur in a receiver.
+ * The connected-device foreground service must still revalidate its server lease.
+ */
+class BootReceiver:BroadcastReceiver() {
+    override fun onReceive(context:Context,intent:Intent) {
         if(intent.action!=Intent.ACTION_BOOT_COMPLETED)return
-        if(!BootState.refresh(context,broadcast=true))return // A late broadcast cannot overwrite an already resumed session.
-        if(context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
+        if(!BootState.refresh(context,broadcast=true))return
         val manager=context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(android.app.NotificationChannel(CameraService.CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))
-        val open=PendingIntent.getActivity(context,0,Intent(context,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(CameraService.ID,Notification.Builder(context,CameraService.CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("MonitorIA pausado após reinício").setContentText("Abra o aplicativo para retomar o piloto.").setContentIntent(open).setAutoCancel(true).build())
+        manager.createNotificationChannel(android.app.NotificationChannel(
+            CameraService.CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))
+        val prefs=context.getSharedPreferences("ui",Context.MODE_PRIVATE)
+        val saved=runCatching {Vault(context).read()}.getOrNull()
+        val canResume=BootState.autoResumeAllowed(
+            prefs.getBoolean("autoResumeEnabled",false),
+            prefs.getBoolean("autoResumeArmed",false),
+            saved?.has("agentId")==true,
+            (saved?.optJSONObject("cameras")?.length()?:0)>0
+        )
+        val safeForThisVersion=FiscalMediaWorkPolicy.mayResumeAfterBoot(
+            prefs.getBoolean("autoResumeEnabled",false),
+            prefs.getBoolean("autoResumeArmed",false),
+            prefs.getString("autoResumeApprovedVersion","").orEmpty(),
+            BuildConfig.VERSION_NAME
+        )
+        val hasNotifications=context.checkSelfPermission(
+            Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
+        if(canResume && safeForThisVersion && hasNotifications) {
+            val started=runCatching {
+                context.startForegroundService(Intent(context,CameraService::class.java)
+                    .setAction(CameraService.BOOT_RESUME_ACTION))
+            }.isSuccess
+            if(started)return
+        }
+        // Android/MDM can prohibit background service starts. Do not claim success;
+        // provide a one-tap manual fallback with no source or token in the notice.
+        if(!hasNotifications)return
+        val open=PendingIntent.getActivity(context,0,Intent(context,MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val message=if(canResume && safeForThisVersion)
+            "A retomada automática foi bloqueada pelo Android. Toque para iniciar."
+            else "Abra a MonitorIA para retomar o monitoramento autorizado."
+        manager.notify(CameraService.ID,Notification.Builder(context,CameraService.CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("MonitorIA Agent Android aguardando retomada")
+            .setContentText(message).setContentIntent(open).setAutoCancel(true).build())
     }
 }

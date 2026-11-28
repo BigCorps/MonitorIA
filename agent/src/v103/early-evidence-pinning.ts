@@ -17,6 +17,7 @@ import {
   type TimelineClipRequest,
 } from "../v102/timeline.js";
 import { protectVideoFiles } from "../v102/disk-budget.js";
+import { closedSegmentsV103 } from "./timeline-segment-timing.js";
 
 type TimelineSegmentLike = {
   path: string;
@@ -197,9 +198,15 @@ async function timelineSegments(
       | TimelineSegmentLike[]
       | undefined;
 
-  return Array.isArray(segments)
-    ? segments
-    : [];
+  if (!Array.isArray(segments)) return [];
+  // A pausa entre gravações não prova que o muxer fechou o TS. Copiar o
+  // último arquivo aberto fixa uma versão truncada que nunca será atualizada.
+  const directory = String((timeline as any).directory ?? "");
+  if (!directory) return [];
+  const names = (await readdir(directory, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name.endsWith(".ts"))
+    .map(entry => entry.name);
+  return closedSegmentsV103(segments, names);
 }
 
 function scheduleExpiry(
@@ -312,7 +319,7 @@ async function pinThrough(
   );
 
   for (const segment of selected) {
-    const key = `${segment.startedAt}:${segment.name}`;
+    const key = segment.name;
     if (session.copied.has(key)) continue;
 
     const destination = path.join(
@@ -329,6 +336,10 @@ async function pinThrough(
         destination,
       );
       const info = await stat(destination);
+      if (info.size !== segment.bytes || info.size <= 0) {
+        await rm(destination, { force: true });
+        throw new Error("v109_pin_source_changed_during_copy");
+      }
 
       const pinned: PinnedSegment = {
         file: path.basename(destination),
@@ -535,11 +546,14 @@ async function readPinnedManifest(
 async function buildFromPinnedSources(
   timeline: CameraTimeline,
   request: TimelineClipRequest,
+  agentEventId: string,
 ): Promise<TimelineBuiltClip | null> {
+  // O manifesto é criado no Agent antes da ingestão. O eventId do pedido
+  // identifica o registro no servidor e pode ser diferente do agentEventId.
   const loaded =
     await readPinnedManifest(
       timeline,
-      request.eventId,
+      agentEventId,
     );
   if (!loaded) return null;
 
@@ -568,7 +582,7 @@ async function buildFromPinnedSources(
 
     try {
       const info = await stat(full);
-      if (info.size <= 0) continue;
+      if (info.size <= 0 || info.size !== segment.bytes) continue;
 
       selected.push({
         path: full,
@@ -582,6 +596,16 @@ async function buildFromPinnedSources(
     }
   }
 
+  // Uma cópia parcial não deve impedir o uso de segmentos fechados ainda
+  // presentes no ring. Deduplicar pela identidade física do segmento.
+  const byName = new Map(selected.map(segment => [segment.name, segment]));
+  const live = await timelineSegments(timeline).catch(() => []);
+  for (const segment of live) {
+    if (!segmentBelongsToEventWindowV103(segment, startMs, endMs)) continue;
+    const previous = byName.get(segment.name);
+    if (!previous || segment.bytes > previous.bytes) byName.set(segment.name, segment);
+  }
+  selected.splice(0, selected.length, ...byName.values());
   selected.sort(
     (left, right) =>
       left.startedAt - right.startedAt,
@@ -1008,6 +1032,7 @@ export function installV103EarlyEvidencePinning() {
               durationSeconds:
                 request.durationSeconds,
             },
+            request.agentEventId,
           );
 
         if (built) return built;

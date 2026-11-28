@@ -48,6 +48,7 @@ export type RemoteCamera = {
   activeProfileVersion: number | null;
   accessSource?: string;
   monitoringAllowed?: boolean;
+  entitlementReason?: string;
   longTermKeyframes?: number | null;
   temporaryFrameDays?: number | null;
   maximumAnalysisFrames?: number | null;
@@ -109,6 +110,9 @@ export type ConfigResponse = {
   cameras: RemoteCamera[];
   discovery?: DiscoveryRequest | null;
   /** Segundos até a próxima consulta. O servidor encurta durante uma busca. */
+  rtmpSetupAvailable?: boolean;
+  rtmpSetup?: { id: string; camera_id: string | null; browser_key: string | null; state: string; expires_at: string } | null;
+  rtmpRevoke?: { id: string; camera_id: string }[];
   pollSeconds?: number;
   serverTime: string;
 };
@@ -116,6 +120,7 @@ export type ConfigResponse = {
 export type ProtectedCameraConfig = {
   protectedRtsp: string;
   configuredAt: string;
+  localRtmp?: { setupId: string; protectedPublisher: string; networkChanged?: boolean };
   lastSnapshotUploadedAt?: string;
   /**
    * Endereço físico do aparelho, quando foi possível lê-lo da rede.

@@ -3,7 +3,7 @@ import {NextResponse,type NextRequest} from "next/server";
 import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
-import {planPdvSaleClipParts} from "@/src/pdv-legal/sale-clip-plan";
+import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
 import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 
 export const runtime="nodejs";
@@ -34,8 +34,10 @@ export async function GET(request:NextRequest){
   if(!links.data.length)return response({ok:true,request:null});
   const ids=links.data.map(link=>String(link.camera_id)).filter(id=>uuid.test(id));
   if(ids.length!==links.data.length)return unavailable();
+  const scopedIds=agent.androidAuthorization ? ids.filter(id=>agent.androidAuthorization!.cameraIds.includes(id)) : ids;
+  if(!scopedIds.length)return response({ok:true,request:null});
   const cameraRows=await admin.from("cameras").select("id").eq("organization_id",agent.organizationId)
-    .eq("site_id",agent.siteId).in("id",ids).limit(33);
+    .eq("site_id",agent.siteId).in("id",scopedIds).limit(33);
   if(cameraRows.error||!cameraRows.data)return unavailable();
   const validIds=cameraRows.data.map(c=>String(c.id));
   if(!validIds.length)return response({ok:true,request:null});
@@ -52,29 +54,12 @@ export async function GET(request:NextRequest){
     .select("branch_code,terminal_id,sale_id,opened_at,received_at")
     .eq("organization_id",agent.organizationId)
     .in("branch_code",[...new Set(authorized.map(a=>a.branchCode))])
-    .gte("received_at",new Date(now-35*60000).toISOString())
+    .gte("received_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
     .lte("received_at",new Date(now-2000).toISOString())
     .order("received_at",{ascending:false}).limit(150);
   if(sales.error||!sales.data)return unavailable();
-  const created=[];
-  for(const sale of sales.data){
-    const bindings=authorized.filter(a=>a.branchCode===sale.branch_code&&a.terminalId===String(sale.terminal_id).toUpperCase());
-    if(bindings.length!==1)continue;const binding=bindings[0]!;
-    const parts=planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at});
-    for(const part of parts){
-      if(Date.parse(part.clipEndsAt)>now-1000)continue;
-      const expired=Date.parse(part.clipStartsAt)<now-35*60000;
-      created.push({
-        organization_id:agent.organizationId,branch_code:sale.branch_code,terminal_id:sale.terminal_id,
-        sale_id:sale.sale_id,camera_id:binding.cameraId,zone_id:binding.zoneId,agent_id:agent.id,
-        part_index:part.partIndex,part_count:part.partCount,requested_start_at:part.clipStartsAt,
-        requested_end_at:part.clipEndsAt,estimated_start:part.estimatedStart,
-        status:expired?"unavailable":"pending",
-        error_code:expired?"source_expired_before_request":null,
-        expires_at:new Date(Date.parse(sale.received_at)+7*86400_000).toISOString(),
-      });
-    }
-  }
+  const created=buildPdvSaleClipRows(agent.organizationId,sales.data,
+    authorized.map(binding=>({...binding,agentId:agent.id})),now);
   if(created.length){
     const insert=await admin.from("pdv_sale_clips").upsert(created,{
       onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
@@ -98,7 +83,7 @@ export async function GET(request:NextRequest){
     updated_at:nowIso,error_code:"source_expired_before_capture",
   }).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
     .in("status",["pending","retry"])
-    .lt("requested_start_at",new Date(now-35*60000).toISOString());
+    .lt("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString());
   const pending=await admin.from("pdv_sale_clips")
     .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)

@@ -1,4 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { loadRollingActivity } from "@/src/daily-reports/data";
+import reportStyles from "../avisos/relatorios/reports.module.css";
+import reportCardStyles from "../avisos/avisos.module.css";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCameraProfileWorkspace } from "@/src/lib/camera-profile-data";
@@ -46,6 +50,14 @@ function scalar(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
 
+function parseChartHour(value:string,timeZone:string) {
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value))return null;
+  const start=Date.parse(value);
+  if(!Number.isFinite(start)||new Date(start).toISOString()!==value||start>Date.now()||start<Date.now()-7*86400_000||start%60000!==0)return null;
+  if(Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(start)))!==0)return null;
+  return {from:value,to:new Date(start+3600_000).toISOString()};
+}
+
 function todayInZone(timeZone: string) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,
@@ -74,6 +86,44 @@ type StarterFrame = {
   activeInTrial: boolean;
 };
 
+async function RollingActivityCard({organizationId}:{organizationId:string}) {
+  const activity=await loadRollingActivity(organizationId).catch(()=>null);
+  if(!activity)return null;
+  const series=[
+    ...(activity.hasEvents?[{key:"events" as const,label:"Acontecimentos por horário",available:activity.eventComplete,partial:false}]:[]),
+    ...(activity.hasSales?[{key:"sales" as const,label:"Vendas por horário",available:activity.fiscalAvailable,partial:!activity.fiscalComplete}]:[]),
+  ];
+  if(!series.length)return null;
+  return (
+<section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label="Atividade das últimas 24 horas">
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap",marginBottom:8}}>
+    <div>
+      <h2 style={{fontSize:16,margin:"0 0 4px"}}>Últimas 24 horas</h2>
+      <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{activity.period}</p>
+    </div>
+
+    <Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">
+      Relatórios Diários
+    </Link>
+  </div>
+      {series.map(({key,label,available,partial})=>{
+        const peak=Math.max(1,...activity.hours.map(h=>h[key]));
+        return <div key={key}>
+          <h3 style={{fontSize:13,margin:"6px 0 2px"}}>{label}</h3>
+          {available?<div className={reportStyles.chart} style={{gridTemplateColumns:"repeat(24,minmax(30px,1fr))",padding:"4px 0 6px"}} aria-label={label} tabIndex={0}>
+            {activity.hours.map((h,i)=><Link key={i} href={"/dashboard/events?"+new URLSearchParams({chart_hour:h.startIso,...(key==="sales"?{type:"pdv_sale"}:{})})} prefetch={false} scroll={false} className={reportStyles.hour} style={{color:"inherit",textDecoration:"none",cursor:"pointer",borderRadius:3}} title={"Filtrar: "+h.range+" · "+h[key]+" registros"} aria-label={"Filtrar "+label+": "+h.range+" · "+h[key]+" registros"}>
+              <span>{h[key]||"–"}</span>
+              <div className={reportStyles.track} style={{height:56}}><div className={reportStyles.bar} style={{height:(h[key]/peak*100)+"%"}}/></div>
+              <small>{h.label.slice(0,2)}h</small>
+            </Link>)}
+          </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis.</p>}
+          {available&&partial?<p style={{fontSize:12,margin:"2px 0"}}>*Vendas registradas por hora.</p>:null}
+        </div>;
+      })}
+    </section>
+  );
+}
+
 export default async function EventsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
@@ -93,11 +143,17 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const today = todayInZone(timeZone);
   const defaultFrom = addDaysToDateOnly(today, -6);
 
-  const customDateRange = scalar(rawParams.range) === "custom";
+  const chartHour = parseChartHour(scalar(rawParams.chart_hour),timeZone);
+  const chartDate=(iso:string)=>new Intl.DateTimeFormat("en-CA",{timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(iso));
+  const chartClock=(iso:string)=>new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(iso));
+  const chartLabel=chartHour?chartClock(chartHour.from)+" – "+chartClock(new Date(Date.parse(chartHour.to)-1).toISOString()):null;
+  const customDateRange = Boolean(chartHour)||scalar(rawParams.range) === "custom";
   const requestedFrom = scalar(rawParams.from);
   const requestedTo = scalar(rawParams.to);
-  const fromDate = customDateRange && requestedFrom ? requestedFrom : defaultFrom;
-  const toDate = customDateRange && requestedTo ? requestedTo : today;
+  const fromDate = chartHour?chartDate(chartHour.from):customDateRange && requestedFrom ? requestedFrom : defaultFrom;
+  const toDate = chartHour?chartDate(new Date(Date.parse(chartHour.to)-1).toISOString()):customDateRange && requestedTo ? requestedTo : today;
+  const fromIso=chartHour?.from??dateOnlyToIso(fromDate,timeZone);
+  const toIso=chartHour?new Date(Math.min(Date.parse(chartHour.to),Date.now())).toISOString():dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone);
 
   const eventType = scalar(rawParams.type);
   const fiscalOnly=eventType==="pdv_sale";
@@ -120,8 +176,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const limit = 24;
 
   const result = fiscalOnly?{rows:[],total:0}:await searchEventTimeline(organization.id, {
-    from: dateOnlyToIso(fromDate, timeZone),
-    to: dateOnlyToIso(addDaysToDateOnly(toDate, 1), timeZone),
+    from: fromIso,
+    to: toIso,
     cameraIds,
     siteId,
     eventType,
@@ -144,10 +200,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         selectedCameraIds:eligibleCameras,
          fiscalFilter:pdvFiscal,
          terminalFilter:pdvTerminal,
-        fromIso:dateOnlyToIso(fromDate,timeZone),
-        toIso:dateOnlyToIso(addDaysToDateOnly(toDate,1),timeZone),
+        fromIso,
+        toIso,
         // Exact totals are not computed for the server-side review page.
-        ...(pdvServerReview?{}:{countDayFromIso:dateOnlyToIso(toDate,timeZone) ?? undefined}),
+        ...(pdvServerReview?{}:{countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone) ?? undefined}),
         ...(pdvServerReview?{visualReview:"difference" as const,cursor:pdvCursor}:{}),
       })
     : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null};
@@ -187,7 +243,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvCountKnown=typeof pdvTotal==="number";
   const pdvHeading=pdvCountKnown
     ?pdvTotal+" venda"+(pdvTotal===1?"":"s")+" do PDV"+
-      (fromDate===toDate?" em "+compactDate(toDate):
+      (chartHour?" no horário selecionado":fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
     :pdvServerReview
@@ -197,7 +253,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
-    ...(customDateRange
+    ...(chartHour?{chart_hour:chartHour.from}:customDateRange
       ? { range: "custom", from: fromDate, to: toDate }
       : {}),
     ...(siteId ? { site: siteId } : {}),
@@ -230,7 +286,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const activeTrialCameraIds = new Set(trialState.cameraIds);
 
   let starterFrame: StarterFrame | null = null;
-  if (result.total === 0 && page === 1 && !fiscalOnly) {
+  if (result.total === 0 && page === 1 && !fiscalOnly && !chartHour) {
     const starterCameras = cameraIds.length
       ? cameras.filter((camera) => cameraIds.includes(camera.id))
       : trialState.running && activeTrialCameraIds.size
@@ -290,6 +346,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         <DashboardSectionTabs group="monitoring" />
 
+        <Suspense fallback={null}>
+          <RollingActivityCard organizationId={organization.id} />
+        </Suspense>
+
         {scalar(rawParams.deleted) === "1" ? (
           <div className={styles.successMessage}>
             Acontecimento removido da linha do tempo.
@@ -303,7 +363,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <summary className={disclosureStyles.summary}>
             <span className={disclosureStyles.summaryCopy}>
               <span>FILTROS</span>
-              <strong>{compactDate(fromDate)} até {compactDate(toDate)}</strong>
+              <strong>{chartLabel??`${compactDate(fromDate)} até ${compactDate(toDate)}`}</strong>
               <small>
                 {optionalFilterCount
                   ? `${optionalFilterCount} filtro${optionalFilterCount === 1 ? "" : "s"} adicional${optionalFilterCount === 1 ? "" : "is"} ativo${optionalFilterCount === 1 ? "" : "s"}`
@@ -314,6 +374,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </summary>
 
           <div className={disclosureStyles.content}>
+            {chartHour?<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:12}}><span>Horário selecionado: {chartLabel}</span><Link href="/dashboard/events" className="panel-secondary-action" scroll={false}>Limpar horário</Link></div>:null}
             <form
               id="events-filter-form"
               className={`${styles.filters} ${disclosureStyles.filterForm}`}
@@ -415,7 +476,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           }}
           multiCameraSelection={cameraIds.length > 1}
           disabledReason={
-            ageGroup
+            chartHour?"A exportação por horário ainda não está disponível. Limpe o horário para exportar por dia.":ageGroup
               ? "A exportação por classificação visual será habilitada depois da validação deste filtro. Remova esse filtro para exportar o período completo."
               : null
           }
@@ -510,7 +571,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <EventList
             rows={[]}
             timezone={timeZone}
-            emptyMessage={pdv.connected?"Nenhuma venda recente corresponde aos filtros. Confira um período maior ou outra situação.":"A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."}
+            emptyMessage={chartHour?"Nenhum registro encontrado no horário selecionado.":pdv.connected?"Nenhuma venda recente corresponde aos filtros. Confira um período maior ou outra situação.":"A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."}
           />
         )}
 

@@ -35,6 +35,8 @@ import {
   submitCameraEventV102,
 } from "./api.js";
 import type { LocalMotionEvent } from "../types.js";
+import { getReportedRuntimeVersion } from "../v104/signer-state.js";
+import { isConfirmedClipAckV109 } from "../v103/clip-ack.js";
 
 const proto = AgentService.prototype as any;
 let installed = false;
@@ -246,6 +248,7 @@ async function sendQueuedEntry(service: V102Service, entry: any) {
     await submitCameraEventV102(config.apiBaseUrl, token, entry.event, ffmpegPath);
     await service.queue.complete(entry.id, entry.leaseToken);
     service.__v102EventsSentTotal = Number(service.__v102EventsSentTotal ?? 0) + 1;
+    service.__v109LastEventAckAt = new Date().toISOString();
     service.logger.info(`Evento ${entry.id} entregue e persistido pelo backend 1.0.2.`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -465,7 +468,7 @@ async function processClip(service: V102Service, request: any) {
     const uploaded = await uploadClipToSignedUrl(request.signedUrl, built.path);
     const integrationCamera=service.cameras.find((camera: any)=>camera.id===request.cameraId);
     const timingProvenance=await integrationClipInspection({enabled:process.env.MONITORIA_INTEGRATIONS_EXPERIMENTAL === "true",assignment:integrationCamera?.integrationCaptureAssignment,cameraId:request.cameraId,filePath:built.path,runId:request.requestId,mediaSha256:uploaded.contentSha256});
-    await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
+    const confirmation = await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
       body: JSON.stringify({
         status: "ready",
@@ -486,6 +489,10 @@ async function processClip(service: V102Service, request: any) {
         errorMessage: null,
       }),
     });
+    if (!isConfirmedClipAckV109(confirmation, request)) {
+      service.__v109LastClipFailure = { code: "completion_unconfirmed", at: new Date().toISOString() };
+      return; // Server may already have scheduled a retry; never release sources.
+    }
     // Optional PDV path; never widens the ordinary event/image contract.
     const assignment=integrationCamera?.integrationCaptureAssignment;
     if(pdvCaptureMode(process.env)==="common_clip" && assignment){
@@ -497,12 +504,14 @@ async function processClip(service: V102Service, request: any) {
       void tickPdvOutbox(service);
     }
     service.__v102ClipsSentTotal = Number(service.__v102ClipsSentTotal ?? 0) + 1;
+    service.__v109LastClipAckAt = new Date().toISOString();
     if (request.agentEventId) {
       await buffer.removePreservedClip(String(request.agentEventId)).catch(() => undefined);
     }
     service.logger.info(`Vídeo do acontecimento ${request.eventId} enviado (${built.transcoded ? "H.264 comprimido" : "H.264 passthrough"}).`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    service.__v109LastClipFailure = { code: message.startsWith("clip_incomplete_coverage") ? "incomplete_coverage" : message.includes("não possui segmentos") ? "timeline_missing_segments" : "generation_or_upload_failed", at: new Date().toISOString() };
     service.logger.warn(`Vídeo independente falhou e será tentado novamente: ${message}`);
     await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
@@ -526,28 +535,61 @@ async function processClip(service: V102Service, request: any) {
     }).catch(() => undefined);
   } finally {
     if (built?.path && !builtFromPreservedEvidence) {
-      await rm(path.dirname(built.path), { recursive: true, force: true });
+      // Um worker de recuperação pode ter produzido um MP4 preservado
+      // entre as duas consultas. Só limpar a pasta temporária deste pedido,
+      // nunca o diretório de evidências compartilhado pela câmera.
+      const clipRoot = path.resolve(os.tmpdir(), "MonitorIA", "clips");
+      const work = path.resolve(clipRoot, String(request.requestId));
+      if (path.dirname(work) === clipRoot &&
+          path.resolve(built.path) === path.join(work, "clip.mp4")) {
+        await rm(work, { recursive: true, force: true });
+      }
     }
   }
 }
 
 async function tickClipsV102(this: V102Service) {
   if (this.shuttingDown || this.unauthorized || !this.config || !this.token) return;
-  const workers: Set<Promise<void>> = this.__v102ClipWorkers ??= new Set();
-  const maxWorkers = concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4);
+  if (!["1.0.7", "1.0.8", "1.0.9"].includes(getReportedRuntimeVersion() ?? "")) return claimClipsV102(this);
+  if (this.__v107ClipPollBusy) return;
+  this.__v107ClipPollBusy = true;
+  try {
+    const metrics = await systemMetrics(await resolveConfigDirectory());
+    const freeRam = os.totalmem() - metrics.memoryBytes;
+    const reason = metrics.diskFreeBytes !== null && metrics.diskFreeBytes < 512 * 1024 * 1024 ? "disco"
+      : freeRam < 256 * 1024 * 1024 ? "memória"
+      : metrics.cpuPercent !== null && metrics.cpuPercent >= 92 ? "CPU" : null;
+    if (reason !== this.__v107ClipPauseReason) {
+      this.__v107ClipPauseReason = reason;
+      if (reason) this.logger.info(`Novos clipes pausados por pressão de ${reason}.`);
+      else this.logger.info("Processamento de novos clipes disponível.");
+    }
+    if (!reason && !this.shuttingDown && !this.unauthorized && this.config && this.token) {
+      await claimClipsV102(this, freeRam < 1024 ** 3 ? 1 : undefined);
+    }
+  } catch {
+    // Metrics may be temporarily unavailable while the service is stopping.
+  } finally {
+    this.__v107ClipPollBusy = false;
+  }
+}
+
+async function claimClipsV102(service: V102Service, cap = 4) {
+  const workers: Set<Promise<void>> = service.__v102ClipWorkers ??= new Set();
+  const maxWorkers = Math.min(cap, concurrencyFromResources("MONITORIA_CLIP_CONCURRENCY", 4, 4));
   let free = Math.max(0, maxWorkers - workers.size);
 
   while (free > 0) {
     let payload: any;
     try {
-      payload = await jsonRequest(this.config.apiBaseUrl, this.token, "/api/agent/v2/clips/pending", { method: "GET" });
+      payload = await jsonRequest(service.config.apiBaseUrl, service.token, "/api/agent/v2/clips/pending", { method: "GET" });
     } catch (error) {
-      if (classify(error) === "unauthorized") this.handleUnauthorized();
+      if (classify(error) === "unauthorized") service.handleUnauthorized();
       return;
     }
     const request = payload?.request;
     if (!request) return;
-    const task = processClip(this, request).finally(() => workers.delete(task));
+    const task = processClip(service, request).finally(() => workers.delete(task));
     workers.add(task);
     free -= 1;
   }
@@ -875,11 +917,14 @@ export function installV102Runtime() {
   proto.syncMonitoring = syncMonitoringV102;
   proto.tickQueue = tickQueueV102;
   proto.tickHeartbeat = tickHeartbeatV102;
-  proto.runDiscovery = runDiscoveryV102;
+  // Windows uses the bounded physical-channel scan in AgentService. Keep the
+  // existing discovery entry point for Linux installations.
+  if (process.platform !== "win32") proto.runDiscovery = runDiscoveryV102;
 
   const originalStart = proto.start;
   proto.start = async function(this: V102Service, ...args: any[]) {
     const result = await originalStart.apply(this, args);
+    if (this.shuttingDown) return result;
 
     // Migração in-place e idempotente: instalações antigas podem ter guardado
     // https://www.monitoria.cam. A base 1.0.1 tolera esse endereço, mas um

@@ -7,6 +7,31 @@ on:
     paths:
       - ".github/workflows/release-agent-v106-store-prep.yml"
   workflow_dispatch:
+    inputs:
+      v109_finalize_qualified:
+        description: Finalize qualified v109 Windows, Linux and PDV drafts using existing private keys (no rebuild).
+        type: boolean
+        default: false
+      v109_allow_temporary_public:
+        description: Explicitly allow owner-dispatched v109 signing on a temporarily public source repo.
+        type: boolean
+        default: false
+      v109_retry_windows_only:
+        description: Retry only Windows and Store signing; keep the completed Linux and PDV drafts.
+        type: boolean
+        default: false
+      v109_store_only:
+        description: Finalize only the Store installer; preserve all completed candidates.
+        type: boolean
+        default: false
+      v109_android_conventional_only:
+        description: Finalize only the first conventional Android APK with the permanent dedicated key.
+        type: boolean
+        default: false
+      windows_247_only:
+        description: Sign and test the Windows 24/7 candidate in a private draft.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,9 +50,87 @@ env:
   WINSW_SHA256: "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f"
 
 jobs:
+  v109-finalize-qualified:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' && inputs.v109_finalize_qualified == true && (github.event.repository.private == true || inputs.v109_allow_temporary_public == true)
+    uses: ./.github/workflows/finalize-v109-qualified.yml
+    with:
+      allow_temporary_public: ${{ inputs.v109_allow_temporary_public }}
+      windows_only: ${{ inputs.v109_retry_windows_only }}
+      service_only: ${{ inputs.windows_247_only }}
+      store_only: ${{ inputs.v109_store_only }}
+      android_conventional_only: ${{ inputs.v109_android_conventional_only }}
+    secrets: inherit
+
+  v109-signing-preflight:
+    name: MonitorIA 1.0.9 — verify existing private signing bindings only
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v109-stability' && github.event.repository.private == true && !inputs.v109_finalize_qualified
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify existing trusted manifest key without exporting it
+        shell: bash
+        env:
+          RELEASE_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+          DOWNLOADS_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          set -euo pipefail
+          for binding in RELEASE_KEY RELEASE_FINGERPRINT; do
+            if [[ -z "${!binding}" ]]; then
+              echo "::error::Missing private binding: $binding"
+              exit 1
+            fi
+          done
+          [[ "$RELEASE_FINGERPRINT" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Invalid fingerprint format"; exit 1; }
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          if ! printf '%s' "$RELEASE_KEY" | base64 -d > "$work/key" 2>/dev/null; then
+            echo "::error::Invalid key encoding"; exit 1
+          fi
+          if ! openssl pkey -in "$work/key" -passin pass: -pubout -out "$work/public.pem" 2>/dev/null; then
+            echo "::error::Unreadable existing private key"; exit 1
+          fi
+          actual="$(openssl pkey -pubin -in "$work/public.pem" -outform DER | sha256sum | cut -d' ' -f1)"
+          [[ "$actual" == "$RELEASE_FINGERPRINT" ]] || { echo "::error::Existing key fingerprint mismatch"; exit 1; }
+          printf 'MonitorIA v109 synthetic manifest signing probe\n' > "$work/probe"
+          openssl pkeyutl -sign -rawin -inkey "$work/key" -passin pass: -in "$work/probe" -out "$work/probe.sig" 2>/dev/null
+          [[ "$(wc -c < "$work/probe.sig" | tr -d '[:space:]')" == 64 ]]
+          openssl pkeyutl -verify -rawin -pubin -inkey "$work/public.pem" -in "$work/probe" -sigfile "$work/probe.sig" >/dev/null
+          echo "Existing trusted Ed25519 manifest signing key verified."
+          for binding in DOWNLOADS_TOKEN ESIGNER_USERNAME ESIGNER_PASSWORD ESIGNER_CREDENTIAL_ID ESIGNER_TOTP_SECRET; do
+            if [[ -z "${!binding}" ]]; then
+              echo "::warning::Missing private binding: $binding"
+            else
+              echo "Private binding available: $binding"
+            fi
+          done
+          echo "Preflight only. No checkout, build, draft, production change or secret export."
+
+  windows-v108:
+    # Public-runner contingency: owner dispatch only, Windows 24/7 only.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-v108-rtmp-local' && inputs.windows_247_only == true && (github.event.repository.private == true || github.actor == 'BigCorps')
+    uses: ./.github/workflows/release-agent-v108-windows.yml
+    secrets: inherit
+
+  candidates-v107:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/agent-multiplatform-consolidation'
+    uses: ./.github/workflows/release-agent-v107-draft.yml
+    with:
+      windows_247_only: ${{ inputs.windows_247_only }}
+    permissions:
+      contents: write
+    secrets: inherit
+
   store:
     name: Signed Microsoft Store 1.0.6 → Release + optional Blob
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
+    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_247_only && github.ref != 'refs/heads/codex/agent-multiplatform-consolidation' && github.ref != 'refs/heads/codex/agent-v108-rtmp-local' && github.ref != 'refs/heads/codex/agent-v109-stability') || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-jortan-yoosee-rtsp')
     runs-on: windows-latest
     timeout-minutes: 60
 

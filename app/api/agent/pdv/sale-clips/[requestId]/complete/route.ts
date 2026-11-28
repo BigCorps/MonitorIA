@@ -37,6 +37,8 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
   if(row.status==="ready"&&v.status==="ready")return response({ok:true,duplicate:true});
   if(row.status!=="claimed"||row.claim_token!==v.claimToken||
      Date.parse(row.lease_expires_at??"")<=Date.now())return response({ok:false,error:"claim_expired"},409);
+  if(agent.androidAuthorization&&!agent.androidAuthorization.cameraIds.includes(String(row.camera_id)))
+    return response({ok:false,error:"binding_changed"},403);
   const links=await admin.from("agent_cameras").select("camera_id").eq("agent_id",agent.id)
     .eq("camera_id",row.camera_id).eq("enabled",true).maybeSingle();
   if(links.error||!links.data)return response({ok:false,error:"camera_unavailable"},404);

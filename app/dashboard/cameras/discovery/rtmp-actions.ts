@@ -27,7 +27,7 @@ export async function listRtmpAgents(siteId?: string) {
   const org = await getCurrentOrganization(user.id);
   if (!org || !["owner", "admin"].includes(org.role)) return [];
   let query = createAdminClient().from("agents").select("id,name,site:sites(name)")
-    .eq("organization_id", org.id).eq("platform", "win32").eq("version", "1.0.8").eq("status", "online");
+    .eq("organization_id", org.id).eq("platform", "win32").in("version", ["1.0.8", "1.0.9"]).eq("status", "online");
   if (siteId) query = query.eq("site_id", siteId);
   const { data } = await query.limit(64);
   return (data ?? []).map((entry) => ({
@@ -39,7 +39,7 @@ export async function listRtmpAgents(siteId?: string) {
 export async function startRtmpSetup(agentId: string, browserKey: string, replace?: string) {
   if (!/^B[A-Za-z0-9_-]{86}$/.test(browserKey) || (replace != null && !uuid.safeParse(replace).success)) return null;
   const authorized = await authorize(agentId);
-  if (!authorized || authorized.agent.version !== "1.0.8" || authorized.agent.status !== "online") return null;
+  if (!authorized || !["1.0.8", "1.0.9"].includes(authorized.agent.version) || authorized.agent.status !== "online") return null;
   const { db, user } = authorized;
   let cameraId: string | null = null;
   if (replace) {
@@ -86,7 +86,7 @@ export async function confirmRtmpSetup(agentId: string, id: string) {
 
 export async function listRtmpSetups(agentId: string) {
   const authorized = await authorize(agentId);
-  if (!authorized || authorized.agent.version !== "1.0.8") return [];
+  if (!authorized || !["1.0.8", "1.0.9"].includes(authorized.agent.version)) return [];
   const { data } = await authorized.db.from("agent_rtmp_setups").select("id,state,network_changed,camera:cameras(name)")
     .eq("agent_id", agentId).in("state", ["connected", "revoke", "revoked"])
     .not("camera_id", "is", null).order("expires_at", { ascending: false }).limit(64);
