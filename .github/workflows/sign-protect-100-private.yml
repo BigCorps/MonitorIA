@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$REPO_PRIVATE" != true ]]; then
-            grep -Fxq "temporary-public-signing-approved $MONITORIA_SOURCE_SHA 15245609742" +              build-requests/protect-private-sign-100.txt ||
+            grep -Fxq "temporary-public-signing-approved $MONITORIA_SOURCE_SHA 15245609742" build-requests/protect-private-sign-100.txt ||
               { echo 'The holder of the repository has not authorized the temporary public signing request.'; exit 1; }
           fi
           recovery="protect-signed-recovery-1.0.0-${MONITORIA_SOURCE_SHA:0:12}"
