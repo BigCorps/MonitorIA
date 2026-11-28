@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import QRCode from "qrcode";
 import "@/app/dashboard/standard-onboarding-frame.css";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
@@ -21,8 +20,8 @@ import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectD
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
 
 const onboardingSteps = [
-  { key: "install", label: "Instalação", title: "Instale e conecte o aplicativo", hint: "Use o computador conectado à mesma rede das suas maquininhas." },
-  { key: "identify", label: "Equipamentos", title: "Identifique suas maquininhas", hint: "Cadastre os equipamentos pelo aplicativo no Windows e confira aqui quando eles aparecerem." },
+  { key: "install", label: "Instalação", title: "Instale e conecte o aplicativo", hint: "Use o computador conectado à mesma rede dos seus aparelhos." },
+  { key: "identify", label: "Equipamentos", title: "Identifique seus aparelhos", hint: "Cadastre os equipamentos pelo aplicativo no Windows e confira aqui quando eles aparecerem." },
   { key: "alerts", label: "Avisos", title: "Experimente os avisos", hint: "Ative os canais que deseja usar e envie um aviso de teste." },
   { key: "plan", label: "Plano", title: "Escolha seu plano", hint: "Escolha entre a assinatura mensal e a anual para cada estabelecimento." },
   { key: "payment", label: "Pagamento", title: "Pague com Pix", hint: "Pague pelo aplicativo do seu banco. A proteção é ativada após a confirmação." },
@@ -83,10 +82,19 @@ export default async function ProtectCentral({
 }) {
   let account;
   try {
-    account = await protectAccount();
+    account = await protectAccount(false);
   } catch (error) {
     if (!(error instanceof PushAccessError)) throw error;
-    if (error.message === "organization_required") redirect("/protect/start");
+    if (error.message === "authentication_required" || error.message === "auth_unavailable") return <main className={styles.shell}><section className={styles.section}>
+      <h1>Central Protect</h1><p>Não foi possível validar sua sessão. Para evitar redirecionamentos repetidos, entre novamente ou atualize a página.</p>
+      <Link className={styles.primary} href="/login?next=%2Fprotect%2Fcentral">Entrar na conta</Link>
+      <form action="/auth/signout" method="post"><button type="submit">Encerrar sessão e entrar novamente</button></form>
+      <p><Link href="/protect/central" prefetch={false}>Tentar novamente</Link></p>
+    </section></main>;
+    if (error.message === "organization_required") return <main className={styles.shell}><section className={styles.section}>
+      <h1>Central Protect</h1><p>Não foi possível selecionar um estabelecimento da sua conta. Confira seu cadastro ou entre novamente.</p>
+      <Link className={styles.primary} href="/protect/start">Voltar à configuração Protect</Link>
+    </section></main>;
     if (error.message === "protect_release_unavailable") return <main className={styles.shell}><section className={styles.section}>
       <h1>Central Protect</h1><p>O acesso está reservado à etapa de validação.</p><Link href="/dashboard">Voltar para minha conta</Link>
     </section></main>;
@@ -310,7 +318,7 @@ export default async function ProtectCentral({
         <>
           {protectProductionEnabled() && <section className={styles.section}>
             <h2>Instalar no Windows</h2>
-            <p>Baixe o instalador no computador conectado à rede das suas maquininhas. Depois, gere o código para o estabelecimento que você quer proteger.</p>
+            <p>Baixe o instalador no computador conectado à rede dos seus aparelhos. Depois, gere o código para o estabelecimento que você quer proteger.</p>
             <a className={styles.primary} href={protectInstaller.url}>Baixar instalador para Windows · {protectInstaller.version}</a>
           </section>}
           {onboarding && installationBySite.size > 0 && <p role="status" className={styles.notice}>Computador vinculado. Você já pode continuar.</p>}
@@ -385,11 +393,11 @@ export default async function ProtectCentral({
         <div className={styles.grid}>
           <article className={styles.card}>
             <h3>Identificar em lote</h3>
-            <p>Informe quantas maquininhas novas vai cadastrar. Desligue e religue apenas o Wi-Fi dessas maquininhas quando o assistente pedir. Confira os aparelhos antes de cadastrar.</p>
+            <p>Informe quantos aparelhos novos vai cadastrar. Desconecte e reconecte apenas esses aparelhos quando o assistente pedir. Confira os aparelhos antes de cadastrar.</p>
           </article>
           <article className={styles.card}>
             <h3>Identificar uma</h3>
-            <p>Desconecte e reconecte uma única maquininha para confirmar qual aparelho você tem em mãos.</p>
+            <p>Desconecte e reconecte um único aparelho para confirmar qual aparelho você tem em mãos.</p>
           </article>
           <article className={styles.card}>
             <h3>Busca automática</h3>
