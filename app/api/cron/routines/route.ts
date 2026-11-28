@@ -96,14 +96,41 @@ export async function GET(request: NextRequest) {
   let bootstrap: unknown = null;
 
   if (mode === "auto") {
-    const pending = await supabase.rpc("refresh_pending_routine_intelligence_v2", {
-      p_limit: fullBatch,
-    });
-
-    if (pending.error) {
-      console.error("Falha no bootstrap diário de rotinas:", pending.error.message);
-    } else {
-      bootstrap = pending.data;
+    // Each camera is a separate DB statement/transaction. One timeout cannot
+    // roll back other cameras, or pin the same oldest batch forever.
+    const pending = await supabase.rpc("list_pending_routine_refresh_v3", {p_limit:Math.min(fullBatch,30)});
+    if(pending.error){
+      console.error("routine_pending_list_failed",pending.error.code);
+    }else{
+      const work=Array.isArray(pending.data)?pending.data as Array<{camera_id:string;organization_id:string;reference_date:string}>:[];
+      let processed=0,failed=0;
+      for(let i=0;i<work.length;i+=2){
+        // Leave time for the independent deviation evaluation.
+        if(Date.now()-Date.parse(observedAt)>150_000)break;
+        await Promise.all(work.slice(i,i+2).map(async camera=>{
+          let errorCode:string|null=null;
+          try{
+            const result=await supabase.rpc("refresh_camera_routine_intelligence_v2",{
+              p_camera_id:camera.camera_id,p_reference_date:camera.reference_date,p_observed_at:observedAt,
+            });
+            if(result.error||result.data?.ok!==true)errorCode=result.error?.code??"routine_refresh_failed";
+          }catch{errorCode="routine_transport_failed";}
+          if(!errorCode){processed++;return;}
+          failed++;
+          // The failed transaction has rolled back; persist only the attempt
+          // in a separate call so it yields to other pending cameras.
+          console.warn("routine_camera_refresh_failed",{cameraId:camera.camera_id,code:errorCode});
+          try{
+            const audit=await supabase.from("routine_refresh_runs").insert({
+              organization_id:camera.organization_id,camera_id:camera.camera_id,
+              reference_date:camera.reference_date,status:"failed",error_code:errorCode,
+              completed_at:new Date().toISOString(),metadata:{method:"isolated_cron_v3"},
+            });
+            if(audit.error)console.warn("routine_failure_audit_failed",{code:audit.error.code});
+          }catch{console.warn("routine_failure_audit_failed");}
+        }));
+      }
+      bootstrap={mode:"isolated_daily_v3",selected:work.length,processed,failed,deferred:work.length-processed-failed};
     }
   }
 
