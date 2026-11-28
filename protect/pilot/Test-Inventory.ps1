@@ -52,5 +52,28 @@ try {
     }
     Edit-ProtectDevices $root { param($inventory) }
     if (@(Read-ProtectDevices $root).Count -ne 0) { throw 'Removed legacy device was restored.' }
+
+    $pilotRoot = Join-Path $root 'pilot'
+    $commercialRoot = Join-Path $root 'commercial'
+    $null = New-Item -ItemType Directory -Path $pilotRoot, $commercialRoot
+    $first.pausedUntil = 100
+    $first.absentAfter = 90
+    Save-Json @{ devices = @($first) } (Join-Path $pilotRoot 'devices.json')
+    Save-Json @{ schemaVersion = 2; at = 100; devices = @(@{ device = $first.device; status = 'connected' }) } (Join-Path $pilotRoot 'status.json')
+    Set-Content -LiteralPath (Join-Path $pilotRoot 'events.jsonl') -Value '{"at":90,"kind":"absent","token":"private"}'
+    Set-Content -LiteralPath (Join-Path $pilotRoot 'pairing.txt') -Value 'legacy-binding'
+    Import-ProtectPilotInventory $commercialRoot $pilotRoot
+    $imported = Read-ProtectInventory $commercialRoot
+    if ($imported.devices.Count -ne 1 -or $imported.devices[0].device -ne $first.device -or
+        $imported.devices[0].mac -ne $first.mac -or $imported.devices[0].pausedUntil -ne 100 -or $imported.devices[0].absentAfter -ne 90 -or
+        $imported.pilotHistory[0].device -ne $first.device -or $imported.pilotHistory[0].token -or
+        (Test-Path (Join-Path $commercialRoot 'pairing.txt')) -or (Test-Path (Join-Path $commercialRoot 'status.json')) -or
+        (Get-ProtectSnapshot $commercialRoot 101 -Commercial).devices[0].status -ne 'unknown') { throw 'Pilot import did not preserve configuration and history in isolation.' }
+    $before = (Get-FileHash (Join-Path $commercialRoot 'devices.json')).Hash
+    $retryRejected = $false
+    try { Import-ProtectPilotInventory $commercialRoot $pilotRoot } catch { $retryRejected = $true }
+    if (-not $retryRejected -or (Get-FileHash (Join-Path $commercialRoot 'devices.json')).Hash -ne $before) { throw 'Import was repeated.' }
+    Edit-ProtectDevices $commercialRoot { param($items) $items[0].name = 'Novo nome'; $items }
+    if ((Read-ProtectInventory $commercialRoot).pilotHistory.Count -ne 1) { throw 'Editing the commercial inventory discarded imported history.' }
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }
 Write-Host 'Protect inventory and independent-state tests passed.'

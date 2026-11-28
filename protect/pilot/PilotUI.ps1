@@ -10,6 +10,7 @@ Add-Type -AssemblyName Microsoft.VisualBasic
 $root = Join-Path $env:LOCALAPPDATA $(if (Test-ProtectCommercialDirectory $PSScriptRoot) { 'MonitorIAProtect' } else { 'MonitorIAProtectPilot' })
 $commercialApi = Get-ProtectCommercialApi $PSScriptRoot
 $commercialBindingPath = Join-Path $root 'commercial-pairing.json'
+$previousProtectRoot = Join-Path $env:LOCALAPPDATA 'MonitorIAProtectPilot'
 $task = if ($commercialApi) { 'MonitorIA Protect' } else { 'MonitorIA Protect - Piloto' }
 $statusPath = Join-Path $root 'status.json'
 $eventPath = Join-Path $root 'events.jsonl'
@@ -52,6 +53,13 @@ $siteLabel.SetBounds(88, 54, 390, 25)
 $siteLabel.ForeColor = [Drawing.ColorTranslator]::FromHtml('#47625E')
 $siteLabel.Text = if ($commercialApi) { 'Conecte este computador ao seu estabelecimento' } else { 'Casa Verde · Homologação' }
 $form.Controls.Add($siteLabel)
+
+$importButton = [Windows.Forms.Button]::new()
+$importButton.SetBounds(584, 25, 226, 38)
+$importButton.Anchor = 'Top, Right'
+$importButton.Text = 'Importar cadastro anterior'
+$importButton.Visible = $false
+if ($commercialApi) { $form.Controls.Add($importButton) }
 
 $summary = [Windows.Forms.Label]::new()
 $summary.SetBounds(24, 85, 786, 60)
@@ -164,6 +172,7 @@ function Stamp($value) {
 }
 
 function Read-ProtectHistory([int]$Limit = 500) {
+    (Read-ProtectInventory $root).pilotHistory | Select-Object -Last $Limit
     $legacyDevice = $null
     $legacyPath = Join-Path $root 'config.json'
     if (Test-Path -LiteralPath $legacyPath) {
@@ -237,6 +246,9 @@ function Refresh-View {
         $pairingLabel = if ($paired) { 'Vínculo local salvo' } else { 'Avisos sem vínculo' }
         $summary.Text = "$router · $backend · $pairingLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
         if ($commercialApi) {
+            $importButton.Visible = $status.fresh -and $status.siteName -and $status.backend -eq 'ready' -and
+                -not (Read-ProtectInventory $root).complete -and
+                ((Test-Path (Join-Path $previousProtectRoot 'devices.json')) -or (Test-Path (Join-Path $previousProtectRoot 'config.json')))
             $siteLabel.Text = if ($status.siteName) { $status.siteName } else { 'Conecte este computador ao seu estabelecimento' }
             $accessLabel = switch ($status.access) {
                 pairing_required { 'Conecte este computador à Central Protect' }
@@ -248,7 +260,7 @@ function Refresh-View {
             }
             $summary.Text = "$accessLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
         }
-        if ((Test-Path $eventPath) -or (Test-Path $actionsPath)) {
+        if ((Test-Path $eventPath) -or (Test-Path $actionsPath) -or $commercialApi) {
             $history.BeginUpdate()
             try {
                 $history.Items.Clear()
@@ -273,6 +285,30 @@ function Refresh-View {
         }
     } catch { $summary.Text = 'Aguardando a próxima atualização do monitoramento.' }
 }
+
+$importButton.Add_Click({
+    try {
+        $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        if (-not $status.fresh -or -not $status.siteName -or $status.backend -ne 'ready') {
+            throw 'Aguarde a confirmação da Central Protect.'
+        }
+        $choice = [Windows.Forms.MessageBox]::Show($form,
+            "Confirme se os equipamentos da instalação anterior pertencem a $($status.siteName). O histórico ficará neste computador.",
+            'Importar cadastro anterior', [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Question,
+            [Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($choice -ne [Windows.Forms.DialogResult]::Yes) { return }
+        $current = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        if (-not $current.fresh -or $current.backend -ne 'ready' -or $current.installationId -ne $status.installationId) {
+            throw 'O vínculo do estabelecimento mudou. Confira o local na Central Protect e tente novamente.'
+        }
+        Import-ProtectPilotInventory $root $previousProtectRoot
+        Refresh-View
+        Show-Result 'Cadastro importado. A presença será confirmada pelo monitoramento atual.'
+    } catch {
+        Record-ProtectUiError 'pilot_import' $_
+        Show-Result 'Não foi possível importar o cadastro. Confira se este computador está vinculado ao local correto e salve o diagnóstico se o problema continuar.'
+    }
+})
 
 function Add-Button([string]$Title, [int]$Left, [int]$Width, [scriptblock]$Action) {
     $button = [Windows.Forms.Button]::new()

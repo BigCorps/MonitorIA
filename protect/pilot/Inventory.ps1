@@ -20,7 +20,7 @@ function Read-ProtectInventory([string]$Root) {
         if ($null -eq $record -or $null -eq $record.devices -or $record.devices -isnot [array]) {
             throw [IO.InvalidDataException]::new('invalid_protect_inventory')
         }
-        return @{ devices = @($record.devices); removed = @($record.removed | Where-Object { $_ }); complete = $true }
+        return @{ devices = @($record.devices); removed = @($record.removed | Where-Object { $_ }); pilotHistory = @($record.pilotHistory | Where-Object { $_ }); complete = $true }
     }
     if (Test-Path -LiteralPath $legacyPath) {
         $legacy = Read-ProtectJson $legacyPath
@@ -34,7 +34,7 @@ function Read-ProtectDevices([string]$Root) {
     (Read-ProtectInventory $Root).devices
 }
 
-function Edit-ProtectDevices([string]$Root, [scriptblock]$Change, [string[]]$RemovedIds) {
+function Edit-ProtectDevices([string]$Root, [scriptblock]$Change, [string[]]$RemovedIds, [object[]]$PilotHistory) {
     $lockPath = Join-Path $Root 'devices.lock'
     $lock = $null
     for ($i = 0; $i -lt 20 -and -not $lock; $i++) {
@@ -48,8 +48,44 @@ function Edit-ProtectDevices([string]$Root, [scriptblock]$Change, [string[]]$Rem
         $retired = @($existing.removed) + @($RemovedIds | Where-Object { $_ -and $_ -in $existing.devices.device })
         $document = @{ devices = $updated }
         if ($retired.Count) { $document.removed = @($retired | Select-Object -Last 1500) }
+        $history = if ($PilotHistory.Count) { $PilotHistory } else { $existing.pilotHistory }
+        if ($history) { $document.pilotHistory = @($history) }
         Save-Json $document (Join-Path $Root 'devices.json')
     } finally { $lock.Dispose() }
+}
+
+function Import-ProtectPilotInventory([string]$Root, [string]$PreviousRoot) {
+    $previous = @(Read-ProtectDevices $PreviousRoot)
+    if (-not $previous.Count) { throw 'Nenhum equipamento foi encontrado na instalação anterior.' }
+    $known = @{}
+    $addresses = @{}
+    foreach ($device in $previous) {
+        $id = [guid]::Empty
+        if (-not [guid]::TryParseExact([string]$device.device, 'D', [ref]$id) -or $device.mac -notmatch '^(?:[a-f0-9]{2}-){5}[a-f0-9]{2}$' -or
+            $known.ContainsKey($device.device) -or $addresses.ContainsKey($device.mac) -or -not (Same-ProtectNetwork $previous[0] $device)) {
+            throw 'O cadastro anterior precisa ser conferido antes de importar.'
+        }
+        $known[$device.device] = $true
+        $addresses[$device.mac] = $true
+    }
+    $history = @(foreach ($name in @('events.jsonl','actions.jsonl','tests.jsonl')) {
+        $path = Join-Path $PreviousRoot $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        foreach ($line in (Read-ProtectText $path) -split '\r?\n') {
+            if (-not $line) { continue }
+            try { $entry = $line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+            if ($entry.kind -notmatch '^[a-z][a-z_]{0,38}$' -or $entry.at -notmatch '^\d{1,10}$') { continue }
+            $deviceId = if ($entry.device -and $known.ContainsKey([string]$entry.device)) { $entry.device }
+            elseif (-not $entry.device -and $previous.Count -eq 1 -and
+                $entry.kind -in @('checking','absent','returned','presence_reconfirmed','address_updated')) { $previous[0].device }
+            @{ at = [long]$entry.at; kind = [string]$entry.kind; device = $deviceId }
+        }
+    })
+    Edit-ProtectDevices $Root {
+        param($existing)
+        if ((Read-ProtectInventory $Root).complete) { throw 'Este computador já possui um cadastro na Central Protect.' }
+        $previous
+    } -PilotHistory $history
 }
 
 function Same-ProtectNetwork($First, $Second) {
@@ -132,5 +168,5 @@ function Get-ProtectSnapshot([string]$Root, [long]$Now, [string]$InstallationId,
         if ($eligible) { $router = $snapshot.router }
         $backend = $snapshot.backend
     }
-    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend; access = $access; siteName = $siteName }
+    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend; access = $access; siteName = $siteName; installationId = $InstallationId }
 }
