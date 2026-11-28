@@ -110,3 +110,37 @@ test("fiscal-only never bypasses formal authorization, tenant scoping or provide
     assert.equal(status.status,"off");assert.equal(f.metrics().claims,0);
   }
 });
+
+test("HTTP read failures retry original window; malformed successful JSON and denied access stay fail-closed",async()=>{
+  for(const [http,expectedCode,expectedStatus] of [
+    [400,"provider_unavailable","retry_queued"],
+    [404,"provider_unavailable","retry_queued"],
+    [408,"provider_unavailable","retry_queued"],
+    [429,"rate_limited","retry_queued"],
+    [503,"provider_unavailable","retry_queued"],
+    [403,"token_expired","manual_review"],
+    [200,"invalid_payload","manual_review"],
+  ] as const){
+    const f=fixture();
+    let failed:Parameters<PdvBatchQueue["fail"]>|undefined;
+    const request:typeof fetch=async(input,init)=>{
+      if(new URL(String(input)).pathname==="/token")return f.args.request(input,init);
+      return new Response("invalid body",{status:http});
+    };
+    const result=await executeTabletCloudSyncBatch({...f.args,request,queue:{
+      ...f.args.queue,async fail(...args){failed=args;return true;}
+    }});
+    assert.equal(result.status,expectedStatus);
+    assert.equal(failed?.[0],lease);
+    assert.equal(failed?.[1],expectedCode);
+    assert.equal(f.metrics().commits,0);
+  }
+});
+test("exhausted batch recovery preserves the non-null retry timestamp",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile(new URL("../src/pdv-legal/live-worker.ts",import.meta.url),"utf8");
+  const migration=await readFile(new URL("../supabase/migrations/20261016060000_pdv_legal_leased_sync_off.sql",import.meta.url),"utf8");
+  assert.match(migration,/retry_after\s+timestamptz\s+not null/i);
+  assert.match(source,/\.update\(\{state:"prepared",failure_code:null,retry_after:now\.toISOString\(\)\}\)/);
+  assert.doesNotMatch(source,/retry_after:null/);
+});

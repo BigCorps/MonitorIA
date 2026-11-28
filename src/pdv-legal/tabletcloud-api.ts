@@ -29,9 +29,16 @@ async function response(request: typeof fetch, path: string, init: RequestInit):
       ...init, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
     });
   } catch (error) { throw pdvTransportFailure(error); }
-  if (!result.ok) throw new Error(result.status === 401 ?
-    (path === "/token" ? "pdv_auth_rejected" : "pdv_token_expired") :
-    result.status === 429 ? "pdv_rate_limited" : result.status >= 500 ? "pdv_provider_unavailable" : "pdv_read_failed");
+  if (!result.ok) {
+    const endpoint = path === "/token" ? "token" : path.startsWith("/cupom/getByMac/") ? "sale_detail" :
+      path.startsWith("/cupom/get/") ? "sale_list" : "other";
+    console.warn("pdv_provider_http_failure", { endpoint, status: result.status });
+    throw new Error(result.status === 401 ?
+      (path === "/token" ? "pdv_auth_rejected" : "pdv_token_expired") :
+      result.status === 403 || (path === "/token" && result.status === 400) ? "pdv_auth_rejected" :
+      result.status === 429 ? "pdv_rate_limited" : result.status >= 500 || result.status === 408 || result.status === 425
+        ? "pdv_provider_unavailable" : "pdv_read_failed");
+  }
   try { return await result.json() as unknown; } catch { throw new Error("pdv_payload_invalid"); }
 }
 export async function requestTabletCloudToken(credentials: TabletCloudCredentials,

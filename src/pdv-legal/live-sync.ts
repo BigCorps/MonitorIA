@@ -101,7 +101,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
     });
     const known=message==="pdv_rate_limited"
       ? {code:"rate_limited" as const,delay:60,status:"retry_queued" as const}
-      :message==="pdv_provider_unavailable"
+      :message==="pdv_provider_unavailable" || (stage==="provider_read" && message==="pdv_read_failed")
       ? {code:"provider_unavailable" as const,delay:90,status:"retry_queued" as const}
       :message==="pdv_token_expired"||message==="pdv_auth_rejected"
       ? {code:"token_expired" as const,delay:300,status:"manual_review" as const}

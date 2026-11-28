@@ -149,12 +149,18 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
     }
     // Optimistic conditions ensure a second cron cannot reset an active lease.
     const reset=await admin.from("pdv_legal_sync_batches")
-      .update({state:"prepared",failure_code:null,retry_after:null})
+      .update({state:"prepared",failure_code:null,retry_after:now.toISOString()})
       .eq("id",batch.id).eq("organization_id",org).eq("branch_code",branch)
       .eq("state","exhausted").eq("attempt_count",batch.attempt_count)
       .eq("failure_code","invalid_payload").lte("retry_after",now.toISOString())
       .select("id");
-    if(reset.error)return {status:"manual_review",salesStored:0};
+    if(reset.error){
+      console.error("pdv_sync_retry_reset_failed",{
+        organizationId:org,branchId:branch,batchId:batch.id,
+        code:typeof reset.error.code==="string" && /^[A-Z0-9]{5}$/.test(reset.error.code) ? reset.error.code : "unknown",
+      });
+      return {status:"manual_review",salesStored:0};
+    }
     if(!reset.data?.length)return idle();
     console.warn("pdv_sync_retry_released",{
       organizationId:org,branchId:branch,batchId:batch.id,
