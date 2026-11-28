@@ -32,13 +32,18 @@ function Get-NetIPConfiguration {
     }
 }
 function Get-NetNeighbor {}
+function Get-NetAdapter {}
+$fixturePrompts = @{ count = 0 }
 function Read-Host([string]$Prompt) {
-    if ($Prompt -like 'Selecione*') { return '1' }
-    if ($Prompt -like 'Você autoriza*') { return 'SIM' }
-    if ($Prompt -like 'Quantas*') { return '2' }
-    if ($Prompt -like 'Desconecte*') { [ProtectNetwork]::Phase = 1; return '' }
-    if ($Prompt -like 'Reconecte*') { [ProtectNetwork]::Phase = 2; return '' }
-    throw 'Unexpected prompt in batch fixture.'
+    $fixturePrompts.count += 1
+    switch ($fixturePrompts.count) {
+        1 { return '1' }
+        2 { return 'SIM' }
+        3 { return '2' }
+        4 { [ProtectNetwork]::Phase = 1; return '' }
+        5 { [ProtectNetwork]::Phase = 2; return '' }
+        default { throw 'Unexpected prompt in batch fixture.' }
+    }
 }
 function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
     if (-not $Batch -or $Choices.Count -ne 2) { throw 'Batch review did not list two candidates.' }
@@ -49,6 +54,7 @@ $previousAppData = $env:LOCALAPPDATA
 $workspace = Join-Path ([IO.Path]::GetTempPath()) ('protect-batch-' + [guid]::NewGuid())
 try {
     foreach ($failure in @($false, $true)) {
+        $fixturePrompts.count = 0
         [ProtectNetwork]::Phase = 0
         [ProtectNetwork]::DropRouter = $failure
         $env:LOCALAPPDATA = Join-Path $workspace ([string]$failure)
@@ -65,8 +71,8 @@ try {
         }
         $devices = @(Read-ProtectDevices $root)
         if ($failure) {
-            if (-not $rejected -or $devices.Count -ne 1) { throw 'Router loss must not modify the inventory.' }
-        } elseif ($devices.Count -ne 3 -or $devices[0].device -ne $existing.device -or
+            if (-not $rejected -or $devices.Count -ne 1 -or $fixturePrompts.count -ne 4) { throw 'Router loss must not modify the inventory.' }
+        } elseif ($fixturePrompts.count -ne 5 -or $devices.Count -ne 3 -or $devices[0].device -ne $existing.device -or
                   ($devices.name -join '|') -ne 'Aparelho 01|Aparelho 02|Aparelho 03' -or
                   $devices[1].lastIp -ne '192.168.1.5') {
             throw 'The confirmed batch did not preserve the existing terminal or record the new IP.'
