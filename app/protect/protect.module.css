@@ -165,3 +165,23 @@
     text-align: center;
   }
 }
+
+.pairingCode {
+  margin-block: 1rem;
+  padding: 1.25rem;
+  border: 2px solid #237965;
+  border-radius: 1rem;
+  background: #fff;
+}
+.pairingCodeValue {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: .75rem;
+  padding: .8rem;
+  border: 1px solid #83a9a0;
+  border-radius: .5rem;
+  font: 700 clamp(1rem, 2.2vw, 1.4rem) ui-monospace, monospace;
+  color: #102e2b;
+  background: #f0f8f6;
+}
