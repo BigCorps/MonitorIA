@@ -20,31 +20,7 @@ $work = [IO.Path]::GetFullPath($WorkDirectory)
 $payload = Join-Path $work "payload"
 $output = Join-Path $work "release"
 Write-Output 'VIP_RC1 phase=manifest'
-$manifest = Join-Path $DependencyDirectory "SHA256SUMS.txt"
-if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $DependencyManifestSha256) {
-  throw "VIP dependency manifest digest mismatch."
-}
-$approved = @{}
-foreach ($line in Get-Content -LiteralPath $manifest) {
-  if ($line -cnotmatch '^([0-9a-f]{64})  (runtime/node\.exe|tools/(?:ffmpeg\.exe|ffprobe\.exe|[A-Za-z0-9_-]+\.dll|(?:licenses|ocr)/[A-Za-z0-9_./-]+))$') {
-    throw "Unexpected VIP dependency manifest entry."
-  }
-  $relative = $Matches[2]
-  $digest = $Matches[1]
-  if ($relative -match '(?:^|/)\.\.?(/|$)' -or $approved.ContainsKey($relative)) {
-    throw "Conflicting VIP dependency manifest entry."
-  }
-  $inputFile = Get-Item -LiteralPath (Join-Path $DependencyDirectory $relative)
-  if ($inputFile.PSIsContainer -or $inputFile.LinkType -or
-      (Get-FileHash -LiteralPath $inputFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {
-    throw "VIP dependency verification failed."
-  }
-  $approved.Add($relative, $inputFile.FullName)
-}
-foreach ($required in @("runtime/node.exe", "tools/ffmpeg.exe", "tools/ffprobe.exe", "tools/ocr/tesseract.exe",
-    "tools/ocr/tessdata/por.traineddata", "tools/ocr/tessdata/eng.traineddata")) {
-  if (!$approved.ContainsKey($required)) { throw "Missing VIP pinned dependency: $required" }
-}
+$approved = & (Join-Path $PSScriptRoot 'read-vip-rc1-dependency-manifest.ps1') $DependencyDirectory $DependencyManifestSha256
 
 Write-Output 'VIP_RC1 phase=inno_preflight'
 $iscc = @("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe") |
