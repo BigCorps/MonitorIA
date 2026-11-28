@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import QRCode from "qrcode";
 import "@/app/dashboard/standard-onboarding-frame.css";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { PushAccessError } from "@/src/avisos/push-server";
