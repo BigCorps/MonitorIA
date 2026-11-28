@@ -239,7 +239,18 @@ export async function readTabletCloudSalesPage(token: string, window: SyncWindow
     try { fallback=await response(request,fallbackPath,get(token)); }
     catch (unpagedError) {
       if (!mayFallbackFromBadRequest(unpagedError)) throw unpagedError;
-      return readTabletCloudDayFallback(token,window,branchId,verifiedTimeZone,request);
+      try {
+        return await readTabletCloudDayFallback(token,window,branchId,verifiedTimeZone,request);
+      } catch (dailyError) {
+        // Unproven alternate coverage must not turn the existing transient
+        // fiscal outage into a manual-review dead end. Keep the original
+        // retryable 400 for coverage failures; preserve auth/rate/lease errors.
+        if (dailyError instanceof Error && /^pdv_day_fallback_(?:coverage_unverified|time_missing|wrong_date|window_invalid)$/.test(dailyError.message)) {
+          console.warn("pdv_daily_fallback_inconclusive", { reason: dailyError.message });
+          throw unpagedError;
+        }
+        throw dailyError;
+      }
     }
     if(!Array.isArray(fallback)||fallback.length>=100)throw new Error("pdv_batch_page_invalid");
     const references=fallback.map(value=>{

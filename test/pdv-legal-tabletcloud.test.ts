@@ -183,11 +183,11 @@ test("same-day fiscal fallback after both timed HTTP 400 responses preserves exa
   }) as typeof fetch,true);
   assert.deepEqual(await read([old,current,current]),{references:[ref],nextCursor:null});
   assert.equal(paths[2],"/cupom/get/2026-11-28/2026-11-28/37766");
-  paths.length=0;await assert.rejects(()=>read([]),/coverage_unverified/);
-  paths.length=0;await assert.rejects(()=>read(Array.from({length:100},()=>current)),/coverage_unverified/);
+  paths.length=0;await assert.rejects(()=>read([]),/pdv_read_failed/);
+  paths.length=0;await assert.rejects(()=>read(Array.from({length:100},()=>current)),/pdv_read_failed/);
   paths.length=0;await assert.rejects(()=>read([{...current,loja_id:37651}]),/branch/);
-  paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:null,dtrecebimento:null,dtmovimento:null}]),/time_missing/);
-  paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:"2026-11-27T18:00:00",dtrecebimento:"2026-11-27T18:01:00",dtmovimento:"2026-11-27T18:01:00"}]),/wrong_date/);
+  paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:null,dtrecebimento:null,dtmovimento:null}]),/pdv_read_failed/);
+  paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:"2026-11-27T18:00:00",dtrecebimento:"2026-11-27T18:01:00",dtmovimento:"2026-11-27T18:01:00"}]),/pdv_read_failed/);
   paths.length=0;await assert.rejects(()=>read([current],403),/pdv_auth_rejected/);assert.equal(paths.length,2);
   paths.length=0;await assert.rejects(()=>read([current],400,"Filial inválida"),/pdv_read_failed/);assert.equal(paths.length,2);
 });
