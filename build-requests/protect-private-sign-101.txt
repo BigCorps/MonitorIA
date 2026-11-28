@@ -1,1 +1,2 @@
 sign-qualified e0e6eaf89057779684a87e1d286a70e293a3cfe1 15278165890
+temporary-public-signing-approved e0e6eaf89057779684a87e1d286a70e293a3cfe1 15278165890
