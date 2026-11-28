@@ -23,7 +23,9 @@ async function isServiceCaller(request: Request) {
   return left.reduce((diff, value, i) => diff | (value ^ right[i]), 0) === 0;
 }
 
-const releaseScope = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE") === "release";
+const scopeMode = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE") ?? "preview";
+const generalScope = scopeMode === "general";
+const releaseScope = scopeMode === "release" || generalScope;
 const authorizedOrganization = Deno.env.get(releaseScope ? "MONITORIA_PROTECT_RELEASE_ORG" : "MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
 const ports = {
   rpc: async (name: string, args: Record<string, unknown>) => {
@@ -48,27 +50,51 @@ async function reconcile(organization: string, order: string | null) {
     reconcileProtectCharge(claim, organization, ports).catch(() => "unavailable" as const)));
 }
 
+async function reconcileOrganization(organization: string) {
+  const { data: flagged, error } = await admin.rpc("protect_flag_unconfirmed_pix", { p_org: organization });
+  if (error) throw new Error("protect_pix_recovery_failed");
+  const outcomes = await reconcile(organization, null);
+  return { checked: outcomes.length, confirmed: outcomes.filter(item => item === "paid").length,
+    review: Number(flagged ?? 0) + outcomes.filter(item => item === "review").length,
+    unavailable: outcomes.filter(item => item === "unavailable").length };
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   if (!(await isServiceCaller(request))) return reply({ error: "forbidden" }, 403);
-  if (!bankKey || Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "true" || !authorizedOrganization || !uuid.test(authorizedOrganization)) {
+  if (!bankKey || Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "true" ||
+      !["preview", "release", "general"].includes(scopeMode) ||
+      (!generalScope && (!authorizedOrganization || !uuid.test(authorizedOrganization)))) {
     return reply({ error: "protect_pix_disabled" }, 503);
   }
 
   const payload = await request.json().catch(() => null);
+  if (payload?.action === "reconcile_all") {
+    if (!generalScope || Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "true" ||
+        Object.keys(payload).length !== 1) return reply({ error: "reconciliation_disabled" }, 403);
+    const { data, error } = await admin.rpc("protect_pix_work_organizations");
+    if (error || !Array.isArray(data)) return reply({ error: "reconciliation_unavailable" }, 503);
+    const results = await Promise.allSettled(data.map(row => reconcileOrganization(row.organization_id)));
+    const total = { checked: 0, confirmed: 0, review: 0, unavailable: 0 };
+    for (const result of results) {
+      if (result.status === "rejected") total.unavailable++;
+      else {
+        total.checked += result.value.checked;
+        total.confirmed += result.value.confirmed;
+        total.review += result.value.review;
+        total.unavailable += result.value.unavailable;
+      }
+    }
+    return reply({ status: "processed", ...total });
+  }
   if (!payload || typeof payload.organization !== "string" || !uuid.test(payload.organization)) return reply({ error: "invalid_request" }, 400);
   const organization = payload.organization.toLowerCase();
-  if (organization !== authorizedOrganization) return reply({ error: "forbidden" }, 403);
+  if (!generalScope && organization !== authorizedOrganization) return reply({ error: "forbidden" }, 403);
   if (payload.action === "reconcile") {
     if (Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "true" ||
         Object.keys(payload).some(key => !["organization", "action"].includes(key))) return reply({ error: "reconciliation_disabled" }, 403);
     try {
-      const { data: flagged, error } = await admin.rpc("protect_flag_unconfirmed_pix", { p_org: organization });
-      if (error) throw new Error("protect_pix_recovery_failed");
-      const outcomes = await reconcile(organization, null);
-      return reply({ status: "processed", checked: outcomes.length, confirmed: outcomes.filter(item => item === "paid").length,
-        review: Number(flagged ?? 0) + outcomes.filter(item => item === "review").length,
-        unavailable: outcomes.filter(item => item === "unavailable").length });
+      return reply({ status: "processed", ...await reconcileOrganization(organization) });
     } catch { return reply({ error: "reconciliation_unavailable" }, 503); }
   }
 
@@ -90,7 +116,7 @@ Deno.serve(async (request: Request) => {
 
   if (action === "create") {
     const alertsOrg = releaseScope
-      ? (Deno.env.get("MONITORIA_PROTECT_PIX_RELEASE_CREDITS_ENABLED") === "true" ? authorizedOrganization : null)
+      ? (Deno.env.get("MONITORIA_PROTECT_PIX_RELEASE_CREDITS_ENABLED") === "true" ? (generalScope ? organization : authorizedOrganization) : null)
       : Deno.env.get("MONITORIA_PROTECT_ALERTS_PREVIEW_ORG")?.trim().toLowerCase();
     if (invoice.purpose === "credits" && alertsOrg !== organization) {
       return reply({ error: "credit_checkout_unavailable" }, 403);

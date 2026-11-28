@@ -1,14 +1,27 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { protectAlertOrganization, protectReadyChannels, sendProtectNotification } from "./alerts";
+import { protectAlertOrganization, protectAlertsGlobalEnabled, protectReadyChannels, sendProtectNotification } from "./alerts";
 
 export async function runProtectAlertCycle() {
   const organization = protectAlertOrganization();
   const channels = protectReadyChannels();
-  if (!organization) return { status: "off", processed: 0 } as const;
+  const global = protectAlertsGlobalEnabled();
+  if (!organization && !global) return { status: "off", processed: 0 } as const;
   const db = createAdminClient();
+  let organizations: string[] = organization ? [organization] : [];
+  if (global) {
+    const { data, error } = await db.rpc("protect_alert_work_organizations", { p_channels: channels });
+    if (error || !Array.isArray(data)) throw new Error("protect_alert_scope_unavailable");
+    organizations = data.map(row => row.organization_id);
+  }
+  const results = await Promise.allSettled(organizations.map(id => runOrganization(db, id, channels)));
+  const processed = results.reduce((count, result) => result.status === "fulfilled" ? count + result.value : count, 0);
+  if (results.some(result => result.status === "rejected")) throw new Error("protect_alert_batch_incomplete");
+  return { status: channels.length ? "processed" : "health_only", processed } as const;
+}
+
+async function runOrganization(db: ReturnType<typeof createAdminClient>, organization: string, channels: ReturnType<typeof protectReadyChannels>) {
   const { error: health } = await db.rpc("protect_scan_health", { p_org: organization });
   if (health) throw new Error("protect_health_scan_unavailable");
-  if (!channels.length) return { status: "health_only", processed: 0 } as const;
   const now = new Date().toISOString();
   const { error: expired } = await db.from("protect_deliveries").update({ state: "skipped", settled_at: now })
     .eq("organization_id", organization).eq("state", "pending").lte("valid_until", now);
@@ -16,6 +29,7 @@ export async function runProtectAlertCycle() {
   const { error: recovered } = await db.from("protect_deliveries").update({ state: "unknown", settled_at: now })
     .eq("organization_id", organization).eq("state", "sending").lt("claimed_at", new Date(Date.now() - 90_000).toISOString());
   if (recovered) throw new Error("protect_alert_recovery_unavailable");
+  if (!channels.length) return 0;
 
   let processed = 0;
   for (let attempt = 0; attempt < 8 && processed < 5; attempt++) {
@@ -30,5 +44,5 @@ export async function runProtectAlertCycle() {
     if (settle || settled !== true) throw new Error("protect_alert_settlement_unavailable");
     processed++;
   }
-  return { status: "processed", processed } as const;
+  return processed;
 }

@@ -2,10 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { runProtectAlertCycle } from "@/src/protect/alert-worker";
-import { protectPixOrganization } from "@/src/protect/payments";
+import { protectPixGlobalEnabled, protectPixOrganization } from "@/src/protect/payments";
 import { protectProductionEnabled } from "@/src/protect/release";
-import { protectAlertOrganization } from "@/src/protect/alerts";
-import { runDailyReportCycle } from "@/src/daily-reports/worker";
+import { protectAlertOrganization, protectAlertsGlobalEnabled } from "@/src/protect/alerts";
+import { runDailyReportCycle, runProtectGeneralDailyReports } from "@/src/daily-reports/worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,15 +25,23 @@ export async function GET(request: NextRequest) {
   if (!protectProductionEnabled()) return json({ ok: true, status: "off" });
 
   const organization = protectPixOrganization();
+  const globalPix = protectPixGlobalEnabled();
   const reportOrganization = protectAlertOrganization();
+  const reportsEnabled = process.env.MONITORIA_PROTECT_REPORTS_RELEASE_ENABLED === "true" &&
+    process.env.MONITORIA_DAILY_REPORTS_ENABLED === "true";
   const [alerts, payments, reports] = await Promise.allSettled([
     runProtectAlertCycle(),
-    organization && process.env.MONITORIA_PROTECT_PIX_RECONCILIATION_RELEASE_ENABLED === "true"
-      ? reconcile(organization) : Promise.resolve("off"),
-    reportOrganization && process.env.MONITORIA_PROTECT_REPORTS_RELEASE_ENABLED === "true" &&
-      process.env.MONITORIA_DAILY_REPORTS_ENABLED === "true"
-      ? runDailyReportCycle({ organizationId: reportOrganization, testUserId: process.env.MONITORIA_PROTECT_REPORTS_RELEASE_USER?.trim() }).then(() => "processed")
-      : Promise.resolve("off"),
+    (globalPix || organization) && process.env.MONITORIA_PROTECT_PIX_RECONCILIATION_RELEASE_ENABLED === "true"
+      ? reconcile(globalPix ? null : organization) : Promise.resolve("off"),
+    (async () => {
+      if (!reportsEnabled) return "off";
+      if (protectAlertsGlobalEnabled()) await runProtectGeneralDailyReports();
+      else if (reportOrganization) await runDailyReportCycle({
+        organizationId: reportOrganization, testUserId: process.env.MONITORIA_PROTECT_REPORTS_RELEASE_USER?.trim(),
+      });
+      else return "off";
+      return "processed";
+    })(),
   ]);
   const complete = alerts.status === "fulfilled" && payments.status === "fulfilled" && reports.status === "fulfilled";
   return json({
@@ -44,9 +52,9 @@ export async function GET(request: NextRequest) {
   }, complete ? 200 : 503);
 }
 
-async function reconcile(organization: string) {
+async function reconcile(organization: string | null) {
   const { data, error } = await createAdminClient().functions.invoke("monitoria-protect-pix", {
-    body: { action: "reconcile", organization }, signal: AbortSignal.timeout(45_000),
+    body: organization ? { action: "reconcile", organization } : { action: "reconcile_all" }, signal: AbortSignal.timeout(45_000),
   });
   if (error || data?.status !== "processed") throw new Error("protect_reconciliation_unavailable");
   return "processed";

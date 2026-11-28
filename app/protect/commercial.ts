@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { requirePushActor } from "@/src/avisos/push-auth";
 import { createClient } from "@/src/lib/supabase/server";
-import { protectCommercialEnabled, protectProductionEnabled, protectReleaseOrg } from "@/src/protect/release";
+import { protectCommercialEnabled, protectReleaseAccountAllowed } from "@/src/protect/release";
 import { PushAccessError } from "@/src/avisos/push-server";
 
 export function requireProtectCommercial() {
@@ -19,7 +19,7 @@ export function protectMoney(cents: number) {
 
 export async function protectDashboardLink(organizationId: string) {
   if (!protectCommercialEnabled()) return null;
-  if (protectProductionEnabled() && protectReleaseOrg() !== organizationId) return null;
+  if (!protectReleaseAccountAllowed(organizationId)) return null;
   const supabase = await createClient();
   const { count, error } = await supabase.from("protect_subscriptions").select("site_id", { head: true, count: "exact" })
     .eq("organization_id", organizationId);
@@ -38,7 +38,7 @@ export async function protectAccount() {
     if (error instanceof Error && error.message === "authentication_required") redirect("/login?next=%2Fprotect%2Fcentral");
     throw error;
   }
-  if (protectProductionEnabled() && protectReleaseOrg() !== actor.organizationId) {
+  if (!protectReleaseAccountAllowed(actor.organizationId)) {
     throw new PushAccessError(403, "protect_release_unavailable");
   }
   const supabase = await createClient();

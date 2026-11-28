@@ -75,7 +75,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -83,6 +83,32 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
     await db.query("insert into public.sites (id,organization_id) values ($1,$4), ($2,$4), ($3,$5)", [monthly, annual, foreign, org, other]);
     await db.exec("set role service_role");
+
+    await t.test("commercial schedulers find pending work across tenants without granting actors access", async () => {
+      await db.exec("begin");
+      try {
+        const firstOrder = randomUUID(), secondOrder = randomUUID();
+        await db.query("insert into public.protect_orders(id, organization_id, request_id, amount_cents) values ($1,$2,$3,4990),($4,$5,$6,4990)",
+          [firstOrder, org, randomUUID(), secondOrder, other, randomUUID()]);
+        await db.query(`insert into public.protect_pix_charges(order_id,status,expires_at,created_at) values
+          ($1,'preparing',now()+interval '10 minutes',now()-interval '2 minutes'),
+          ($2,'preparing',now()+interval '10 minutes',now()-interval '3 minutes')`, [firstOrder, secondOrder]);
+        assert.deepEqual((await db.query("select * from public.protect_pix_work_organizations()")).rows,
+          [{ organization_id: other }, { organization_id: org }]);
+        await db.query("select public.protect_flag_unconfirmed_pix($1)", [other]);
+        assert.deepEqual((await db.query("select * from public.protect_pix_work_organizations()")).rows, [{ organization_id: org }]);
+        await db.query(`update public.protect_pix_charges set status='pending', txid=$1, copy_code='fixture',
+          expires_at=now()-interval '4 days', next_check_at=now()-interval '5 days' where order_id=$2`, ["w".repeat(31), secondOrder]);
+        assert.deepEqual((await db.query("select * from public.protect_pix_work_organizations()")).rows, [{ organization_id: org }]);
+      } finally { await db.exec("rollback"); }
+      await db.exec("reset role; set role authenticated");
+      try {
+        for (const sql of ["protect_pix_work_organizations()", "protect_alert_work_organizations(array['push'])",
+          "protect_report_work_organizations()", "protect_report_work_recipients()", "protect_prune_report_work()"]) {
+          await assert.rejects(() => db.query("select * from public." + sql), /permission denied/);
+        }
+      } finally { await db.exec("reset role; set role service_role"); }
+    });
 
     await t.test("creates one Protect workspace and does not change existing Standard or VIP memberships", async () => {
       const newUser = "20000000-0000-4000-8000-000000000003";
@@ -220,6 +246,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
           assert.equal((await queue(monthly, "sms")).rows[0].result, "queued");
           assert.equal((await queue(monthly, "sms")).rows[0].result, "rate_limited");
           assert.equal((await queue(monthly, "whatsapp")).rows[0].result, "queued");
+          assert.deepEqual((await db.query("select * from public.protect_alert_work_organizations(array['sms','whatsapp'])")).rows, [{ organization_id: org }]);
           type Claim = { id?: string; skipped?: boolean; kind?: string; phone?: string };
           const claim = async (organization: string, channel: string) => (await db.query<{ result: Claim | null }>(
             "select public.protect_claim_notification($1,ARRAY[$2]) as result", [organization, channel])).rows[0].result;
@@ -360,9 +387,11 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
               [deviceBinding,org,owner,app,pushSubscription]);
           } finally { await db.exec("set role service_role"); }
           await db.query("insert into public.daily_report_preferences(organization_id,user_id,enabled,send_at) values($1,$2,true,'00:00')",[org,owner]);
+          assert.deepEqual((await db.query("select * from public.protect_report_work_recipients()")).rows, [{ organization_id: org, user_id: owner }]);
           const protectivePush = await scalar<{reportId:string;token:string} | null>(
             "select public.protect_daily_report_claim_delivery($1,$2) as value",[owner,org]);
           assert.equal(protectivePush?.reportId,report.id);
+          assert.deepEqual((await db.query("select * from public.protect_report_work_recipients()")).rows, []);
           assert.equal(await scalar("select public.daily_report_confirm_delivery($1,$2,$3,array[$4]::uuid[]) as value",
             [report.id,owner,protectivePush?.token,pushSubscription]),true);
           assert.equal(await scalar("select public.daily_report_claim_delivery($1,$2) as value",[owner,org]),null);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { protectAlertOrganization, sendProtectNotification } from "../src/protect/alerts";
+import { protectAlertAllowed, protectAlertOrganization, sendProtectNotification } from "../src/protect/alerts";
 import { protectInstallationEnabled } from "../src/protect/installation";
-import { protectPixOrganization } from "../src/protect/payments";
-import { protectCommercialEnabled, protectInstaller, protectReleaseEmailAllowed, protectReleaseOrg } from "../src/protect/release";
+import { protectPixAllowed, protectPixOrganization } from "../src/protect/payments";
+import { protectCommercialEnabled, protectInstaller, protectReleaseAccountAllowed, protectReleaseEmailAllowed, protectReleaseOrg } from "../src/protect/release";
 
 const organization = "10000000-0000-4000-8000-000000000001";
 const release = {
@@ -37,6 +37,20 @@ test("Protect release requires the approved download and fences the admission, P
   assert.equal(protectCommercialEnabled({ ...release, VERCEL_ENV: "preview" }), false);
   assert.match(protectInstaller.url, /\/releases\/download\/protect-windows-1\.0\.0-homologacao\/MonitorIA-Protect-1\.0\.0-Setup\.exe$/);
   assert.equal(protectInstaller.sha256, "f69e24b82de5dca24af76a12b0392c2527ff70a3ab5c6e68d43160eb01944b93");
+});
+
+test("general availability admits additional tenants only after a separate production approval", () => {
+  const other = "10000000-0000-4000-8000-000000000010";
+  const general = { ...release, MONITORIA_PROTECT_GENERAL_AVAILABILITY_ENABLED: "true" };
+  assert.equal(protectReleaseAccountAllowed(other, release), false);
+  assert.equal(protectPixAllowed(other, release), false);
+  assert.equal(protectAlertAllowed(other, release), false);
+  assert.equal(protectReleaseAccountAllowed(other, general), true);
+  assert.equal(protectPixAllowed(other, general), true);
+  assert.equal(protectAlertAllowed(other, general), true);
+  assert.equal(protectReleaseEmailAllowed("new@example.test", general), true);
+  assert.equal(protectPixAllowed(other, { ...general, MONITORIA_PROTECT_PIX_RELEASE_ENABLED: undefined }), false);
+  assert.equal(protectAlertAllowed(other, { ...general, MONITORIA_PROTECT_ALERTS_RELEASE_ENABLED: undefined }), false);
 });
 
 test("Protect production push links use the verified app origin", async () => {

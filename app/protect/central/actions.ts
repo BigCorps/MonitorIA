@@ -6,9 +6,9 @@ import { newProtectPairingCode, protectCredentialHash, protectInstallationEnable
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
-import { protectPixOrganization } from "@/src/protect/payments";
+import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAccount } from "../commercial";
-import { protectAlertChannels, protectAlertOrganization, protectReadyChannels } from "@/src/protect/alerts";
+import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
 
 const plan = z.enum(["monthly", "annual"]);
 const siteId = z.string().uuid();
@@ -66,7 +66,7 @@ export async function manageProtectPix(form: FormData) {
   const action = z.enum(["create", "check"]).safeParse(form.get("action"));
   if (!order.success || !action.success) redirect("/protect/central?notice=selection");
   const destination = "/protect/central?order=" + order.data;
-  if (protectPixOrganization() !== account.organizationId) redirect(destination + "&notice=pix_disabled");
+  if (!protectPixAllowed(account.organizationId)) redirect(destination + "&notice=pix_disabled");
 
   const allowance = await consumeRateLimit({
     scope: "protect-pix", subject: account.organizationId + ":" + account.userId, limit: 12, windowSeconds: 60,
@@ -78,7 +78,7 @@ export async function manageProtectPix(form: FormData) {
     const { data: existing, error } = await db.from("protect_orders").select("purpose")
       .eq("id", order.data).eq("organization_id", account.organizationId).maybeSingle();
     if (error || !existing || (existing.purpose === "credits" &&
-        (protectAlertOrganization() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")))) {
+        (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().some(channel => channel !== "push")))) {
       redirect(destination + "&notice=pix_unavailable");
     }
   }
@@ -160,7 +160,7 @@ export async function manageProtectNotification(form: FormData) {
   const db = createAdminClient();
   const identity = { p_org: account.organizationId, p_site: site.data, p_user: account.userId, p_channel: channel.data };
   if (operation.data === "test") {
-    if (protectAlertOrganization() !== account.organizationId || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
+    if (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
     const { data, error } = await db.rpc("protect_queue_test", identity);
     const result = z.enum(["queued", "rate_limited", "unavailable", "consent_required"]).safeParse(data);
     redirect(back(!error && result.success ? result.data : "unavailable"));
@@ -177,7 +177,7 @@ export async function buyProtectNotificationCredits(form: FormData) {
   const request = siteId.safeParse(form.get("request_id"));
   const pack = z.enum(["assistant_pack_100", "assistant_pack_500", "assistant_pack_2000"]).safeParse(form.get("pack"));
   if (!site.success || !request.success || !pack.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
-  if (protectAlertOrganization() !== account.organizationId || !protectReadyChannels().some(channel => channel !== "push")) {
+  if (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().some(channel => channel !== "push")) {
     redirect("/protect/central?notice=alerts_unavailable#avisos-protect");
   }
   const { data, error } = await createAdminClient().rpc("protect_buy_credits", {

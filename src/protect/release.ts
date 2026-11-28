@@ -19,6 +19,14 @@ export function protectCommercialEnabled(env: ProtectEnvironment = process.env) 
     : env.MONITORIA_PROTECT_COMMERCIAL_PREVIEW === "true";
 }
 
+export function protectGeneralEnabled(env: ProtectEnvironment = process.env) {
+  return protectProductionEnabled(env) && env.MONITORIA_PROTECT_GENERAL_AVAILABILITY_ENABLED === "true";
+}
+
+export function protectReleaseAccountAllowed(organizationId: string, env: ProtectEnvironment = process.env) {
+  return !protectProductionEnabled(env) || protectGeneralEnabled(env) || protectReleaseOrg(env) === organizationId;
+}
+
 export function protectReleaseOrg(env: ProtectEnvironment = process.env) {
   const organization = env.MONITORIA_PROTECT_RELEASE_ORG?.trim().toLowerCase();
   return protectProductionEnabled(env) && organization && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(organization)
@@ -27,6 +35,5 @@ export function protectReleaseOrg(env: ProtectEnvironment = process.env) {
 
 export function protectReleaseEmailAllowed(email: string | undefined, env: ProtectEnvironment = process.env) {
   const configured = env.MONITORIA_PROTECT_RELEASE_SIGNUP_EMAIL?.trim().toLowerCase();
-  return Boolean(protectProductionEnabled(env) && configured && email?.trim().toLowerCase() === configured);
+  return protectGeneralEnabled(env) || Boolean(protectProductionEnabled(env) && configured && email?.trim().toLowerCase() === configured);
 }
-

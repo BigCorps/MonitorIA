@@ -11,8 +11,8 @@ import { PairingForm } from "./PairingForm";
 import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
-import { protectPixOrganization } from "@/src/protect/payments";
-import { protectAlertChannels, protectAlertOrganization, protectReadyChannels } from "@/src/protect/alerts";
+import { protectPixAllowed } from "@/src/protect/payments";
+import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits } from "./actions";
 
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
@@ -116,7 +116,7 @@ export default async function ProtectCentral({
   if (sites.error || subscriptions.error || order.error || history.error || organization.error || !organization.data) throw new Error("protect_central_unavailable");
   const activeBySite = new Map((subscriptions.data ?? []).map(row => [row.site_id, row]));
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
-  const pixEnabled = protectPixOrganization() === organizationId;
+  const pixEnabled = protectPixAllowed(organizationId);
   const [charge, orderSites] = await Promise.all([
     pixEnabled && order.data && !order.data.paid_at
       ? createAdminClient().from("protect_pix_charges").select("status,copy_code,expires_at,created_at")
@@ -137,7 +137,7 @@ export default async function ProtectCentral({
       .select("id,site_id,cause,started_at,ended_at,closure").eq("organization_id", organizationId).eq("id", requestedIncident.data).maybeSingle() : null,
   ]);
   const alertSite = (sites.data ?? []).find(site => site.id === (direct?.data?.site_id ?? incident?.data?.site_id ?? query.site)) ?? sites.data?.[0];
-  const enabledAlertChannels = protectAlertOrganization() === organizationId ? protectReadyChannels() : [];
+  const enabledAlertChannels = protectAlertAllowed(organizationId) ? protectReadyChannels() : [];
   const alerts = installationEnabled && alertSite ? await Promise.all([
     supabase.from("protect_notification_preferences").select("channel").eq("organization_id", organizationId)
       .eq("site_id", alertSite.id).eq("user_id", account.userId),
