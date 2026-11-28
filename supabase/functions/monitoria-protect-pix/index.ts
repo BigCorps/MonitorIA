@@ -3,9 +3,10 @@ import { readProtectCharge } from "./confirmation.ts";
 import { reconcileProtectCharge, type ChargeClaim } from "./reconcile.ts";
 
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const bankKey = Deno.env.get("BANCO_INTER_API_KEY") ?? "";
 const bridge = (Deno.env.get("BANCO_INTER_BRIDGE_BASE_URL") ?? "https://inter.btsolucao.com.br").replace(/\/$/, "");
-const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", key, {
+const admin = createClient(supabaseUrl, key, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -17,17 +18,27 @@ async function isServiceCaller(request: Request) {
   const encoder = new TextEncoder();
   const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
   const incoming = request.headers.get("authorization");
-  if (!key || !incoming || incoming.length > 4096) return false;
+  if (!key || !incoming || incoming.length > 4096 || !/^Bearer [A-Za-z0-9._-]+$/.test(incoming)) return false;
   const left = await digest(incoming);
   const right = await digest("Bearer " + key);
-  return left.reduce((diff, value, i) => diff | (value ^ right[i]), 0) === 0;
+  if (left.reduce((diff, value, i) => diff | (value ^ right[i]), 0) === 0) return true;
+  // A separate valid service credential is supported only after PostgREST
+  // verifies the caller's bearer and executes the service-role-only RPC.
+  // The value in the request's Authorization header stays the caller's value.
+  try {
+    const proof = await fetch(supabaseUrl + "/rest/v1/rpc/protect_release_pix_settings", {
+      method: "POST",
+      headers: { apikey: incoming.slice(7), Authorization: incoming, "Content-Type": "application/json" },
+      body: "{}", redirect: "error", signal: AbortSignal.timeout(4500),
+    });
+    return proof.status === 200;
+  } catch {
+    return false;
+  }
 }
 
 const previewOrganization = Deno.env.get("MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
-const scopeMode = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE") ?? (previewOrganization ? "preview" : "managed");
-const generalScope = scopeMode === "general";
-const managedScope = scopeMode === "managed";
-const releaseScope = scopeMode === "release" || generalScope || managedScope;
+const configuredScope = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE");
 const ports = {
   rpc: async (name: string, args: Record<string, unknown>) => {
     const { data, error } = await admin.rpc(name, args);
@@ -63,12 +74,19 @@ async function reconcileOrganization(organization: string) {
 Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   if (!(await isServiceCaller(request))) return reply({ error: "forbidden" }, 403);
-  const settings = managedScope ? await admin.rpc("protect_release_pix_settings") : null;
+  const payload = await request.json().catch(() => null);
+  const settings = !configuredScope || configuredScope === "managed" ? await admin.rpc("protect_release_pix_settings") : null;
+  const managesReservation = typeof payload?.organization === "string" &&
+    settings?.data?.organization_id === payload.organization.toLowerCase();
+  const scopeMode = configuredScope ?? (managesReservation || !previewOrganization ? "managed" : "preview");
+  const generalScope = scopeMode === "general";
+  const managedScope = scopeMode === "managed";
+  const releaseScope = scopeMode === "release" || generalScope || managedScope;
   if (settings?.error) return reply({ error: "protect_pix_config_unavailable" }, 503);
   const authorizedOrganization = managedScope
     ? settings?.data?.organization_id
     : releaseScope ? Deno.env.get("MONITORIA_PROTECT_RELEASE_ORG")?.trim().toLowerCase() : previewOrganization;
-  const enabled = managedScope ? Boolean(authorizedOrganization) && Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "false"
+  const enabled = managedScope ? settings?.data?.enabled === true && Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "false"
     : Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") === "true";
   const reconciliation = managedScope ? enabled && Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "false"
     : Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") === "true";
@@ -77,7 +95,6 @@ Deno.serve(async (request: Request) => {
     return reply({ error: "protect_pix_disabled" }, 503);
   }
 
-  const payload = await request.json().catch(() => null);
   if (payload?.action === "reconcile_all") {
     if (!generalScope || !reconciliation ||
         Object.keys(payload).length !== 1) return reply({ error: "reconciliation_disabled" }, 403);

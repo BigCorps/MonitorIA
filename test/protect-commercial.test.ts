@@ -75,7 +75,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -96,7 +96,8 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       const prepare = async (actor: string, expected = reserved) => (await db.query<{ prepared: boolean }>(
         "select public.protect_prepare_release_workspace($1, 'Local de homologação', $2) as prepared", [actor,expected],
       )).rows[0].prepared;
-      assert.equal((await db.query<{ scope: unknown }>("select public.protect_release_pix_settings() as scope")).rows[0].scope, null);
+      assert.deepEqual((await db.query<{ scope: unknown }>("select public.protect_release_pix_settings() as scope")).rows[0].scope,
+        { organization_id: reserved, enabled: false, credits_enabled: false });
       await assert.rejects(() => prepare(invited), /protect_release_workspace_unavailable/);
       await assert.rejects(() => prepare(owner), /protect_release_workspace_unavailable/);
       await db.exec("reset role");
