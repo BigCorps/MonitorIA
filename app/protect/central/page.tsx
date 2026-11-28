@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
+import QRCode from "qrcode";
+import "@/app/dashboard/standard-onboarding-frame.css";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -17,6 +19,14 @@ import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from 
 import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
 
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
+
+const onboardingSteps = [
+  { key: "install", label: "Instalação", title: "Instale e conecte o aplicativo", hint: "Use o computador conectado à mesma rede das suas maquininhas." },
+  { key: "identify", label: "Equipamentos", title: "Identifique suas maquininhas", hint: "Cadastre os equipamentos pelo aplicativo no Windows e confira aqui quando eles aparecerem." },
+  { key: "alerts", label: "Avisos", title: "Experimente os avisos", hint: "Ative os canais que deseja usar e envie um aviso de teste." },
+  { key: "plan", label: "Plano", title: "Escolha seu plano", hint: "Escolha entre a assinatura mensal e a anual para cada estabelecimento." },
+  { key: "payment", label: "Pagamento", title: "Pague com Pix", hint: "Pague pelo aplicativo do seu banco. A proteção é ativada após a confirmação." },
+] as const;
 
 const notices = new Map([
   ["camera_setup_unavailable", "Não foi possível abrir a configuração de câmeras agora. Tente novamente em instantes."],
@@ -69,7 +79,7 @@ async function readInventory(supabase: Awaited<ReturnType<typeof protectAccount>
 export default async function ProtectCentral({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string; notice?: string; site?: string; event?: string; incident?: string }>;
+  searchParams: Promise<{ order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string }>;
 }) {
   let account;
   try {
@@ -92,7 +102,7 @@ export default async function ProtectCentral({
   const { supabase, organizationId, canManage } = account;
   const canStartCameras = canManage && (await protectEntryDestination(supabase, "/dashboard")) === "/protect/central";
   const installationEnabled = protectInstallationEnabled();
-  const [sites, subscriptions, order, history, organization, devices, health, openIncidents, installations] = await Promise.all([
+  const [sites, subscriptions, selectedOrder, history, organization, devices, health, openIncidents, installations] = await Promise.all([
     supabase.from("sites").select("id,name,timezone").eq("organization_id", organizationId).order("name"),
     supabase.from("protect_subscriptions").select("site_id,plan,paid_until").eq("organization_id", organizationId),
     canManage && chosenOrder.success
@@ -116,18 +126,23 @@ export default async function ProtectCentral({
       ? createAdminClient().from("protect_installations").select("id,site_id").eq("organization_id", organizationId).is("revoked_at", null)
       : Promise.resolve({ data: null, error: null }),
   ]);
-  if (sites.error || subscriptions.error || order.error || history.error || organization.error || !organization.data) throw new Error("protect_central_unavailable");
+  if (sites.error || subscriptions.error || selectedOrder.error || history.error || organization.error || !organization.data) throw new Error("protect_central_unavailable");
   const activeBySite = new Map((subscriptions.data ?? []).map(row => [row.site_id, row]));
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
   const pixEnabled = protectPixAllowed(organizationId);
+  const onboarding = canManage && installationEnabled && (subscriptions.data?.length ?? 0) === 0;
+  const previousOrder = onboarding && pixEnabled
+    ? history.data?.find(item => item.purpose === "subscription" && !item.paid_at)
+    : undefined;
+  const order = selectedOrder.data ?? (!chosenOrder.success ? previousOrder : undefined);
   const [charge, orderSites] = await Promise.all([
-    pixEnabled && order.data && !order.data.paid_at
+    pixEnabled && order && !order.paid_at
       ? createAdminClient().from("protect_pix_charges").select("status,copy_code,expires_at,created_at")
-        .eq("order_id", order.data.id).maybeSingle()
+        .eq("order_id", order.id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    order.data?.purpose === "subscription"
+    order?.purpose === "subscription"
       ? supabase.from("protect_order_sites").select("site_id,plan,amount_cents")
-        .eq("organization_id", organizationId).eq("order_id", order.data.id).order("site_id")
+        .eq("organization_id", organizationId).eq("order_id", order.id).order("site_id")
       : Promise.resolve({ data: null, error: null }),
   ]);
   if (charge.error || orderSites.error) throw new Error("protect_charge_unavailable");
@@ -164,6 +179,31 @@ export default async function ProtectCentral({
   const registeredBySite = Map.groupBy((devices.data ?? []).sort((first, second) => first.name.localeCompare(second.name, "pt-BR")), device => device.site_id);
   const interruptionsBySite = new Map((openIncidents.data ?? []).map(row => [row.site_id,row]));
   const healthByInstallation = new Map((health.data ?? []).map(row => [row.installation_id, row]));
+  const requestedStep = onboardingSteps.findIndex(step => step.key === query.step);
+  const returningToOrder = !!order && (selectedOrder.data != null || charge.data?.status !== "closed_unpaid");
+  const hasRegisteredEquipment = devices.data?.some(device => installationBySite.get(device.site_id) === device.installation_id) ?? false;
+  const setupStep = !installationBySite.size ? 0 : !hasRegisteredEquipment ? 1 : 2;
+  const suggestedStep = returningToOrder ? 4 : setupStep;
+  const latestAvailableStep = returningToOrder ? 4 : setupStep === 2 ? 3 : setupStep;
+  const stepIndex = requestedStep < 0 ? suggestedStep : Math.min(requestedStep, latestAvailableStep);
+  const step = onboardingSteps[stepIndex];
+  const show = (key: typeof step.key) => !onboarding || step.key === key;
+  const stepHref = (index: number) => "/protect/central?" + new URLSearchParams({
+    step: onboardingSteps[index].key,
+    ...(alertSite ? { site: alertSite.id } : {}),
+    ...(order ? { order: order.id } : {}),
+  });
+  const showOrder = show("payment") && !!order;
+  const pixCode = showOrder && charge.data?.status === "pending" && pixExpiry > now ? charge.data.copy_code : null;
+  let pixQr: string | null = null;
+  if (pixCode) {
+    try {
+      const svg = await QRCode.toString(pixCode, { type: "svg", margin: 4, errorCorrectionLevel: "M" });
+      pixQr = "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+    } catch {
+      // A valid Pix code remains usable via copy and paste if encoding fails.
+    }
+  }
   const deviceLabels = { unknown: "Estado desconhecido", connected: "Conectado", checking: "Verificando ausência",
     absent: "Ausente", paused: "Proteção pausada" };
   const stamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -171,15 +211,33 @@ export default async function ProtectCentral({
   return (
     <LiveInventory measuredAt={now} refreshEnabled={installationEnabled ||
       (pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
-    <main className={styles.shell}>
-      <header className={styles.brand}><Link href="/protect">MonitorIA Protect</Link></header>
+    <main className={onboarding ? `standard-onboarding-shell ${styles.wizard}` : styles.shell}>
+      {onboarding ? <>
+        <header className="standard-onboarding-header">
+          <Link href="/protect/central" className="standard-onboarding-brand">Monitor<span>IA</span> <small>PROTECT</small></Link>
+          <div className="standard-onboarding-account">
+            <span>{organization.data.name}</span>
+            <form action="/auth/signout" method="post"><button type="submit">Sair</button></form>
+          </div>
+        </header>
+        <nav className="standard-onboarding-progress" aria-label="Etapas da configuração Protect">
+          {onboardingSteps.map((item, index) => index < stepIndex
+            ? <Link key={item.key} href={stepHref(index)} data-complete="true"><b aria-hidden="true">{index + 1}</b><span>{item.label}</span></Link>
+            : <span key={item.key} className={styles.stepIndicator} aria-current={index === stepIndex ? "step" : undefined}
+              data-current={index === stepIndex}><b aria-hidden="true">{index + 1}</b><span>{item.label}</span></span>
+          )}
+        </nav>
+      </> : <header className={styles.brand}><Link href="/protect">MonitorIA Protect</Link></header>}
+      <div className={onboarding ? styles.wizardBody : undefined}>
       <section className={styles.section}>
-        <h1>Central Protect</h1>
-        <p><strong>{organization.data.name}</strong></p>
-        <p>Consulte a assinatura de cada estabelecimento e prepare uma contratação ou renovação agrupada.</p>
+        <h1>{onboarding ? step.title : "Central Protect"}</h1>
+        {onboarding ? <p>{step.hint}</p> : <>
+          <p><strong>{organization.data.name}</strong></p>
+          <p>Consulte a assinatura de cada estabelecimento e prepare uma contratação ou renovação agrupada.</p>
+        </>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
-        {order.data && <section className={styles.card}>
-          <h2>{order.data.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.data.amount_cents)}</h2>
+        {showOrder && order && <section className={styles.card}>
+          <h2>{order.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.amount_cents)}</h2>
           {!!orderSites.data?.length && <ul className={styles.history}>
             {orderSites.data.map(line => <li key={line.site_id}>
               <strong>{siteNames.get(line.site_id) ?? "Estabelecimento"}</strong>
@@ -187,20 +245,26 @@ export default async function ProtectCentral({
               <span>{protectMoney(line.amount_cents)}</span>
             </li>)}
           </ul>}
-          {order.data.paid_at ? <p>Pagamento confirmado em {stamp.format(new Date(order.data.paid_at))}.</p> : pixEnabled ? <>
+          {order.paid_at ? <p>Pagamento confirmado em {stamp.format(new Date(order.paid_at))}.</p> : pixEnabled ? <>
             {charge.data?.status === "pending" && <ProtectValidUntil until={pixExpiry} expired={
               <p>O código Pix expirou. Aguardamos a confirmação do banco antes de liberar outro pedido para os mesmos locais.</p>
             }>
               <p>Aguardando confirmação do banco. O código vence em <ProtectTimeLeft until={pixExpiry}/>.</p>
-              <label className={styles.field}>Pix copia e cola
-                <textarea value={charge.data.copy_code} readOnly rows={3} />
-              </label>
+              {pixQr && <figure className={styles.pixQr}>
+                {/* The QR is generated on the server from this authenticated order. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={pixQr} width={240} height={240} alt="QR Code do Pix" />
+                <figcaption>Abra a opção Pix no aplicativo do seu banco e escaneie o código.</figcaption>
+              </figure>}
+              {pixCode && <label className={styles.field}>Pix copia e cola
+                <textarea value={pixCode} readOnly rows={3} />
+              </label>}
             </ProtectValidUntil>}
             {charge.data?.status === "preparing" && !pixInReview && <p>Preparando o Pix. Acompanhe nesta página.</p>}
             {charge.data?.status === "closed_unpaid" ? <p>O banco encerrou esta cobrança sem pagamento.</p>
               : pixInReview ? <p>A cobrança precisa de conferência antes de um novo pagamento.</p>              : <form action={manageProtectPix}>
                 <input type="hidden" name="organization_id" value={organizationId} />
-                <input type="hidden" name="order_id" value={order.data.id} />
+                <input type="hidden" name="order_id" value={order.id} />
                 {charge.data
                   ? <button className={styles.primary} name="action" value="check" type="submit">Consultar pagamento</button>
                   : <button className={styles.primary} name="action" value="create" type="submit">Gerar Pix</button>}
@@ -208,8 +272,9 @@ export default async function ProtectCentral({
           </> : <p>Pedido registrado. A cobrança Pix está desabilitada neste ambiente.</p>}
         </section>}
       </section>
-      <section className={styles.section}>
+      {show("plan") && <section className={styles.section}>
         <h2>Estabelecimentos</h2>
+        {onboarding && returningToOrder && <p><Link href={stepHref(4)}>Voltar ao pedido já preparado</Link></p>}
         {sites.data?.length ? <>
           <form action={createProtectOrder}>
             <input type="hidden" name="request_id" value={randomUUID()} />
@@ -229,7 +294,7 @@ export default async function ProtectCentral({
                   {canManage && <label className={styles.field}>
                     Plano para {site.name}
                     <select name={"plan:" + site.id} defaultValue="">
-                      <option value="">Deixar fora do pedido</option>
+                      <option value="">{onboarding && sites.data.length === 1 ? "Selecione um plano" : "Deixar fora do pedido"}</option>
                       {Object.entries(protectPlans).map(([key, plan]) =>
                         <option key={key} value={key}>{plan.title} · {protectMoney(plan.cents)}</option>)}
                     </select>
@@ -240,25 +305,28 @@ export default async function ProtectCentral({
             {canManage && <button className={styles.primary} type="submit">Preparar pedido</button>}
           </form>
         </> : <p>Adicione o primeiro local da sua organização para preparar uma assinatura.</p>}
-      </section>
-      {canManage && <section className={styles.section}>
-        <h2>Adicionar estabelecimento</h2>
-        <form action={createProtectSite}>
-          <input type="hidden" name="organization_id" value={organizationId} />
-          <label className={styles.field}>Nome do estabelecimento<input name="name" required maxLength={160} /></label>
-          <button className={styles.primary} type="submit">Criar estabelecimento</button>
-        </form>
       </section>}
-      {installationEnabled && canManage && !!sites.data?.length &&
+      {show("install") && installationEnabled && canManage && !!sites.data?.length &&
         <>
           {protectProductionEnabled() && <section className={styles.section}>
             <h2>Instalar no Windows</h2>
             <p>Baixe o instalador no computador conectado à rede das suas maquininhas. Depois, gere o código para o estabelecimento que você quer proteger.</p>
             <a className={styles.primary} href={protectInstaller.url}>Baixar instalador para Windows · {protectInstaller.version}</a>
           </section>}
+          {onboarding && installationBySite.size > 0 && <p role="status" className={styles.notice}>Computador vinculado. Você já pode continuar.</p>}
           <PairingForm key={organizationId} organizationId={organizationId} sites={sites.data} />
         </>}
-      {installationEnabled && <section id="equipamentos" className={styles.section}>
+      {show("install") && canManage && <section className={styles.section}>
+        <details open={!onboarding || !sites.data?.length}>
+          <summary>Adicionar estabelecimento</summary>
+          <form action={createProtectSite}>
+            <input type="hidden" name="organization_id" value={organizationId} />
+            <label className={styles.field}>Nome do estabelecimento<input name="name" required maxLength={160} /></label>
+            <button className={styles.primary} type="submit">Criar estabelecimento</button>
+          </form>
+        </details>
+      </section>}
+      {show("identify") && installationEnabled && <section id="equipamentos" className={styles.section}>
         <h2>Equipamentos e instalações</h2>
         {devices.error || health.error || installations.error || openIncidents.error
           ? <p>Não foi possível consultar as instalações agora.</p>
@@ -294,7 +362,7 @@ export default async function ProtectCentral({
                       {device.last_detection && <p>Última detecção registrada em {stamp.format(new Date(device.last_detection * 1000))}</p>}
                       {pending && <p>Alteração aguardando confirmação do computador.</p>}
                     </div>
-                    {canManage && device.installation_id === installation && <form action={updateProtectDevice}>
+                    {!onboarding && canManage && device.installation_id === installation && <form action={updateProtectDevice}>
                       <input type="hidden" name="organization_id" value={organizationId} />
                       <input type="hidden" name="site_id" value={site.id} />
                       <input type="hidden" name="device_id" value={device.device_id} />
@@ -312,8 +380,8 @@ export default async function ProtectCentral({
             </article>;
           })}
       </section>}
-      <section className={styles.section}>
-        <h2>Identificar equipamentos no Windows</h2>
+      {show("identify") && <section className={styles.section}>
+        <h2>Opções de identificação no aplicativo</h2>
         <div className={styles.grid}>
           <article className={styles.card}>
             <h3>Identificar em lote</h3>
@@ -328,17 +396,18 @@ export default async function ProtectCentral({
             <p>Use a lista de aparelhos detectados quando já souber quais deseja acompanhar.</p>
           </article>
         </div>
-      </section>
-      {canStartCameras && <section className={styles.section}>
+      </section>}
+      {!onboarding && canStartCameras && <section className={styles.section}>
         <h2>Adicionar monitoramento por câmeras</h2>
         <p>Use a mesma conta e os estabelecimentos que você já cadastrou.</p>
         <form action={startProtectCameraSetup}>
           <button className={styles.primary}>Conhecer o monitoramento por câmeras</button>
         </form>
       </section>}
-      {installationEnabled && alertSite && alerts && <section id="avisos-protect" className={styles.section}>
+      {show("alerts") && installationEnabled && alertSite && alerts && <section id="avisos-protect" className={styles.section}>
         <h2>Avisos do Protect</h2>
         <form action="/protect/central">
+          {onboarding && <input type="hidden" name="step" value="alerts" />}
           <label className={styles.field}>Estabelecimento
             <select name="site" defaultValue={alertSite.id} key={alertSite.id}>
               {(sites.data ?? []).map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
@@ -356,12 +425,13 @@ export default async function ProtectCentral({
               <input type="hidden" name="organization_id" value={organizationId} />
               <input type="hidden" name="site_id" value={alertSite.id} />
               <input type="hidden" name="channel" value={channel} />
+              {onboarding && <input type="hidden" name="onboarding" value="1" />}
               <button name="operation" value={enabled ? "disable" : "enable"}>{enabled ? "Desativar" : "Ativar"}</button>{" "}
               <button name="operation" value="test" disabled={!enabled || !enabledAlertChannels.includes(channel)}>Testar {title}</button>
             </form>;
           })}
         </div>
-        {alerts[3].error ? <p>Saldo temporariamente indisponível.</p> : <p><strong>{alerts[3].data ?? 0} créditos disponíveis</strong> para SMS e WhatsApp. A franquia de 90 créditos é renovada no início de cada mês com a assinatura ativa. Uma recusa do provedor libera o crédito.</p>}
+        {!onboarding && (alerts[3].error ? <p>Saldo temporariamente indisponível.</p> : <p><strong>{alerts[3].data ?? 0} créditos disponíveis</strong> para SMS e WhatsApp. A franquia de 90 créditos é renovada no início de cada mês com a assinatura ativa. Uma recusa do provedor libera o crédito.</p>)}
         {canManage && enabledAlertChannels.some(channel => channel !== "push") && !!alerts[4]?.data?.length && Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <form action={buyProtectNotificationCredits}>
           <input name="organization_id" type="hidden" value={organizationId} />
           <input name="site_id" type="hidden" value={alertSite.id} />
@@ -373,6 +443,7 @@ export default async function ProtectCentral({
           </label>
           <button type="submit">Comprar créditos por Pix</button>
         </form>}
+        {!onboarding && <>
         <h3>Acontecimentos recentes</h3>
         <ul className={styles.history}>
           {[...direct?.data && !alerts[1].data?.some(item => item.id === direct.data?.id) ? [direct.data] : [], ...(alerts[1].data ?? [])].map(item =>
@@ -389,6 +460,7 @@ export default async function ProtectCentral({
             </li>
           )}
         </ul>
+        </>}
         <h3>Envios recentes</h3>
         <ul className={styles.history}>{(alerts[2].data ?? []).map(item => <li key={item.id}>
           {item.channel === "push" ? "Push" : item.channel === "sms" ? "SMS" : "WhatsApp"} · {item.occurrence_id ? "Acontecimento" : item.incident_stage === "interrupted" ? "Interrupção" : item.incident_stage === "restored" ? "Restabelecimento" : "Teste"} · {{
@@ -397,7 +469,7 @@ export default async function ProtectCentral({
           }[item.state as "pending" | "sending" | "accepted" | "rejected" | "unknown" | "skipped"]} · {stamp.format(new Date(item.created_at))}
         </li>)}</ul>
       </section>}
-      {history.data?.length ? <section className={styles.section}>
+      {!onboarding && history.data?.length ? <section className={styles.section}>
         <h2>Pedidos recentes</h2>
         <ul className={styles.history}>
           {history.data.map(item => <li key={item.id}>
@@ -409,6 +481,16 @@ export default async function ProtectCentral({
           </li>)}
         </ul>
       </section> : null}
+      {onboarding && <footer className={styles.wizardActions}>
+        {stepIndex > 0 && <Link href={stepHref(stepIndex - 1)}>Voltar</Link>}
+        {step.key === "install" && installationBySite.size > 0 &&
+          <Link className={styles.primary} href={stepHref(1)}>Continuar para equipamentos</Link>}
+        {step.key === "identify" && hasRegisteredEquipment &&
+          <Link className={styles.primary} href={stepHref(2)}>Continuar para avisos</Link>}
+        {step.key === "alerts" &&
+          <Link className={styles.primary} href={stepHref(3)}>Continuar para planos</Link>}
+      </footer>}
+      </div>
     </main>
     </LiveInventory>
   );

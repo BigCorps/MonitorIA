@@ -17,7 +17,7 @@ export function PairingForm({ organizationId, sites }: {
       <fieldset disabled={pending} className={styles.card}>
         <input type="hidden" name="organization_id" value={organizationId} />
         <label className={styles.field}>Estabelecimento
-          <select name="site_id" required defaultValue="">
+          <select name="site_id" required defaultValue={sites.length === 1 ? sites[0].id : ""}>
             <option value="" disabled>Escolha o estabelecimento</option>
             {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
           </select>

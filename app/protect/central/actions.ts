@@ -42,17 +42,17 @@ export async function createProtectOrder(form: FormData) {
   if (!account.canManage) redirect("/protect/central?notice=permission");
   if (form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=organization_changed");
   const request = siteId.safeParse(form.get("request_id"));
-  if (!request.success) redirect("/protect/central?notice=selection");
+  if (!request.success) redirect("/protect/central?step=plan&notice=selection");
 
   const sites: { site_id: string; plan: z.infer<typeof plan> }[] = [];
   for (const [key, value] of form) {
     if (!key.startsWith("plan:") || value === "") continue;
     const id = siteId.safeParse(key.slice(5));
     const choice = plan.safeParse(value);
-    if (!id.success || !choice.success || sites.length >= 200) redirect("/protect/central?notice=selection");
+    if (!id.success || !choice.success || sites.length >= 200) redirect("/protect/central?step=plan&notice=selection");
     sites.push({ site_id: id.data, plan: choice.data });
   }
-  if (sites.length === 0) redirect("/protect/central?notice=selection");
+  if (sites.length === 0) redirect("/protect/central?step=plan&notice=selection");
 
   // The database rechecks membership and ownership, and computes amounts.
   const { data, error } = await createAdminClient().rpc("protect_create_order", {
@@ -62,7 +62,7 @@ export async function createProtectOrder(form: FormData) {
     p_sites: sites,
   });
   const order = siteId.safeParse(data);
-  if (error || !order.success) redirect("/protect/central?notice=order_failed");
+  if (error || !order.success) redirect("/protect/central?step=plan&notice=order_failed");
   redirect("/protect/central?order=" + order.data);
 }
 
@@ -164,7 +164,8 @@ export async function manageProtectNotification(form: FormData) {
   const operation = z.enum(["enable", "disable", "test"]).safeParse(form.get("operation"));
   if (!protectInstallationEnabled() || form.get("organization_id") !== account.organizationId ||
       !site.success || !channel.success || !operation.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
-  const back = (notice: string) => "/protect/central?notice=alerts_" + notice + "&site=" + site.data + "#avisos-protect";
+  const back = (notice: string) => "/protect/central?notice=alerts_" + notice + "&site=" + site.data +
+    (form.get("onboarding") === "1" ? "&step=alerts" : "") + "#avisos-protect";
   const db = createAdminClient();
   const identity = { p_org: account.organizationId, p_site: site.data, p_user: account.userId, p_channel: channel.data };
   if (operation.data === "test") {
