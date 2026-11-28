@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+phase=authorization
+trap 'status=$?; printf "VIP_RC1 phase=%s exit=%s\n" "$phase" "$status" >&2' ERR
 
 [[ "${GITHUB_REPOSITORY:-}" == BigCorps/MonitorIA && "${MONITORIA_PRIVATE_RUN:-}" == true ]]
 [[ "${GITHUB_ACTOR:-}" == BigCorps && "${GITHUB_TRIGGERING_ACTOR:-}" == BigCorps ]]
@@ -9,6 +11,7 @@ source_commit="${VIP_TRANSFER_SOURCE:-$GITHUB_SHA}"
 [[ "$source_commit" =~ ^[a-f0-9]{40}$ ]]
 mode="${1:-}"
 if [[ "$mode" != verify-key ]]; then [[ "${GH_TOKEN:-}" =~ ^[A-Za-z0-9_]+$ ]]; fi
+phase=draft_preflight
 downloads=BigCorps/MonitorIA-Downloads
 api="repos/$downloads/releases"
 tag="vip-mosaic-windows-v1.0.0-rc.1-${source_commit:0:12}"
@@ -39,6 +42,7 @@ if [[ "$mode" != verify-key ]]; then
 
 fi
 
+phase=manifest_signing
 umask 077
 private_key="$(mktemp)"
 trap 'rm -f -- "$private_key"' EXIT
@@ -63,6 +67,7 @@ anonymous_denied() {
   [[ "$status" == 404 ]] || { echo "VIP draft anonymous access returned HTTP $status." >&2; exit 1; }
 }
 
+phase=draft_create
 if [[ "$mode" == stage ]]; then
   record="$(gh api --method POST "$api" -f tag_name="$tag" -f target_commitish="$target" \
   -F draft=true -F prerelease=true -f name='MonitorIA VIP Mosaico 1.0.0-rc.1' \
@@ -79,10 +84,12 @@ verify_draft() {
 record="$(gh api "$api/$release_id")"
 verify_draft <<< "$record"
 if [[ "$mode" == stage ]]; then jq -e '.assets | length == 0' <<< "$record" >/dev/null; fi
+phase=draft_privacy
 anonymous_denied "https://api.github.com/$api/$release_id" application/vnd.github+json
 assets=("$setup" "$manifest" SHA256SUMS.txt SHA256SUMS.sig RELEASE-PUBLIC-KEY.pem)
 allowed="$(printf '%s\n' "${assets[@]}" | jq -R . | jq -cs .)"
 jq -e --argjson allowed "$allowed" 'all(.assets[]; .name as $name | $allowed | index($name) != null)' <<< "$record" >/dev/null
+phase=draft_upload
 for file in "${assets[@]}"; do
   # Credentials stay in stdin, the upload host and paths are fixed, and redirects are disabled.
   record="$(gh api "$api/$release_id")"
@@ -112,4 +119,5 @@ for file in "${assets[@]}"; do
     any(.assets[]; .name == $file and .digest == $digest and .state == "uploaded")
   ' <<< "$record" >/dev/null
 done
+phase=draft_complete
 printf 'VIP RC.1 restricted draft: https://github.com/%s/releases/tag/%s\n' "$downloads" "$tag"
