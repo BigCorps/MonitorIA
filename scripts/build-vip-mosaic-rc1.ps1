@@ -90,6 +90,12 @@ try {
     if (($encoders -join "`n") -notmatch '\blibopenh264\b') { throw "VIP FFmpeg encoding smoke failed." }
     Write-Output 'VIP_RC1 phase=ffprobe_runtime'
     & (Join-Path $payload "tools/ffprobe.exe") -version | Out-Null
+    Write-Output 'VIP_RC1 phase=ffmpeg_encode'
+    $clip = Join-Path $work 'vip-encoder-smoke.mp4'
+    & (Join-Path $payload "tools/ffmpeg.exe") -v error -nostdin -f lavfi -i 'color=size=64x64:rate=5' -frames:v 2 -threads 1 -c:v libopenh264 $clip
+    Write-Output 'VIP_RC1 phase=ffprobe_decode'
+    $codec = & (Join-Path $payload "tools/ffprobe.exe") -v error -select_streams v:0 -show_entries stream=codec_name -of 'default=nw=1:nk=1' $clip
+    if ($codec -cne 'h264') { throw "Packaged FFmpeg produced an unexpected stream." }
     return
   }
 
