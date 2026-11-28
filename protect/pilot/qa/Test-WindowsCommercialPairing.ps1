@@ -97,8 +97,17 @@ try {
     Add-ProtectDevices $data @($device)
     $inventoryHash = (Get-FileHash (Join-Path $data 'devices.json')).Hash
     $bindingHash = (Get-FileHash $bindingFile).Hash
+    $previousWindow = [int](Read-ProtectJson $startup).processId
     $upgrade = Start-Process -FilePath $Setup -ArgumentList '/S' -PassThru
-    if (-not $upgrade.WaitForExit(60000) -or $upgrade.ExitCode -ne 0) { throw 'Commercial update failed.' }
+    if (-not $upgrade.WaitForExit(60000) -or $upgrade.ExitCode -ne 0) { throw "Commercial update failed (exit $($upgrade.ExitCode))." }
+    $reopened = $false
+    for ($sample = 0; $sample -lt 30 -and -not $reopened; $sample++) {
+        $ui = Read-ProtectJson $startup
+        $reopened = $ui.stage -eq 'shown' -and [int]$ui.processId -ne $previousWindow -and
+            [bool](Get-Process -Id $ui.processId -ErrorAction SilentlyContinue)
+        if (-not $reopened) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $reopened) { throw 'Commercial interface did not reopen after updating.' }
     if ((Get-FileHash (Join-Path $data 'devices.json')).Hash -ne $inventoryHash -or (Get-FileHash $bindingFile).Hash -ne $bindingHash) {
         throw 'Commercial update changed the local inventory or pairing.'
     }

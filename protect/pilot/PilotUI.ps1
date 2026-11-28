@@ -35,7 +35,10 @@ catch { $form.Icon = [Drawing.SystemIcons]::Application }
 $logo = [Windows.Forms.PictureBox]::new()
 $logo.SetBounds(24, 20, 52, 52)
 $logo.SizeMode = 'Zoom'
-try { $logo.Image = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'monitoria-logo.png')) } catch {}
+try {
+    $image = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'monitoria-logo.png'))
+    try { $logo.Image = [Drawing.Bitmap]::new($image) } finally { $image.Dispose() }
+} catch {}
 $form.Controls.Add($logo)
 
 $title = [Windows.Forms.Label]::new()
@@ -587,7 +590,17 @@ $tray.Visible = $true
 
 $timer = [Windows.Forms.Timer]::new()
 $timer.Interval = 3000
-$timer.Add_Tick({ Refresh-View })
+$timer.Add_Tick({
+    if ($commercialApi) {
+        $upgrade = Join-Path $root 'upgrade.request'
+        if ((Test-Path -LiteralPath $upgrade) -and ([string](Get-Content -LiteralPath $upgrade -Raw -ErrorAction SilentlyContinue)).Trim() -eq [string]$PID) {
+            $script:exitTray = $true
+            $form.Close()
+            return
+        }
+    }
+    Refresh-View
+})
 $timer.Start()
 Refresh-View
 $form.Add_FormClosing({

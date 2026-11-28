@@ -54,7 +54,7 @@ Section
   File "Launch.vbs"
   ExecWait '"$ScriptHost" //B //Nologo "$PLUGINSDIR\Launch.vbs" PrepareUpgrade "${PROTECT_PRODUCT}"' $0
   StrCmp $0 0 install_files
-  MessageBox MB_ICONSTOP "Não foi possível preparar a atualização do MonitorIA Protect. Feche o piloto e tente novamente."
+  MessageBox MB_ICONSTOP "Não foi possível preparar a atualização do MonitorIA Protect. Feche a interface do Protect e tente novamente."
   Abort
   install_files:
   SetOutPath "$INSTDIR"
