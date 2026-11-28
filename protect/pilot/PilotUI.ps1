@@ -272,6 +272,12 @@ function Refresh-View {
                 default { 'Aguardando confirmação do servidor Protect' }
             }
             $summary.Text = "$accessLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
+            if ($testButton) {
+                $linked = $fresh -and $status.backend -eq 'ready' -and $status.access -in @('setup','monitoring')
+                $testButton.Text = if ($linked) { 'Conectado' } elseif (-not (Test-Path $commercialBindingPath) -or $status.backend -eq 'unauthorized' -or $status.access -eq 'pairing_required') { 'Vincular conta' } else { 'Verificando vínculo' }
+                $testButton.Enabled = -not $linked -and $testButton.Text -eq 'Vincular conta'
+                $testButton.ForeColor = if ($linked) { [Drawing.ColorTranslator]::FromHtml('#086B58') } else { $form.ForeColor }
+            }
         }
         if ((Test-Path $eventPath) -or (Test-Path $actionsPath) -or $commercialApi) {
             $history.BeginUpdate()
