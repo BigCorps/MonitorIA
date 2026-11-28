@@ -243,13 +243,13 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     Save-Json $attempt (Join-Path $root 'identification.json')
     $range = @(Get-NetworkRange $config)
     if ($config.gateway -notin $range) { throw 'Esta rede não é compatível com o piloto.' }
-    if ($Mode -eq 'Identify') { $null = Read-Host 'Pegue a maquininha, confirme que está ligada e conectada ao Wi-Fi. Pressione Enter' }
+    if ($Mode -eq 'Identify') { $null = Read-Host 'Pegue o aparelho, confirme que está ligado e conectado à rede. Pressione Enter' }
     $router = Get-Observations @($config.gateway)
     $config.gatewayMac = @($router.Keys)[0]
     if (-not $config.gatewayMac) { throw 'Não foi possível confirmar a rede. Verifique se os aparelhos podem se comunicar.' }
     $existing = @(Read-ProtectDevices $root)
     if ($existing.Count -and -not (Same-ProtectNetwork $existing[0] $config)) {
-        throw 'Escolha a mesma rede autorizada das maquininhas já cadastradas.'
+        throw 'Escolha a mesma rede autorizada dos aparelhos já cadastrados.'
     }
     $range = @($range | Where-Object { $_ -ne $config.gateway })
     $baselineTimer = [Diagnostics.Stopwatch]::StartNew()
@@ -270,7 +270,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     }
     if ($baseline.Count -eq 0) {
         Set-IdentificationResult 'no_stable_devices'
-        throw 'O computador não detectou aparelhos estáveis nessa conexão. Confirme que a maquininha está no Wi-Fi da loja, com a tela ligada, e que o computador está na mesma rede. Evite a rede de convidados.'
+        throw 'O computador não detectou aparelhos estáveis nessa conexão. Confirme que o aparelho está conectado à rede, com a tela ligada quando aplicável, e que o computador está na mesma rede. Evite a rede de convidados.'
     }
     Set-IdentificationResult 'baseline_ready'
     if ($Mode -eq 'Discover') {
@@ -378,7 +378,7 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         return
     }
 
-    $null = Read-Host 'Desligue só o Wi-Fi da maquininha ou desligue o equipamento. Aguarde alguns segundos. Pressione Enter'
+    $null = Read-Host 'Desconecte apenas o aparelho da rede (Wi-Fi ou cabo) ou desligue o equipamento. Aguarde alguns segundos. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $disconnected = Get-Observations @($baseline.Values) 'Verificando qual aparelho saiu da rede'
     $missing = @($baseline.Keys | Where-Object { -not $disconnected.ContainsKey($_) })
@@ -390,30 +390,30 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $attempt.disappeared = $missing.Count
     if ($missing.Count -eq 0) {
         Set-IdentificationResult 'no_disappearance'
-        throw 'Nenhum aparelho deixou de aparecer. Confirme que o Wi-Fi da maquininha foi desligado de fato. Antes de tentar novamente, ligue a maquininha e mantenha a tela ativa.'
+        throw 'Nenhum aparelho deixou de aparecer. Confirme que o aparelho foi desconectado da rede. Antes de tentar novamente, reconecte o aparelho e mantenha a tela ativa quando aplicável.'
     }
     if ($missing.Count -gt 1) {
         Set-IdentificationResult 'multiple_disappearances'
-        throw 'Mais de um aparelho deixou de responder. Ligue novamente a maquininha e repita em um momento em que os outros aparelhos possam permanecer ligados na mesma rede.'
+        throw 'Mais de um aparelho deixou de responder. Reconecte o aparelho e repita em um momento em que os outros aparelhos possam permanecer ligados na mesma rede.'
     }
     $candidate = $missing[0]
-    $null = Read-Host 'Ligue novamente a maquininha. Aguarde o símbolo de Wi-Fi aparecer e mantenha a tela ligada. Pressione Enter'
+    $null = Read-Host 'Reconecte o aparelho à mesma rede. Aguarde a conexão e mantenha a tela ligada quando aplicável. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $after = Get-Observations @($baseline[$candidate]) 'Verificando o endereço conhecido'
     if (-not $after.ContainsKey($candidate)) {
         Confirm-Network (Get-Observations @($config.gateway))
-        $after = Get-Observations $range 'Procurando a maquininha reconectada'
+        $after = Get-Observations $range 'Procurando o aparelho reconectado'
     }
     if (-not $after.ContainsKey($candidate)) {
         Confirm-Network (Get-Observations @($config.gateway))
-        $after = Get-Observations $range 'Procurando a maquininha reconectada'
+        $after = Get-Observations $range 'Procurando o aparelho reconectado'
     }
     if (-not $after.ContainsKey($candidate)) {
         Set-IdentificationResult 'no_return'
-        throw 'O aparelho que sumiu ainda não voltou à rede. Verifique na maquininha se ela voltou ao Wi-Fi da loja. Depois repita a identificação.'
+        throw 'O aparelho que sumiu ainda não voltou à rede. Verifique se o aparelho voltou à mesma rede. Depois repita a identificação.'
     }
     Set-IdentificationResult 'return_confirmed'
-    $null = Read-Host 'Reinicie a maquininha. Aguarde o símbolo de Wi-Fi aparecer novamente e mantenha a tela ligada. Pressione Enter'
+    $null = Read-Host 'Reinicie o aparelho. Aguarde a conexão à rede e mantenha a tela ligada quando aplicável. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $restarted = Get-Observations @($after[$candidate]) 'Confirmando após reiniciar'
     if (-not $restarted.ContainsKey($candidate)) {
@@ -422,18 +422,18 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     }
     if (-not $restarted.ContainsKey($candidate)) {
         Set-IdentificationResult 'not_seen_after_restart'
-        throw 'A maquininha não foi reconhecida após reiniciar. Pode ter demorado para voltar ao Wi-Fi ou mudado de identificador. Confira a conexão e tente novamente.'
+        throw 'O aparelho não foi reconhecido após reiniciar. Pode ter demorado para voltar ao Wi-Fi ou mudado de identificador. Confira a conexão e tente novamente.'
     }
     $match = Find-ProtectMatch $baseline $disconnected $after $restarted
     if (-not $match) {
         Set-IdentificationResult 'private_identifier'
-        throw 'A maquininha usa um identificador de rede privado. O piloto ainda não consegue garantir o monitoramento desse aparelho.'
+        throw 'O aparelho usa um identificador de rede privado. O piloto ainda não consegue garantir o monitoramento desse aparelho.'
     }
     Set-IdentificationResult 'confirmed'
-    $name = (Read-Host 'Nome da maquininha').Trim()
+    $name = (Read-Host 'Nome do aparelho').Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
     Add-ProtectDevices $root @((New-ProtectDevice $config $match $restarted[$match] $name))
-    Write-Host 'Sua maquininha foi cadastrada. Inicie o monitoramento do piloto para acompanhar a conexão.'
+    Write-Host 'Seu aparelho foi cadastrado. Confira o status da configuração.'
     return
 }
 
