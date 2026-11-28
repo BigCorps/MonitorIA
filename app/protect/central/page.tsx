@@ -17,6 +17,7 @@ import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Central Protect", robots: { index: false, follow: false } };
 
 const onboardingSteps = [

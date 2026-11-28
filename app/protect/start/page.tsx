@@ -18,6 +18,7 @@ const notices = new Map([
   ["restricted", "O cadastro está reservado à etapa de validação."],
 ]);
 
+export const dynamic = "force-dynamic";
 export const metadata = { title: "Experimente a proteção das suas maquininhas", robots: { index: false } };
 
 export default async function ProtectStart({ searchParams }: { searchParams: Promise<{ status?: string; recover?: string }> }) {
