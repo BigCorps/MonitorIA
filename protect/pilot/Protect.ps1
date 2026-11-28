@@ -181,7 +181,8 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $options = for ($n = 0; $n -lt $networks.Count; $n++) {
         "{0}. {1}" -f ($n + 1), $networks[$n].InterfaceAlias
     }
-    $unavailable = @($allNetworks | Where-Object { $_.NetAdapter.Status -ne 'Up' -or -not $_.IPv4Address -or -not $_.IPv4DefaultGateway } | ForEach-Object { $_.InterfaceAlias })
+    $eligibleIndexes = @($networks | ForEach-Object { $_.InterfaceIndex })
+    $unavailable = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.ifIndex -notin $eligibleIndexes } | ForEach-Object { $_.Name })
     $networkHint = if ($unavailable.Count) { "`nConexões não disponíveis para busca: " + ($unavailable -join ', ') + ". Verifique o cabo, a conexão e o roteador." } else { '' }
     $choice = Read-Host ("Selecione a conexão autorizada:`n" + ($options -join "`n") + $networkHint)
     if ($choice -notmatch '^[1-9][0-9]{0,2}$' -or [int]$choice -gt $networks.Count) { throw 'Conexão inválida.' }
