@@ -44,8 +44,8 @@ jobs:
     timeout-minutes: 45
     env:
       MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
-      VIP_TRANSFER_SOURCE: ${{ inputs.prepared_manifest_sha256 != '' && 'd7d51c41138c80758bb83ebb9d626215ade4092c' || '' }}
-      APPROVED_PUBLIC_SOURCE: d7d51c41138c80758bb83ebb9d626215ade4092c
+      VIP_TRANSFER_SOURCE: ${{ inputs.prepared_manifest_sha256 != '' && 'f153a50d8d8ba5cf67ae8bda5000ad042df0e93d' || '' }}
+      APPROVED_PUBLIC_SOURCE: f153a50d8d8ba5cf67ae8bda5000ad042df0e93d
       VIP_PILOT_ORIGIN: https://vip.monitoria.cam
     defaults:
       run:
@@ -140,7 +140,13 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'vip-rc1-signing.log'
           try {
             ./scripts/build-vip-mosaic-rc1.ps1 sign $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN *> $log
-          } catch { throw "VIP signing or installer packaging failed." }
+          } catch {
+            $phase = Get-Content -LiteralPath $log -ErrorAction SilentlyContinue |
+              Where-Object { $_ -cmatch '^VIP_RC1 phase=[a-z0-9_]+$' } | Select-Object -Last 1
+            $exit = if ($_.Exception.PSObject.Properties['ExitCode']) { [int]$_.Exception.ExitCode } else { 1 }
+            if (!$phase) { $phase = 'VIP_RC1 phase=signing_setup' }
+            throw "$phase exit=$exit"
+          }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
       - name: Verify clean Windows install, OCR and signed uninstaller
         if: inputs.preflight_only == false && inputs.recovery_run_id == ''
