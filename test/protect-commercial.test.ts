@@ -22,7 +22,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
       create schema auth;
       create schema private;
       grant usage on schema private to authenticated;
-      create table auth.users(id uuid primary key);
+      create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
       create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,aal text);
       create function auth.uid() returns uuid language sql as $$select current_setting('test.actor',true)::uuid$$;
       grant usage on schema auth to authenticated;
@@ -75,7 +75,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -83,6 +83,35 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.query("insert into public.organization_members values ($1,$2,'owner'), ($3,$4,'viewer')", [org, owner, other, viewer]);
     await db.query("insert into public.sites (id,organization_id) values ($1,$4), ($2,$4), ($3,$5)", [monthly, annual, foreign, org, other]);
     await db.exec("set role service_role");
+
+    await t.test("the production canary grants the reserved workspace only to the verified invitee", async () => {
+      const invited = randomUUID();
+      const reserved = randomUUID();
+      const email = "pilot@example.test";
+      await db.exec("reset role");
+      await db.query("insert into auth.users(id,email) values ($1,$2)", [invited,email]);
+      await db.query(`insert into private.protect_release_workspace(organization_id,email_sha256,admission_until)
+        values ($1,encode(sha256(convert_to($2,'UTF8')),'hex'),now()+interval '1 day')`, [reserved,email]);
+      await db.exec("set role service_role");
+      const prepare = async (actor: string, expected = reserved) => (await db.query<{ prepared: boolean }>(
+        "select public.protect_prepare_release_workspace($1, 'Local de homologação', $2) as prepared", [actor,expected],
+      )).rows[0].prepared;
+      assert.equal((await db.query<{ scope: unknown }>("select public.protect_release_pix_settings() as scope")).rows[0].scope, null);
+      await assert.rejects(() => prepare(invited), /protect_release_workspace_unavailable/);
+      await assert.rejects(() => prepare(owner), /protect_release_workspace_unavailable/);
+      await db.exec("reset role");
+      await db.query("update auth.users set email_confirmed_at=now() where id=$1", [invited]);
+      await db.exec("set role service_role");
+      await assert.rejects(() => prepare(invited, randomUUID()), /protect_release_workspace_unavailable/);
+      assert.deepEqual(await Promise.all([prepare(invited),prepare(invited)]), [true,false]);
+      assert.deepEqual((await db.query("select organization_id from public.organization_members where user_id=$1", [invited])).rows,
+        [{ organization_id: reserved }]);
+      await db.exec("reset role; set role authenticated");
+      try {
+        await assert.rejects(() => db.query("select public.protect_release_pix_settings()"), /permission denied/);
+      } finally { await db.exec("reset role"); }
+      await db.exec("delete from private.protect_release_workspace; set role service_role");
+    });
 
     await t.test("commercial schedulers find pending work across tenants without granting actors access", async () => {
       await db.exec("begin");

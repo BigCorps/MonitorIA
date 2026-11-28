@@ -23,10 +23,11 @@ async function isServiceCaller(request: Request) {
   return left.reduce((diff, value, i) => diff | (value ^ right[i]), 0) === 0;
 }
 
-const scopeMode = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE") ?? "preview";
+const previewOrganization = Deno.env.get("MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
+const scopeMode = Deno.env.get("MONITORIA_PROTECT_PIX_SCOPE_MODE") ?? (previewOrganization ? "preview" : "managed");
 const generalScope = scopeMode === "general";
-const releaseScope = scopeMode === "release" || generalScope;
-const authorizedOrganization = Deno.env.get(releaseScope ? "MONITORIA_PROTECT_RELEASE_ORG" : "MONITORIA_PROTECT_PIX_PREVIEW_ORG")?.trim().toLowerCase();
+const managedScope = scopeMode === "managed";
+const releaseScope = scopeMode === "release" || generalScope || managedScope;
 const ports = {
   rpc: async (name: string, args: Record<string, unknown>) => {
     const { data, error } = await admin.rpc(name, args);
@@ -62,15 +63,23 @@ async function reconcileOrganization(organization: string) {
 Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   if (!(await isServiceCaller(request))) return reply({ error: "forbidden" }, 403);
-  if (!bankKey || Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "true" ||
-      !["preview", "release", "general"].includes(scopeMode) ||
+  const settings = managedScope ? await admin.rpc("protect_release_pix_settings") : null;
+  if (settings?.error) return reply({ error: "protect_pix_config_unavailable" }, 503);
+  const authorizedOrganization = managedScope
+    ? settings?.data?.organization_id
+    : releaseScope ? Deno.env.get("MONITORIA_PROTECT_RELEASE_ORG")?.trim().toLowerCase() : previewOrganization;
+  const enabled = managedScope ? Boolean(authorizedOrganization) && Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") !== "false"
+    : Deno.env.get("MONITORIA_PROTECT_PIX_ENABLED") === "true";
+  const reconciliation = managedScope ? enabled && Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "false"
+    : Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") === "true";
+  if (!bankKey || !enabled || !["managed", "preview", "release", "general"].includes(scopeMode) ||
       (!generalScope && (!authorizedOrganization || !uuid.test(authorizedOrganization)))) {
     return reply({ error: "protect_pix_disabled" }, 503);
   }
 
   const payload = await request.json().catch(() => null);
   if (payload?.action === "reconcile_all") {
-    if (!generalScope || Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "true" ||
+    if (!generalScope || !reconciliation ||
         Object.keys(payload).length !== 1) return reply({ error: "reconciliation_disabled" }, 403);
     const { data, error } = await admin.rpc("protect_pix_work_organizations");
     if (error || !Array.isArray(data)) return reply({ error: "reconciliation_unavailable" }, 503);
@@ -91,7 +100,7 @@ Deno.serve(async (request: Request) => {
   const organization = payload.organization.toLowerCase();
   if (!generalScope && organization !== authorizedOrganization) return reply({ error: "forbidden" }, 403);
   if (payload.action === "reconcile") {
-    if (Deno.env.get("MONITORIA_PROTECT_PIX_RECONCILIATION_ENABLED") !== "true" ||
+    if (!reconciliation ||
         Object.keys(payload).some(key => !["organization", "action"].includes(key))) return reply({ error: "reconciliation_disabled" }, 403);
     try {
       return reply({ status: "processed", ...await reconcileOrganization(organization) });
@@ -115,7 +124,9 @@ Deno.serve(async (request: Request) => {
     .eq("order_id", order).maybeSingle();
 
   if (action === "create") {
-    const alertsOrg = releaseScope
+    const alertsOrg = managedScope
+      ? (settings?.data?.credits_enabled === true ? authorizedOrganization : null)
+      : releaseScope
       ? (Deno.env.get("MONITORIA_PROTECT_PIX_RELEASE_CREDITS_ENABLED") === "true" ? (generalScope ? organization : authorizedOrganization) : null)
       : Deno.env.get("MONITORIA_PROTECT_ALERTS_PREVIEW_ORG")?.trim().toLowerCase();
     if (invoice.purpose === "credits" && alertsOrg !== organization) {

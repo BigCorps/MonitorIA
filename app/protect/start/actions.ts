@@ -7,7 +7,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
 import { protectPreviewAuthOrigin } from "@/src/protect/installation";
 import { appConfig } from "@/src/lib/app-config";
-import { protectProductionEnabled, protectReleaseEmailAllowed } from "@/src/protect/release";
+import { protectGeneralEnabled, protectProductionEnabled, protectReleaseEmailAllowed, protectReleaseOrg } from "@/src/protect/release";
 import { requireProtectCommercial } from "../commercial";
 
 const startPath = "/protect/start";
@@ -60,7 +60,11 @@ export async function createProtectWorkspace(formData: FormData) {
   const site = z.string().trim().min(2).max(160).safeParse(formData.get("site_name"));
   if (!site.success) redirect(startPath + "?status=site");
   try {
-    const result = await createAdminClient().rpc("protect_prepare_workspace", { p_actor: data.user.id, p_site_name: site.data });
+    const db = createAdminClient();
+    const scope = { p_actor: data.user.id, p_site_name: site.data };
+    const result = protectProductionEnabled() && !protectGeneralEnabled()
+      ? await db.rpc("protect_prepare_release_workspace", { ...scope, p_expected_org: protectReleaseOrg() })
+      : await db.rpc("protect_prepare_workspace", scope);
     if (result.error) throw new Error("protect_workspace_unavailable");
   } catch {
     redirect(startPath + "?status=unavailable");
