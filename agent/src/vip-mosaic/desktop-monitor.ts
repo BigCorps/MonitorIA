@@ -57,16 +57,40 @@ export async function startFixedMosaicDesktop(options: {
   const folder = (id: string) => path.join(media, id);
   let processing = false;
   let deliveryFailed = false;
-  let approvalUntil = Date.now() + 60_000;
-  async function refreshApproval() {
-    const current = await installation.configuration();
-    if (current.fixedPilotApproved !== true ||
-        !current.groups.some(({ id, revision }) => id === draft.groupId && revision === draft.revision)) {
-      void deactivate().catch(() => undefined);
+  let approvalUntil = performance.now() + 60_000;
+  let approvalCheck: Promise<boolean> | undefined;
+  let authorizationIssue: "denied" | "expired" | "group_changed" | "backend_unavailable" | undefined;
+
+  function refreshApproval() {
+    if (abort.signal.aborted || capture.state().revoked) return Promise.resolve(false);
+    if (approvalCheck) return approvalCheck;
+    approvalCheck = installation.configuration().then((current) => {
+      if (abort.signal.aborted || capture.state().revoked) return false;
+      if (current.fixedPilotApproved !== true ||
+          !current.groups.some(({ id, revision }) => id === draft.groupId && revision === draft.revision)) {
+        authorizationIssue = current.fixedPilotApproved !== true ? "denied" : "group_changed";
+        void deactivate().catch(() => undefined);
+        return false;
+      }
+      if (!approvalValid()) return false;
+      approvalUntil = performance.now() + 60_000;
+      authorizationIssue = undefined;
+      return true;
+    }, (error: unknown) => {
+      if (abort.signal.aborted || capture.state().revoked) return false;
+      authorizationIssue = error instanceof Error && error.message === "vip_request_denied" ? "denied" : "backend_unavailable";
+      if (authorizationIssue === "denied") void deactivate().catch(() => undefined);
       return false;
-    }
-    approvalUntil = Date.now() + 60_000;
-    return !abort.signal.aborted && !capture.state().revoked;
+    }).finally(() => { approvalCheck = undefined; });
+    return approvalCheck;
+  }
+
+  function approvalValid() {
+    if (abort.signal.aborted || capture.state().revoked) return false;
+    if (performance.now() < approvalUntil) return true;
+    authorizationIssue = "expired";
+    void deactivate().catch(() => undefined);
+    return false;
   }
   async function flush() {
     if (processing || abort.signal.aborted || capture.state().revoked) return;
@@ -195,21 +219,22 @@ export async function startFixedMosaicDesktop(options: {
 
   const capture = createVerifiedMosaicCapture({ layout, generation, monitor, fixed, encode: options.encode });
   const timer = setInterval(() => {
-    if (Date.now() >= approvalUntil) void deactivate().catch(() => undefined);
-    else if (processing) void refreshApproval().catch(() => undefined);
+    if (!approvalValid()) return;
+    if (processing) void refreshApproval().catch(() => undefined);
     else void flush();
   }, 10_000);
   timer.unref();
   function deactivate() { clearInterval(timer); abort.abort(); return capture.revoke(); }
   return {
     offer(packet: MosaicCapturePacket) {
-      if (!packet.authorize || Date.now() >= approvalUntil) {
+      if (!approvalValid()) return;
+      if (!packet.authorize) {
         void deactivate().catch(() => undefined);
         return;
       }
       capture.offer(packet);
     },
     revoke: deactivate,
-    status: () => ({ ...fixed.state(), deliveryFailed, ...capture.state(), ...monitor.state }),
+    status: () => ({ ...fixed.state(), authorizationIssue, deliveryFailed, ...capture.state(), ...monitor.state }),
   };
 }

@@ -76,10 +76,12 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
   let sequence = 0;
   let dropped = 0;
   let failed = false;
+  let revocationReason: "native_consent" | "capture_generation" | "invalid_packet" | "capture_processing" | "stopped" | undefined;
   let lastSamples: Awaited<ReturnType<MosaicMonitoringWindow["accept"]>> = [];
 
-  function revoke() {
+  function revoke(reason: NonNullable<typeof revocationReason> = "stopped") {
     if (closing) return closing;
+    revocationReason = reason;
     consent.abort();
     waiting = undefined;
     lastSamples = [];
@@ -103,7 +105,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
     let jpeg: Buffer = Buffer.alloc(0);
     if (width === layout.width && height === layout.height && fresh()) {
       if (authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
-        void revoke();
+        void revoke("native_consent");
         return;
       }
       if (options.fixed) {
@@ -129,7 +131,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
         }
       }
       if (jpeg.length && authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
-        void revoke();
+        void revoke("native_consent");
         return;
       }
     }
@@ -146,7 +148,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
     offer(packet: MosaicCapturePacket) {
       if (consent.signal.aborted) return;
       if (packet.generation !== generation) {
-        void revoke();
+        void revoke("capture_generation");
         return;
       }
       if (!Number.isSafeInteger(packet.sequence) || packet.sequence <= sequence ||
@@ -155,7 +157,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
           !Number.isInteger(packet.height) || packet.height < 1 || packet.height > 540 ||
           packet.data.length !== packet.width * packet.height * 4) {
         failed = true;
-        void revoke();
+        void revoke("invalid_packet");
         return;
       }
       sequence = packet.sequence;
@@ -171,7 +173,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
           } catch {
             if (!consent.signal.aborted) {
               failed = true;
-              void revoke();
+              void revoke("capture_processing");
             }
           }
         }
@@ -188,7 +190,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
       return lastSamples;
     },
     state: () => ({
-      dropped, failed, revoked: consent.signal.aborted,
+      dropped, failed, revocationReason, revoked: consent.signal.aborted,
       observing: lastSamples.some(({ status, observedAtMs }) => status === "available" && clock() - observedAtMs <= 5_000),
     }),
   };

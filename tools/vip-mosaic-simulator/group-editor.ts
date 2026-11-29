@@ -82,8 +82,15 @@ export function mountGroupEditor(key: string, editor: {
       fixedPoll = window.setInterval(async () => {
         try {
           const status = (await (await request("/fixed-mosaic-status", { approved: true })).json()).status;
-          fixedStatus.textContent = !status || status.revoked || status.reconfirm
-            ? "Monitoramento suspenso. Confira a janela e confirme novamente."
+          fixedStatus.textContent = status?.authorizationIssue === "denied" || status?.authorizationIssue === "expired"
+            ? "A autorização operacional terminou. Confira o teste no painel VIP."
+            : status?.authorizationIssue === "group_changed" ? "O grupo mudou. Abra e confirme o mapa atual."
+            : status?.suspensionReason === "geometry" ? "O tamanho da imagem mudou. Confira a prévia e confirme novamente."
+            : status?.suspensionReason === "administrative_screen" ? "A captura identificou uma tela administrativa. Volte às câmeras e confirme novamente."
+            : status?.suspensionReason === "all_tiles_uncertain" ? "Nenhum quadro pôde ser confirmado. Confira as câmeras na prévia e confirme novamente."
+            : !status || status.revoked || status.reconfirm
+            ? "A captura da janela foi interrompida. Autorize a janela e confirme novamente."
+            : status.authorizationIssue === "backend_unavailable" ? "A autorização ainda não foi renovada. A MonitorIA tentará novamente."
             : status.suspended.length ? `${status.suspended.length} quadros precisam de nova confirmação.`
             : status.deliveryFailed ? "Envio pendente. A MonitorIA tentará novamente."
             : status.failed || status.processingFailed ? "Falha no processamento. Confira a janela e tente novamente."

@@ -73,11 +73,15 @@ test("fixed desktop stages three individual photos and a clip after the local ch
   const draft = { groupId, revision, previousRevision: null, width, height,
     tiles: layout.tiles.map(({ rect }, i) => ({ rect, cameraId: cameraIds[i]!, name: `Câmera ${i + 1}`, originalName: null })) };
   const submitted: import("../agent/src/vip-mosaic/installation").VipMosaicEvidenceBatch[] = [];
+  let revokedByBackend = false;
   let publication: import("../agent/src/vip-mosaic/installation").VipMosaicMediaManifest | undefined;
   let published!: () => void;
   const delivered = new Promise<void>((resolve) => { published = resolve; });
   const installation = {
-    async configuration() { return { fixedPilotApproved: true, groups: [{ id: groupId, revision }] }; },
+    async configuration() {
+      if (revokedByBackend) throw new Error("vip_request_denied");
+      return { fixedPilotApproved: true, groups: [{ id: groupId, revision }] };
+    },
     async submitEvidence(batch: typeof submitted[number]) { submitted.push(batch); return "analyzed"; },
     async prepareMedia(_batch: string, _event: string, manifest: typeof publication) {
       publication = manifest;
@@ -116,8 +120,39 @@ test("fixed desktop stages three individual photos and a clip after the local ch
     assert.equal(submitted[0]!.events[0]!.frames.length, 3);
     assert.deepEqual(publication?.map(({ label }) => label), ["start", "peak", "end", "clip"]);
     assert.ok(publication?.every(({ bytes, sha256 }) => bytes > 100 && sha256.length === 64));
+    revokedByBackend = true;
+    for (let attempts = 0; attempts < 120 && !monitor.status().revoked; attempts++) await wait(100);
+    assert.equal(monitor.status().authorizationIssue, "denied");
+    assert.equal(monitor.status().revoked, true);
   } finally {
     await monitor?.revoke();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("a short inconclusive tile is excluded from recording without locking its healthy neighbors", async () => {
+  const signal = new AbortController().signal;
+  const reference = frame([0, 1, 2]);
+  const fixed = openAuthorizedFixedMosaic({ layout, reference, approval });
+  const occluded = frame([3, 1, 2]);
+  assert.deepEqual(Object.values((await fixed.assess(occluded, signal)).tiles), ["unverified", "consistent", "consistent"]);
+  assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["consistent", "consistent", "consistent"]);
+  for (let i = 0; i < 3; i++) await fixed.assess(occluded, signal);
+  assert.deepEqual(fixed.state().tileSuspensionReasons, { "0": "insufficient_texture" });
+  assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["uncertain", "consistent", "consistent"]);
+});
+
+test("a local moving object can preserve the original identity without accepting a swapped layout", async () => {
+  const signal = new AbortController().signal;
+  const reference = frame([0, 1, 2]);
+  const fixed = openAuthorizedFixedMosaic({ layout, reference, approval });
+  const movement = frame([0, 1, 2]);
+  for (let y = 12; y < 55; y++) for (let x = 12; x < 55; x++) {
+    const offset = (y * width + x) * 4;
+    movement.data.fill(155, offset, offset + 3);
+  }
+  assert.equal((await fixed.assess(movement, signal)).tiles["0"], "consistent");
+  await fixed.assess(frame([2, 0, 1]), signal);
+  assert.equal(fixed.state().suspensionReason, "all_tiles_uncertain");
+  assert.equal((await fixed.assess(reference, signal)).content, "unavailable");
 });
