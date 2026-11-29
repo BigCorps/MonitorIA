@@ -139,7 +139,10 @@ class CameraService:Service() {
         // promote immediately, then fail closed/stop in onStartCommand. No camera runs before authorization.
         startForeground(ID,notification("Preparando verificação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         vault=Vault(this);queue=OfflineQueue(this,vault)
-        if(BuildConfig.PDV_CHANNEL)recoverInterruptedCommand()
+        if(BuildConfig.PDV_CHANNEL){
+            recoverInterruptedCommand()
+            remoteEconomy=remoteRecoveryEnabled() && getSharedPreferences("ui",MODE_PRIVATE).getBoolean("remoteEconomy",false)
+        }
         if(!queue.recover()){resourcePause=true;resourcePauseReason="queue_recovery"}
         if(BuildConfig.PDV_CHANNEL)saleVideoWorker=PdvSaleVideoWorker(File(noBackupFilesDir,"sale-mp4-work"))
         eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
@@ -276,6 +279,7 @@ class CameraService:Service() {
         // Preserve image capture during transient pressure; never bypass the
         // Android critical thermal limit, disk/RAM floor or queue protection.
         if(BuildConfig.PDV_CHANNEL){
+            if(!remoteRecoveryEnabled())remoteEconomy=false
             val pressure=remoteEconomy || thermal>=4 || (thermal==3 && !allowSevere) ||
                 cpuPercent>(if(thermal==3)60 else 70) || memory.availMem<192L*1024*1024
             if(pressure){emergencyMode=true;emergencySafeTicks=0}
@@ -657,8 +661,8 @@ class CameraService:Service() {
                         else if(videoBusy.get() || emergencyMode || resourcePause || lastThermalLevel>=4)"deferred"
                         else {videoPauseUntil=0L;lastVideoPoll=0L;"accepted"}
                     }
-                    "economy_on"->{remoteEconomy=true;emergencyMode=true;emergencySafeTicks=0;"accepted"}
-                    "economy_auto"->{remoteEconomy=false;emergencySafeTicks=0;"accepted"}
+                    "economy_on"->{if(!getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("remoteEconomy",true).commit())"interrupted" else {remoteEconomy=true;emergencyMode=true;emergencySafeTicks=0;"accepted"}}
+                    "economy_auto"->{if(!getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("remoteEconomy",false).commit())"interrupted" else {remoteEconomy=false;emergencySafeTicks=0;"accepted"}}
                     else->"rejected"
                 }
             }catch(_:Exception){"interrupted"}

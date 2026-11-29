@@ -86,7 +86,7 @@ export async function issueDreamsAndroidRecoveryCommand(
   ]);
   if(agent.error||policy.error||!agent.data||agent.data.version!=="0.2.23-private"||
     agent.data.metadata?.remoteRecoveryEnabled!==true||policy.data?.enabled!==true||
-    Date.parse(policy.data.expires_at??"")<=Date.now()||policy.data.maximum_cameras!==1||
+    !(Date.parse(policy.data.expires_at??"")>Date.now())||policy.data.maximum_cameras!==1||
     !Array.isArray(policy.data.camera_ids)||policy.data.camera_ids.length!==1||policy.data.camera_ids[0]!==cameraId)
     return {message:"Aguardando APK 0.2.23 e autorização local de recuperação remota."};
   const now=new Date();
