@@ -2,6 +2,7 @@ import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
 import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
+import {PDV_NORMAL_CLIP_ATTEMPTS,pdvClipRetryDelayMs} from "@/src/pdv-legal/sale-clip-recovery";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 
 export const runtime="nodejs";
@@ -77,12 +78,12 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
     if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
     return response({ok:true,status:"ready"});
   }
-  const attempts=Number(row.attempts),unavailable=attempts>=5;
+  const attempts=Number(row.attempts),unavailable=attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
   const errorCode=v.errorCode??"agent_capture_failed";
   const completed=await admin.from("pdv_sale_clips").update({
     status:unavailable?"unavailable":"retry",claim_token:null,lease_expires_at:null,
-    next_attempt_at:new Date(Date.now()+Math.min(10*60000,30000*Math.pow(2,Math.max(0,attempts-1)))).toISOString(),
-    error_code:errorCode,updated_at:new Date().toISOString(),
+    next_attempt_at:new Date(Date.now()+pdvClipRetryDelayMs(attempts)).toISOString(),
+    error_code:unavailable?"retry_exhausted":errorCode,updated_at:new Date().toISOString(),
   }).eq("id",requestId).eq("claim_token",v.claimToken).eq("status","claimed").select("id").maybeSingle();
   if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
   return response({ok:true,status:unavailable?"unavailable":"retry"});

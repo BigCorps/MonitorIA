@@ -4,6 +4,7 @@ import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
+import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4} from "@/src/pdv-legal/sale-clip-recovery";
 import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 
 export const runtime="nodejs";
@@ -66,16 +67,28 @@ export async function GET(request:NextRequest){
     });
     if(insert.error)return unavailable();
   }
-  // A crashed Agent must not hold a receipt forever. Only expired claims are
-  // returned to the queue; ready objects are immutable and never reclamed.
-  await admin.from("pdv_sale_clips").update({status:"retry",claim_token:null,lease_expires_at:null,
-    next_attempt_at:nowIso,updated_at:nowIso,error_code:"lease_expired"})
+  // Never immediately retry an expired lease. Preserve the old token until
+  // expiry and condition updates on the exact attempt, so an ACK cannot race
+  // with recovery. The original 5-minute APK lease contract stays unchanged.
+  const expiredClaims=await admin.from("pdv_sale_clips").select("id,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .eq("status","claimed").lt("lease_expires_at",nowIso).lt("attempts",5);
+    .in("camera_id",validIds).eq("status","claimed").lt("lease_expires_at",nowIso).limit(64);
+  if(expiredClaims.error)return unavailable();
+  for(const old of expiredClaims.data??[]){
+    const exhausted=Number(old.attempts)>=PDV_NORMAL_CLIP_ATTEMPTS;
+    const released=await admin.from("pdv_sale_clips").update({
+      status:exhausted?"unavailable":"retry",claim_token:null,lease_expires_at:null,
+      next_attempt_at:new Date(now+pdvClipRetryDelayMs(Number(old.attempts))).toISOString(),
+      updated_at:nowIso,error_code:exhausted?"retry_exhausted":"lease_expired",
+    }).eq("id",old.id).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
+      .eq("status","claimed").eq("attempts",old.attempts).lt("lease_expires_at",nowIso);
+    if(released.error)return unavailable();
+  }
+  // An upload-signing failure can also exhaust the ordinary budget.
   await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
     updated_at:nowIso,error_code:"retry_exhausted"})
-    .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .eq("status","claimed").lt("lease_expires_at",nowIso).gte("attempts",5);
+    .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
+    .in("status",["pending","retry"]).gte("attempts",PDV_NORMAL_CLIP_ATTEMPTS);
   // Video ring is finite. Fail closed rather than retrying source timestamps
   // which have already been pruned, even if earlier retries were admitted.
   await admin.from("pdv_sale_clips").update({
@@ -87,18 +100,44 @@ export async function GET(request:NextRequest){
   const pending=await admin.from("pdv_sale_clips")
     .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .in("status",["pending","retry"]).lte("next_attempt_at",nowIso)
+    .in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
     .order("requested_start_at",{ascending:true}).limit(8);
   if(pending.error||!pending.data)return unavailable();
-  for(const item of pending.data){
+  const isAuthorized=(item:typeof pending.data[number])=>authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
+  const candidates=pending.data.filter(isAuthorized);
+  // A finalized local MP4 can survive the 35-minute source ring. Only the
+  // PDV Android channel may re-attempt an old, already uploaded object.
+  // New sales always go first; never reset attempts or fabricate a ready clip.
+  if(!candidates.length&&agent.androidMode==="pdv"){
+    const recovery=await admin.from("pdv_sale_clips")
+      .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
+      .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
+      .eq("status","unavailable").in("error_code",["retry_exhausted","source_expired_before_capture"])
+      .gte("attempts",1).lt("attempts",PDV_UPLOADED_CLIP_ATTEMPTS)
+      .gte("requested_start_at",new Date(now-PDV_UPLOADED_RECOVERY_WINDOW_MS).toISOString())
+      .lte("next_attempt_at",nowIso).gt("expires_at",nowIso)
+      .order("requested_start_at",{ascending:false}).limit(4);
+    if(recovery.error)return unavailable();
+    for(const item of recovery.data??[]){
+      if(!isAuthorized(item))continue;
+      const path=agent.organizationId+"/"+item.camera_id+"/"+item.id+".mp4";
+      const uploaded=await admin.storage.from(bucket).info(path);
+      if(!uploaded.error&&recoverableUploadedMp4(uploaded.data)){candidates.push(item);break;}
+      // Avoid hammering storage for an object that was never uploaded.
+      await admin.from("pdv_sale_clips").update({next_attempt_at:new Date(now+10*60000).toISOString()})
+        .eq("id",item.id).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
+        .eq("status","unavailable").eq("attempts",item.attempts).lte("next_attempt_at",nowIso);
+    }
+  }
+  for(const item of candidates){
     if(!authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&
       a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase()))continue;
     const claimToken=randomUUID(),lease=new Date(now+5*60000).toISOString();
     const claimed=await admin.from("pdv_sale_clips").update({status:"claimed",claim_token:claimToken,
       lease_expires_at:lease,attempts:Number(item.attempts)+1,updated_at:nowIso})
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-      .eq("id",item.id).eq("status",item.status).eq("attempts",item.attempts)
+      .eq("id",item.id).eq("status",item.status).eq("attempts",item.attempts).lte("next_attempt_at",nowIso).gt("expires_at",nowIso)
       .select("id").maybeSingle();
     if(claimed.error||!claimed.data)continue;
     const storagePath=agent.organizationId+"/"+item.camera_id+"/"+item.id+".mp4";
@@ -108,9 +147,9 @@ export async function GET(request:NextRequest){
         agent.organizationId+"/"+item.camera_id+"/"+item.id+".jpg",{upsert:true}),
     ]);
     if(signed.error||!signed.data?.signedUrl||preview.error||!preview.data?.signedUrl){
-      await admin.from("pdv_sale_clips").update({status:"retry",claim_token:null,
-        lease_expires_at:null,next_attempt_at:new Date(now+60000).toISOString(),
-        error_code:"sign_failed",updated_at:nowIso}).eq("id",item.id).eq("claim_token",claimToken);
+      await admin.from("pdv_sale_clips").update({status:item.status==="unavailable"?"unavailable":"retry",claim_token:null,
+        lease_expires_at:null,next_attempt_at:new Date(now+pdvClipRetryDelayMs(Number(item.attempts)+1)).toISOString(),
+        error_code:item.status==="unavailable"?"retry_exhausted":"sign_failed",updated_at:nowIso}).eq("id",item.id).eq("claim_token",claimToken);
       return response({ok:false,error:"storage_unavailable"},503);
     }
     const durationSeconds=(Date.parse(item.requested_end_at)-Date.parse(item.requested_start_at))/1000;
