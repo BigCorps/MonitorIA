@@ -32,9 +32,9 @@ export async function installMosaicDatabaseFixture(db: PGlite) {
       reasoning_tokens integer, estimated_cost_usd numeric, analysis_plan_code text, metadata jsonb);
     grant select, insert, update, delete on all tables in schema public to service_role;
   `);
-  const migration = await readFile(new URL("../../supabase/migrations/20261125193000_vip_mosaic_pilot.sql", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../../supabase/migrations/20261129014231_vip_mosaic_pilot.sql", import.meta.url), "utf8");
   await db.exec(migration);
-  for (const file of ["20261125194000_vip_mosaic_pairing.sql", "20261125194500_vip_mosaic_group_registration.sql", "20261126162539_vip_mosaic_configuration.sql", "20261126164949_vip_mosaic_evidence.sql"]) {
+  for (const file of ["20261129014232_vip_mosaic_pairing.sql", "20261129014234_vip_mosaic_group_registration.sql", "20261129014236_vip_mosaic_configuration.sql", "20261129014238_vip_mosaic_evidence.sql"]) {
     await db.exec(await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8"));
   }
 }

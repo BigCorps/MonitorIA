@@ -62,6 +62,6 @@ export async function installMosaicPublicationFixture(db: PGlite) {
     shared.indexOf("revoke all on function public.complete_agent_analysis_job")));
   await db.exec(await migration("20260802002206_retention_event_and_asset_triggers.sql"));
   await db.exec(await migration("20260802002229_retention_job_reclassification.sql"));
-  await db.exec(await migration("20261126170951_vip_mosaic_publication.sql"));
-  await db.exec(await migration("20261126234635_vip_mosaic_operational_delivery.sql"));
+  await db.exec(await migration("20261129014240_vip_mosaic_publication.sql"));
+  await db.exec(await migration("20261129014241_vip_mosaic_operational_delivery.sql"));
 }

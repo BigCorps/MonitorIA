@@ -214,7 +214,7 @@ os cenários que dispensam um VMS físico.
 - `agent/native/vip-mosaic/capture-preview.cpp` e `scripts/build-vip-mosaic-preview.ps1` preparam uma prévia escolhida e autorizada na sessão gráfica Windows. Ela mantém a imagem em memória e requer compilação e teste nativos.
 - `agent/src/vip-mosaic/recording-buffer.ts` mantém segmentos locais completos, com limites de bytes, idade e quantidade. O renderizador mantém o segmento durante o recorte e recebe somente intervalos de câmeras cuja identidade foi verificada.
 - `src/vision/vip-mosaic.ts` monta lotes, reserva uma chamada via adaptador, valida slots e separa recibo de rateio. `vip-mosaic-provider.ts` implementa o transporte OpenAI e DeepInfra, usando o modelo de visão VIP configurado. O teste usa respostas HTTP simuladas. O worker ainda precisa ligar o carregador de evidências, a reserva e a persistência ao backend.
-- A migração `20261125193000_vip_mosaic_pilot.sql` e a página interna de Mosaico preparam configuração e orçamento do piloto. A migração foi exercitada em banco descartável.
+- A migração `20261129014231_vip_mosaic_pilot.sql` e a página interna de Mosaico preparam configuração e orçamento do piloto. A migração foi exercitada em banco descartável.
 
 ## Validação integrada com o simulador
 
