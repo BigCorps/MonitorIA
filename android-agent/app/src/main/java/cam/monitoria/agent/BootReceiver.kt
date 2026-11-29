@@ -16,7 +16,10 @@ import android.content.pm.PackageManager
 class BootReceiver:BroadcastReceiver() {
     override fun onReceive(context:Context,intent:Intent) {
         if(intent.action!=Intent.ACTION_BOOT_COMPLETED)return
-        if(!BootState.refresh(context,broadcast=true))return
+        val changed=BootState.refresh(context,broadcast=true)
+        // A genuine BOOT_COMPLETED is sufficient in the PDV channel, even if
+        // BOOT_COUNT was unavailable or the Activity already refreshed it.
+        if(!changed && !BuildConfig.PDV_CHANNEL)return
         val manager=context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(android.app.NotificationChannel(
             CameraService.CHANNEL,"Monitoramento privado",NotificationManager.IMPORTANCE_LOW))
@@ -37,6 +40,17 @@ class BootReceiver:BroadcastReceiver() {
         val hasNotifications=context.checkSelfPermission(
             Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
         if(canResume && safeForThisVersion && hasNotifications) {
+            // Retain the prior opt-in across reboot. Supervisor may recover a
+            // startup interrupted before CameraService reaches onStartCommand.
+            if(BuildConfig.PDV_CHANNEL && prefs.getBoolean("processRecoveryEnabled",false) &&
+                prefs.getBoolean("processRecoveryArmed",false) &&
+                prefs.getString("processRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME){
+                runCatching {
+                    check(prefs.edit().putBoolean("requested",true).commit())
+                    RecoverySupervisorState.prepareBoot(context)
+                    context.startForegroundService(Intent(context,RecoverySupervisorService::class.java))
+                }
+            }
             val started=runCatching {
                 context.startForegroundService(Intent(context,CameraService::class.java)
                     .setAction(CameraService.BOOT_RESUME_ACTION))

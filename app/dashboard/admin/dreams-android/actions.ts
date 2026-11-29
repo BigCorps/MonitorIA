@@ -65,3 +65,37 @@ export async function issueDreamsAndroidPairingCode(
   return {status:"issued",code,expiresAt:expiration,message:
     "Código emitido por 15 minutos. Ele só poderá ser consumido depois do corte controlado da VM, sem alterar automaticamente o Agent Linux."};
 }
+
+// Commands are limited to the already approved physical pilot. Never accept
+// organization/agent IDs, a script, URL or arbitrary argument from the form.
+export async function issueDreamsAndroidRecoveryCommand(
+  _previous:{message:string},form:FormData
+):Promise<{message:string}>{
+  const operator=await requireInternalOperator();
+  const kind=String(form.get("kind")??"");
+  if(!["diagnostics","restart_capture","recover_video","economy_on","economy_auto"].includes(kind))
+    return {message:"Comando inválido."};
+  if(!androidPilotEnabled())return {message:"Piloto Android desativado."};
+  const db=createAdminClient();
+  const {organizationId,siteId,cameraId,androidAgentId}=DREAMS_ANDROID_SCOPE;
+  const [agent,policy]=await Promise.all([
+    db.from("agents").select("id,status,version,metadata").eq("id",androidAgentId).eq("organization_id",organizationId)
+      .eq("site_id",siteId).eq("android_private",true).neq("status","disabled").maybeSingle(),
+    db.from("android_agent_project_authorizations").select("enabled,expires_at,maximum_cameras,camera_ids")
+      .eq("organization_id",organizationId).eq("site_id",siteId).maybeSingle(),
+  ]);
+  if(agent.error||policy.error||!agent.data||agent.data.version!=="0.2.23-private"||
+    agent.data.metadata?.remoteRecoveryEnabled!==true||policy.data?.enabled!==true||
+    !(Date.parse(policy.data.expires_at??"")>Date.now())||policy.data.maximum_cameras!==1||
+    !Array.isArray(policy.data.camera_ids)||policy.data.camera_ids.length!==1||policy.data.camera_ids[0]!==cameraId)
+    return {message:"Aguardando APK 0.2.23 e autorização local de recuperação remota."};
+  const now=new Date();
+  const scope={organization_id:organizationId,site_id:siteId,agent_id:androidAgentId};
+  const expired=await db.from("android_recovery_commands").update({status:"expired"}).match(scope)
+    .in("status",["queued","delivered"]).lte("expires_at",now.toISOString());
+  if(expired.error)return {message:"Fila de comandos indisponível."};
+  const {error}=await db.from("android_recovery_commands").insert({...scope,kind,issued_by:operator.id,
+    expires_at:new Date(now.getTime()+5*60_000).toISOString()});
+  if(error)return {message:"Já existe comando pendente ou a fila está indisponível. Nenhum comando adicional emitido."};
+  return {message:"Comando enfileirado por 5 minutos. Atualize a página para acompanhar a confirmação; não significa que a captura já voltou."};
+}

@@ -10,6 +10,8 @@ import java.util.UUID
 
 class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->Boolean,private val checkpoint:(JSONObject)->Boolean):CaptureWindow {
     private val detector=FrameDetector()
+    @Volatile internal var lastProcessedFrame=0L; private set
+    @Volatile internal var processedFrames=0L; private set
     private val wallAnchor=System.currentTimeMillis()
     private val monotonicAnchor=android.os.SystemClock.elapsedRealtime()
     private val session=config.getString("captureSessionId").also {require(it.matches(Regex("[a-fA-F0-9-]{36}")))}
@@ -34,7 +36,9 @@ class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->B
         try {
             val colors=IntArray(320*180);bitmap.getPixels(colors,0,320,0,0,320,180)
             val gray=ByteArray(colors.size){i-> val c=colors[i];(((c shr 16 and 255)*77+(c shr 8 and 255)*150+(c and 255)*29) shr 8).toByte()}
-            val motion=detector.frame(gray,now,ignore) ?: return
+            val motion=detector.frame(gray,now,ignore)
+            lastProcessedFrame=now;processedFrames++
+            if(motion==null)return
             val threshold=config.optDouble("motionStartThreshold",6.0).coerceIn(1.0,100.0)
             if(start==null){
                 consecutive=if(motion>=threshold)consecutive+1 else 0
@@ -64,5 +68,5 @@ class EventWindow(private val config:JSONObject,private val emit:(JSONObject)->B
         if(!emit(payload(reason,now)))return false
         start=null;peak=null;end=null;eventId=UUID.randomUUID().toString();lastClosed=now;consecutive=0;quiet=0;return true
     }
-    @Synchronized override fun discontinuity(now:Long){close("stream_interrupted",now);detector.reset();consecutive=0}
+    @Synchronized override fun discontinuity(now:Long){close("stream_interrupted",now);detector.reset();lastProcessedFrame=0L;consecutive=0}
 }
