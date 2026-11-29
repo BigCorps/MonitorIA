@@ -14,6 +14,17 @@ internal object ProcessRecoveryPolicy {
         enabled && armed && requested && approvedVersion.isNotBlank() &&
             approvedVersion == currentVersion && hasPairing && hasSource
 
+    /** PDV: bounded delay, never a terminal failure after a crash budget. */
+    fun nextContinuousAttempt(now:Long,previousStart:Long,previousCount:Int):Attempt? {
+        if(now<0L)return null
+        val count=if(previousStart<0L||now<previousStart||now-previousStart>=WINDOW_MS)1
+            else (previousCount.coerceIn(0,1000000)+1).coerceAtMost(1000000)
+        return Attempt(now,count)
+    }
+    fun retryDelayMs(count:Int):Long=when(count.coerceAtLeast(1)){
+        1->0L;2->10_000L;3->30_000L;4->60_000L;5->180_000L;else->300_000L
+    }
+
     fun nextAttempt(now: Long, previousStart: Long, previousCount: Int): Attempt? {
         if (now < 0L) return null
         if (previousStart < 0L || now < previousStart ||

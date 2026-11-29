@@ -378,10 +378,11 @@ class MainActivity:Activity(){
         }
         layout.addView(autoRestart)
         layout.addView(CheckBox(this).apply {
-            text="Recuperar o serviço se o Android encerrar o Agent inesperadamente (até 3 tentativas em 15 minutos)"
+            text=if(BuildConfig.PDV_CHANNEL) "Recuperar automaticamente o Agent enquanto autorizado (tentativas com intervalo progressivo)" else "Recuperar o serviço se o Android encerrar o Agent inesperadamente (até 3 tentativas em 15 minutos)"
             isChecked=autoPreferences.getBoolean("processRecoveryEnabled",false) &&
                 autoPreferences.getString("processRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
             setOnCheckedChangeListener {_,checked->
+                if(BuildConfig.PDV_CHANNEL && !checked)RecoverySupervisorState.disarm(this@MainActivity)
                 autoPreferences.edit().putBoolean("processRecoveryEnabled",checked)
                     .putString("processRecoveryApprovedVersion",if(checked)BuildConfig.VERSION_NAME else "")
                     .putBoolean("processRecoveryArmed",false).commit()
@@ -476,6 +477,7 @@ class MainActivity:Activity(){
      */
     private fun pauseForBinding(whenStopped:()->Unit){
         // Explicit operator pause must prevent an unintended restart on power-up.
+        if(BuildConfig.PDV_CHANNEL)RecoverySupervisorState.disarm(this)
         getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("autoResumeArmed",false)
             .putBoolean("processRecoveryArmed",false).commit()
         val wasRunning=stopService(Intent(this,CameraService::class.java))

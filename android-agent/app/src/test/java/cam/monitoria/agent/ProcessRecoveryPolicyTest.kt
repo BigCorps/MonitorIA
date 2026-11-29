@@ -20,6 +20,15 @@ class ProcessRecoveryPolicyTest {
         assertFalse(allowed(source=false))
     }
 
+    @Test fun pdvRecoveryNeverExhaustsAndDelayIsBounded(){
+        var a=ProcessRecoveryPolicy.nextContinuousAttempt(1000L,-1L,0)!!
+        repeat(100) { a=ProcessRecoveryPolicy.nextContinuousAttempt(a.windowStartedAt+1000L,a.windowStartedAt,a.count)!! }
+        assertEquals(101,a.count)
+        assertEquals(300_000L,ProcessRecoveryPolicy.retryDelayMs(a.count))
+        assertEquals(1,ProcessRecoveryPolicy.nextContinuousAttempt(a.windowStartedAt+ProcessRecoveryPolicy.WINDOW_MS,a.windowStartedAt,a.count)!!.count)
+        assertEquals(0L,ProcessRecoveryPolicy.retryDelayMs(1))
+        assertEquals(10_000L,ProcessRecoveryPolicy.retryDelayMs(2))
+    }
     @Test fun crashLoopIsBoundedAndWindowExpires() {
         val a=ProcessRecoveryPolicy.nextAttempt(1000L,-1L,0)!!
         val b=ProcessRecoveryPolicy.nextAttempt(2000L,a.windowStartedAt,a.count)!!
