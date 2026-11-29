@@ -200,6 +200,7 @@ export function mountGroupEditor(key: string, editor: {
       fixedTarget = reference ? { ...reference, groupId: pending.groupId, revision: pending.revision } : undefined;
       fixedConsent.checked = false;
       pending = undefined;
+      if (document.body.hasAttribute("data-vip-desktop")) document.body.dataset.desktopStep = "4";
       message.textContent = "Grupo confirmado. A origem de cada quadro será verificada antes do monitoramento.";
     } catch {
       message.textContent = "A confirmação ficou pendente. Tente novamente para enviar o mesmo grupo.";

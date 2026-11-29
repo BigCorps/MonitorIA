@@ -41,7 +41,7 @@ child.stdout.on("data", (chunk) => {
       return;
     }
     opened = true;
-    const editor = spawn(edge, [`--app=${address}`, `--user-data-dir=${editorProfile}`, "--no-first-run"],
+    const editor = spawn(edge, [`--app=${address}`, `--user-data-dir=${editorProfile}`, "--no-first-run", "--force-renderer-accessibility"],
       { detached: true, stdio: "ignore", windowsHide: true });
     editor.on("spawn", () => { editorOpened = true; });
     editor.on("error", () => child.kill());

@@ -174,7 +174,7 @@ async function configure(request, reply, session) {
 }
 
 const [editor, html] = await Promise.all([
-  packaged ? readFile(new URL("./editor.js", import.meta.url)) : import("esbuild").then(async ({ build }) => {
+  packaged ? readFile(new URL("./desktop.js", import.meta.url)) : import("esbuild").then(async ({ build }) => {
     const { outputFiles } = await build({ entryPoints: [fileURLToPath(new URL("./simulator.ts", import.meta.url))],
       platform: "browser", bundle: true, write: false });
     return outputFiles[0].contents;
@@ -182,19 +182,16 @@ const [editor, html] = await Promise.all([
   readFile(new URL("./index.html", import.meta.url)),
 ]);
 
-const desktopHtml = packaged ? html.toString("utf8")
-  .replace("</head>", '<link rel="icon" href="/monitoria.ico"></head>')
-  .replace("<body>", "<body data-vip-desktop>")
-  .replace("<title>Simulador do MonitorIA VIP Mosaico</title>", "<title>MonitorIA VIP Mosaico</title>")
-  .replace("<h1>MonitorIA VIP · Simulador de DVR/VMS</h1>", "<h1>MonitorIA VIP Mosaico</h1>")
-  .replace("Use o simulador ou abra uma imagem salva pela prévia de captura.", "Autorize a janela e confira cada quadro antes de iniciar.")
-  : html;
-const files = new Map([
-  ["/", ["text/html; charset=utf-8", desktopHtml]],
-  ["/simulador", ["text/html; charset=utf-8", html]],
-  ["/simulator.js", ["text/javascript; charset=utf-8", editor]],
-]);
-if (packaged) files.set("/monitoria.ico", ["image/x-icon", await readFile(new URL("./monitoria.ico", import.meta.url))]);
+const files = new Map([["/", ["text/html; charset=utf-8", html]]]);
+if (packaged) {
+  files.set("/desktop.js", ["text/javascript; charset=utf-8", editor]);
+  for (const [name, type] of [["monitoria.ico", "image/x-icon"], ["logo.png", "image/png"], ["desktop.css", "text/css; charset=utf-8"]]) {
+    files.set(`/${name}`, [type, await readFile(new URL(`./${name}`, import.meta.url))]);
+  }
+} else {
+  files.set("/simulador", ["text/html; charset=utf-8", html]);
+  files.set("/simulator.js", ["text/javascript; charset=utf-8", editor]);
+}
 const server = createServer((request, response) => {
   const host = `127.0.0.1:${server.address().port}`;
   if (request.headers.host !== host) { response.writeHead(403).end(); return; }

@@ -10,7 +10,10 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (part) 
 const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(v, high));
 const label = (index: number) => `Câmera ${String(index + 1).padStart(2, "0")}`;
 
-export function mountMosaicEditor(simulator: HTMLCanvasElement) {
+export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
+  const advance = (step: number) => {
+    if (document.body.hasAttribute("data-vip-desktop")) document.body.dataset.desktopStep = String(step);
+  };
   const get = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const localOrigin = location.protocol === "http:" && location.hostname === "127.0.0.1";
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -29,7 +32,9 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     function showEditor() {
       form.hidden = true;
       setup.hidden = false;
+      advance(1);
       message.textContent = "Instalação pareada. Autorize a janela do DVR para configurar o mosaico.";
+      if (needsPairing) pairing.hidden = true;
     }
     if (needsPairing) {
       setup.hidden = true;
@@ -38,7 +43,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
         method: "POST",
         headers: { "X-MonitorIA-Editor-Key": key },
         signal: AbortSignal.timeout(5000),
-      }).then((response) => { if (response.ok) showEditor(); }).catch(() => undefined);
+      }).then((response) => { if (response.ok && setup.hidden) showEditor(); }).catch(() => undefined);
     }
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -297,6 +302,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       launch.disabled = true;
       try {
         if (!(await requestCapture("/start-capture")).ok) throw new Error();
+        advance(2);
         message.textContent = "Selecione e autorize a janela no aplicativo de captura. Depois, use a imagem da janela aqui.";
       } catch {
         message.textContent = "Não foi possível abrir a captura de janela.";
@@ -316,6 +322,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
         const image = await createImageBitmap(await response.blob());
         try {
           if (pending === pendingImage && takeImage(image, image.width, image.height)) {
+            advance(3);
             liveGeneration = generation;
             liveSequence = response.headers.get("X-MonitorIA-Capture-Sequence");
             groupEditor?.sync();
@@ -327,11 +334,11 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     });
   }
 
-  get("editor-use-simulator").addEventListener("click", () => {
+  if (simulator) get("editor-use-simulator").addEventListener("click", () => {
     pendingImage++;
     takeImage(simulator, simulator.width, simulator.height);
   });
-  get<HTMLInputElement>("editor-open-image").addEventListener("change", async (event) => {
+  get<HTMLInputElement>("editor-open-image")?.addEventListener("change", async (event) => {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";

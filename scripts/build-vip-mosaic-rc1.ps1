@@ -10,7 +10,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows) { throw "VIP RC.1 requires Windows and PowerShell 7." }
 if ($Phase -eq "sign" -and ($env:GITHUB_REPOSITORY -cne "BigCorps/MonitorIA" -or
     $env:MONITORIA_PRIVATE_RUN -cne "true" -or $env:GITHUB_ACTIONS -cne "true" -or
-    $env:GITHUB_REF -cne "refs/heads/codex/vip-mosaic-rc2-desktop" -or
+    $env:GITHUB_REF -cne "refs/heads/codex/vip-mosaic-rc3-desktop" -or
     $env:GITHUB_ACTOR -cne "BigCorps" -or $env:GITHUB_TRIGGERING_ACTOR -cne "BigCorps" -or
     $env:RUNNER_ENVIRONMENT -cnotin @("github-hosted", "self-hosted"))) {
   throw "VIP RC.1 signing requires the authorized runner in the private repository."
@@ -113,7 +113,7 @@ try {
   }
   Write-Output 'VIP_RC1 phase=release_manifest'
   [ordered]@{
-    version = "1.0.0-rc.2"
+    version = "1.0.0-rc.3"
     sourceCommit = if ($env:VIP_TRANSFER_SOURCE) { $env:VIP_TRANSFER_SOURCE } else { (git rev-parse HEAD).Trim() }
     file = "MonitorIA-VIP-Setup.exe"
     sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
