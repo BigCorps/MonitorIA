@@ -33,8 +33,8 @@ Catálogo verificado em produção em 5/10/2026:
 
 | Plano | Código | Mensal | Histórico | Imagens | Vídeo preservado |
 |---|---|---:|---:|---:|---|
-| Econômico | `basic` | R$ 39,90 | 365 dias | 1 | não |
-| Equilibrado | `standard` | R$ 79,90 | 365 dias | 2 | não |
+| Econômico | `basic` | R$ 39,90 | 365 dias | 1 | 3 dias |
+| Equilibrado | `standard` | R$ 79,90 | 365 dias | 2 | 7 dias |
 | Detalhado | `intensive` | R$ 149,90 | 365 dias | 3 | sim, até 310 s, retenção 30 dias |
 
 A gravação contínua permanece local. O vídeo preservado é evidência do acontecimento, não uma cópia contínua da câmera.
@@ -118,7 +118,7 @@ Catálogo verificado em produção em 5/10/2026:
 
 ## 4.4 Evidência em vídeo
 
-O modo Detalhado preserva o vídeo do acontecimento quando disponível no pipeline, com teto atual de 310 segundos e retenção contratual de 30 dias. O detalhe do acontecimento pode reproduzir e baixar o `preserved_clip`.
+Os três planos preservam o vídeo do acontecimento quando disponível em câmeras conectadas, com teto atual de 310 segundos e retenção de 3 dias no Econômico, 7 dias no Equilibrado e 30 dias no Detalhado. As permissões específicas de integração PDV permanecem restritas ao Detalhado e aos gates existentes. O detalhe do acontecimento pode reproduzir e baixar o `preserved_clip`.
 
 ## 4.5 IA VIP
 

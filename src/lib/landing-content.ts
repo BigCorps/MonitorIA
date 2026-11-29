@@ -98,7 +98,7 @@ export const landingPlans = [
     history: "1 ano",
     images: "1 imagem de cada acontecimento",
     imageDetail: "o momento principal",
-    clip: null,
+    clip: "Trecho do acontecimento em vídeo, quando disponível, por até 3 dias",
   },
   {
     code: "standard",
@@ -109,7 +109,7 @@ export const landingPlans = [
     history: "1 ano",
     images: "2 imagens de cada acontecimento",
     imageDetail: "começo e momento principal",
-    clip: null,
+    clip: "Trecho do acontecimento em vídeo, quando disponível, por até 7 dias",
   },
   {
     code: "intensive",

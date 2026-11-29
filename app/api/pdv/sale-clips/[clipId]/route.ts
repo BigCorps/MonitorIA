@@ -28,11 +28,11 @@ export async function GET(request:Request,{params}:{params:Promise<{clipId:strin
    admin.from("pdv_legal_camera_bindings").select("camera_id").eq("organization_id",org.id)
     .eq("branch_code",clip.branch_code).eq("terminal_id",clip.terminal_id).eq("camera_id",clip.camera_id)
     .eq("zone_id",clip.zone_id).eq("status","draft").maybeSingle(),
-   admin.from("camera_entitlements").select("monitoring_allowed,clip_enabled,capture_ends_at")
+   admin.from("camera_entitlements").select("monitoring_allowed,plan_code,clip_enabled,capture_ends_at")
     .eq("organization_id",org.id).eq("camera_id",clip.camera_id).maybeSingle(),
   ]);
   if(sale.error||binding.error||entitlement.error||!sale.data||!binding.data||
-     entitlement.data?.monitoring_allowed!==true||entitlement.data?.clip_enabled!==true||
+     entitlement.data?.monitoring_allowed!==true||entitlement.data?.plan_code!=="intensive"||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
   // Same authorization as playback: download does not expose media or
   // redirect to a public bucket. The storage signer sets attachment headers.

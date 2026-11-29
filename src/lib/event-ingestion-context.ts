@@ -76,7 +76,7 @@ export function applyEffectivePlanToFrozenContext(
       clipEnabled:
         typeof snapshot?.clipEnabled === "boolean"
           ? snapshot.clipEnabled
-          : input.planCode === "intensive" && context.retention.clipEnabled,
+          : input.planCode === context.planCode && context.retention.clipEnabled,
       clipDurationSeconds: nullableBoundedInteger(
         snapshot?.clipDurationSeconds ?? context.retention.clipDurationSeconds,
         5,
