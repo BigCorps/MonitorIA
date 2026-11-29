@@ -29,8 +29,10 @@ export async function readVipMosaicConfiguration(request: Request, backend: Conf
     });
     if (result.error) return reply(503, { ok: false });
     if (!result.data) return reply(403, { ok: false });
+    const configuration = result.data as { setupOnly?: boolean };
     return reply(200, { ok: true, configuration: {
-      ...(result.data as object), fixedPilotApproved: backend.fixedPilotApproved?.(proof.agentId) === true,
+      ...configuration,
+      fixedPilotApproved: configuration.setupOnly !== true && backend.fixedPilotApproved?.(proof.agentId) === true,
     } });
   } catch {
     return reply(503, { ok: false });

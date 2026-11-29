@@ -22,7 +22,7 @@ export async function issueVipMosaicPairingCode(_previous: VipPairingState, form
   const now = new Date().toISOString();
   const [location, pilot, installation, standardCode, existingLink] = await Promise.all([
     db.from("sites").select("id").eq("id", site).eq("organization_id", organization).maybeSingle(),
-    db.from("vip_mosaic_pilots").select("project_id,ends_at").eq("organization_id", organization)
+    db.from("vip_mosaic_pilots").select("project_id,ends_at,setup_site_id").eq("organization_id", organization)
       .eq("enabled", true).lte("starts_at", now).gt("ends_at", now).maybeSingle(),
     db.from("agents").select("id").eq("site_id", site).neq("status", "disabled").limit(1).maybeSingle(),
     db.from("agent_pairing_codes").select("site_id").eq("site_id", site).gt("expires_at", now)
@@ -38,7 +38,8 @@ export async function issueVipMosaicPairingCode(_previous: VipPairingState, form
   }
   const { data: project, error: projectError } = await db.from("vip_projects").select("id")
     .eq("id", pilot.data.project_id).eq("organization_id", organization)
-    .in("status", ["trial_running", "active"]).maybeSingle();
+    .in("status", pilot.data.setup_site_id === site ? ["installing", "trial_running", "active"] : ["trial_running", "active"])
+    .maybeSingle();
   if (projectError || !project) return { error: "O projeto VIP precisa estar ativo ou em teste." };
 
   const expiresAt = new Date(Math.min(Date.now() + 15 * 60_000, Date.parse(pilot.data.ends_at))).toISOString();
