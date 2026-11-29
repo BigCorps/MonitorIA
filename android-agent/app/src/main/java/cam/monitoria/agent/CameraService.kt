@@ -464,13 +464,15 @@ class CameraService:Service() {
         for(config in configs){val id=config.getString("id");val live=lanes[id]?.source
             val real=live?.lastFrame?.let {it>0&&now-it<15_000}==true
             val detectorHealthy=lanes[id]?.ordinary?.lastProcessedFrame?.let {it>0 && now-it<15_000L}==true
-            cameraStatuses[id]=JSONObject().put("status",if(real)"online" else "offline").put("metadata",JSONObject().put("continuousMonitoring",real).put("sourceProtocol",when {
+            val monitoringHealthy=real && (!BuildConfig.PDV_CHANNEL || detectorHealthy)
+            cameraStatuses[id]=JSONObject().put("status",if(monitoringHealthy)"online" else "offline").put("metadata",JSONObject().put("continuousMonitoring",monitoringHealthy).put("sourceProtocol",when {
                 rtmpPeers.has(id) -> "rtmp_local"
                 RtmpPlaybackTarget.parse(local.optString(id))!=null -> "rtmp_pull"
                 else -> "rtsp_local"
             }).put("captureMode",if(lanes[id]?.window is CombinedCaptureWindow && PdvCapturePolicy.valid(config,System.currentTimeMillis()))"pdv_temporal" else "ordinary").put("temporalSampleIntervalMs",lanes[id]?.window?.intervalMs?:1000).put("temporalTimingVerified",false).put("temporalCoverageState",lanes[id]?.window?.coverageState?:"paused").put("framesObserved",live?.framesObserved?:0).put("detectorHealthy",detectorHealthy).put("detectorProcessedFrames",lanes[id]?.ordinary?.processedFrames?:0).put("detectorAgeSeconds",ageSeconds(lanes[id]?.ordinary?.lastProcessedFrame?:0L)).put("videoRecorderState",live?.videoState()?:"offline").put("activeProfileVersion",config.optInt("activeProfileVersion")).put("planCode",config.optString("plan")))
         }
-        val healthy=lanes.values.count {it.source?.lastFrame?.let {t->t>0&&now-t<15_000}==true}
+        val healthy=lanes.values.count {lane->lane.source?.lastFrame?.let {t->t>0&&now-t<15_000}==true &&
+            (!BuildConfig.PDV_CHANNEL || (lane.ordinary.lastProcessedFrame>0 && now-lane.ordinary.lastProcessedFrame<15_000L))}
         val recording=lanes.values.count { it.source?.videoState()=="recording" }
         val hasAllowed=configs.any {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")}
         val hasLocalSource=configs.any { local.has(it.optString("id")) }
@@ -669,6 +671,10 @@ class CameraService:Service() {
                 .put("videoRetryInSeconds",((videoPauseUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)/1000L))
                 .put("lastInternalFailure",lastInternalFailure)
                 .put("supervisorArmed",BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this))
+                .put("supervisorAgeSeconds",if(BuildConfig.PDV_CHANNEL)RecoverySupervisorState.supervisorAgeSeconds(this) else -1L)
+                .put("detectorHealthyCount",cameraStatuses.values.count {it.optJSONObject("metadata")?.optBoolean("detectorHealthy")==true})
+                .put("detectorProcessedFrames",cameraStatuses.values.sumOf {it.optJSONObject("metadata")?.optLong("detectorProcessedFrames")?:0L})
+                .put("detectorMaxAgeSeconds",cameraStatuses.values.mapNotNull {it.optJSONObject("metadata")?.optLong("detectorAgeSeconds",-1L)}.maxOrNull()?:-1L)
                 .put("videoWorkStage",if(videoEnabled())videoProgress.name() else "operator_off")
                 .put("videoWorkBusy",videoBusy.get())
                 .put("videoWorkStageAgeSeconds",

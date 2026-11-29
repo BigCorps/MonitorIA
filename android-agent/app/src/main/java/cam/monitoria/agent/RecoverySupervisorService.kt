@@ -41,6 +41,15 @@ internal object RecoverySupervisorState {
             write(c,"pulse","${BuildConfig.VERSION_NAME}|${Process.myPid()}|${SystemClock.elapsedRealtime()}|${if(restartRequested)1 else 0}")
         }
     }
+    fun supervisorPulse(c:Context){
+        runCatching {write(c,"supervisor-pulse","${BuildConfig.VERSION_NAME}|${SystemClock.elapsedRealtime()}")}
+    }
+    fun supervisorAgeSeconds(c:Context):Long=runCatching {
+        val v=file(c,"supervisor-pulse").readText().split('|')
+        val at=v.getOrNull(1)?.toLongOrNull()?:return -1L
+        val now=SystemClock.elapsedRealtime()
+        if(v.firstOrNull()!=BuildConfig.VERSION_NAME || at>now)-1L else (now-at)/1000L
+    }.getOrDefault(-1L)
     fun read(c:Context):Pulse?=runCatching {
         val v=file(c,"pulse").readText().split('|')
         if(v.size!=4 || v[0]!=BuildConfig.VERSION_NAME)return null
@@ -80,6 +89,7 @@ class RecoverySupervisorService:Service() {
             if(!RecoverySupervisorState.armed(this@RecoverySupervisorService)){stopSelf();return}
             try {
                 val now=SystemClock.elapsedRealtime()
+                RecoverySupervisorState.supervisorPulse(this@RecoverySupervisorService)
                 val pulse=RecoverySupervisorState.read(this@RecoverySupervisorService)
                 val fresh=pulse!=null && pulse.at<=now && now-pulse.at<45_000L
                 if(fresh && pulse?.restartRequested!=true){
