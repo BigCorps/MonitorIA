@@ -148,38 +148,6 @@ jobs:
             throw "$phase exit=$exit"
           }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
-      - name: Verify clean Windows install, OCR and signed uninstaller
-        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
-        run: |
-          $install = Join-Path $env:VIP_RC_WORK installed
-          $setup = Join-Path $env:VIP_RC_WORK 'release/MonitorIA-VIP-Setup.exe'
-          $process = Start-Process -FilePath $setup -PassThru -Wait -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="' + $install + '"'))
-          if ($process.ExitCode -ne 0) { throw 'VIP install failed.' }
-          $uninstaller = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe')
-          if ($uninstaller.Count -ne 1) { throw 'VIP uninstaller missing.' }
-          $signature = Get-AuthenticodeSignature -LiteralPath $uninstaller[0].FullName
-          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw 'VIP uninstaller signature invalid.' }
-          if (!(Test-Path -LiteralPath (Join-Path $install 'tools/ocr/tessdata/por.traineddata'))) { throw 'VIP OCR not installed.' }
-          $runtime = Join-Path $install runtime
-          $env:MONITORIA_VIP_PACKAGED = "1"
-          $stdout = Join-Path $env:VIP_RC_WORK desktop-smoke.txt
-          $server = Start-Process -FilePath (Join-Path $runtime node.exe) -ArgumentList @('"' + (Join-Path $runtime server.mjs) + '"') -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout
-          try {
-            $url = $null
-            for ($attempt = 0; $attempt -lt 20 -and !$url -and !$server.HasExited; $attempt++) {
-              Start-Sleep -Milliseconds 250
-              if (Test-Path -LiteralPath $stdout) { $url = ([string](Get-Content -LiteralPath $stdout -Raw)).Trim() }
-            }
-            if ($url -cnotmatch '^http://127\.0\.0\.1:[0-9]{1,5}/$') { throw 'VIP installed editor failed to start.' }
-            $page = Invoke-WebRequest -Uri $url -TimeoutSec 5
-            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'data-vip-desktop') { throw 'VIP installed editor failed to respond.' }
-          } finally {
-            if (!$server.HasExited) { Stop-Process -Id $server.Id }
-            Remove-Item Env:MONITORIA_VIP_PACKAGED -ErrorAction SilentlyContinue
-          }
-          $process = Start-Process -FilePath $uninstaller[0].FullName -PassThru -Wait -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-          if ($process.ExitCode -ne 0) { throw 'VIP uninstall failed.' }
-
       - name: Preserve verified installer for private recovery
         if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -200,7 +168,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if ($env:RECOVERY_RUN -cnotmatch '^[0-9]+$') { throw 'Invalid run ID.' }
           $run = gh api "repos/BigCorps/MonitorIA/actions/runs/$env:RECOVERY_RUN" | ConvertFrom-Json
-          if ($run.head_sha -cne $env:GITHUB_SHA -or $run.path -cne '.github/workflows/release-vip-mosaic-windows-rc1.yml' -or
+          if ($run.head_sha -cnotmatch '^[a-f0-9]{40}$' -or $run.head_branch -cne 'feature/vip-agent-mosaic-1.0.0' -or
+              $run.actor.login -cne 'BigCorps' -or $run.triggering_actor.login -cne 'BigCorps' -or $run.path -cne '.github/workflows/release-vip-mosaic-windows-rc1.yml' -or
               $run.event -cne 'workflow_dispatch' -or $run.status -cne 'completed' -or
               $run.head_repository.full_name -cne 'BigCorps/MonitorIA' -or $run.conclusion -cne 'failure') {
             throw 'Unexpected source run.'
@@ -209,13 +178,110 @@ jobs:
             "VIP_TRANSFER_SOURCE=$env:APPROVED_PUBLIC_SOURCE" >> $env:GITHUB_ENV
           }
           $releasePath = Join-Path $env:VIP_RC_WORK release
-          gh run download $env:RECOVERY_RUN --repo BigCorps/MonitorIA --name "vip-rc1-signed-$env:GITHUB_SHA" --dir $releasePath
+          gh run download $env:RECOVERY_RUN --repo BigCorps/MonitorIA --name "vip-rc1-signed-$($run.head_sha)" --dir $releasePath
           $setup = Join-Path $releasePath 'MonitorIA-VIP-Setup.exe'
           $manifest = Get-Content -LiteralPath (Join-Path $releasePath 'RELEASE-MANIFEST.json') -Raw | ConvertFrom-Json
+          $expectedSource = if ($env:VIP_TRANSFER_SOURCE) { $env:APPROVED_PUBLIC_SOURCE } else { $env:GITHUB_SHA }
+          if ($manifest.sourceCommit -cne $expectedSource -or $manifest.version -cne '1.0.0-rc.1' -or
+              (Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant() -cne $manifest.sha256) {
+            throw 'Recovered installer provenance or digest differs.'
+          }
           $signature = Get-AuthenticodeSignature -LiteralPath $setup
           if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
               $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLowerInvariant() -cne $manifest.authenticode.signerSha256) {
             throw 'Recovered Authenticode signature invalid.'
+          }
+
+      - name: Verify clean Windows install, OCR and signed uninstaller
+        if: inputs.preflight_only == false
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $install = Join-Path $env:VIP_RC_WORK installed
+          $setup = Join-Path $env:VIP_RC_WORK 'release/MonitorIA-VIP-Setup.exe'
+          $quiet = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $setupSignature = Get-AuthenticodeSignature -LiteralPath $setup
+          $server = $null
+          $stderrTask = $null
+          function Find-SignedUninstaller {
+            if (!(Test-Path -LiteralPath $install -PathType Container)) { return }
+            $files = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
+            if ($files.Count -ne 1) { return }
+            $signature = Get-AuthenticodeSignature -LiteralPath $files[0].FullName
+            if ($signature.Status -eq 'Valid' -and $signature.TimeStamperCertificate -and
+                $signature.SignerCertificate.Thumbprint -ceq $setupSignature.SignerCertificate.Thumbprint) { $files[0] }
+          }
+          try {
+            $process = Start-Process -FilePath $setup -PassThru -Wait -ArgumentList ($quiet + ('/DIR="' + $install + '"'))
+            if ($process.ExitCode -ne 0) { throw "VIP install failed. exit=$($process.ExitCode)" }
+            if (!(Find-SignedUninstaller)) { throw 'VIP signed uninstaller verification failed.' }
+            $runtime = Join-Path $install runtime
+            $tools = Join-Path $install tools
+            $data = Join-Path $tools 'ocr/tessdata'
+            foreach ($file in @('por.traineddata', 'eng.traineddata', 'configs/tsv')) {
+              if (!(Test-Path -LiteralPath (Join-Path $data $file) -PathType Leaf)) { throw 'VIP OCR payload not installed.' }
+            }
+            $pilot = Get-Content -LiteralPath (Join-Path $runtime pilot.json) -Raw | ConvertFrom-Json
+            if ($pilot.backend -cne $env:VIP_PILOT_ORIGIN) { throw 'Unexpected installed backend origin.' }
+            $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $runtime node.exe))
+            $start.ArgumentList.Add((Join-Path $runtime server.mjs))
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.Environment.Clear()
+            $variables = @{
+              SystemRoot = $env:SystemRoot
+              LOCALAPPDATA = $env:LOCALAPPDATA
+              TEMP = $env:TEMP
+              MONITORIA_VIP_PACKAGED = '1'
+              MONITORIA_VIP_EDITOR_PAIRING_ORIGIN = $pilot.backend
+              MONITORIA_VIP_CAPTURE_EXECUTABLE = Join-Path $tools 'MonitorIA-VIP-CapturePreview.exe'
+              MONITORIA_VIP_FFMPEG = Join-Path $tools ffmpeg.exe
+              MONITORIA_VIP_FFPROBE = Join-Path $tools ffprobe.exe
+              MONITORIA_VIP_OCR_EXECUTABLE = Join-Path $tools 'ocr/tesseract.exe'
+              MONITORIA_VIP_OCR_LANGUAGE = 'por+eng'
+              TESSDATA_PREFIX = $data
+            }
+            foreach ($entry in $variables.GetEnumerator()) { $start.Environment[$entry.Key] = [string]$entry.Value }
+            $server = [Diagnostics.Process]::Start($start)
+            $stderrTask = $server.StandardError.ReadToEndAsync()
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $line = $server.StandardOutput.ReadLineAsync()
+            $address = $null
+            while ($timer.ElapsedMilliseconds -lt 30000 -and !$server.HasExited) {
+              if ($line.Wait(200)) {
+                $value = $line.GetAwaiter().GetResult()
+                if ($null -eq $value) { break }
+                if (![string]::IsNullOrWhiteSpace($value)) { $address = $value; break }
+                $line = $server.StandardOutput.ReadLineAsync()
+              }
+            }
+            if ($server.HasExited) { throw "VIP installed editor exited. exit=$($server.ExitCode)" }
+            if ($address -cnotmatch '^http://127\.0\.0\.1:([0-9]{1,5})/#sessao=[A-Za-z0-9_-]{43}&parear=1&captura=1$' -or
+                ([int]$Matches[1] -lt 1 -or [int]$Matches[1] -gt 65535)) { throw 'VIP installed editor startup output missing or invalid.' }
+            $port = [int]$Matches[1]
+            $page = Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -MaximumRedirection 0 -NoProxy -TimeoutSec 5
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'data-vip-desktop') { throw 'VIP installed editor failed to respond.' }
+          } finally {
+            try {
+              if ($server) {
+                if (!$server.HasExited) { $server.Kill($true); $null = $server.WaitForExit(5000) }
+                if ($stderrTask -and $stderrTask.Wait(2000)) {
+                  $stderr = $stderrTask.GetAwaiter().GetResult()
+                  $codes = @([regex]::Matches($stderr, '\b(?:ERR_[A-Z0-9_]+|EACCES|EADDRINUSE|ENOENT|EPERM|MODULE_NOT_FOUND)\b') |
+                    ForEach-Object Value | Sort-Object -Unique | Select-Object -First 12)
+                  if ($stderr.Length) { Write-Host "VIP editor stderr_bytes=$([Text.Encoding]::UTF8.GetByteCount($stderr)) codes=$($codes -join ',')" }
+                }
+                if ($server.HasExited) { Write-Host "VIP editor final_exit=$($server.ExitCode)" }
+                $server.Dispose()
+              }
+            } finally {
+              $uninstaller = Find-SignedUninstaller
+              if ($uninstaller) {
+                $process = Start-Process -FilePath $uninstaller.FullName -PassThru -Wait -ArgumentList $quiet
+                if ($process.ExitCode -ne 0) { throw "VIP uninstall failed. exit=$($process.ExitCode)" }
+              }
+            }
           }
 
       - name: Restrict the verified package to a Downloads Draft
