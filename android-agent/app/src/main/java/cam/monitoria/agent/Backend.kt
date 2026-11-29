@@ -36,6 +36,14 @@ class Backend(private val identity:JSONObject):AgentTransport {
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
         private val completionClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
         private val controlClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+        private val pdvProbeClient=controlClient.newBuilder().connectTimeout(5,TimeUnit.SECONDS)
+            .readTimeout(8,TimeUnit.SECONDS).writeTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).build()
+        internal fun pdvProbePath(path:String):Boolean =
+            path=="/api/agent/android/config" || path=="/api/agent/heartbeat" ||
+                Regex("^/api/agent/cameras/[a-fA-F0-9-]{36}/(status|session)$").matches(path)
+        fun cancelPdvNetworkPending(){
+            if(BuildConfig.PDV_CHANNEL){client.dispatcher.cancelAll();controlClient.dispatcher.cancelAll();completionClient.dispatcher.cancelAll()}
+        }
         internal fun controlPath(path:String):Boolean =
             path=="/api/agent/android/config" || path=="/api/agent/heartbeat" ||
                 Regex("^/api/agent/cameras/[a-fA-F0-9-]{36}/(status|session)$").matches(path) ||
@@ -60,7 +68,7 @@ class Backend(private val identity:JSONObject):AgentTransport {
             val http=if(timeoutMs!=null) {
                 require(timeoutMs in 1..FiscalMediaWorkPolicy.VISUAL_POST_MAX_MS)
                 client.newBuilder().callTimeout(timeoutMs,TimeUnit.MILLISECONDS).build()
-            } else if(mediaCompletion)completionClient else if(controlPath(path))controlClient else client
+            } else if(mediaCompletion)completionClient else if(BuildConfig.PDV_CHANNEL && pdvProbePath(path))pdvProbeClient else if(controlPath(path))controlClient else client
             http.newCall(b.build()).execute().use { response ->
                 if(response.code==401) throw SecurityException("authorization_paused")
                 if(response.code==403) throw AgentOperationForbidden()
