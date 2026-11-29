@@ -1,6 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/src/lib/supabase/server";
+import { vipLeadAuthOrigin } from "@/src/lib/vip-lead-auth";
 import { normalizeNextPath } from "@/src/lib/auth";
 import { protectEntryDestination } from "@/src/protect/entry";
 import { AUTH_CANONICAL_ORIGIN } from "@/src/lib/auth-origin";
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
         ? process.env.VERCEL_ENV === "production"
           ? AUTH_CANONICAL_ORIGIN
           : protectPreviewAuthOrigin("/protect/start") ?? request.url
-        : request.url;
+        : (await vipLeadAuthOrigin(next, searchParams.get("lead_product"))) ?? request.url;
       return NextResponse.redirect(new URL(path, origin));
     }
   }

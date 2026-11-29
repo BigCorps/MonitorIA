@@ -6,6 +6,7 @@ import { createClient } from "@/src/lib/supabase/server";
 import { normalizeNextPath } from "@/src/lib/auth";
 import { AUTH_CANONICAL_ORIGIN } from "@/src/lib/auth-origin";
 import { protectPreviewAuthOrigin } from "@/src/protect/installation";
+import { vipLeadAuthOrigin } from "@/src/lib/vip-lead-auth";
 import { protectEntryDestination } from "@/src/protect/entry";
 
 /**
@@ -75,10 +76,18 @@ export async function GET(request: NextRequest) {
   const requestedNext = normalizeNextPath(
     searchParams.get("next"),
   );
+  const vipOrigin = await vipLeadAuthOrigin(requestedNext, searchParams.get("lead_product"));
   const protectOrigin = protectPreviewAuthOrigin(requestedNext);
   const protectRetry = requestedNext === "/protect/start" ? requestedNext : undefined;
+  function retry(message: string) {
+    if (!vipOrigin) return loginError(request, message, protectRetry);
+    const url = new URL(requestedNext, vipOrigin);
+    url.searchParams.set("error", message);
+    return NextResponse.redirect(url);
+  }
   function destination(path: string) {
-    return protectOrigin ? new URL(path, protectOrigin).toString() : appDestination(request, path);
+    const scopedOrigin = protectOrigin ?? vipOrigin;
+    return scopedOrigin ? new URL(path, scopedOrigin).toString() : appDestination(request, path);
   }
 
   if (providerError) {
@@ -87,19 +96,11 @@ export async function GET(request: NextRequest) {
       providerError,
     );
 
-    return loginError(
-      request,
-      "A autenticação foi cancelada ou não pôde ser concluída.",
-      protectRetry,
-    );
+    return retry("A autenticação foi cancelada ou não pôde ser concluída.");
   }
 
   if (!code) {
-    return loginError(
-      request,
-      "O link de autenticação é inválido ou expirou.",
-      protectRetry,
-    );
+    return retry("O link de autenticação é inválido ou expirou.");
   }
 
   const supabase = await createClient();
@@ -115,14 +116,12 @@ export async function GET(request: NextRequest) {
     const normalized =
       exchangeError.message.toLowerCase();
 
-    return loginError(
-      request,
+    return retry(
       protectRetry
         ? "Entre com o mesmo e-mail e senha para continuar o cadastro do Protect."
         : normalized.includes("auth_method_disabled")
         ? "Esta forma de entrar não está liberada para a sua conta. Tente outra opção da lista."
         : "Não foi possível concluir o acesso. Tente novamente.",
-      protectRetry,
     );
   }
 
@@ -157,7 +156,7 @@ export async function GET(request: NextRequest) {
       `/auth/mfa?next=${encodeURIComponent(next)}`;
 
     return NextResponse.redirect(
-      destination(mfaPath),
+      vipOrigin && !protectOrigin ? appDestination(request, mfaPath) : destination(mfaPath),
     );
   }
 

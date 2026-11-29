@@ -65,7 +65,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
     invite.redeemedBy === user.id &&
     invite.redeemedOrganizationId === organization.id
   ) {
-    redirect(continuationPath);
+    redirect(vip ? "https://vip.monitoria.cam/vip/onboarding" : continuationPath);
   }
 
   const message = firstValue(query.message);

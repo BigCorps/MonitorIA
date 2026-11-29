@@ -133,7 +133,7 @@ export async function loginLeadAccountAction(formData: FormData) {
 
 export async function createLeadAccountAction(formData: FormData) {
   const token = safeToken(formData.get("token"));
-  await requireActiveInvite(token);
+  const invite = await requireActiveInvite(token);
 
   const fullName = cleanText(formData.get("full_name"), 120);
   const email = String(formData.get("email") ?? "")
@@ -150,6 +150,9 @@ export async function createLeadAccountAction(formData: FormData) {
   }
 
   const origin = await appOrigin();
+  const callback = new URL("/auth/callback", origin);
+  callback.searchParams.set("next", `/lead/${token}`);
+  if (invite.vipProjectId) callback.searchParams.set("lead_product", "vip");
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -161,9 +164,7 @@ export async function createLeadAccountAction(formData: FormData) {
         sales_trial_invite: true,
         onboarding_source: "sales_lead_v1",
       },
-      emailRedirectTo:
-        `${origin}/auth/callback?next=` +
-        encodeURIComponent(`/lead/${token}`),
+      emailRedirectTo: callback.toString(),
     },
   });
 
