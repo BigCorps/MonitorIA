@@ -1,0 +1,456 @@
+name: MonitorIA VIP Mosaico RC.2 Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      preflight_only:
+        description: Verificar acesso e execução privada sem compilar ou assinar
+        type: boolean
+        default: true
+      prepared_manifest_sha256:
+        description: SHA-256 do pacote CMS verificado no run público autorizado
+        type: string
+        required: false
+      recovery_run_id:
+        description: Run privado com cópia protegida no mesmo runner
+        type: string
+        required: false
+      recovery_run_attempt:
+        description: Tentativa do run original que salvou a cópia local
+        type: string
+        default: '1'
+      recovery_draft_id:
+        description: ID do Draft residual, caso já tenha sido criado
+        type: string
+        required: false
+      approved_sha:
+        description: SHA privado aprovado para a campanha RC.2
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoria-vip-mosaic-windows-rc2
+  cancel-in-progress: false
+
+jobs:
+  signed-vip-rc1:
+    if: >-
+      github.repository == 'BigCorps/MonitorIA' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/codex/vip-mosaic-rc2-desktop' &&
+      github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' &&
+      inputs.approved_sha == github.sha
+    runs-on: ${{ fromJSON(inputs.prepared_manifest_sha256 == '' && inputs.recovery_run_id == '' && '["windows-latest"]' || '["self-hosted","Windows","X64","monitoria-vip-signing"]') }}
+    timeout-minutes: 45
+    env:
+      MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
+      VIP_TRANSFER_SOURCE: ${{ (inputs.prepared_manifest_sha256 != '' || inputs.recovery_run_id != '') && 'e9a471576fca7122979db9d09a40ad009eed45c4' || '' }}
+      APPROVED_PUBLIC_SOURCE: e9a471576fca7122979db9d09a40ad009eed45c4
+      VIP_PILOT_ORIGIN: https://vip.monitoria.cam
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Resolve isolated runner workspace
+        run: |
+          $work = (Join-Path $env:RUNNER_TEMP "monitoria-vip-rc2-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)").Replace([char]92, [char]47)
+          "VIP_RC_WORK=$work" >> $env:GITHUB_ENV
+
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          show-progress: false
+
+      - name: Check Draft availability
+        if: inputs.recovery_draft_id == ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: bash scripts/stage-vip-mosaic-rc2-draft.sh check
+
+      - name: Check source, signing and pilot settings
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw "Wrong source SHA." }
+          $required = @('MANIFEST_SIGNING_KEY_B64', 'TRUSTED_RELEASE_FINGERPRINT')
+          if ('${{ inputs.recovery_run_id == '' }}' -eq 'true') {
+            $required += @('ESIGNER_USERNAME', 'ESIGNER_PASSWORD', 'ESIGNER_CREDENTIAL_ID', 'ESIGNER_TOTP_SECRET')
+          }
+          foreach ($name in $required) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing binding: $name" }
+          }
+
+      - name: Validate the manifest signing key before compilation
+        shell: bash
+        env:
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: bash scripts/stage-vip-mosaic-rc2-draft.sh verify-key
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
+        with:
+          node-version: '22'
+      - name: Retrieve pinned Windows dependencies
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/get-vip-mosaic-rc1-dependencies.ps1 (Join-Path $env:VIP_RC_WORK dependencies)
+
+      - name: Build the VIP desktop application
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "VIP dependency install failed." }
+          ./scripts/build-vip-mosaic-rc1.ps1 compile $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN
+
+      - name: Validate Windows media and capture contracts
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
+        run: |
+          $env:MONITORIA_VIP_TEST_FFMPEG = Join-Path $env:VIP_RC_WORK 'payload/tools/ffmpeg.exe'
+          $env:MONITORIA_VIP_TEST_FFPROBE = Join-Path $env:VIP_RC_WORK 'payload/tools/ffprobe.exe'
+          node --import tsx --test test/agent-vip-mosaic.test.ts test/agent-vip-mosaic-evidence.test.ts test/vip-mosaic-fixed-capture.test.ts test/vip-mosaic-verified-capture.test.ts test/vip-mosaic-pairing.test.ts test/vip-mosaic-operational-delivery.test.ts
+
+      - name: Recover the approved encrypted public build
+        if: inputs.preflight_only == false && inputs.prepared_manifest_sha256 != '' && inputs.recovery_run_id == ''
+        env:
+          TRANSFER_DIGEST: ${{ inputs.prepared_manifest_sha256 }}
+        run: ./scripts/receive-vip-rc1-build.ps1 $env:VIP_RC_WORK $env:TRANSFER_DIGEST $env:APPROVED_PUBLIC_SOURCE
+
+      - name: Initialize SSL.com CodeSignTool
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: --version
+          environment_name: PROD
+
+      - name: Check interactive Windows desktop before signing
+        if: inputs.preflight_only == false
+        run: |
+          if (![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
+            throw 'RC.2 validation requires a signing runner in an unlocked interactive Windows session.'
+          }
+
+      - name: Sign and test the independent installer
+        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'vip-rc1-signing.log'
+          try {
+            ./scripts/build-vip-mosaic-rc1.ps1 sign $env:VIP_RC_WORK $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_PILOT_ORIGIN *> $log
+          } catch {
+            $phase = Get-Content -LiteralPath $log -ErrorAction SilentlyContinue |
+              Where-Object { $_ -cmatch '^VIP_RC1 phase=[a-z0-9_]+$' } | Select-Object -Last 1
+            $exit = if ($_.Exception.PSObject.Properties['ExitCode']) { [int]$_.Exception.ExitCode } else { 1 }
+            if (!$phase) { $phase = 'VIP_RC1 phase=signing_setup' }
+            throw "$phase exit=$exit"
+          }
+          finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+      - name: Preserve or recover the signed installer on the private runner
+        if: inputs.preflight_only == false && runner.environment == 'self-hosted'
+        env:
+          RECOVERY_RUN: ${{ inputs.recovery_run_id }}
+          RECOVERY_ATTEMPT: ${{ inputs.recovery_run_attempt }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $isRecovery = ![string]::IsNullOrEmpty($env:RECOVERY_RUN)
+          $run = if ($isRecovery) { $env:RECOVERY_RUN } else { $env:GITHUB_RUN_ID }
+          $attempt = if ($isRecovery) { $env:RECOVERY_ATTEMPT } else { $env:GITHUB_RUN_ATTEMPT }
+          if ($run -cnotmatch '^[1-9][0-9]{0,19}$' -or $attempt -cnotmatch '^[1-9][0-9]{0,9}$') {
+            throw 'Invalid recovery run or attempt.'
+          }
+          $inbox = Join-Path $env:LOCALAPPDATA 'MonitorIA-VIP-RC2-Transfer'
+          $vault = Join-Path $inbox 'signed-recovery'
+          $saved = Join-Path $vault "$run-$attempt"
+          $release = Join-Path $env:VIP_RC_WORK release
+          $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+          $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+          $allowed = @($user.Value, $system.Value)
+
+          function Assert-RegularItem([string]$Path, [bool]$Directory) {
+            $item = Get-Item -LiteralPath $Path -Force
+            if ($item.PSIsContainer -ne $Directory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Unexpected local recovery path type.'
+            }
+          }
+
+          function Assert-SignedRelease([string]$Path) {
+            Assert-RegularItem $Path $true
+            $setup = Join-Path $Path 'MonitorIA-VIP-Setup.exe'
+            $manifestFile = Join-Path $Path 'RELEASE-MANIFEST.json'
+            Assert-RegularItem $setup $false
+            Assert-RegularItem $manifestFile $false
+            $manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
+            $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($manifest.sourceCommit -cne $env:APPROVED_PUBLIC_SOURCE -or
+                $manifest.version -cne '1.0.0-rc.2' -or $manifest.file -cne 'MonitorIA-VIP-Setup.exe' -or
+                $hash -cne $manifest.sha256 -or $manifest.authenticode.timestampVerified -ne $true) {
+              throw 'Signed installer manifest or digest differs.'
+            }
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or !$signature.SignerCertificate -or
+                $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLowerInvariant() -cne $manifest.authenticode.signerSha256) {
+              throw 'Signed installer Authenticode or timestamp invalid.'
+            }
+            return $hash
+          }
+
+          function Protect-RecoveryDirectory([string]$Path) {
+            $acl = [Security.AccessControl.DirectorySecurity]::new()
+            $acl.SetOwner($user)
+            $acl.SetAccessRuleProtection($true, $false)
+            foreach ($sid in @($user, $system)) {
+              $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl',
+                'ContainerInherit,ObjectInherit', 'None', 'Allow')
+              $acl.AddAccessRule($rule)
+            }
+            Set-Acl -LiteralPath $Path -AclObject $acl
+          }
+
+          Assert-RegularItem $inbox $true
+          if (!(Test-Path -LiteralPath $vault)) {
+            if ($isRecovery) { throw 'Local recovery store not found on this runner.' }
+            New-Item -ItemType Directory -Path $vault | Out-Null
+            Protect-RecoveryDirectory $vault
+          }
+          Assert-RegularItem $vault $true
+          if (!$isRecovery) {
+            $hash = Assert-SignedRelease $release
+            New-Item -ItemType Directory -Path $saved | Out-Null
+            Protect-RecoveryDirectory $saved
+            foreach ($name in @('MonitorIA-VIP-Setup.exe', 'RELEASE-MANIFEST.json')) {
+              Copy-Item -LiteralPath (Join-Path $release $name) -Destination $saved
+            }
+            [ordered]@{
+              repository = $env:GITHUB_REPOSITORY
+              run = $run
+              attempt = $attempt
+              sourceCommit = $env:APPROVED_PUBLIC_SOURCE
+              installerSha256 = $hash
+              manifestSha256 = (Get-FileHash -LiteralPath (Join-Path $release 'RELEASE-MANIFEST.json')).Hash.ToLowerInvariant()
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $saved 'RECOVERY.json') -Encoding utf8NoBOM
+          }
+
+          Assert-RegularItem $saved $true
+          foreach ($directory in @($vault, $saved)) {
+            $directoryAcl = Get-Acl -LiteralPath $directory
+            if (!$directoryAcl.AreAccessRulesProtected -or $directoryAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne $user.Value) {
+              throw 'Local recovery directory ACL differs.'
+            }
+          }
+          foreach ($item in @($vault, $saved) + @('MonitorIA-VIP-Setup.exe', 'RELEASE-MANIFEST.json', 'RECOVERY.json' | ForEach-Object { Join-Path $saved $_ })) {
+            Assert-RegularItem $item ($item -in @($vault, $saved))
+            foreach ($rule in (Get-Acl -LiteralPath $item).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+              if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $allowed) {
+                throw 'Local recovery ACL grants access outside the signing account and system.'
+              }
+            }
+          }
+          $record = Get-Content -LiteralPath (Join-Path $saved 'RECOVERY.json') -Raw | ConvertFrom-Json
+          $savedHash = Assert-SignedRelease $saved
+          $savedManifestHash = (Get-FileHash -LiteralPath (Join-Path $saved 'RELEASE-MANIFEST.json')).Hash.ToLowerInvariant()
+          if ($record.repository -cne $env:GITHUB_REPOSITORY -or $record.run -cne $run -or
+              $record.attempt -cne $attempt -or $record.sourceCommit -cne $env:APPROVED_PUBLIC_SOURCE -or
+              $record.installerSha256 -cne $savedHash -or $record.manifestSha256 -cne $savedManifestHash) {
+            throw 'Local recovery provenance verification failed.'
+          }
+          if ($isRecovery) {
+            New-Item -ItemType Directory -Path $release | Out-Null
+            foreach ($name in @('MonitorIA-VIP-Setup.exe', 'RELEASE-MANIFEST.json')) {
+              Copy-Item -LiteralPath (Join-Path $saved $name) -Destination $release
+            }
+            if ((Assert-SignedRelease $release) -cne $savedHash -or
+                (Get-FileHash -LiteralPath (Join-Path $release 'RELEASE-MANIFEST.json')).Hash.ToLowerInvariant() -cne $savedManifestHash) {
+              throw 'Recovered release copy differs.'
+            }
+          }
+          Write-Host "VIP signed local recovery verified. run=$run attempt=$attempt sha256=$savedHash"
+
+      - name: Verify clean Windows install, OCR and signed uninstaller
+        if: inputs.preflight_only == false
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $install = Join-Path $env:VIP_RC_WORK installed
+          $setup = Join-Path $env:VIP_RC_WORK 'release/MonitorIA-VIP-Setup.exe'
+          $quiet = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $setupSignature = Get-AuthenticodeSignature -LiteralPath $setup
+          $desktop = $null
+          $family = [Collections.Generic.HashSet[int]]::new()
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class VipVisibleWindows {
+              private delegate bool Callback(IntPtr h, IntPtr parameter);
+              [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr parameter);
+              [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+              [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder text, int count);
+              public sealed class Entry {
+                  public IntPtr Handle;
+                  public int ProcessId;
+                  public string ClassName;
+              }
+              public static Entry[] List() {
+                  var windows = new List<Entry>();
+                  EnumWindows((h, ignored) => {
+                      if (IsWindowVisible(h)) {
+                          int pid;
+                          var name = new StringBuilder(256);
+                          GetWindowThreadProcessId(h, out pid);
+                          GetClassName(h, name, name.Capacity);
+                          windows.Add(new Entry { Handle = h, ProcessId = pid, ClassName = name.ToString() });
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return windows.ToArray();
+              }
+          }
+          '@
+          function Update-VipProcessTree {
+            $rows = @(Get-CimInstance Win32_Process -Filter "SessionId = $session" -Property ProcessId,ParentProcessId,Name,SessionId)
+            do {
+              $previousCount = $family.Count
+              foreach ($row in $rows) {
+                if ($family.Contains([int]$row.ParentProcessId)) { $null = $family.Add([int]$row.ProcessId) }
+              }
+            } while ($family.Count -ne $previousCount)
+            return $rows
+          }
+          function Find-SignedUninstaller {
+            if (!(Test-Path -LiteralPath $install -PathType Container)) { return }
+            $files = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
+            if ($files.Count -ne 1) { return }
+            $signature = Get-AuthenticodeSignature -LiteralPath $files[0].FullName
+            if ($signature.Status -eq 'Valid' -and $signature.TimeStamperCertificate -and
+                $signature.SignerCertificate.Thumbprint -ceq $setupSignature.SignerCertificate.Thumbprint) { $files[0] }
+          }
+          try {
+            $process = Start-Process -FilePath $setup -PassThru -Wait -ArgumentList ($quiet + ('/DIR="' + $install + '"'))
+            if ($process.ExitCode -ne 0) { throw "VIP install failed. exit=$($process.ExitCode)" }
+            if (!(Find-SignedUninstaller)) { throw 'VIP signed uninstaller verification failed.' }
+            $launcher = Join-Path $install 'MonitorIA-VIP-Mosaico.exe'
+            $launcherSignature = Get-AuthenticodeSignature -LiteralPath $launcher
+            if ($launcherSignature.Status -ne 'Valid' -or !$launcherSignature.TimeStamperCertificate -or
+                $launcherSignature.SignerCertificate.Thumbprint -cne $setupSignature.SignerCertificate.Thumbprint) {
+              throw 'VIP desktop launcher signature invalid.'
+            }
+            $runtime = Join-Path $install runtime
+            $tools = Join-Path $install tools
+            $data = Join-Path $tools 'ocr/tessdata'
+            foreach ($file in @('por.traineddata', 'eng.traineddata', 'configs/tsv')) {
+              if (!(Test-Path -LiteralPath (Join-Path $data $file) -PathType Leaf)) { throw 'VIP OCR payload not installed.' }
+            }
+            $pilot = Get-Content -LiteralPath (Join-Path $runtime pilot.json) -Raw | ConvertFrom-Json
+            if ($pilot.backend -cne $env:VIP_PILOT_ORIGIN) { throw 'Unexpected installed backend origin.' }
+            $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+            $start = [Diagnostics.ProcessStartInfo]::new($launcher)
+            $start.WorkingDirectory = $install
+            $start.UseShellExecute = $false
+            $profile = Join-Path $env:VIP_RC_WORK 'smoke-profile'
+            New-Item -ItemType Directory -Path $profile | Out-Null
+            $start.Environment['LOCALAPPDATA'] = $profile
+            $baseline = @([VipVisibleWindows]::List() | ForEach-Object Handle)
+            $desktop = [Diagnostics.Process]::Start($start)
+            $null = $family.Add($desktop.Id)
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $visibleSince = $null
+            $verified = $false
+            $descendants = [Windows.Automation.TreeScope]::Descendants
+            $pairButton = [Windows.Automation.AndCondition]::new(
+              [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Parear'),
+              [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button))
+            $codeInput = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsPasswordProperty, $true)
+            while ($timer.ElapsedMilliseconds -lt 45000) {
+              if ($desktop.HasExited) { throw "VIP launcher exited early. exit=$($desktop.ExitCode)" }
+              $processes = @(Update-VipProcessTree)
+              $nodes = @($processes | Where-Object { $_.Name -eq 'node.exe' -and $family.Contains([int]$_.ProcessId) } | ForEach-Object ProcessId)
+              $edges = @($processes | Where-Object { $_.Name -eq 'msedge.exe' -and $family.Contains([int]$_.ProcessId) } | ForEach-Object ProcessId)
+              $pairing = $false
+              foreach ($window in [VipVisibleWindows]::List()) {
+                if ($window.ProcessId -in $nodes -or ($window.Handle -notin $baseline -and
+                    $window.ClassName -in @('ConsoleWindowClass','CASCADIA_HOSTING_WINDOW_CLASS'))) {
+                  throw 'VIP startup exposed a Node or console window.'
+                }
+                if ($window.ProcessId -notin $edges -or $window.Handle -in $baseline) { continue }
+                try {
+                  $root = [Windows.Automation.AutomationElement]::FromHandle($window.Handle)
+                  if (!$root -or $root.Current.Name -notmatch 'MonitorIA VIP Mosaico') { continue }
+                  $button = $root.FindFirst($descendants, $pairButton)
+                  $field = $root.FindFirst($descendants, $codeInput)
+                  if ($button -and $field -and $button.Current.IsEnabled -and !$button.Current.IsOffscreen -and !$field.Current.IsOffscreen) {
+                    $pairing = $true
+                  }
+                } catch [Windows.Automation.ElementNotAvailableException] {
+                  # Edge can replace the accessibility tree during navigation.
+                }
+              }
+              if (!$pairing -or !$nodes.Count) { $visibleSince = $null }
+              elseif ($null -eq $visibleSince) { $visibleSince = $timer.ElapsedMilliseconds }
+              elseif ($timer.ElapsedMilliseconds - $visibleSince -ge 2000) { $verified = $true; break }
+              Start-Sleep -Milliseconds 200
+            }
+            if (!$verified) { throw 'VIP pairing controls were not visible within 45 seconds.' }
+            Write-Host 'VIP visual smoke passed: installed launcher opened pairing without a visible Node console.'
+          } finally {
+            try {
+              if ($desktop) {
+                try { $null = Update-VipProcessTree } catch { Write-Warning 'Could not refresh VIP process tree during cleanup.' }
+                if (!$desktop.HasExited) { $desktop.Kill($true); $null = $desktop.WaitForExit(5000) }
+                foreach ($processId in $family) {
+                  if ($processId -ne $desktop.Id) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
+                }
+                $desktop.Dispose()
+              }
+            } finally {
+              $uninstaller = Find-SignedUninstaller
+              if ($uninstaller) {
+                $process = Start-Process -FilePath $uninstaller.FullName -PassThru -Wait -ArgumentList $quiet
+                if ($process.ExitCode -ne 0) { throw "VIP uninstall failed. exit=$($process.ExitCode)" }
+              }
+            }
+          }
+
+      - name: Restrict the verified package to a Downloads Draft
+        if: inputs.preflight_only == false
+        id: stage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          MANIFEST_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+          RECOVERY_DRAFT: ${{ inputs.recovery_draft_id }}
+          RECOVERY_RUN: ${{ inputs.recovery_run_id }}
+        run: |
+          if [[ -n "$RECOVERY_DRAFT" ]]; then
+            [[ "$RECOVERY_RUN" =~ ^[0-9]+$ && "$RECOVERY_DRAFT" =~ ^[0-9]+$ ]]
+            bash scripts/stage-vip-mosaic-rc2-draft.sh resume "$VIP_RC_WORK/release" "$RECOVERY_DRAFT"
+          else
+            bash scripts/stage-vip-mosaic-rc2-draft.sh stage "$VIP_RC_WORK/release"
+          fi
+
+      - name: Clean temporary files
+        if: always()
+        run: |
+          if (Test-Path -LiteralPath $env:VIP_RC_WORK) {
+            Remove-Item -LiteralPath $env:VIP_RC_WORK -Recurse -Force
+          }
+          $signLog = Join-Path $env:RUNNER_TEMP monitoria-inno-signatures.jsonl
+          if (Test-Path -LiteralPath $signLog) { Remove-Item -LiteralPath $signLog -Force }
