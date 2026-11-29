@@ -51,8 +51,8 @@ jobs:
     timeout-minutes: 45
     env:
       MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
-      VIP_TRANSFER_SOURCE: ${{ (inputs.prepared_manifest_sha256 != '' || inputs.recovery_run_id != '') && '248bea627f6693b00f59a8ac6fa0ab0d56f3e61f' || '' }}
-      APPROVED_PUBLIC_SOURCE: 248bea627f6693b00f59a8ac6fa0ab0d56f3e61f
+      VIP_TRANSFER_SOURCE: ${{ (inputs.prepared_manifest_sha256 != '' || inputs.recovery_run_id != '') && '455bfce450059c72abf579ed7b9e8c32ab70c194' || '' }}
+      APPROVED_PUBLIC_SOURCE: 455bfce450059c72abf579ed7b9e8c32ab70c194
       VIP_PILOT_ORIGIN: https://vip.monitoria.cam
     defaults:
       run:
