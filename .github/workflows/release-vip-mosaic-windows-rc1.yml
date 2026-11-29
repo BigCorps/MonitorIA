@@ -12,9 +12,13 @@ on:
         type: string
         required: false
       recovery_run_id:
-        description: Run privado que produziu o instalador assinado
+        description: Run privado com cópia protegida no mesmo runner
         type: string
         required: false
+      recovery_run_attempt:
+        description: Tentativa do run original que salvou a cópia local
+        type: string
+        default: '1'
       recovery_draft_id:
         description: ID do Draft residual, caso já tenha sido criado
         type: string
@@ -26,7 +30,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: monitoria-vip-mosaic-windows-rc1
@@ -40,11 +43,11 @@ jobs:
       github.ref == 'refs/heads/feature/vip-agent-mosaic-1.0.0' &&
       github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' &&
       inputs.approved_sha == github.sha
-    runs-on: ${{ fromJSON(inputs.prepared_manifest_sha256 == '' && '["windows-latest"]' || '["self-hosted","Windows","X64","monitoria-vip-signing"]') }}
+    runs-on: ${{ fromJSON(inputs.prepared_manifest_sha256 == '' && inputs.recovery_run_id == '' && '["windows-latest"]' || '["self-hosted","Windows","X64","monitoria-vip-signing"]') }}
     timeout-minutes: 45
     env:
       MONITORIA_PRIVATE_RUN: ${{ github.event.repository.private }}
-      VIP_TRANSFER_SOURCE: ${{ inputs.prepared_manifest_sha256 != '' && '8f409e2e0e446e93a77c53af7becb1839392bbd9' || '' }}
+      VIP_TRANSFER_SOURCE: ${{ (inputs.prepared_manifest_sha256 != '' || inputs.recovery_run_id != '') && '8f409e2e0e446e93a77c53af7becb1839392bbd9' || '' }}
       APPROVED_PUBLIC_SOURCE: 8f409e2e0e446e93a77c53af7becb1839392bbd9
       VIP_PILOT_ORIGIN: https://vip.monitoria.cam
     defaults:
@@ -80,8 +83,10 @@ jobs:
           TRUSTED_RELEASE_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
         run: |
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw "Wrong source SHA." }
-          $required = @('ESIGNER_USERNAME', 'ESIGNER_PASSWORD', 'ESIGNER_CREDENTIAL_ID', 'ESIGNER_TOTP_SECRET',
-            'MANIFEST_SIGNING_KEY_B64', 'TRUSTED_RELEASE_FINGERPRINT')
+          $required = @('MANIFEST_SIGNING_KEY_B64', 'TRUSTED_RELEASE_FINGERPRINT')
+          if ('${{ inputs.recovery_run_id == '' }}' -eq 'true') {
+            $required += @('ESIGNER_USERNAME', 'ESIGNER_PASSWORD', 'ESIGNER_CREDENTIAL_ID', 'ESIGNER_TOTP_SECRET')
+          }
           foreach ($name in $required) {
             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing binding: $name" }
           }
@@ -94,6 +99,7 @@ jobs:
         run: bash scripts/stage-vip-mosaic-rc1-draft.sh verify-key
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: inputs.preflight_only == false && inputs.recovery_run_id == '' && inputs.prepared_manifest_sha256 == ''
         with:
           node-version: '22'
       - name: Retrieve pinned Windows dependencies
@@ -148,49 +154,125 @@ jobs:
             throw "$phase exit=$exit"
           }
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
-      - name: Preserve verified installer for private recovery
-        if: inputs.preflight_only == false && inputs.recovery_run_id == ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: vip-rc1-signed-${{ github.sha }}
-          path: |
-            ${{ env.VIP_RC_WORK }}/release/MonitorIA-VIP-Setup.exe
-            ${{ env.VIP_RC_WORK }}/release/RELEASE-MANIFEST.json
-          retention-days: 3
-          if-no-files-found: error
-
-      - name: Recover the verified installer from the original private run
-        if: inputs.preflight_only == false && inputs.recovery_run_id != ''
+      - name: Preserve or recover the signed installer on the private runner
+        if: inputs.preflight_only == false && runner.environment == 'self-hosted'
         env:
-          GH_TOKEN: ${{ github.token }}
           RECOVERY_RUN: ${{ inputs.recovery_run_id }}
+          RECOVERY_ATTEMPT: ${{ inputs.recovery_run_attempt }}
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          if ($env:RECOVERY_RUN -cnotmatch '^[0-9]+$') { throw 'Invalid run ID.' }
-          $run = gh api "repos/BigCorps/MonitorIA/actions/runs/$env:RECOVERY_RUN" | ConvertFrom-Json
-          if ($run.head_sha -cnotmatch '^[a-f0-9]{40}$' -or $run.head_branch -cne 'feature/vip-agent-mosaic-1.0.0' -or
-              $run.actor.login -cne 'BigCorps' -or $run.triggering_actor.login -cne 'BigCorps' -or $run.path -cne '.github/workflows/release-vip-mosaic-windows-rc1.yml' -or
-              $run.event -cne 'workflow_dispatch' -or $run.status -cne 'completed' -or
-              $run.head_repository.full_name -cne 'BigCorps/MonitorIA' -or $run.conclusion -cne 'failure') {
-            throw 'Unexpected source run.'
+          $ErrorActionPreference = 'Stop'
+          $isRecovery = ![string]::IsNullOrEmpty($env:RECOVERY_RUN)
+          $run = if ($isRecovery) { $env:RECOVERY_RUN } else { $env:GITHUB_RUN_ID }
+          $attempt = if ($isRecovery) { $env:RECOVERY_ATTEMPT } else { $env:GITHUB_RUN_ATTEMPT }
+          if ($run -cnotmatch '^[1-9][0-9]{0,19}$' -or $attempt -cnotmatch '^[1-9][0-9]{0,9}$') {
+            throw 'Invalid recovery run or attempt.'
           }
-          if ('${{ inputs.prepared_manifest_sha256 != '' }}' -eq 'true') {
-            "VIP_TRANSFER_SOURCE=$env:APPROVED_PUBLIC_SOURCE" >> $env:GITHUB_ENV
+          $inbox = Join-Path $env:LOCALAPPDATA 'MonitorIA-VIP-RC1-Transfer'
+          $vault = Join-Path $inbox 'signed-recovery'
+          $saved = Join-Path $vault "$run-$attempt"
+          $release = Join-Path $env:VIP_RC_WORK release
+          $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+          $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+          $allowed = @($user.Value, $system.Value)
+
+          function Assert-RegularItem([string]$Path, [bool]$Directory) {
+            $item = Get-Item -LiteralPath $Path -Force
+            if ($item.PSIsContainer -ne $Directory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Unexpected local recovery path type.'
+            }
           }
-          $releasePath = Join-Path $env:VIP_RC_WORK release
-          gh run download $env:RECOVERY_RUN --repo BigCorps/MonitorIA --name "vip-rc1-signed-$($run.head_sha)" --dir $releasePath
-          $setup = Join-Path $releasePath 'MonitorIA-VIP-Setup.exe'
-          $manifest = Get-Content -LiteralPath (Join-Path $releasePath 'RELEASE-MANIFEST.json') -Raw | ConvertFrom-Json
-          $expectedSource = if ($env:VIP_TRANSFER_SOURCE) { $env:APPROVED_PUBLIC_SOURCE } else { $env:GITHUB_SHA }
-          if ($manifest.sourceCommit -cne $expectedSource -or $manifest.version -cne '1.0.0-rc.1' -or
-              (Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant() -cne $manifest.sha256) {
-            throw 'Recovered installer provenance or digest differs.'
+
+          function Assert-SignedRelease([string]$Path) {
+            Assert-RegularItem $Path $true
+            $setup = Join-Path $Path 'MonitorIA-VIP-Setup.exe'
+            $manifestFile = Join-Path $Path 'RELEASE-MANIFEST.json'
+            Assert-RegularItem $setup $false
+            Assert-RegularItem $manifestFile $false
+            $manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
+            $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($manifest.sourceCommit -cne $env:APPROVED_PUBLIC_SOURCE -or
+                $manifest.version -cne '1.0.0-rc.1' -or $manifest.file -cne 'MonitorIA-VIP-Setup.exe' -or
+                $hash -cne $manifest.sha256 -or $manifest.authenticode.timestampVerified -ne $true) {
+              throw 'Signed installer manifest or digest differs.'
+            }
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or !$signature.SignerCertificate -or
+                $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLowerInvariant() -cne $manifest.authenticode.signerSha256) {
+              throw 'Signed installer Authenticode or timestamp invalid.'
+            }
+            return $hash
           }
-          $signature = Get-AuthenticodeSignature -LiteralPath $setup
-          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
-              $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLowerInvariant() -cne $manifest.authenticode.signerSha256) {
-            throw 'Recovered Authenticode signature invalid.'
+
+          function Protect-RecoveryDirectory([string]$Path) {
+            $acl = [Security.AccessControl.DirectorySecurity]::new()
+            $acl.SetOwner($user)
+            $acl.SetAccessRuleProtection($true, $false)
+            foreach ($sid in @($user, $system)) {
+              $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl',
+                'ContainerInherit,ObjectInherit', 'None', 'Allow')
+              $acl.AddAccessRule($rule)
+            }
+            Set-Acl -LiteralPath $Path -AclObject $acl
           }
+
+          Assert-RegularItem $inbox $true
+          if (!(Test-Path -LiteralPath $vault)) {
+            if ($isRecovery) { throw 'Local recovery store not found on this runner.' }
+            New-Item -ItemType Directory -Path $vault | Out-Null
+            Protect-RecoveryDirectory $vault
+          }
+          Assert-RegularItem $vault $true
+          if (!$isRecovery) {
+            $hash = Assert-SignedRelease $release
+            New-Item -ItemType Directory -Path $saved | Out-Null
+            Protect-RecoveryDirectory $saved
+            foreach ($name in @('MonitorIA-VIP-Setup.exe', 'RELEASE-MANIFEST.json')) {
+              Copy-Item -LiteralPath (Join-Path $release $name) -Destination $saved
+            }
+            [ordered]@{
+              repository = $env:GITHUB_REPOSITORY
+              run = $run
+              attempt = $attempt
+              sourceCommit = $env:APPROVED_PUBLIC_SOURCE
+              installerSha256 = $hash
+              manifestSha256 = (Get-FileHash -LiteralPath (Join-Path $release 'RELEASE-MANIFEST.json')).Hash.ToLowerInvariant()
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $saved 'RECOVERY.json') -Encoding utf8NoBOM
+          }
+
+          Assert-RegularItem $saved $true
+          foreach ($directory in @($vault, $saved)) {
+            $directoryAcl = Get-Acl -LiteralPath $directory
+            if (!$directoryAcl.AreAccessRulesProtected -or $directoryAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne $user.Value) {
+              throw 'Local recovery directory ACL differs.'
+            }
+          }
+          foreach ($item in @($vault, $saved) + @('MonitorIA-VIP-Setup.exe', 'RELEASE-MANIFEST.json', 'RECOVERY.json' | ForEach-Object { Join-Path $saved $_ })) {
+            Assert-RegularItem $item ($item -in @($vault, $saved))
+            foreach ($rule in (Get-Acl -LiteralPath $item).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+              if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $allowed) {
+                throw 'Local recovery ACL grants access outside the signing account and system.'
+              }
+            }
+          }
+          $record = Get-Content -LiteralPath (Join-Path $saved 'RECOVERY.json') -Raw | ConvertFrom-Json
+          $savedHash = Assert-SignedRelease $saved
+          $savedManifestHash = (Get-FileHash -LiteralPath (Join-Path $saved 'RELEASE-MANIFEST.json')).Hash.ToLowerInvariant()
+          if ($record.repository -cne $env:GITHUB_REPOSITORY -or $record.run -cne $run -or
+              $record.attempt -cne $attempt -or $record.sourceCommit -cne $env:APPROVED_PUBLIC_SOURCE -or
+              $record.installerSha256 -cne $savedHash -or $record.manifestSha256 -cne $savedManifestHash) {
+            throw 'Local recovery provenance verification failed.'
+          }
+          if ($isRecovery) {
+            New-Item -ItemType Directory -Path $release | Out-Null
+            foreach ($name in @('MonitorIA-VIP-Setup.exe', 'RELEASE-MANIFEST.json')) {
+              Copy-Item -LiteralPath (Join-Path $saved $name) -Destination $release
+            }
+            if ((Assert-SignedRelease $release) -cne $savedHash -or
+                (Get-FileHash -LiteralPath (Join-Path $release 'RELEASE-MANIFEST.json')).Hash.ToLowerInvariant() -cne $savedManifestHash) {
+              throw 'Recovered release copy differs.'
+            }
+          }
+          Write-Host "VIP signed local recovery verified. run=$run attempt=$attempt sha256=$savedHash"
 
       - name: Verify clean Windows install, OCR and signed uninstaller
         if: inputs.preflight_only == false
