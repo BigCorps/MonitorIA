@@ -51,3 +51,22 @@ export async function issueVipMosaicPairingCode(_previous: VipPairingState, form
   });
   return error ? { error: "Não foi possível emitir o código de pareamento." } : { code, expiresAt };
 }
+
+export async function revokeVipMosaicPairingCode(_previous: string | null, form: FormData): Promise<string> {
+  await requireInternalOperator();
+  if (process.env.MONITORIA_VIP_MOSAIC_ADMIN_ENABLED !== "true" ||
+      process.env.MONITORIA_VIP_MOSAIC_PAIRING_ENABLED !== "true") {
+    return "O pareamento do Mosaico está indisponível.";
+  }
+  const input = z.object({
+    organization: z.string().uuid(),
+    code: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  }).safeParse({ organization: form.get("organization"), code: form.get("code") });
+  if (!input.success) return "Selecione a organização e informe um código válido.";
+  const { organization, code } = input.data;
+  const { data, error } = await createAdminClient().from("vip_mosaic_pairing_codes").delete()
+    .eq("organization_id", organization).eq("code_hash", createHash("sha256").update(code).digest("hex"))
+    .is("redeemed_agent_id", null).select("site_id").maybeSingle();
+  if (error) return "Não foi possível revogar o código.";
+  return data ? "Código revogado." : "Nenhum código disponível para revogação nesta organização.";
+}
