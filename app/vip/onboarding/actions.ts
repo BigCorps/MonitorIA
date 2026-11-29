@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { createClient } from "@/src/lib/supabase/server";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { getVipMosaicSetup } from "@/src/lib/vip-mosaic-setup";
+import { isVipMosaicOperationalReady } from "@/src/lib/vip-mosaic-operational-settings";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { refreshVipOnboarding } from "@/src/vip/onboarding-server";
 
@@ -137,4 +140,29 @@ export async function startVipTrialAction() {
       ? "O piloto VIP já estava em andamento. O mesmo relógio foi mantido."
       : "Piloto VIP iniciado. Os 60 minutos começaram agora para cliente e vendedor.",
   );
+}
+
+export async function startVipMosaicTrialAction(formData: FormData) {
+  const { organization, project } = await context();
+  const groupId = formData.get("group_id");
+  if (typeof groupId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(groupId)
+      || formData.get("capture_confirmed") !== "on") {
+    vipRedirect("error", "Confirme a prévia atual dos quadros no aplicativo antes de iniciar o teste.");
+  }
+  const setup = await getVipMosaicSetup(organization.id, project.id);
+  if (!setup) vipRedirect("error", "A autorização deste piloto expirou.");
+  const { data: group } = await createAdminClient().from("vip_mosaic_groups").select("agent_id")
+    .eq("id", groupId).eq("organization_id", organization.id).eq("active", true).maybeSingle();
+  if (!group || !isVipMosaicOperationalReady(String(group.agent_id))) {
+    vipRedirect("error", "A análise e a publicação de evidências ainda não estão disponíveis para esta instalação.");
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("start_vip_mosaic_trial", {
+    p_organization_id: organization.id, p_group_id: groupId, p_capture_confirmed: true,
+  });
+  if (error || data?.success !== true) {
+    vipRedirect("error", friendlyError(error?.message ?? ""));
+  }
+  refreshPaths();
+  vipRedirect("message", "Teste em andamento. No aplicativo, confirme o mosaico fixo e clique em Iniciar monitoramento.");
 }

@@ -3,19 +3,24 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
+import { startVipMosaicTrialAction } from "./actions";
 import { issueMosaicSetupCode } from "./mosaic-actions";
 import styles from "./vip-onboarding.module.css";
 
 const steps = ["Instalar", "Parear", "Autorizar DVR", "Configurar quadros", "Iniciar teste"];
 
-export function MosaicInstallation({ organization, paired, configured }: {
+export function MosaicInstallation({ organization, paired, groupId, canStart, deadline, error }: {
   organization: string;
   paired: boolean;
-  configured: boolean;
+  groupId: string | null;
+  canStart: boolean;
+  deadline: string | null;
+  error?: string;
 }) {
   const [state, action, pending] = useActionState(issueMosaicSetupCode, null);
   const [windowAuthorized, setWindowAuthorized] = useState(false);
   const router = useRouter();
+  const configured = !!groupId;
   const current = configured ? 4 : paired ? (windowAuthorized ? 3 : 2) : state?.code ? 1 : 0;
   const progress = current * 20;
 
@@ -82,8 +87,19 @@ export function MosaicInstallation({ organization, paired, configured }: {
               </div>}
               <div className={styles.readyToStart}>
                 <h3>5. Inicie o teste de 60 minutos</h3>
-                <p>{configured ? "Grupo confirmado. O início da captura operacional ainda está indisponível nesta homologação."
-                  : "Confirme o grupo no aplicativo antes de iniciar o teste."}</p>
+                {error && <p role="alert">{error}</p>}
+                {canStart && <form action={startVipMosaicTrialAction}>
+                  <input type="hidden" name="group_id" value={groupId ?? ""} />
+                  <p><label><input type="checkbox" name="capture_confirmed" required /> Conferi uma prévia atual de todos os quadros no aplicativo. A janela do DVR continua autorizada e o mosaico está fixo.</label></p>
+                  <button className={styles.primaryButton} type="submit">Iniciar teste de 60 minutos</button>
+                </form>}
+                {!canStart && (deadline ? <>
+                  <p>{Date.parse(deadline) > Date.now()
+                    ? "Teste em andamento. No aplicativo, clique em Carregar câmeras da MonitorIA, confirme o grupo atual e inicie o monitoramento do mosaico fixo."
+                    : "O período de captura do teste terminou."}</p>
+                  <Link href="/dashboard/events">Ver acontecimentos e evidências</Link>
+                </> : <p>{configured ? "Grupo confirmado. Aguardando a liberação operacional desta instalação."
+                  : "Confirme o grupo no aplicativo antes de iniciar o teste."}</p>)}
               </div>
             </div>
           </section>
