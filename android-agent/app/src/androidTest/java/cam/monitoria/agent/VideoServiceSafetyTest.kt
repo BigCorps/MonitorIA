@@ -39,8 +39,8 @@ class VideoServiceSafetyTest {
         }
     }
 
-    private fun waitUntil(description:String,condition:()->Boolean){
-        val deadline=SystemClock.elapsedRealtime()+10_000
+    private fun waitUntil(description:String,timeoutMs:Long=10_000L,condition:()->Boolean){
+        val deadline=SystemClock.elapsedRealtime()+timeoutMs
         while(!condition() && SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
         assertTrue(description,condition())
     }
@@ -95,6 +95,49 @@ class VideoServiceSafetyTest {
         waitUntil("Authorized service stopped after test cleanup"){!serviceIsRunning()}
     }
 
+    @Test fun pdvLinkLossPausesMediaAndRecoversWithoutManualStart(){
+        if(!BuildConfig.PDV_CHANNEL)return
+        val vault=Vault(context);val original=vault.read()
+        val cloudUp=java.util.concurrent.atomic.AtomicBoolean(false)
+        val firstFailure=CountDownLatch(1)
+        val heartbeatTimes=java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val configCalls=AtomicInteger()
+        val mediaCalls=AtomicInteger()
+        fakeTransport {path->
+            if(path.endsWith("/pending"))mediaCalls.incrementAndGet()
+            if(path.endsWith("/config")){
+                configCalls.incrementAndGet()
+                if(!cloudUp.get()){firstFailure.countDown();throw java.io.IOException("synthetic outage")}
+            }
+            if(path.endsWith("/heartbeat"))heartbeatTimes.add(SystemClock.elapsedRealtime())
+        }
+        try {
+            foreground()
+            vault.write(JSONObject().put("agentId",UUID.randomUUID().toString())
+                .put("cameras",JSONObject().put(camera,"synthetic")))
+            start(CameraService.MANUAL_START_ACTION)
+            assertTrue(firstFailure.await(10,TimeUnit.SECONDS))
+            waitUntil("Service enters safe rest"){prefs.getString("state","").orEmpty().contains("Caixa protegido",true)||
+                prefs.getString("state","").orEmpty().contains("Proteção do caixa",true)}
+            val before=configCalls.get()
+            Thread.sleep(2500)
+            assertEquals(before,configCalls.get())
+            assertEquals(0,mediaCalls.get());assertTrue(serviceIsRunning())
+            cloudUp.set(true)
+            waitUntil("Two distinct heartbeats after reconnection",60_000L){heartbeatTimes.size>=2}
+            assertTrue(heartbeatTimes[1]-heartbeatTimes[0]>=9000L)
+            waitUntil("Service leaves safe rest without restarting",15_000L){
+                prefs.getString("state","").orEmpty().contains("Servidor ainda não autorizou")
+            }
+            assertEquals(0,mediaCalls.get());assertTrue(serviceIsRunning())
+        }finally{
+            context.stopService(Intent(context,CameraService::class.java))
+            CameraService.testTransport=null
+            vault.write(original)
+        }
+        waitUntil("Service stopped after synthetic test"){!serviceIsRunning()}
+    }
+
     @Test fun retentionRunsWithHeavyVideoDisabledAndDoesNotClaimWork(){
         val roots=listOf("sale-mp4-work","event-mp4-work")
         val id=UUID.randomUUID().toString()
@@ -118,7 +161,7 @@ class VideoServiceSafetyTest {
             foreground()
             start(CameraService.MANUAL_START_ACTION)
             assertTrue(config.await(10,TimeUnit.SECONDS))
-            waitUntil("Both expired jobs were removed"){roots.none {File(context.noBackupFilesDir,"$it/$id").exists()}}
+            waitUntil("Both expired jobs were removed after two authenticated probes",35_000L){roots.none {File(context.noBackupFilesDir,"$it/$id").exists()}}
             for(root in roots){
                 assertTrue(File(context.noBackupFilesDir,"$root/$pending/clip.mp4").isFile)
                 assertTrue(File(context.noBackupFilesDir,"$root/expired-video-jobs.log")

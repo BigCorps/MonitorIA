@@ -38,6 +38,6 @@ class PdvConnectivityGuardTest {
     }
     @Test fun missingCameraBackoffIsBounded(){
         assertEquals(listOf(15000L,30000L,60000L,120000L,300000L,300000L),
-            (1..6).map(PdvConnectivityGuard::sourceDelayMs))
+            (1..6).map {PdvConnectivityGuard.sourceDelayMs(it)})
     }
 }

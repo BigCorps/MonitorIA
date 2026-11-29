@@ -34,7 +34,7 @@ export default async function DreamsAndroidPilotPage() {
     description="Emissão limitada ao SK-210 autorizado. Nenhum serviço ou câmera será trocado pela emissão do código."
     actions={<Link href="/dashboard/admin/customers">Voltar a Clientes</Link>}>
     <DreamsAndroidPairingForm ready={ready}/>
-    <DreamsAndroidRecoveryForm ready={ready&&!agent.error&&!commands.error&&agent.data?.version==="0.2.23-private"&&agent.data?.metadata?.remoteRecoveryEnabled===true} agent={safeAgent} commands={commands.data??[]} />
+    <DreamsAndroidRecoveryForm ready={ready&&!agent.error&&!commands.error&&(agent.data?.version==="0.2.23-private"||agent.data?.version==="0.2.24-private")&&agent.data?.metadata?.remoteRecoveryEnabled===true} agent={safeAgent} commands={commands.data??[]} />
     <p style={{marginTop:24}}>Após gerar o código, pare exclusivamente o serviço Linux da Dreams na VM,
       confira que a captura terminou e conclua a transferência administrativa.
       O Emerson e a MediaMTX compartilhada devem permanecer ativos.

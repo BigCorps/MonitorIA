@@ -141,7 +141,7 @@ class CameraService:Service() {
             if(!BuildConfig.PDV_CHANNEL)return
             val next=network to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val previous=validation;validation=next
-            if(previous?.first==network && previous.second!=next.second)scheduleNetworkRecovery()
+            if(previous!=null && previous.first==network && previous.second!=next.second)scheduleNetworkRecovery()
         }
     }
     /** If Wi-Fi/Ethernet changes, throw away the bound socket and re-authorize
@@ -331,6 +331,8 @@ class CameraService:Service() {
                     "Conexão em validação. Caixa protegido; mídia pausada."
                     else "Proteção do caixa: aguardando rede/servidor. Captura e vídeo pausados; fila preservada.")
                 if(!busy.get() && pdvNetwork.canProbe(now)){lastPoll=now;work()}
+                // The ring is closed. Only rare retention cleanup may run in rest.
+                if(now-serviceStartedAt>=600_000L)scheduleVideoWork(now)
                 return
             }
         }
@@ -641,8 +643,11 @@ class CameraService:Service() {
     }
 
     private fun scheduleVideoWork(now:Long){
-        if(BuildConfig.PDV_CHANNEL && (!pdvNetworkReady() || !pdvSourceReady))return
-        val prune=lastVideoPrune?.let {now-it>=60_000L}?:true
+        // Retention remains independent of media admission, including when
+        // the camera is offline or the operator has disabled video. In WAN
+        // rest it is low cadence and never claims or assembles any video.
+        val interval=if(BuildConfig.PDV_CHANNEL && !pdvNetworkReady())600_000L else 60_000L
+        val prune=lastVideoPrune?.let {now-it>=interval}?:true
         val poll=mayProcessVideo() &&
             now-lastVideoPoll>=FiscalMediaWorkPolicy.pollInterval(supervisedThermal)
         if(!prune && !poll)return
@@ -887,6 +892,7 @@ class CameraService:Service() {
             if(BuildConfig.PDV_CHANNEL){
                 require(heartbeat.optBoolean("ok")){"heartbeat_not_acknowledged"}
                 if(!pdvNetwork.acknowledge(epoch,SystemClock.elapsedRealtime()))return@execute
+                if(pdvNetworkReady())pdvRestReason="online"
             }
             if(heartbeat.optBoolean("ok")){
                 lastHeartbeatAck=SystemClock.elapsedRealtime()
@@ -905,10 +911,10 @@ class CameraService:Service() {
                 // Recovery/checkpoint I/O must never block the UI or first
                 // authenticated probe. Do not reopen while old windows close.
                 if(pdvFinalizations.get()>0)return@execute
-                if(!pdvQueueReady)pdvQueueReady=queue.recover()
-                else queue.quarantineExpired()
+                val recovered=if(!pdvQueueReady)queue.recover() else {queue.quarantineExpired();true}
                 refreshPdvQueueStats()
                 if(!pdvNetwork.isCurrent(epoch) || !pdvNetworkReady())return@execute
+                pdvQueueReady=recovered
                 main.post {
                     if(!stopped && pdvNetworkReady() && pdvNetwork.isCurrent(epoch)){
                         configs=next;maxCameras=cap;configurationDeadline=deadline;lastConfig=receivedAt;authorizationPause=false
@@ -994,5 +1000,5 @@ class CameraService:Service() {
         if(networkRegistered)runCatching {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         }
-        stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend)Backend.cancelPending();main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null)for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();videoIo.shutdownNow();fiscalCaptureIo?.shutdown();fiscalUploadIo?.shutdownNow();pdvFinalizer?.shutdown();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this)).putString("state",if(BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this))"Serviço interrompido. Recuperação automática armada." else "Pausado. Fila preservada.").apply();super.onDestroy()}
+        stopForeground(STOP_FOREGROUND_REMOVE);stopped=true;if(backend is Backend){if(BuildConfig.PDV_CHANNEL)Backend.cancelPdvNetworkPending() else Backend.cancelPending()};main.removeCallbacksAndMessages(null);stopLanes();io.execute {val client=backend;if(client!=null && pdvNetworkReady())for((id,session)in sessionIds){runCatching {client.request("/api/agent/cameras/$id/status",JSONObject().put("status","offline"))};runCatching {client.request("/api/agent/cameras/$id/session",JSONObject().put("action","end").put("sessionId",session).put("endedReason","android_paused"))}}};io.shutdown();videoIo.shutdownNow();fiscalCaptureIo?.shutdown();fiscalUploadIo?.shutdownNow();pdvFinalizer?.shutdown();getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("requested",BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this)).putString("state",if(BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this))"Serviço interrompido. Recuperação automática armada." else "Pausado. Fila preservada.").apply();super.onDestroy()}
 }

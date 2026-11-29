@@ -13,3 +13,5 @@
 
 ## Bloqueio de liberação
 Testar unit, lint, compilação de ambos os canais e instrumentação. No SK210 de homologação, validar queda WAN com LAN ativa por 30–60 min, perda Wi-Fi, câmera fora do ar com WAN ativa, oscilações rápidas, reinício do Agent e do dispositivo, vendas reais/simuladas enquanto offline, recuperação automática e fila sem duplicações. Medir responsividade PDV, RAM livre, CPU, temperatura, I/O e ACKs. Repetir ciclos; não instalar no cliente antes de validar. ExoPlayer.release ainda exige seu looper; não afirmar imunidade a travamentos nativos/OEM. Se houver falha no caixa, retirar Agent do PDV e avaliar VM/host separado.
+
+A retenção de arquivos MP4 continua independente da câmera e do botão de vídeo: no repouso WAN apenas uma manutenção espaçada (dez minutos), sem claim, montagem nem upload. O backend candidato aceita explicitamente as versões 0.2.23 e 0.2.24 para os comandos autorizados; publicar essa compatibilidade antes do APK real, após validação. O cenário sintético integrado de falha e retorno verifica o próprio serviço com transporte controlado; não substitui o teste de carga físico.
