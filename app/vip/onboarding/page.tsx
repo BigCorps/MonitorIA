@@ -72,7 +72,14 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
 
   const mosaic = await getVipMosaicSetup(organization.id, project.id);
   if (mosaic && ["owner", "admin"].includes(organization.role)) {
-    return <main className={styles.page}><MosaicInstallation /></main>;
+    const db = createAdminClient();
+    const { data: agent } = await db.from("agents").select("id")
+      .eq("organization_id", organization.id).eq("site_id", mosaic.siteId)
+      .is("agent_token_hash", null).neq("status", "disabled").limit(1).maybeSingle();
+    const { data: group } = agent ? await db.from("vip_mosaic_groups").select("id")
+      .eq("organization_id", organization.id).eq("agent_id", agent.id)
+      .eq("active", true).limit(1).maybeSingle() : { data: null };
+    return <MosaicInstallation organization={organization.name} paired={!!agent} configured={!!group} />;
   }
 
   await ensureSalesTrialForOrganization(user, organization.id);

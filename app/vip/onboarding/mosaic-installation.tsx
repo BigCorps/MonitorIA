@@ -1,26 +1,94 @@
 "use client";
 
-import { useActionState } from "react";
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
 import { issueMosaicSetupCode } from "./mosaic-actions";
+import styles from "./vip-onboarding.module.css";
 
-export function MosaicInstallation() {
+const steps = ["Instalar", "Parear", "Autorizar DVR", "Configurar quadros", "Iniciar teste"];
+
+export function MosaicInstallation({ organization, paired, configured }: {
+  organization: string;
+  paired: boolean;
+  configured: boolean;
+}) {
   const [state, action, pending] = useActionState(issueMosaicSetupCode, null);
+  const [windowAuthorized, setWindowAuthorized] = useState(false);
+  const router = useRouter();
+  const current = configured ? 4 : paired ? (windowAuthorized ? 3 : 2) : state?.code ? 1 : 0;
+  const progress = current * 20;
+
   return (
-    <section>
-      <h2>Instalar e parear a MonitorIA VIP Mosaico</h2>
-      <p>Use o instalador RC.1 assinado que você recebeu.</p>
-      <form action={action}>
-        <button type="submit" disabled={pending}>
-          {pending ? "Gerando código…" : "Já instalei a MonitorIA VIP Mosaico"}
-        </button>
-      </form>
-      {state && <p role="status">{state.message} {state.code && <code>{state.code}</code>}</p>}
-      <ol>
-        <li>Abra o software do DVR e deixe visíveis as câmeras que deseja testar. Mantenha a página do mosaico fixa.</li>
-        <li>Abra a MonitorIA VIP Mosaico, cole o código e autorize a janela do DVR.</li>
-        <li>Carregue as câmeras, associe até seis quadros e confirme o grupo no editor.</li>
-      </ol>
-      <p>A configuração dos quadros não inicia os 60 minutos.</p>
-    </section>
+    <main className={styles.page}>
+      <header className={styles.topbar}>
+        <Link href="/vip/onboarding" className={styles.brand}>
+          <img src="/vip-favicon.svg" alt="" width={28} height={28} />
+          <span>Monitor<em>IA</em></span><b>VIP</b>
+        </Link>
+        <div className={styles.topMeta}>
+          <span>{organization}</span><strong>Mosaico</strong>
+          <form action="/auth/signout" method="post">
+            <button className={styles.switchAccount} type="submit">Sair / trocar conta</button>
+          </form>
+        </div>
+      </header>
+      <div className={styles.shell}>
+        <div className={styles.content}>
+          <section className={styles.nextAction}>
+            <div><span>IMPLANTAÇÃO ACOMPANHADA</span><h1>MonitorIA VIP Mosaico</h1>
+              <p>Use a janela do DVR para configurar até seis câmeras para o teste.</p></div>
+          </section>
+          <section className={styles.progressCard} aria-label="Progresso da implantação">
+            <div className={styles.progressHeading}>
+              <div><span>ETAPA ATUAL</span><strong>{steps[current]}</strong></div>
+              <div className={styles.progressTrack}><i style={{ width: `${progress}%` }} /></div>
+            </div>
+            <div className={styles.steps} style={{ gridTemplateColumns: "repeat(5, minmax(76px, 1fr))" }}>
+              {steps.map((label, index) => (
+                <div key={label} aria-current={current === index ? "step" : undefined}
+                  data-current={current === index} data-complete={index < current}>
+                  <span>{index < current ? "✓" : index + 1}</span><small>{label}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className={styles.workSurface}>
+            <div className={styles.workSection}>
+              <div className={styles.sectionHeading}>
+                <h2>{steps[current]}</h2>
+                <p>A instalação, o pareamento e a configuração não iniciam os 60 minutos.</p>
+              </div>
+              {!paired && <div className={styles.installGrid}>
+                <div><h3>1. Instale a MonitorIA VIP Mosaico</h3><p>Use o instalador assinado que você recebeu.</p>
+                  <form action={action}>
+                    <button className={styles.primaryButton} type="submit" disabled={pending}>
+                      {pending ? "Gerando código…" : state?.code ? "Gerar outro código" : "Já instalei a MonitorIA VIP Mosaico"}
+                    </button>
+                  </form>
+                </div>
+                <div><h3>2. Pareie o aplicativo</h3><p>Abra o aplicativo e cole o código de uso único.</p>
+                  {state && <p role="status">{state.message} {state.code && <code style={{ overflowWrap: "anywhere" }}>{state.code}</code>}</p>}
+                  {state?.code && <button className={styles.secondaryButton} type="button" onClick={() => router.refresh()}>Verificar pareamento</button>}
+                </div>
+              </div>}
+              {paired && !configured && <div className={styles.installGrid}>
+                <div><h3>3. Autorize a janela do DVR</h3><p>Deixe o mosaico fixo, sem alternar páginas. No aplicativo, selecione a janela do DVR e autorize a captura.</p>
+                  {!windowAuthorized && <button className={styles.secondaryButton} type="button" onClick={() => setWindowAuthorized(true)}>Já autorizei a janela</button>}
+                </div>
+                <div><h3>4. Configure os quadros</h3><p>Carregue as câmeras, associe cada quadro ao canal correto e confirme o grupo no editor.</p>
+                  <button className={styles.secondaryButton} type="button" onClick={() => router.refresh()}>Verificar grupo</button>
+                </div>
+              </div>}
+              <div className={styles.readyToStart}>
+                <h3>5. Inicie o teste de 60 minutos</h3>
+                <p>{configured ? "Grupo confirmado. O início da captura operacional ainda está indisponível nesta homologação."
+                  : "Confirme o grupo no aplicativo antes de iniciar o teste."}</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
   );
 }
