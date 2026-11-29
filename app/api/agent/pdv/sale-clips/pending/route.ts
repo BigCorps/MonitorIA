@@ -4,7 +4,7 @@ import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
-import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4} from "@/src/pdv-legal/sale-clip-recovery";
+import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4,selectPdvRecoveryCandidates} from "@/src/pdv-legal/sale-clip-recovery";
 import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 
 export const runtime="nodejs";
@@ -123,12 +123,8 @@ export async function GET(request:NextRequest){
     .order("requested_start_at",{ascending:!pdvAndroid}).limit(8);
   if(pending.error||!pending.data)return unavailable();
   const isAuthorized=(item:typeof pending.data[number])=>authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
-  const eligible=pending.data.filter(isAuthorized);
-  // Old pre-restart parts are a separate, throttled recovery class. Do
-  // not hold a current sale behind a prior receipt that failed assembly.
-  const recent=pdvAndroid?eligible.filter(item=>!sessionStarts[item.camera_id]||
-    Date.parse(item.requested_end_at)>=Date.parse(sessionStarts[item.camera_id]!)):eligible;
-  const candidates=recent.length?recent:pdvAndroid&&oldRecoveryAllowed?eligible.slice(0,1):[];
+  // Old pre-restart parts are a separate, throttled recovery class.
+  const candidates=selectPdvRecoveryCandidates(pending.data.filter(isAuthorized),pdvAndroid,sessionStarts,oldRecoveryAllowed);
   // A finalized local MP4 can survive the 35-minute source ring. Only the
   // PDV Android channel may re-attempt an old, already uploaded object.
   // New sales always go first; never reset attempts or fabricate a ready clip.

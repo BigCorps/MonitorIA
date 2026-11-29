@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {selectPdvRecoveryCandidates} from "../src/pdv-legal/sale-clip-recovery";
 test("PDV backend chooses recent receipts before old recovery and keeps others FIFO",()=>{
  const route=readFileSync("app/api/agent/pdv/sale-clips/pending/route.ts","utf8");
  assert.match(route,/ascending:!pdvAndroid/);
- assert.match(route,/const candidates=recent.length\?recent:pdvAndroid&&oldRecoveryAllowed\?eligible.slice\(0,1\):\[\]/);
+ assert.match(route,/selectPdvRecoveryCandidates\(pending.data.filter\(isAuthorized\),pdvAndroid,sessionStarts,oldRecoveryAllowed\)/);
  assert.match(route,/!candidates.length&&pdvAndroid&&oldRecoveryAllowed/);
  assert.match(route,/recoverableUploadedMp4\(uploaded.data\)/);
  assert.match(route,/android_pdv_sale_recovery_policy/);
@@ -22,4 +23,17 @@ test("expired private Android evidence does not block newer jobs or delete store
  assert.match(fiscal,/NOT EXISTS\(SELECT 1 FROM storage.objects/);
  assert.match(fiscal,/FROM PUBLIC,anon,authenticated/);
  assert.doesNotMatch(event+fiscal,/DELETE\s+FROM/i);
+});
+
+test("fresh capture takes priority over historical retries, including when old recovery is allowed",()=>{
+ const starts={cam:"2026-11-29T23:04:18Z"};
+ const old={id:"old",camera_id:"cam",requested_end_at:"2026-11-29T22:58:16Z"};
+ const old2={...old,id:"old2"};
+ const current={id:"fresh",camera_id:"cam",requested_end_at:"2026-11-29T23:10:00Z"};
+ assert.deepEqual(selectPdvRecoveryCandidates([old,current,old2],true,starts,false),[current]);
+ assert.deepEqual(selectPdvRecoveryCandidates([old,current,old2],true,starts,true),[current]);
+ assert.deepEqual(selectPdvRecoveryCandidates([old,old2],true,starts,false),[]);
+ assert.deepEqual(selectPdvRecoveryCandidates([old,old2],true,starts,true),[old]);
+ assert.deepEqual(selectPdvRecoveryCandidates([old,current],false,starts,false),[old,current]);
+ assert.deepEqual(selectPdvRecoveryCandidates([current],true,{},false),[current]);
 });

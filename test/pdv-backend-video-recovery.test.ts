@@ -15,7 +15,7 @@ test("recovery route fences normal and uploaded retry, keeps completion validati
  const route=readFileSync("app/api/agent/pdv/sale-clips/pending/route.ts","utf8");
  const complete=readFileSync("app/api/agent/pdv/sale-clips/[requestId]/complete/route.ts","utf8");
  const sql=readFileSync("supabase/migrations/20261129210505_android_clip_queue_exhaustion_recovery.sql","utf8");
- assert.match(route,/!candidates.length&&agent.androidMode==="pdv"/);
+ assert.match(route,/!candidates.length&&pdvAndroid&&oldRecoveryAllowed/);
  assert.match(route,/recoverableUploadedMp4\(uploaded.data\)/);
  assert.match(route,/lt\("attempts",PDV_UPLOADED_CLIP_ATTEMPTS\)/);
  assert.match(complete,/media_not_uploaded/);
