@@ -740,12 +740,12 @@ class CameraService:Service() {
             try {
                 if(stopped || !pdvNetworkReady() || !pdvNetwork.isCurrent(epoch) || authorizationPause || SystemClock.elapsedRealtime()>=configurationDeadline)return@execute
                 val client=backend ?:return@execute
-                val item=queue.nextFiscal() ?:return@execute
+                val item=queue.nextFiscal(preferRecent=true) ?:return@execute
                 if(!vault.reservePdvUpload(SystemClock.elapsedRealtime(),getSharedPreferences("ui",MODE_PRIVATE).getInt("bootCount",-1)))return@execute
                 try {
-                    if(!queue.acknowledge(item,client.upload(item)))queue.retry(item)
+                    if(!queue.acknowledge(item,client.upload(item)))queue.retry(item,protectPdv=true)
                 } catch(e:Exception) {
-                    queue.retry(item)
+                    queue.retry(item,protectPdv=true)
                     if(e is java.io.IOException)enterPdvNetworkRest("fiscal_transport",epoch,SystemClock.elapsedRealtime())
                 }
             } catch(_:Exception) {
@@ -816,6 +816,9 @@ class CameraService:Service() {
             if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return@execute
             if(!BuildConfig.PDV_CHANNEL){controlStage("queue_retention");queue.quarantineExpired()}
             val client=backend ?: return@execute
+            // Reopen the camera with a new session boundary after network
+            // recovery. The backend must distinguish the interrupted timeline.
+            if(BuildConfig.PDV_CHANNEL && !pdvNetworkReady())sessionIds.clear()
             controlStage("config")
             val config=client.request("/api/agent/android/config")
             require(config.optBoolean("ok"))
@@ -934,7 +937,7 @@ class CameraService:Service() {
             for(attempt in 0 until (if(BuildConfig.PDV_CHANNEL)1 else 3)){
                 if(stopped || !pdvNetworkReady() || SystemClock.elapsedRealtime()-drainStarted>10_000)break
                 controlStage("event_queue")
-                var item=queue.next(includePdv=false) ?:break
+                var item=queue.next(includePdv=false,preferRecent=BuildConfig.PDV_CHANNEL) ?:break
                 // Motion thumbnails (320x180) are only for local detection.
                 // Before first HTTP send, upgrade the three evidence images
                 // from finalized original-H264 MP4 segments, atomically.
@@ -968,15 +971,15 @@ class CameraService:Service() {
                             consecutiveEventUploadFailures=0
                         }else{
                             consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
-                            queue.retry(item)
-                            if(BuildConfig.PDV_CHANNEL && consecutiveEventUploadFailures>=3)
-                                enterPdvNetworkRest("event_ack_failures",epoch,SystemClock.elapsedRealtime())
+                            // A rejected item is not a lost link. Back off this
+                            // immutable receipt without pausing fresh capture.
+                            queue.retry(item,protectPdv=BuildConfig.PDV_CHANNEL)
                         }
                     }catch(e:SecurityException){throw e}
                     catch(e:Exception){
                         consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
-                        queue.retry(item)
-                        if(BuildConfig.PDV_CHANNEL && (e is java.io.IOException || consecutiveEventUploadFailures>=3))
+                        queue.retry(item,protectPdv=BuildConfig.PDV_CHANNEL)
+                        if(BuildConfig.PDV_CHANNEL && e is java.io.IOException)
                             enterPdvNetworkRest("event_transport",epoch,SystemClock.elapsedRealtime())
                     }
                 }

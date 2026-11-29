@@ -58,12 +58,21 @@ class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper
             db.insertOrThrow("outbox",null,values); db.delete("active_outbox","id=?",arrayOf(id)); db.setTransactionSuccessful(); return true
         } catch(error:Throwable){original=error;throw error} finally { try{db.endTransaction()}catch(cleanup:Exception){if(original!=null)original.addSuppressed(cleanup)else throw cleanup} }
     }
-    @Synchronized fun next(now:Long = System.currentTimeMillis(),includePdv:Boolean=true): Item? = blobQuery(readableDatabase,"SELECT id,camera,created,payload,attempt,kind FROM outbox WHERE held=0 AND created>=? AND next_attempt<=? AND (?='1' OR kind<>'pdv') ORDER BY created LIMIT 1",arrayOf((now-7L*86400*1000).toString(),now.toString(),if(includePdv)"1" else "0")).use {
+    // The checkout's recent evidence must not sit behind a failed old receipt.
+    // Once the recent queue is empty, retain FIFO recovery of older eligible
+    // rows. Never change payload bytes, ACK rules, or privacy retention.
+    private fun queueOrder(preferRecent:Boolean)=if(preferRecent)
+        "CASE WHEN created>=? THEN 0 ELSE 1 END, CASE WHEN created>=? THEN created END DESC, created, id" else "created"
+    private fun queueOrderArgs(now:Long,preferRecent:Boolean):Array<String> =
+        if(preferRecent)arrayOf((now-600_000L).toString(),(now-600_000L).toString()) else emptyArray()
+    @Synchronized fun next(now:Long = System.currentTimeMillis(),includePdv:Boolean=true,preferRecent:Boolean=false): Item? =
+        blobQuery(readableDatabase,"SELECT id,camera,created,payload,attempt,kind FROM outbox WHERE held=0 AND created>=? AND next_attempt<=? AND (?='1' OR kind<>'pdv') ORDER BY ${queueOrder(preferRecent)} LIMIT 1",
+            arrayOf((now-7L*86400*1000).toString(),now.toString(),if(includePdv)"1" else "0")+queueOrderArgs(now,preferRecent)).use {
         if (!it.moveToFirst()) null else decodeItem(it)
     }
-    @Synchronized fun nextFiscal(now:Long = System.currentTimeMillis()):Item? =
-        blobQuery(readableDatabase,"SELECT id,camera,created,payload,attempt,kind FROM outbox WHERE held=0 AND kind='pdv' AND created>=? AND next_attempt<=? ORDER BY created LIMIT 1",
-            arrayOf((now-86_400_000L).toString(),now.toString())).use { if(it.moveToFirst())decodeItem(it) else null }
+    @Synchronized fun nextFiscal(now:Long = System.currentTimeMillis(),preferRecent:Boolean=false):Item? =
+        blobQuery(readableDatabase,"SELECT id,camera,created,payload,attempt,kind FROM outbox WHERE held=0 AND kind='pdv' AND created>=? AND next_attempt<=? ORDER BY ${queueOrder(preferRecent)} LIMIT 1",
+            arrayOf((now-86_400_000L).toString(),now.toString())+queueOrderArgs(now,preferRecent)).use { if(it.moveToFirst())decodeItem(it) else null }
     private fun decodeItem(row:android.database.Cursor)=Item(
         row.getString(0),row.getString(1),row.getLong(2),vault.open(row.getBlob(3)),row.getInt(4),row.getString(5))
     @Synchronized fun acknowledge(item:Item,response:JSONObject): Boolean {
@@ -102,8 +111,10 @@ class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper
             return item.copy(payload=enhanced)
         } finally { db.endTransaction() }
     }
-    fun retry(item:Item,now:Long=System.currentTimeMillis()) {
-        val delay=(5000L shl item.attempt.coerceAtMost(6)).coerceAtMost(300_000)
+    fun retry(item:Item,now:Long=System.currentTimeMillis(),protectPdv:Boolean=false) {
+        val delay=if(protectPdv && now-item.created>=600_000L)
+            (120_000L shl item.attempt.coerceIn(0,3)).coerceAtMost(900_000L)
+            else (5000L shl item.attempt.coerceAtMost(6)).coerceAtMost(300_000)
         writableDatabase.execSQL("UPDATE outbox SET attempt=attempt+1,next_attempt=? WHERE id=?",arrayOf<Any>(now+delay,item.id))
     }
     fun count():Long = readableDatabase.rawQuery("SELECT (SELECT count(*) FROM outbox)+(SELECT count(*) FROM active_outbox)",null).use {it.moveToFirst();it.getLong(0)}
