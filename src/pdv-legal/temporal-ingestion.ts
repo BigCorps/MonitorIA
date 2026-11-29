@@ -34,11 +34,11 @@ export async function authorizeTemporalIngestion(admin:SupabaseClient,sequence:P
   const [connection,binding,rights,zone,camera]=await Promise.all([
    admin.from("pdv_legal_connections").select("id,status").eq("organization_id",org).abortSignal(signal).maybeSingle(),
    admin.from("pdv_legal_camera_bindings").select("camera_id,zone_id,branch_code,terminal_id").eq("organization_id",org).eq("branch_code",sequence.branchId).eq("terminal_id",sequence.terminalId).eq("status","draft").limit(2).abortSignal(signal),
-   admin.from("camera_entitlements").select("monitoring_allowed,clip_enabled,capture_ends_at").eq("organization_id",org).eq("camera_id",sequence.cameraId).abortSignal(signal).maybeSingle(),
+   admin.from("camera_entitlements").select("monitoring_allowed,plan_code,clip_enabled,capture_ends_at").eq("organization_id",org).eq("camera_id",sequence.cameraId).abortSignal(signal).maybeSingle(),
    admin.from("camera_zones").select("camera_profile_id").eq("organization_id",org).eq("id",sequence.zoneId).abortSignal(signal).maybeSingle(),
    admin.from("cameras").select("pairing_status").eq("organization_id",org).eq("id",sequence.cameraId).abortSignal(signal).maybeSingle(),
   ]);
-  if([connection,binding,rights,zone,camera].some(r=>r.error)||connection.data?.status!=="paused"||binding.data?.length!==1||binding.data[0]?.camera_id!==sequence.cameraId||binding.data[0]?.zone_id!==sequence.zoneId||rights.data?.monitoring_allowed!==true||rights.data?.clip_enabled!==true||camera.data?.pairing_status!=="paired"||!zone.data)return false;
+  if([connection,binding,rights,zone,camera].some(r=>r.error)||connection.data?.status!=="paused"||binding.data?.length!==1||binding.data[0]?.camera_id!==sequence.cameraId||binding.data[0]?.zone_id!==sequence.zoneId||rights.data?.monitoring_allowed!==true||rights.data?.plan_code!=="intensive"||rights.data?.clip_enabled!==true||camera.data?.pairing_status!=="paired"||!zone.data)return false;
   if(rights.data.capture_ends_at&&!(Date.parse(rights.data.capture_ends_at)>Date.now()))return false;
   const profile=await admin.from("camera_profiles").select("id").eq("organization_id",org).eq("camera_id",sequence.cameraId).eq("id",zone.data.camera_profile_id).eq("is_active",true).abortSignal(signal).maybeSingle();
   return !profile.error&&!!profile.data;

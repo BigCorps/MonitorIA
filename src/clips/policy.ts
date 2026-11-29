@@ -56,7 +56,7 @@ export function expectedLongTermEvidenceCount(
 export function planSupportsClips(
   planCode: string | null | undefined,
 ): planCode is AnalysisPlanCode {
-  return planCode === "intensive";
+  return planCode === "basic" || planCode === "standard" || planCode === "intensive";
 }
 
 /**
@@ -102,8 +102,13 @@ export function clipDurationForEvent(input: {
   );
 }
 
+/** Retention fallback for a known commercial plan, never an authorization. */
+export function clipRetentionDaysForPlan(planCode: string): number {
+  return planCode === "basic" ? 3 : planCode === "standard" ? 7 : MONITORIA_CLIP_RETENTION_DAYS;
+}
+
 /** Texto para a interface, sem jargão. */
 export function clipDescription(planCode: string | null | undefined): string {
   if (!planSupportsClips(planCode)) return "Sem vídeo";
-  return `Vídeo do acontecimento, até ${MONITORIA_CLIP_MAX_DURATION_SECONDS} segundos`;
+  return `Vídeo do acontecimento por ${clipRetentionDaysForPlan(planCode)} dias`;
 }

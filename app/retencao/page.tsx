@@ -51,7 +51,7 @@ export default function RetencaoPage() {
           <h2>4. Clipes preservados</h2>
           <p>
             Vídeos curtos preservados como evidência usam atualmente {" "}
-            <strong>30 dias</strong> como referência padrão. O vídeo integral do
+            <strong>3, 7 ou 30 dias</strong>, conforme o plano (Econômico, Equilibrado ou Detalhado). O vídeo integral do
             DVR continua fora da nuvem da MonitorIA e pode ter retenção diferente,
             definida no equipamento do cliente.
           </p>
@@ -126,7 +126,7 @@ export default function RetencaoPage() {
           </p>
 
           <Note>
-            3/365/365/30 dias são os valores padrão atualmente configurados para
+            3/365/365 dias e 3, 7 ou 30 dias são os valores de referência para
             frames temporários, keyframes, metadados e clipes preservados. O prazo
             efetivo pode variar conforme plano, política da organização, classe do
             ativo e obrigação de preservação.

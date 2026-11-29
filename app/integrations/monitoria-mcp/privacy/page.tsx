@@ -242,7 +242,7 @@ export default function Page() {
             <li>
               <strong>Dados de origem da MonitorIA:</strong> a referência
               operacional atual é de 3 dias para frames temporários, 365 dias para
-              keyframes e metadados de acontecimentos e 30 dias para clipes
+              keyframes e metadados de acontecimentos e 3, 7 ou 30 dias, conforme o plano, para clipes
               preservados, podendo variar conforme plano, configuração e
               obrigações aplicáveis. Consulte{" "}
               <Link href="/retencao">Retenção e Exclusão</Link>.

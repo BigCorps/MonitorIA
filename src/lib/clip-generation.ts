@@ -1,7 +1,7 @@
 import {
   MONITORIA_CLIP_MAX_DURATION_SECONDS,
   MONITORIA_CLIP_PRE_ROLL_SECONDS,
-  MONITORIA_CLIP_RETENTION_DAYS,
+  clipRetentionDaysForPlan,
   clipDurationForEvent,
   planSupportsClips,
 } from "@/src/clips/policy";
@@ -82,7 +82,7 @@ export async function createMonitoriaClipUploadRequest(input: {
   const decoupled = atLeast102(input.agentVersion ?? agent?.version);
   const clipEnabled = input.frozenClipPolicy
     ? input.frozenClipPolicy.enabled
-    : entitlement?.clip_enabled === true || (entitlement == null && input.planCode === "intensive");
+    : entitlement?.clip_enabled === true && entitlement?.monitoring_allowed === true;
   if (!clipEnabled) return null;
 
   const durationSeconds = clipDurationForEvent({
@@ -97,7 +97,7 @@ export async function createMonitoriaClipUploadRequest(input: {
   });
   const retentionDays = boundedInteger(
     input.frozenClipPolicy?.retentionDays ?? entitlement?.clip_retention_days,
-    MONITORIA_CLIP_RETENTION_DAYS,
+    clipRetentionDaysForPlan(input.planCode),
     1,
     365,
   );

@@ -78,7 +78,7 @@ function createStructuredData() {
           availability: "https://schema.org/InStock",
           url: `${appConfig.url}/#planos`,
           description:
-            "Por câmera, por mês. 365 dias de histórico pesquisável e 1 imagem por acontecimento.",
+            "Por câmera, por mês. 365 dias de histórico pesquisável, 1 imagem por acontecimento e vídeo preservado por 3 dias, quando disponível.",
         },
         {
           "@type": "Offer",
@@ -89,7 +89,7 @@ function createStructuredData() {
           availability: "https://schema.org/InStock",
           url: `${appConfig.url}/#planos`,
           description:
-            "Por câmera, por mês. 365 dias de histórico pesquisável e 2 imagens por acontecimento.",
+            "Por câmera, por mês. 365 dias de histórico pesquisável, 2 imagens por acontecimento e vídeo preservado por 7 dias, quando disponível.",
         },
         {
           "@type": "Offer",
