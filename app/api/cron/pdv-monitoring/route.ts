@@ -4,6 +4,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { runCurrentPdvTemporalCycle } from "@/src/pdv-legal/temporal-runtime";
 import { runCurrentPdvTemporalReconciliationCycle } from "@/src/pdv-legal/temporal-reconciliation-runtime";
 import { runPdvMonitoringCycle } from "@/src/pdv-legal/live-worker";
+import {runPdvCounterReviewCycle} from "@/src/pdv-legal/counter-review-runtime";
 import {snapshotPdvSaleAnalysis} from "@/src/pdv-legal/sale-clip-analysis-snapshot";
 import {reconcilePdvSaleClipRequests} from "@/src/pdv-legal/sale-clip-reconciliation";
 
@@ -40,7 +41,8 @@ export async function GET(request:NextRequest) {
     }
     const clips=await reconcilePdvSaleClipRequests();
     const receipts=await snapshotPdvSaleAnalysis();
-    return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted},
+    const counterReview=await runPdvCounterReviewCycle().catch(()=>({status:"unavailable"}));
+    return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,counterReviewStatus:counterReview.status,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted},
       {headers:{"Cache-Control":"no-store"}});
   }catch {
     // Não emitir credenciais, cupons ou o erro bruto do fornecedor nos logs.
