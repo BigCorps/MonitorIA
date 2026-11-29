@@ -174,6 +174,9 @@ class CameraService:Service() {
             intent?.action!=BOOT_RESUME_ACTION){
             stopSelfResult(startId);return START_NOT_STICKY
         }
+        // A repeated supervisor start must not reset or postpone a healthy service.
+        if(processRestart && BuildConfig.PDV_CHANNEL && lastTick>0L)
+            return if(RecoverySupervisorState.armed(this))START_STICKY else START_NOT_STICKY
         if(processRestart){
             val saved=runCatching {vault.read()}.getOrNull()
             val allowed=ProcessRecoveryPolicy.allowed(
@@ -225,9 +228,11 @@ class CameraService:Service() {
         // Do not ask Android to recreate a service without a durable approval.
         val persisted=edit.commit()
         if(BuildConfig.PDV_CHANNEL && recoveryEnabled && persisted){
-            if(!processRestart)RecoverySupervisorState.arm(this)
-            RecoverySupervisorState.pulse(this,false)
-            runCatching {startForegroundService(Intent(this,RecoverySupervisorService::class.java))}
+            runCatching {
+                if(!processRestart)RecoverySupervisorState.arm(this)
+                RecoverySupervisorState.pulse(this,false)
+                startForegroundService(Intent(this,RecoverySupervisorService::class.java))
+            }.onFailure {lastInternalFailure="supervisor_start_failed"}
         }
         if(lastTick==0L){serviceStartedAt=SystemClock.elapsedRealtime();lastTick=serviceStartedAt;lastCpu=Process.getElapsedCpuTime();main.post(tick)}
         return if(recoveryEnabled && persisted) START_STICKY else START_NOT_STICKY
@@ -269,7 +274,8 @@ class CameraService:Service() {
         // Preserve image capture during transient pressure; never bypass the
         // Android critical thermal limit, disk/RAM floor or queue protection.
         if(BuildConfig.PDV_CHANNEL){
-            val pressure=thermal>=3 || cpuPercent>55 || memory.availMem<384L*1024*1024
+            val pressure=thermal>=4 || (thermal==3 && !allowSevere) ||
+                cpuPercent>(if(thermal==3)60 else 70) || memory.availMem<192L*1024*1024
             if(pressure){emergencyMode=true;emergencySafeTicks=0}
             else if(emergencyMode && ++emergencySafeTicks>=30)emergencyMode=false
         }

@@ -108,6 +108,8 @@ class RecoverySupervisorService:Service() {
                     runCatching {startForegroundService(Intent(this@RecoverySupervisorService,CameraService::class.java)
                         .setAction(CameraService.SUPERVISOR_RESUME_ACTION))}
                 }
+            }catch(_:Exception){
+                // Failure to inspect or restart cannot permanently stop retries.
             }finally{
                 if(RecoverySupervisorState.armed(this@RecoverySupervisorService))handler.postDelayed(this,10_000L)
             }
