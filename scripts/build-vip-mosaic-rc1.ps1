@@ -62,8 +62,9 @@ try {
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
       Copy-Item -LiteralPath (Join-Path $repo "node_modules/$module") -Destination $destination -Recurse
     }
-    & $pwsh -NoProfile -NonInteractive -File ./scripts/build-vip-mosaic-preview.ps1 -OutputDirectory (Join-Path $work "native")
+    & $pwsh -NoProfile -NonInteractive -File ./scripts/build-vip-mosaic-preview.ps1 -OutputDirectory (Join-Path $work "native") -BuildLauncher
     Copy-Item -LiteralPath (Join-Path $work "native/MonitorIA-VIP-CapturePreview.exe") -Destination (Join-Path $payload "tools")
+    Copy-Item -LiteralPath (Join-Path $work "native/MonitorIA-VIP-Mosaico.exe") -Destination $payload
     Push-Location (Join-Path $payload "runtime")
     try { & ./node.exe -e "require('sharp').versions.vips || process.exit(1)" } finally { Pop-Location }
     $env:TESSDATA_PREFIX = Join-Path $payload "tools/ocr/tessdata"
@@ -83,6 +84,12 @@ try {
   $wrapper = (Resolve-Path ./scripts/sign-inno-authenticode.ps1).Path
   $env:MONITORIA_SIGN_CONTEXT = "vip-mosaic-rc1"
   & $pwsh -NoProfile -NonInteractive -File $wrapper $preview
+  $launcher = Join-Path $payload 'MonitorIA-VIP-Mosaico.exe'
+  & $pwsh -NoProfile -NonInteractive -File $wrapper $launcher
+  $launcherSignature = Get-AuthenticodeSignature -LiteralPath $launcher
+  if ($launcherSignature.Status -ne 'Valid' -or !$launcherSignature.TimeStamperCertificate) {
+    throw "VIP launcher Authenticode verification failed."
+  }
   $command = '$q' + $pwsh + '$q -NoLogo -NoProfile -NonInteractive -File $q' + $wrapper + '$q $f'
   & $iscc "/DVipPayload=$payload" "/DVipOutput=$output" "/DVipSign=1" "/Smonitoria=$command" "installer/monitoria-vip-mosaic.iss"
   $setup = Join-Path $output "MonitorIA-VIP-Setup.exe"
@@ -94,7 +101,7 @@ try {
     throw "VIP Authenticode verification failed."
   }
   [ordered]@{
-    version = "1.0.0-rc.1"
+    version = "1.0.0-rc.2"
     sourceCommit = (git rev-parse HEAD).Trim()
     file = "MonitorIA-VIP-Setup.exe"
     sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()

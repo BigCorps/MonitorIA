@@ -8,10 +8,10 @@
 [Setup]
 AppId={{AC2F139F-C074-41DE-BB24-AD4214D979AF}
 AppName=MonitorIA VIP Mosaico
-AppVersion=1.0.0-rc.1
+AppVersion=1.0.0-rc.2
 AppPublisher=MonitorIA
-VersionInfoVersion=1.0.0.1
-VersionInfoProductVersion=1.0.0.1
+VersionInfoVersion=1.0.0.2
+VersionInfoProductVersion=1.0.0.2
 DefaultDirName={localappdata}\Programs\MonitorIA-VIP-Mosaico
 DefaultGroupName=MonitorIA VIP Mosaico
 PrivilegesRequired=lowest
@@ -20,6 +20,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.18362
 OutputDir={#VipOutput}
 OutputBaseFilename=MonitorIA-VIP-Setup
+SetupIconFile=monitoria.ico
+UninstallDisplayIcon={app}\MonitorIA-VIP-Mosaico.exe
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
@@ -35,9 +37,13 @@ Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [Files]
 Source: "{#VipPayload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Tasks]
+Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; Flags: unchecked
+
 [Icons]
-Name: "{group}\MonitorIA VIP Mosaico"; Filename: "{app}\runtime\node.exe"; Parameters: """{app}\runtime\start.cjs"""; WorkingDir: "{app}"; Flags: runminimized
+Name: "{userdesktop}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"
 Name: "{group}\Desinstalar MonitorIA VIP Mosaico"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\runtime\node.exe"; Parameters: """{app}\runtime\start.cjs"""; WorkingDir: "{app}"; Description: "Abrir a MonitorIA VIP"; Flags: postinstall nowait skipifsilent runminimized
+Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; Description: "Abrir a MonitorIA VIP Mosaico"; Flags: postinstall nowait skipifsilent

@@ -24,6 +24,22 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     const button = form.querySelector("button")!;
     const message = get("installation-pairing-status");
     pairing.hidden = false;
+    const needsPairing = document.body.hasAttribute("data-vip-desktop");
+    const setup = get("editor");
+    function showEditor() {
+      form.hidden = true;
+      setup.hidden = false;
+      message.textContent = "Instalação pareada. Autorize a janela do DVR para configurar o mosaico.";
+    }
+    if (needsPairing) {
+      setup.hidden = true;
+      input.focus();
+      void fetch("/configuration", {
+        method: "POST",
+        headers: { "X-MonitorIA-Editor-Key": key },
+        signal: AbortSignal.timeout(5000),
+      }).then((response) => { if (response.ok) showEditor(); }).catch(() => undefined);
+    }
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (button.disabled) return;
@@ -37,8 +53,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
           signal: AbortSignal.timeout(40000),
         });
         if (response.status === 204) {
-          form.hidden = true;
-          message.textContent = "Instalação pareada. Configure os quadros do mosaico.";
+          showEditor();
         } else if (response.status === 403) {
           message.textContent = "O código foi recusado. Confira o código ou solicite outro.";
         } else {

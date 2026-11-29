@@ -19,6 +19,7 @@ await Promise.all([
     bundle: true, platform: "node", format: "esm", external: ["sharp"] }),
   build({ entryPoints: [source + "/simulator.ts"], outfile: path.join(runtime, "editor.js"),
     bundle: true, platform: "browser" }),
+  cp("installer/monitoria.ico", path.join(runtime, "monitoria.ico")),
   cp(source + "/index.html", path.join(runtime, "index.html")),
   cp("scripts/start-vip-mosaic-desktop.cjs", path.join(runtime, "start.cjs")),
   writeFile(path.join(runtime, "pilot.json"), JSON.stringify({ backend: endpoint.origin }) + "\n", { flag: "wx" }),

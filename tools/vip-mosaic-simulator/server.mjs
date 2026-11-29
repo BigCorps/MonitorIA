@@ -183,6 +183,7 @@ const [editor, html] = await Promise.all([
 ]);
 
 const desktopHtml = packaged ? html.toString("utf8")
+  .replace("</head>", '<link rel="icon" href="/monitoria.ico"></head>')
   .replace("<body>", "<body data-vip-desktop>")
   .replace("<title>Simulador do MonitorIA VIP Mosaico</title>", "<title>MonitorIA VIP Mosaico</title>")
   .replace("<h1>MonitorIA VIP · Simulador de DVR/VMS</h1>", "<h1>MonitorIA VIP Mosaico</h1>")
@@ -193,6 +194,7 @@ const files = new Map([
   ["/simulador", ["text/html; charset=utf-8", html]],
   ["/simulator.js", ["text/javascript; charset=utf-8", editor]],
 ]);
+if (packaged) files.set("/monitoria.ico", ["image/x-icon", await readFile(new URL("./monitoria.ico", import.meta.url))]);
 const server = createServer((request, response) => {
   const host = `127.0.0.1:${server.address().port}`;
   if (request.headers.host !== host) { response.writeHead(403).end(); return; }
@@ -230,7 +232,7 @@ const server = createServer((request, response) => {
   if (!resource || request.method !== "GET") { response.writeHead(404).end(); return; }
   response.writeHead(200, {
     "Content-Type": resource[0], "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     "X-Content-Type-Options": "nosniff",
   }).end(resource[1]);
 });

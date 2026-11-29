@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$OutputDirectory, [switch]$BuildLauncher)
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -98,6 +98,22 @@ if errorlevel 1 (
   echo VIP_NATIVE stage=link exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
 )
+if not defined VIP_WGC_LAUNCHER exit /b 0
+rc.exe /nologo /I"%VIP_WGC_ICON_DIR%" /fo desktop-launcher.res "%VIP_WGC_LAUNCHER%.rc"
+if errorlevel 1 (
+  echo VIP_NATIVE stage=launcher_resource exit=%ERRORLEVEL%
+  exit /b %ERRORLEVEL%
+)
+cl.exe /nologo /c /W4 /O2 /MT /utf-8 /DUNICODE /D_UNICODE /Fodesktop-launcher.obj "%VIP_WGC_LAUNCHER%.c"
+if errorlevel 1 (
+  echo VIP_NATIVE stage=launcher_compile exit=%ERRORLEVEL%
+  exit /b %ERRORLEVEL%
+)
+link.exe /nologo /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-Mosaico.exe desktop-launcher.obj desktop-launcher.res user32.lib
+if errorlevel 1 (
+  echo VIP_NATIVE stage=launcher_link exit=%ERRORLEVEL%
+  exit /b %ERRORLEVEL%
+)
 exit /b 0
 '@ | Set-Content -LiteralPath $batch -Encoding ascii
   $bindings = @{
@@ -109,6 +125,8 @@ exit /b 0
     VIP_WGC_PROBE = $probe
     VIP_WGC_SCRATCH = $scratch
     VIP_WGC_LIBRARIES = $libraries -join " "
+    VIP_WGC_LAUNCHER = if ($BuildLauncher) { Join-Path $native "desktop-launcher" } else { $null }
+    VIP_WGC_ICON_DIR = Join-Path (Split-Path $PSScriptRoot -Parent) "installer"
   }
   $previous = @{}
   try {

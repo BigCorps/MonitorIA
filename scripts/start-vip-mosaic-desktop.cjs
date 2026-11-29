@@ -1,11 +1,18 @@
 const { spawn } = require("node:child_process");
-const { readFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const runtime = __dirname;
 const { backend } = JSON.parse(readFileSync(path.join(runtime, "pilot.json"), "utf8"));
 const tools = path.join(runtime, "..", "tools");
 const windows = process.env.SystemRoot;
 if (process.platform !== "win32" || !windows || !path.isAbsolute(windows)) process.exit(1);
+const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA]
+  .filter((folder) => folder && path.isAbsolute(folder))
+  .map((folder) => path.join(folder, "Microsoft", "Edge", "Application", "msedge.exe"))
+  .find(existsSync);
+if (!edge || !process.env.LOCALAPPDATA) process.exit(1);
+const editorProfile = path.join(process.env.LOCALAPPDATA, "MonitorIA-VIP", "EditorProfile");
+let editorOpened = false;
 const child = spawn(process.execPath, [path.join(runtime, "server.mjs")], {
   windowsHide: true,
   env: {
@@ -34,12 +41,14 @@ child.stdout.on("data", (chunk) => {
       return;
     }
     opened = true;
-    const explorer = spawn(path.join(windows, "explorer.exe"), [address], { detached: true, stdio: "ignore", windowsHide: true });
-    explorer.on("error", () => child.kill());
-    explorer.unref();
+    const editor = spawn(edge, [`--app=${address}`, `--user-data-dir=${editorProfile}`, "--no-first-run"],
+      { detached: true, stdio: "ignore", windowsHide: true });
+    editor.on("spawn", () => { editorOpened = true; });
+    editor.on("error", () => child.kill());
+    editor.unref();
     clearTimeout(timer);
   }
 });
 child.on("error", () => process.exit(1));
-child.once("close", (code) => process.exit(code || 0));
+child.once("close", (code) => process.exit(code || (editorOpened ? 0 : 1)));
 process.once("exit", () => child.kill());
