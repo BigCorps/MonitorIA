@@ -447,12 +447,11 @@ class MainActivity:Activity(){
                     feedback("Autorize as notificações e toque em Iniciar novamente.")
                 }
                 else->runCatching{
+                    check(autoPreferences.edit()
+                        .putBoolean("autoResumeArmed",autoPreferences.getBoolean("autoResumeEnabled",false))
+                        .putString("autoResumeApprovedVersion",BuildConfig.VERSION_NAME).commit())
                     startForegroundService(Intent(this,CameraService::class.java)
                         .setAction(CameraService.MANUAL_START_ACTION))
-                    autoPreferences.edit()
-                        .putBoolean("autoResumeArmed",
-                            autoPreferences.getBoolean("autoResumeEnabled",false))
-                        .putString("autoResumeApprovedVersion",BuildConfig.VERSION_NAME).apply()
                     feedback("Início solicitado. A câmera só estará online após receber quadros e autorização do servidor.")
                 }.onFailure{
                     showNotice("Monitoramento não iniciado",

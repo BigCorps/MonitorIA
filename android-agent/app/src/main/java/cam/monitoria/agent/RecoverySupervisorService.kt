@@ -31,6 +31,9 @@ internal object RecoverySupervisorState {
     fun armed(c:Context):Boolean=BuildConfig.PDV_CHANNEL &&
         runCatching {file(c,"armed").readText()==BuildConfig.VERSION_NAME}.getOrDefault(false)
     fun arm(c:Context){write(c,"armed",BuildConfig.VERSION_NAME)}
+    fun prepareBoot(c:Context){
+        file(c,"pulse").delete();file(c,"supervisor-pulse").delete();arm(c)
+    }
     fun disarm(c:Context){
         file(c,"armed").delete()
         runCatching {c.stopService(Intent(c,RecoverySupervisorService::class.java))}

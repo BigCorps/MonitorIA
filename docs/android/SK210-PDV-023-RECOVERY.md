@@ -10,3 +10,5 @@ Esta alteração é primeira entrega de código, não APK homologado. Mantém pa
 - Confirmar continuidade de detector/frames, fila durável, ACK fiscal, clipes, dois terminais, sem duplicatas, sem reprocessar vendas vencidas nem apagar evidência. Diagnóstico remoto deve distinguir heartbeat/decoder/detector/worker; validar exposição no admin e armazenamento das métricas.
 - Executar unit tests Kotlin, testes instrumentados, lint, assembleRelease e verificação de assinatura e versionCode, com pipeline privado/Downloads aprovado. Não publicar como release estável antes dos gates.
 - Preservar também o canal convencional. Não modificar outros produtos nem reiniciar o PDV.
+
+Boot: BOOT_COMPLETED retoma apenas instalação pareada e consentimento na versão atual, mesmo se BOOT_COUNT estiver indisponível. Supervisor independente inicia com consentimento anterior, mantém fila e exige nova autorização do servidor. A retomada após parada forçada/bloqueio OEM segue dependente de Android/MDM. Supervisor também é reativado se seu heartbeat local expirar. Temperatura crítica 4+ preservada.

@@ -53,6 +53,7 @@ class CameraService:Service() {
     private var recoveryNotBefore=0L
     private var serviceStartedAt=0L
     private var lastSupervisorPulse=0L
+    private var lastSupervisorStartAttempt=0L
     @Volatile private var lastInternalFailure=""
     @Volatile private var emergencyMode=false
     @Volatile private var remoteEconomy=false
@@ -251,10 +252,16 @@ class CameraService:Service() {
         // The IO poll already performs the bounded retention pass.
         val now=SystemClock.elapsedRealtime()
         if(BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this) && now-lastSupervisorPulse>=5_000L){
-            val fatal=lastThermalLevel<3 && ((busy.get() && controlProgress.ageMs(now)>240_000L) ||
+            val fatal=lastThermalLevel<4 && ((busy.get() && controlProgress.ageMs(now)>240_000L) ||
                 (videoBusy.get() && videoProgress.ageMs(now)>300_000L))
             RecoverySupervisorState.pulse(this,fatal)
             lastSupervisorPulse=now
+            val supervisorAge=RecoverySupervisorState.supervisorAgeSeconds(this)
+            if((supervisorAge<0L || supervisorAge>45L) && now-lastSupervisorStartAttempt>=60_000L){
+                lastSupervisorStartAttempt=now
+                runCatching {startForegroundService(Intent(this,RecoverySupervisorService::class.java))}
+                    .onFailure {lastInternalFailure="supervisor_start_failed"}
+            }
         }
         if(BuildConfig.PDV_CHANNEL && now<recoveryNotBefore){
             state("Recuperação automática agendada. Aguardando intervalo seguro; fila preservada.")
@@ -338,7 +345,8 @@ class CameraService:Service() {
         // Fiscal MP4 encoding/assembly must never stall heartbeat or JPEG outbox.
         // The SK210 is a payment terminal. After each APK update, video
         // processing requires an explicit approval for THIS exact version.
-        // A stuck native decode/upload automatically disarms further jobs.
+        // PDV pauses a stalled video worker temporarily; the supervisor can
+        // recover it without revoking the operator’s version-scoped consent.
         if(videoBusy.get() && videoEnabled() && videoProgress.stalled(now)) {
             if(BuildConfig.PDV_CHANNEL){
                 if(now>=videoPauseUntil){
