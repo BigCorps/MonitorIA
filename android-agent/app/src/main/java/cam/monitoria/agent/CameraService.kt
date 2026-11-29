@@ -251,15 +251,15 @@ class CameraService:Service() {
         // Never run SQLite maintenance on the UI / RTMP control thread.
         // The IO poll already performs the bounded retention pass.
         val now=SystemClock.elapsedRealtime()
-        if(BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this) && now-lastSupervisorPulse>=5_000L){
+        if(BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this@CameraService) && now-lastSupervisorPulse>=5_000L){
             val fatal=lastThermalLevel<4 && ((busy.get() && controlProgress.ageMs(now)>240_000L) ||
                 (videoBusy.get() && videoProgress.ageMs(now)>300_000L))
-            RecoverySupervisorState.pulse(this,fatal)
+            RecoverySupervisorState.pulse(this@CameraService,fatal)
             lastSupervisorPulse=now
-            val supervisorAge=RecoverySupervisorState.supervisorAgeSeconds(this)
+            val supervisorAge=RecoverySupervisorState.supervisorAgeSeconds(this@CameraService)
             if((supervisorAge<0L || supervisorAge>45L) && now-lastSupervisorStartAttempt>=60_000L){
                 lastSupervisorStartAttempt=now
-                runCatching {startForegroundService(Intent(this,RecoverySupervisorService::class.java))}
+                runCatching {startForegroundService(Intent(this@CameraService,RecoverySupervisorService::class.java))}
                     .onFailure {lastInternalFailure="supervisor_start_failed"}
             }
         }
