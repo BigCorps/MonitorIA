@@ -24,6 +24,7 @@ const HeartbeatSchema = z.object({
     .max(1_000_000)
     .default(0),
   metadata: z.record(z.unknown()).optional(),
+  recoveryReceipt: z.object({id:z.string().uuid(),result:z.enum(["accepted","deferred","rejected","interrupted"])}).strict().optional(),
 });
 
 function fingerprintFromMetadata(
@@ -143,10 +144,54 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Only an authenticated PDV installation with a valid cryptographic proof
+  // may receive or acknowledge commands. Heartbeat remains functional if the
+  // optional command queue is unavailable. A receipt is not proof of recovery.
+  let recoveryReceiptId:string|undefined;
+  let recoveryCommand:{id:string;kind:string;expiresAt:string}|undefined;
+  if(agent.androidMode==="pdv" && agent.installationProved &&
+    body.version==="0.2.23-private" && agent.androidAuthorization){
+    try {
+      const scope={agent_id:agent.id,organization_id:agent.organizationId,site_id:agent.siteId};
+      if(body.recoveryReceipt){
+        const receipt=body.recoveryReceipt;
+        const {data:updated,error}=await supabase.from("android_recovery_commands")
+          .update({status:"acknowledged",result:receipt.result,acknowledged_at:now})
+          .match(scope).eq("id",receipt.id).eq("status","delivered").select("id").maybeSingle();
+        if(!error && updated)recoveryReceiptId=receipt.id;
+        else {
+          const {data:existing}=await supabase.from("android_recovery_commands").select("id,status,result")
+            .match(scope).eq("id",receipt.id).maybeSingle();
+          // Expired commands or duplicate receipts may be cleared locally,
+          // but a different result never replaces an acknowledged receipt.
+          if(existing && (existing.status==="expired" || (existing.status==="acknowledged" && existing.result===receipt.result)))
+            recoveryReceiptId=receipt.id;
+        }
+      }
+      await supabase.from("android_recovery_commands").update({status:"expired"})
+        .match(scope).in("status",["queued","delivered"]).lte("expires_at",now);
+      if(body.metadata?.remoteRecoveryEnabled===true && (!body.recoveryReceipt||recoveryReceiptId)){
+        const {data:pending,error}=await supabase.from("android_recovery_commands")
+          .select("id,kind,expires_at,status").match(scope).in("status",["queued","delivered"])
+          .gt("expires_at",now).order("created_at",{ascending:true}).limit(1).maybeSingle();
+        if(!error && pending){
+          if(pending.status==="delivered")recoveryCommand={id:pending.id,kind:pending.kind,expiresAt:pending.expires_at};
+          else{
+            const {data:delivered}=await supabase.from("android_recovery_commands")
+              .update({status:"delivered",delivered_at:now}).match(scope).eq("id",pending.id).eq("status","queued")
+              .gt("expires_at",now).select("id,kind,expires_at").maybeSingle();
+            if(delivered)recoveryCommand={id:delivered.id,kind:delivered.kind,expiresAt:delivered.expires_at};
+          }
+        }
+      }
+    }catch{console.warn("android_recovery_queue_unavailable");}
+  }
   return NextResponse.json(
     {
       ok: true,
       agentId: agent.id,
+      ...(recoveryReceiptId?{recoveryReceiptId}:{}),
+      ...(recoveryCommand?{recoveryCommand}:{}),
       serverTime: now,
       installationFingerprintRegistered: Boolean(
         currentFingerprint || nextFingerprint,

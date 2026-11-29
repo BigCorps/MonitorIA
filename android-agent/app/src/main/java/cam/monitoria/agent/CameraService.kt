@@ -55,6 +55,7 @@ class CameraService:Service() {
     private var lastSupervisorPulse=0L
     @Volatile private var lastInternalFailure=""
     @Volatile private var emergencyMode=false
+    @Volatile private var remoteEconomy=false
     private var emergencySafeTicks=0
     private fun videoEnabled():Boolean {
         val p=getSharedPreferences("ui",MODE_PRIVATE)
@@ -138,6 +139,7 @@ class CameraService:Service() {
         // promote immediately, then fail closed/stop in onStartCommand. No camera runs before authorization.
         startForeground(ID,notification("Preparando verificação do piloto…"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         vault=Vault(this);queue=OfflineQueue(this,vault)
+        if(BuildConfig.PDV_CHANNEL)recoverInterruptedCommand()
         if(!queue.recover()){resourcePause=true;resourcePauseReason="queue_recovery"}
         if(BuildConfig.PDV_CHANNEL)saleVideoWorker=PdvSaleVideoWorker(File(noBackupFilesDir,"sale-mp4-work"))
         eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
@@ -274,7 +276,7 @@ class CameraService:Service() {
         // Preserve image capture during transient pressure; never bypass the
         // Android critical thermal limit, disk/RAM floor or queue protection.
         if(BuildConfig.PDV_CHANNEL){
-            val pressure=thermal>=4 || (thermal==3 && !allowSevere) ||
+            val pressure=remoteEconomy || thermal>=4 || (thermal==3 && !allowSevere) ||
                 cpuPercent>(if(thermal==3)60 else 70) || memory.availMem<192L*1024*1024
             if(pressure){emergencyMode=true;emergencySafeTicks=0}
             else if(emergencyMode && ++emergencySafeTicks>=30)emergencyMode=false
@@ -608,6 +610,61 @@ class CameraService:Service() {
         }
     }
 
+    private fun remoteRecoveryEnabled():Boolean {
+        val p=getSharedPreferences("ui",MODE_PRIVATE)
+        return BuildConfig.PDV_CHANNEL && p.getString("remoteRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME &&
+            p.getBoolean("remoteRecoveryEnabled",false)
+    }
+    /** Journal before action. If a process dies mid-command, report interrupted,
+     * never blindly replay a command. Server retries delivery, not execution. */
+    private fun recoveryReceipt():JSONObject? {
+        if(!BuildConfig.PDV_CHANNEL)return null
+        val p=getSharedPreferences("recovery-command",MODE_PRIVATE)
+        val id=p.getString("id",null)?:return null
+        if(!id.matches(Regex("[a-f0-9-]{36}",RegexOption.IGNORE_CASE)))return null
+        val code=p.getString("receipt",null)?:return null
+        if(code=="started")return null
+        return JSONObject().put("id",id).put("result",code)
+    }
+    private fun recoverInterruptedCommand(){
+        val p=getSharedPreferences("recovery-command",MODE_PRIVATE)
+        if(p.getString("receipt","")=="started")
+            p.edit().putString("receipt","interrupted").commit()
+    }
+    private fun handleRecoveryCommand(command:JSONObject?){
+        if(!BuildConfig.PDV_CHANNEL||command==null)return
+        val id=command.optString("id")
+        if(!id.matches(Regex("[a-f0-9-]{36}",RegexOption.IGNORE_CASE)))return
+        val expires=runCatching {Instant.parse(command.getString("expiresAt")).toEpochMilli()}.getOrNull()?:return
+        main.post {
+            if(stopped)return@post
+            val p=getSharedPreferences("recovery-command",MODE_PRIVATE)
+            if(p.getString("id","")==id || p.getString("id",null)!=null)return@post
+            val now=SystemClock.elapsedRealtime()
+            val wall=System.currentTimeMillis()
+            if(!p.edit().putString("id",id).putString("receipt","started").commit())return@post
+            val result=try{
+                if(!remoteRecoveryEnabled() || authorizationPause || now>=configurationDeadline ||
+                    expires<=wall || expires-wall>600_000L)"rejected"
+                else when(command.optString("kind")){
+                    "diagnostics"->"accepted"
+                    "restart_capture"->{
+                        if(resourcePause || lastThermalLevel>=4)"deferred"
+                        else {stopLanes();lastConfig=0L;lastPoll=0L;"accepted"}
+                    }
+                    "recover_video"->{
+                        if(!videoEnabled())"rejected"
+                        else if(videoBusy.get() || emergencyMode || resourcePause || lastThermalLevel>=4)"deferred"
+                        else {videoPauseUntil=0L;lastVideoPoll=0L;"accepted"}
+                    }
+                    "economy_on"->{remoteEconomy=true;emergencyMode=true;emergencySafeTicks=0;"accepted"}
+                    "economy_auto"->{remoteEconomy=false;emergencySafeTicks=0;"accepted"}
+                    else->"rejected"
+                }
+            }catch(_:Exception){"interrupted"}
+            p.edit().putString("receipt",result).commit()
+        }
+    }
     private fun work(){
         if(!busy.compareAndSet(false,true))return
         io.execute {try {
@@ -653,7 +710,7 @@ class CameraService:Service() {
             }
             if(stopped)return@execute
             controlStage("heartbeat")
-            val heartbeat=client.request("/api/agent/heartbeat",JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
+            val heartbeatBody=JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",queue.count()).put("memoryBytes",Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
                 .put("processRecoveryAttempts",getSharedPreferences("ui",MODE_PRIVATE).getInt("processRecoveryAttempts",0))
                 .put("controlStage",controlProgress.name())
                 .put("controlRecoveryAttempts",controlProgress.recoveryAttempts)
@@ -667,6 +724,8 @@ class CameraService:Service() {
                 .put("availableRamBytes",lastAvailableRamBytes)
                 .put("videoProcessingEnabled",videoEnabled())
                 .put("emergencyMode",emergencyMode)
+                .put("remoteRecoveryEnabled",remoteRecoveryEnabled())
+                .put("remoteEconomy",remoteEconomy)
                 .put("videoRecoveryAttempts",videoRecoveryAttempts)
                 .put("videoRetryInSeconds",((videoPauseUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)/1000L))
                 .put("lastInternalFailure",lastInternalFailure)
@@ -678,8 +737,21 @@ class CameraService:Service() {
                 .put("videoWorkStage",if(videoEnabled())videoProgress.name() else "operator_off")
                 .put("videoWorkBusy",videoBusy.get())
                 .put("videoWorkStageAgeSeconds",
-                    (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L))))
-            if(heartbeat.optBoolean("ok"))lastHeartbeatAck=SystemClock.elapsedRealtime()
+                    (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L)))
+            val receipt=recoveryReceipt()
+            if(receipt!=null)heartbeatBody.put("recoveryReceipt",receipt)
+            val heartbeat=client.request("/api/agent/heartbeat",heartbeatBody)
+            if(heartbeat.optBoolean("ok")){
+                lastHeartbeatAck=SystemClock.elapsedRealtime()
+                if(BuildConfig.PDV_CHANNEL){
+                    val ack=heartbeat.optString("recoveryReceiptId","")
+                    if(receipt!=null && ack==receipt.optString("id")){
+                        val journal=getSharedPreferences("recovery-command",MODE_PRIVATE)
+                        if(journal.getString("id","")==ack)journal.edit().clear().commit()
+                    }
+                    handleRecoveryCommand(heartbeat.optJSONObject("recoveryCommand"))
+                }
+            }
             for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id}) {
                 controlStage("camera_status")
                 try { client.request("/api/agent/cameras/$id/status",status) }

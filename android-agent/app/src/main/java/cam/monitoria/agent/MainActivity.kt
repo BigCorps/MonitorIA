@@ -401,6 +401,16 @@ class MainActivity:Activity(){
                     else "Modo térmico supervisionado desativado. Captura voltará a pausar no estado 3.")
             }
         })
+        if(BuildConfig.PDV_CHANNEL) layout.addView(CheckBox(this).apply {
+            text="Autorizar comandos restritos de recuperação pelo Admin MonitorIA (sem acesso ao caixa)"
+            isChecked=autoPreferences.getBoolean("remoteRecoveryEnabled",false) &&
+                autoPreferences.getString("remoteRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
+            setOnCheckedChangeListener {_,checked->
+                autoPreferences.edit().putBoolean("remoteRecoveryEnabled",checked)
+                    .putString("remoteRecoveryApprovedVersion",if(checked)BuildConfig.VERSION_NAME else "").commit()
+                feedback(if(checked)"Recuperação remota autorizada nesta versão." else "Recuperação remota desativada.")
+            }
+        })
         val safeVideo=CheckBox(this).apply {
             text=if(BuildConfig.PDV_CHANNEL) "Ativar vídeos e conferência fiscal" else "Ativar vídeos do plano contratado"
             isChecked=autoPreferences.getBoolean("videoPipelineEnabled",false) &&
