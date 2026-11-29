@@ -91,7 +91,7 @@ begin
   into v_ok from public.camera_plan_catalog where is_active;
   v_checks := v_checks || jsonb_build_array(jsonb_build_object(
     'code','retention','area','Retenção','status',case when v_ok then 'passed' else 'blocked' end,
-    'detail','Metadados em 365 dias e clipes habilitados em 30 dias.'));
+    'detail','Metadados em 365 dias e clipes habilitados por 3, 7 ou 30 dias conforme o plano.'));
 
   v_ok := to_regprocedure('public.get_assistant_balance(uuid)') is not null
     and to_regclass('public.assistant_allowances') is not null

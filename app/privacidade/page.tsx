@@ -175,7 +175,7 @@ export default function PrivacidadePage() {
             Os prazos dependem da categoria, do plano e da configuração da
             organização. A política operacional atual usa, como referência padrão,
             3 dias para frames temporários, 365 dias para keyframes e metadados e
-            30 dias para clipes preservados. A política efetiva do evento fica
+            3, 7 ou 30 dias para clipes preservados, conforme o plano. A política efetiva do evento fica
             registrada junto aos dados e pode variar conforme o produto contratado.
             Telemetria bruta de saúde do Agent é agregada e normalmente mantida por
             7 dias; agregados horários podem ser mantidos por até 365 dias.
