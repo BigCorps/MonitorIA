@@ -1,12 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
-app=android-agent/app/build/outputs/apk/debug/app-debug.apk
-tests=android-agent/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Resolve relative to this script, not to the emulator action working directory.
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 stage="preflight"
 trap 'printf "INSTRUMENTATION_STAGE_FAILURE=%s\n" "$stage" >&2' ERR
 echo "INSTRUMENTATION_STAGE=$stage"
-test -s "$app" && test -s "$tests"
-command -v ffmpeg >/dev/null
+resolve_apk() {
+  local directory="$1" label="$2"
+  local -a candidates=()
+  if [[ -d "$directory" ]]; then
+    mapfile -d '' -t candidates < <(find "$directory" -type f -name '*.apk' -size +0c -print0)
+  fi
+  printf 'INSTRUMENTATION_PREFLIGHT=%s_candidates_%s\n' "$label" "${#candidates[@]}" >&2
+  if [[ "${#candidates[@]}" -ne 1 ]]; then
+    return 1
+  fi
+  printf '%s\n' "${candidates[0]}"
+}
+app="$(resolve_apk android-agent/app/build/outputs/apk/debug debug)"
+tests="$(resolve_apk android-agent/app/build/outputs/apk/androidTest/debug tests)"
+if ! command -v ffmpeg >/dev/null; then
+  echo 'INSTRUMENTATION_PREFLIGHT=ffmpeg_missing'
+  exit 1
+fi
+echo 'INSTRUMENTATION_PREFLIGHT=ffmpeg_available'
+if [[ "${1:-}" == "--preflight-only" ]]; then
+  exit 0
+fi
 stage="device_ready"
 echo "INSTRUMENTATION_STAGE=$stage"
 # sys.boot_completed can precede package-manager readiness.
