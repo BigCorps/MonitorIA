@@ -26,6 +26,8 @@ import { TrialCountdown } from "@/app/dashboard/trial/trial-countdown";
 import { VipLiveRefresh } from "@/src/components/vip-live-refresh";
 import { getVipTrialLiveSnapshotByProject } from "@/src/vip/live";
 import { VipAssistantPanel } from "./vip-assistant-panel";
+import { getVipMosaicSetup } from "@/src/lib/vip-mosaic-setup";
+import { MosaicInstallation } from "./mosaic-installation";
 import { VipTrialEvents } from "./vip-trial-events";
 import { getVipPlanCatalog, getVipProjectForOrganization } from "@/src/vip/server";
 import { refreshVipOnboarding } from "@/src/vip/onboarding-server";
@@ -67,6 +69,11 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
 
   const project = await getVipProjectForOrganization(organization.id);
   if (!project) redirect("/vip/access");
+
+  const mosaic = await getVipMosaicSetup(organization.id, project.id);
+  if (mosaic && ["owner", "admin"].includes(organization.role)) {
+    return <main className={styles.page}><MosaicInstallation /></main>;
+  }
 
   await ensureSalesTrialForOrganization(user, organization.id);
 
