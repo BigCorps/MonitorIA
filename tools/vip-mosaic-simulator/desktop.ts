@@ -23,6 +23,7 @@ function update() {
     if (position === index) step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
     step.toggleAttribute("data-complete", position < index);
+    step.setAttribute("aria-label", `${step.textContent}: ${position < index ? "concluída" : position === index ? "atual" : "pendente"}`);
   });
 }
 new MutationObserver(update).observe(document.body, { attributes: true, attributeFilter: ["data-desktop-step"] });
