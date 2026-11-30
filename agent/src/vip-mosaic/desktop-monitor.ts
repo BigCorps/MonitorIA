@@ -246,6 +246,7 @@ export async function startFixedMosaicDesktop(options: {
       }
       capture.offer(packet);
     },
+    interrupt: capture.interrupt,
     revoke: deactivate,
     status: () => ({ ...fixed.state(), authorizationIssue, deliveryFailed, ...capture.state(), ...monitor.state }),
   };

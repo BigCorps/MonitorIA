@@ -104,6 +104,7 @@ export function mountGroupEditor(key: string, editor: {
             : status?.suspensionReason === "all_tiles_uncertain" ? "Nenhum quadro pôde ser confirmado. Confira as câmeras na prévia e confirme novamente."
             : !status || status.revoked || status.reconfirm
             ? "A captura da janela foi interrompida. Autorize a janela e confirme novamente."
+            : status.capturePaused && !status.observing ? "Aguardando a volta da imagem da mesma janela autorizada."
             : status.authorizationIssue === "backend_unavailable" ? "A autorização ainda não foi renovada. A MonitorIA tentará novamente."
             : status.suspended.length ? `${status.suspended.length} quadros precisam de nova confirmação.`
             : status.deliveryFailed ? "Envio pendente. A MonitorIA tentará novamente."
@@ -233,6 +234,11 @@ export function mountGroupEditor(key: string, editor: {
 
   return {
     sync,
+    invalidateCapture() {
+      fixedTarget = undefined;
+      fixedConsent.checked = false;
+      sync();
+    },
     clearLinks(id?: string) {
       fixedTarget = undefined;
       fixedConsent.checked = false;

@@ -4,9 +4,10 @@ import sharp from "sharp";
 
 const PREVIEW = 0x3150564d;
 const HEARTBEAT = 0x3250564d;
+const GAP = 0x3450564d;
 const CAPTURE = 0x3350564d;
 
-export async function readMosaicEditorStream(source, setFrame, onPacket = () => {}) {
+export async function readMosaicEditorStream(source, setFrame, onPacket = () => {}, onGap = () => {}) {
   const iterator = source[Symbol.asyncIterator]();
   let remainder = Buffer.alloc(0);
   let lastSequence = 0;
@@ -40,6 +41,7 @@ export async function readMosaicEditorStream(source, setFrame, onPacket = () => 
         onPacket();
         continue;
       }
+      if (magic === GAP && width === 0 && height === 0) { onPacket(); onGap(); continue; }
       if ((magic !== PREVIEW && magic !== CAPTURE) || width > 960 || height > 540 ||
           (!!width !== !!height) || (magic === CAPTURE && !width)) {
         throw new Error("invalid_capture_packet");
@@ -92,7 +94,13 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
   let consent = 0;
   let encoding = false;
   let lastPacketAt = 0;
-  const ready = () => Boolean(frame) && performance.now() - lastPacketAt < 4500;
+  let lastFrameAt = 0;
+  const ready = () => Boolean(frame) && performance.now() - lastFrameAt < 4500;
+  function pause() {
+    frame = undefined;
+    shown = undefined;
+    receiver?.interrupt?.();
+  }
   function revoke() {
     consent++;
     for (const checkpoint of checkpoints.values()) checkpoint.finish(false);
@@ -175,8 +183,11 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
           }
         });
         process.stderr.once("end", () => { if (capture === process) stop(); });
+        lastPacketAt = performance.now();
         watchdog = setInterval(() => {
-          if (capture === process && frame && !ready()) stop();
+          if (capture !== process) return;
+          if (performance.now() - lastPacketAt > 30_000) stop();
+          else if (frame && !ready()) pause();
         }, 1_000);
         watchdog.unref();
         process.once("close", () => {
@@ -193,12 +204,14 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
             revoke();
             return;
           }
-          if (!value.identity && receiver) revoke();
+          if (!value.identity && receiver) { pause(); return; }
           frame = value;
+          lastFrameAt = performance.now();
           const generation = consent;
           if (value.identity) receiver?.offer({ ...value, ...value.identity, generation,
-            authorize: (sequence, signal) => authorize(process, generation, sequence, signal) });
-        }, () => { if (capture === process) lastPacketAt = performance.now(); }).catch(() => { if (capture === process) stop(); });
+            authorize: (sequence, signal) => authorize(process, generation, sequence, signal),
+            canResume: () => capture === process && generation === consent && controlReady });
+        }, () => { if (capture === process) lastPacketAt = performance.now(); }, () => { if (capture === process) pause(); }).catch(() => { if (capture === process) stop(); });
         const started = await new Promise((resolve) => {
           process.once("spawn", () => resolve(true));
           process.once("error", () => resolve(false));

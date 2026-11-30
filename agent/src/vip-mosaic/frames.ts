@@ -42,6 +42,8 @@ export class MosaicFrameMonitor {
     this.masks = new Map([...ignored].map(([id, polygons]) => [id, buildMotionMask(polygons, "none")]));
   }
 
+  resetCoverage() { this.history.clear(); }
+
   accept(frame: MosaicCaptureFrame, now = Date.now()): MosaicTileSample[] {
     const layout = this.layout;
     const unavailable = (status: MosaicTileStatus): MosaicTileSample[] =>

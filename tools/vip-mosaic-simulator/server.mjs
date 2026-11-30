@@ -142,7 +142,7 @@ async function configure(request, reply, session) {
       }
       data = { monitoring: true };
     } else if (request.url === "/fixed-mosaic-status") {
-      data = { status: session.liveMonitor?.status() ?? null };
+      data = { status: session.liveMonitor ? { ...session.liveMonitor.status(), capturePaused: !localCapture?.state().ready } : null };
     } else if (request.url === "/stop-fixed-mosaic") {
       localCapture?.stop();
       if (session.liveMonitor) await session.liveMonitor.revoke();

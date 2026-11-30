@@ -11,6 +11,7 @@ export function readMosaicEditorStream(
   source: Readable,
   setFrame: (frame: CaptureFrame | null) => void,
   onPacket?: () => void,
+  onGap?: () => void,
 ): Promise<void>;
 
 export function encodeMosaicBgraJpeg(frame: Pick<CaptureFrame, "width" | "height" | "data">): Promise<Buffer>;
@@ -25,6 +26,7 @@ export function createMosaicLocalCapture(
   stop(): void;
   attach(generation: number, receiver: {
     offer(packet: import("../../agent/src/vip-mosaic/verified-capture.js").MosaicCapturePacket): void;
+    interrupt?(): void;
     revoke(): unknown;
   }): boolean;
 };

@@ -10,10 +10,11 @@ export type MosaicCapturePacket = {
   width: number;
   height: number;
   data: Buffer;
+  canResume?: () => boolean;
   authorize?: (sequence: number, signal: AbortSignal) => Promise<boolean>;
 };
 
-type CaptureReference = Omit<MosaicCapturePacket, "data" | "authorize"> & {
+type CaptureReference = Omit<MosaicCapturePacket, "data" | "authorize" | "canResume"> & {
   windowId: string;
   revision: string;
   sha256: string;
@@ -27,7 +28,7 @@ export type MosaicSourceReceipt = CaptureReference & {
 type CaptureOptions = {
   layout: MosaicWindow;
   generation: number;
-  monitor: Pick<MosaicMonitoringWindow, "accept" | "close">;
+  monitor: Pick<MosaicMonitoringWindow, "accept" | "close"> & Partial<Pick<MosaicMonitoringWindow, "interrupt">>;
   encode: (packet: MosaicCapturePacket, signal: AbortSignal) => Promise<Buffer>;
   clock?: () => number;
 } & ({
@@ -77,6 +78,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
   let dropped = 0;
   let processed = 0;
   let received = 0;
+  let coverageEpoch = 0;
   let failed = false;
   let revocationReason: "native_consent" | "capture_generation" | "invalid_packet" | "capture_processing" | "stopped" | undefined;
   let lastSamples: Awaited<ReturnType<MosaicMonitoringWindow["accept"]>> = [];
@@ -94,8 +96,16 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
     return closing;
   }
 
+  function interrupt() {
+    coverageEpoch++;
+    waiting = undefined;
+    lastSamples = [];
+    monitor.interrupt?.();
+  }
+
   async function processPacket(packet: MosaicCapturePacket) {
     const { width, height, sequence, capturedAtMs, generation, authorize } = packet;
+    const epoch = coverageEpoch;
     const reference = {
       width, height, sequence, capturedAtMs, generation, windowId: layout.windowId,
       revision: layout.revision, sha256: createHash("sha256").update(packet.data).digest("hex"),
@@ -107,7 +117,8 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
     let jpeg: Buffer = Buffer.alloc(0);
     if (width === layout.width && height === layout.height && fresh()) {
       if (authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
-        void revoke("native_consent");
+        if (packet.canResume?.()) interrupt();
+        else void revoke("native_consent");
         return;
       }
       if (options.fixed) {
@@ -133,20 +144,23 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
         }
       }
       if (jpeg.length && authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
-        void revoke("native_consent");
+        if (packet.canResume?.()) interrupt();
+        else void revoke("native_consent");
         return;
       }
     }
     consent.signal.throwIfAborted();
+    if (epoch !== coverageEpoch) return;
     const samples = await monitor.accept({ width, height, capturedAtMs, windowId: layout.windowId, revision: layout.revision,
       content, jpeg,
-      ...(authorize ? { confirmConsent: (signal: AbortSignal) => bounded(signal, (deadline) => authorize(sequence, deadline)) } : {}),
+      ...(authorize ? { confirmConsent: (signal: AbortSignal) => epoch === coverageEpoch ? bounded(signal, (deadline) => authorize(sequence, deadline)) : Promise.resolve(false) } : {}),
       ...(tileSources ? { tileSources } : {}), ...(fixedContinuity ? { fixedContinuity } : {}) }, clock());
-    if (!consent.signal.aborted) { lastSamples = samples; processed++; }
+    if (!consent.signal.aborted && epoch === coverageEpoch) { lastSamples = samples; processed++; }
   }
 
   return {
     revoke,
+    interrupt,
     offer(packet: MosaicCapturePacket) {
       if (consent.signal.aborted) return;
       if (packet.generation !== generation) {

@@ -54,8 +54,8 @@ vip_wgc::EditorStream editor_stream;
 wchar_t const* last_failure_stage = L"nenhuma";
 HRESULT last_result = S_OK, last_device_result = S_OK;
 
-void ClearPreview() {
-    editor_stream.Clear();
+void ClearPreview(bool temporary = false) {
+    editor_stream.Clear(temporary);
     std::vector<std::uint8_t>{}.swap(pixels);
     std::vector<std::uint8_t>{}.swap(copy_pixels);
     pixel_width = pixel_height = 0;
@@ -155,7 +155,8 @@ void Recover(wchar_t const* stage, HRESULT result) {
         return;
     }
     CloseGraphics();
-    ClearPreview();
+    first_frame = false;
+    ClearPreview(true);
     restart_at = GetTickCount64() + delay;
     SetWindowTextW(status_label, L"Recuperando a prévia da janela autorizada…");
 }
@@ -280,7 +281,7 @@ void PollCapture() {
             paused = true;
             pending_since = 0;
             staging = nullptr;
-            ClearPreview();
+            ClearPreview(true);
             SetWindowTextW(status_label, L"Janela temporariamente oculta. Restaure-a para continuar.");
         }
         return;
@@ -323,14 +324,14 @@ void PollCapture() {
                 pending_since = 0;
                 first_frame = false;
                 capture_started = now;
-                ClearPreview();
+                ClearPreview(true);
                 frame = nullptr;
             } else if (received.Width != expected.Width || received.Height != expected.Height) {
                 stage = L"FramePool.Recreate";
                 frame = nullptr; // No frame or surface is retained across Recreate.
                 pending_since = 0;
                 staging = nullptr;
-                ClearPreview();
+                ClearPreview(true);
                 pool.Recreate(projected_device, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, received);
                 expected = received;
                 ++resizes;
@@ -623,7 +624,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         return 0;
     case WM_TIMER:
         PollCapture();
-        editor_stream.CheckAuthorization(authorized && session_available && first_frame && SameWindow());
+        editor_stream.CheckAuthorization(authorized && session_available && !paused && first_frame && SameWindow());
         return 0;
     case WM_DPICHANGED: {
         const auto* bounds = reinterpret_cast<RECT const*>(lparam);

@@ -246,7 +246,7 @@ export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
       return false;
     }
     liveGeneration = liveSequence = null;
-    groupEditor?.clearLinks();
+    groupEditor?.invalidateCapture();
     const keep = frame && Math.abs((width / height) / (frame.width / frame.height) - 1) < .01;
     canvas.width = width;
     canvas.height = height;
@@ -257,7 +257,7 @@ export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
     frame = { width, height, luma };
     lossMessages.clear();
     get("editor-surface").hidden = false;
-    if (!keep) { tiles = []; selected = undefined; }
+    if (!keep) { groupEditor?.clearLinks(); tiles = []; selected = undefined; }
     rebuild();
     if (tiles.length) message.textContent = "Imagem atualizada. Confira se os quadros continuam nas mesmas posições.";
     else replace(suggestMosaicTiles(frame), true);
@@ -275,24 +275,21 @@ export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
       if (!liveGeneration || checking) return;
       checking = true;
       const generation = liveGeneration;
-      let current = false;
+      let consentLost = false;
       try {
         const response = await requestCapture("/capture-state");
-        current = response.status === 200 && response.headers.get("X-MonitorIA-Capture-Generation") === generation;
+        const activeGeneration = response.headers.get("X-MonitorIA-Capture-Generation");
+        consentLost = (response.status === 200 || response.status === 204) && activeGeneration !== generation;
       } catch {
         // A failed local request cannot vouch for the capture generation.
       } finally {
         checking = false;
-        if (!current && liveGeneration === generation) {
+        if (consentLost && liveGeneration === generation) {
           liveGeneration = liveSequence = null;
           pendingImage++;
-          frame = undefined;
-          tiles = [];
-          selected = undefined;
           canvas.width = canvas.height = 1;
           get("editor-surface").hidden = true;
-          groupEditor?.clearLinks();
-          rebuild();
+          groupEditor?.invalidateCapture();
           message.textContent = "A prévia da janela terminou. Autorize a captura e carregue uma nova imagem.";
         }
       }

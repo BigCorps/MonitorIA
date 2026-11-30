@@ -42,9 +42,11 @@ test("monitor receives only fresh capture records and reattaches under new conse
   const capture = createMosaicLocalCapture(path.resolve("preview.exe"), { NODE_ENV: "test" }, launch);
   const received: MosaicCapturePacket[] = [];
   let revocations = 0;
+  let interrupts = 0;
   const receiver = {
     offer(packet: MosaicCapturePacket) { received.push(packet); },
     revoke() { revocations++; },
+    interrupt() { interrupts++; },
   };
 
   try {
@@ -72,23 +74,35 @@ test("monitor receives only fresh capture records and reattaches under new conse
     assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
     const signal = AbortSignal.timeout(1_000);
     assert.equal(await received[0]?.authorize?.(2, signal), true);
-    // The reset in the image pipe is deliberately still in transit.
     nativeRevokedThrough = 2;
+    stdout.write(record("MVP4")); // Temporary interruption of the same authorized window.
+    await setImmediate();
+    assert.equal(capture.state().ready, false);
+    assert.equal(capture.state().generation, generation);
+    assert.equal(interrupts, 1);
+    assert.equal(revocations, 0);
     assert.equal(await received[0]?.authorize?.(2, signal), false);
+    stdout.write(record("MVP3", 3));
+    await setImmediate();
+    assert.equal(capture.state().ready, true);
+    assert.deepEqual(received.map(({ sequence }) => sequence), [2, 3]);
+
+    nativeRevokedThrough = 3;
+    assert.equal(await received[1]?.authorize?.(3, signal), false);
     stdout.write(record("MVP1"));
     await setImmediate();
     assert.equal(revocations, 1);
     assert.equal(capture.state().ready, false);
 
-    stdout.write(record("MVP3", 3));
+    stdout.write(record("MVP3", 4));
     await setImmediate();
     assert.equal(capture.attach(generation, receiver), false);
     assert.equal(capture.attach(capture.state().generation, receiver), true);
-    stdout.write(record("MVP3", 3)); // Replayed packet closes the stream.
+    stdout.write(record("MVP3", 4)); // Replayed packet closes the stream.
     await setImmediate();
     assert.equal(revocations, 2);
-    assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
-    stdout.write(record("MVP3", 4)); // Bytes from the stopped child must not refill preview.
+    assert.deepEqual(received.map(({ sequence }) => sequence), [2, 3]);
+    stdout.write(record("MVP3", 5)); // Bytes from the stopped child must not refill preview.
     await setImmediate();
     assert.equal(capture.state().ready, false);
   } finally {

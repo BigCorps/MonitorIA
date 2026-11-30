@@ -38,6 +38,7 @@ type Segment = { frames: Buffer[]; times: number[]; peaks: Map<string, { motion:
 export class MosaicMonitoringWindow {
   private readonly frames: MosaicFrameMonitor;
   private segment: Segment | undefined;
+  private coverageEpoch = 0;
   private segmentsStarted = 0;
   private segmentsCompleted = 0;
   private segmentsDiscarded = { unavailable: 0, gap: 0, processing: 0, backlog: 0 };
@@ -85,7 +86,15 @@ export class MosaicMonitoringWindow {
     }
   }
 
+  interrupt() {
+    this.coverageEpoch++;
+    if (this.segment) this.segmentsDiscarded.gap++;
+    this.segment = undefined;
+    this.frames.resetCoverage();
+  }
+
   private async process(input: SourceFrame, now: number) {
+    const epoch = this.coverageEpoch;
     try {
       const { layout } = this.config;
       const { jpeg: source, confirmConsent, ...metadata } = input;
@@ -99,6 +108,7 @@ export class MosaicMonitoringWindow {
       const frame = structuredClone(metadata);
       const luma = jpeg ? await this.config.decodeLuma(jpeg, width, height) : new Uint8Array();
       this.consent.signal.throwIfAborted();
+      if (epoch !== this.coverageEpoch) return [];
       const samples = this.frames.accept({ ...frame, luma }, now);
       this.lastSamples = samples;
       if (ready) this.lastFrameAt = capturedAtMs;
