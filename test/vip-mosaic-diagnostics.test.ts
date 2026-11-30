@@ -23,7 +23,7 @@ test("installation-signed diagnostics are scoped, reject replay, and contain no 
     async record(organization: string) { assert.equal(organization, "pilot"); writes++; return true; },
   };
   const report = {
-    version: "1.0.0-rc.4", groupId, revision, observing: true, revoked: false,
+    version: "1.0.0-rc.5", groupId, revision, observing: true, revoked: false,
     reconfirm: false, gpu: "warp", received: 18, processed: 17, dropped: 1,
     lastFrameAgeMs: 200, segmentsStarted: 2, segmentsCompleted: 1, quietSegments: 0, clipsRendered: 1,
     segmentsDiscarded: { unavailable: 0, gap: 0, processing: 0, backlog: 0 },

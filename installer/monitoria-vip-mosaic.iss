@@ -8,10 +8,10 @@
 [Setup]
 AppId={{AC2F139F-C074-41DE-BB24-AD4214D979AF}
 AppName=MonitorIA VIP Mosaico
-AppVersion=1.0.0-rc.4
+AppVersion=1.0.0-rc.5
 AppPublisher=MonitorIA
-VersionInfoVersion=1.0.0.4
-VersionInfoProductVersion=1.0.0.4
+VersionInfoVersion=1.0.0.5
+VersionInfoProductVersion=1.0.0.5
 DefaultDirName={localappdata}\Programs\MonitorIA-VIP-Mosaico
 DefaultGroupName=MonitorIA VIP Mosaico
 PrivilegesRequired=lowest

@@ -7,7 +7,7 @@ export const VIP_MOSAIC_DIAGNOSTICS_PATH = "/api/agent/vip-mosaic/diagnostics";
 const count = z.number().int().nonnegative().safe();
 const id = z.string().uuid();
 const diagnosticReport = z.object({
-  version: z.literal("1.0.0-rc.4"), groupId: id, revision: id,
+  version: z.enum(["1.0.0-rc.4", "1.0.0-rc.5"]), groupId: id, revision: id,
   observing: z.boolean(), revoked: z.boolean(), reconfirm: z.boolean(),
   gpu: z.enum(["hardware", "warp", "unknown"]),
   received: count, processed: count, dropped: count,

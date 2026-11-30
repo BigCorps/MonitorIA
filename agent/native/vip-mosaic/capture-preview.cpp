@@ -442,7 +442,7 @@ void PollCapture() {
 void CopyDiagnostics() {
     wchar_t report[950]{};
     swprintf_s(report, ARRAYSIZE(report),
-        L"MonitorIA VIP 1.0.0-rc.4\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
+        L"MonitorIA VIP 1.0.0-rc.5\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
         L"Esperado: %d x %d | Recebido: %d x %d\r\nGPU: %ls | fabricante 0x%04X | dispositivo 0x%04X | nível 0x%X\r\n"
         L"Monitores: %d | DPI da janela: %u | DPI da prévia: %u\r\nQuadros recebidos: %llu | exibidos: %llu | descartados: %llu | redimensionamentos: %llu | tentativas: %u\r\n",
         last_failure_stage, static_cast<unsigned long>(last_result), static_cast<unsigned long>(last_device_result),
@@ -699,7 +699,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     shape.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     shape.lpszClassName = L"MonitorIAVIPMosaicPreview";
     if (!RegisterClassW(&shape)) return 1;
-    const auto window = CreateWindowW(shape.lpszClassName, L"MonitorIA VIP Mosaico 1.0.0-rc.4 — Prévia de janela",
+    const auto window = CreateWindowW(shape.lpszClassName, L"MonitorIA VIP Mosaico 1.0.0-rc.5 — Prévia de janela",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         MulDiv(800, GetDpiForSystem(), 96), MulDiv(650, GetDpiForSystem(), 96), nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
