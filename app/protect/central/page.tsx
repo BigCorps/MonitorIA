@@ -81,7 +81,7 @@ async function readInventory(supabase: Awaited<ReturnType<typeof protectAccount>
 export default async function ProtectCentral({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string }>;
+  searchParams: Promise<{ edit?: string; order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string }>;
 }) {
   const query = await searchParams;
   const recoveryPath = query.step === "install" ? "/protect/central?step=install" : "/protect/central";
@@ -143,7 +143,7 @@ export default async function ProtectCentral({
   const notice = typeof query.notice === "string" ? notices.get(query.notice) : undefined;
   const pixEnabled = protectPixAllowed(organizationId);
   const onboarding = canManage && installationEnabled && (subscriptions.data?.length ?? 0) === 0;
-  const unpaidOrders = onboarding && pixEnabled && !chosenOrder.success
+  const unpaidOrders = onboarding && pixEnabled && !chosenOrder.success && query.edit !== "1"
     ? (history.data ?? []).filter(item => item.purpose === "subscription" && !item.paid_at)
     : [];
   const closedOrders = unpaidOrders.length ? await createAdminClient().from("protect_pix_charges")
@@ -242,7 +242,7 @@ export default async function ProtectCentral({
             <form action="/auth/signout" method="post"><button type="submit">Sair</button></form>
           </div>
         </header>
-        <nav className="standard-onboarding-progress" aria-label="Etapas da configuração Protect">
+        <nav className={`standard-onboarding-progress ${styles.protectProgress}`} aria-label="Etapas da configuração Protect">
           {onboardingSteps.map((item, index) => index < stepIndex
             ? <Link key={item.key} href={stepHref(index)} data-complete="true"><b aria-hidden="true">{index + 1}</b><span>{item.label}</span></Link>
             : <span key={item.key} className={styles.stepIndicator} aria-current={index === stepIndex ? "step" : undefined}
@@ -286,6 +286,9 @@ export default async function ProtectCentral({
                 <textarea value={pixCode} readOnly rows={3} />
               </label>}
             </ProtectValidUntil>}
+            {!charge.data && order.purpose === "subscription" && <p>
+              <Link className={styles.secondary} href="/protect/central?step=activation&edit=1">Alterar plano ou estabelecimento</Link>
+            </p>}
             {charge.data?.status === "preparing" && !pixInReview && <p>Preparando o Pix. Acompanhe nesta página.</p>}
             {charge.data?.status === "closed_unpaid" ? <p>O banco encerrou esta cobrança sem pagamento.</p>
               : pixInReview ? <p>A cobrança precisa de conferência antes de um novo pagamento.</p>              : <form action={manageProtectPix}>

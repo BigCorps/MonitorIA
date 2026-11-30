@@ -114,7 +114,8 @@ export async function manageProtectPix(form: FormData) {
   const { data, error } = await db.functions.invoke("monitoria-protect-pix", {
     body: { order: order.data, organization: account.organizationId, actor: account.userId, action: action.data },
   });
-  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired", "already_open", "checking", "unavailable", "closed_unpaid"]).safeParse(data?.status);
+  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired", "already_open", "checking", "unavailable", "closed_unpaid", "equipment_required"]).safeParse(data?.status);
+  if (outcome.success && outcome.data === "equipment_required") redirect(destination + "&notice=equipment_required");
   redirect(destination + "&notice=" + (!error && outcome.success ? "pix_" + outcome.data : "pix_unavailable"));
 }
 

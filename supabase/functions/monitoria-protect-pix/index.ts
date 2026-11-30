@@ -149,6 +149,17 @@ Deno.serve(async (request: Request) => {
     if (invoice.purpose === "credits" && alertsOrg !== organization) {
       return reply({ error: "credit_checkout_unavailable" }, 403);
     }
+    if (invoice.purpose === "subscription") {
+      const existing = await loadCharge();
+      if (existing.error) return reply({ error: "charge_unavailable" }, 503);
+      if (!existing.data) {
+        const { data: ready, error } = await admin.rpc("protect_pix_order_equipment_ready", {
+          p_org: organization, p_order: order,
+        });
+        if (error) return reply({ error: "charge_unavailable" }, 503);
+        if (ready !== true) return reply({ status: "equipment_required" });
+      }
+    }
     const { data: claimed, error } = await admin.rpc("protect_claim_pix_charge", {
       p_order: order, p_org: organization, p_actor: actor,
     });

@@ -83,8 +83,8 @@ export function AvisosPhonePanel({protectChannels}:{protectChannels?:Channel[]}=
   <p>Confirme seu número para receber avisos nestes canais quando o serviço estiver disponível. Você pode desativar a qualquer momento.</p>
   {active.filter(item=>!protectChannels||protectChannels.includes(item.channel)).map(item=><div className={styles.status} key={item.channel}>
    {item.channel==="sms"?"SMS":"WhatsApp"} autorizado · {item.phone}
-   <div className={styles.actions}><button type="button" className={styles.secondary} disabled={busy}
-     onClick={()=>void revoke(item.channel)}>Desativar {item.channel==="sms"?"SMS":"WhatsApp"}</button></div>
+   {!protectChannels && <div className={styles.actions}><button type="button" className={styles.secondary} disabled={busy}
+     onClick={()=>void revoke(item.channel)}>Desativar {item.channel==="sms"?"SMS":"WhatsApp"}</button></div>}
   </div>)}
   {available&&!challengeId&&!fullyAuthorized?<form onSubmit={e=>void begin(e)}>
    {active.length>0?<p className={styles.hint}>Seu login já tem um celular confirmado. Para autorizar o canal restante, informe o mesmo número. Para trocar de número, desative primeiro as autorizações existentes.</p>:null}

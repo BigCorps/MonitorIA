@@ -209,3 +209,5 @@
   --avisos-muted: #41655d;
   margin-block: 1rem;
 }
+
+.protectProgress:global(.standard-onboarding-progress) { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -199,7 +199,7 @@ export function AvisosPushPanel({pilotReady=false,protect=false}:{pilotReady?:bo
       </button>
     </div> : null}
     {testMessage ? <p className={styles.status} role="status">{testMessage}</p> : null}
-    {(hasDevice || state.optedIn) && supported === true ? <div className={styles.actions}>
+    {!protect && (hasDevice || state.optedIn) && supported === true ? <div className={styles.actions}>
       <button type="button" className={styles.secondary} disabled={busy}
         onClick={() => void run(() => browserPushController().revoke(), true)}>
         Desativar neste aparelho
