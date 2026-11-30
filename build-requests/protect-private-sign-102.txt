@@ -1,1 +1,2 @@
 sign-qualified 70ba5cf13e47dbcc5fd77a070df912c0bbbd5a89 15390850662
+temporary-public-signing-approved 70ba5cf13e47dbcc5fd77a070df912c0bbbd5a89 15390850662
