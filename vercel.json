@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "git": {
+    "deploymentEnabled": {
+      "fix/pdv-android-0.2.24-network-safety": false
+    }
+  },
   "regions": [
     "pdx1"
   ],

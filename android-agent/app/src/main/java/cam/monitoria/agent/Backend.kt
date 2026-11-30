@@ -8,6 +8,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.net.URI
 import java.security.MessageDigest
+import okhttp3.Call
+import okhttp3.Response
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -36,6 +38,41 @@ class Backend(private val identity:JSONObject):AgentTransport {
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
         private val completionClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
         private val controlClient=client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+        private val pdvProbeClient=controlClient.newBuilder().connectTimeout(5,TimeUnit.SECONDS)
+            .readTimeout(8,TimeUnit.SECONDS).writeTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).build()
+        internal fun pdvProbePath(path:String):Boolean =
+            path=="/api/agent/android/config" || path=="/api/agent/heartbeat" ||
+                Regex("^/api/agent/cameras/[a-fA-F0-9-]{36}/(status|session)$").matches(path)
+        private val pdvPermit=ThreadLocal<(() -> Boolean)?>()
+        private val pdvCalls=mutableSetOf<Call>()
+
+        internal fun setPdvPermit(permit:(() -> Boolean)?){
+            if(!BuildConfig.PDV_CHANNEL)return
+            if(permit==null)pdvPermit.remove() else pdvPermit.set(permit)
+        }
+
+        internal fun <T> withPdvPermit(permit:()->Boolean,work:()->T):T {
+            val previous=pdvPermit.get()
+            setPdvPermit(permit)
+            try {return work()} finally {setPdvPermit(previous)}
+        }
+
+        fun cancelPdvNetworkPending(){
+            // A synchronous Call can be canceled even before OkHttp registers
+            // it with its dispatcher. The generation predicate fences any
+            // worker which reached transport after that cancellation.
+            synchronized(pdvCalls){pdvCalls.toList()}.forEach(Call::cancel)
+        }
+
+        internal fun <T> execute(call:Call,consume:(Response)->T):T {
+            val allowed=pdvPermit.get()
+            if(allowed!=null)synchronized(pdvCalls){
+                if(!allowed())throw java.io.IOException("pdv_network_generation_changed")
+                pdvCalls+=call
+            }
+            try {return call.execute().use(consume)}
+            finally {if(allowed!=null)synchronized(pdvCalls){pdvCalls-=call}}
+        }
         internal fun controlPath(path:String):Boolean =
             path=="/api/agent/android/config" || path=="/api/agent/heartbeat" ||
                 Regex("^/api/agent/cameras/[a-fA-F0-9-]{36}/(status|session)$").matches(path) ||
@@ -60,14 +97,14 @@ class Backend(private val identity:JSONObject):AgentTransport {
             val http=if(timeoutMs!=null) {
                 require(timeoutMs in 1..FiscalMediaWorkPolicy.VISUAL_POST_MAX_MS)
                 client.newBuilder().callTimeout(timeoutMs,TimeUnit.MILLISECONDS).build()
-            } else if(mediaCompletion)completionClient else if(controlPath(path))controlClient else client
-            http.newCall(b.build()).execute().use { response ->
+            } else if(mediaCompletion)completionClient else if(BuildConfig.PDV_CHANNEL && pdvProbePath(path))pdvProbeClient else if(controlPath(path))controlClient else client
+            return execute(http.newCall(b.build())) { response ->
                 if(response.code==401) throw SecurityException("authorization_paused")
                 if(response.code==403) throw AgentOperationForbidden()
                 require(response.isSuccessful) { "service_unavailable" }
                 val source=response.body?.source() ?: error("empty_response")
                 require(!source.request(1024*1024+1)) { "response_too_large" }
-                return JSONObject(source.readUtf8())
+                JSONObject(source.readUtf8())
             }
         }
     }
@@ -145,7 +182,7 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val remainingMs=(deadline-SystemClock.elapsedRealtime()).coerceAtLeast(1)
         val videoClient=client.newBuilder().callTimeout(remainingMs,TimeUnit.MILLISECONDS)
             .writeTimeout(remainingMs,TimeUnit.MILLISECONDS).readTimeout(40,TimeUnit.SECONDS).build()
-        videoClient.newCall(request).execute().use {require(it.isSuccessful){"signed_upload_failed"}}
+        execute(videoClient.newCall(request)) {require(it.isSuccessful){"signed_upload_failed"}}
         require(file.length()==length){"video_file_changed_during_upload"}
         return length to sha
     }

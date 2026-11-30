@@ -65,6 +65,51 @@ class DeviceTest {
         assertFalse(context.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE).getBoolean("requested",false))
     }
     @Test fun backupsDisabledAndOnlyLegitimateForegroundType(){val info=context.packageManager.getApplicationInfo(context.packageName,0);assertEquals(0,info.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP);val service=context.packageManager.getServiceInfo(android.content.ComponentName(context,CameraService::class.java),0);assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,service.foregroundServiceType);assertFalse(service.exported)}
+    @Test fun recentPdvOutboxEvidenceTakesPriorityAndOldRetryDoesNotBlock(){
+        val now=System.currentTimeMillis()
+        val old=java.util.UUID.randomUUID().toString()
+        val fresh=java.util.UUID.randomUUID().toString()
+        val older=java.util.UUID.randomUUID().toString()
+        assertTrue(queue.enqueue(old,camera,"old".toByteArray(),now-1_200_000))
+        assertTrue(queue.enqueue(fresh,camera,"fresh".toByteArray(),now-1000))
+        assertTrue(queue.enqueue(older,camera,"older".toByteArray(),now-1_800_000))
+        assertEquals(older,queue.next(now,includePdv=false)?.id)
+        val current=queue.next(now,includePdv=false,preferRecent=true)!!
+        assertEquals(fresh,current.id)
+        queue.retry(current,now,protectPdv=true)
+        val historical=queue.next(now,includePdv=false,preferRecent=true)!!
+        assertEquals(older,historical.id)
+        queue.retry(historical,now,protectPdv=true)
+        assertEquals(old,queue.next(now,includePdv=false,preferRecent=true)?.id)
+        assertEquals(fresh,queue.next(now+6000,includePdv=false,preferRecent=true)?.id)
+        assertEquals(3L,queue.count())
+        repeat(120){index->
+            assertTrue(queue.enqueue(java.util.UUID.randomUUID().toString(),camera,
+                "historical".toByteArray(),now-1_100_000+index))
+        }
+        val newEvent=java.util.UUID.randomUUID().toString()
+        assertTrue(queue.enqueue(newEvent,camera,"new evidence".toByteArray(),now))
+        val firstAttempt=queue.next(now,includePdv=false,preferRecent=true)!!
+        assertEquals(newEvent,firstAttempt.id)
+        assertTrue(queue.beginDelivery(firstAttempt,now,protectPdv=true))
+        queue.close()
+        queue=OfflineQueue(context,vault)
+        assertTrue(queue.recover())
+        assertEquals(old,queue.next(now,includePdv=false,preferRecent=true)?.id)
+        val replay=queue.next(now+5_001,includePdv=false,preferRecent=true)!!
+        assertEquals(newEvent,replay.id)
+        assertEquals(1,replay.attempt)
+        assertNull(queue.upgradeUnsentEvent(replay,"replacement after loss of ACK".toByteArray()))
+        assertArrayEquals(firstAttempt.payload,replay.payload)
+        val oldestAllowed=queue.next(now+120001,includePdv=false,preferRecent=false)
+        assertEquals(older,oldestAllowed?.id)
+        val fiscalOld=java.util.UUID.randomUUID().toString()
+        val fiscalNew=java.util.UUID.randomUUID().toString()
+        assertTrue(queue.enqueue(fiscalOld,camera,"fiscal-old".toByteArray(),now-1_200_000,kind="pdv"))
+        assertTrue(queue.enqueue(fiscalNew,camera,"fiscal-new".toByteArray(),now-1000,kind="pdv"))
+        assertEquals(fiscalOld,queue.nextFiscal(now)?.id)
+        assertEquals(fiscalNew,queue.nextFiscal(now,preferRecent=true)?.id)
+    }
     @Test fun pauseDoesNotRemoveQueue(){queue.enqueue(event,camera,"evidence".toByteArray());context.stopService(android.content.Intent(context,CameraService::class.java));assertEquals(1,queue.count())}
     @Test fun serviceDoesNotStartWithoutEnrollment(){val old=vault.read();vault.write(JSONObject());try {InstrumentationRegistry.getInstrumentation().runOnMainSync {context.startForegroundService(android.content.Intent(context,CameraService::class.java).setAction(CameraService.MANUAL_START_ACTION))};Thread.sleep(1000);assertEquals(0,queue.count())}finally{vault.write(old)}}
     @Test fun temporalSeparateCapAndConflict(){val payload=ByteArray(700_000){(it%251).toByte()};assertFalse(queue.enqueue(event,camera,payload));assertTrue(queue.enqueue(event,camera,payload,kind="pdv"));assertTrue(queue.enqueue(event,camera,payload,kind="pdv"));assertFalse(queue.enqueue(event,camera,"changed".toByteArray(),kind="pdv"));assertEquals(1,queue.count());queue.close();queue=OfflineQueue(context,vault);assertEquals("pdv",queue.next()!!.kind);assertArrayEquals(payload,queue.next()!!.payload)}

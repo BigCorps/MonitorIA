@@ -380,7 +380,7 @@ class MainActivity:Activity(){
         layout.addView(CheckBox(this).apply {
             text=if(BuildConfig.PDV_CHANNEL) "Recuperar automaticamente o Agent enquanto autorizado (tentativas com intervalo progressivo)" else "Recuperar o serviço se o Android encerrar o Agent inesperadamente (até 3 tentativas em 15 minutos)"
             isChecked=autoPreferences.getBoolean("processRecoveryEnabled",false) &&
-                autoPreferences.getString("processRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
+                PdvUpgradeConsent.matches(autoPreferences.getString("processRecoveryApprovedVersion","").orEmpty(),BuildConfig.VERSION_NAME)
             setOnCheckedChangeListener {_,checked->
                 if(BuildConfig.PDV_CHANNEL && !checked)RecoverySupervisorState.disarm(this@MainActivity)
                 autoPreferences.edit().putBoolean("processRecoveryEnabled",checked)
@@ -404,7 +404,7 @@ class MainActivity:Activity(){
         if(BuildConfig.PDV_CHANNEL) layout.addView(CheckBox(this).apply {
             text="Autorizar comandos restritos de recuperação pelo Admin MonitorIA (sem acesso ao caixa)"
             isChecked=autoPreferences.getBoolean("remoteRecoveryEnabled",false) &&
-                autoPreferences.getString("remoteRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
+                PdvUpgradeConsent.matches(autoPreferences.getString("remoteRecoveryApprovedVersion","").orEmpty(),BuildConfig.VERSION_NAME)
             setOnCheckedChangeListener {_,checked->
                 autoPreferences.edit().putBoolean("remoteRecoveryEnabled",checked)
                     .putString("remoteRecoveryApprovedVersion",if(checked)BuildConfig.VERSION_NAME else "").commit()
@@ -414,7 +414,7 @@ class MainActivity:Activity(){
         val safeVideo=CheckBox(this).apply {
             text=if(BuildConfig.PDV_CHANNEL) "Ativar vídeos e conferência fiscal" else "Ativar vídeos do plano contratado"
             isChecked=autoPreferences.getBoolean("videoPipelineEnabled",false) &&
-                autoPreferences.getString("videoPipelineApprovedVersion","")==BuildConfig.VERSION_NAME
+                PdvUpgradeConsent.matches(autoPreferences.getString("videoPipelineApprovedVersion","").orEmpty(),BuildConfig.VERSION_NAME)
             setOnCheckedChangeListener {_,checked->
                 autoPreferences.edit()
                     .putBoolean("videoPipelineEnabled",checked)
@@ -465,7 +465,7 @@ class MainActivity:Activity(){
             val ram=ActivityManager.MemoryInfo().also {getSystemService(ActivityManager::class.java).getMemoryInfo(it)}
             val codecs=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {it.supportedTypes.contains("video/avc")}.map {"${it.name}: "+(if(it.isEncoder)"ENCODER" else "DECODER")+" hardware=${it.isHardwareAccelerated}"}
             val power=getSystemService(PowerManager::class.java)
-            android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\nModo térmico supervisionado=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("thermalSupervisedPilot",false)}\nVídeos fiscais nesta versão=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("videoPipelineEnabled",false)&&getSharedPreferences("ui",MODE_PRIVATE).getString("videoPipelineApprovedVersion","")==BuildConfig.VERSION_NAME}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
+            android.app.AlertDialog.Builder(this).setTitle("Diagnóstico privado").setMessage("Versão ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} • ABI ${Build.SUPPORTED_ABIS.joinToString()} • processo64=${android.os.Process.is64Bit()}\nRAM total ${ram.totalMem/1048576} MiB; disponível ${ram.availMem/1048576} MiB\nDisco livre ${filesDir.usableSpace/1048576} MiB\nTemperatura: estado ${power.currentThermalStatus}\nBateria sem restrição=${power.isIgnoringBatteryOptimizations(packageName)}\nModo térmico supervisionado=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("thermalSupervisedPilot",false)}\nVídeos fiscais nesta versão=${getSharedPreferences("ui",MODE_PRIVATE).getBoolean("videoPipelineEnabled",false)&&PdvUpgradeConsent.matches(getSharedPreferences("ui",MODE_PRIVATE).getString("videoPipelineApprovedVersion","").orEmpty(),BuildConfig.VERSION_NAME)}\n${vault.securityDescription()}\nProvider Ed25519 Keystore disponível=${vault.ed25519ProviderAvailable()} (não usado por esta versão)\n${codecs.joinToString("\n")}\nReinício automático por boot depende de MDM. Este piloto solicita retomada explícita.").setPositiveButton("Fechar",null).show()
         }
         button("Licenças de componentes") {android.app.AlertDialog.Builder(this).setTitle("Licenças").setMessage(assets.open("THIRD-PARTY-NOTICES.txt").bufferedReader().use {it.readText()}).setPositiveButton("Fechar",null).show()}
         text("Aguarde o envio das evidências pendentes antes de remover o aplicativo.")

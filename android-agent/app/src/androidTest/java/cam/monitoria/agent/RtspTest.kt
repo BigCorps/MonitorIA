@@ -69,4 +69,41 @@ class RtspTest {
         }
     }
 
+    @Test fun blockedDetectorAndMediaTeardownDoNotBlockTheMainLooper(){
+        if(!BuildConfig.PDV_CHANNEL)return
+        server().use {source->
+            val owner=PdvMediaOwner.handler
+            val slot=checkNotNull(PdvMediaOwner.reserve())
+            val frameEntered=CountDownLatch(1)
+            val resumeFrame=CountDownLatch(1)
+            val finished=CountDownLatch(1)
+            val capture=java.util.concurrent.atomic.AtomicReference<RtspCamera>()
+            owner.post {
+                val camera=RtspCamera(context,source.url,{bitmap,_ ->
+                    frameEntered.countDown()
+                    try {resumeFrame.await(20,TimeUnit.SECONDS)} finally {bitmap.recycle()}
+                },{},hardwareRequired=false,owner=owner)
+                capture.set(camera)
+                PdvMediaOwner.opened(slot)
+            }
+            try {
+                assertTrue(frameEntered.await(15,TimeUnit.SECONDS))
+                assertEquals("detector_sample",capture.get().stalledStage(SystemClock.elapsedRealtime()+26_000))
+                PdvMediaOwner.begin(slot)
+                owner.post {
+                    val camera=capture.get()
+                    camera.release()
+                    if(camera.awaitReleased(10_000L)){
+                        PdvMediaOwner.released(slot)
+                        finished.countDown()
+                    }
+                }
+                assertNull("a stuck teardown prevents opening another decoder",PdvMediaOwner.reserve())
+                val mainPing=CountDownLatch(1)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {mainPing.countDown()}
+                assertTrue("main looper remained responsive",mainPing.await(2,TimeUnit.SECONDS))
+            }finally{resumeFrame.countDown()}
+            assertTrue("teardown must finish when native/sample work unblocks",finished.await(12,TimeUnit.SECONDS))
+        }
+    }
 }

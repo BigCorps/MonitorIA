@@ -40,7 +40,12 @@ internal object LocalVideoWork {
 internal class FiscalAckDeadline<T>(delayMs:Long,private val send:(Boolean)->T) {
     companion object {
         private val acks=ScheduledThreadPoolExecutor(1) {task->
-            Thread(task,"monitoria-fiscal-ack").apply {isDaemon=true}
+            Thread({
+                if(BuildConfig.PDV_CHANNEL && android.os.Build.VERSION.SDK_INT>=33){
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                }
+                task.run()
+            },"monitoria-fiscal-ack").apply {isDaemon=true}
         }.apply {removeOnCancelPolicy=true}
     }
 

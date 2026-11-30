@@ -77,11 +77,8 @@ internal object FiscalMediaWorkPolicy {
             ack.optString("sessionId")==expectedSessionId
     }
 
-    /** First launch after an update must not automatically restart a pilot
-     * whose previous version may have stalled the retail terminal.
-     */
+    /** Resume at boot only when the existing local approval still applies. */
     fun mayResumeAfterBoot(enabled:Boolean,armed:Boolean,
                            approvedVersion:String,currentVersion:String):Boolean =
-        enabled && armed && approvedVersion.isNotBlank() &&
-            approvedVersion==currentVersion
+        enabled && armed && PdvUpgradeConsent.matches(approvedVersion,currentVersion)
 }

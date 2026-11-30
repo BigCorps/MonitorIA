@@ -44,7 +44,7 @@ class BootReceiver:BroadcastReceiver() {
             // startup interrupted before CameraService reaches onStartCommand.
             if(BuildConfig.PDV_CHANNEL && prefs.getBoolean("processRecoveryEnabled",false) &&
                 prefs.getBoolean("processRecoveryArmed",false) &&
-                prefs.getString("processRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME){
+                PdvUpgradeConsent.matches(prefs.getString("processRecoveryApprovedVersion","").orEmpty(),BuildConfig.VERSION_NAME)){
                 runCatching {
                     check(prefs.edit().putBoolean("requested",true).commit())
                     RecoverySupervisorState.prepareBoot(context)
