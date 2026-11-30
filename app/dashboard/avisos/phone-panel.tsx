@@ -5,7 +5,7 @@ import styles from "./avisos.module.css";
 type Channel="sms"|"whatsapp";
 type Active={channel:Channel;phone:string;verifiedAt:string};
 type Api={ok?:boolean;available?:boolean;active?:Active[];challengeId?:string;delivery?:"accepted"|"rejected"|"unconfirmed";error?:string};
-export function AvisosPhonePanel(){
+export function AvisosPhonePanel({protectChannels}:{protectChannels?:Channel[]}={}){
  const [available,setAvailable]=useState(false);
  const [active,setActive]=useState<Active[]>([]);
  const [phone,setPhone]=useState("");
@@ -24,7 +24,9 @@ export function AvisosPhonePanel(){
  useEffect(()=>{void refresh();},[]);
  const authorizedSms=active.some(item=>item.channel==="sms");
  const authorizedWhatsapp=active.some(item=>item.channel==="whatsapp");
- const fullyAuthorized=authorizedSms&&authorizedWhatsapp;
+ const showSms=!protectChannels||protectChannels.includes("sms");
+ const showWhatsapp=!protectChannels||protectChannels.includes("whatsapp");
+ const fullyAuthorized=(!showSms||authorizedSms)&&(!showWhatsapp||authorizedWhatsapp);
  const request=async(body:Record<string,unknown>):Promise<Api>=>{
   const response=await fetch("/api/avisos/phone",{
    method:"POST",headers:{"Content-Type":"application/json"},
@@ -63,7 +65,7 @@ export function AvisosPhonePanel(){
   setBusy(true);setMessage("");
   try{
    await request({action:"verify",challengeId,code});
-   setChallengeId(null);setCode("");setPhone("");setSms(false);setWhatsapp(false);setMessage("Celular confirmado. Seus canais foram autorizados para quando os avisos forem liberados.");
+   setChallengeId(null);setCode("");setPhone("");setSms(false);setWhatsapp(false);setMessage(protectChannels ? "Celular confirmado. Agora ative o canal para este estabelecimento." : "Celular confirmado. Seus canais foram autorizados para quando os avisos forem liberados.");
    await refresh();
   }catch(error){setMessage(error instanceof Error?error.message:"Tente novamente mais tarde.");}
   finally{setBusy(false);}
@@ -74,12 +76,12 @@ export function AvisosPhonePanel(){
   catch(error){setMessage(error instanceof Error?error.message:"Tente novamente mais tarde.");}
   finally{setBusy(false);}
  }
- if(!ready || (!available && active.length===0))return null;
+ if(!ready || (!available && active.length===0 && !protectChannels))return null;
  return <section className={styles.card} aria-labelledby="avisos-phone-title">
   <span className={styles.eyebrow}>NO SEU CELULAR</span>
-  <h2 id="avisos-phone-title">SMS e WhatsApp</h2>
+  <h2 id="avisos-phone-title">{protectChannels && !showWhatsapp ? "SMS" : protectChannels && !showSms ? "WhatsApp" : "SMS e WhatsApp"}</h2>
   <p>Confirme seu número para receber avisos nestes canais quando o serviço estiver disponível. Você pode desativar a qualquer momento.</p>
-  {active.map(item=><div className={styles.status} key={item.channel}>
+  {active.filter(item=>!protectChannels||protectChannels.includes(item.channel)).map(item=><div className={styles.status} key={item.channel}>
    {item.channel==="sms"?"SMS":"WhatsApp"} autorizado · {item.phone}
    <div className={styles.actions}><button type="button" className={styles.secondary} disabled={busy}
      onClick={()=>void revoke(item.channel)}>Desativar {item.channel==="sms"?"SMS":"WhatsApp"}</button></div>
@@ -91,8 +93,8 @@ export function AvisosPhonePanel(){
       placeholder="(11) 99999-9999 ou +55 11 99999-9999" maxLength={32} required/>
    </label>
    <div className={styles.channels} role="group" aria-label="Canais autorizados">
-    {!authorizedSms?<label><input type="checkbox" checked={sms} onChange={e=>setSms(e.target.checked)}/> Autorizo avisos por SMS</label>:null}
-    {!authorizedWhatsapp?<label><input type="checkbox" checked={whatsapp} onChange={e=>setWhatsapp(e.target.checked)}/> Autorizo avisos por WhatsApp</label>:null}
+    {showSms&&!authorizedSms?<label><input type="checkbox" checked={sms} onChange={e=>setSms(e.target.checked)}/> Autorizo avisos por SMS</label>:null}
+    {showWhatsapp&&!authorizedWhatsapp?<label><input type="checkbox" checked={whatsapp} onChange={e=>setWhatsapp(e.target.checked)}/> Autorizo avisos por WhatsApp</label>:null}
    </div>
    <p className={styles.hint}>Enviaremos um código de confirmação por SMS. Avisos pagos usarão um crédito por mensagem aceita pelo serviço. Confirmar o número não ativa cobranças.</p>
    <div className={styles.actions}><button type="submit" disabled={busy||fullyAuthorized||(!sms&&!whatsapp)||(sms&&authorizedSms)||(whatsapp&&authorizedWhatsapp)}>

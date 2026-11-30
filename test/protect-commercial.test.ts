@@ -78,7 +78,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql","20261130173734_protect_demo_duration.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql","20261130173734_protect_demo_duration.sql","20261130190203_protect_pix_public_scope.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -104,6 +104,18 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         assert.equal(await begin(hash, device), "unauthorized");
         await db.exec("set local role authenticated");
         await assert.rejects(() => begin(hash,device), /permission denied/);
+      } finally { await db.exec("rollback"); }
+    });
+
+    await t.test("public Pix scope defaults off and remains readable only by the service role", async () => {
+      const settings = () => db.query<{ value: { general_enabled: boolean } | null }>(
+        "select public.protect_release_pix_settings() as value");
+      await db.exec("begin");
+      try {
+        const scope = (await settings()).rows[0].value;
+        assert.equal(scope?.general_enabled ?? false, false);
+        await db.exec("set local role authenticated");
+        await assert.rejects(settings, /permission denied/);
       } finally { await db.exec("rollback"); }
     });
 
@@ -208,7 +220,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         "select public.protect_prepare_release_workspace($1, 'Local de homologação', $2) as prepared", [actor,expected],
       )).rows[0].prepared;
       assert.deepEqual((await db.query<{ scope: unknown }>("select public.protect_release_pix_settings() as scope")).rows[0].scope,
-        { organization_id: reserved, enabled: false, credits_enabled: false });
+        { organization_id: reserved, enabled: false, credits_enabled: false, general_enabled: false });
       await assert.rejects(() => prepare(invited), /protect_release_workspace_unavailable/);
       await assert.rejects(() => prepare(owner), /protect_release_workspace_unavailable/);
       await db.exec("reset role");

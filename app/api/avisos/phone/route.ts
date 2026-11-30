@@ -37,7 +37,7 @@ export async function POST(request:Request){
    if(!phoneEnrollmentAvailable())return reply({ok:false,error:"temporarily_unavailable"},503);
    try{
     const result=await startPhoneEnrollment(actor.organizationId,actor.userId,data.phone,data.channels);
-    return reply({ok:true,challengeId:result.challengeId});
+    return reply({ok:true,challengeId:result.challengeId,delivery:result.delivery});
    }catch(error){
     if(error instanceof Error && error.message==="rate_limited")return reply({ok:false,error:"rate_limited"},429);
     if(error instanceof Error && error.message==="phone_invalid")return reply({ok:false,error:"phone_invalid"},400);

@@ -6,7 +6,7 @@ import { PushClientError, type PushContext, type PushState } from "@/src/avisos/
 import styles from "./avisos.module.css";
 
 /** Only customer-facing choices belong here. Device/provider diagnostics stay server-side. */
-export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
+export function AvisosPushPanel({pilotReady=false,protect=false}:{pilotReady?:boolean;protect?:boolean}) {
   const [config, setConfig] = useState<PushContext | null>(null);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [consent, setConsent] = useState(false);
@@ -95,14 +95,14 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
   // disabled; the subscription listener confirms seconds later. Drop the stale error.
   useEffect(() => { if (verified) setError(""); }, [verified]);
   useEffect(() => {
-    if(!verified) { setTestAvailable(false); return; }
+    if(protect || !verified) { setTestAvailable(false); return; }
     let live=true;
     void fetch("/api/avisos/push-test", { cache:"no-store",credentials:"same-origin" })
       .then(async response => response.ok ? response.json() as Promise<{available?:boolean}> : {available:false})
       .then(data => { if(live) setTestAvailable(data.available===true); })
       .catch(() => { if(live) setTestAvailable(false); });
     return () => { live=false; };
-  }, [verified]);
+  }, [verified, protect]);
   async function sendSingleTest() {
     if(testBusy || !testAvailable || !verified) return;
     setTestBusy(true);setTestMessage("");
@@ -130,7 +130,7 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
 
   // When the feature is not available, hide its entire setup panel rather than
   // showing consumers disabled checklists, service names or technical diagnostics.
-  if (!available && !hasDevice) return null;
+  if (!available && !hasDevice && !protect) return null;
 
   const blocked = state.permission === "denied" || state.permission === "unsupported";
   // Never offer an impossible "complete" action after consent disappears.
@@ -142,7 +142,8 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     <span className={styles.eyebrow}>NO SEU APARELHO</span>
     <h2 id="avisos-device-title">Notificações neste aparelho</h2>
     <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>
-    {pilotReady ? <p>A confirmação deste aparelho também solicita uma mensagem de boas-vindas. As notificações neste aparelho são gratuitas e não têm cota diária.</p> : null}
+    {protect && supported !== null && !available && !hasDevice ? <p role="status">Não foi possível preparar as notificações. Use uma janela normal do navegador e confirme se o site pode armazenar dados e solicitar permissões.</p> : null}
+    {pilotReady && !protect ? <p>A confirmação deste aparelho também solicita uma mensagem de boas-vindas. As notificações neste aparelho são gratuitas e não têm cota diária.</p> : null}
     {verified ? <p className={styles.status} role="status">Notificações ativas neste aparelho</p> : null}
     {!verified && initialRestorePending && hasConsent ? <p className={styles.status} role="status" aria-busy="true">
       <span className={styles.statusSpinner} aria-hidden="true"/> Verificando notificações deste aparelho…
@@ -153,7 +154,7 @@ export function AvisosPushPanel({pilotReady=false}:{pilotReady?:boolean}) {
     {state.phase === "unavailable" ? <p className={styles.hint} role="status">{state.failureCode === "push_native_service_unavailable" && state.permission === "granted"
       ? "A permissão está concedida, mas o serviço de notificações do navegador não conseguiu cadastrar este aparelho. A mensagem de boas-vindas ainda não foi solicitada."
       : "O serviço de notificações deste navegador está indisponível. A inscrição não foi concluída. Suas outras preferências foram preservadas."}</p> : null}
-    {!pilotReady
+    {!pilotReady && !protect
       ? <p className={styles.hint}>O recebimento automático ainda não está disponível. Suas preferências ficam salvas para quando o serviço for liberado.</p>
       : null}
     {available && supported === false

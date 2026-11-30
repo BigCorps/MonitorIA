@@ -185,3 +185,27 @@
   color: #102e2b;
   background: #f0f8f6;
 }
+
+.secondary {
+  border: 1px solid #83a9a0;
+  border-radius: .65rem;
+  background: white;
+  color: #102e2b;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  padding: .7rem 1.1rem;
+  margin-block: .5rem;
+}
+.secondary:focus-visible { outline: 3px solid #076452; outline-offset: 3px; }
+.primary:disabled, .secondary:disabled {
+  color: #4a655e;
+  background: #edf5f2;
+  cursor: not-allowed;
+}
+.alertSetup {
+  --avisos-accent: #57e6c7;
+  --avisos-text: #102e2b;
+  --avisos-muted: #41655d;
+  margin-block: 1rem;
+}
