@@ -274,6 +274,7 @@ if ($Mode -eq 'Demo') {
         $entry = @{
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = $Kind; device = $Device; reason = $Reason
             elapsedSeconds = [int]$watch.Elapsed.TotalSeconds
+            sessionElapsedSeconds = if ($sessionId) { [int]($watch.Elapsed.TotalSeconds - $sessionStarted) }
         }
         Add-Content -LiteralPath $demoPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
     }
@@ -331,8 +332,13 @@ if ($Mode -eq 'Demo') {
                 $tested = @($devices | Where-Object { $states[$_.device].status -eq 'connected' } | ForEach-Object { $_.device })
                 $Cancellation.ThrowIfCancellationRequested()
                 $sessionStarted = $watch.Elapsed.TotalSeconds
-                try { $result = Invoke-ProtectDemo @{ action = 'start'; device = $DeviceId } }
-                catch { throw 'Não foi possível iniciar o teste. Confira a conexão com a Central e tente novamente.' }
+                $request = @{ action = 'start'; device = $DeviceId; request_id = [guid]::NewGuid().ToString() }
+                try { $result = Invoke-ProtectDemo $request }
+                catch {
+                    $Cancellation.ThrowIfCancellationRequested()
+                    try { $result = Invoke-ProtectDemo $request }
+                    catch { throw 'Não foi possível iniciar o teste. Confira a conexão com a Central e tente novamente.' }
+                }
                 switch ($result.result) {
                     started { }
                     demo_busy { throw 'Já existe um teste em andamento ou recém-encerrado neste local. Aguarde um pouco antes de tentar novamente.' }

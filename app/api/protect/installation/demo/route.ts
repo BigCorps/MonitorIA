@@ -4,7 +4,7 @@ import { protectCredentialHash, protectInstallationEnabled, protectInstallationT
 
 const legacy = z.object({ device: z.string().uuid() }).strict();
 const current = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("start"), device: z.string().uuid() }).strict(),
+  z.object({ action: z.literal("start"), device: z.string().uuid(), request_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("finish"), session_id: z.string().uuid(), completed: z.boolean() }).strict(),
 ]);
 const input = z.union([current, legacy]);
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
       const { data, error } = await database.rpc("protect_manage_demo_session", {
         p_token_hash: hash, p_action: operation.action,
         p_device: operation.action === "start" ? operation.device : null,
-        p_session: operation.action === "finish" ? operation.session_id : null,
+        p_session: operation.action === "finish" ? operation.session_id : operation.request_id,
         p_completed: operation.action === "finish" && operation.completed,
       });
       return error || !data ? reply("unavailable", 503) : Response.json(data, {

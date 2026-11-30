@@ -277,7 +277,8 @@ function Refresh-View {
                 $operator = if ($device.operator) { ' · ' + $device.operator }
                 $index = $devicesList.Items.Add([pscustomobject]@{
                     id = $device.device; photo = $device.photo; title = "$($device.name)$operator · $($labels[$state])"; color = $colors[$state]
-                    detail = "Última detecção: $(Stamp $reading.lastDetection)$duration"
+                    detail = if ($demoStates -and $demoStates.ContainsKey($device.device)) { 'Teste de proteção' }
+                        else { "Última detecção: $(Stamp $reading.lastDetection)$duration" }
                 })
                 if ($device.device -eq $selected) { $devicesList.SelectedIndex = $index }
             }
@@ -569,7 +570,7 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
-            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError; elapsedSeconds = $_.elapsedSeconds }
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError; elapsedSeconds = $_.elapsedSeconds; sessionElapsedSeconds = $_.sessionElapsedSeconds }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }

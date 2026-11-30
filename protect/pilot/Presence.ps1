@@ -32,16 +32,18 @@ function Get-ProtectPresence($Config, [object[]]$Devices, $States, $Discovery, [
     $reading.healthy = $true
     $range = @(Get-NetworkRange $Config | Where-Object { $_ -ne $Config.gateway })
     $macs = @($Devices | ForEach-Object { $_.mac })
+    if ($Discovery.scan -and -not $Discovery.cancel.IsCancellationRequested) {
+        $Discovery.hints.Clear()
+        foreach ($candidate in $Discovery.scan.Snapshot()) {
+            $ip, $mac = $candidate.Split(' ')
+            if ($mac -in $macs -and $ip -in $range) {
+                if (-not $Discovery.hints.ContainsKey($mac)) { $Discovery.hints[$mac] = $ip }
+                elseif ($Discovery.hints[$mac] -ne $ip) { $Discovery.hints[$mac] = '' }
+            }
+        }
+    }
     if ($Discovery.scan -and $Discovery.scan.Work.IsCompleted) {
         if ($Discovery.scan.Work.Status -eq 'RanToCompletion' -and -not $Discovery.cancel.IsCancellationRequested) {
-            $Discovery.hints.Clear()
-            foreach ($candidate in $Discovery.scan.Work.Result) {
-                $ip, $mac = $candidate.Split(' ')
-                if ($mac -in $macs -and $ip -in $range) {
-                    if (-not $Discovery.hints.ContainsKey($mac)) { $Discovery.hints[$mac] = $ip }
-                    elseif ($Discovery.hints[$mac] -ne $ip) { $Discovery.hints[$mac] = '' }
-                }
-            }
             foreach ($mac in $Discovery.requested) { $Discovery.scanned[$mac] = $true }
             $reading.rediscovery = 'completed'
         } elseif (-not $Discovery.cancel.IsCancellationRequested) {
@@ -62,7 +64,13 @@ function Get-ProtectPresence($Config, [object[]]$Devices, $States, $Discovery, [
             Where-Object { $_.LinkLayerAddress -in $missing.mac -and $_.IPAddress -in $range } |
             Select-Object -ExpandProperty IPAddress -Unique)
         $hints = @($missing | ForEach-Object { $Discovery.hints[$_.mac] } | Where-Object { $_ -in $range })
-        $candidates = @(($neighbors + $hints) | Where-Object { $_ -notin $known } | Select-Object -Unique -First 32)
+        $candidates = @(($hints + $neighbors) | Where-Object { $_ -notin $known } | Select-Object -Unique -First 32)
+        foreach ($device in $missing) {
+            $hint = $Discovery.hints[$device.mac]
+            if ($hint -and $hint -notin $candidates -and $hint -notin $known) {
+                $Discovery.scanned.Remove($device.mac)
+            }
+        }
         if ($candidates.Count) {
             $recent = Get-Observations $candidates
             foreach ($mac in $recent.Keys) { if (-not $first.ContainsKey($mac)) { $first[$mac] = $recent[$mac] } }
@@ -90,7 +98,6 @@ function Get-ProtectPresence($Config, [object[]]$Devices, $States, $Discovery, [
 }
 
 function Update-ProtectAddress([string]$Root, $Device, [string]$Address) {
-    if ($Device.lastIp -eq $Address) { return }
     Edit-ProtectDevices $Root {
         param($inventory)
         foreach ($entry in $inventory) {

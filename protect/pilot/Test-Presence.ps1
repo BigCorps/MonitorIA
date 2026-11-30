@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using System.Linq;
 public static class ProtectNetwork {
     public static string[] Entries = new string[0];
-    public sealed class Scan { public Task<string[]> Work; }
+    public sealed class Scan { public Task<string[]> Work; public string[] Snapshot() { return Work.Result; } }
     public static Scan Start(int i, string ip, string[] targets, CancellationToken token, int limit) {
         if (limit != 4) throw new System.Exception("Unexpected rediscovery concurrency");
         return new Scan { Work = Task.FromResult(Entries.Where(s => targets.Contains(s.Split(' ')[0])).ToArray()) };
@@ -18,25 +18,25 @@ public static class ProtectNetwork {
 }
 '@
 $net = @{ index=7; ip='192.168.1.33'; gateway='192.168.1.1'; prefix=24; gatewayMac='00-00-00-00-00-01' }
-$first = New-ProtectDevice $net '00-00-00-00-00-02' '192.168.1.2' 'Caixa 1'
-$second = New-ProtectDevice $net '00-00-00-00-00-03' '192.168.1.3' 'Caixa 2'
-$firstState = @{ lastIp = $first.lastIp; status='unknown'; hits=0; alerted=$false; missingSince=$null }
-$secondState = @{ lastIp = $second.lastIp; status='unknown'; hits=0; alerted=$false; missingSince=$null }
+$fixtureTerminalOne = New-ProtectDevice $net '00-00-00-00-00-02' '192.168.1.2' 'Caixa 1'
+$fixtureTerminalTwo = New-ProtectDevice $net '00-00-00-00-00-03' '192.168.1.3' 'Caixa 2'
+$firstState = @{ lastIp = $fixtureTerminalOne.lastIp; status='unknown'; hits=0; alerted=$false; missingSince=$null }
+$secondState = @{ lastIp = $fixtureTerminalTwo.lastIp; status='unknown'; hits=0; alerted=$false; missingSince=$null }
 $states = @{}
-$states[$first.device] = $firstState
-$states[$second.device] = $secondState
-$devices = @($first,$second)
+$states[$fixtureTerminalOne.device] = $firstState
+$states[$fixtureTerminalTwo.device] = $secondState
+$devices = @($fixtureTerminalOne,$fixtureTerminalTwo)
 $fixture = @{ router=$true; first='192.168.1.2'; second='192.168.1.3'; stale=$false }
 function Get-NetIPConfiguration { @{ NetAdapter=@{ Status='Up' }; IPv4Address=@{ IPAddress=$net.ip }; IPv4DefaultGateway=@{ NextHop=$net.gateway } } }
 function Get-NetNeighbor {
-    if ($fixture.stale) { [pscustomobject]@{ IPAddress='192.168.1.44'; LinkLayerAddress=$first.mac } }
+    if ($fixture.stale) { [pscustomobject]@{ IPAddress='192.168.1.44'; LinkLayerAddress=$fixtureTerminalOne.mac } }
 }
 function Get-NetworkRange($config) { @($net.gateway,'192.168.1.2','192.168.1.3','192.168.1.44') }
 function Get-Observations([string[]]$addresses) {
     $answer = @{}
     if ($fixture.router -and $net.gateway -in $addresses) { $answer[$net.gatewayMac]=$net.gateway }
-    if ($fixture.first -and $fixture.first -in $addresses) { $answer[$first.mac]=$fixture.first }
-    if ($fixture.second -and $fixture.second -in $addresses) { $answer[$second.mac]=$fixture.second }
+    if ($fixture.first -and $fixture.first -in $addresses) { $answer[$fixtureTerminalOne.mac]=$fixture.first }
+    if ($fixture.second -and $fixture.second -in $addresses) { $answer[$fixtureTerminalTwo.mac]=$fixture.second }
     return $answer
 }
 function Assert-Equal($actual,$expected,$message) {
@@ -76,11 +76,13 @@ try {
     $null = Observe 115; $null = Observe 130; $null = Observe 135; $null = Observe 140
     Assert-Equal $firstState.lastIp '192.168.1.44' 'Fresh directed response at a new address'
     Assert-Equal $firstState.status 'connected' 'Return at another address'
-    Update-ProtectAddress $path $first $firstState.lastIp
+    Update-ProtectAddress $path $fixtureTerminalOne $firstState.lastIp
     $updated = @(Read-ProtectDevices $path)
     Assert-Equal $updated.Count 2 'No device recreated'
-    Assert-Equal $updated[0].device $first.device 'Device ID preserved'
+    Assert-Equal $updated[0].device $fixtureTerminalOne.device 'Device ID preserved'
     Assert-Equal $updated[0].lastIp '192.168.1.44' 'New IP persists across restart'
+    Update-ProtectAddress $path $fixtureTerminalOne '192.168.1.2'
+    Assert-Equal (@(Read-ProtectDevices $path)[0].lastIp) '192.168.1.2' 'Return to original IP persists despite an old snapshot'
     $fixture.router = $false; $fixture.first = ''
     $null = Observe 150; $null = Observe 220
     Assert-Equal $firstState.status 'unknown' 'Router outage does not cause device absence'

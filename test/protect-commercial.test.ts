@@ -118,12 +118,14 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         await db.query("select public.protect_begin_site_demo($1,$2)", [token, first]);
         const manage = async (action: string, device: string | null, session: string | null, completed = false, hash = token) =>
           (await db.query<{ response: { result: string; session_id?: string; duration_seconds?: number } }>(
-            "select public.protect_manage_demo_session($1,$2,$3,$4,$5) as response", [hash, action, device, session, completed])).rows[0].response;
+            "select public.protect_manage_demo_session($1,$2,$3,$4,$5) as response", [hash, action, device, session ?? randomUUID(), completed])).rows[0].response;
         assert.equal((await manage("start", first, null, false, "f".repeat(64))).result, "unauthorized");
         assert.equal((await manage("start", randomUUID(), null)).result, "device_pending");
         const one = await manage("start", first, null);
         assert.equal(one.result, "started");
         assert.equal(one.duration_seconds, 300);
+        const replay = await manage("start", first, one.session_id!);
+        assert.equal(replay.session_id, one.session_id);
         assert.equal((await manage("start", second, null)).result, "demo_busy");
         assert.equal((await manage("finish", null, one.session_id!)).result, "ended");
         assert.equal((await manage("start", second, null)).result, "demo_busy");
@@ -131,7 +133,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         const two = await manage("start", second, null);
         assert.equal(two.result, "started");
         assert.notEqual(two.session_id, one.session_id);
-        await manage("finish", null, one.session_id!, true);
+        assert.equal((await manage("finish", null, one.session_id!, true)).result, "demo_unknown");
         assert.equal((await manage("start", first, null)).result, "demo_busy");
         await manage("finish", null, two.session_id!, true);
         assert.equal((await manage("start", first, null)).result, "demo_used");
