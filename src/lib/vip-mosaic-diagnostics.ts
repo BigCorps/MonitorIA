@@ -6,9 +6,17 @@ import { readVipMosaicBody } from "./vip-mosaic-pairing";
 export const VIP_MOSAIC_DIAGNOSTICS_PATH = "/api/agent/vip-mosaic/diagnostics";
 const count = z.number().int().nonnegative().safe();
 const id = z.string().uuid();
+const tileReason = z.enum(["label_conflict", "competing_source", "ambiguous_source", "reference_distance", "insufficient_texture"]);
+const distance = z.number().nonnegative().finite().nullable();
 const diagnosticReport = z.object({
-  version: z.enum(["1.0.0-rc.4", "1.0.0-rc.5"]), groupId: id, revision: id,
+  version: z.enum(["1.0.0-rc.4", "1.0.0-rc.5", "1.0.0-rc.6"]), groupId: id, revision: id,
   observing: z.boolean(), revoked: z.boolean(), reconfirm: z.boolean(),
+  suspensionReason: z.enum(["geometry", "administrative_screen", "all_tiles_uncertain"]).optional(),
+  tileSuspensionReasons: z.record(id, tileReason).optional(),
+  tileMetrics: z.record(id, z.object({
+    anchorDistance: distance, competitorDistance: distance, temporalDistance: distance,
+    consecutiveUnverified: count, reason: tileReason.nullable(),
+  }).strict()).optional(),
   gpu: z.enum(["hardware", "warp", "unknown"]),
   received: count, processed: count, dropped: count,
   lastFrameAgeMs: count.nullable(), segmentsStarted: count, segmentsCompleted: count,
@@ -48,7 +56,9 @@ export async function receiveVipMosaicDiagnostics(request: Request, backend: Bac
     const report = diagnosticReport.safeParse(JSON.parse(body.toString("utf8")));
     if (!report.success) return reply(400);
     const scope = await backend.authorize(proof, report.data.groupId, report.data.revision);
-    if (!scope || report.data.cameraSamples.some(({ cameraId }) => !scope.cameraIds.includes(cameraId))) return reply(403);
+    if (!scope || [...report.data.cameraSamples.map(({ cameraId }) => cameraId),
+      ...Object.keys(report.data.tileSuspensionReasons ?? {}), ...Object.keys(report.data.tileMetrics ?? {})]
+      .some((cameraId) => !scope.cameraIds.includes(cameraId))) return reply(403);
     return reply(await backend.record(scope.organizationId, report.data) ? 200 : 503);
   } catch {
     return reply(503);
