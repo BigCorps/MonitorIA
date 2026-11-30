@@ -417,7 +417,19 @@ $cancelButton.Add_Click({
 $form.Controls.Add($cancelButton)
 
 function Start-Identification([string]$Mode, [string]$DeviceId) {
-    if ($script:identificationJob) { return }
+    if ($script:identificationJob) {
+        if ($script:identificationJob.mode -ne 'Demo') {
+            Show-Result 'Aguarde a busca atual ou cancele para iniciar outra.'
+            return
+        }
+        $answer = [Windows.Forms.MessageBox]::Show('Encerrar o teste de proteção para começar a identificação?', 'MonitorIA Protect', 'YesNo', 'Question')
+        if ($answer -eq 'Yes' -and $script:identificationJob) {
+            $script:identificationJob.nextMode = $Mode
+            $script:identificationJob.cancellation.Cancel()
+            $progressLabel.Text = 'Encerrando o teste de proteção…'
+        } elseif ($answer -eq 'Yes') { Start-Identification $Mode }
+        return
+    }
     try {
         $worker = [PowerShell]::Create()
         $worker.Runspace = [RunspaceFactory]::CreateRunspace()
@@ -434,9 +446,12 @@ function Start-Identification([string]$Mode, [string]$DeviceId) {
     } catch { Show-Result $_.Exception.Message }
 }
 
-Add-Button 'Identificar em lote' 16 126 { Start-Identification 'Batch' }
-Add-Button 'Identificar aparelho' 150 124 { Start-Identification 'Identify' }
-Add-Button 'Busca automática' 281 131 { Start-Identification 'Discover' }
+Add-Button 'Identificar automaticamente' 16 187 { Start-Identification 'Discover' }
+Add-Button 'Identificar por desconexão' 211 192 {
+    $choice = [Windows.Forms.MessageBox]::Show('Vai identificar mais de um aparelho? Escolha Sim para vários ou Não para apenas um.', 'Identificar por desconexão', 'YesNoCancel', 'Question')
+    if ($choice -eq 'Yes') { Start-Identification 'Batch' }
+    elseif ($choice -eq 'No') { Start-Identification 'Identify' }
+}
 
 $scanTimer = [Windows.Forms.Timer]::new()
 $scanTimer.Interval = 140
@@ -449,7 +464,7 @@ $scanTimer.Add_Tick({
         try {
             $null = $job.worker.EndInvoke($job.run)
             if ($job.worker.HadErrors) { throw $job.worker.Streams.Error[0] }
-            $progressLabel.Text = if ($job.mode -eq 'Demo') { $job.progress.demo } else { 'Identificação concluída.' }
+            $progressLabel.Text = if ($job.mode -eq 'Demo') { $job.progress.demo } elseif ($job.progress.result) { $job.progress.result } else { 'Identificação concluída.' }
             if ($job.mode -eq 'Demo' -and $job.progress.demoOutcome -eq 'completed') {
                 $choice = [Windows.Forms.MessageBox]::Show('Conexão restabelecida. Teste concluído. Deseja abrir a Central Protect para testar os avisos e escolher seu plano?', 'Demonstração Protect', 'YesNo', 'Information')
                 if ($choice -eq 'Yes') { Start-Process (([Uri]$commercialApi).GetLeftPart([UriPartial]::Authority) + '/protect/central?step=alerts') }
@@ -478,6 +493,7 @@ $scanTimer.Add_Tick({
             $job.cancellation.Dispose()
         }
         Refresh-View
+        if ($job.nextMode) { Start-Identification $job.nextMode }
         return
     }
     if ($job.mode -eq 'Demo') {
@@ -508,6 +524,7 @@ $scanTimer.Add_Tick({
 $scanTimer.Start()
 
 Add-Button 'Iniciar / reiniciar' 420 123 {
+    if ($script:identificationJob) { Show-Result 'Conclua ou cancele a operação atual antes de reiniciar.'; return }
     try {
         if (-not $commercialApi -and -not @(Read-ProtectDevices $root).Count) { throw 'Identifique seu aparelho primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
@@ -519,6 +536,7 @@ Add-Button 'Iniciar / reiniciar' 420 123 {
 $linkButtonLabel = if ($commercialApi) { 'Vincular conta' } else { 'Testar aviso' }
 $testButton = Add-Button $linkButtonLabel 551 $(if ($commercialApi) { 164 } else { 104 }) {
     if ($commercialApi) {
+        if ($script:identificationJob) { Show-Result 'Conclua ou cancele a operação atual antes de vincular.'; return }
         try {
             $code = [Microsoft.VisualBasic.Interaction]::InputBox(
                 'Na Central Protect, selecione o estabelecimento deste computador e gere um código. Cole o código aqui.', 'Vincular conta').Trim()
@@ -600,7 +618,7 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($commercialApi) { $pairing = $status.access }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = $(if ($commercialApi) { '1.0.3' } else { '0.4.4' })
+            version = $(if ($commercialApi) { '1.0.4' } else { '0.4.4' })
             powerShell = $PSVersionTable.PSVersion.ToString()
             service = [string]$taskState
             pairing = $pairing
@@ -647,7 +665,7 @@ if ($commercialApi) {
             Show-Result 'Selecione um aparelho e aguarde a busca atual terminar.'
             return
         }
-        $choice = [Windows.Forms.MessageBox]::Show('Mantenha os aparelhos ligados até a presença ser confirmada. Depois, siga as instruções para desconectar e reconectar. O teste dura até cinco minutos após a confirmação. Começar agora?', 'Demonstração Protect', 'YesNo', 'Question')
+        $choice = [Windows.Forms.MessageBox]::Show('Mantenha os aparelhos ligados até a presença ser confirmada. Depois, siga as instruções para desconectar e reconectar. O teste dura até dez minutos após a confirmação. Começar agora?', 'Demonstração Protect', 'YesNo', 'Question')
         if ($choice -eq 'Yes') { Start-Identification 'Demo' $devicesList.SelectedItem.id }
     })
     $resetItem = $settingsMenu.Items.Add('Recomeçar configuração')

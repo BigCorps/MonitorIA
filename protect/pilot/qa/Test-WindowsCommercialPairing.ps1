@@ -9,7 +9,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.ToStri
     throw 'Use Windows PowerShell 5.1 to validate the commercial installer.'
 }
 
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Setup).FileVersion -ne '1.0.3') {
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Setup).FileVersion -ne '1.0.4') {
     throw 'The commercial package has the wrong version metadata.'
 }
 $source = Split-Path -Parent $PSScriptRoot
@@ -52,8 +52,8 @@ try {
         $pilotHash = (Get-FileHash (Join-Path $pilotData 'devices.json')).Hash
     }
     if ($PreviousCommercialSetup) {
-        if ([Diagnostics.FileVersionInfo]::GetVersionInfo($PreviousCommercialSetup).FileVersion -ne '1.0.2') {
-            throw 'The previous commercial package must be 1.0.2.'
+        if ([Diagnostics.FileVersionInfo]::GetVersionInfo($PreviousCommercialSetup).FileVersion -ne '1.0.3') {
+            throw 'The previous commercial package must be 1.0.3.'
         }
         $prior = Start-Process -FilePath $PreviousCommercialSetup -ArgumentList '/S' -PassThru
         if (-not $prior.WaitForExit(60000) -or $prior.ExitCode -ne 0) { throw 'Previous commercial installation failed.' }
@@ -68,7 +68,7 @@ try {
             }
             if (-not $priorReady) { Start-Sleep -Seconds 1 }
         }
-        if (-not $priorReady) { throw 'The 1.0.2 fixture did not start its interface.' }
+        if (-not $priorReady) { throw 'The 1.0.3 fixture did not start its interface.' }
         & "$app/Install-Task.ps1"
         $network = @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' }
         $original = New-ProtectDevice $network '00-01-02-03-04-05' '192.168.1.8' 'Caixa preservado'
@@ -86,7 +86,7 @@ try {
     if ($PreviousCommercialSetup -and ((Get-FileHash (Join-Path $data 'devices.json')).Hash -ne $previousHash -or
         (Get-FileHash -LiteralPath $priorBindingPath).Hash -ne $priorBindingHash -or
         -not (Select-String -LiteralPath (Join-Path $data 'events.jsonl') -Pattern 'qa_preserve_history' -Quiet))) {
-        throw 'The 1.0.2 upgrade did not preserve the two devices, pairing and history.'
+        throw 'The 1.0.3 upgrade did not preserve the two devices, pairing and history.'
     }
     foreach ($directory in @($source, $app)) {
         foreach ($file in Get-ChildItem -LiteralPath $directory -Filter '*.ps1' -Recurse) {
@@ -181,7 +181,7 @@ try {
             (Get-ScheduledTask -TaskName $pilotTask).State -ne 'Running') {
             throw 'The 0.4.4 inventory and history transfer, credential isolation or continuity check failed.'
         }
-        Write-Host 'Installed 0.4.4 to 1.0.3 migration fixture passed with the pilot interface and monitoring active.'
+        Write-Host 'Installed 0.4.4 to 1.0.4 migration fixture passed with the pilot interface and monitoring active.'
     } elseif (-not $PreviousCommercialSetup) {
         $device = New-ProtectDevice @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' } '00-01-02-03-04-05' '192.168.1.8' 'Caixa'
         Add-ProtectDevices $data @($device)

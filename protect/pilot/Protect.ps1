@@ -428,7 +428,23 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $known = @(Get-NetNeighbor -InterfaceIndex $config.index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -in $range -and $_.State -in @('Reachable','Stale','Delay','Probe') } |
         Select-Object -ExpandProperty IPAddress -Unique)
-    $first = Get-Observations ($known + @($range | Where-Object { $_ -notin $known })) 'Buscando aparelhos na rede'
+    $cachePath = Join-Path $root 'identification-baseline.json'
+    $cached = if (Test-Path -LiteralPath $cachePath) {
+        try { Read-ProtectJson $cachePath } catch [IO.IOException] { $null }
+    }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $recentAddresses = @()
+    if ($cached -and (Same-ProtectNetwork $cached $config) -and $now -ge $cached.at -and $now - $cached.at -le 120) {
+        $recentAddresses = @($cached.addresses | Where-Object { $_ -in $range })
+    }
+    $priority = @($recentAddresses + @($existing.lastIp) + $known | Where-Object { $_ -in $range } | Select-Object -Unique)
+    $first = @{}
+    if ($recentAddresses.Count) {
+        $first = Get-Observations $priority 'Atualizando a busca recente'
+    }
+    if (-not $first.Count -or ($Mode -ne 'Discover' -and -not @($first.Keys | Where-Object { $_ -notin $existing.mac }).Count)) {
+        $first = Get-Observations ($priority + @($range | Where-Object { $_ -notin $priority })) 'Buscando aparelhos na rede'
+    }
     $firstScan = $script:lastScan
     Confirm-Network (Get-Observations @($config.gateway))
     $baseline = Get-Observations @($first.Values) 'Confirmando aparelhos encontrados'
@@ -444,6 +460,10 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         Set-IdentificationResult 'no_stable_devices'
         throw 'O computador não detectou aparelhos estáveis nessa conexão. Confirme que o aparelho está conectado à rede, com a tela ligada quando aplicável, e que o computador está na mesma rede. Evite a rede de convidados.'
     }
+    Save-Json @{
+        index = $config.index; ip = $config.ip; prefix = $config.prefix; gateway = $config.gateway
+        gatewayMac = $config.gatewayMac; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); addresses = @($baseline.Values)
+    } $cachePath
     Set-IdentificationResult 'baseline_ready'
     if ($Mode -eq 'Discover') {
         $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
@@ -452,14 +472,27 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
             $vendor = $vendors | Where-Object { $_.prefix -eq $id.Substring(0, 8) } | Select-Object -First 1
             [pscustomobject]@{ id = $id; address = $baseline[$id]; maker = $vendor.manufacturer }
         })
+        if (-not $choices.Count -and $recentAddresses.Count) {
+            Remove-Item -LiteralPath $cachePath -ErrorAction SilentlyContinue
+            throw 'Nenhum aparelho novo apareceu na busca recente. Confira se está ligado e clique em Identificar automaticamente para fazer uma busca completa.'
+        }
         $chosen = @(Select-ProtectCandidates @($choices | Sort-Object @{ Expression = { [bool]$_.maker }; Descending = $true }, maker))
         if (-not $chosen.Count) { return }
+        $Cancellation.ThrowIfCancellationRequested()
+        $final = Get-Observations @($chosen | ForEach-Object { $_.address }) 'Confirmando os aparelhos selecionados'
+        Confirm-Network (Get-Observations @($config.gateway))
         $new = @(foreach ($item in $chosen) {
-            $name = (Read-Host ('Nome do aparelho sugerido: ' + $(if ($item.maker) { $item.maker } else { 'fabricante desconhecido' }))).Trim()
-            if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
-            New-ProtectDevice $config $item.id $item.address $name
+            if ($final.ContainsKey($item.id)) { New-ProtectDevice $config $item.id $final[$item.id] '' }
         })
-        Add-ProtectDevices $root $new
+        if (-not $new.Count) {
+            Set-IdentificationResult 'automatic_selection_unconfirmed'
+            throw 'Os aparelhos selecionados não responderam na conferência. Mantenha-os ligados e tente novamente.'
+        }
+        $Cancellation.ThrowIfCancellationRequested()
+        Add-ProtectDevices $root $new -SequentialNames
+        if ($Progress -and $new.Count -lt $chosen.Count) {
+            $Progress.result = "Cadastrei $($new.Count). A busca pode ser repetida apenas para os pendentes."
+        }
         Set-IdentificationResult 'confirmed'
         return
     }
@@ -487,7 +520,19 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         $attempt.disappeared = $missing.Count
         if ($missing.Count -ne [int]$expected) {
             Set-IdentificationResult 'batch_disappearance_ambiguous'
-            throw 'A quantidade de aparelhos que saíram da rede difere do lote informado. Religue o Wi-Fi e repita o processo.'
+            if ($missing.Count -gt [int]$expected) {
+                throw 'Mais aparelhos do que o esperado saíram da rede. Reconecte-os e tente novamente, mantendo os demais ligados.'
+            }
+            $null = Read-Host 'Ainda faltam aparelhos. Confirme se todos os aparelhos do lote estão desconectados e aguarde alguns segundos. Pressione Enter'
+            Confirm-Network (Get-Observations @($config.gateway))
+            $off = Get-Observations @($before.Values) 'Conferindo os aparelhos que saíram da rede'
+            Confirm-Network (Get-Observations @($config.gateway))
+            $retryMissing = @($before.Keys | Where-Object { -not $off.ContainsKey($_) })
+            if ($retryMissing.Count -ne [int]$expected -or @($missing | Where-Object { $_ -notin $retryMissing }).Count) {
+                throw 'Não consegui relacionar as desconexões ao lote. Reconecte os aparelhos e tente um lote menor.'
+            }
+            $missing = $retryMissing
+            $attempt.disappeared = $missing.Count
         }
 
         $null = Read-Host 'Reconecte todos os aparelhos do lote à mesma rede. Aguarde voltarem à rede e mantenha as telas dos celulares ligadas. Pressione Enter'
@@ -516,13 +561,13 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         $attempt.returned = $candidates.Count
         $attempt.returnObserved = @($missing | Where-Object { $returned.ContainsKey($_) -and $confirmed.ContainsKey($_) }).Count
         $attempt.privateIdentifiers = @($missing | Where-Object { $returned.ContainsKey($_) -and $confirmed.ContainsKey($_) -and (([Convert]::ToByte($_.Substring(0, 2), 16) -band 3) -ne 0) }).Count
-        if ($candidates.Count -ne [int]$expected) {
+        if (-not $candidates.Count) {
             if ($attempt.privateIdentifiers -gt 0) {
                 Set-IdentificationResult 'batch_private_identifier'
-                throw 'Um ou mais aparelhos usam um endereço de rede privado. Para testar nesta rede autorizada, use o endereço MAC do aparelho nas configurações do Wi-Fi ou escolha outros aparelhos. Não altere essa configuração em redes públicas.'
+                throw 'O identificador privado não pôde ser validado no lote. Use endereço privado fixo para esta rede e identifique o aparelho separadamente.'
             }
             Set-IdentificationResult 'batch_return_ambiguous'
-            throw 'Não foi possível confirmar o retorno de todo o lote com identificadores estáveis. Confira a conexão dos aparelhos e repita.'
+            throw 'Ainda não confirmei o retorno dos aparelhos. Reconecte-os à mesma rede e tente novamente.'
         }
         $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
         foreach ($item in $candidates) {
@@ -536,17 +581,20 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         Confirm-Network (Get-Observations @($config.gateway))
         $final = Get-Observations @($chosen | ForEach-Object { $_.address }) 'Validando os aparelhos selecionados'
         Confirm-Network (Get-Observations @($config.gateway))
-        foreach ($item in $chosen) {
-            if (-not $final.ContainsKey($item.id)) {
-                Set-IdentificationResult 'batch_changed_during_review'
-                throw 'Um aparelho selecionado saiu da rede durante a conferência. Religue o Wi-Fi e repita a identificação.'
-            }
+        $new = @(foreach ($item in $chosen) {
+            if ($final.ContainsKey($item.id)) { New-ProtectDevice $config $item.id $final[$item.id] '' }
+        })
+        if (-not $new.Count) {
+            Set-IdentificationResult 'batch_changed_during_review'
+            throw 'Os aparelhos selecionados deixaram de responder. Reconecte-os antes de tentar novamente.'
         }
         $Cancellation.ThrowIfCancellationRequested()
-        $new = @(foreach ($item in $chosen) { New-ProtectDevice $config $item.id $final[$item.id] '' })
         Add-ProtectDevices $root $new -SequentialNames
         $attempt.registered = $new.Count
-        Set-IdentificationResult 'batch_confirmed'
+        if ($new.Count -lt [int]$expected) {
+            Set-IdentificationResult 'batch_partial'
+            if ($Progress) { $Progress.result = "Cadastrei $($new.Count) de $expected aparelhos. Identifique somente os pendentes na próxima busca." }
+        } else { Set-IdentificationResult 'batch_confirmed' }
         return
     }
 
@@ -589,17 +637,16 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         throw 'O aparelho não voltou com a mesma identidade. Confirme a rede e, se o celular usar endereço privado, escolha a opção fixa para este Wi-Fi. Depois repita a identificação.'
     }
     Set-IdentificationResult 'return_confirmed'
-    $null = Read-Host 'Reinicie o aparelho. Aguarde a conexão à rede e mantenha a tela ligada quando aplicável. Pressione Enter'
+    $private = (([Convert]::ToByte($candidate.Substring(0, 2), 16) -band 2) -ne 0)
+    if ($private) {
+        $null = Read-Host 'Este aparelho tem endereço privado. Confira se ele está definido como fixo para este Wi-Fi, desligue e ligue o Wi-Fi mais uma vez e aguarde reconectar. Pressione Enter'
+    }
     Confirm-Network (Get-Observations @($config.gateway))
-    $restarted = Get-Observations @($after[$candidate]) 'Confirmando após reiniciar'
+    $restarted = Get-Observations @($after[$candidate]) 'Confirmando a identidade do aparelho'
     if (-not $restarted.ContainsKey($candidate)) {
-        Confirm-Network (Get-Observations @($config.gateway))
-        $restarted = Get-Observations $range 'Confirmando após reiniciar'
+        $restarted = Get-Observations $range 'Procurando o aparelho no novo endereço'
     }
-    if (-not $restarted.ContainsKey($candidate)) {
-        Set-IdentificationResult 'not_seen_after_restart'
-        throw 'O aparelho não voltou com a mesma identidade após reiniciar. Confirme a rede e, se o celular usar endereço privado, escolha a opção fixa para este Wi-Fi. Depois repita a identificação.'
-    }
+    Confirm-Network (Get-Observations @($config.gateway))
     $match = Find-ProtectMatch $baseline $disconnected $after $restarted -AllowStablePrivate
     if (-not $match) {
         Set-IdentificationResult 'private_identifier'
@@ -608,7 +655,11 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $attempt.privateIdentifiers = [int](([Convert]::ToByte($match.Substring(0, 2), 16) -band 2) -ne 0)
     $name = (Read-Host 'Nome do aparelho').Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
-    Add-ProtectDevices $root @((New-ProtectDevice $config $match $restarted[$match] $name))
+    $final = Get-Observations @($restarted[$match]) 'Conferindo o aparelho antes de cadastrar'
+    Confirm-Network (Get-Observations @($config.gateway))
+    if (-not $final.ContainsKey($match)) { throw 'O aparelho deixou de responder. Reconecte-o antes de cadastrar.' }
+    $Cancellation.ThrowIfCancellationRequested()
+    Add-ProtectDevices $root @((New-ProtectDevice $config $match $final[$match] $name))
     Set-IdentificationResult 'confirmed'
     Write-Host 'Seu aparelho foi cadastrado. Confira o status da configuração.'
     return
