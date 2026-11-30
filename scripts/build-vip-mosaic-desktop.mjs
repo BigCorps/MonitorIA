@@ -20,6 +20,7 @@ const controls = simulator.slice(simulator.indexOf('  <section id="installation-
   .replace('Código de pareamento <input type="password"', 'Código de pareamento <input type="password" aria-label="Código de pareamento"')
   .replace('<label>Abrir mapa salvo<input type="file" id="editor-open-map" accept=".json" data-requires-image></label>',
     '<label class="desktop-file"><input type="file" id="editor-open-map" accept=".json" data-requires-image><span>Escolher mapa salvo</span></label>')
+  .replace(/(<fieldset id="editor-coordinates"[\s\S]*?<button id="editor-save"[^>]*>.*?<\/button>)/, '<details id="editor-advanced"><summary>Ajustes avançados e exportação</summary>$1</details>')
   .replace("Use o simulador ou abra uma imagem salva pela prévia de captura.", "Selecione a janela do DVR para carregar a prévia.");
 if (!controls.startsWith('  <section id="installation-pairing"')) throw new Error("Desktop editor controls missing");
 await Promise.all([

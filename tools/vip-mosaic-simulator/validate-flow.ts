@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { promisify } from "node:util";
 import sharp from "sharp";
 import { PersistentEventQueue } from "../../agent/src/queue";
 import { deliverVipMosaicMedia } from "../../agent/src/vip-mosaic/media-delivery";
 import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "../../agent/src/vip-mosaic/analysis-queue";
 import type { VipMosaicEvidenceBatch } from "../../agent/src/vip-mosaic/installation";
 import type { LocalMotionEvent } from "../../agent/src/types";
-import { MosaicEvidenceRenderer } from "../../agent/src/vip-mosaic/evidence";
+import { encodeMosaicRecording } from "../../agent/src/vip-mosaic/recording-encoder";
+import { MosaicEvidenceRenderer, mosaicEvidenceCrop } from "../../agent/src/vip-mosaic/evidence";
 import { createVerifiedMosaicCapture, type MosaicSourceReceipt } from "../../agent/src/vip-mosaic/verified-capture";
 import { encodeMosaicBgraJpeg, readMosaicEditorStream } from "./local-capture.mjs";
 import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../../agent/src/vip-mosaic/monitoring";
@@ -25,10 +24,11 @@ import { configuredMonitoriaVisionModel, VIP_LING_MODEL } from "../../src/ai/mod
 import { simulatorChildEnvironment, withSimulatorBrowser, type SimulatorFrame } from "./browser-capture";
 import { openValidationLedger, simulatorUuid } from "./validation-ledger";
 
-const run = promisify(execFile);
-const presets = { "12": ["3x4"], "24": ["4x6"], "64": ["4x6", "4x6", "4x4"] } as const;
+const presets = { "6": ["2x3"], "12": ["3x4"], "24": ["4x6"], "64": ["4x6", "4x6", "4x4"] } as const;
+const benchmarkStarted = performance.now();
+const cpuStarted = process.cpuUsage();
 const count = process.argv[2] ?? "12";
-if (count !== "12" && count !== "24" && count !== "64") throw new Error("use 12, 24 ou 64");
+if (count !== "6" && count !== "12" && count !== "24" && count !== "64") throw new Error("use 6, 12, 24 ou 64");
 const modes = process.argv.slice(3);
 const paid = modes[0] === "--paid-calls";
 const callCap = paid ? Number(modes[1]) : 0;
@@ -175,26 +175,21 @@ try {
           assert.equal(luma.info.height, height);
           return luma.data;
         },
-        async encodeSegment(frames) {
-          const segment = await mkdtemp(path.join(root, "simulator-media-"));
-          try {
-            for (const [i, jpeg] of frames.entries()) {
-              await writeFile(path.join(segment, `frame-${i}.jpg`), jpeg, { flag: "wx", mode: 0o600 });
-            }
-            const out = path.join(segment, "segment.mp4");
-            await run(ffmpeg, ["-v", "error", "-framerate", String(1_000 / MOSAIC_SAMPLE_MS),
-              "-i", path.join(segment, "frame-%d.jpg"), "-an", "-c:v", encoder, "-pix_fmt", "yuv420p",
-              "-threads", "2", out], { timeout: 30_000, env: childEnv });
-            return await readFile(out);
-          } finally {
-            await rm(segment, { recursive: true, force: true });
-          }
-        },
-        async onEvidence({ cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence }, signal) {
+        encodeSegment: (frames, capturedAtMs) => encodeMosaicRecording({ root, ffmpeg, encoder, env: childEnv, frames, capturedAtMs }),
+        async onEvidence({ cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence, snapshots }, signal) {
           signal.throwIfAborted();
           const bytes = (await stat(evidence.image)).size;
           const event = makeEvent(cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence, bytes);
           const clip = path.join(root, event.eventId + ".mp4");
+          const crop = mosaicEvidenceCrop(layout.tiles.find((tile) => tile.cameraId === cameraId)!.rect, width, height);
+          event.frames = await Promise.all(snapshots.map(async ({ jpeg, capturedAtMs }, index) => {
+            const label = (["start", "peak", "end"] as const)[index]!;
+            const file = path.join(root, event.eventId + "-" + label + ".jpg");
+            const info = await sharp(jpeg).extract({ left: crop.x, top: crop.y, width: crop.width, height: crop.height })
+              .resize({ width: 480, withoutEnlargement: true }).jpeg().toFile(file);
+            return { label, frame: { path: file, width: info.width, height: info.height,
+              byteSize: info.size, capturedAt: new Date(capturedAtMs).toISOString() } };
+          }));
           await rename(evidence.clip, clip);
           assert.ok((await stat(clip)).size > 0);
           signal.throwIfAborted();
@@ -211,7 +206,9 @@ try {
           assert.ok(rows.every((row) => row.status === "available"));
         }
         await monitor.drain();
-        assert.deepEqual(monitor.state, { skippedSegments: 0, processingFailed: false });
+        assert.equal(monitor.state.skippedSegments, 0);
+        assert.equal(monitor.state.processingFailed, false);
+        assert.equal(monitor.state.segmentsCompleted, 1);
         await swap();
         const swapped = await take(7);
         assert.equal(swapped.width, approval.width);
@@ -243,7 +240,7 @@ try {
   const ledgerDirectory = paid ? await mkdtemp(path.join(tmpdir(), "monitoria-vip-usage-")) : undefined;
   if (ledgerDirectory) console.error(`Registro local de reservas e recibos em ${ledgerDirectory}`);
   db = await openValidationLedger({
-    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory, publication: true,
+    layouts, cameraLimit: Math.max(12, Number(count)), callCap: paid ? callCap : 8, ledgerDirectory, publication: true,
     prepare: (options) => async (batch) => {
       const invoke = paid ? await createMosaicVisionPreparer(options)(batch) : async () => {
         const first = batch[0]!;
@@ -348,19 +345,21 @@ try {
   assert.equal(Number(delivery?.receipts), receiptRows.length);
   if (!paid) {
     assert.equal(Number(delivery?.events), recovered);
-    assert.equal(Number(delivery?.photos), recovered);
+    assert.equal(Number(delivery?.photos), recovered * 3);
     assert.equal(Number(delivery?.clips), recovered);
     assert.equal(Number(delivery?.operational_pending), recovered);
   }
   const ledger = await db.overview();
   assert.equal(Number(ledger?.calls_recorded), receiptRows.length);
   console.log(JSON.stringify({ cameras: Number(count), groups: mismatchStops, scenarios: "barrier opening, same-resolution source swap",
-    eventsRecovered: recovered, eventsPublished: Number(delivery?.events), individualPhotos: recovered, individualVideos: clips.size, groupedResults: resultRows.length, paid,
+    eventsRecovered: recovered, eventsPublished: Number(delivery?.events), individualPhotos: Number(delivery?.photos), individualVideos: clips.size, groupedResults: resultRows.length, paid,
     classifications: resultRows.reduce<Record<string, number>>((sum, row) => {
       const type = row.event.primaryEventType;
       sum[type] = (sum[type] ?? 0) + 1;
       return sum;
     }, {}),
+    elapsedMs: Math.round(performance.now() - benchmarkStarted), harnessCpuUs: process.cpuUsage(cpuStarted),
+    harnessMaxRssKiB: process.resourceUsage().maxRSS,
     ledger, receipts: receiptRows }, null, 2));
 } finally {
   await db?.close();

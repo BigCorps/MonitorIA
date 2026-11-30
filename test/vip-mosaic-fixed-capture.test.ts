@@ -99,7 +99,8 @@ test("fixed desktop stages three individual photos and a clip after the local ch
       draft, root, installation, generation: 1, reference: frame([0, 1, 2]), ownerApproved: true, pilotApproved: true,
       ffmpeg, ffprobe, h264Encoder: process.env.MONITORIA_VIP_TEST_FFMPEG ? "libopenh264" : "libx264", env: process.env, encode: encodeMosaicBgraJpeg,
     });
-    const start = Date.now() - 3800;
+    const start = Date.now() - 4250;
+    const times = [0, 550, 1150, 1710, 2300, 2860, 3400, 3970];
     for (let sequence = 1; sequence <= 8; sequence++) {
       const current = frame([0, 1, 2]);
       if (sequence > 1) {
@@ -108,7 +109,7 @@ test("fixed desktop stages three individual photos and a clip after the local ch
           current.data.fill(98, offset, offset + 3);
         }
       }
-      monitor.offer({ ...current, generation: 1, sequence, capturedAtMs: start + (sequence - 1) * 500,
+      monitor.offer({ ...current, generation: 1, sequence, capturedAtMs: start + times[sequence - 1]!,
         async authorize() { return true; } });
       await wait(90);
     }
@@ -118,6 +119,10 @@ test("fixed desktop stages three individual photos and a clip after the local ch
     assert.equal(submitted.length, 1);
     assert.deepEqual(submitted[0]!.events.map(({ cameraId }) => cameraId), [cameraIds[0]]);
     assert.equal(submitted[0]!.events[0]!.frames.length, 3);
+    assert.equal(submitted[0]!.events[0]!.startsAtMs, start);
+    assert.equal(submitted[0]!.events[0]!.endsAtMs, start + times.at(-1)! + 1);
+    assert.equal(submitted[0]!.events[0]!.frames.at(-1)!.capturedAtMs, start + times.at(-1)!);
+    assert.equal(monitor.status().segmentsCompleted, 1);
     assert.deepEqual(publication?.map(({ label }) => label), ["start", "peak", "end", "clip"]);
     assert.ok(publication?.every(({ bytes, sha256 }) => bytes > 100 && sha256.length === 64));
     revokedByBackend = true;

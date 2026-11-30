@@ -79,9 +79,13 @@ body[data-desktop-step="0"] :is(#desktop-steps, .desktop-intro) { justify-conten
 body:is([data-desktop-step="1"], [data-desktop-step="2"]) :is(
   #editor-draft .editor-bar:nth-child(2),
   #editor-registration,
+  #editor-advanced,
   #editor-coordinates,
   #editor-save,
   #editor-open-map,
   label:has(#editor-open-map)
 ) { display: none; }
 @media(max-width: 620px) { .editor-grid { grid-template-columns: 1fr; } main { padding-inline: 10px; } }
+
+#editor-advanced { margin-top: 8px; }
+#editor-advanced summary { cursor: pointer; color: #624818; }

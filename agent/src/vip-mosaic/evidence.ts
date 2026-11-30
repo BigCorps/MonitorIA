@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { VIDEO_MAX_CLIP_BYTES, VIDEO_TARGET_KBPS } from "../v102/video-policy.js";
 import { assessClipIntegrityV103 } from "../v103/clip-integrity.js";
-import { pixelRect, validateMosaicWindows, type MosaicWindow } from "./layout.js";
+import { pixelRect, validateMosaicWindows, type MosaicWindow, type MosaicRect } from "./layout.js";
 
 const run = promisify(execFile);
 
@@ -27,6 +27,17 @@ async function probe(ffprobe: string, file: string, env?: NodeJS.ProcessEnv) {
     format?: { duration?: string };
     streams?: Array<{ codec_type?: string; width?: number; height?: number }>;
   };
+}
+
+export function mosaicEvidenceCrop(tile: MosaicRect, mosaicWidth: number, mosaicHeight: number) {
+  const rect = pixelRect(tile, mosaicWidth, mosaicHeight);
+  // Chroma subsampling must not round a crop into a neighboring tile.
+  const x = Math.ceil(rect.x / 2) * 2;
+  const y = Math.ceil(rect.y / 2) * 2;
+  const width = Math.floor((rect.x + rect.width - x) / 2) * 2;
+  const height = Math.floor((rect.y + rect.height - y) / 2) * 2;
+  if (width < 16 || height < 16) throw new Error("mosaic_evidence_empty_crop");
+  return { x, y, width, height };
 }
 
 export class MosaicEvidenceRenderer {
@@ -72,13 +83,14 @@ export class MosaicEvidenceRenderer {
         throw new Error("mosaic_evidence_resolution");
       }
 
-      const rect = pixelRect(tile.rect, layout.width, layout.height);
-      // Chroma subsampling must not round a crop into a neighboring tile.
-      const x = Math.ceil(rect.x / 2) * 2;
-      const y = Math.ceil(rect.y / 2) * 2;
-      const width = Math.floor((rect.x + rect.width - x) / 2) * 2;
-      const height = Math.floor((rect.y + rect.height - y) / 2) * 2;
-      if (width < 16 || height < 16) throw new Error("mosaic_evidence_empty_crop");
+      const { x, y, width, height } = mosaicEvidenceCrop(tile.rect, layout.width, layout.height);
+
+      const sourceSeconds = Number(source.format?.duration);
+      // The full clip contains only the observed frames. Keep the final
+      // packet when the muxer rounds its PTS to the input media time base.
+      const wholeRecording = startsAtMs === recording.startsAtMs && endsAtMs === recording.endsAtMs;
+      const limit = wholeRecording && Number.isFinite(sourceSeconds) && sourceSeconds <= seconds + 0.08
+        ? Math.max(seconds, sourceSeconds) : seconds;
 
       temporary = await mkdtemp(path.join(root, "tile-evidence-"));
       const clip = path.join(temporary, "event.mp4");
@@ -88,9 +100,9 @@ export class MosaicEvidenceRenderer {
         "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file", ...args,
       ], options);
       await ffmpeg([
-        "-noautorotate", "-ss", String(offset), "-i", file, "-t", String(seconds), "-map", "0:v:0",
+        "-noautorotate", "-ss", String(offset), "-i", file, "-t", String(limit), "-map", "0:v:0",
         "-an", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
-        "-vf", `crop=${width}:${height}:${x}:${y}:exact=1,setsar=1`, "-c:v", this.tools.h264Encoder ?? "libopenh264",
+        "-fps_mode", "passthrough", "-vf", `crop=${width}:${height}:${x}:${y}:exact=1,setsar=1`, "-c:v", this.tools.h264Encoder ?? "libopenh264",
         "-b:v", `${VIDEO_TARGET_KBPS}k`, "-maxrate", `${Math.round(VIDEO_TARGET_KBPS * 1.25)}k`,
         "-bufsize", `${VIDEO_TARGET_KBPS * 2}k`, "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart", clip,
       ]);

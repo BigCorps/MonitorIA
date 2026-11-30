@@ -12,6 +12,7 @@ const PATHS = {
   configuration: "/api/agent/vip-mosaic/configuration",
   evidence: "/api/agent/vip-mosaic/evidence",
   publication: "/api/agent/vip-mosaic/publication",
+  diagnostics: "/api/agent/vip-mosaic/diagnostics",
 } as const;
 
 export type VipMosaicConfiguration = {
@@ -160,6 +161,10 @@ export class VipMosaicInstallation {
 
   async confirmMedia(batchId: string, eventId: string, signal?: AbortSignal) {
     return this.request("publication", { action: "confirm", batchId, eventId }, signal);
+  }
+
+  async reportDiagnostics(report: object, signal: AbortSignal) {
+    await this.request("diagnostics", report, signal);
   }
 
   private async request(operation: keyof typeof PATHS, value?: object, cancel?: AbortSignal) {

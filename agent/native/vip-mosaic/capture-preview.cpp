@@ -43,6 +43,7 @@ vip_wgc::ProjectedDevice projected_device{ nullptr };
 ::winrt::com_ptr<::ID3D11DeviceContext> context;
 ::winrt::com_ptr<::ID3D11Texture2D> staging;
 ::winrt::Windows::Graphics::SizeInt32 expected{}, received{};
+unsigned transient_surface_errors{};
 bool authorized{}, session_available{true}, closed_event_registered{}, warp{}, paused{}, first_frame{};
 D3D_FEATURE_LEVEL feature_level{};
 UINT vendor_id{}, device_id{};
@@ -202,6 +203,7 @@ void OpenGraphics() {
         session.IsCursorCaptureEnabled(false);
         stage = L"StartCapture";
         session.StartCapture();
+        editor_stream.ReportGpu(warp);
         capture_started = GetTickCount64();
         first_frame = false;
         SetWindowTextW(status_label, L"Prévia local autorizada. Aguarde uma imagem.");
@@ -214,6 +216,7 @@ void StartCapture(HWND hwnd) {
     StopCapture(L"Selecione uma janela e autorize a prévia local.");
     if (!session_available || !IsCandidate(hwnd)) return;
     recovery = {};
+    transient_surface_errors = 0;
     expected = received = {};
     frames_seen = frames_shown = frames_skipped = resizes = 0;
     vendor_id = device_id = 0;
@@ -399,6 +402,7 @@ void PollCapture() {
                 desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
                 ::winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
             }
+            transient_surface_errors = 0;
             copy_pixels.resize(static_cast<std::size_t>(expected.Width) * expected.Height * 4);
             stage = L"CopySubresourceRegion";
             pending_frame_timestamp = 0;
@@ -417,7 +421,19 @@ void PollCapture() {
         } else if (FAILED(device->GetDeviceRemovedReason())) {
             Recover(L"device.removed", device->GetDeviceRemovedReason());
         }
-    } catch (const ::winrt::hresult_error& error) { Recover(stage, error.code()); }
+    } catch (const ::winrt::hresult_error& error) {
+        // A single incomplete surface can arrive during DWM or DPI changes.
+        // Keep this generation only when the window and device still match.
+        if (wcscmp(stage, L"Surface.DXGI") == 0 && error.code() == E_FAIL &&
+                first_frame && session_available && SameWindow() && device &&
+                SUCCEEDED(device->GetDeviceRemovedReason()) && ++transient_surface_errors <= 3) {
+            ++frames_skipped;
+            RecordFailure(stage, error.code());
+            return;
+        }
+        transient_surface_errors = 0;
+        Recover(stage, error.code());
+    }
       catch (const std::bad_alloc&) { Recover(stage, E_OUTOFMEMORY); }
       catch (...) { RecordFailure(stage, E_UNEXPECTED); StopCapture(L"Falha na captura. Copie o diagnóstico."); }
 }
@@ -425,7 +441,7 @@ void PollCapture() {
 void CopyDiagnostics() {
     wchar_t report[950]{};
     swprintf_s(report, ARRAYSIZE(report),
-        L"MonitorIA VIP 1.0.0-beta.2\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
+        L"MonitorIA VIP 1.0.0-rc.4\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
         L"Esperado: %d x %d | Recebido: %d x %d\r\nGPU: %ls | fabricante 0x%04X | dispositivo 0x%04X | nível 0x%X\r\n"
         L"Monitores: %d | DPI da janela: %u | DPI da prévia: %u\r\nQuadros recebidos: %llu | exibidos: %llu | descartados: %llu | redimensionamentos: %llu | tentativas: %u\r\n",
         last_failure_stage, static_cast<unsigned long>(last_result), static_cast<unsigned long>(last_device_result),
@@ -682,7 +698,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     shape.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     shape.lpszClassName = L"MonitorIAVIPMosaicPreview";
     if (!RegisterClassW(&shape)) return 1;
-    const auto window = CreateWindowW(shape.lpszClassName, L"MonitorIA VIP Mosaico 1.0.0-beta.2 — Prévia de janela",
+    const auto window = CreateWindowW(shape.lpszClassName, L"MonitorIA VIP Mosaico 1.0.0-rc.4 — Prévia de janela",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         MulDiv(800, GetDpiForSystem(), 96), MulDiv(650, GetDpiForSystem(), 96), nullptr, nullptr, instance, nullptr);
     if (!window) return 1;

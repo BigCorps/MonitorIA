@@ -1,19 +1,17 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readFile, rm, statfs, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import sharp from "sharp";
 import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "./analysis-queue.js";
-import { MosaicEvidenceRenderer } from "./evidence.js";
+import { encodeMosaicRecording } from "./recording-encoder.js";
+import { MosaicEvidenceRenderer, mosaicEvidenceCrop } from "./evidence.js";
 import { openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
 import type { VipMosaicInstallation } from "./installation.js";
 import { deliverVipMosaicMedia } from "./media-delivery.js";
-import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "./monitoring.js";
+import { MosaicMonitoringWindow } from "./monitoring.js";
 import type { VipMosaicLayoutDraft } from "./register-layout.js";
 import { createVerifiedMosaicCapture, type MosaicCapturePacket } from "./verified-capture.js";
 
-const run = promisify(execFile);
 const MAX_PENDING = 16;
 
 /** Per-group media and uploads stay under the Windows user's VIP profile. */
@@ -25,6 +23,7 @@ export async function startFixedMosaicDesktop(options: {
   reference: Pick<MosaicCapturePacket, "width" | "height" | "data">;
   ownerApproved: boolean;
   pilotApproved: boolean;
+  gpu?: () => "unknown" | "hardware" | "warp";
   ffmpeg: string;
   ffprobe: string;
   h264Encoder?: "libopenh264" | "libx264";
@@ -49,14 +48,16 @@ export async function startFixedMosaicDesktop(options: {
   const abort = new AbortController();
   const h264Encoder = options.h264Encoder ?? "libopenh264";
   const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder }, { ...storage, childEnv: env });
-  const command = (args: string[], signal?: AbortSignal) => run(ffmpeg, [
-    "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file", ...args,
-  ], { timeout: 30_000, env, windowsHide: true, signal });
+
 
   type Pending = VipMosaicQueuedBatch & { representative: Record<string, number> };
   const folder = (id: string) => path.join(media, id);
   let processing = false;
   let deliveryFailed = false;
+  let requestsFailed = 0;
+  let eventsDelivered = 0;
+  let lastDeliveredAtMs: number | null = null;
+  let reporting = false;
   let approvalUntil = performance.now() + 60_000;
   let approvalCheck: Promise<boolean> | undefined;
   let authorizationIssue: "denied" | "expired" | "group_changed" | "backend_unavailable" | undefined;
@@ -78,6 +79,7 @@ export async function startFixedMosaicDesktop(options: {
       return true;
     }, (error: unknown) => {
       if (abort.signal.aborted || capture.state().revoked) return false;
+      requestsFailed++;
       authorizationIssue = error instanceof Error && error.message === "vip_request_denied" ? "denied" : "backend_unavailable";
       if (authorizationIssue === "denied") void deactivate().catch(() => undefined);
       return false;
@@ -98,7 +100,7 @@ export async function startFixedMosaicDesktop(options: {
     try {
       if (!await refreshApproval()) return;
       let failed = false;
-      for (const id of await queue.list()) {
+      for (const id of await queue.newestFirst()) {
         abort.signal.throwIfAborted();
         try {
           const committed = await readFile(path.join(folder(id), "authorized"), "utf8").catch(() => null);
@@ -112,16 +114,18 @@ export async function startFixedMosaicDesktop(options: {
           let complete = true;
           for (const event of metadata.events) {
             abort.signal.throwIfAborted();
-            const { eventId, startsAtMs, endsAtMs } = event;
+            const { eventId, startsAtMs } = event;
             const peak = metadata.representative[eventId]!;
             const asset = (label: "start" | "peak" | "end" | "clip", capturedAtMs: number) => ({
               label, capturedAt: new Date(capturedAtMs).toISOString(),
               path: path.join(folder(id), eventId, label + (label === "clip" ? ".mp4" : ".jpg")),
             });
             try {
-              await deliverVipMosaicMedia({ storage, installation, batchId: id, eventId, signal: abort.signal,
-                assets: [asset("start", startsAtMs), asset("peak", peak), asset("end", endsAtMs - MOSAIC_SAMPLE_MS), asset("clip", startsAtMs)] });
+              const receipt = await deliverVipMosaicMedia({ storage, installation, batchId: id, eventId, signal: abort.signal,
+                assets: [asset("start", startsAtMs), asset("peak", peak), asset("end", event.frames.at(-1)!.capturedAtMs), asset("clip", startsAtMs)] });
+              if (receipt.eventId) { eventsDelivered++; lastDeliveredAtMs = Date.now(); }
             } catch {
+              requestsFailed++;
               complete = false;
             }
           }
@@ -130,6 +134,7 @@ export async function startFixedMosaicDesktop(options: {
             await rm(folder(id), { recursive: true, force: true });
           } else failed = true;
         } catch {
+          requestsFailed++;
           failed = true;
         }
       }
@@ -149,18 +154,9 @@ export async function startFixedMosaicDesktop(options: {
       if (info.width !== width || info.height !== height || info.channels !== 1) throw new Error("mosaic_invalid_luma");
       return data;
     },
-    async encodeSegment(frames) {
-      const temporary = await mkdtemp(path.join(root, "segment-"));
-      try {
-        for (const [index, frame] of frames.entries()) await writeFile(path.join(temporary, `frame-${index}.jpg`), frame, { flag: "wx" });
-        const output = path.join(temporary, "output.mp4");
-        await command(["-framerate", String(1000 / MOSAIC_SAMPLE_MS), "-i", path.join(temporary, "frame-%d.jpg"),
-          "-an", "-c:v", h264Encoder, "-pix_fmt", "yuv420p", "-threads", "2", output], abort.signal);
-        return await readFile(output);
-      } finally {
-        await rm(temporary, { recursive: true, force: true });
-      }
-    },
+    encodeSegment: (frames, capturedAtMs) => encodeMosaicRecording({
+      root, ffmpeg, encoder: h264Encoder, env, frames, capturedAtMs, signal: abort.signal,
+    }),
     async onEvidence() { throw new Error("mosaic_requires_grouped_delivery"); },
     async onSegment(items, signal, confirmConsent) {
       for (let offset = 0; offset < items.length; offset += 8) {
@@ -175,26 +171,21 @@ export async function startFixedMosaicDesktop(options: {
         try {
           for (const item of items.slice(offset, offset + 8)) {
             const eventId = randomUUID();
-            const { startsAtMs, endsAtMs, cameraId, representativeAtMs, evidence } = item;
-            // Use strictly ordered timestamps even when peak motion is on the first frame.
-            const last = endsAtMs - MOSAIC_SAMPLE_MS;
-            const peak = Math.min(last - 1, Math.max(startsAtMs + 1, representativeAtMs));
+            const { startsAtMs, endsAtMs, cameraId, representativeAtMs, evidence, snapshots } = item;
             const directory = path.join(folder(batchId), eventId);
             await mkdir(directory, { recursive: true, mode: 0o700 });
-            const clip = path.join(directory, "clip.mp4");
-            const start = path.join(directory, "start.jpg");
-            const middle = path.join(directory, "peak.jpg");
-            const end = path.join(directory, "end.jpg");
-            await copyFile(evidence.clip, clip);
-            for (const [at, destination] of [[0, start], [(peak - startsAtMs) / 1000, middle], [(endsAtMs - startsAtMs - MOSAIC_SAMPLE_MS) / 1000, end]] as const) {
-              const { stdout } = await run(ffmpeg, ["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-ss", String(at), "-i", clip,
-                "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-threads", "1", "-"],
-              { env, windowsHide: true, timeout: 15_000, encoding: "buffer", maxBuffer: 524288, signal });
-              await sharp(stdout).resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toFile(destination);
+            await copyFile(evidence.clip, path.join(directory, "clip.mp4"));
+            const tile = layout.tiles.find((entry) => entry.cameraId === cameraId)!;
+            const { x, y, width, height } = mosaicEvidenceCrop(tile.rect, layout.width, layout.height);
+            const frames = [];
+            for (const [index, snapshot] of snapshots.entries()) {
+              const destination = path.join(directory, ["start.jpg", "peak.jpg", "end.jpg"][index]!);
+              await sharp(snapshot.jpeg).extract({ left: x, top: y, width, height })
+                .resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toFile(destination);
+              frames.push({ capturedAtMs: snapshot.capturedAtMs, path: destination });
             }
-            pending.representative[eventId] = peak;
-            pending.events.push({ eventId, cameraId, startsAtMs, endsAtMs,
-              frames: [{ capturedAtMs: startsAtMs, path: start }, { capturedAtMs: peak, path: middle }, { capturedAtMs: last, path: end }] });
+            pending.representative[eventId] = representativeAtMs;
+            pending.events.push({ eventId, cameraId, startsAtMs, endsAtMs, frames });
           }
           await writeFile(path.join(folder(batchId), "media.json"), JSON.stringify(pending), { flag: "wx", flush: true });
           signal.throwIfAborted();
@@ -224,7 +215,28 @@ export async function startFixedMosaicDesktop(options: {
     else void flush();
   }, 10_000);
   timer.unref();
-  function deactivate() { clearInterval(timer); abort.abort(); return capture.revoke(); }
+  const healthTimer = options.gpu ? setInterval(async () => {
+    if (reporting || !approvalValid()) return;
+    reporting = true;
+    try {
+      const { observing, revoked, received, processed, dropped } = capture.state();
+      const { skippedSegments: _skipped, ...recording } = monitor.state;
+      const cpu = process.cpuUsage();
+      const disk = await statfs(root).catch(() => null);
+      await installation.reportDiagnostics({
+        ...recording, version: "1.0.0-rc.4", groupId: draft.groupId, revision: draft.revision,
+        observing, revoked, reconfirm: fixed.state().reconfirm, gpu: options.gpu!(),
+        received, processed, dropped, pendingBatches: (await queue.list()).length,
+        requestsFailed, eventsDelivered, lastDeliveredAtMs, deliveryFailed, authorizationIssue,
+        residentBytes: process.memoryUsage.rss(), cpuMicroseconds: cpu.user + cpu.system,
+        freeDiskBytes: disk ? disk.bavail * disk.bsize : null,
+      }, abort.signal);
+    } catch {
+      // Monitoring is independent of diagnostic transport and storage.
+    } finally { reporting = false; }
+  }, 30_000) : undefined;
+  healthTimer?.unref();
+  function deactivate() { clearInterval(timer); clearInterval(healthTimer); abort.abort(); return capture.revoke(); }
   return {
     offer(packet: MosaicCapturePacket) {
       if (!approvalValid()) return;

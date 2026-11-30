@@ -75,6 +75,8 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
   let closing: Promise<void> | undefined;
   let sequence = 0;
   let dropped = 0;
+  let processed = 0;
+  let received = 0;
   let failed = false;
   let revocationReason: "native_consent" | "capture_generation" | "invalid_packet" | "capture_processing" | "stopped" | undefined;
   let lastSamples: Awaited<ReturnType<MosaicMonitoringWindow["accept"]>> = [];
@@ -140,7 +142,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
       content, jpeg,
       ...(authorize ? { confirmConsent: (signal: AbortSignal) => bounded(signal, (deadline) => authorize(sequence, deadline)) } : {}),
       ...(tileSources ? { tileSources } : {}), ...(fixedContinuity ? { fixedContinuity } : {}) }, clock());
-    if (!consent.signal.aborted) lastSamples = samples;
+    if (!consent.signal.aborted) { lastSamples = samples; processed++; }
   }
 
   return {
@@ -161,6 +163,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
         return;
       }
       sequence = packet.sequence;
+      received++;
       if (waiting) dropped++;
       waiting = { ...packet, data: Buffer.from(packet.data) };
       if (pending) return;
@@ -190,7 +193,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
       return lastSamples;
     },
     state: () => ({
-      dropped, failed, revocationReason, revoked: consent.signal.aborted,
+      received, processed, dropped, failed, revocationReason, revoked: consent.signal.aborted,
       observing: lastSamples.some(({ status, observedAtMs }) => status === "available" && clock() - observedAtMs <= 5_000),
     }),
   };

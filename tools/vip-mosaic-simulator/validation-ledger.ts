@@ -221,7 +221,7 @@ export async function openValidationLedger(input: {
     });
     const configuration = await installation.configuration();
     assert.equal(configuration.cameraLimit, input.cameraLimit);
-    assert.equal(configuration.cameras.length, input.cameraLimit);
+    assert.equal(configuration.cameras.length, input.layouts.reduce((total, layout) => total + layout.tiles.length, 0));
     assert.equal(configuration.groups.length, 0);
     const configurationReplay = await fetch(origin + VIP_MOSAIC_CONFIGURATION_PATH, {
       headers: { "x-monitoria-installation-proof": configurationProof },
@@ -283,7 +283,7 @@ export async function openValidationLedger(input: {
       assert.deepEqual(restored.tiles.map(({ cameraId }) => cameraId), group.cameraIds);
     }
     const restored = await installation.configuration();
-    assert.equal(restored.cameras.length, input.cameraLimit);
+    assert.equal(restored.cameras.length, input.layouts.reduce((total, layout) => total + layout.tiles.length, 0));
     assert.deepEqual(restored.groups.map(({ id, revision }) => [id, revision]).sort(), [...revisions].sort());
     return {
       organizationId,

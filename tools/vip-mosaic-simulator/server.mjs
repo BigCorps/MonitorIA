@@ -127,7 +127,7 @@ async function configure(request, reply, session) {
         if (!reference) throw new Error("vip_layout_conflict");
         const monitor = await startFixedMosaicDesktop({
           draft, root: client.root, installation: client.installation, generation: body.generation,
-          reference, ownerApproved: true, pilotApproved: true, encode: encodeMosaicBgraJpeg,
+          reference, ownerApproved: true, pilotApproved: true, gpu: () => localCapture.state().gpu, encode: encodeMosaicBgraJpeg,
           ffmpeg: process.env.MONITORIA_VIP_FFMPEG, ffprobe: process.env.MONITORIA_VIP_FFPROBE, env: systemEnvironment,
           ...(ocrExecutable ? { readLabels: createMosaicScreenLabels({ executable: ocrExecutable,
             language: process.env.MONITORIA_VIP_OCR_LANGUAGE, env: { ...systemEnvironment, OMP_THREAD_LIMIT: "1" }, tiles: draft.tiles }) } : {}),
@@ -229,7 +229,7 @@ const server = createServer((request, response) => {
   if (!resource || request.method !== "GET") { response.writeHead(404).end(); return; }
   response.writeHead(200, {
     "Content-Type": resource[0], "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'${packaged ? "" : " 'unsafe-inline'"}; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
     "X-Content-Type-Options": "nosniff",
   }).end(resource[1]);
 });

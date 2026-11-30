@@ -20,7 +20,7 @@ export function createMosaicLocalCapture(
   environment: NodeJS.ProcessEnv,
   launch?: typeof import("node:child_process").spawn,
 ): {
-  state(): { ready: boolean; generation: number; capturedAtMs: number | null };
+  state(): { gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number; capturedAtMs: number | null };
   start(reply: { writeHead(status: number, headers?: Record<string,string>): { end(): unknown } }): Promise<void>;
   stop(): void;
   attach(generation: number, receiver: {

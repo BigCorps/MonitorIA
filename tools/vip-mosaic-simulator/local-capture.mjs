@@ -88,6 +88,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
   const checkpoints = new Map();
   let requestId = 0;
   let controlReady = false;
+  let gpu = "unknown";
   let consent = 0;
   let encoding = false;
   let lastPacketAt = 0;
@@ -105,6 +106,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
     const child = capture;
     capture = undefined;
     controlReady = false;
+    gpu = "unknown";
     revoke();
     child?.kill();
     clearInterval(watchdog);
@@ -131,7 +133,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
 
   return {
     stop,
-    state: () => ({ ready: ready(), generation: consent, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
+    state: () => ({ gpu, ready: ready(), generation: consent, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
     attach(generation, approvedReceiver) {
       const stamp = frame?.identity?.capturedAtMs;
       if (!controlReady || !ready() || !stamp || stamp > Date.now() || Date.now() - stamp > 5_000 || generation !== consent || receiver) return false;
@@ -164,6 +166,8 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
             if (id === 0 && sequence === 0) {
               controlReady = true;
               revoke();
+            } else if (id === 0 && (sequence === 1 || sequence === 2)) {
+              gpu = sequence === 1 ? "hardware" : "warp";
             } else {
               const checkpoint = checkpoints.get(id);
               checkpoint?.finish(sequence === checkpoint.sequence);

@@ -2,7 +2,7 @@ export const MAX_TILES_PER_WINDOW = 24;
 export const MAX_TILES_PER_ORGANIZATION = 64;
 
 export const mosaicPresets = {
-  "2x2": [2, 2], "3x3": [3, 3], "3x4": [3, 4],
+  "2x2": [2, 2], "2x3": [2, 3], "3x3": [3, 3], "3x4": [3, 4],
   "4x4": [4, 4], "4x6": [4, 6], "5x5": [5, 5],
 } as const;
 

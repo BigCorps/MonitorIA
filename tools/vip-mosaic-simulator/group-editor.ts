@@ -23,6 +23,7 @@ export function mountGroupEditor(key: string, editor: {
   let fixedTarget: { groupId: string; revision: string; generation: number; sequence: number } | undefined;
   let fixedPoll: number | undefined;
   const links = new Map<string, string>();
+  const manualSelections = new Set<string>();
   let configuration: VipMosaicConfiguration | undefined;
   let pending: VipMosaicLayoutDraft | undefined;
   let busy = false;
@@ -33,6 +34,19 @@ export function mountGroupEditor(key: string, editor: {
     signal: AbortSignal.timeout(35000),
   });
   const option = (name: string, value: string) => new Option(name, value);
+
+  const normalizeName = (name: string) => name.normalize("NFKC").trim().toLocaleLowerCase("pt-BR").replace(/\s+/g, " ");
+
+  function suggestLinks() {
+    const tiles = editor.map()?.tiles ?? [];
+    for (const tile of tiles) {
+      if (!tile.originalName || links.has(tile.id) || manualSelections.has(tile.id)) continue;
+      const title = normalizeName(tile.originalName);
+      if (tiles.filter((other) => other.originalName && normalizeName(other.originalName) === title).length !== 1) continue;
+      const candidates = configuration?.cameras.filter(({ name }) => normalizeName(name) === title);
+      if (candidates?.length === 1 && ![...links.values()].includes(candidates[0]!.id)) links.set(tile.id, candidates[0]!.id);
+    }
+  }
 
   function sync() {
     const rows = editor.map()?.tiles;
@@ -222,17 +236,19 @@ export function mountGroupEditor(key: string, editor: {
     clearLinks(id?: string) {
       fixedTarget = undefined;
       fixedConsent.checked = false;
-      if (id) links.delete(id);
-      else links.clear();
+      if (id) { links.delete(id); manualSelections.delete(id); }
+      else { links.clear(); manualSelections.clear(); }
     },
     addCameraSelector(card: HTMLElement, id: string) {
       if (!configuration) return;
+      suggestLinks();
       const field = document.createElement("label");
       field.textContent = "Vincular câmera";
       const select = document.createElement("select");
       select.append(option("Selecione", ""), ...configuration.cameras.map(({ id, name }) => option(name, id)));
       select.value = links.get(id) ?? "";
       select.addEventListener("change", () => {
+        manualSelections.add(id);
         if (select.value) links.set(id, select.value);
         else links.delete(id);
         sync();

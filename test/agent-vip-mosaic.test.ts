@@ -191,3 +191,30 @@ test("continues reading while encoding, bounds the backlog and revokes evidence 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a missing capture interval splits the segment instead of fabricating coverage", async () => {
+  const layout = fixture("2x2");
+  const root = await mkdtemp(path.join(tmpdir(), "vip-monitoring-gap-"));
+  const renderer = new MosaicEvidenceRenderer({ ffmpeg: "unused", ffprobe: "unused" }, { root, restricted: true });
+  let encoded = 0;
+  const monitor = await MosaicMonitoringWindow.open({
+    layout, storage: { root, restricted: true }, minimumMotionPercent: 2, renderer,
+    decodeLuma: async () => frame(layout, 1_000).luma,
+    async encodeSegment() { encoded++; return Buffer.alloc(0); },
+    async onEvidence() { throw new Error("unexpected evidence"); },
+  });
+  try {
+    for (const stamp of [1_000, 1_500, 2_000, 3_250, 3_800, 4_360, 4_920, 5_490]) {
+      const source = frame(layout, stamp);
+      await monitor.accept({ ...source, jpeg: Buffer.of(1) }, stamp);
+    }
+    await monitor.drain();
+    assert.equal(monitor.state.segmentsStarted, 2);
+    assert.equal(monitor.state.segmentsCompleted, 0);
+    assert.equal(monitor.state.segmentsDiscarded.gap, 1);
+    assert.equal(encoded, 0);
+  } finally {
+    await monitor.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

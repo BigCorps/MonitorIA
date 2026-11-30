@@ -9,15 +9,19 @@ import styles from "./vip-onboarding.module.css";
 
 const steps = ["Instalar", "Parear", "Autorizar DVR", "Configurar quadros", "Iniciar teste"];
 
-export function MosaicInstallation({ organization, paired, groupId, canStart, deadline, error }: {
+export function MosaicInstallation({ organization, paired, groupId, canStart, deadline, diagnostics, error }: {
   organization: string;
   paired: boolean;
   groupId: string | null;
   canStart: boolean;
   deadline: string | null;
+  diagnostics: { observing?: boolean; reconfirm?: boolean; revoked?: boolean; gpu?: string; processed?: number;
+    clipsRendered?: number; pendingBatches?: number; eventsDelivered?: number; lastFrameAgeMs?: number | null;
+    authorizationIssue?: string; segmentsDiscarded?: { gap?: number; unavailable?: number } } | null;
   error?: string;
 }) {
   const [state, action, pending] = useActionState(issueMosaicSetupCode, null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [windowAuthorized, setWindowAuthorized] = useState(false);
   const router = useRouter();
   const configured = !!groupId;
@@ -73,7 +77,15 @@ export function MosaicInstallation({ organization, paired, groupId, canStart, de
                   </form>
                 </div>
                 <div><h3>2. Pareie o aplicativo</h3><p>Abra o aplicativo e cole o código de uso único.</p>
-                  {state && <p role="status">{state.message} {state.code && <code style={{ overflowWrap: "anywhere" }}>{state.code}</code>}</p>}
+                  {state && <p role="status">{state.message}</p>}
+                  {state?.code && <div className={styles.mosaicPairingCode}>
+                    <code>{state.code}</code>
+                    <button type="button" className={styles.secondaryButton} data-copied={copiedCode === state.code}
+                      onClick={async () => {
+                        try { await navigator.clipboard.writeText(state.code!); setCopiedCode(state.code!); }
+                        catch { setCopiedCode(null); }
+                      }}>{copiedCode === state.code ? "Copiado" : "Copiar código"}</button>
+                  </div>}
                   {state?.code && <button className={styles.secondaryButton} type="button" onClick={() => router.refresh()}>Verificar pareamento</button>}
                 </div>
               </div>}
@@ -88,6 +100,21 @@ export function MosaicInstallation({ organization, paired, groupId, canStart, de
               <div className={styles.readyToStart}>
                 <h3>5. Inicie o teste de 60 minutos</h3>
                 {error && <p role="alert">{error}</p>}
+                {diagnostics && <details className={styles.mosaicDiagnostics}>
+                  <summary>Diagnóstico da instalação</summary>
+                  <p>{diagnostics.authorizationIssue ? "A instalação relatou uma falha de autorização."
+                    : diagnostics.revoked || diagnostics.reconfirm ? "A captura exige nova confirmação no aplicativo."
+                    : diagnostics.observing ? "A instalação está recebendo imagens verificadas." : "A instalação aguarda imagens válidas."}</p>
+                  <p>{diagnostics.gpu === "warp" ? "Captura por software (WARP)." : diagnostics.gpu === "hardware" ? "Captura com aceleração gráfica." : "Dispositivo gráfico ainda não informado."}</p>
+                  <dl>
+                    <dt>Quadros processados</dt><dd>{diagnostics.processed ?? 0}</dd>
+                    <dt>Intervalos descartados por atraso</dt><dd>{diagnostics.segmentsDiscarded?.gap ?? 0}</dd>
+                    <dt>Vídeos gerados</dt><dd>{diagnostics.clipsRendered ?? 0}</dd>
+                    <dt>Lotes pendentes</dt><dd>{diagnostics.pendingBatches ?? 0}</dd>
+                    <dt>Entregas confirmadas</dt><dd>{diagnostics.eventsDelivered ?? 0}</dd>
+                  </dl>
+                  <button className={styles.secondaryButton} type="button" onClick={() => router.refresh()}>Atualizar diagnóstico</button>
+                </details>}
                 {canStart && <form action={startVipMosaicTrialAction}>
                   <input type="hidden" name="group_id" value={groupId ?? ""} />
                   <p><label><input type="checkbox" name="capture_confirmed" required /> Conferi uma prévia atual de todos os quadros no aplicativo. A janela do DVR continua autorizada e o mosaico está fixo.</label></p>

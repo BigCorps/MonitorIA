@@ -8,8 +8,7 @@ import { MosaicRecordingBuffer } from "./recording-buffer.js";
 
 export const MOSAIC_SAMPLE_MS = 500;
 const SEGMENT_SAMPLES = 8;
-const SEGMENT_MS = SEGMENT_SAMPLES * MOSAIC_SAMPLE_MS;
-const SAMPLE_JITTER_MS = 200;
+const MAX_SAMPLE_GAP_MS = 850;
 const MAX_JPEG_BYTES = 2 * 1024 * 1024;
 
 type ConsentCheck = (signal: AbortSignal) => Promise<boolean>;
@@ -22,23 +21,30 @@ type Config = {
   mode?: "verified" | "fixed";
   /** Trusted media adapters. Both operate on the same captured JPEG bytes. */
   decodeLuma: (jpeg: Buffer, width: number, height: number) => Promise<Uint8Array>;
-  encodeSegment: (frames: readonly Buffer[]) => Promise<Buffer>;
+  encodeSegment: (frames: readonly Buffer[], capturedAtMs: readonly number[]) => Promise<Buffer>;
   renderer: MosaicEvidenceRenderer;
   /** Once called, the receiver owns the evidence for durable delivery or recovery. */
   onEvidence: (item: {
     cameraId: string; startsAtMs: number; endsAtMs: number; representativeAtMs: number;
+    snapshots: readonly { capturedAtMs: number; jpeg: Buffer }[];
     peakMotionPercent: number; framesObserved: number;
     evidence: Awaited<ReturnType<MosaicEvidenceRenderer["render"]>>;
   }, signal: AbortSignal) => Promise<void>;
   onSegment?: (items: readonly Parameters<Config["onEvidence"]>[0][], signal: AbortSignal, confirmConsent: () => Promise<boolean>) => Promise<void>;
 };
-type Segment = { start: number; frames: Buffer[]; peaks: Map<string, { motion: number; frameIndex: number }>; confirmConsent?: ConsentCheck | undefined };
+type Segment = { frames: Buffer[]; times: number[]; peaks: Map<string, { motion: number; frameIndex: number }>; confirmConsent?: ConsentCheck | undefined };
 
 /** One consented window and one confirmed revision. Start a new instance after layout approval. */
 export class MosaicMonitoringWindow {
   private readonly frames: MosaicFrameMonitor;
   private segment: Segment | undefined;
-  private closedThrough = 0;
+  private segmentsStarted = 0;
+  private segmentsCompleted = 0;
+  private segmentsDiscarded = { unavailable: 0, gap: 0, processing: 0, backlog: 0 };
+  private quietSegments = 0;
+  private clipsRendered = 0;
+  private lastSamples: ReturnType<MosaicFrameMonitor["accept"]> = [];
+  private lastFrameAt: number | undefined;
   private pending: Promise<unknown> | undefined;
   private closing: Promise<void> | undefined;
   private worker: Promise<void> | undefined;
@@ -94,17 +100,22 @@ export class MosaicMonitoringWindow {
       const luma = jpeg ? await this.config.decodeLuma(jpeg, width, height) : new Uint8Array();
       this.consent.signal.throwIfAborted();
       const samples = this.frames.accept({ ...frame, luma }, now);
+      this.lastSamples = samples;
+      if (ready) this.lastFrameAt = capturedAtMs;
       if (!jpeg || !samples.some((sample) => sample.status === "available")) {
+        if (this.segment) this.segmentsDiscarded.unavailable++;
         this.segment = undefined;
         if (!this.worker) await this.recording.prune(now);
         return samples;
       }
-      if (this.segment && Math.abs(capturedAtMs - (this.segment.start + this.segment.frames.length * MOSAIC_SAMPLE_MS)) > SAMPLE_JITTER_MS) {
+      if (this.segment && capturedAtMs - this.segment.times.at(-1)! > MAX_SAMPLE_GAP_MS) {
+        this.segmentsDiscarded.gap++;
         this.segment = undefined;
       }
       const segment = this.segment ??= {
-        start: Math.max(this.closedThrough, capturedAtMs), frames: [], peaks: new Map(samples.map(({ cameraId }) => [cameraId, { motion: 0, frameIndex: 0 }])),
+        frames: [], times: [], peaks: new Map(samples.map(({ cameraId }) => [cameraId, { motion: 0, frameIndex: 0 }])),
       };
+      if (segment.frames.length === 0) this.segmentsStarted++;
       for (const sample of samples) {
         const peak = segment.peaks.get(sample.cameraId);
         if (sample.status !== "available") segment.peaks.delete(sample.cameraId);
@@ -114,27 +125,34 @@ export class MosaicMonitoringWindow {
       }
       segment.confirmConsent = confirmConsent;
       segment.frames.push(jpeg);
+      segment.times.push(capturedAtMs);
       if (segment.frames.length === SEGMENT_SAMPLES) {
         this.segment = undefined;
-        this.closedThrough = segment.start + SEGMENT_MS;
+        this.segmentsCompleted++;
         this.schedule(segment);
       }
       return samples;
     } catch (error) {
+      if (this.segment) this.segmentsDiscarded.processing++;
       this.segment = undefined;
       throw error;
     }
   }
 
   get state() {
-    return { skippedSegments: this.skippedSegments, processingFailed: this.processingFailed };
+    return { skippedSegments: this.skippedSegments, processingFailed: this.processingFailed,
+      segmentsStarted: this.segmentsStarted, segmentsCompleted: this.segmentsCompleted, quietSegments: this.quietSegments,
+      clipsRendered: this.clipsRendered,
+      lastFrameAgeMs: this.lastFrameAt === undefined ? null : Math.max(0, Date.now() - this.lastFrameAt),
+      cameraSamples: this.lastSamples.map(({ cameraId, status, changedPercent }) =>
+        ({ cameraId, status, motionPercent: Math.max(0, Math.min(100, changedPercent)) })), segmentsDiscarded: { ...this.segmentsDiscarded } };
   }
 
   private schedule(segment: Segment) {
     if (this.worker) {
       // Keep the oldest sealed interval. A burst may drop a raw interval
       // before evidence has been rendered and handed to the durable queue.
-      if (this.waiting) this.skippedSegments++;
+      if (this.waiting) { this.skippedSegments++; this.segmentsDiscarded.backlog++; }
       else this.waiting = segment;
       return;
     }
@@ -144,7 +162,7 @@ export class MosaicMonitoringWindow {
         try {
           await this.finishSegment(current);
         } catch {
-          if (!this.consent.signal.aborted) this.processingFailed = true;
+          if (!this.consent.signal.aborted) { this.processingFailed = true; this.segmentsDiscarded.processing++; }
         }
         current = this.waiting;
         this.waiting = undefined;
@@ -160,17 +178,20 @@ export class MosaicMonitoringWindow {
 
   private async finishSegment(segment: Segment) {
     const { config } = this;
-    const start = segment.start;
-    const end = start + SEGMENT_MS;
+    const start = segment.times[0]!;
+    // Put the last observed sample inside the half-open evidence interval.
+    const end = segment.times.at(-1)! + 1;
+    if (end - start < 1_000) { this.segmentsDiscarded.gap++; return; }
     const moving = [...segment.peaks].filter(([, peak]) => peak.motion >= config.minimumMotionPercent);
     if (!moving.length) {
+      this.quietSegments++;
       await this.recording.prune(end);
       return;
     }
     const allowed = async () => !this.consent.signal.aborted &&
       (!segment.confirmConsent || await segment.confirmConsent(this.consent.signal));
     if (!await allowed()) return;
-    const video = await config.encodeSegment(segment.frames);
+    const video = await config.encodeSegment(segment.frames, segment.times);
     if (!await allowed()) return;
     this.consent.signal.throwIfAborted();
     await this.recording.append({
@@ -182,7 +203,11 @@ export class MosaicMonitoringWindow {
     try {
       for (const [cameraId, peak] of moving) {
         this.consent.signal.throwIfAborted();
-        const representativeAtMs = start + peak.frameIndex * MOSAIC_SAMPLE_MS;
+        const middle = Math.min(segment.frames.length - 2, Math.max(1, peak.frameIndex));
+        const representativeAtMs = segment.times[middle]!;
+        const snapshots = [0, middle, segment.frames.length - 1].map((index) => ({
+          capturedAtMs: segment.times[index]!, jpeg: segment.frames[index]!,
+        }));
         try {
           const evidence = await this.recording.use(cameraId, start, end, end, (recording) => config.renderer.render({
             layout: config.layout, cameraId, recording, startsAtMs: start, endsAtMs: end, representativeAtMs,
@@ -192,7 +217,8 @@ export class MosaicMonitoringWindow {
             await rm(directory, { recursive: true, force: true });
             return;
           }
-          const item = { cameraId, startsAtMs: start, endsAtMs: end, representativeAtMs,
+          this.clipsRendered++;
+          const item = { cameraId, startsAtMs: start, endsAtMs: end, representativeAtMs, snapshots,
             peakMotionPercent: peak.motion, framesObserved: segment.frames.length, evidence };
           if (config.onSegment) items.push(item);
           else {

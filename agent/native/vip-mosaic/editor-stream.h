@@ -80,6 +80,13 @@ public:
         changed_.notify_one();
     }
 
+    // The zero request ID is reserved for native notices.
+    void ReportGpu(bool warp) {
+        if (!control_) return;
+        const std::uint32_t notice[]{0, warp ? 2u : 1u};
+        if (!WriteAll(control_, notice, sizeof(notice))) control_ = nullptr;
+    }
+
     // Called from the window thread after processing pending capture state.
     // A fence request can only be sent by the parent after reading the pixels.
     void CheckAuthorization(bool active) {

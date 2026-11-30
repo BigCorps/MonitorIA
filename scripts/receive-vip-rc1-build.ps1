@@ -10,7 +10,7 @@ if ($env:GITHUB_REPOSITORY -cne 'BigCorps/MonitorIA' -or $env:MONITORIA_PRIVATE_
   throw 'Private temporary signing runner required.'
 }
 Write-Output 'VIP_RC1 phase=capsule_hash'
-$inbox = Join-Path $env:LOCALAPPDATA 'MonitorIA-VIP-RC3-Transfer'
+$inbox = Join-Path $env:LOCALAPPDATA 'MonitorIA-VIP-RC4-Transfer'
 $capsule = Join-Path $inbox 'vip-transfer.cms'
 if ((Get-FileHash -LiteralPath $capsule).Hash.ToLowerInvariant() -cne $CiphertextSha256) { throw 'Capsule digest mismatch.' }
 New-Item -ItemType Directory -Path $Work | Out-Null
