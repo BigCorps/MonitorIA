@@ -407,6 +407,7 @@ if ($Mode -eq 'Demo') {
         $Progress.demoOutcome = $outcome
         Write-ProtectDemoEvent 'demo_ended' $DeviceId $outcome
     }
+    return
 }
 
 if ($Mode -in @('Identify', 'Discover', 'Batch')) {
