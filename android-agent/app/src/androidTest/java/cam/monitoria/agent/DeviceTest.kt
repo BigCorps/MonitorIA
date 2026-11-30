@@ -83,6 +83,24 @@ class DeviceTest {
         assertEquals(old,queue.next(now,includePdv=false,preferRecent=true)?.id)
         assertEquals(fresh,queue.next(now+6000,includePdv=false,preferRecent=true)?.id)
         assertEquals(3L,queue.count())
+        repeat(120){index->
+            assertTrue(queue.enqueue(java.util.UUID.randomUUID().toString(),camera,
+                "historical".toByteArray(),now-1_100_000+index))
+        }
+        val newEvent=java.util.UUID.randomUUID().toString()
+        assertTrue(queue.enqueue(newEvent,camera,"new evidence".toByteArray(),now))
+        val firstAttempt=queue.next(now,includePdv=false,preferRecent=true)!!
+        assertEquals(newEvent,firstAttempt.id)
+        assertTrue(queue.beginDelivery(firstAttempt,now,protectPdv=true))
+        queue.close()
+        queue=OfflineQueue(context,vault)
+        assertTrue(queue.recover())
+        assertEquals(old,queue.next(now,includePdv=false,preferRecent=true)?.id)
+        val replay=queue.next(now+5_001,includePdv=false,preferRecent=true)!!
+        assertEquals(newEvent,replay.id)
+        assertEquals(1,replay.attempt)
+        assertNull(queue.upgradeUnsentEvent(replay,"replacement after loss of ACK".toByteArray()))
+        assertArrayEquals(firstAttempt.payload,replay.payload)
         val oldestAllowed=queue.next(now+120001,includePdv=false,preferRecent=false)
         assertEquals(older,oldestAllowed?.id)
         val fiscalOld=java.util.UUID.randomUUID().toString()

@@ -18,12 +18,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Offscreen GPU downsample. No Activity/View required. CPU readback is capped to one 320x180 sample/s. */
-class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFrame:(Long)->Unit,private val onFailure:()->Unit,private val onReady:(Surface)->Unit,private val sampleIntervalMs:Long=1000,private val onSampleTimestamp:(Long,Long)->Unit={_,_->},private val shouldSample:(Long)->Boolean={true},private val videoRoot:File?=null) {
+class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFrame:(Long)->Unit,private val onFailure:()->Unit,private val onReady:(Surface)->Unit,private val sampleIntervalMs:Long=1000,private val onSampleTimestamp:(Long,Long)->Unit={_,_->},private val shouldSample:(Long)->Boolean={true},private val videoRoot:File?=null,private val owner:Handler=Handler(android.os.Looper.getMainLooper()),private val shouldRecord:()->Boolean={true}) {
     companion object {private val permits=java.util.concurrent.Semaphore(2)}
     private val reserved=permits.tryAcquire().also {check(it){"decoder_slots_busy"}}
     private val closed=java.util.concurrent.atomic.AtomicBoolean(false)
     private val releaseDone=CountDownLatch(1)
-    private val thread=HandlerThread("monitoria-frame").apply {start()}
+    private var releaseSucceeded=false
+    private val thread=HandlerThread("monitoria-frame",if(BuildConfig.PDV_CHANNEL)android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT).apply {start()}
     private val handler=Handler(thread.looper)
     lateinit var surface:Surface; private set
     private lateinit var texture:SurfaceTexture
@@ -39,6 +40,9 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
     private var nativeFps=15
     private var lastSample=0L
     @Volatile private var released=false
+    @Volatile private var activeSince=SystemClock.elapsedRealtime()
+    @Volatile private var stage="surface_initialize"
+    internal fun stalledStage(now:Long)=stage.takeIf {PdvConnectivityGuard.workStalled(activeSince,now)}
     private var program=0
     private val pixels=ByteBuffer.allocateDirect(320*180*4).order(ByteOrder.nativeOrder())
     private val transform=FloatArray(16)
@@ -52,8 +56,9 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
     init {
         require(sampleIntervalMs==1000L || sampleIntervalMs==250L)
         handler.post {
-            try {initialize();Handler(android.os.Looper.getMainLooper()).post {if(!released)onReady(surface)}}
+            try {initialize();owner.post {if(!released)try {onReady(surface)}catch(_:Exception){onFailure();release()}}}
             catch(_:Exception){onFailure();release()}
+            finally {activeSince=0L}
         }
     }
     private fun shader(type:Int,source:String):Int = GLES20.glCreateShader(type).also { GLES20.glShaderSource(it,source);GLES20.glCompileShader(it);val ok=IntArray(1);GLES20.glGetShaderiv(it,GLES20.GL_COMPILE_STATUS,ok,0);check(ok[0]!=0) }
@@ -82,10 +87,18 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         beginVideoEncoding()
         texture.setOnFrameAvailableListener({
             if(!released)try {
+                stage="surface_frame";activeSince=SystemClock.elapsedRealtime()
                 texture.updateTexImage();val now=SystemClock.elapsedRealtime();onRealFrame(now)
-                encodeVideoFrame()
+                if(shouldRecord()){
+                    if(recordingState=="video_resource_paused")beginVideoEncoding()
+                    encodeVideoFrame()
+                }else if(videoRoot!=null && recordingState!="video_resource_paused"){
+                    stopVideoEncoding()
+                    recordingState="video_resource_paused"
+                }
                 if(now-lastSample>=sampleIntervalMs&&shouldSample(now)){lastSample=now;sample(now)}
             }catch(_:Exception){onFailure()}
+            finally {activeSince=0L}
         },handler)
     }
     private fun render(width:Int,height:Int) {
@@ -101,11 +114,12 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         render(320,180)
         pixels.clear();GLES20.glReadPixels(0,0,320,180,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels)
         check(GLES20.glGetError()==GLES20.GL_NO_ERROR)
-        pixels.rewind();val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(pixels);onSampleTimestamp(now,texture.timestamp);onFrame(bitmap,now)
+        pixels.rewind();val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(pixels);onSampleTimestamp(now,texture.timestamp);stage="detector_sample";onFrame(bitmap,now)
     }
 
     private fun beginVideoEncoding() {
         if(videoRoot==null) { recordingState="disabled";return }
+        if(!shouldRecord()){recordingState="video_resource_paused";return}
         try {
             val encoder=HardwareMp4Ring(videoRoot,nativeWidth,nativeHeight,nativeFps)
             val surface=EGL14.eglCreateWindowSurface(display,eglConfig,encoder.inputSurface,intArrayOf(EGL14.EGL_NONE),0)
@@ -156,6 +170,8 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         if(width<32 || height<32) return
         handler.post {
             if(released)return@post
+            stage="surface_resize";activeSince=SystemClock.elapsedRealtime()
+            try {
             val w=width - width%2;val h=height - height%2
             val desiredFps=fps.coerceIn(1,120)
             if(nativeWidth!=w || nativeHeight!=h || nativeFps!=desiredFps) {
@@ -164,6 +180,7 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
                 if(::texture.isInitialized)texture.setDefaultBufferSize(width,height)
                 beginVideoEncoding()
             }
+            }finally{activeSince=0L}
         }
     }
     /** CPU-free snapshot: writer timestamp is volatile and does not
@@ -199,11 +216,16 @@ class FrameSurface(private val onFrame:(Bitmap,Long)->Unit,private val onRealFra
         released=true
         if(!closed.compareAndSet(false,true))return
         handler.post {try {
+            if(::texture.isInitialized)texture.setOnFrameAvailableListener(null)
             stopVideoEncoding()
             if(::surface.isInitialized)surface.release()
             if(::texture.isInitialized)texture.release()
             if(display!=EGL14.EGL_NO_DISPLAY){GLES20.glDeleteProgram(program);EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);EGL14.eglDestroySurface(display,eglSurface);EGL14.eglDestroyContext(display,eglContext);EGL14.eglTerminate(display)}
+            releaseSucceeded=true
+        }catch(_:Exception){
+            // The PDV media owner treats incomplete native teardown as a stall.
         }finally{if(reserved)permits.release();releaseDone.countDown();thread.quitSafely()}}
     }
-    fun awaitReleased(timeout:Long)=releaseDone.await(timeout,TimeUnit.MILLISECONDS)
+    internal fun releaseFailed()=releaseDone.count==0L && !releaseSucceeded
+    fun awaitReleased(timeout:Long)=releaseDone.await(timeout,TimeUnit.MILLISECONDS) && releaseSucceeded
 }

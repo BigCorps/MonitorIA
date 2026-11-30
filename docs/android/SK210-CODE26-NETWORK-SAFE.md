@@ -1,20 +1,35 @@
-# SK210 code 26 — candidato 0.2.24-private: proteção do caixa em falhas de rede
+# SK-210 | Android PDV 0.2.24-private, code 26
 
-## Evidência e limitação
-29/11: heartbeat 18:32:19 BRT, 5 falhas consecutivas de envio, 8 acontecimentos em fila, 1.09 GiB livres, estado térmico 0, detector e supervisor ativos no último registro. Câmera e acesso remoto também ficaram indisponíveis. Após retorno da câmera, o PDV com Agent permaneceu travado; outro caixa operava normalmente. Causa física não provada; sem logcat/ANR/bugreport do intervalo.
+Candidato com `applicationId` `cam.monitoria.agent.privatepilot`. O Android convencional continua em `0.3.1`, code 2. O PR inclui a base do [PR #242](https://github.com/BigCorps/MonitorIA/pull/242).
 
-## Comportamento do candidato
-- Canal PDV somente. Primeiro erro de transporte em controle/evento ou heartbeat sem ACK por 90 s: fecha mídia e interrompe chamadas concorrentes, preserva fila/segmentos. Não se espera a lease de dez minutos.
-- Probe autenticado com timeout 12 s, backoff 20/40/60/120/300 s. Duas respostas config + heartbeat em ciclos distintos antes de reabrir captura. Mudança de rede invalida ACK atrasado; validação Android é apenas hint.
-- Uma tentativa de envio ordinário por ciclo; três falhas de ACK levam a repouso seguro. Sem drenar em paralelo com probes. Sem recodificação ou vídeo pesado sem fonte saudável.
-- Reconexão de câmera com cooldown 15/30/60/120/300 s, reinício de contador somente após 60 s de frames recentes. Finalização de eventos em worker separado, fencing de callbacks antigos, sem recuperação/consulta SQLite no loop de repouso.
-- CPU >55% de um núcleo, RAM livre <512 MiB ou térmico >=3 pausam trabalho pesado. Supervisor continua pulsando; não reinicia o caixa por falta de internet. Reinício do processo próprio continua limitado a travamento interno, com consentimento.
-- Não ampliar janela de autorização, não apagar arquivos/outbox, não alterar perfil de zona nem backend fiscal. Canal convencional mantém política atual.
+## Incidente de 29/11/2026
 
-## Bloqueio de liberação
-Testar unit, lint, compilação de ambos os canais e instrumentação. No SK210 de homologação, validar queda WAN com LAN ativa por 30–60 min, perda Wi-Fi, câmera fora do ar com WAN ativa, oscilações rápidas, reinício do Agent e do dispositivo, vendas reais/simuladas enquanto offline, recuperação automática e fila sem duplicações. Medir responsividade PDV, RAM livre, CPU, temperatura, I/O e ACKs. Repetir ciclos; não instalar no cliente antes de validar. ExoPlayer.release ainda exige seu looper; não afirmar imunidade a travamentos nativos/OEM. Se houver falha no caixa, retirar Agent do PDV e avaliar VM/host separado.
+Último heartbeat às 18:32:19 BRT. O último registro indicava cinco falhas de envio, oito acontecimentos em fila, 1,09 GiB de disco livre, estado térmico 0, detector e supervisor ativos. Caixa, Intelbras e acesso remoto ficaram inacessíveis. A sessão voltou às 20:04:18 BRT e captura, acontecimentos, vendas, vídeos, análises e contagem visual voltaram a funcionar. Sem logcat, ANR ou bugreport desse intervalo, a causa física e o tipo de retomada seguem indeterminados.
 
-A retenção de arquivos MP4 continua independente da câmera e do botão de vídeo: no repouso WAN apenas uma manutenção espaçada (dez minutos), sem claim, montagem nem upload. O backend candidato aceita explicitamente as versões 0.2.23 e 0.2.24 para os comandos autorizados; publicar essa compatibilidade antes do APK real, após validação. O cenário sintético integrado de falha e retorno verifica o próprio serviço com transporte controlado; não substitui o teste de carga físico.
+## Política do candidato
 
-## Complemento: acontecimentos atuais têm prioridade
-Fila local PDV seleciona primeiro evidência dos últimos dez minutos, depois FIFO de antigas aptas. Falha isolada de ACK é tratada como falha do item, não de toda a rede; erro de transporte continua acionando repouso seguro. Retry histórico local de 2 a 15 minutos. Nova sessão de captura após validação da rede distingue interrupções. Backend PR #242 limita recuperação de clipes antigos, preserva registros e prioriza clipes recentes. Esta alteração exige nova validação do candidato; não implica APK compilado.
+| Cenário | Comportamento |
+|---|---|
+| WAN indisponível, câmera local acessível | Pausa da mídia, cancelamento do tráfego do Agent e preservação da fila. A lease vigente tem duração limitada e a captura continua pesando sobre codec, GPU e armazenamento. A captura offline não foi habilitada. |
+| WAN acessível, câmera indisponível | Controle e envio de evidência já enfileirada continuam. RTSP tem reconexão de 15–300 s. O receptor RTMP local espera a publicação com o socket de escuta aberto e informa ausência de quadros ao backend. |
+| WAN e câmera indisponíveis | Repouso e sondas autenticadas de 20/40/60/120/300 s. A manutenção de vídeo no repouso é espaçada e não reivindica pedidos. |
+| Rede instável | Dois ciclos autenticados separados por pelo menos dez segundos. Mudança de rede invalida respostas antigas, preserva o backoff e exige nova sessão de captura. |
+| Rede saudável com detector, decodificador ou finalização presos | Limite de espera por etapa, isolamento por looper e impedimento de abrir outro codec durante a liberação. O supervisor pode recuperar apenas o processo do Agent, com consentimento vigente e sob limites térmicos. |
+
+O PDV usa um looper dedicado para abertura e liberação de mídia. Media3 usa esse looper proprietário. As tarefas de captura fiscal, finalização, controle, envio e vídeo têm concorrência limitada e prioridade de thread de fundo. A falta de câmera ou WAN mantém as sondas e o supervisor ativos. O watchdog distingue inatividade de trabalho ativo preso. A proteção de recursos suspende mídia pesada com CPU acima de 55% de um núcleo, RAM disponível abaixo de 512 MiB ou estado térmico 3 ou superior. A proteção crítica e os pisos de memória e disco continuam aplicáveis.
+
+O upgrade direto de code 25 para 26 respeita o opt-in salvo de vídeo, recuperação, boot e comandos locais. A autorização do backend continua obrigatória e o aplicativo não ganha um novo gatilho ao substituir o pacote. No primeiro upgrade, o operador abre o Agent e confere pareamento e preferências. Pausa deliberada permanece desarmada.
+
+## Recuperação de evidências
+
+- Vendas fiscais são gravadas pelo ciclo fiscal em separado. O modo fiscal-only habilitado por `PDV_LEGAL_FISCAL_ONLY_ENABLED` permite importar com a câmera offline, sujeito ao escopo, pareamento e habilitação já existentes.
+- A fila Android mantém o identificador e os bytes de cada evidência após o primeiro envio, inclusive após perda do ACK ou encerramento do processo. Eventos e evidências fiscais recentes têm prioridade. Clipes antigos são processados em baixa concorrência e, quando esgotados, marcados indisponíveis sem remover material já armazenado.
+- O backend aceita a versão 23 e a 24 nos mesmos contratos de eventos, vendas e clipes. Comandos de recuperação para a 24 exigem a inclusão explícita da versão no heartbeat e no admin deste PR. A contagem visual independente mantém o contrato atual.
+- Uma ingestão ordinária interrompida no backend antes de finalizar o recibo durável pode permanecer em `receiving`. A fila volta a tentar com backoff e acontecimentos novos usam IDs independentes. Um reparo de ingestões parciais exige controle de posse do recibo e reconciliação das imagens já gravadas.
+
+## Critérios para homologação física
+
+1. No SK-210 de bancada, testar WAN desligada por 5, 30 e 120 min com LAN ativa, perda simultânea, perda de câmera com WAN ativa e várias oscilações. Registrar a operação do fiscal durante a falha e as novas vendas e capturas após o retorno.
+2. Repetir travamento injetado de detector e decoder, encerramento do processo e reboot. Confirmar nova sessão, ACKs e deduplicação. Observar logcat/ANR, descritores, arquivos temporários, CPU, RAM, disco e temperatura, inclusive com o fiscal ativo. O estado do watchdog sozinho não comprova retomada.
+3. Validar a atualização assinada code 25 → 26 sem desinstalar. Conferir certificado, prefs, pareamento, estado armado e fila. Android Force Stop e bloqueios OEM/MDM têm regras próprias e precisam de conferência separada.
+4. Só aprovar merge e instalação acompanhada depois de conferir os resultados, a compatibilidade do backend e o plano de reversão. O cenário WAN apenas não homologa a retomada de mídia nativa do SK-210.

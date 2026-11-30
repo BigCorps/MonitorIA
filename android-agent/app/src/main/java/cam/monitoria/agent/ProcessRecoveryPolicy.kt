@@ -1,7 +1,7 @@
 package cam.monitoria.agent
 
-/** Recover an OS-killed foreground service only with explicit consent for this
- * exact APK and a previously running, still-paired installation. A fresh
+/** Recover an OS-killed foreground service only with valid local consent
+ * and a previously running, still-paired installation. A fresh
  * server lease is required by CameraService before starting any capture. */
 internal object ProcessRecoveryPolicy {
     const val WINDOW_MS = 15 * 60_000L
@@ -11,8 +11,7 @@ internal object ProcessRecoveryPolicy {
     fun allowed(enabled: Boolean, armed: Boolean, requested: Boolean,
                 approvedVersion: String, currentVersion: String,
                 hasPairing: Boolean, hasSource: Boolean): Boolean =
-        enabled && armed && requested && approvedVersion.isNotBlank() &&
-            approvedVersion == currentVersion && hasPairing && hasSource
+        enabled && armed && requested && PdvUpgradeConsent.matches(approvedVersion,currentVersion) && hasPairing && hasSource
 
     /** PDV: bounded delay, never a terminal failure after a crash budget. */
     fun nextContinuousAttempt(now:Long,previousStart:Long,previousCount:Int):Attempt? {

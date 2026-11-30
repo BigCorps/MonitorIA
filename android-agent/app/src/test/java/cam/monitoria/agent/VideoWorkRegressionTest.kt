@@ -29,6 +29,7 @@ class VideoWorkRegressionTest {
         override fun stalled(now:Long)=false
         override fun excessiveFrameRate()=false
         override fun videoState()="recording"
+        override fun awaitReleased(timeoutMs:Long)=true
         override fun release()=Unit
         override fun buildSaleMp4(startMs:Long,endMs:Long,requestId:String,workdir:File,
                                   keepWorking:()->Boolean):AndroidMp4Assembler.Clip {

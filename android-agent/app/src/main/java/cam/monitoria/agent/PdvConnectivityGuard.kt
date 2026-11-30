@@ -46,6 +46,11 @@ internal class PdvConnectivityGuard {
         return true
     }
     companion object {
+        /** Only a task actively running can be stalled. Waiting for a camera
+         * publisher or sleeping between WAN probes is healthy idle time. */
+        fun workStalled(startedAt:Long,now:Long,timeoutMs:Long=25_000L):Boolean =
+            startedAt>0L && now-startedAt>=timeoutMs
+
         fun probeDelayMs(failures:Int):Long=when(failures.coerceAtLeast(1)){
             1->20000L;2->40000L;3->60000L;4->120000L;else->300000L
         }

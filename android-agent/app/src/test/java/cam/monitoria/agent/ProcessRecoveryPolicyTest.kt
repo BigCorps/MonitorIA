@@ -42,4 +42,16 @@ class ProcessRecoveryPolicyTest {
         assertEquals(1,ProcessRecoveryPolicy.nextAttempt(500L,c.windowStartedAt,c.count)!!.count)
         assertNull(ProcessRecoveryPolicy.nextAttempt(-1L,c.windowStartedAt,c.count))
     }
+    @Test fun previouslyArmedPdvApprovalsSurviveOnlyTheDirectCode25Upgrade(){
+        val previous="0.2.23-private"
+        val current="0.2.24-private"
+        assertTrue(ProcessRecoveryPolicy.allowed(true,true,true,previous,current,true,true))
+        assertFalse(ProcessRecoveryPolicy.allowed(true,false,true,previous,current,true,true))
+        assertFalse(ProcessRecoveryPolicy.allowed(true,true,true,previous,current,false,true))
+        assertTrue(FiscalMediaWorkPolicy.mayResumeAfterBoot(true,true,previous,current))
+        assertFalse(FiscalMediaWorkPolicy.mayResumeAfterBoot(true,false,previous,current))
+        assertFalse(PdvUpgradeConsent.matches("0.2.22-private",current))
+        assertFalse(PdvUpgradeConsent.matches(previous,"0.3.1"))
+        assertFalse(PdvUpgradeConsent.matches(current,"0.2.25-private"))
+    }
 }

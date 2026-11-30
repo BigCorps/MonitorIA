@@ -19,5 +19,9 @@ internal interface CameraStream {
                     keepWorking:()->Boolean={true}):AndroidMp4Assembler.Clip
     /** Credential-free diagnosis while the authorized source is offline. */
     fun connectionHint():String? = null
+    /** PDV lifecycle must drain both media threads before admitting a replacement. */
+    fun awaitReleased(timeoutMs:Long):Boolean
+    fun releaseFailed():Boolean=false
+    fun stalledStage(now:Long):String?=null
     fun release()
 }

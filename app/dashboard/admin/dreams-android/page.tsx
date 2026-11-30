@@ -22,7 +22,7 @@ export default async function DreamsAndroidPilotPage() {
     db.from("android_recovery_commands").select("id,kind,status,result,created_at,expires_at,acknowledged_at").eq("agent_id",androidAgentId).eq("organization_id",organizationId).eq("site_id",siteId).order("created_at",{ascending:false}).limit(10),
   ]);
   const p=policy.data;
-  const telemetryKeys=["thermalStatus","availableRamBytes","controlStage","videoWorkStage","videoRecoveryAttempts","processRecoveryAttempts","detectorHealthyCount","detectorProcessedFrames","detectorMaxAgeSeconds","supervisorAgeSeconds","lastInternalFailure","emergencyMode","remoteRecoveryEnabled"];
+  const telemetryKeys=["thermalStatus","availableRamBytes","controlStage","videoWorkStage","videoRecoveryAttempts","processRecoveryAttempts","detectorHealthyCount","detectorProcessedFrames","detectorMaxAgeSeconds","supervisorAgeSeconds","lastInternalFailure","lastMediaFailure","networkGuardState","networkGuardFailures","networkGuardReason","cameraSourceReady","lastHeartbeatAckAgeSeconds","lastEventAckAgeSeconds","emergencyMode","remoteRecoveryEnabled"];
   const safeAgent=agent.data?{version:agent.data.version,last_heartbeat_at:agent.data.last_heartbeat_at,metadata:Object.fromEntries(telemetryKeys.map(key=>{const value=agent.data?.metadata?.[key];return [key,typeof value==="number"||typeof value==="boolean"?value:typeof value==="string"?value.slice(0,120):null];}))}:null;
   const ready=androidPilotEnabled()&&!policy.error&&!camera.error&&!!camera.data&&!!p&&
     p.enabled===true&&p.maximum_cameras===1&&Array.isArray(p.camera_ids)&&

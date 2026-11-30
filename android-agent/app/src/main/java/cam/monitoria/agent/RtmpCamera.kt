@@ -10,11 +10,13 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import java.io.File
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -32,16 +34,22 @@ internal class RtmpCamera(
     onSampleTimestamp:(Long,Long)->Unit={_,_->},
     shouldSample:(Long)->Boolean={true},
     private val videoRoot:File?=null,
-    private val playback:RtmpPlaybackTarget?=null
+    private val playback:RtmpPlaybackTarget?=null,
+    private val owner:Handler=Handler(Looper.getMainLooper()),
+    private val shouldRecord:()->Boolean={true}
 ):CameraStream {
     @Volatile override var lastFrame=0L;private set
     @Volatile override var framesObserved=0L;private set
     private val startedAt=SystemClock.elapsedRealtime()
     private val closed=AtomicBoolean(false)
     private val worker=Executors.newSingleThreadExecutor {r->
-        Thread(r,"monitoria-rtmp-ingest").apply{isDaemon=true}
+        Thread({
+            if(BuildConfig.PDV_CHANNEL)android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        },"monitoria-rtmp-ingest").apply{isDaemon=true}
     }
-    private val main=Handler(Looper.getMainLooper())
+    @Volatile private var mediaActiveSince=0L
+    @Volatile private var writeSince=0L
     private var listener:ServerSocket?=null
     @Volatile private var publisher:Socket?=null
     @Volatile private var receiverFailed=false
@@ -55,7 +63,7 @@ internal class RtmpCamera(
     private val frameSurface:FrameSurface
 
     init {
-        require(Looper.myLooper()==Looper.getMainLooper())
+        require(Looper.myLooper()==owner.looper)
         require((binding==null)!=(playback==null))
         val server=binding?.let { openReceiver(context,it) }
         listener=server
@@ -65,7 +73,7 @@ internal class RtmpCamera(
                 {surface->inputSurface=surface},sampleIntervalMs,
                 // H.264 comes pre-encoded from Intelbras: remux the actual
                 // AVC packet stream; do NOT invoke the SK210 video encoder.
-                onSampleTimestamp,shouldSample,null)
+                onSampleTimestamp,shouldSample,null,owner)
         }catch(t:Throwable){runCatching{server?.close()};throw t}
         worker.execute {
             if(playback!=null){
@@ -78,7 +86,7 @@ internal class RtmpCamera(
                     if(!closed.get()){
                         receiverFailed=true
                         protocolMessage="A reprodução RTMP foi interrompida. Confira o endereço, a rede e o certificado."
-                        main.post {if(!closed.get())failure()}
+                        owner.post {if(!closed.get())failure()}
                     }
                 } finally { closeSource() }
                 return@execute
@@ -95,6 +103,7 @@ internal class RtmpCamera(
                         candidate.close();continue
                     }
                     publisher=candidate
+                    if(closed.get()){candidate.close();break}
                     rtmpProgress=RtmpProgress.TCP
                     protocolMessage="Câmera conectou à porta RTMP; negociando transmissão."
                     try {
@@ -121,7 +130,7 @@ internal class RtmpCamera(
                 if(!closed.get()){
                     receiverFailed=true
                     protocolMessage="Receptor RTMP interrompido; tentando recuperar a porta."
-                    main.post {if(!closed.get())failure()}
+                    owner.post {if(!closed.get())failure()}
                 }
             }finally{runCatching{server?.close()}}
         }
@@ -154,8 +163,7 @@ internal class RtmpCamera(
                     it.nalLength==seq.nalLength
                 } ?:false
                 if(!unchanged){
-                    videoCopy?.close();videoCopy=null
-                    closeDecoder()
+                    mediaWork {videoCopy?.close();videoCopy=null;closeDecoder()}
                     decodedWidth=0;decodedHeight=0
                     videoCopyState="video_copy_awaiting_decoded_dimensions"
                 }
@@ -164,12 +172,16 @@ internal class RtmpCamera(
             onFrame=frame@{packet,_->
                 if(closed.get())return@frame
                 val seq=current?:return@frame
+                mediaWork {
                 if(decoder==null){
-                    val target=inputSurface?:return@frame
-                    if(!openDecoder(seq,target))return@frame
+                    val target=inputSurface?:return@mediaWork
+                    if(!openDecoder(seq,target))return@mediaWork
                 }
                 process(packet)
-                if(videoRoot!=null && decodedWidth>0 && decodedHeight>0){
+                if(videoRoot!=null && !shouldRecord()){
+                    videoCopy?.close();videoCopy=null
+                    if(videoCopyState!="video_copy_muxer_failed")videoCopyState="video_resource_paused"
+                }else if(videoRoot!=null && decodedWidth>0 && decodedHeight>0){
                     if(videoCopy==null && videoCopyState!="video_copy_muxer_failed"){
                         try{
                             videoCopy=RtmpAvcCopyRing(videoRoot,seq,decodedWidth,decodedHeight)
@@ -178,6 +190,7 @@ internal class RtmpCamera(
                     }
                     videoCopy?.ingest(packet)
                     videoCopy?.failureState?.let{videoCopyState=it}
+                }
                 }
             },
             onProgress={progress->
@@ -193,14 +206,29 @@ internal class RtmpCamera(
                 }
             })
         val input=camera.getInputStream()
-        val output=camera.getOutputStream()
+        val socketOutput=camera.getOutputStream()
+        val output=if(owner.looper==Looper.getMainLooper())socketOutput else object:OutputStream(){
+            // SO_TIMEOUT bounds reads only. The service closes the pinned
+            // socket if this write cannot complete within its budget.
+            private inline fun writeBounded(write:()->Unit){
+                writeSince=SystemClock.elapsedRealtime()
+                try {write()} finally {writeSince=0L}
+            }
+            override fun write(value:Int)=writeBounded {socketOutput.write(value)}
+            override fun write(bytes:ByteArray,offset:Int,length:Int)=writeBounded {socketOutput.write(bytes,offset,length)}
+            override fun flush()=writeBounded {socketOutput.flush()}
+        }
         if(remote==null)protocol.run(input,output) else protocol.play(input,output,remote)
     }
 
+    private inline fun mediaWork(work:()->Unit){
+        mediaActiveSince=SystemClock.elapsedRealtime()
+        try {work()} finally {mediaActiveSince=0L}
+    }
+
     private fun closeSource() {
-        videoCopy?.close();videoCopy=null
-        closeDecoder()
-        publisher=null
+        try {mediaWork {try {videoCopy?.close()} finally {videoCopy=null;closeDecoder()}}}
+        finally {publisher=null}
     }
 
     private fun openDecoder(seq:AvcSequence,target:Surface):Boolean = try{
@@ -218,7 +246,7 @@ internal class RtmpCamera(
             instance.start();decoder=instance;true
         }catch(e:Exception){runCatching{instance.release()};throw e}
     }catch(_:Exception){
-        main.post {if(!closed.get())failure()};false
+        owner.post {if(!closed.get())failure()};false
     }
 
     private fun process(sample:ByteArray){
@@ -245,7 +273,7 @@ internal class RtmpCamera(
             }
         }catch(_:Exception) {
             closeDecoder()
-            main.post {if(!closed.get())failure()}
+            owner.post {if(!closed.get())failure()}
         }
     }
     private fun closeDecoder(){
@@ -257,6 +285,13 @@ internal class RtmpCamera(
     /** Keep listener bound across temporary frame gaps. CameraService still
      * marks this camera offline once frames exceed 15 s without data.
      */
+    override fun releaseFailed()=frameSurface.releaseFailed()
+    override fun stalledStage(now:Long):String? =
+        when {
+            PdvConnectivityGuard.workStalled(writeSince,now,12_000L)->"rtmp_write_stalled"
+            PdvConnectivityGuard.workStalled(mediaActiveSince,now)->"rtmp_native"
+            else->frameSurface.stalledStage(now)
+        }
     override fun stalled(now:Long)=receiverFailed ||
         (playback!=null && now-(if(lastFrame==0L)startedAt else lastFrame)>18_000L)
     override fun connectionHint():String = if(playback!=null)
@@ -277,6 +312,11 @@ internal class RtmpCamera(
                               keepWorking:()->Boolean):AndroidMp4Assembler.Clip {
         val ring=videoCopy?:error("video_copy_not_ready")
         return ring.clip(startMs,endMs,requestId,workdir,keepWorking)
+    }
+    override fun awaitReleased(timeoutMs:Long):Boolean {
+        val deadline=SystemClock.elapsedRealtime()+timeoutMs
+        return worker.awaitTermination(timeoutMs,TimeUnit.MILLISECONDS) &&
+            frameSurface.awaitReleased((deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0L))
     }
     override fun release(){
         if(!closed.compareAndSet(false,true))return

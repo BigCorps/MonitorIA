@@ -41,8 +41,14 @@ class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper
     }
     @Synchronized fun recover():Boolean {
         quarantineExpired()
-        val items=blobQuery(readableDatabase,"SELECT id,camera,created,payload,kind FROM active_outbox",null).use {c->buildList {while(c.moveToNext())add(Item(c.getString(0),c.getString(1),c.getLong(2),vault.open(c.getBlob(3)),0,c.getString(4)))}}
-        for(item in items)if(!store(item.id,item.camera,item.payload,item.created,item.kind,recovering=true) && item.kind=="event")return false
+        val ids=readableDatabase.rawQuery("SELECT id FROM active_outbox",null).use {c->
+            buildList {while(c.moveToNext())add(c.getString(0))}
+        }
+        for(id in ids){
+            val item=blobQuery(readableDatabase,"SELECT id,camera,created,payload,0,kind FROM active_outbox WHERE id=?",arrayOf(id))
+                .use {c->if(c.moveToFirst())decodeItem(c) else null} ?:continue
+            if(!store(item.id,item.camera,item.payload,item.created,item.kind,recovering=true) && item.kind=="event")return false
+        }
         return true
     }
     data class Item(val id:String,val camera:String,val created:Long,val payload:ByteArray,val attempt:Int,val kind:String="event")
@@ -112,10 +118,20 @@ class OfflineQueue(context: Context, private val vault: Vault): SQLiteOpenHelper
         } finally { db.endTransaction() }
     }
     fun retry(item:Item,now:Long=System.currentTimeMillis(),protectPdv:Boolean=false) {
+        beginDelivery(item,now,protectPdv)
+    }
+    /** Persist the attempt before dispatch. A lost ACK or process death must
+     * never make a transmitted receipt eligible for image replacement. */
+    @Synchronized fun beginDelivery(item:Item,now:Long=System.currentTimeMillis(),protectPdv:Boolean=false):Boolean {
         val delay=if(protectPdv && now-item.created>=600_000L)
             (120_000L shl item.attempt.coerceIn(0,3)).coerceAtMost(900_000L)
             else (5000L shl item.attempt.coerceAtMost(6)).coerceAtMost(300_000)
-        writableDatabase.execSQL("UPDATE outbox SET attempt=attempt+1,next_attempt=? WHERE id=?",arrayOf<Any>(now+delay,item.id))
+        val values=android.content.ContentValues().apply {
+            put("attempt",(item.attempt.toLong()+1L).coerceAtMost(Int.MAX_VALUE.toLong()))
+            put("next_attempt",now+delay)
+        }
+        return writableDatabase.update("outbox",values,"id=? AND camera=? AND attempt=? AND held=0",
+            arrayOf(item.id,item.camera,item.attempt.toString()))==1
     }
     fun count():Long = readableDatabase.rawQuery("SELECT (SELECT count(*) FROM outbox)+(SELECT count(*) FROM active_outbox)",null).use {it.moveToFirst();it.getLong(0)}
     @Synchronized fun quarantineExpired(now:Long=System.currentTimeMillis()){
