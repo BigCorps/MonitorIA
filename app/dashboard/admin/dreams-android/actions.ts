@@ -84,7 +84,7 @@ export async function issueDreamsAndroidRecoveryCommand(
     db.from("android_agent_project_authorizations").select("enabled,expires_at,maximum_cameras,camera_ids")
       .eq("organization_id",organizationId).eq("site_id",siteId).maybeSingle(),
   ]);
-  if(agent.error||policy.error||!agent.data||agent.data.version!=="0.2.23-private"||
+  if(agent.error||policy.error||!agent.data||!(agent.data.version==="0.2.23-private"||agent.data.version==="0.2.24-private")||
     agent.data.metadata?.remoteRecoveryEnabled!==true||policy.data?.enabled!==true||
     !(Date.parse(policy.data.expires_at??"")>Date.now())||policy.data.maximum_cameras!==1||
     !Array.isArray(policy.data.camera_ids)||policy.data.camera_ids.length!==1||policy.data.camera_ids[0]!==cameraId)
