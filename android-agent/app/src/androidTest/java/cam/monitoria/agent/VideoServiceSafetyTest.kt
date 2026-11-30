@@ -101,41 +101,83 @@ class VideoServiceSafetyTest {
         val cloudUp=java.util.concurrent.atomic.AtomicBoolean(false)
         val firstFailure=CountDownLatch(1)
         val heartbeatTimes=java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val latest=java.util.concurrent.atomic.AtomicReference<CameraService.Companion.TestPdvState>()
+        val verifying=java.util.concurrent.atomic.AtomicReference<CameraService.Companion.TestPdvState>()
         val configCalls=AtomicInteger()
-        val mediaCalls=AtomicInteger()
-        fakeTransport {path->
-            if(path.endsWith("/pending"))mediaCalls.incrementAndGet()
-            if(path.endsWith("/config")){
-                configCalls.incrementAndGet()
-                if(!cloudUp.get()){firstFailure.countDown();throw java.io.IOException("synthetic outage")}
-            }
-            if(path.endsWith("/heartbeat"))heartbeatTimes.add(SystemClock.elapsedRealtime())
-        }
+        val unexpectedCalls=AtomicInteger()
+        val intent=Intent(context,CameraService::class.java)
+        val recoveryEnabled=prefs.getBoolean("processRecoveryEnabled",false)
+        val previouslyArmed=RecoverySupervisorState.armed(context)
+        val wasRequested=prefs.getBoolean("requested",false)
+        var scenarioPassed=false
         try {
+            RecoverySupervisorState.disarm(context)
+            prefs.edit().putBoolean("requested",false).putBoolean("processRecoveryEnabled",false).commit()
             foreground()
             vault.write(JSONObject().put("agentId",UUID.randomUUID().toString())
                 .put("cameras",JSONObject().put(camera,"synthetic")))
+            CameraService.testPdvObserver={state->
+                latest.set(state)
+                if(state.phase==PdvConnectivityGuard.Phase.VERIFYING)verifying.set(state)
+            }
+            CameraService.testTransport={object:AgentTransport {
+                override fun request(path:String,payload:JSONObject?):JSONObject=when(path){
+                    "/api/agent/android/config"->{
+                        configCalls.incrementAndGet()
+                        if(!cloudUp.get()){firstFailure.countDown();throw java.io.IOException("synthetic outage")}
+                        JSONObject().put("ok",true).put("cameras",JSONArray())
+                            .put("maximumCameras",1).put("serverTime",Instant.now().toString())
+                    }
+                    "/api/agent/heartbeat"->{
+                        heartbeatTimes.add(SystemClock.elapsedRealtime())
+                        JSONObject().put("ok",true)
+                    }
+                    else->{unexpectedCalls.incrementAndGet();error("unexpected synthetic route")}
+                }
+                override fun upload(item:OfflineQueue.Item):JSONObject {
+                    unexpectedCalls.incrementAndGet()
+                    error("unexpected synthetic upload")
+                }
+            }}
             start(CameraService.MANUAL_START_ACTION)
-            assertTrue(firstFailure.await(10,TimeUnit.SECONDS))
-            waitUntil("Service enters safe rest"){prefs.getString("state","").orEmpty().contains("Caixa protegido",true)||
-                prefs.getString("state","").orEmpty().contains("Proteção do caixa",true)}
+            assertTrue("PDV_LINK_GATE=outage_observed",firstFailure.await(10,TimeUnit.SECONDS))
+            waitUntil("PDV_LINK_GATE=safe_rest"){
+                latest.get()?.let {it.phase==PdvConnectivityGuard.Phase.WAITING &&
+                    it.failures==1 && !it.queueReady && !it.leaseApplied}==true
+            }
+            val generation=latest.get().generation
             val before=configCalls.get()
             Thread.sleep(2500)
-            assertEquals(before,configCalls.get())
-            assertEquals(0,mediaCalls.get());assertTrue(serviceIsRunning())
+            assertEquals("PDV_LINK_GATE=backoff",before,configCalls.get())
+            assertTrue("PDV_LINK_GATE=alive_in_rest",serviceIsRunning())
             cloudUp.set(true)
-            waitUntil("Two distinct heartbeats after reconnection",60_000L){heartbeatTimes.size>=2}
-            assertTrue(heartbeatTimes[1]-heartbeatTimes[0]>=9000L)
-            waitUntil("Service leaves safe rest without restarting",15_000L){
-                prefs.getString("state","").orEmpty().contains("Servidor ainda não autorizou")
+            waitUntil("PDV_LINK_GATE=two_heartbeats",60_000L){heartbeatTimes.size>=2}
+            assertTrue("PDV_LINK_GATE=probe_spacing",heartbeatTimes[1]-heartbeatTimes[0]>=10_000L)
+            val first=verifying.get()
+            assertTrue("PDV_LINK_GATE=first_probe_keeps_media_closed",
+                first!=null && first.generation==generation && !first.leaseApplied && !first.queueReady)
+            waitUntil("PDV_LINK_GATE=guard_online",15_000L){
+                latest.get()?.let {it.phase==PdvConnectivityGuard.Phase.ONLINE && it.generation==generation}==true
             }
-            assertEquals(0,mediaCalls.get());assertTrue(serviceIsRunning())
+            waitUntil("PDV_LINK_GATE=lease_and_queue_ready",15_000L){
+                latest.get()?.let {it.phase==PdvConnectivityGuard.Phase.ONLINE &&
+                    it.generation==generation && it.leaseApplied && it.queueReady}==true
+            }
+            assertEquals("PDV_LINK_GATE=no_media_or_upload",0,unexpectedCalls.get())
+            assertTrue("PDV_LINK_GATE=alive_after_recovery",serviceIsRunning())
+            scenarioPassed=true
         }finally{
-            context.stopService(Intent(context,CameraService::class.java))
-            CameraService.testTransport=null
-            vault.write(original)
+            try {
+                context.stopService(intent)
+                if(scenarioPassed)waitUntil("PDV_LINK_GATE=service_stopped"){!serviceIsRunning()}
+            } finally {
+                CameraService.testPdvObserver=null
+                CameraService.testTransport=null
+                vault.write(original)
+                prefs.edit().putBoolean("requested",wasRequested).putBoolean("processRecoveryEnabled",recoveryEnabled).commit()
+                if(previouslyArmed)RecoverySupervisorState.arm(context)
+            }
         }
-        waitUntil("Service stopped after synthetic test"){!serviceIsRunning()}
     }
 
     @Test fun retentionRunsWithHeavyVideoDisabledAndDoesNotClaimWork(){

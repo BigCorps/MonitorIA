@@ -36,6 +36,14 @@ class CameraService:Service() {
         const val BOOT_RESUME_ACTION="cam.monitoria.agent.RESUME_AUTHORIZED_BOOT"
         const val SUPERVISOR_RESUME_ACTION="cam.monitoria.agent.RESUME_SUPERVISOR"
         const val MANUAL_START_ACTION="cam.monitoria.agent.START_FROM_ACTIVITY"
+        internal data class TestPdvState(
+            val phase: PdvConnectivityGuard.Phase,
+            val generation: Long,
+            val failures: Int,
+            val queueReady: Boolean,
+            val leaseApplied: Boolean
+        )
+        @Volatile internal var testPdvObserver: ((TestPdvState) -> Unit)?=null
         @Volatile internal var testTransport:(()->AgentTransport)?=null
         private val pdvServiceWorkersOwned=AtomicBoolean(false)
     }
@@ -224,6 +232,9 @@ class CameraService:Service() {
         eventVideoWorker=EventVideoWorker(File(noBackupFilesDir,"event-mp4-work"))
         evidenceEnricher=AndroidEventEvidenceEnricher(File(noBackupFilesDir,"video-ring"))
         runCatching {val state=vault.read();backend=if(BuildConfig.DEBUG && testTransport!=null)testTransport!!.invoke() else if(state.has("agentId"))Backend(state) else null}
+        // This debug scenario supplies its own WAN. Android's real default
+        // network does not describe that synthetic transport.
+        if(BuildConfig.DEBUG && testPdvObserver!=null && testTransport!=null)return
         runCatching {
             val request=NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -527,6 +538,13 @@ class CameraService:Service() {
                     .putString("state",reason).putLong("stateAt",System.currentTimeMillis()).apply()
             }
         } finally {
+            if(BuildConfig.DEBUG && BuildConfig.PDV_CHANNEL){
+                testPdvObserver?.let {observe->
+                    val snapshot=pdvNetwork.snapshot()
+                    observe(TestPdvState(snapshot.phase,snapshot.generation,snapshot.failures,
+                        pdvQueueReady,lastConfig>0L && SystemClock.elapsedRealtime()<configurationDeadline))
+                }
+            }
             if(!stopped)main.postDelayed(this,2000)
         }
     }}
