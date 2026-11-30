@@ -77,20 +77,23 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
     const { data: agent } = await db.from("agents").select("id")
       .eq("organization_id", organization.id).eq("site_id", mosaic.siteId)
       .is("agent_token_hash", null).neq("status", "disabled").limit(1).maybeSingle();
-    const { data: group } = agent ? await db.from("vip_mosaic_groups").select("id")
+    const { data: group } = agent ? await db.from("vip_mosaic_groups").select("id,revision")
       .eq("organization_id", organization.id).eq("agent_id", agent.id)
       .eq("active", true).limit(1).maybeSingle() : { data: null };
-    const [{ data: trial }, query] = await Promise.all([
+    const [{ data: trial }, query, { data: diagnostics }] = await Promise.all([
       db.from("trial_runs").select("status,capture_ends_at")
         .eq("organization_id", organization.id).eq("vip_project_id", project.id).maybeSingle(),
       searchParams,
+      group ? db.from("vip_mosaic_group_diagnostics").select("report,received_at")
+        .eq("group_id", group.id).eq("organization_id", organization.id).eq("revision", group.revision)
+        .gte("received_at", new Date(Date.now() - 5 * 60_000).toISOString()).maybeSingle() : { data: null },
     ]);
     const deadline = trial?.capture_ends_at ?? null;
     const canStart = !!group && !!agent && isVipMosaicOperationalReady(String(agent.id)) &&
       (trial?.status === "draft" || trial?.status === "ready") &&
       Date.parse(mosaic.endsAt) >= Date.now() + 60 * 60_000;
     return <MosaicInstallation organization={organization.name} paired={!!agent} groupId={group?.id ?? null}
-      canStart={canStart} deadline={deadline} error={typeof query.error === "string" ? query.error : undefined} />;
+      canStart={canStart} deadline={deadline} diagnostics={diagnostics?.report ?? null} error={typeof query.error === "string" ? query.error : undefined} />;
   }
 
   await ensureSalesTrialForOrganization(user, organization.id);
