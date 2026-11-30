@@ -4,7 +4,7 @@ import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
-import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4} from "@/src/pdv-legal/sale-clip-recovery";
+import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4,selectPdvRecoveryCandidates} from "@/src/pdv-legal/sale-clip-recovery";
 import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 
 export const runtime="nodejs";
@@ -97,23 +97,42 @@ export async function GET(request:NextRequest){
   }).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
     .in("status",["pending","retry"])
     .lt("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString());
+  // A restarted Android checkout must not spend its first minutes retrying
+  // media from before the current capture session. The scoped DB policy
+  // retires repeated assembly failures only if no MP4 is known in Storage.
+  const pdvAndroid=agent.androidMode==="pdv";
+  let sessionStarts:Record<string,string>={};
+  let oldRecoveryAllowed=false;
+  if(pdvAndroid){
+    const policy=await admin.rpc("android_pdv_sale_recovery_policy",{
+      p_agent_id:agent.id,p_organization_id:agent.organizationId,p_site_id:agent.siteId,p_camera_ids:validIds,
+    });
+    if(!policy.error&&policy.data&&typeof policy.data==="object"&&!Array.isArray(policy.data)){
+      const value=policy.data as {sessions?:unknown;oldRecoveryAllowed?:unknown};
+      if(value.sessions&&typeof value.sessions==="object"&&!Array.isArray(value.sessions))
+        sessionStarts=Object.fromEntries(Object.entries(value.sessions).filter((entry):entry is [string,string]=>validIds.includes(entry[0])&&typeof entry[1]==="string"&&Number.isFinite(Date.parse(entry[1]))));
+      oldRecoveryAllowed=value.oldRecoveryAllowed===true&&Object.keys(sessionStarts).length>0;
+    }
+    // A policy failure must not stop the normal recent queue or return 5xx.
+  }
   const pending=await admin.from("pdv_sale_clips")
     .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
+    .in("camera_id",validIds).in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
-    .order("requested_start_at",{ascending:true}).limit(8);
+    .order("requested_start_at",{ascending:!pdvAndroid}).limit(8);
   if(pending.error||!pending.data)return unavailable();
   const isAuthorized=(item:typeof pending.data[number])=>authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
-  const candidates=pending.data.filter(isAuthorized);
+  // Old pre-restart parts are a separate, throttled recovery class.
+  const candidates=selectPdvRecoveryCandidates(pending.data.filter(isAuthorized),pdvAndroid,sessionStarts,oldRecoveryAllowed);
   // A finalized local MP4 can survive the 35-minute source ring. Only the
   // PDV Android channel may re-attempt an old, already uploaded object.
   // New sales always go first; never reset attempts or fabricate a ready clip.
-  if(!candidates.length&&agent.androidMode==="pdv"){
+  if(!candidates.length&&pdvAndroid&&oldRecoveryAllowed){
     const recovery=await admin.from("pdv_sale_clips")
       .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
-      .eq("status","unavailable").in("error_code",["retry_exhausted","source_expired_before_capture"])
+      .eq("status","unavailable").in("error_code",["retry_exhausted","source_expired_before_capture","video_assembly_failed_after_restart"])
       .gte("attempts",1).lt("attempts",PDV_UPLOADED_CLIP_ATTEMPTS)
       .gte("requested_start_at",new Date(now-PDV_UPLOADED_RECOVERY_WINDOW_MS).toISOString())
       .lte("next_attempt_at",nowIso).gt("expires_at",nowIso)
