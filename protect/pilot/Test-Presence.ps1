@@ -1,4 +1,4 @@
-param([string]$ScriptDirectory = $PSScriptRoot)
+﻿param([string]$ScriptDirectory = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 . "$ScriptDirectory/State.ps1"
 . "$ScriptDirectory/Inventory.ps1"
@@ -9,11 +9,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 public static class ProtectNetwork {
+    public static bool Slow;
     public static string[] Entries = new string[0];
-    public sealed class Scan { public Task<string[]> Work; public string[] Snapshot() { return Work.Result; } }
+    public sealed class Scan { public int Checked; public int Total; public Task<string[]> Work; public string[] Snapshot() { return Work.IsCompleted ? Work.Result : new string[0]; } }
     public static Scan Start(int i, string ip, string[] targets, CancellationToken token, int limit) {
-        if (limit != 4) throw new System.Exception("Unexpected rediscovery concurrency");
-        return new Scan { Work = Task.FromResult(Entries.Where(s => targets.Contains(s.Split(' ')[0])).ToArray()) };
+        if (limit != 8) throw new System.Exception("Unexpected rediscovery concurrency");
+        var answers = Entries.Where(s => targets.Contains(s.Split(' ')[0])).ToArray();
+        if (Slow) return new Scan { Total = targets.Length, Work = Task.Delay(3000, token).ContinueWith(_ => answers) };
+        return new Scan { Total = targets.Length, Checked = targets.Length, Work = Task.FromResult(answers) };
     }
 }
 '@
@@ -31,7 +34,7 @@ function Get-NetIPConfiguration { @{ NetAdapter=@{ Status='Up' }; IPv4Address=@{
 function Get-NetNeighbor {
     if ($fixture.stale) { [pscustomobject]@{ IPAddress='192.168.1.44'; LinkLayerAddress=$fixtureTerminalOne.mac } }
 }
-function Get-NetworkRange($config) { @($net.gateway,'192.168.1.2','192.168.1.3','192.168.1.44') }
+function Get-NetworkRange($config) { @(1..252 | ForEach-Object { '192.168.1.' + $_ }) }
 function Get-Observations([string[]]$addresses) {
     $answer = @{}
     if ($fixture.router -and $net.gateway -in $addresses) { $answer[$net.gatewayMac]=$net.gateway }
@@ -53,7 +56,7 @@ try {
             $state = $states[$device.device]
             $seen = $sample.healthy -and $sample.observed.ContainsKey($device.mac)
             if ($seen) { $state.lastIp = $sample.observed[$device.mac] }
-            $null = Update-ProtectState $state $sample.healthy $seen $clock 60 -AllowAbsent ([bool]$discovery.scanned[$device.mac])
+            $null = Update-ProtectState $state $sample.healthy $seen $clock 60 -AllowAbsent ($sample.pending[$device.mac] -eq 'directed_misses')
         }
         return $sample
     }
@@ -67,7 +70,12 @@ try {
     $null = Observe 30; $null = Observe 35
     Assert-Equal $firstState.status 'connected' 'Temporary misses and same-address restart recover'
     $fixture.first = ''
-    $null = Observe 40; $null = Observe 55; $null = Observe 100
+    [ProtectNetwork]::Slow = $true
+    $null = Observe 40; $null = Observe 55
+    $sample = Observe 100
+    Assert-Equal $sample.scan.checked 0 'Slow background sweep is still in progress'
+    [ProtectNetwork]::Slow = $false
+    Start-Sleep -Milliseconds 3100
     Assert-Equal $firstState.status 'absent' 'Healthy router and completed sweep confirm absence'
     Assert-Equal $secondState.status 'connected' 'Absence is isolated'
     $fixture.stale = $false

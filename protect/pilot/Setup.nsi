@@ -3,7 +3,7 @@ Unicode true
 Var ScriptHost
 !ifdef PROTECT_COMMERCIAL_API
 !define PROTECT_PRODUCT "MonitorIA Protect"
-!define PROTECT_VERSION "1.0.2"
+!define PROTECT_VERSION "1.0.3"
 !define PROTECT_DESCRIPTION "Instalador do MonitorIA Protect"
 !define PROTECT_APP_DIR "MonitorIAProtectApp"
 !define PROTECT_SHORTCUT "MonitorIA Protect"

@@ -274,7 +274,11 @@ if ($Mode -eq 'Demo') {
         $entry = @{
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = $Kind; device = $Device; reason = $Reason
             elapsedSeconds = [int]$watch.Elapsed.TotalSeconds
-            sessionElapsedSeconds = if ($sessionId) { [int]($watch.Elapsed.TotalSeconds - $sessionStarted) }
+            attemptsRemaining = $attemptsRemaining
+            routerConfirmed = $healthy
+            discovery = $(if ($sample) { $sample.scan })
+            presence = $(if ($Device -and $details) { $details[$Device] })
+            sessionElapsedSeconds = $(if ($sessionId) { [int]($watch.Elapsed.TotalSeconds - $sessionStarted) })
         }
         Add-Content -LiteralPath $demoPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
     }
@@ -306,6 +310,8 @@ if ($Mode -eq 'Demo') {
                 else { Write-ProtectDemoEvent 'demo_network_unavailable' '' 'router_not_confirmed' }
             }
             $visual = @{}
+            $details = @{}
+            $clock = [int]$watch.Elapsed.TotalSeconds
             foreach ($device in $devices) {
                 $id = $device.device
                 $state = $states[$id]
@@ -315,14 +321,25 @@ if ($Mode -eq 'Demo') {
                     $state.lastIp = $sample.observed[$device.mac]
                     Write-ProtectDemoEvent 'demo_address_updated' $id 'confirmed_by_mac'
                 }
-                $transition = Update-ProtectState $state $healthy $seen $clock 60 -AllowAbsent ($sessionId -and [bool]$discovery.scanned[$device.mac])
+                $transition = Update-ProtectState $state $healthy $seen $clock 60 -AllowAbsent ($sessionId -and $sample.pending[$device.mac] -eq 'directed_misses')
                 if ($transition -and ($transition -eq 'presence_reconfirmed' -or $sessionId)) {
-                    Write-ProtectDemoEvent ('demo_' + $transition) $id 'fresh_arp'
+                    Write-ProtectDemoEvent ('demo_' + $transition) $id $state.reason
                 }
                 if ($transition -eq 'returned' -and $remaining.ContainsKey($id)) { $remaining.Remove($id) }
+                $details[$id] = @{
+                    missingSeconds = $(if ($null -ne $state.missingSince) { $clock - $state.missingSince })
+                    reason = $state.reason; pendingReason = $sample.pending[$device.mac]
+                }
                 $visual[$id] = if ($id -in $tested -and -not $remaining.ContainsKey($id)) { 'returned' } else { $state.status }
             }
             $Progress.demoStates = $visual
+            $Progress.demoDetails = $details
+            if ($sessionId) {
+                $Progress.demoRemaining = [Math]::Max(0, [int]($sessionStarted + $duration - $watch.Elapsed.TotalSeconds))
+                $Progress.demoTested = $tested.Count - $remaining.Count
+                $Progress.demoPending = $remaining.Count
+            }
+            $Progress.demoScan = $sample.scan
             if ($sessionId -and -not $remaining.Count) {
                 $outcome = 'completed'
                 $Progress.demo = 'Conexão restabelecida. Teste concluído.'
@@ -349,11 +366,12 @@ if ($Mode -eq 'Demo') {
                 }
                 if ($result.session_id -notmatch '^[a-f0-9-]{36}$') { throw 'Atualize a Central Protect antes de testar novamente.' }
                 $sessionId = $result.session_id
-                $duration = [Math]::Min(300, [int]$result.duration_seconds)
+                $duration = [Math]::Min(600, [int]$result.duration_seconds)
                 if ($duration -le 0) { throw 'A demonstração está temporariamente indisponível.' }
                 foreach ($id in $tested) { $remaining[$id] = $true }
                 # Devices that were off at the beginning do not block a test.
                 $devices = @($devices | Where-Object { $_.device -in $tested })
+                $attemptsRemaining = $result.attempts_remaining
                 Write-ProtectDemoEvent 'demo_authorized' $DeviceId 'initial_presence_confirmed'
             }
             $Progress.demo = if (-not $healthy) { 'A rede perdeu contato com o roteador. Restabeleça a conexão para continuar.' }
@@ -368,18 +386,28 @@ if ($Mode -eq 'Demo') {
             throw 'O teste ainda não começou. Confirme o Wi-Fi ou o cabo do aparelho, mantenha a tela ativa e tente novamente.'
         }
         $outcome = 'expired'
-        throw 'O tempo do teste acabou. Seus aparelhos continuam cadastrados. Tente novamente se ainda houver tentativas disponíveis.'
+        $Progress.demo = 'Tempo encerrado. Seus aparelhos continuam cadastrados.'
     } finally {
         Close-ProtectDiscovery $discovery
         if ($Cancellation.IsCancellationRequested) { $outcome = 'cancelled' }
         if ($sessionId) {
             try {
                 $close = Invoke-ProtectDemo @{ action = 'finish'; session_id = $sessionId; completed = ($outcome -eq 'completed') }
-                if ($close.result -ne 'ended') { throw 'demo_finish_unconfirmed' }
-            } catch { Write-ProtectDemoEvent 'demo_backend_unavailable' $DeviceId 'finish_unconfirmed' }
+                if ($close.result -notin @('ended','demo_expired')) { throw 'demo_finish_unconfirmed' }
+            } catch {
+                # An expired session no longer grants access, even if the backend cannot be reached.
+                if ($outcome -ne 'expired') {
+                    try {
+                        $close = Invoke-ProtectDemo @{ action = 'finish'; session_id = $sessionId; completed = ($outcome -eq 'completed') }
+                        if ($close.result -notin @('ended','demo_expired')) { throw 'demo_finish_unconfirmed' }
+                    } catch { Write-ProtectDemoEvent 'demo_backend_unavailable' $DeviceId 'finish_unconfirmed' }
+                } else { Write-ProtectDemoEvent 'demo_finish_retry_skipped' $DeviceId 'session_expired' }
+            }
         }
+        $Progress.demoOutcome = $outcome
         Write-ProtectDemoEvent 'demo_ended' $DeviceId $outcome
     }
+    return
 }
 
 if ($Mode -in @('Identify', 'Discover', 'Batch')) {
@@ -726,6 +754,7 @@ try {
                 alerted = [bool]$old.alerted; lastDetection = $old.lastDetection; lastIp = $device.lastIp
             }
         }
+        $sample = $null
         try {
             if ($config -and $active.Count) {
                 $sample = Get-ProtectPresence $config $active $states $discovery ([int]$watch.Elapsed.TotalSeconds)
@@ -795,7 +824,7 @@ try {
                     $state.lastIp = $observed[$device.mac]
                     $state.lastDetection = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 }
-                $transition = Update-ProtectState $state $healthy $seen $clock ([int]$device.absentAfter) -AllowAbsent ([bool]$discovery.scanned[$device.mac])
+                $transition = Update-ProtectState $state $healthy $seen $clock ([int]$device.absentAfter) -AllowAbsent ($sample -and $sample.pending[$device.mac] -eq 'directed_misses')
                 if ($transition) {
                     $reason = switch ($transition) {
                         checking { 'no_recent_arp_reply' }
@@ -816,7 +845,8 @@ try {
                 status = $state.status; alerted = $state.alerted; absentAfter = $device.absentAfter
                 lastDetection = $state.lastDetection
                 missingAt = $missingAt
-                evidence = $evidence
+                evidence = $evidence; reason = $state.reason
+                pendingReason = $(if ($sample) { $sample.pending[$device.mac] })
             }
         })
         if (-not $commercialApi -and $backendCheck -and $backendCheck.IsCompleted) {
@@ -852,6 +882,7 @@ try {
                 [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long][Math]::Floor($leaseUntil - $watch.Elapsed.TotalSeconds)
             })
             schemaVersion = 2; devices = $results; backend = $backend; router = $routerState
+            rediscovery = $(if ($sample) { $sample.scan })
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         } $statusFile
         $previous = $null

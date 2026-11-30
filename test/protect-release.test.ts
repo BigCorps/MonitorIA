@@ -35,8 +35,8 @@ test("Protect release requires the approved download and fences the admission, P
   assert.equal(protectPixOrganization({ ...release, MONITORIA_PROTECT_RELEASE_ORG: "invalid" }), null);
   assert.equal(protectAlertOrganization({ ...release, MONITORIA_PROTECT_ALERTS_RELEASE_ENABLED: undefined }), null);
   assert.equal(protectCommercialEnabled({ ...release, VERCEL_ENV: "preview" }), false);
-  assert.match(protectInstaller.url, /\/releases\/download\/protect-windows-1\.0\.2-homologacao\/MonitorIA-Protect-1\.0\.2-Setup\.exe$/);
-  assert.equal(protectInstaller.sha256, "dc36ac0ee32079e7d273182c463a8e4e2e41961c7bb9e4101e3f35f6b682d150");
+  assert.match(protectInstaller.url, /\/releases\/download\/protect-windows-1\.0\.3-homologacao\/MonitorIA-Protect-1\.0\.3-Setup\.exe$/);
+  assert.equal(protectInstaller.sha256, "b365030d904c58f5c201a897dfd93318c2c9b23b0c3e71440d87021f93bd6490");
 });
 
 test("general availability admits additional tenants only after a separate production approval", () => {

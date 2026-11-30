@@ -25,10 +25,14 @@ function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [in
         $State.status = 'unknown'
         $State.missingSince = $null
         $State.hits = 0
+        $State.misses = 0
+        $State.reason = 'router_unconfirmed'
         return
     }
     if ($Seen) {
         $State.missingSince = $null
+        $State.reason = 'fresh_arp'
+        $State.misses = 0
         $State.hits++
         if ($State.hits -ge 2) {
             $previous = $State.status
@@ -42,9 +46,15 @@ function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [in
         return
     }
     $State.hits = 0
+    $State.misses++
     if ($null -eq $State.missingSince) { $State.missingSince = $Now }
     $elapsed = $Now - $State.missingSince
-    if ($elapsed -ge $AbsentAfter -and $AllowAbsent) {
+    $State.reason = if ($elapsed -lt $AbsentAfter) { 'waiting_absence_threshold' }
+        elseif (-not $AllowAbsent) { 'directed_checks_pending' }
+        elseif ($State.misses -lt 3) { 'waiting_consistent_misses' }
+        else { 'absence_confirmed' }
+    if ($State.alerted -and $State.status -eq 'absent') { return }
+    if ($elapsed -ge $AbsentAfter -and $AllowAbsent -and $State.misses -ge 3) {
         $State.status = 'absent'
         if (-not $State.alerted) {
             $State.alerted = $true
