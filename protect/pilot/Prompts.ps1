@@ -49,7 +49,7 @@ function Read-Host([string]$Prompt) {
     $dialog.CancelButton = $cancel
     $dialog.Controls.Add($cancel)
     try {
-        if ($dialog.ShowDialog() -ne 'OK') { throw 'Identificação cancelada.' }
+        if ($dialog.ShowDialog() -ne 'OK') { throw [OperationCanceledException]::new('Identificação cancelada.') }
         return $inputField.Text
     } finally {
         $logo.Image.Dispose()

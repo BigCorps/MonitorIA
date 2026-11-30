@@ -117,7 +117,7 @@ function Add-ProtectDevices([string]$Root, [object[]]$NewDevices, [switch]$Seque
         $seen = @{}
         foreach ($device in @($existing + $NewDevices)) {
             if (-not (Same-ProtectNetwork $reference $device)) { throw 'Use a mesma rede autorizada dos aparelhos já cadastrados.' }
-            if ($seen.ContainsKey($device.mac)) { throw 'Esse aparelho já está cadastrado.' }
+            if ($seen.ContainsKey($device.mac)) { throw [InvalidOperationException]::new('Este aparelho já está cadastrado. Selecione-o na lista de aparelhos.') }
             $seen[$device.mac] = $true
             $device
         }

@@ -403,7 +403,7 @@ export default async function ProtectCentral({
       </section>}
       {show("identify") && <section className={styles.section}>
         <h2>Opções de identificação no aplicativo</h2>
-        {onboarding && hasRegisteredEquipment && <p>No Windows, selecione um aparelho e abra <strong>Configurações → Demonstrar aparelho selecionado</strong> para testar uma desconexão e um retorno antes de contratar.</p>}
+        {onboarding && hasRegisteredEquipment && <p>No Windows, selecione um aparelho e abra <strong>Testar proteção</strong> para testar uma desconexão e um retorno antes de contratar.</p>}
         <div className={styles.grid}>
           <article className={styles.card}>
             <h3>Identificar em lote</h3>

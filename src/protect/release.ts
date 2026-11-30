@@ -2,9 +2,9 @@
 type ProtectEnvironment = Record<string, string | undefined>;
 
 export const protectInstaller = {
-  version: "1.0.1",
-  url: "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/protect-windows-1.0.1-homologacao/MonitorIA-Protect-1.0.1-Setup.exe",
-  sha256: "7a7fb28e87cc28fd72326ab0fb58937ec4b198827853d874049b5a17a2ec24ed",
+  version: "1.0.2",
+  url: "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/protect-windows-1.0.2-homologacao/MonitorIA-Protect-1.0.2-Setup.exe",
+  sha256: "dc36ac0ee32079e7d273182c463a8e4e2e41961c7bb9e4101e3f35f6b682d150",
 };
 
 export function protectProductionEnabled(env: ProtectEnvironment = process.env) {
