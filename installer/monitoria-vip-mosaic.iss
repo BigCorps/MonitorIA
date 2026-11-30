@@ -58,7 +58,7 @@ var
 begin
   Result := '';
   InstallRoot := ExpandConstant('{app}');
-  if not FileExists(InstallRoot + 'MonitorIA-VIP-Mosaico.exe') then
+  if not FileExists(AddBackslash(InstallRoot) + 'MonitorIA-VIP-Mosaico.exe') then
     Exit;
   ExtractTemporaryFile('stop-vip-mosaic-for-upgrade.ps1');
   ScriptPath := ExpandConstant('{tmp}\stop-vip-mosaic-for-upgrade.ps1');
