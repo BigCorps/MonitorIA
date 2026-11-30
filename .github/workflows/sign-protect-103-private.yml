@@ -19,7 +19,7 @@ env:
 
 jobs:
   sign:
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private && github.ref == 'refs/heads/fix/protect-103'
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'push' && github.ref == 'refs/heads/fix/protect-103'
     runs-on: windows-2022
     timeout-minutes: 25
     permissions:
@@ -37,7 +37,9 @@ jobs:
           REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
-          [[ "$REPO_PRIVATE" == true ]]
+          if [[ "$REPO_PRIVATE" != true ]]; then
+            grep -Fxq "temporary-public-signing-approved $MONITORIA_SOURCE_SHA 15401974434" build-requests/protect-private-sign-103.txt
+          fi
           grep -Fxq "sign-qualified $MONITORIA_SOURCE_SHA 15401974434" build-requests/protect-private-sign-103.txt
           recovery="protect-signed-recovery-1.0.3-${MONITORIA_SOURCE_SHA:0:12}"
           gh api "repos/BigCorps/MonitorIA/releases" --paginate --jq '.[].tag_name' > release-tags
@@ -204,6 +206,7 @@ jobs:
           finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
       - name: Stage signed installer as an unpublished MonitorIA draft
+        if: github.event.repository.private
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
