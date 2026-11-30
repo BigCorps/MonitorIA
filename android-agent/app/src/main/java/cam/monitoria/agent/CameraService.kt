@@ -629,44 +629,45 @@ class CameraService:Service() {
                 val canRecord={ !BuildConfig.PDV_CHANNEL || (stillCurrent() && !emergencyMode && !supervisedThermal) }
                 val ring=if(recordingAllowed)File(noBackupFilesDir,"video-ring/$id") else null
                 val open={
-                    if(!stillCurrent())onError()
-                    else try {
-                    val source=if(rtmp!=null || playback!=null)
-                        RtmpCamera(this,rtmp,onSample,onError,
-                            sampleIntervalMs=current.window.intervalMs,
-                            onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring,playback=playback,owner=owner,shouldRecord=canRecord)
-                    else RtspCamera(this,url,onSample,onError,
-                            sampleIntervalMs=current.window.intervalMs,
-                            onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring,owner=owner,shouldRecord=canRecord)
-                    if(slot==null)current.source=source
-                    else {
-                        slot.source=source
+                    if(!stillCurrent()){
+                        onError()
+                    }else try {
+                        val source=if(rtmp!=null || playback!=null)
+                            RtmpCamera(this,rtmp,onSample,onError,
+                                sampleIntervalMs=current.window.intervalMs,
+                                onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring,playback=playback,owner=owner,shouldRecord=canRecord)
+                        else RtspCamera(this,url,onSample,onError,
+                                sampleIntervalMs=current.window.intervalMs,
+                                onSampleTimestamp=onTimestamp,shouldSample=canSample,videoRoot=ring,owner=owner,shouldRecord=canRecord)
+                        if(slot==null)current.source=source
+                        else {
+                            slot.source=source
+                            main.post {
+                                if(stillCurrent() && lanes[id]===current){
+                                    current.source=source
+                                    PdvMediaOwner.opened(slot)
+                                }else if(lanes[id]===current && current.generation==generation){
+                                    disconnect(id,SystemClock.elapsedRealtime())
+                                }
+                            }
+                        }
+                    }catch(error:Exception){
+                        if(slot!=null && error is PdvMediaCleanupIncomplete)slot.cleanupIncomplete=true
+                        val category=when {
+                            error is java.net.BindException -> "Porta RTMP em uso por outro receptor."
+                            error.message=="local_receiver_ip_changed" ->
+                                "O IP local do SK210 mudou. Confirme a rede Wi-Fi/Ethernet e o destino RTMP salvo."
+                            error.message=="local_receiver_network_missing" ->
+                                "Wi-Fi/Ethernet local indisponível. Receptor aguarda a rede voltar."
+                            else -> "Receptor de vídeo não iniciou. Confira rede, autorização e recursos do PDV."
+                        }
                         main.post {
-                            if(stillCurrent() && lanes[id]===current){
-                                current.source=source
-                                PdvMediaOwner.opened(slot)
-                            }else if(lanes[id]===current && current.generation==generation){
+                            if(lanes[id]===current && current.generation==generation){
+                                current.sourceError=category
                                 disconnect(id,SystemClock.elapsedRealtime())
                             }
                         }
                     }
-                }catch(error:Exception){
-                    if(slot!=null && error is PdvMediaCleanupIncomplete)slot.cleanupIncomplete=true
-                    val category=when {
-                        error is java.net.BindException -> "Porta RTMP em uso por outro receptor."
-                        error.message=="local_receiver_ip_changed" ->
-                            "O IP local do SK210 mudou. Confirme a rede Wi-Fi/Ethernet e o destino RTMP salvo."
-                        error.message=="local_receiver_network_missing" ->
-                            "Wi-Fi/Ethernet local indisponível. Receptor aguarda a rede voltar."
-                        else -> "Receptor de vídeo não iniciou. Confira rede, autorização e recursos do PDV."
-                    }
-                    main.post {
-                        if(lanes[id]===current && current.generation==generation){
-                            current.sourceError=category
-                            disconnect(id,SystemClock.elapsedRealtime())
-                        }
-                    }
-                }
                 }
                 if(slot==null)open() else owner.post {open()}
             }
@@ -728,8 +729,9 @@ class CameraService:Service() {
                 val releaseStarted=runCatching {source?.release()}.isSuccess
                 fun checkReleased(){
                     when {
-                        !releaseStarted || slot.cleanupIncomplete || source?.releaseFailed()==true->
+                        !releaseStarted || slot.cleanupIncomplete || source?.releaseFailed()==true -> {
                             lastMediaFailure="media_cleanup_incomplete"
+                        }
                         source==null || source.awaitReleased(0L)->PdvMediaOwner.released(slot)
                         else->owner.postDelayed({checkReleased()},2_000L)
                     }
@@ -960,159 +962,172 @@ class CameraService:Service() {
         if(!busy.compareAndSet(false,true))return
         val epoch=pdvNetwork.snapshot().generation
         io.execute {
-        Backend.setPdvPermit {!stopped && pdvNetwork.isCurrent(epoch)}
-        try {
-            if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return@execute
-            if(!BuildConfig.PDV_CHANNEL){controlStage("queue_retention");queue.quarantineExpired()}
-            val client=backend ?: return@execute
-            // Reopen the camera with a new session boundary after network
-            // recovery. The backend must distinguish the interrupted timeline.
-            if(BuildConfig.PDV_CHANNEL && !pdvNetworkReady())sessionIds.clear()
-            controlStage("config")
-            val config=client.request("/api/agent/android/config")
-            require(config.optBoolean("ok"))
-            require(kotlin.math.abs(Instant.parse(config.getString("serverTime")).toEpochMilli()-System.currentTimeMillis())<90_000) {"clock_not_synchronized"}
-            val array=config.getJSONArray("cameras");val next=(0 until array.length()).map {array.getJSONObject(it)}
-            // Lease lifetime is measured from this authenticated response on a monotonic clock.
-            val receivedAt=SystemClock.elapsedRealtime();val serverAt=Instant.parse(config.getString("serverTime")).toEpochMilli()
-            val originalDeadline=receivedAt+600_000L
-            val authorization=config.optString("captureAuthorizationExpiresAt","")
-            val deadline=if(authorization.isBlank())originalDeadline else receivedAt+
-                (Instant.parse(authorization).toEpochMilli()-serverAt).coerceIn(0L,600_000L)
-            for(camera in next){
-                val temporal=camera.optJSONObject("pdvTemporal")
-                val deadline=if(BuildConfig.PDV_CHANNEL && temporal!=null)runCatching {
-                    receivedAt+(Instant.parse(temporal.getString("expiresAt")).toEpochMilli()-serverAt).coerceIn(0,60_000)
-                }.getOrNull() else null
-                if(deadline!=null) temporal?.put("leaseDeadlineMonotonicMs",deadline)
-                else camera.remove("pdvTemporal")
-            }
-            val cap=config.getInt("maximumCameras");require(cap in 1..2 && next.size<=cap)
-            val saved=vault.read()
-            val local=saved.optJSONObject("cameras")?:JSONObject()
-            val active=next.filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&local.has(it.getString("id"))}
-            if(!BuildConfig.PDV_CHANNEL){
-                openCameraSessions(client,active,epoch)
-                main.post {
-                    configs=next;maxCameras=cap;configurationDeadline=deadline;lastConfig=receivedAt;authorizationPause=false
-                }
-            }
-            if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return@execute
-            controlStage("heartbeat")
-            if(BuildConfig.PDV_CHANNEL)lastProcessMemory=Debug.getPss()*1024L
-            val heartbeatBody=JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",if(BuildConfig.PDV_CHANNEL)pdvQueueStats.count else queue.count()).put("memoryBytes",if(BuildConfig.PDV_CHANNEL)lastProcessMemory else Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
-                .put("processRecoveryAttempts",getSharedPreferences("ui",MODE_PRIVATE).getInt("processRecoveryAttempts",0))
-                .put("controlStage",controlProgress.name())
-                .put("controlRecoveryAttempts",controlProgress.recoveryAttempts)
-                .put("lastConfigAgeSeconds",ageSeconds(receivedAt))
-                .put("lastHeartbeatAckAgeSeconds",ageSeconds(lastHeartbeatAck))
-                .put("lastEventAckAgeSeconds",ageSeconds(lastEventAck))
-                .put("consecutiveEventUploadFailures",consecutiveEventUploadFailures)
-                .put("networkGuardState",if(BuildConfig.PDV_CHANNEL)pdvNetwork.snapshot().phase.name.lowercase() else "not_applicable")
-                .put("networkGuardFailures",if(BuildConfig.PDV_CHANNEL)pdvNetwork.snapshot().failures else 0)
-                .put("networkGuardReason",if(BuildConfig.PDV_CHANNEL)pdvRestReason else "")
-                .put("cameraSourceReady",BuildConfig.PDV_CHANNEL && pdvSourceReady)
-                .put("lastMediaFailure",lastMediaFailure)
-                .put("thermalStatus",lastThermalLevel)
-                .put("supervisedThermal",supervisedThermal)
-                .put("agentCpuOneCorePercent",observedAgentCpuPercent)
-                .put("availableRamBytes",lastAvailableRamBytes)
-                .put("videoProcessingEnabled",videoEnabled())
-                .put("emergencyMode",emergencyMode)
-                .put("remoteRecoveryEnabled",remoteRecoveryEnabled())
-                .put("remoteEconomy",remoteEconomy)
-                .put("videoRecoveryAttempts",videoRecoveryAttempts)
-                .put("videoRetryInSeconds",((videoPauseUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)/1000L))
-                .put("lastInternalFailure",lastInternalFailure)
-                .put("supervisorArmed",BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this))
-                .put("supervisorAgeSeconds",if(BuildConfig.PDV_CHANNEL)RecoverySupervisorState.supervisorAgeSeconds(this) else -1L)
-                .put("detectorHealthyCount",cameraStatuses.values.count {it.optJSONObject("metadata")?.optBoolean("detectorHealthy")==true})
-                .put("detectorProcessedFrames",cameraStatuses.values.sumOf {it.optJSONObject("metadata")?.optLong("detectorProcessedFrames")?:0L})
-                .put("detectorMaxAgeSeconds",cameraStatuses.values.mapNotNull {it.optJSONObject("metadata")?.optLong("detectorAgeSeconds",-1L)}.maxOrNull()?:-1L)
-                .put("videoWorkStage",if(videoEnabled())videoProgress.name() else "operator_off")
-                .put("videoWorkBusy",videoBusy.get())
-                .put("videoWorkStageAgeSeconds",
-                    (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L)))
-            val receipt=recoveryReceipt()
-            if(receipt!=null)heartbeatBody.put("recoveryReceipt",receipt)
-            val heartbeat=client.request("/api/agent/heartbeat",heartbeatBody)
-            if(BuildConfig.PDV_CHANNEL){
-                require(heartbeat.optBoolean("ok")){"heartbeat_not_acknowledged"}
-                if(!pdvNetwork.acknowledge(epoch,SystemClock.elapsedRealtime()))return@execute
-                if(pdvNetworkReady())pdvRestReason="online"
-            }
-            if(heartbeat.optBoolean("ok")){
-                lastHeartbeatAck=SystemClock.elapsedRealtime()
-                if(BuildConfig.PDV_CHANNEL){
-                    val ack=heartbeat.optString("recoveryReceiptId","")
-                    if(receipt!=null && ack==receipt.optString("id")){
-                        val journal=getSharedPreferences("recovery-command",MODE_PRIVATE)
-                        if(journal.getString("id","")==ack)journal.edit().clear().commit()
-                    }
-                }
-            }
-            if(BuildConfig.PDV_CHANNEL){
-                if(!pdvNetworkReady() || !pdvNetwork.isCurrent(epoch))return@execute
-                openCameraSessions(client,active,epoch)
-                controlStage("queue_retention")
-                // Recovery/checkpoint I/O must never block the UI or first
-                // authenticated probe. Do not reopen while old windows close.
-                if(pendingFinalizations.isNotEmpty())return@execute
-                val now=SystemClock.elapsedRealtime()
-                val recovered=if(!pdvQueueReady)queue.recover()
-                    else if(now-lastPdvQueueRetention>=60_000L){queue.quarantineExpired();true}
-                    else true
-                if(now-lastPdvQueueRetention>=60_000L)lastPdvQueueRetention=now
-                refreshPdvQueueStats()
-                if(!pdvNetwork.isCurrent(epoch) || !pdvNetworkReady())return@execute
-                pdvQueueReady=recovered
-                main.post {
-                    if(!stopped && pdvNetworkReady() && pdvNetwork.isCurrent(epoch)){
-                        pdvLocalConfig=saved;configs=next;maxCameras=cap;configurationDeadline=deadline;lastConfig=receivedAt;authorizationPause=false
-                    }
-                }
-                handleRecoveryCommand(heartbeat.optJSONObject("recoveryCommand"),epoch)
-                if(!pdvQueueReady)return@execute
-            }
-            for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id}) {
+            Backend.setPdvPermit {!stopped && pdvNetwork.isCurrent(epoch)}
+            try {
                 if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return@execute
-                controlStage("camera_status")
-                try { client.request("/api/agent/cameras/$id/status",status) }
-                catch(_:AgentOperationForbidden) { /* Scope changed after configuration was read. */ }
-            }
-            if(stopped)return@execute
-            if(!BuildConfig.PDV_CHANNEL)drainEvents(client,epoch)
+                if(!BuildConfig.PDV_CHANNEL){controlStage("queue_retention");queue.quarantineExpired()}
+                val client=backend ?: return@execute
+                // Reopen the camera with a new session boundary after network
+                // recovery. The backend must distinguish the interrupted timeline.
+                if(BuildConfig.PDV_CHANNEL && !pdvNetworkReady())sessionIds.clear()
+                controlStage("config")
+                val config=client.request("/api/agent/android/config")
+                require(config.optBoolean("ok"))
+                require(kotlin.math.abs(Instant.parse(config.getString("serverTime")).toEpochMilli()-System.currentTimeMillis())<90_000) {"clock_not_synchronized"}
+                val array=config.getJSONArray("cameras");val next=(0 until array.length()).map {array.getJSONObject(it)}
+                // Lease lifetime is measured from this authenticated response on a monotonic clock.
+                val receivedAt=SystemClock.elapsedRealtime();val serverAt=Instant.parse(config.getString("serverTime")).toEpochMilli()
+                val originalDeadline=receivedAt+600_000L
+                val authorization=config.optString("captureAuthorizationExpiresAt","")
+                val deadline=if(authorization.isBlank())originalDeadline else receivedAt+
+                    (Instant.parse(authorization).toEpochMilli()-serverAt).coerceIn(0L,600_000L)
+                for(camera in next){
+                    val temporal=camera.optJSONObject("pdvTemporal")
+                    val deadline=if(BuildConfig.PDV_CHANNEL && temporal!=null)runCatching {
+                        receivedAt+(Instant.parse(temporal.getString("expiresAt")).toEpochMilli()-serverAt).coerceIn(0,60_000)
+                    }.getOrNull() else null
+                    if(deadline!=null) temporal?.put("leaseDeadlineMonotonicMs",deadline)
+                    else camera.remove("pdvTemporal")
+                }
+                val cap=config.getInt("maximumCameras");require(cap in 1..2 && next.size<=cap)
+                val saved=vault.read()
+                val local=saved.optJSONObject("cameras")?:JSONObject()
+                val active=next.filter {it.optBoolean("monitoringEnabled")&&it.optBoolean("monitoringAllowed")&&local.has(it.getString("id"))}
+                if(!BuildConfig.PDV_CHANNEL){
+                    openCameraSessions(client,active,epoch)
+                    main.post {
+                        configs=next;maxCameras=cap;configurationDeadline=deadline;lastConfig=receivedAt;authorizationPause=false
+                    }
+                }
+                if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return@execute
+                controlStage("heartbeat")
+                if(BuildConfig.PDV_CHANNEL)lastProcessMemory=Debug.getPss()*1024L
+                val heartbeatBody=JSONObject().put("version",BuildConfig.VERSION_NAME).put("platform","android").put("architecture",android.os.Build.SUPPORTED_ABIS.joinToString(",")).put("queuedEvents",if(BuildConfig.PDV_CHANNEL)pdvQueueStats.count else queue.count()).put("memoryBytes",if(BuildConfig.PDV_CHANNEL)lastProcessMemory else Debug.getPss()*1024L).put("diskFreeBytes",filesDir.usableSpace).put("metadata",JSONObject().put("androidPrivatePilot",BuildConfig.PDV_CHANNEL)
+                    .put("processRecoveryAttempts",getSharedPreferences("ui",MODE_PRIVATE).getInt("processRecoveryAttempts",0))
+                    .put("controlStage",controlProgress.name())
+                    .put("controlRecoveryAttempts",controlProgress.recoveryAttempts)
+                    .put("lastConfigAgeSeconds",ageSeconds(receivedAt))
+                    .put("lastHeartbeatAckAgeSeconds",ageSeconds(lastHeartbeatAck))
+                    .put("lastEventAckAgeSeconds",ageSeconds(lastEventAck))
+                    .put("consecutiveEventUploadFailures",consecutiveEventUploadFailures)
+                    .put("networkGuardState",if(BuildConfig.PDV_CHANNEL)pdvNetwork.snapshot().phase.name.lowercase() else "not_applicable")
+                    .put("networkGuardFailures",if(BuildConfig.PDV_CHANNEL)pdvNetwork.snapshot().failures else 0)
+                    .put("networkGuardReason",if(BuildConfig.PDV_CHANNEL)pdvRestReason else "")
+                    .put("cameraSourceReady",BuildConfig.PDV_CHANNEL && pdvSourceReady)
+                    .put("lastMediaFailure",lastMediaFailure)
+                    .put("thermalStatus",lastThermalLevel)
+                    .put("supervisedThermal",supervisedThermal)
+                    .put("agentCpuOneCorePercent",observedAgentCpuPercent)
+                    .put("availableRamBytes",lastAvailableRamBytes)
+                    .put("videoProcessingEnabled",videoEnabled())
+                    .put("emergencyMode",emergencyMode)
+                    .put("remoteRecoveryEnabled",remoteRecoveryEnabled())
+                    .put("remoteEconomy",remoteEconomy)
+                    .put("videoRecoveryAttempts",videoRecoveryAttempts)
+                    .put("videoRetryInSeconds",((videoPauseUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)/1000L))
+                    .put("lastInternalFailure",lastInternalFailure)
+                    .put("supervisorArmed",BuildConfig.PDV_CHANNEL && RecoverySupervisorState.armed(this))
+                    .put("supervisorAgeSeconds",if(BuildConfig.PDV_CHANNEL)RecoverySupervisorState.supervisorAgeSeconds(this) else -1L)
+                    .put("detectorHealthyCount",cameraStatuses.values.count {it.optJSONObject("metadata")?.optBoolean("detectorHealthy")==true})
+                    .put("detectorProcessedFrames",cameraStatuses.values.sumOf {it.optJSONObject("metadata")?.optLong("detectorProcessedFrames")?:0L})
+                    .put("detectorMaxAgeSeconds",cameraStatuses.values.mapNotNull {it.optJSONObject("metadata")?.optLong("detectorAgeSeconds",-1L)}.maxOrNull()?:-1L)
+                    .put("videoWorkStage",if(videoEnabled())videoProgress.name() else "operator_off")
+                    .put("videoWorkBusy",videoBusy.get())
+                    .put("videoWorkStageAgeSeconds",
+                        (videoProgress.ageMs(SystemClock.elapsedRealtime())/1000L).coerceAtMost(3600L)))
+                val receipt=recoveryReceipt()
+                if(receipt!=null)heartbeatBody.put("recoveryReceipt",receipt)
+                val heartbeat=client.request("/api/agent/heartbeat",heartbeatBody)
+                if(BuildConfig.PDV_CHANNEL){
+                    require(heartbeat.optBoolean("ok")){"heartbeat_not_acknowledged"}
+                    if(!pdvNetwork.acknowledge(epoch,SystemClock.elapsedRealtime()))return@execute
+                    if(pdvNetworkReady())pdvRestReason="online"
+                }
+                if(heartbeat.optBoolean("ok")){
+                    lastHeartbeatAck=SystemClock.elapsedRealtime()
+                    if(BuildConfig.PDV_CHANNEL){
+                        val ack=heartbeat.optString("recoveryReceiptId","")
+                        if(receipt!=null && ack==receipt.optString("id")){
+                            val journal=getSharedPreferences("recovery-command",MODE_PRIVATE)
+                            if(journal.getString("id","")==ack)journal.edit().clear().commit()
+                        }
+                    }
+                }
+                if(BuildConfig.PDV_CHANNEL){
+                    if(!pdvNetworkReady() || !pdvNetwork.isCurrent(epoch))return@execute
+                    openCameraSessions(client,active,epoch)
+                    controlStage("queue_retention")
+                    // Recovery/checkpoint I/O must never block the UI or first
+                    // authenticated probe. Do not reopen while old windows close.
+                    if(pendingFinalizations.isNotEmpty())return@execute
+                    val now=SystemClock.elapsedRealtime()
+                    val recovered=if(!pdvQueueReady)queue.recover()
+                        else if(now-lastPdvQueueRetention>=60_000L){queue.quarantineExpired();true}
+                        else true
+                    if(now-lastPdvQueueRetention>=60_000L)lastPdvQueueRetention=now
+                    refreshPdvQueueStats()
+                    if(!pdvNetwork.isCurrent(epoch) || !pdvNetworkReady())return@execute
+                    pdvQueueReady=recovered
+                    main.post {
+                        if(!stopped && pdvNetworkReady() && pdvNetwork.isCurrent(epoch)){
+                            pdvLocalConfig=saved;configs=next;maxCameras=cap;configurationDeadline=deadline;lastConfig=receivedAt;authorizationPause=false
+                        }
+                    }
+                    handleRecoveryCommand(heartbeat.optJSONObject("recoveryCommand"),epoch)
+                    if(!pdvQueueReady)return@execute
+                }
+                for((id,status)in cameraStatuses)if(next.any {it.getString("id")==id}) {
+                    if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return@execute
+                    controlStage("camera_status")
+                    try { client.request("/api/agent/cameras/$id/status",status) }
+                    catch(_:AgentOperationForbidden) { /* Scope changed after configuration was read. */ }
+                }
+                if(stopped)return@execute
+                if(!BuildConfig.PDV_CHANNEL)drainEvents(client,epoch)
 
-        }catch(_:SecurityException){
-            sessionIds.clear()
-            if(BuildConfig.PDV_CHANNEL)enterPdvNetworkRest("authorization",epoch,SystemClock.elapsedRealtime())
-            else main.post {authorizationPause=true;stopLanes();state("Autorização suspensa. Fila preservada.")}
-        }
-        catch(e:Exception){
-            if(BuildConfig.PDV_CHANNEL){
-                val stage=controlProgress.name()
-                if(stage=="config" || stage=="heartbeat" || stage=="camera_session" || stage=="camera_status" || e is java.io.IOException)
-                    enterPdvNetworkRest("control_"+stage,epoch,SystemClock.elapsedRealtime())
-                else {pdvQueueReady=false;lastInternalFailure="control_"+stage}
+            }catch(_:SecurityException){
+                sessionIds.clear()
+                if(BuildConfig.PDV_CHANNEL)enterPdvNetworkRest("authorization",epoch,SystemClock.elapsedRealtime())
+                else main.post {authorizationPause=true;stopLanes();state("Autorização suspensa. Fila preservada.")}
             }
-            main.post {state("Conexão ou fila indisponível. Caixa protegido; evidências preservadas.")}
+            catch(e:Exception){
+                if(BuildConfig.PDV_CHANNEL){
+                    val stage=controlProgress.name()
+                    if(stage=="config" || stage=="heartbeat" || stage=="camera_session" || stage=="camera_status" || e is java.io.IOException)
+                        enterPdvNetworkRest("control_"+stage,epoch,SystemClock.elapsedRealtime())
+                    else {pdvQueueReady=false;lastInternalFailure="control_"+stage}
+                }
+                main.post {state("Conexão ou fila indisponível. Caixa protegido; evidências preservadas.")}
+            }
+            finally {
+                Backend.setPdvPermit(null)
+                controlStage("idle")
+                busy.set(false)
+            }
         }
-        finally{Backend.setPdvPermit(null);controlStage("idle");busy.set(false)} }
     }
+
     private fun openCameraSessions(client:AgentTransport,active:List<JSONObject>,epoch:Long){
         sessionIds.keys.retainAll(active.map {it.getString("id")}.toSet())
-            for(camera in active){val id=camera.getString("id")
-                if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return
-                try {
-                    if(!sessionIds.containsKey(id)){
-                        controlStage("camera_session")
-                        val session=client.request("/api/agent/cameras/$id/session",JSONObject().put("action","start").put("metadata",JSONObject().put("platform","android").put("version",BuildConfig.VERSION_NAME)))
-                        if(BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch))return
-                        val sessionId=session.getString("sessionId");require(session.optBoolean("ok")&&sessionId.matches(Regex("[a-fA-F0-9-]{36}")));sessionIds[id]=sessionId
-                    }
-                    camera.put("captureSessionId",sessionIds.getValue(id))
-                } catch(_:AgentOperationForbidden) { sessionIds.remove(id) }
+        for(camera in active){
+            val id=camera.getString("id")
+            if(stopped || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)))return
+            try {
+                if(!sessionIds.containsKey(id)){
+                    controlStage("camera_session")
+                    val metadata=JSONObject().put("platform","android").put("version",BuildConfig.VERSION_NAME)
+                    val action=JSONObject().put("action","start").put("metadata",metadata)
+                    val session=client.request("/api/agent/cameras/$id/session",action)
+                    if(BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch))return
+                    val sessionId=session.getString("sessionId")
+                    require(session.optBoolean("ok") && sessionId.matches(Regex("[a-fA-F0-9-]{36}")))
+                    sessionIds[id]=sessionId
+                }
+                camera.put("captureSessionId",sessionIds.getValue(id))
+            }catch(_:AgentOperationForbidden){
+                sessionIds.remove(id)
             }
+        }
     }
 
     private fun uploadEvents(){
@@ -1135,60 +1150,60 @@ class CameraService:Service() {
     }
 
     private fun drainEvents(client:AgentTransport,epoch:Long){
-            // Up to 3 bounded uploads per poll (>5 temporal windows/min for ONE authorized PDV camera).
-            // Failed requests retain their own backoff; a slow request cannot start an unbounded drain.
-            val drainStarted=SystemClock.elapsedRealtime()
-            for(attempt in 0 until (if(BuildConfig.PDV_CHANNEL)1 else 3)){
-                if(stopped || !pdvNetworkReady() || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)) || SystemClock.elapsedRealtime()-drainStarted>10_000)break
-                if(!BuildConfig.PDV_CHANNEL)controlStage("event_queue")
-                var item=queue.next(includePdv=false,preferRecent=BuildConfig.PDV_CHANNEL) ?:break
-                // Motion thumbnails (320x180) are only for local detection.
-                // Before first HTTP send, upgrade the three evidence images
-                // from finalized original-H264 MP4 segments, atomically.
-                // A short delay lets the active segment close; after 35s use
-                // the durable original rather than lose an event.
-                if(item.kind=="event" && item.attempt==0){
-                    val age=System.currentTimeMillis()-item.created
-                    val enhancement=eventEnrichment?.takeIf {it.id==item.id}
-                    val mayEnrich=mayProcessVideo() && !supervisedThermal
-                    if(enhancement?.result?.isDone==true){
-                        eventEnrichment=null
-                        val enhanced=enhancement.result.getNow(null)
-                        if(enhanced!=null)item=queue.upgradeUnsentEvent(item,enhanced)?:item
-                    }else if(mayEnrich && age in 0..7_999){
-                        queue.deferUnsentEvent(item,8_000)
-                        continue
-                    }else if(mayEnrich && age in 8_000..35_000 &&
-                        (enhancement!=null || startEventEnrichment(item))){
-                        queue.deferUnsentEvent(item,8_000)
-                        continue
-                    }else if(enhancement!=null){
-                        enhancement.result.cancel(false)
-                        eventEnrichment=null
-                    }
-                }
-                if(item.created>System.currentTimeMillis()-(if(item.kind=="pdv")86400_000L else 7L*86400*1000)){
-                    if(!BuildConfig.PDV_CHANNEL)controlStage("event_upload")
-                    if(BuildConfig.PDV_CHANNEL && (!networkUploadAllowed(epoch) || !queue.beginDelivery(item,protectPdv=true)))break
-                    try{
-                        if(queue.acknowledge(item,client.upload(item))){
-                            lastEventAck=SystemClock.elapsedRealtime()
-                            consecutiveEventUploadFailures=0
-                        }else{
-                            consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
-                            // A rejected item is not a lost link. Back off this
-                            // immutable receipt without pausing fresh capture.
-                            if(!BuildConfig.PDV_CHANNEL)queue.retry(item)
-                        }
-                    }catch(e:SecurityException){throw e}
-                    catch(e:Exception){
-                        consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
-                        if(!BuildConfig.PDV_CHANNEL)queue.retry(item)
-                        if(BuildConfig.PDV_CHANNEL && e is java.io.IOException)
-                            enterPdvNetworkRest("event_transport",epoch,SystemClock.elapsedRealtime())
-                    }
+        // PDV sends one event per cycle on its own worker. The conventional
+        // channel keeps its existing bounded control-loop drain.
+        val drainStarted=SystemClock.elapsedRealtime()
+        for(attempt in 0 until (if(BuildConfig.PDV_CHANNEL)1 else 3)){
+            if(stopped || !pdvNetworkReady() || (BuildConfig.PDV_CHANNEL && !pdvNetwork.isCurrent(epoch)) || SystemClock.elapsedRealtime()-drainStarted>10_000)break
+            if(!BuildConfig.PDV_CHANNEL)controlStage("event_queue")
+            var item=queue.next(includePdv=false,preferRecent=BuildConfig.PDV_CHANNEL) ?:break
+            // Motion thumbnails (320x180) are only for local detection.
+            // Before first HTTP send, upgrade the three evidence images
+            // from finalized original-H264 MP4 segments, atomically.
+            // A short delay lets the active segment close; after 35s use
+            // the durable original rather than lose an event.
+            if(item.kind=="event" && item.attempt==0){
+                val age=System.currentTimeMillis()-item.created
+                val enhancement=eventEnrichment?.takeIf {it.id==item.id}
+                val mayEnrich=mayProcessVideo() && !supervisedThermal
+                if(enhancement?.result?.isDone==true){
+                    eventEnrichment=null
+                    val enhanced=enhancement.result.getNow(null)
+                    if(enhanced!=null)item=queue.upgradeUnsentEvent(item,enhanced)?:item
+                }else if(mayEnrich && age in 0..7_999){
+                    queue.deferUnsentEvent(item,8_000)
+                    continue
+                }else if(mayEnrich && age in 8_000..35_000 &&
+                    (enhancement!=null || startEventEnrichment(item))){
+                    queue.deferUnsentEvent(item,8_000)
+                    continue
+                }else if(enhancement!=null){
+                    enhancement.result.cancel(false)
+                    eventEnrichment=null
                 }
             }
+            if(item.created>System.currentTimeMillis()-(if(item.kind=="pdv")86400_000L else 7L*86400*1000)){
+                if(!BuildConfig.PDV_CHANNEL)controlStage("event_upload")
+                if(BuildConfig.PDV_CHANNEL && (!networkUploadAllowed(epoch) || !queue.beginDelivery(item,protectPdv=true)))break
+                try{
+                    if(queue.acknowledge(item,client.upload(item))){
+                        lastEventAck=SystemClock.elapsedRealtime()
+                        consecutiveEventUploadFailures=0
+                    }else{
+                        consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
+                        // A rejected item is not a lost link. Back off this
+                        // immutable receipt without pausing fresh capture.
+                        if(!BuildConfig.PDV_CHANNEL)queue.retry(item)
+                    }
+                }catch(e:SecurityException){throw e}
+                catch(e:Exception){
+                    consecutiveEventUploadFailures=(consecutiveEventUploadFailures+1).coerceAtMost(1000000)
+                    if(!BuildConfig.PDV_CHANNEL)queue.retry(item)
+                    if(BuildConfig.PDV_CHANNEL && e is java.io.IOException)
+                        enterPdvNetworkRest("event_transport",epoch,SystemClock.elapsedRealtime())
+                }
+            }
+        }
     }
 
     private fun closeRemoteSessions(){
