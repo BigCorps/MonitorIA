@@ -82,7 +82,8 @@ async function pair(request, reply) {
 
 async function configure(request, reply, session) {
   const localCapture = session.capture;
-  const settings = request.url === "/configuration";
+  const statusOnly = request.url === "/pairing-status";
+  const settings = statusOnly || request.url === "/configuration";
   if (session.registering) { reply.writeHead(429).end(); return; }
   if (!settings && request.headers["content-type"] !== "application/json") {
     reply.writeHead(415).end(); return;
@@ -101,7 +102,14 @@ async function configure(request, reply, session) {
     const client = await installation();
     const body = settings ? null : JSON.parse(Buffer.concat(chunks).toString("utf8"));
     let data;
-    if (request.url === "/start-fixed-mosaic") {
+    if (statusOnly) {
+      try {
+        await client.configuration();
+        data = { paired: true, configurationAvailable: true };
+      } catch {
+        data = { paired: await client.pairingStatus(), configurationAvailable: false };
+      }
+    } else if (request.url === "/start-fixed-mosaic") {
       if (!localCapture || !path.isAbsolute(process.env.MONITORIA_VIP_FFMPEG || "") ||
           !path.isAbsolute(process.env.MONITORIA_VIP_FFPROBE || "") ||
           body?.approved !== true || !Number.isSafeInteger(body.generation) || !Number.isSafeInteger(body.sequence)) {
@@ -198,7 +206,7 @@ const server = createServer((request, response) => {
   const sameOrigin = request.headers.origin === `http://${host}` && request.headers["sec-fetch-site"] === "same-origin";
   const captureRoute = ["/start-capture", "/capture-preview", "/capture-state"].includes(request.url);
   if (request.method === "POST" && (captureRoute ||
-      ["/pair-installation", "/local-ocr", "/configuration", "/register-layout", "/read-layout", "/start-fixed-mosaic", "/fixed-mosaic-status", "/stop-fixed-mosaic", "/open-mosaic-group"].includes(request.url))) {
+      ["/pair-installation", "/local-ocr", "/pairing-status", "/configuration", "/register-layout", "/read-layout", "/start-fixed-mosaic", "/fixed-mosaic-status", "/stop-fixed-mosaic", "/open-mosaic-group"].includes(request.url))) {
     const key = request.headers["x-monitoria-editor-key"];
     let session;
     if (sameOrigin && typeof key === "string" && /^[A-Za-z0-9_-]{43}$/.test(key)) {

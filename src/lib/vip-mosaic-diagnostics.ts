@@ -9,7 +9,7 @@ const id = z.string().uuid();
 const tileReason = z.enum(["label_conflict", "competing_source", "ambiguous_source", "reference_distance", "insufficient_texture"]);
 const distance = z.number().nonnegative().finite().nullable();
 const diagnosticReport = z.object({
-  version: z.enum(["1.0.0-rc.4", "1.0.0-rc.5"]), groupId: id, revision: id,
+  version: z.enum(["1.0.0-rc.4", "1.0.0-rc.5", "1.0.0-rc.6"]), groupId: id, revision: id,
   observing: z.boolean(), revoked: z.boolean(), reconfirm: z.boolean(),
   suspensionReason: z.enum(["geometry", "administrative_screen", "all_tiles_uncertain"]).optional(),
   tileSuspensionReasons: z.record(id, tileReason).optional(),

@@ -38,12 +38,38 @@ export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
     }
     if (needsPairing) {
       setup.hidden = true;
-      input.focus();
-      void fetch("/configuration", {
-        method: "POST",
-        headers: { "X-MonitorIA-Editor-Key": key },
-        signal: AbortSignal.timeout(5000),
-      }).then((response) => { if (response.ok && setup.hidden) showEditor(); }).catch(() => undefined);
+      form.hidden = true;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Verificar disponibilidade";
+      retry.hidden = true;
+      message.after(retry);
+      async function verifyPairing() {
+        retry.disabled = true;
+        message.textContent = "Verificando a instalação…";
+        try {
+          const response = await fetch("/pairing-status", {
+            method: "POST", headers: { "X-MonitorIA-Editor-Key": key! },
+            signal: AbortSignal.timeout(35_000),
+          });
+          if (!response.ok) throw new Error();
+          const state = await response.json();
+          if (state.configurationAvailable === true) { showEditor(); return; }
+          if (state.paired === false) {
+            form.hidden = false;
+            message.textContent = "";
+            retry.hidden = true;
+            input.focus();
+            return;
+          }
+          message.textContent = "Esta instalação já está pareada. O período de teste pode ter terminado ou a autorização está temporariamente indisponível. Confira o painel VIP e tente novamente.";
+        } catch {
+          message.textContent = "Não foi possível verificar a instalação. Confira a conexão e tente novamente.";
+        } finally { retry.disabled = false; }
+        retry.hidden = false;
+      }
+      retry.addEventListener("click", () => { void verifyPairing(); });
+      void verifyPairing();
     }
     form.addEventListener("submit", async (event) => {
       event.preventDefault();

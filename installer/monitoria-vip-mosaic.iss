@@ -8,10 +8,10 @@
 [Setup]
 AppId={{AC2F139F-C074-41DE-BB24-AD4214D979AF}
 AppName=MonitorIA VIP Mosaico
-AppVersion=1.0.0-rc.5
+AppVersion=1.0.0-rc.6
 AppPublisher=MonitorIA
-VersionInfoVersion=1.0.0.5
-VersionInfoProductVersion=1.0.0.5
+VersionInfoVersion=1.0.0.6
+VersionInfoProductVersion=1.0.0.6
 DefaultDirName={localappdata}\Programs\MonitorIA-VIP-Mosaico
 DefaultGroupName=MonitorIA VIP Mosaico
 PrivilegesRequired=lowest
@@ -35,6 +35,7 @@ SignedUninstaller=yes
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Files]
+Source: "stop-vip-mosaic-for-upgrade.ps1"; Flags: dontcopy
 Source: "{#VipPayload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Tasks]
@@ -47,3 +48,24 @@ Name: "{group}\Desinstalar MonitorIA VIP Mosaico"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; Description: "Abrir a MonitorIA VIP Mosaico"; Flags: postinstall nowait skipifsilent
+
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExitCode: Integer;
+  InstallRoot, PowerShellPath, ScriptPath: String;
+begin
+  Result := '';
+  InstallRoot := ExpandConstant('{app}');
+  if not FileExists(InstallRoot + 'MonitorIA-VIP-Mosaico.exe') then
+    Exit;
+  ExtractTemporaryFile('stop-vip-mosaic-for-upgrade.ps1');
+  ScriptPath := ExpandConstant('{tmp}\stop-vip-mosaic-for-upgrade.ps1');
+  PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  if not Exec(PowerShellPath, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ScriptPath + '" -InstallRoot "' + InstallRoot + '"', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+    Result := 'Não foi possível encerrar os processos da MonitorIA VIP Mosaico.'
+  else if ExitCode <> 0 then
+    Result := 'Feche a MonitorIA VIP Mosaico e tente a atualização novamente.';
+end;

@@ -9,6 +9,7 @@ const KEY_ID = /^[0-9a-f]{64}$/;
 const PATHS = {
   pair: "/api/agent/vip-mosaic/pair",
   groups: "/api/agent/vip-mosaic/groups",
+  pairingStatus: "/api/agent/vip-mosaic/pairing-status",
   configuration: "/api/agent/vip-mosaic/configuration",
   evidence: "/api/agent/vip-mosaic/evidence",
   publication: "/api/agent/vip-mosaic/publication",
@@ -128,6 +129,12 @@ export class VipMosaicInstallation {
     }
     const reply = await this.request("groups", { groupId, revision, previousRevision, cameraIds });
     if (reply.groupId !== groupId || reply.revision !== revision) throw new Error("invalid_vip_group_response");
+  }
+
+  async pairingStatus() {
+    const result = await this.request("pairingStatus");
+    if (typeof result.paired !== "boolean") throw new Error("invalid_vip_pairing_status");
+    return result.paired;
   }
 
   async configuration(): Promise<VipMosaicConfiguration> {

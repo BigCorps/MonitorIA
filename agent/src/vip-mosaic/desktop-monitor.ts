@@ -224,7 +224,7 @@ export async function startFixedMosaicDesktop(options: {
       const cpu = process.cpuUsage();
       const disk = await statfs(root).catch(() => null);
       await installation.reportDiagnostics({
-        ...recording, version: "1.0.0-rc.5", groupId: draft.groupId, revision: draft.revision,
+        ...recording, version: "1.0.0-rc.6", groupId: draft.groupId, revision: draft.revision,
         observing, revoked, reconfirm: fixed.state().reconfirm, suspensionReason: fixed.state().suspensionReason,
         tileSuspensionReasons: fixed.state().tileSuspensionReasons, tileMetrics: fixed.state().tileMetrics, gpu: options.gpu!(),
         received, processed, dropped, pendingBatches: (await queue.list()).length,
