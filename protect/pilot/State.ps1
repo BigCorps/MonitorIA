@@ -20,7 +20,7 @@ function Find-ProtectBatchCandidates($Before, $Disconnected, $Returned, $Confirm
     }
 }
 
-function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [int]$AbsentAfter = 60) {
+function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [int]$AbsentAfter = 60, [bool]$AllowAbsent = $true) {
     if (-not $Healthy) {
         $State.status = 'unknown'
         $State.missingSince = $null
@@ -44,7 +44,7 @@ function Update-ProtectState($State, [bool]$Healthy, [bool]$Seen, [int]$Now, [in
     $State.hits = 0
     if ($null -eq $State.missingSince) { $State.missingSince = $Now }
     $elapsed = $Now - $State.missingSince
-    if ($elapsed -ge $AbsentAfter) {
+    if ($elapsed -ge $AbsentAfter -and $AllowAbsent) {
         $State.status = 'absent'
         if (-not $State.alerted) {
             $State.alerted = $true
