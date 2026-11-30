@@ -276,9 +276,9 @@ if ($Mode -eq 'Demo') {
             elapsedSeconds = [int]$watch.Elapsed.TotalSeconds
             attemptsRemaining = $attemptsRemaining
             routerConfirmed = $healthy
-            discovery = if ($sample) { $sample.scan }
-            presence = if ($Device -and $details) { $details[$Device] }
-            sessionElapsedSeconds = if ($sessionId) { [int]($watch.Elapsed.TotalSeconds - $sessionStarted) }
+            discovery = $(if ($sample) { $sample.scan })
+            presence = $(if ($Device -and $details) { $details[$Device] })
+            sessionElapsedSeconds = $(if ($sessionId) { [int]($watch.Elapsed.TotalSeconds - $sessionStarted) })
         }
         Add-Content -LiteralPath $demoPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
     }
@@ -327,7 +327,7 @@ if ($Mode -eq 'Demo') {
                 }
                 if ($transition -eq 'returned' -and $remaining.ContainsKey($id)) { $remaining.Remove($id) }
                 $details[$id] = @{
-                    missingSeconds = if ($null -ne $state.missingSince) { $clock - $state.missingSince }
+                    missingSeconds = $(if ($null -ne $state.missingSince) { $clock - $state.missingSince })
                     reason = $state.reason; pendingReason = $sample.pending[$device.mac]
                 }
                 $visual[$id] = if ($id -in $tested -and -not $remaining.ContainsKey($id)) { 'returned' } else { $state.status }
@@ -845,7 +845,7 @@ try {
                 lastDetection = $state.lastDetection
                 missingAt = $missingAt
                 evidence = $evidence; reason = $state.reason
-                pendingReason = if ($sample) { $sample.pending[$device.mac] }
+                pendingReason = $(if ($sample) { $sample.pending[$device.mac] })
             }
         })
         if (-not $commercialApi -and $backendCheck -and $backendCheck.IsCompleted) {
@@ -881,7 +881,7 @@ try {
                 [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long][Math]::Floor($leaseUntil - $watch.Elapsed.TotalSeconds)
             })
             schemaVersion = 2; devices = $results; backend = $backend; router = $routerState
-            rediscovery = if ($sample) { $sample.scan }
+            rediscovery = $(if ($sample) { $sample.scan })
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         } $statusFile
         $previous = $null
