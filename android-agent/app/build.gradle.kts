@@ -11,8 +11,8 @@ android {
         applicationId = if (conventional) "cam.monitoria.agent" else "cam.monitoria.agent.privatepilot"
         minSdk = 33
         targetSdk = 35
-        versionCode = if (conventional) 2 else 24
-        versionName = if (conventional) "0.3.1" else "0.2.22-private"
+        versionCode = if (conventional) 2 else 25
+        versionName = if (conventional) "0.3.1" else "0.2.23-private"
         buildConfigField("boolean", "PDV_CHANNEL", (!conventional).toString())
         manifestPlaceholders["monitoriaAppLabel"] = if (conventional) "MonitorIA Android" else "MonitorIA Agent Android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

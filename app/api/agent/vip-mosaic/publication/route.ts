@@ -1,3 +1,4 @@
+import { isVipMosaicOperationalReady } from "@/src/lib/vip-mosaic-operational-settings";
 import { after } from "next/server";
 import { drainVipMosaicOperationalDelivery } from "@/src/lib/vip-mosaic-operational-server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
   const db = createAdminClient();
   return publishVipMosaicMedia(request, {
     async key(agentId) {
+      if (!isVipMosaicOperationalReady(agentId)) return null;
       const { data, error } = await db.from("agent_installation_keys").select("key_id,public_key_pem").eq("agent_id", agentId).maybeSingle();
       return error || !data ? null : { agentId, keyId: String(data.key_id), publicKeyPem: String(data.public_key_pem) };
     },

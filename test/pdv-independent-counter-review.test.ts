@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {selectCounterReviewIndices,corroborateCounterReview} from "../src/pdv-legal/counter-review-selection";
+const frames=Array.from({length:64},(_,i)=>({evidenceId:"f"+i,offsetMs:i*1900,sha256:"h"+i,score:i>=25&&i<=32?100:0}));
+test("sample selects peak inventory window and bounded temporal anchors",()=>{
+ const selected=selectCounterReviewIndices(frames);
+ assert.equal(selected.length,12);assert.equal(selected[0],0);assert.equal(selected.at(-1),63);assert.ok(selected.filter(i=>i>=25&&i<=32).length>=2);
+});
+const s=(frameNumber:number,visibleItems:number,confidence=.92)=>({frameNumber,visibleItems,confidence,groups:[{kind:"bottle_or_can",count:visibleItems}]});
+test("11 distinct visible cans corroborated: no grouping or adding frames",()=>{
+ const r=corroborateCounterReview([s(1,8),s(2,11),s(3,11),s(4,7)],frames.slice(0,4));assert.equal(r.count,11);
+});
+test("single frame, repeated citation, identical source, bad totals, and low confidence fail closed",()=>{
+ const subset=frames.slice(0,4);
+ assert.equal(corroborateCounterReview([s(1,11)],subset).count,null);
+ assert.equal(corroborateCounterReview([s(1,11),s(1,11)],subset).count,null);
+ assert.equal(corroborateCounterReview([s(1,11),s(2,11)],[subset[0]!,{...subset[1]!,sha256:subset[0]!.sha256}]).count,null);
+ assert.equal(corroborateCounterReview([s(1,11,.7),s(2,11)],subset).count,null);
+ assert.equal(corroborateCounterReview([{...s(1,11),groups:[{kind:"bottle_or_can",count:10}]},s(2,11)],subset).count,null);
+});

@@ -1,3 +1,4 @@
+import { isVipMosaicOperationalReady } from "@/src/lib/vip-mosaic-operational-settings";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -79,7 +80,17 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
     const { data: group } = agent ? await db.from("vip_mosaic_groups").select("id")
       .eq("organization_id", organization.id).eq("agent_id", agent.id)
       .eq("active", true).limit(1).maybeSingle() : { data: null };
-    return <MosaicInstallation organization={organization.name} paired={!!agent} configured={!!group} />;
+    const [{ data: trial }, query] = await Promise.all([
+      db.from("trial_runs").select("status,capture_ends_at")
+        .eq("organization_id", organization.id).eq("vip_project_id", project.id).maybeSingle(),
+      searchParams,
+    ]);
+    const deadline = trial?.capture_ends_at ?? null;
+    const canStart = !!group && !!agent && isVipMosaicOperationalReady(String(agent.id)) &&
+      (trial?.status === "draft" || trial?.status === "ready") &&
+      Date.parse(mosaic.endsAt) >= Date.now() + 60 * 60_000;
+    return <MosaicInstallation organization={organization.name} paired={!!agent} groupId={group?.id ?? null}
+      canStart={canStart} deadline={deadline} error={typeof query.error === "string" ? query.error : undefined} />;
   }
 
   await ensureSalesTrialForOrganization(user, organization.id);

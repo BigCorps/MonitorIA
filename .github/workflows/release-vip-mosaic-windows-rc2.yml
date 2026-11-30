@@ -135,6 +135,13 @@ jobs:
           command: --version
           environment_name: PROD
 
+      - name: Check interactive Windows desktop before signing
+        if: inputs.preflight_only == false
+        run: |
+          if (![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
+            throw 'RC.2 validation requires a signing runner in an unlocked interactive Windows session.'
+          }
+
       - name: Sign and test the independent installer
         if: inputs.preflight_only == false && inputs.recovery_run_id == ''
         env:
@@ -282,8 +289,51 @@ jobs:
           $setup = Join-Path $env:VIP_RC_WORK 'release/MonitorIA-VIP-Setup.exe'
           $quiet = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
           $setupSignature = Get-AuthenticodeSignature -LiteralPath $setup
-          $server = $null
-          $stderrTask = $null
+          $desktop = $null
+          $family = [Collections.Generic.HashSet[int]]::new()
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class VipVisibleWindows {
+              private delegate bool Callback(IntPtr h, IntPtr parameter);
+              [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr parameter);
+              [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+              [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder text, int count);
+              public sealed class Entry {
+                  public IntPtr Handle;
+                  public int ProcessId;
+                  public string ClassName;
+              }
+              public static Entry[] List() {
+                  var windows = new List<Entry>();
+                  EnumWindows((h, ignored) => {
+                      if (IsWindowVisible(h)) {
+                          int pid;
+                          var name = new StringBuilder(256);
+                          GetWindowThreadProcessId(h, out pid);
+                          GetClassName(h, name, name.Capacity);
+                          windows.Add(new Entry { Handle = h, ProcessId = pid, ClassName = name.ToString() });
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return windows.ToArray();
+              }
+          }
+          '@
+          function Update-VipProcessTree {
+            $rows = @(Get-CimInstance Win32_Process -Filter "SessionId = $session" -Property ProcessId,ParentProcessId,Name,SessionId)
+            do {
+              $previousCount = $family.Count
+              foreach ($row in $rows) {
+                if ($family.Contains([int]$row.ParentProcessId)) { $null = $family.Add([int]$row.ProcessId) }
+              }
+            } while ($family.Count -ne $previousCount)
+            return $rows
+          }
           function Find-SignedUninstaller {
             if (!(Test-Path -LiteralPath $install -PathType Container)) { return }
             $files = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
@@ -310,58 +360,64 @@ jobs:
             }
             $pilot = Get-Content -LiteralPath (Join-Path $runtime pilot.json) -Raw | ConvertFrom-Json
             if ($pilot.backend -cne $env:VIP_PILOT_ORIGIN) { throw 'Unexpected installed backend origin.' }
-            $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $runtime node.exe))
-            $start.ArgumentList.Add((Join-Path $runtime server.mjs))
+            $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+            $start = [Diagnostics.ProcessStartInfo]::new($launcher)
+            $start.WorkingDirectory = $install
             $start.UseShellExecute = $false
-            $start.CreateNoWindow = $true
-            $start.RedirectStandardOutput = $true
-            $start.RedirectStandardError = $true
-            $start.Environment.Clear()
-            $variables = @{
-              SystemRoot = $env:SystemRoot
-              LOCALAPPDATA = $env:LOCALAPPDATA
-              TEMP = $env:TEMP
-              MONITORIA_VIP_PACKAGED = '1'
-              MONITORIA_VIP_EDITOR_PAIRING_ORIGIN = $pilot.backend
-              MONITORIA_VIP_CAPTURE_EXECUTABLE = Join-Path $tools 'MonitorIA-VIP-CapturePreview.exe'
-              MONITORIA_VIP_FFMPEG = Join-Path $tools ffmpeg.exe
-              MONITORIA_VIP_FFPROBE = Join-Path $tools ffprobe.exe
-              MONITORIA_VIP_OCR_EXECUTABLE = Join-Path $tools 'ocr/tesseract.exe'
-              MONITORIA_VIP_OCR_LANGUAGE = 'por+eng'
-              TESSDATA_PREFIX = $data
-            }
-            foreach ($entry in $variables.GetEnumerator()) { $start.Environment[$entry.Key] = [string]$entry.Value }
-            $server = [Diagnostics.Process]::Start($start)
-            $stderrTask = $server.StandardError.ReadToEndAsync()
+            $profile = Join-Path $env:VIP_RC_WORK 'smoke-profile'
+            New-Item -ItemType Directory -Path $profile | Out-Null
+            $start.Environment['LOCALAPPDATA'] = $profile
+            $baseline = @([VipVisibleWindows]::List() | ForEach-Object Handle)
+            $desktop = [Diagnostics.Process]::Start($start)
+            $null = $family.Add($desktop.Id)
             $timer = [Diagnostics.Stopwatch]::StartNew()
-            $line = $server.StandardOutput.ReadLineAsync()
-            $address = $null
-            while ($timer.ElapsedMilliseconds -lt 30000 -and !$server.HasExited) {
-              if ($line.Wait(200)) {
-                $value = $line.GetAwaiter().GetResult()
-                if ($null -eq $value) { break }
-                if (![string]::IsNullOrWhiteSpace($value)) { $address = $value; break }
-                $line = $server.StandardOutput.ReadLineAsync()
+            $visibleSince = $null
+            $verified = $false
+            $descendants = [Windows.Automation.TreeScope]::Descendants
+            $pairButton = [Windows.Automation.AndCondition]::new(
+              [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Parear'),
+              [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button))
+            $codeInput = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsPasswordProperty, $true)
+            while ($timer.ElapsedMilliseconds -lt 45000) {
+              if ($desktop.HasExited) { throw "VIP launcher exited early. exit=$($desktop.ExitCode)" }
+              $processes = @(Update-VipProcessTree)
+              $nodes = @($processes | Where-Object { $_.Name -eq 'node.exe' -and $family.Contains([int]$_.ProcessId) } | ForEach-Object ProcessId)
+              $edges = @($processes | Where-Object { $_.Name -eq 'msedge.exe' -and $family.Contains([int]$_.ProcessId) } | ForEach-Object ProcessId)
+              $pairing = $false
+              foreach ($window in [VipVisibleWindows]::List()) {
+                if ($window.ProcessId -in $nodes -or ($window.Handle -notin $baseline -and
+                    $window.ClassName -in @('ConsoleWindowClass','CASCADIA_HOSTING_WINDOW_CLASS'))) {
+                  throw 'VIP startup exposed a Node or console window.'
+                }
+                if ($window.ProcessId -notin $edges -or $window.Handle -in $baseline) { continue }
+                try {
+                  $root = [Windows.Automation.AutomationElement]::FromHandle($window.Handle)
+                  if (!$root -or $root.Current.Name -notmatch 'MonitorIA VIP Mosaico') { continue }
+                  $button = $root.FindFirst($descendants, $pairButton)
+                  $field = $root.FindFirst($descendants, $codeInput)
+                  if ($button -and $field -and $button.Current.IsEnabled -and !$button.Current.IsOffscreen -and !$field.Current.IsOffscreen) {
+                    $pairing = $true
+                  }
+                } catch [Windows.Automation.ElementNotAvailableException] {
+                  # Edge can replace the accessibility tree during navigation.
+                }
               }
+              if (!$pairing -or !$nodes.Count) { $visibleSince = $null }
+              elseif ($null -eq $visibleSince) { $visibleSince = $timer.ElapsedMilliseconds }
+              elseif ($timer.ElapsedMilliseconds - $visibleSince -ge 2000) { $verified = $true; break }
+              Start-Sleep -Milliseconds 200
             }
-            if ($server.HasExited) { throw "VIP installed editor exited. exit=$($server.ExitCode)" }
-            if ($address -cnotmatch '^http://127\.0\.0\.1:([0-9]{1,5})/#sessao=[A-Za-z0-9_-]{43}&parear=1&captura=1$' -or
-                ([int]$Matches[1] -lt 1 -or [int]$Matches[1] -gt 65535)) { throw 'VIP installed editor startup output missing or invalid.' }
-            $port = [int]$Matches[1]
-            $page = Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -MaximumRedirection 0 -NoProxy -TimeoutSec 5
-            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'data-vip-desktop') { throw 'VIP installed editor failed to respond.' }
+            if (!$verified) { throw 'VIP pairing controls were not visible within 45 seconds.' }
+            Write-Host 'VIP visual smoke passed: installed launcher opened pairing without a visible Node console.'
           } finally {
             try {
-              if ($server) {
-                if (!$server.HasExited) { $server.Kill($true); $null = $server.WaitForExit(5000) }
-                if ($stderrTask -and $stderrTask.Wait(2000)) {
-                  $stderr = $stderrTask.GetAwaiter().GetResult()
-                  $codes = @([regex]::Matches($stderr, '\b(?:ERR_[A-Z0-9_]+|EACCES|EADDRINUSE|ENOENT|EPERM|MODULE_NOT_FOUND)\b') |
-                    ForEach-Object Value | Sort-Object -Unique | Select-Object -First 12)
-                  if ($stderr.Length) { Write-Host "VIP editor stderr_bytes=$([Text.Encoding]::UTF8.GetByteCount($stderr)) codes=$($codes -join ',')" }
+              if ($desktop) {
+                try { $null = Update-VipProcessTree } catch { Write-Warning 'Could not refresh VIP process tree during cleanup.' }
+                if (!$desktop.HasExited) { $desktop.Kill($true); $null = $desktop.WaitForExit(5000) }
+                foreach ($processId in $family) {
+                  if ($processId -ne $desktop.Id) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
                 }
-                if ($server.HasExited) { Write-Host "VIP editor final_exit=$($server.ExitCode)" }
-                $server.Dispose()
+                $desktop.Dispose()
               }
             } finally {
               $uninstaller = Find-SignedUninstaller

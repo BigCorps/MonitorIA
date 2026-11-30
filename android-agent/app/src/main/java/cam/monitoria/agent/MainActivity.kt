@@ -378,10 +378,11 @@ class MainActivity:Activity(){
         }
         layout.addView(autoRestart)
         layout.addView(CheckBox(this).apply {
-            text="Recuperar o serviço se o Android encerrar o Agent inesperadamente (até 3 tentativas em 15 minutos)"
+            text=if(BuildConfig.PDV_CHANNEL) "Recuperar automaticamente o Agent enquanto autorizado (tentativas com intervalo progressivo)" else "Recuperar o serviço se o Android encerrar o Agent inesperadamente (até 3 tentativas em 15 minutos)"
             isChecked=autoPreferences.getBoolean("processRecoveryEnabled",false) &&
                 autoPreferences.getString("processRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
             setOnCheckedChangeListener {_,checked->
+                if(BuildConfig.PDV_CHANNEL && !checked)RecoverySupervisorState.disarm(this@MainActivity)
                 autoPreferences.edit().putBoolean("processRecoveryEnabled",checked)
                     .putString("processRecoveryApprovedVersion",if(checked)BuildConfig.VERSION_NAME else "")
                     .putBoolean("processRecoveryArmed",false).commit()
@@ -398,6 +399,16 @@ class MainActivity:Activity(){
                 feedback(if(checked)
                     "Modo térmico supervisionado ativado neste PDV. CPU acima do limite reduzido e estados 4+ continuam pausando a captura. Observe se o caixa fica lento."
                     else "Modo térmico supervisionado desativado. Captura voltará a pausar no estado 3.")
+            }
+        })
+        if(BuildConfig.PDV_CHANNEL) layout.addView(CheckBox(this).apply {
+            text="Autorizar comandos restritos de recuperação pelo Admin MonitorIA (sem acesso ao caixa)"
+            isChecked=autoPreferences.getBoolean("remoteRecoveryEnabled",false) &&
+                autoPreferences.getString("remoteRecoveryApprovedVersion","")==BuildConfig.VERSION_NAME
+            setOnCheckedChangeListener {_,checked->
+                autoPreferences.edit().putBoolean("remoteRecoveryEnabled",checked)
+                    .putString("remoteRecoveryApprovedVersion",if(checked)BuildConfig.VERSION_NAME else "").commit()
+                feedback(if(checked)"Recuperação remota autorizada nesta versão." else "Recuperação remota desativada.")
             }
         })
         val safeVideo=CheckBox(this).apply {
@@ -436,12 +447,11 @@ class MainActivity:Activity(){
                     feedback("Autorize as notificações e toque em Iniciar novamente.")
                 }
                 else->runCatching{
+                    check(autoPreferences.edit()
+                        .putBoolean("autoResumeArmed",autoPreferences.getBoolean("autoResumeEnabled",false))
+                        .putString("autoResumeApprovedVersion",BuildConfig.VERSION_NAME).commit())
                     startForegroundService(Intent(this,CameraService::class.java)
                         .setAction(CameraService.MANUAL_START_ACTION))
-                    autoPreferences.edit()
-                        .putBoolean("autoResumeArmed",
-                            autoPreferences.getBoolean("autoResumeEnabled",false))
-                        .putString("autoResumeApprovedVersion",BuildConfig.VERSION_NAME).apply()
                     feedback("Início solicitado. A câmera só estará online após receber quadros e autorização do servidor.")
                 }.onFailure{
                     showNotice("Monitoramento não iniciado",
@@ -476,6 +486,7 @@ class MainActivity:Activity(){
      */
     private fun pauseForBinding(whenStopped:()->Unit){
         // Explicit operator pause must prevent an unintended restart on power-up.
+        if(BuildConfig.PDV_CHANNEL)RecoverySupervisorState.disarm(this)
         getSharedPreferences("ui",MODE_PRIVATE).edit().putBoolean("autoResumeArmed",false)
             .putBoolean("processRecoveryArmed",false).commit()
         val wasRunning=stopService(Intent(this,CameraService::class.java))
