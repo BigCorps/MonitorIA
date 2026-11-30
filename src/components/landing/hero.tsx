@@ -28,17 +28,18 @@ export function Brand({ compact = false }: { compact?: boolean } = {}) {
   );
 }
 
-export function LandingHeader() {
+export function LandingHeader({ homeAnchors = false }: { homeAnchors?: boolean } = {}) {
+  const anchorPrefix = homeAnchors ? "/" : "";
   return (
     <header className={`${styles.header} ${styles.container} ${playStoreStyles.standardLandingHeader}`}>
       <Brand compact />
       <nav className={styles.nav} aria-label="Navegação principal">
-        <Link href="#como-funciona">Como funciona</Link>
-        <Link href="#inteligencia">Inteligência</Link>
-        <Link href="#planos">Planos</Link>
+        <Link href={`${anchorPrefix}#como-funciona`}>Como funciona</Link>
+        <Link href={`${anchorPrefix}#inteligencia`}>Inteligência</Link>
+        <Link href={`${anchorPrefix}#planos`}>Planos</Link>
         <Link href="/teste">Verificar câmeras</Link>
         <Link href="/recursos">Recursos</Link>
-        <Link href="#duvidas">Dúvidas</Link>
+        <Link href={`${anchorPrefix}#duvidas`}>Dúvidas</Link>
       </nav>
       <div className={`${styles.headerCta} ${playStoreStyles.headerActions}`}>
         <a

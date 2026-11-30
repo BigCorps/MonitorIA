@@ -1,0 +1,43 @@
+/* Public-facing Protect only. The light Central and onboarding remain independent. */
+.promoSection {
+  padding-block: clamp(36px, 6vw, 80px) calc(clamp(36px, 6vw, 80px) + 26px);
+}
+.promoContainer { position: relative; }
+.promoCard, .card {
+  border: 1px solid var(--hair-mint);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
+  padding: clamp(24px, 4vw, 48px);
+}
+.promoCard p { margin-bottom: 24px; }
+.promoCard a, .hero a { max-width: 100%; text-align: center; }
+.hero {
+  padding-block: clamp(44px, 8vw, 104px);
+}
+.hero h1 { max-width: 19ch; }
+.hero > p:not(.eyebrow) { margin-block: 24px; }
+.eyebrow {
+  color: var(--mint);
+  font-size: 13px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  margin: 0 0 20px;
+}
+.section {
+  padding-block: clamp(32px, 5vw, 72px);
+  border-top: 1px solid var(--hair);
+}
+.section > p { margin-bottom: 24px; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 16px;
+}
+.card { padding: clamp(20px, 3vw, 32px); }
+.card p { color: var(--ink-2); line-height: 1.62; margin: 0; }
+.card strong { color: var(--mint); font-size: clamp(22px, 3vw, 30px); }
+@media (max-width: 600px) {
+  .promoCard a, .hero a { width: 100%; }
+}

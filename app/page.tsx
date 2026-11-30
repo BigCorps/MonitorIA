@@ -12,7 +12,7 @@ import { appConfig } from "@/src/lib/app-config";
 import { createPageMetadata } from "@/src/lib/seo";
 import styles from "@/src/components/landing/landing.module.css";
 import { protectCommercialEnabled, protectGeneralEnabled } from "@/src/protect/release";
-import protectStyles from "./protect/protect.module.css";
+import protectStyles from "./protect/protect-landing.module.css";
 
 export const metadata = createPageMetadata({
   title: `${appConfig.name} — Pesquise o que aconteceu nas suas câmeras`,
@@ -48,11 +48,13 @@ export default function HomePage() {
       <StandardAdvantages />
       <SearchDemonstration experience="standard" />
       {protectCommercialEnabled() && (process.env.VERCEL_ENV !== "production" || protectGeneralEnabled()) && (
-        <section className={protectStyles.section}>
-          <div className={protectStyles.card}>
-            <h2>MonitorIA Protect</h2>
-            <p>Receba avisos quando uma maquininha compatível sair da rede da loja e quando voltar. A proteção por estabelecimento também funciona com outros dispositivos compatíveis e pode ser contratada independentemente das câmeras.</p>
-            <Link className={protectStyles.primary} href="/protect">Conhecer o Protect</Link>
+        <section className={`${styles.section} ${protectStyles.promoSection}`} aria-labelledby="protect-promo-title">
+          <div className={`${styles.container} ${protectStyles.promoContainer}`}>
+          <div className={protectStyles.promoCard}>
+            <h2 id="protect-promo-title" className={styles.h2}>MonitorIA Protect</h2>
+            <p className={styles.lede}>Receba avisos quando uma maquininha compatível sair da rede da loja e quando voltar. A proteção por estabelecimento também funciona com outros dispositivos compatíveis e pode ser contratada independentemente das câmeras.</p>
+            <Link className={`${styles.btn} ${styles.btnPrimary}`} href="/protect">Conhecer o Protect</Link>
+          </div>
           </div>
         </section>
       )}
