@@ -277,7 +277,12 @@ function Refresh-View {
                 $operator = if ($device.operator) { ' · ' + $device.operator }
                 $index = $devicesList.Items.Add([pscustomobject]@{
                     id = $device.device; photo = $device.photo; title = "$($device.name)$operator · $($labels[$state])"; color = $colors[$state]
-                    detail = if ($demoStates -and $demoStates.ContainsKey($device.device)) { 'Teste de proteção' }
+                    detail = if ($demoStates -and $demoStates.ContainsKey($device.device)) {
+                        $sample = if ($job.progress.demoDetails) { $job.progress.demoDetails[$device.device] }
+                        if ($sample -and $null -ne $sample.missingSeconds -and $state -in @('checking','absent')) {
+                            "Sem resposta há $($sample.missingSeconds) s" + $(if ($sample.pendingReason -eq 'address_candidates_pending') { ' · Verificando outros endereços' })
+                        } else { 'Teste de proteção' }
+                    }
                         else { "Última detecção: $(Stamp $reading.lastDetection)$duration" }
                 })
                 if ($device.device -eq $selected) { $devicesList.SelectedIndex = $index }
@@ -445,7 +450,7 @@ $scanTimer.Add_Tick({
             $null = $job.worker.EndInvoke($job.run)
             if ($job.worker.HadErrors) { throw $job.worker.Streams.Error[0] }
             $progressLabel.Text = if ($job.mode -eq 'Demo') { $job.progress.demo } else { 'Identificação concluída.' }
-            if ($job.mode -eq 'Demo') {
+            if ($job.mode -eq 'Demo' -and $job.progress.demoOutcome -eq 'completed') {
                 $choice = [Windows.Forms.MessageBox]::Show('Conexão restabelecida. Teste concluído. Deseja abrir a Central Protect para testar os avisos e escolher seu plano?', 'Demonstração Protect', 'YesNo', 'Information')
                 if ($choice -eq 'Yes') { Start-Process (([Uri]$commercialApi).GetLeftPart([UriPartial]::Authority) + '/protect/central?step=alerts') }
             }
@@ -477,7 +482,15 @@ $scanTimer.Add_Tick({
     }
     if ($job.mode -eq 'Demo') {
         $cancelButton.Enabled = -not $job.cancellation.IsCancellationRequested
-        if ($job.progress.demo -and $cancelButton.Enabled) { $progressLabel.Text = $job.progress.demo }
+        if ($job.progress.demo -and $cancelButton.Enabled) {
+            $progressLabel.Text = $job.progress.demo
+            if ($null -ne $job.progress.demoRemaining) {
+                $left = [TimeSpan]::FromSeconds($job.progress.demoRemaining).ToString('mm\:ss')
+                $progressLabel.Text += " · $left restantes · $($job.progress.demoTested) testados · $($job.progress.demoPending) pendentes"
+            }
+            $search = $job.progress.demoScan
+            if ($search -and $search.total) { $progressLabel.Text += " · Busca $($search.checked)/$($search.total)" }
+        }
         return
     }
     $stage = $job.progress.stage
@@ -570,14 +583,15 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
-            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError; elapsedSeconds = $_.elapsedSeconds; sessionElapsedSeconds = $_.sessionElapsedSeconds }
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError; elapsedSeconds = $_.elapsedSeconds; sessionElapsedSeconds = $_.sessionElapsedSeconds; attemptsRemaining = $_.attemptsRemaining; routerConfirmed = $_.routerConfirmed; discovery = $_.discovery; presence = $_.presence }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }
         $terminalReadings = @(foreach ($reading in $status.devices) {
             @{
                 id = $reading.device; name = $reading.name; status = $reading.status; absentSeconds = $reading.absentAfter
-                lastDetection = $reading.lastDetection; evidence = $reading.evidence
+                lastDetection = $reading.lastDetection; evidence = $reading.evidence; missingAt = $reading.missingAt
+                reason = $reading.reason; pendingReason = $reading.pendingReason
             }
         })
         $falsePositives = if (Test-Path $falsePositivePath) { @(Read-ProtectJson $falsePositivePath).Count } else { 0 }
@@ -586,12 +600,13 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($commercialApi) { $pairing = $status.access }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = $(if ($commercialApi) { '1.0.2' } else { '0.4.4' })
+            version = $(if ($commercialApi) { '1.0.3' } else { '0.4.4' })
             powerShell = $PSVersionTable.PSVersion.ToString()
             service = [string]$taskState
             pairing = $pairing
-            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 8; monitoringConcurrency = 2; rediscoveryConcurrency = 4 }
+            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 8; monitoringConcurrency = 2; rediscoveryConcurrency = 8 }
             devices = $terminalReadings
+            rediscovery = $status.rediscovery
             router = $status.router
             backend = $status.backend
             heartbeatFresh = $status.fresh

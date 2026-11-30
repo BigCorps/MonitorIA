@@ -78,7 +78,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql","20261130210000_protect_demo_duration.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -123,19 +123,25 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         assert.equal((await manage("start", randomUUID(), null)).result, "device_pending");
         const one = await manage("start", first, null);
         assert.equal(one.result, "started");
-        assert.equal(one.duration_seconds, 300);
+        assert.equal(one.duration_seconds, 600);
         const replay = await manage("start", first, one.session_id!);
         assert.equal(replay.session_id, one.session_id);
         assert.equal((await manage("start", second, null)).result, "demo_busy");
         assert.equal((await manage("finish", null, one.session_id!)).result, "ended");
         assert.equal((await manage("start", second, null)).result, "demo_busy");
         await db.query("update public.protect_demo_sessions set expires_at=clock_timestamp()-interval '1 second' where site_id=$1", [monthly]);
+        assert.equal((await manage("finish", null, one.session_id!)).result, "ended");
         const two = await manage("start", second, null);
         assert.equal(two.result, "started");
         assert.notEqual(two.session_id, one.session_id);
         assert.equal((await manage("finish", null, one.session_id!, true)).result, "demo_unknown");
         assert.equal((await manage("start", first, null)).result, "demo_busy");
-        await manage("finish", null, two.session_id!, true);
+        await db.query("update public.protect_demo_sessions set expires_at=clock_timestamp()-interval '1 second' where site_id=$1", [monthly]);
+        assert.equal((await manage("finish", null, two.session_id!, true)).result, "demo_expired");
+        assert.equal((await manage("finish", null, two.session_id!)).result, "ended");
+        const three = await manage("start", first, null);
+        assert.equal(three.result, "started");
+        assert.equal((await manage("finish", null, three.session_id!, true)).result, "ended");
         assert.equal((await manage("start", first, null)).result, "demo_used");
         await db.query("update public.protect_demo_sessions set completed=false, attempts=3, expires_at=now()-interval '1 second' where site_id=$1", [monthly]);
         assert.equal((await manage("start", first, null)).result, "demo_used");
