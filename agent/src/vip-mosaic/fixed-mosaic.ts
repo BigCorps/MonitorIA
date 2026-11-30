@@ -10,7 +10,9 @@ const CELLS = 8;
 const MIN_TEXTURE = 7;
 const MATCH_DISTANCE = 0.16;
 const MIN_MARGIN = 0.11;
-const MAX_INCONCLUSIVE_SAMPLES = 3;
+const TEMPORAL_DISTANCE = 0.10;
+const ANCHOR_DISTANCE_LIMIT = 0.32;
+const TEMPORAL_MAX_AGE_MS = 2_000;
 const ADMIN_SCREEN = /\b(configura[cç](?:[aã]o|[oõ]es)|settings|playback|reprodu[cç][aã]o|login|sign in|administrator|administrador|exportar grava[cç][aã]o)\b/iu;
 
 function label(value: string | undefined) {
@@ -92,8 +94,17 @@ export function openAuthorizedFixedMosaic(options: {
   const suspended = new Map<string, TileReason>();
   const unresolved = new Map<string, number>();
   let suspensionReason: SuspensionReason | undefined;
+  let epoch = 0;
+  const recent = new Map<string, { visual: number[]; at: number }>();
+  const metrics = new Map<string, {
+    anchorDistance: number | null; competitorDistance: number | null; temporalDistance: number | null;
+    consecutiveUnverified: number; reason: TileReason | null;
+  }>();
+  const finite = (n: number) => Number.isFinite(n) ? n : null;
 
   return {
+    interrupt() { epoch++; recent.clear(); },
+    invalidateGeometry() { suspensionReason ??= "geometry"; },
     async assess(frame: Pixels, signal: AbortSignal): Promise<{
       content: "mosaic" | "menu" | "unavailable";
       tiles: Readonly<Record<string, FixedTileContinuity>>;
@@ -101,13 +112,16 @@ export function openAuthorizedFixedMosaic(options: {
       signal.throwIfAborted();
       if (!geometryMatches(frame)) suspensionReason ??= "geometry";
       if (suspensionReason) return { content: "unavailable" as const, tiles: {} };
+      const observationEpoch = epoch;
       const labels = await options.readLabels?.(frame, signal);
       signal.throwIfAborted();
+      if (observationEpoch !== epoch) return { content: "unavailable", tiles: {} };
       if (labels?.screenText && ADMIN_SCREEN.test(labels.screenText)) {
         suspensionReason = "administrative_screen";
         return { content: "menu" as const, tiles: {} };
       }
       const consistent: Record<string, FixedTileContinuity> = Object.create(null);
+      const priorReferences = new Map(recent);
       for (const tile of tiles) {
         const id = tile.cameraId;
         if (suspended.has(id)) {
@@ -119,37 +133,50 @@ export function openAuthorizedFixedMosaic(options: {
         const own = observed && tile.visual ? distance(observed, tile.visual) : Infinity;
         const other = observed ? Math.min(...competitors.map((candidate) => distance(observed, candidate))) : Infinity;
         const seenName = label(labels?.tiles[id]);
+        const now = performance.now();
+        const prior = priorReferences.get(id);
+        const temporal = observed && prior && now - prior.at <= TEMPORAL_MAX_AGE_MS ? distance(observed, prior.visual) : Infinity;
+        const otherTemporal = observed ? Math.min(...[...priorReferences].flatMap(([key, candidate]) =>
+          key !== id && now - candidate.at <= TEMPORAL_MAX_AGE_MS ? [distance(observed, candidate.visual)] : [])) : Infinity;
 
+        let reason: TileReason | null = null;
+        const anchored = own <= MATCH_DISTANCE && other - own >= MIN_MARGIN;
         if (tile.original && seenName && tile.original !== seenName) suspended.set(id, "label_conflict");
         else if (other <= MATCH_DISTANCE && other + MIN_MARGIN <= own) suspended.set(id, "competing_source");
-        else if (own <= MATCH_DISTANCE && other - own >= MIN_MARGIN) {
+        else if (otherTemporal <= TEMPORAL_DISTANCE && otherTemporal + MIN_MARGIN <= temporal && !anchored) {
+          suspended.set(id, "competing_source");
+        } else if (own <= MATCH_DISTANCE && !anchored || other <= MATCH_DISTANCE && !anchored) {
+          reason = "ambiguous_source";
+        } else if (anchored ||
+          (own <= ANCHOR_DISTANCE_LIMIT && other - own >= MIN_MARGIN &&
+            temporal <= TEMPORAL_DISTANCE && otherTemporal - temporal >= MIN_MARGIN) ||
+          (observed && tile.visual && regionSamples.some((samples) => {
+            const ownRegion = regionDistance(observed, tile.visual!, samples);
+            return ownRegion <= MATCH_DISTANCE && competitors.every((candidate) =>
+              regionDistance(observed, candidate, samples) - ownRegion >= MIN_MARGIN);
+          }))) {
+          // Only a strong immutable-anchor match can refresh the temporal
+          // reference. Temporal and regional matches cannot train themselves.
+          if (anchored && observed) recent.set(id, { visual: observed, at: now });
           unresolved.delete(id);
           consistent[id] = "consistent";
-          continue;
-        } else if (own <= MATCH_DISTANCE || other <= MATCH_DISTANCE) suspended.set(id, "ambiguous_source");
-        else if (observed && tile.visual && regionSamples.some((samples) => {
-          // A foreground object may cover one quadrant. Compare the same
-          // remaining pixels with every confirmed camera, never a new reference.
-          const ownRegion = regionDistance(observed, tile.visual!, samples);
-          return ownRegion <= MATCH_DISTANCE && competitors.every((candidate) =>
-            regionDistance(observed, candidate, samples) - ownRegion >= MIN_MARGIN);
-        })) {
-          unresolved.delete(id);
-          consistent[id] = "consistent";
-          continue;
         } else {
-          const count = (unresolved.get(id) ?? 0) + 1;
-          unresolved.set(id, count);
-          if (count >= MAX_INCONCLUSIVE_SAMPLES) suspended.set(id,
-            !observed || !tile.visual ? "insufficient_texture" : "reference_distance");
+          reason = !observed || !tile.visual ? "insufficient_texture" : "reference_distance";
         }
-        consistent[id] = suspended.has(id) ? "uncertain" : "unverified";
+        reason = suspended.get(id) ?? reason;
+        if (reason) {
+          unresolved.set(id, Math.min(1_000_000, (unresolved.get(id) ?? 0) + 1));
+          consistent[id] = suspended.has(id) ? "uncertain" : "unverified";
+        }
+        metrics.set(id, { anchorDistance: finite(own), competitorDistance: finite(other), temporalDistance: finite(temporal),
+          consecutiveUnverified: unresolved.get(id) ?? 0, reason });
       }
-      // A page-wide failure stays stopped until explicit confirmation.
-      if (!Object.values(consistent).includes("consistent")) suspensionReason = "all_tiles_uncertain";
+      // Total uncertainty halts recording, but only proven conflicts latch
+      // the whole group. Signal loss or insufficient detail may clear.
+      if (suspended.size === tiles.length) suspensionReason = "all_tiles_uncertain";
       return { content: "mosaic" as const, tiles: consistent };
     },
-    state: () => ({ reconfirm: !!suspensionReason, suspensionReason,
+    state: () => ({ tileMetrics: Object.fromEntries(metrics), reconfirm: !!suspensionReason, suspensionReason,
       suspended: [...suspended.keys()], tileSuspensionReasons: Object.fromEntries(suspended) }),
   };
 }

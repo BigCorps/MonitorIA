@@ -28,6 +28,8 @@ test("installation-signed diagnostics are scoped, reject replay, and contain no 
     lastFrameAgeMs: 200, segmentsStarted: 2, segmentsCompleted: 1, quietSegments: 0, clipsRendered: 1,
     segmentsDiscarded: { unavailable: 0, gap: 0, processing: 0, backlog: 0 },
     cameraSamples: [{ cameraId, status: "available", motionPercent: 3.8 }],
+    tileMetrics: { [cameraId]: { anchorDistance: 0.23, competitorDistance: 1,
+      temporalDistance: null, consecutiveUnverified: 1, reason: "reference_distance" } },
     pendingBatches: 1, requestsFailed: 0, eventsDelivered: 0, lastDeliveredAtMs: null,
     residentBytes: 1, cpuMicroseconds: 0, freeDiskBytes: null, processingFailed: false, deliveryFailed: false,
   };
@@ -45,5 +47,8 @@ test("installation-signed diagnostics are scoped, reject replay, and contain no 
     { ...report.cameraSamples[0]!, cameraId: randomUUID() },
   ] })(), backend)).status, 403);
   assert.equal((await receiveVipMosaicDiagnostics(request({ ...report, image: "not accepted" })(), backend)).status, 400);
+  assert.equal((await receiveVipMosaicDiagnostics(request({ ...report, tileMetrics: {
+    [randomUUID()]: Object.values(report.tileMetrics)[0],
+  } })(), backend)).status, 403);
   assert.equal(writes, 1);
 });

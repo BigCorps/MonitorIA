@@ -44,7 +44,7 @@ test("fixed mosaic requires approval and rejects indistinguishable sources, page
     /mosaic_fixed_approval_required/);
   const duplicate = frame([0, 0, 2]);
   const ambiguous = openAuthorizedFixedMosaic({ layout, reference: duplicate, approval });
-  assert.deepEqual(Object.values((await ambiguous.assess(duplicate, signal)).tiles), ["uncertain", "uncertain", "consistent"]);
+  assert.deepEqual(Object.values((await ambiguous.assess(duplicate, signal)).tiles), ["unverified", "unverified", "consistent"]);
   const paged = openAuthorizedFixedMosaic({ layout, reference, approval });
   await paged.assess(frame([2, 0, 1]), signal);
   assert.equal((await paged.assess(reference, signal)).content, "unavailable");
@@ -143,8 +143,8 @@ test("a short inconclusive tile is excluded from recording without locking its h
   assert.deepEqual(Object.values((await fixed.assess(occluded, signal)).tiles), ["unverified", "consistent", "consistent"]);
   assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["consistent", "consistent", "consistent"]);
   for (let i = 0; i < 3; i++) await fixed.assess(occluded, signal);
-  assert.deepEqual(fixed.state().tileSuspensionReasons, { "0": "insufficient_texture" });
-  assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["uncertain", "consistent", "consistent"]);
+  assert.equal(fixed.state().tileMetrics["0"]?.reason, "insufficient_texture");
+  assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["consistent", "consistent", "consistent"]);
 });
 
 test("a local moving object can preserve the original identity without accepting a swapped layout", async () => {
@@ -160,4 +160,15 @@ test("a local moving object can preserve the original identity without accepting
   await fixed.assess(frame([2, 0, 1]), signal);
   assert.equal(fixed.state().suspensionReason, "all_tiles_uncertain");
   assert.equal((await fixed.assess(reference, signal)).content, "unavailable");
+});
+
+
+test("a whole-mosaic blackout with no evidence of a channel swap resumes on verified pixels", async () => {
+  const signal = new AbortController().signal;
+  const reference = frame([0, 1, 2]);
+  const fixed = openAuthorizedFixedMosaic({ layout, reference, approval });
+  assert.deepEqual(Object.values((await fixed.assess(frame([3, 3, 3]), signal)).tiles), ["unverified", "unverified", "unverified"]);
+  assert.equal(fixed.state().reconfirm, false);
+  assert.equal(fixed.state().tileMetrics["0"]?.reason, "insufficient_texture");
+  assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["consistent", "consistent", "consistent"]);
 });

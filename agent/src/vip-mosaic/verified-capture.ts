@@ -97,6 +97,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
   }
 
   function interrupt() {
+    options.fixed?.interrupt();
     coverageEpoch++;
     waiting = undefined;
     lastSamples = [];
@@ -115,6 +116,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
     let tileSources: Record<string, string> | undefined;
     let fixedContinuity: Readonly<Record<string, FixedTileContinuity>> | undefined;
     let jpeg: Buffer = Buffer.alloc(0);
+    if (width !== layout.width || height !== layout.height) options.fixed?.invalidateGeometry();
     if (width === layout.width && height === layout.height && fresh()) {
       if (authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
         if (packet.canResume?.()) interrupt();
