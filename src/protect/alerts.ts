@@ -51,7 +51,7 @@ export function protectReadyChannels(env: Record<string, string | undefined> = p
       (env.ONESIGNAL_STANDARD_REST_API_KEY || env.ONESIGNAL_VIP_REST_API_KEY)) channels.push("push");
   if (paidApproved && env.APIBRASIL_API_TOKEN) channels.push("sms");
   if (paidApproved && env.MONITORIA_PROTECT_WHATSAPP_TEMPLATE_APPROVED === "true" &&
-      /^\d+$/.test(env.WHATSAPP_CLOUD_PHONE_NUMBER_ID ?? "") && env.WHATSAPP_CLOUD_API_TOKEN) channels.push("whatsapp");
+      /^\d+$/.test(env.WHATSAPP_CLOUD_PHONE_NUMBER_ID?.trim() ?? "") && env.WHATSAPP_CLOUD_API_TOKEN?.trim()) channels.push("whatsapp");
   return channels;
 }
 
@@ -97,9 +97,9 @@ export async function sendProtectNotification(raw: unknown, env: Record<string, 
   if (!protectReadyChannels(env).includes(permit.channel)) return rejected;
   const message = protectMessage(permit);
   const path = permit.occurrence ? "/protect/central?event=" + permit.occurrence + "#acontecimento-" + permit.occurrence : permit.incident ? "/protect/central?incident=" + permit.incident + "#incidente-" + permit.incident : "/protect/central#avisos-protect";
-  const post = (url: string, authorization: string, body: object) => provider(url, {
+  const post = (url: string, authorization: string, body: object, timeoutMs = 4500) => provider(url, {
     method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
-    body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4500),
+    body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
   });
   try {
     if (permit.channel === "push") {
@@ -115,11 +115,12 @@ export async function sendProtectNotification(raw: unknown, env: Record<string, 
             idempotency_key: pushId(permit.id, app.appId), ttl: 300, target_channel: "push",
             headings: { en: message.title, pt: message.title }, contents: { en: message.body, pt: message.body },
             web_url: (env.VERCEL_ENV === "production" ? app.origin : protectPreviewLinkOrigin(env)) + path,
-          });
+          }, 7000);
           const receipt = await result.json().catch(() => null);
           if (result.ok && z.string().uuid().safeParse(receipt?.id).success) return accepted(receipt.id);
+          console.warn("protect_push_send_unconfirmed", { variant: app.variant, status: result.status, hasReceipt: Boolean(receipt?.id), hasErrors: Boolean(receipt?.errors) });
           return [400, 401, 403].includes(result.status) && receipt?.errors ? rejected : unknown;
-        } catch { return unknown; }
+        } catch { console.warn("protect_push_send_unconfirmed", { variant: app.variant, status: "transport" }); return unknown; }
       }));
       return outcomes.find(outcome => outcome.state === "accepted") ?? (outcomes.some(outcome => outcome.state === "unknown") ? unknown : rejected);
     }
@@ -140,8 +141,8 @@ export async function sendProtectNotification(raw: unknown, env: Record<string, 
       return outcome === "rejected" ? rejected : unknown;
     }
     // Fixed name and variables for the Protect template. The camera template is independent.
-    const response = await post("https://graph.facebook.com/v22.0/" + env.WHATSAPP_CLOUD_PHONE_NUMBER_ID + "/messages",
-      "Bearer " + env.WHATSAPP_CLOUD_API_TOKEN, {
+    const response = await post("https://graph.facebook.com/v22.0/" + env.WHATSAPP_CLOUD_PHONE_NUMBER_ID?.trim() + "/messages",
+      "Bearer " + env.WHATSAPP_CLOUD_API_TOKEN?.trim(), {
         messaging_product: "whatsapp", to: permit.phone, type: "template",
         template: { name: "monitoria_protect_aviso_v1", language: { code: "pt_BR" }, components: [
           { type: "body", parameters: [message.site, message.body].map(text => ({ type: "text", text })) },

@@ -25,7 +25,6 @@ export const metadata: Metadata = { title: "Central Protect", robots: { index: f
 const onboardingSteps = [
   { key: "install", label: "Instalação", title: "Instale e conecte o aplicativo", hint: "Use o computador conectado à mesma rede dos seus aparelhos." },
   { key: "identify", label: "Aparelhos", title: "Identifique seus aparelhos", hint: "Cadastre os equipamentos pelo aplicativo no Windows e confira aqui quando eles aparecerem." },
-  { key: "alerts", label: "Avisos", title: "Configure seus avisos", hint: "Escolha como quer receber avisos neste estabelecimento. Você pode testar os canais agora ou continuar." },
   { key: "activation", label: "Ativação", title: "Escolha seu plano e ative a proteção", hint: "Pague pelo aplicativo do seu banco. A proteção começa assim que o pagamento for confirmado." },
 ] as const;
 
@@ -33,7 +32,10 @@ const notices = new Map([
   ["camera_setup_unavailable", "Não foi possível abrir a configuração de câmeras agora. Tente novamente em instantes."],
   ["alerts_invalid", "Confira o estabelecimento e o canal."],
   ["alerts_queued", "O teste foi enfileirado. Acompanhe a resposta em Envios recentes."],
-  ["alerts_rate_limited", "Aguarde o intervalo permitido antes de solicitar outro teste."],
+  ["alerts_rate_limited", "O limite de testes foi atingido. Você pode continuar a contratação normalmente."],
+  ["alerts_rate_limited_sms", "Já foi solicitado um SMS de teste nas últimas 24 horas para este número ou estabelecimento. Os avisos comerciais não são afetados."],
+  ["alerts_rate_limited_whatsapp", "Já foi solicitado um WhatsApp de teste nas últimas 24 horas para este número ou estabelecimento. Os avisos comerciais não são afetados."],
+  ["alerts_rate_limited_push", "Já foi solicitado um Push de teste nos últimos cinco minutos. Confira as notificações e tente novamente depois."],
   ["alerts_unavailable", "Este canal ainda está indisponível para testes neste ambiente."],
   ["alerts_consent_required", "Conclua a ativação neste aparelho ou confirme seu celular nesta etapa. Depois, ative o canal para este estabelecimento."],
   ["alerts_saved", "Preferência salva."],
@@ -203,13 +205,16 @@ export default async function ProtectCentral({
   const purchasableSites = (sites.data ?? []).filter(site => readySites.has(site.id) || activeBySite.has(site.id));
   const phoneChannels = enabledAlertChannels.filter((channel): channel is "sms" | "whatsapp" => channel !== "push");
   const setupStep = !installationBySite.size ? 0 : !hasRegisteredEquipment ? 1 : 2;
+  const optionalAlerts = onboarding && query.step === "alerts" && setupStep === 2 && !returningToOrder;
   const waitingForExpiredPix = charge.data?.status === "pending" && pixExpiry <= now;
   const recoverInstallation = setupStep === 0 && !selectedOrder.data && waitingForExpiredPix;
-  const suggestedStep = returningToOrder && !recoverInstallation ? 3 : setupStep;
-  const latestAvailableStep = returningToOrder || setupStep === 2 ? 3 : setupStep;
+  const suggestedStep = returningToOrder && !recoverInstallation ? 2 : setupStep;
+  const latestAvailableStep = returningToOrder || setupStep === 2 ? 2 : setupStep;
   const stepIndex = requestedStep < 0 ? suggestedStep : Math.min(requestedStep, latestAvailableStep);
   const step = onboardingSteps[stepIndex];
-  const show = (key: typeof step.key) => !onboarding || step.key === key;
+  const show = (key: typeof step.key | "alerts") => !onboarding || (optionalAlerts ? key === "alerts" : step.key === key);
+  const alertNotice = query.notice?.startsWith("alerts_") ? notice : undefined;
+  const alertsHref = "/protect/central?" + new URLSearchParams({ step: "alerts", ...(alertSite ? { site: alertSite.id } : {}) }) + "#avisos-protect";
   const stepHref = (index: number) => "/protect/central?" + new URLSearchParams({
     step: onboardingSteps[index].key,
     ...(alertSite ? { site: alertSite.id } : {}),
@@ -252,15 +257,19 @@ export default async function ProtectCentral({
       </> : <header className={styles.brand}><Link href="/protect">MonitorIA Protect</Link></header>}
       <div className={onboarding ? styles.wizardBody : undefined}>
       <section className={styles.section}>
-        <h1>{onboarding ? step.title : "Central Protect"}</h1>
-        {onboarding ? <p>{step.hint}</p> : <>
+        <h1>{optionalAlerts ? "Configure seus avisos (opcional)" : onboarding ? step.title : "Central Protect"}</h1>
+        {onboarding ? <p>{optionalAlerts ? "Escolha os canais de sua preferência. Você pode configurar agora ou após contratar." : step.hint}</p> : <>
           <p><strong>{organization.data.name}</strong></p>
           <p>Consulte a assinatura de cada estabelecimento e prepare uma contratação ou renovação agrupada.</p>
         </>}
-        {notice && <p role="status" className={styles.notice}>{notice}</p>}
+        {notice && !alertNotice && <p role="status" className={styles.notice}>{notice}</p>}
+        {!onboarding && !!alertSite && !alerts?.[0].data?.some(item => enabledAlertChannels.includes(item.channel)) && <div className={styles.alertCallout}>
+          <strong>Configure seus avisos</strong><p>Escolha pelo menos um canal para receber notificações do Protect. O monitoramento registra acontecimentos mesmo sem um canal configurado.</p>
+          <Link className={styles.primary} href="#avisos-protect">Configurar avisos</Link>
+        </div>}
         {onboarding && step.key === "install" && waitingForExpiredPix && <p className={styles.notice}>
           Você já pode configurar seus aparelhos. O banco ainda está conferindo o Pix vencido.{" "}
-          <Link href={stepHref(3)}>Consultar cobrança anterior</Link>
+          <Link href={stepHref(2)}>Consultar cobrança anterior</Link>
         </p>}
         {showOrder && order && <section className={styles.card}>
           <h2>{order.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.amount_cents)}</h2>
@@ -303,6 +312,7 @@ export default async function ProtectCentral({
       </section>
       {show("activation") && (!onboarding || !showOrder || charge.data?.status === "closed_unpaid") && <section className={styles.section}>
         <h2>Planos por estabelecimento</h2>
+        {onboarding && hasRegisteredEquipment && !order && <p className={styles.notice}>Você pode ativar a proteção agora e configurar os avisos depois. <Link href={alertsHref}>Configurar avisos agora (opcional)</Link>.</p>}
         {purchasableSites.length ? <>
           <form action={createProtectOrder} data-protect-editing>
             <input type="hidden" name="request_id" value={randomUUID()} />
@@ -440,7 +450,8 @@ export default async function ProtectCentral({
           </label>
           <button className={styles.secondary} type="submit">Exibir local</button>
         </form>
-        <p>Confirme os canais neste aparelho ou no seu celular. Depois, selecione quais canais usar neste estabelecimento.</p>
+        {alertNotice && <p role="status" className={styles.notice}>{alertNotice}</p>}
+        <p>Primeiro autorize o navegador ou confirme o celular. Depois, escolha os canais para este local. A contratação não depende de testes de envio.</p>
         <div className={`${styles.grid} ${styles.alertSetup}`}>
           {enabledAlertChannels.includes("push") && <AvisosPushPanel protect />}
           {!!phoneChannels.length && <AvisosPhonePanel protectChannels={phoneChannels} />}
@@ -457,7 +468,7 @@ export default async function ProtectCentral({
               <input type="hidden" name="channel" value={channel} />
               {onboarding && <input type="hidden" name="onboarding" value="1" />}
               <button className={styles.primary} name="operation" value={enabled ? "disable" : "enable"} disabled={!enabled && !available}>{enabled ? "Desativar" : "Ativar"}</button>{" "}
-              <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {title}</button>
+              {!onboarding && <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {title}</button>}
             </form>;
           })}
         </div>
@@ -495,7 +506,7 @@ export default async function ProtectCentral({
         <ul className={styles.history}>{(alerts[2].data ?? []).map(item => <li key={item.id}>
           {item.channel === "push" ? "Push" : item.channel === "sms" ? "SMS" : "WhatsApp"} · {item.occurrence_id ? "Acontecimento" : item.incident_stage === "interrupted" ? "Interrupção" : item.incident_stage === "restored" ? "Restabelecimento" : "Teste"} · {{
             pending: "Na fila", sending: "Enviando", accepted: "Aceito pelo provedor", rejected: "Recusado pelo provedor",
-            unknown: "Aguardando conciliação", skipped: "Envio não realizado",
+            unknown: "Envio sem confirmação do provedor", skipped: "Envio não realizado",
           }[item.state as "pending" | "sending" | "accepted" | "rejected" | "unknown" | "skipped"]} · {stamp.format(new Date(item.created_at))}
         </li>)}</ul>
       </section>}
@@ -512,13 +523,13 @@ export default async function ProtectCentral({
         </ul>
       </section> : null}
       {onboarding && <footer className={styles.wizardActions}>
-        {stepIndex > 0 && <Link href={stepHref(stepIndex - 1)}>Voltar</Link>}
+        {stepIndex > 0 && <Link href={stepHref(optionalAlerts ? 2 : stepIndex - 1)}>Voltar</Link>}
         {step.key === "install" && installationBySite.size > 0 &&
           <Link className={styles.primary} href={stepHref(1)}>Continuar para aparelhos</Link>}
-        {step.key === "identify" && hasRegisteredEquipment &&
-          <Link className={styles.primary} href={stepHref(2)}>Continuar para avisos</Link>}
-        {step.key === "alerts" &&
-          <Link className={styles.primary} href={stepHref(3)}>Continuar para ativação</Link>}
+        {!optionalAlerts && step.key === "identify" && hasRegisteredEquipment &&
+          <Link className={styles.primary} href={stepHref(2)}>Continuar para ativação</Link>}
+        {optionalAlerts &&
+          <Link className={styles.primary} href={stepHref(2)}>Continuar para ativação</Link>}
       </footer>}
       </div>
     </main>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { protectAlertPreviewOrg, protectMessage, sendProtectNotification } from "../src/protect/alerts";
+import { protectAlertPreviewOrg, protectMessage, protectReadyChannels, sendProtectNotification } from "../src/protect/alerts";
 
 const org = randomUUID();
 const permit = { id: randomUUID(), channel: "sms", kind: "absent", site: "Loja", device: "Caixa", phone: "5511999999999", push: null, occurrence: randomUUID() };
@@ -62,4 +62,11 @@ test("Protect targets only verified OneSignal IDs and requires a Meta message re
   const meta = { MONITORIA_PROTECT_PAID_PREVIEW_APPROVED: "true", MONITORIA_PROTECT_WHATSAPP_TEMPLATE_APPROVED: "true",
     WHATSAPP_CLOUD_PHONE_NUMBER_ID: "123", WHATSAPP_CLOUD_API_TOKEN: "fixture" };
   assert.deepEqual(await sendProtectNotification({ ...permit, channel: "whatsapp" }, meta, confirmWhatsapp), { state: "accepted", receipt: "wamid.test" });
+});
+
+test("Protect WhatsApp requires both credentials and approval, and tolerates copied whitespace", () => {
+  const env = { MONITORIA_PROTECT_PAID_RELEASE_APPROVED: "true", VERCEL_ENV: "production", MONITORIA_PROTECT_WHATSAPP_TEMPLATE_APPROVED: "true" };
+  assert.equal(protectReadyChannels(env).includes("whatsapp"), false);
+  assert.equal(protectReadyChannels({ ...env, WHATSAPP_CLOUD_PHONE_NUMBER_ID: "123", WHATSAPP_CLOUD_API_TOKEN: " " }).includes("whatsapp"), false);
+  assert.equal(protectReadyChannels({ ...env, WHATSAPP_CLOUD_PHONE_NUMBER_ID: " 123\n", WHATSAPP_CLOUD_API_TOKEN: " fixture " }).includes("whatsapp"), true);
 });

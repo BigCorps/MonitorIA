@@ -196,7 +196,7 @@ export async function manageProtectNotification(form: FormData) {
     if (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
     const { data, error } = await db.rpc("protect_queue_test", identity);
     const result = z.enum(["queued", "rate_limited", "unavailable", "consent_required"]).safeParse(data);
-    redirect(back(!error && result.success ? result.data : "unavailable"));
+    redirect(back(!error && result.success ? (result.data === "rate_limited" ? "rate_limited_" + channel.data : result.data) : "unavailable"));
   }
   const { data, error } = await db.rpc("protect_save_notification", { ...identity, p_enabled: operation.data === "enable" });
   redirect(back(!error && data === true ? "saved" : "consent_required"));
