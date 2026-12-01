@@ -342,7 +342,7 @@ export async function POST(request: Request) {
     const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant");
     const previous=objectValue(objectValue(lastFiscal?.query_plan).pdvIntegration).kind;
     previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="sales"||
-      previous==="units"||previous==="revenue"||previous==="products"||previous==="operations"?previous:null;
+      previous==="units"||previous==="revenue"||previous==="products"||previous==="operations"||previous==="comparison"||previous==="quality"?previous:null;
     history = (rows ?? []).reverse().map((row: any) => ({
       role: row.role === "assistant" ? "assistant" : "user",
       content: String(row.content).slice(0, 1800),
@@ -402,7 +402,7 @@ export async function POST(request: Request) {
         message:assistantErrorMessage("assistant_allowance_exhausted")},{status:402});
     const fiscalCameraIds=selectedCameraId?[selectedCameraId]:
       selectedSiteId?cameras.filter(camera=>camera.siteId===selectedSiteId).map(camera=>camera.id):
-      (fiscalKind==="operations"||fiscalKind==="products")&&cameras.length>0&&cameras.length<=32?cameras.map(camera=>camera.id):undefined;
+      (fiscalKind==="operations"||fiscalKind==="products"||fiscalKind==="revenue"||fiscalKind==="units")&&cameras.length>0&&cameras.length<=32?cameras.map(camera=>camera.id):undefined;
     if(fiscalCameraIds&&fiscalCameraIds.length===0)
       return NextResponse.json({ok:false,error:"invalid_scope"},{status:400});
     if(!threadId){
@@ -426,7 +426,7 @@ export async function POST(request: Request) {
       const fiscal=await answerPdvIntegrationQuery({
         organizationId:organization.id,kind:fiscalKind,message:body.message,
         today:currentDate,timeZone,fromDate:body.fromDate,toDate:body.toDate,
-        selectedCameraIds:fiscalCameraIds,
+        selectedCameraIds:fiscalCameraIds,reportScope:{site:selectedSiteId??undefined,camera:selectedCameraId??undefined},
       });
       executionSignal.throwIfAborted();
       // Reuse the authorized fiscal details and media endpoints. Never put
@@ -448,7 +448,7 @@ export async function POST(request: Request) {
           fiscal.kind==="cancelled"&&sale.hasItemCancellation?"Venda com item cancelado":display.headline;
         const description=fiscal.kind==="differences"
           ?`Caixa: ${sale.registeredUnits} unidade(s); estimativa visual: ${sale.visualEstimate?.possibleItems??"indisponível"} (não comprovada).`
-          :display.summary;
+          :visual?.supplementary?.summary??display.summary;
         return {
           key:sale.key,href:pdvSaleDetailHref(sale),receivedAt:sale.receivedAt,
           cameraName:sale.cameraName,zoneName:sale.zoneName??"Caixa "+sale.terminalId.slice(-4),
