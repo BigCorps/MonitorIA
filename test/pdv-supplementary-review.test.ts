@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {interpretStoredSale} from "../src/pdv-legal/supplementary-review";
+const base={videoReady:true,registeredUnits:1,hasItemCancellation:false,cancelledUnits:0,possibleItems:null};
+const part={status:"ready",analysis_state:"analyzed",analysis_probable_items:0,analysis_counter_visible_items:null,analysis_uncertain_tracks:1,analysis_movements:["Produto possivelmente observado sobre o balcão"],analysis_summary:"Nas imagens amostradas, a IA sugeriu uma possível trajetória de garrafa ou lata, na qual o objeto permaneceu visível. Há limitações como oclusões e ângulo da câmera. Objetos não comerciais observados e excluídos da contagem: celular."};
+test("stored uncertain bottle trajectory gives context but no inferred count",()=>{
+ const opinion=interpretStoredSale({...base,parts:[part]});
+ assert.equal(opinion?.status,"partial");assert.match(opinion!.summary,/garrafa ou lata/);assert.match(opinion!.summary,/celular/);assert.match(opinion!.summary,/oclusões/);assert.match(opinion!.summary,/não equivalem a produtos distintos/);
+});
+test("cancelled item prioritizes review but does not claim delivery or loss",()=>{
+ const opinion=interpretStoredSale({...base,hasItemCancellation:true,cancelledUnits:1,parts:[part]});
+ assert.equal(opinion?.status,"review");assert.match(opinion!.summary,/Não foi possível verificar se o item cancelado foi devolvido/);
+});
+test("multiple paid units with uncounted movements need review, not invented quantities",()=>{
+ assert.equal(interpretStoredSale({...base,registeredUnits:6,parts:[part]})?.status,"review");
+});
+test("no trajectories is analyzed but insufficient, not zero products",()=>{
+ const p=interpretStoredSale({...base,parts:[{...part,analysis_summary:null,analysis_uncertain_tracks:0,analysis_movements:[]}]});
+ assert.equal(p?.status,"insufficient");assert.match(p!.summary,/não significa ausência/);
+});
+test("missing or incomplete evidence stays unavailable; positive completed count remains canonical",()=>{
+ assert.equal(interpretStoredSale({...base,videoReady:false,parts:[part]})?.status,"unavailable");
+ assert.equal(interpretStoredSale({...base,parts:[part,{...part,analysis_state:"pending"}]})?.status,"unavailable");
+ assert.equal(interpretStoredSale({...base,possibleItems:2,parts:[part]}),null);
+});
