@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {sharedPdvPair,sharedPdvEnabled,sharedPdvMetadata} from "../src/pdv-legal/shared-counter-settings";
+import {sharedPdvPair,sharedPdvEnabled,sharedPdvMetadata,historicalSharedPdvConfigs} from "../src/pdv-legal/shared-counter-settings";
 const org="org",auth=JSON.stringify([{organizationId:org,branchId:"1",terminalIds:["AAA","BBB"]}]);
-const bindings=[{zone_id:"left",branch_code:"1",terminal_id:"AAA",status:"draft"},{zone_id:"right",branch_code:"1",terminal_id:"BBB",status:"draft"}];
-const zones=[{id:"left",name:"PDV esquerdo",zone_type:"service"},{id:"right",name:"PDV direito",zone_type:"service"}];
+const bindings=[{zone_id:"00000000-0000-4000-8000-000000000001",branch_code:"1",terminal_id:"AAA",status:"draft"},{zone_id:"00000000-0000-4000-8000-000000000002",branch_code:"1",terminal_id:"BBB",status:"draft"}];
+const zones=[{id:"00000000-0000-4000-8000-000000000001",name:"PDV esquerdo",zone_type:"service"},{id:"00000000-0000-4000-8000-000000000002",name:"PDV direito",zone_type:"service"}];
 test("shared setting appears only for two distinct authorized terminals and service zones",()=>{
  assert.ok(sharedPdvPair(bindings,zones,org,auth));
  assert.equal(sharedPdvPair(bindings.slice(0,1),zones,org,auth),null);
@@ -20,6 +20,15 @@ test("enable retains existing date and metadata; disable removes only shared opt
  const enabled=sharedPdvMetadata(before,pair,true,time);
  assert.equal(sharedPdvEnabled(enabled.sharedPdvReview,pair),true);
  assert.deepEqual(sharedPdvMetadata(enabled,pair,true,later),enabled);
- assert.deepEqual(sharedPdvMetadata(enabled,pair,false,later),before);
- assert.equal(sharedPdvEnabled({...enabled.sharedPdvReview as object,zoneIds:["left","foreign"]},pair),false);
+ const disabled=sharedPdvMetadata(enabled,pair,false,later);
+ assert.equal(disabled.sharedPdvReview,undefined);
+ assert.equal(disabled.manualEdits,true);
+ assert.deepEqual(disabled.zoneRealignment,before.zoneRealignment);
+ assert.deepEqual(historicalSharedPdvConfigs(disabled.sharedPdvReviewHistory,time),[enabled.sharedPdvReview]);
+ assert.deepEqual(historicalSharedPdvConfigs(disabled.sharedPdvReviewHistory,later),[]);
+ assert.deepEqual(historicalSharedPdvConfigs(disabled.sharedPdvReviewHistory,"2026-11-30T01:00:00Z"),[]);
+ const again=sharedPdvMetadata(disabled,pair,true,later);
+ assert.equal(sharedPdvEnabled(again.sharedPdvReview,pair),true);
+ assert.deepEqual(historicalSharedPdvConfigs(again.sharedPdvReviewHistory,time),[enabled.sharedPdvReview]);
+ assert.equal(sharedPdvEnabled({...enabled.sharedPdvReview as object,zoneIds:["00000000-0000-4000-8000-000000000001","foreign"]},pair),false);
 });
