@@ -144,6 +144,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
         <p>{visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>
+        {visual?.supplementary?<p><strong>{visual.supplementary.title}:</strong> {visual.supplementary.summary}</p>:null}
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
           {visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
