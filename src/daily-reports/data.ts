@@ -12,6 +12,7 @@ import {protectInstallationEnabled} from "@/src/protect/installation";
 import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
 import {summarizePdvOperations,overlappingFiscalSales,type VisualQuality} from "@/src/pdv-legal/operational-intelligence";
+import {loadPdvProductIntelligence} from "@/src/pdv-legal/product-intelligence";
 const DAY=86400_000, MAX_EVENTS=10000;
 type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
 type Client=Awaited<ReturnType<typeof createClient>>;
@@ -196,6 +197,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
  let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number})|null=null;
+ let fiscalProducts:Awaited<ReturnType<typeof loadPdvProductIntelligence>>=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
   const selectedSales=retainedSales.filter(s=>(!scope.branch||s.branchCode===scope.branch)&&(!scope.terminal||s.terminalId===scope.terminal));
@@ -205,6 +207,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
   if(complete){
+   fiscalProducts=await loadPdvProductIntelligence(organization.id,selectedSales).catch(()=>null);
    const overlap=overlappingFiscalSales(retainedSales);
    const reviewed=new Set(analysis.rows.filter(r=>r.possibleDifference===true).map(r=>key(r.branch,r.terminal,r.saleId)));
    fiscalIntelligence={...summarizePdvOperations(selectedSales,timezone,analysis.quality),
@@ -213,7 +216,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
   }
  }
  return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
-  fiscal,fiscalIntelligence,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
+  fiscal,fiscalIntelligence,fiscalProducts,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }
 
 /** Same authorization, retention and fiscal visibility as the daily report.
