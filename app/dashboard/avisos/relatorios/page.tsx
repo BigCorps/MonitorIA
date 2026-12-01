@@ -9,6 +9,7 @@ import {DashboardSidebar} from "../../dashboard-sidebar";
 import styles from "../avisos.module.css";
 import reportStyles from "./reports.module.css";
 import {ProtectReport} from "./protect-report";
+import {pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
 export const metadata={title:"Relatórios",robots:{index:false,follow:false,noarchive:true}};
 export const dynamic="force-dynamic";
 const scalar=(value:string|string[]|undefined)=>typeof value==="string"?value:undefined;
@@ -101,6 +102,9 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
        <article><span>Análises com limitação</span><strong>{intel.quality.limited}</strong></article>
        <article><span>Possíveis diferenças com compras simultâneas</span><strong>{intel.reviewWithOverlap}</strong></article>
       </div><p className={styles.hint}>Contagens de vendas pagas com evidências disponíveis, não comprovação de perdas. O maior número de itens visíveis nas partes do vídeo não representa necessariamente todos os itens da compra.</p></>:null}
+      <h3>Vendas para conferência</h3>
+      {intel.reviewQueue.length?<div className={styles.historyTable}><table><thead><tr><th>Horário</th><th>Caixa</th><th>Quantidade fiscal</th><th>Visíveis no balcão</th><th>Contexto</th><th>Vídeo</th></tr></thead><tbody>{intel.reviewQueue.map(s=><tr key={s.key}><td>{clock(s.at)}</td><td>{s.terminal}</td><td>{s.units}</td><td>{s.visible??"Indisponível"}</td><td>{s.overlap?"Compra simultânea em outro caixa":"Sem simultaneidade fiscal registrada"}{s.cancelled?" · Item cancelado":""}</td><td><Link href={pdvSaleDetailHref({key:s.key,receivedAt:s.at})}>Conferir venda</Link></td></tr>)}</tbody></table></div>:<p>Nenhuma candidata pelo critério atual.</p>}
+      <p className={styles.hint}>Até 12 candidatas, primeiro sem simultaneidade fiscal ou cancelamento. Não é acusação de perda. A ausência de simultaneidade fiscal não exclui sobreposição de vídeos.</p>
       <h3>Desempenho comercial por caixa</h3><div className={styles.historyTable}><table><thead><tr><th>Caixa</th><th>Vendas pagas</th><th>Unidades</th><th>Receita</th><th>Ticket médio</th></tr></thead><tbody>{intel.terminals.map(t=><tr key={JSON.stringify([t.branch,t.terminal])}><td>{report.bindings.find(b=>b.branchCode===t.branch&&b.terminalId===t.terminal)?.label??t.terminal}</td><td>{t.sales}</td><td>{t.units}</td><td>{money(t.revenueCents)}</td><td>{money(Math.round(t.revenueCents/t.sales))}</td></tr>)}</tbody></table></div>
      </div>})()}
      {report.fiscalProducts?<div><h3>Produtos mais vendidos</h3>
