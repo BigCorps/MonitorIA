@@ -3,11 +3,12 @@ import { z } from "zod";
 import { classifyOtpSmsResponse } from "@/src/avisos/otp-sms-response";
 import { pushAppForOrigin } from "@/src/avisos/push-config";
 import { protectGeneralEnabled, protectReleaseOrg } from "./release";
+import { sendProtectWhatsapp } from "./whatsapp-gateway";
 
 export const protectAlertChannels = z.enum(["push", "sms", "whatsapp"]);
 type Channel = z.infer<typeof protectAlertChannels>;
 const permitSchema = z.object({
-  id: z.string().uuid(), incident: z.string().uuid().nullable().optional(), occurrence: z.string().uuid().nullable(), channel: protectAlertChannels,
+  id: z.string().uuid(), organization_id: z.string().uuid().optional(), incident: z.string().uuid().nullable().optional(), occurrence: z.string().uuid().nullable(), channel: protectAlertChannels,
   kind: z.enum(["test", "absent", "returned", "network_interrupted", "installation_interrupted", "restored"]), site: z.string(), device: z.string().nullable(),
   phone: z.string().regex(/^55[1-9][0-9]{9,10}$/).nullable(),
   push: z.array(z.object({ origin: z.string(), app_id: z.string().uuid(), subscription_id: z.string().uuid() })).max(2000).nullable(),
@@ -51,7 +52,7 @@ export function protectReadyChannels(env: Record<string, string | undefined> = p
       (env.ONESIGNAL_STANDARD_REST_API_KEY || env.ONESIGNAL_VIP_REST_API_KEY)) channels.push("push");
   if (paidApproved && env.APIBRASIL_API_TOKEN) channels.push("sms");
   if (paidApproved && env.MONITORIA_PROTECT_WHATSAPP_TEMPLATE_APPROVED === "true" &&
-      /^\d+$/.test(env.WHATSAPP_CLOUD_PHONE_NUMBER_ID?.trim() ?? "") && env.WHATSAPP_CLOUD_API_TOKEN?.trim()) channels.push("whatsapp");
+      (env.MONITORIA_NOTIFICATIONS_HMAC_SECRET?.length ?? 0) >= 32) channels.push("whatsapp");
   return channels;
 }
 
@@ -140,17 +141,8 @@ export async function sendProtectNotification(raw: unknown, env: Record<string, 
       }
       return outcome === "rejected" ? rejected : unknown;
     }
-    // Fixed name and variables for the Protect template. The camera template is independent.
-    const response = await post("https://graph.facebook.com/v22.0/" + env.WHATSAPP_CLOUD_PHONE_NUMBER_ID?.trim() + "/messages",
-      "Bearer " + env.WHATSAPP_CLOUD_API_TOKEN?.trim(), {
-        messaging_product: "whatsapp", to: permit.phone, type: "template",
-        template: { name: "monitoria_protect_aviso_v1", language: { code: "pt_BR" }, components: [
-          { type: "body", parameters: [message.site, message.body].map(text => ({ type: "text", text })) },
-        ] },
-      });
-    const receipt = await response.json().catch(() => null);
-    const messageId = ProviderReceipt.safeParse(receipt?.messages?.[0]?.id);
-    if (response.ok && messageId.success && messageId.data.startsWith("wamid.")) return accepted(messageId.data);
-    return [400, 401, 403, 404, 422].includes(response.status) && receipt?.error ? rejected : unknown;
+    if (!permit.organization_id) return rejected;
+    return sendProtectWhatsapp({ id: permit.id, organizationId: permit.organization_id },
+      env.MONITORIA_NOTIFICATIONS_HMAC_SECRET ?? "", provider);
   } catch { return unknown; }
 }
