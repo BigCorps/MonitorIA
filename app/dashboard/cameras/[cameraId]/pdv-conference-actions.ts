@@ -79,8 +79,7 @@ export async function saveSharedPdvConference(_previous:PdvCameraSaveState,form:
   const pair=sharedPdvPair(bindings.data,zones.data,org,process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON);
   if(mode==="shared"&&!pair)return fail("Vincule dois caixas distintos da mesma filial a duas zonas de serviço do perfil ativo.");
   const now=new Date().toISOString();
-  const metadata=mode==="shared"&&pair?sharedPdvMetadata(profile.data.profile_metadata,pair,true,now):{...(profile.data.profile_metadata??{})};
-  if(mode==="individual")delete metadata.sharedPdvReview;
+  const metadata=sharedPdvMetadata(profile.data.profile_metadata,pair,mode==="shared",now);
   const updated=await admin.from("camera_profiles").update({profile_metadata:metadata,updated_at:now})
    .eq("organization_id",org).eq("camera_id",cameraId).eq("id",profileId).eq("is_active",true).eq("updated_at",profile.data.updated_at).select("id").maybeSingle();
   if(updated.error||!updated.data)return fail("O perfil mudou durante a edição. Atualize a página e tente novamente.");
