@@ -198,6 +198,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
  let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number;reviewQueue:{key:string;at:string;terminal:string;units:number;visible:number|null;overlap:boolean;cancelled:boolean}[]})|null=null;
  let fiscalProducts:Awaited<ReturnType<typeof loadPdvProductIntelligence>>=null;
+ let fiscalComparison:{date:string;revenueCents:number;sales:number}|null=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
   const selectedSales=retainedSales.filter(s=>(!scope.branch||s.branchCode===scope.branch)&&(!scope.terminal||s.terminalId===scope.terminal));
@@ -207,7 +208,30 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
   if(complete){
-   if(protectAccess==="session")fiscalProducts=await loadPdvProductIntelligence(organization.id,selectedSales).catch(()=>null);
+   if(protectAccess==="session"){
+    fiscalProducts=await loadPdvProductIntelligence(organization.id,selectedSales).catch(()=>null);
+    // Compare completed calendar days only, with the same scope and reconciled fiscal coverage.
+    if(day.date<reportLocalDay(now,timezone)){
+     const previousDate=addDaysToDateOnly(day.date,-7);
+     const previous=await loadReportWindow(organization,{...scope,date:previousDate},client).catch(()=>null);
+     if(previous&&!previous.empty&&previous.timezone===timezone&&previous.pdv?.connected&&previous.pdv.reportSourceComplete&&
+       JSON.stringify([...previous.reportCameraIds].sort())===JSON.stringify([...reportCameraIds].sort())){
+      const bindingKeys=(xs:typeof bindings)=>xs.map(b=>JSON.stringify([b.branchCode,b.terminalId,b.cameraId,b.zoneId])).sort();
+      if(JSON.stringify(bindingKeys(previous.matchedBindings))===JSON.stringify(bindingKeys(matchedBindings))&&previous.fiscalIds.every(id=>previous.fiscalCameraIds.has(id))){
+       const past=previous.pdv.sales.filter(s=>{
+        const e=previous.rights.get(s.cameraId),t=Date.parse(s.receivedAt);
+        return !!e&&previous.selected.some(c=>c.id===s.cameraId)&&t>=Date.parse(previous.now)-Number(e.metadata_retention_days)*DAY&&
+         (e.access_source!=="trial"||(t>=Date.parse(String(e.period_starts_at))&&t<Date.parse(String(e.capture_ends_at))));
+       });
+       const previousCoverage=await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:fiscalFilter?[...new Set(previous.matchedBindings.map(b=>b.branchCode))]:previous.pdv.reportBranches??[],p_from:previous.from,p_to:previous.to});
+       if(past.length===previous.pdv.sales.length&&!previousCoverage.error&&previousCoverage.data===true){
+        const summary=summarizePdvOperations(past.filter(s=>(!scope.branch||s.branchCode===scope.branch)&&(!scope.terminal||s.terminalId===scope.terminal)),timezone);
+        fiscalComparison={date:previousDate,revenueCents:summary.revenueCents,sales:summary.sales};
+       }
+      }
+     }
+    }
+   }
    const overlap=overlappingFiscalSales(retainedSales);
    const reviewed=new Set(analysis.rows.filter(r=>r.possibleDifference===true).map(r=>key(r.branch,r.terminal,r.saleId)));
    fiscalIntelligence={...summarizePdvOperations(selectedSales,timezone,analysis.quality),
@@ -220,7 +244,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
   }
  }
  return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
-  fiscal,fiscalIntelligence,fiscalProducts,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
+  fiscal,fiscalIntelligence,fiscalProducts,fiscalComparison,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }
 
 /** Same authorization, retention and fiscal visibility as the daily report.
