@@ -70,8 +70,9 @@ test("Dreams Foods 25/11 18:08: overlapping AI tracks cannot inflate 2 fiscal it
    registeredUnits:2,cancelledUnits:0,possibleItems:result!.possibleItems,
    limited:result!.limited,videoReady:true,
  });
- assert.equal(comparison.status,"inconclusive");
- assert.equal(comparison.recommendVideo,false);
+ assert.equal(comparison.status,"possible_difference");
+ assert.equal(comparison.recommendVideo,true);
+ assert.match(comparison.summary,/pode não ter visto todos os itens/);
 });
 
 test("distinct nonoverlapping product evidence still permits a review; overlapping evidence stays limited",()=>{
@@ -91,15 +92,15 @@ test("distinct nonoverlapping product evidence still permits a review; overlappi
  assert.deepEqual(grouped,{possibleItems:1,uncertainTracks:1,limited:true});
 });
 
-test("only a visual estimate ABOVE the fiscal units is a possible difference",()=>{
+test("any positive unequal estimate is a possible difference, never missing or zero estimates",()=>{
  const base={registeredUnits:3,cancelledUnits:0,possibleItems:2,limited:true,videoReady:true};
  const partial=comparePdvSaleItems(base);
- assert.equal(partial.status,"inconclusive");
- assert.equal(partial.recommendVideo,false);
- // Fewer products seen than registered is never an inconsistency, even with full coverage.
+ assert.equal(partial.status,"possible_difference");
+ assert.equal(partial.recommendVideo,true);
+ // Fewer visible products may result from limited coverage, but should be reviewable.
  const fewer=comparePdvSaleItems({...base,limited:false});
- assert.equal(fewer.status,"inconclusive");
- assert.equal(fewer.recommendVideo,false);
+ assert.equal(fewer.status,"possible_difference");
+ assert.equal(fewer.recommendVideo,true);
  const possible=comparePdvSaleItems({...base,possibleItems:4,limited:false});
  assert.equal(possible.status,"possible_difference");
  assert.equal(possible.recommendVideo,true);
@@ -113,7 +114,8 @@ test("only a visual estimate ABOVE the fiscal units is a possible difference",()
  const partialCancel=comparePdvSaleItems({registeredUnits:2,cancelledUnits:1,possibleItems:2,limited:false,videoReady:true});
  assert.equal(partialCancel.fiscalUnits,2);
  assert.equal(partialCancel.status,"no_clear_difference");
- assert.equal(comparePdvSaleItems({...base,possibleItems:2,limited:true,videoReady:true}).recommendVideo,false);
+ assert.equal(comparePdvSaleItems({...base,possibleItems:2,limited:true,videoReady:true}).recommendVideo,true);
+ assert.equal(comparePdvSaleItems({...base,possibleItems:0}).status,"inconclusive");
 });
 test("Dreams Food noon cutoff is service-only and applied before customer sales queries",()=>{
  const sql=readFileSync("supabase/migrations/20261112195148_pdv_customer_cutoff_and_visual_count_readonly.sql","utf8");
