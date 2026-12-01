@@ -18,7 +18,7 @@ import {loadPdvProductIntelligence} from "@/src/pdv-legal/product-intelligence";
 const DAY=86400_000, MAX_EVENTS=10000;
 type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
 type Client=Awaited<ReturnType<typeof createClient>>;
-type Clip={sale_id:string;branch_code:string;terminal_id:string;camera_id:string;zone_id:string;part_index:number;part_count:number;status:string;analysis_state:string;analysis_probable_items:number|null;analysis_counter_visible_items:number|null;analysis_count_limited:boolean|null;analysis_movements:unknown;analysis_uncertain_tracks:number|null;requested_start_at:string;requested_end_at:string;expires_at:string};
+type Clip={sale_id:string;branch_code:string;terminal_id:string;camera_id:string;zone_id:string;part_index:number;part_count:number;status:string;analysis_state:string;analysis_probable_items:number|null;analysis_counter_visible_items:number|null;analysis_count_limited:boolean|null;analysis_summary:string|null;analysis_movements:unknown;analysis_uncertain_tracks:number|null;requested_start_at:string;requested_end_at:string;expires_at:string};
 function saleIdentity(s:PdvMonitoringSale){return decodeURIComponent(s.key.split(":").at(-1)??"");}
 function key(branch:string,terminal:string,saleId:string){return JSON.stringify([branch,terminal,saleId]);}
 function chunks<T>(items:T[],size:number){const result:T[][]=[];for(let i=0;i<items.length;i+=size)result.push(items.slice(i,i+size));return result;}
@@ -30,7 +30,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   const first=group[0]!;
   if(!first.zoneId){complete=false;continue;}
   for(const batch of chunks(group,100)){
-   const res=await admin.from("pdv_sale_clips").select("sale_id,branch_code,terminal_id,camera_id,zone_id,part_index,part_count,status,analysis_state,analysis_probable_items,analysis_counter_visible_items,analysis_count_limited,analysis_movements,analysis_uncertain_tracks,requested_start_at,requested_end_at,expires_at")
+   const res=await admin.from("pdv_sale_clips").select("sale_id,branch_code,terminal_id,camera_id,zone_id,part_index,part_count,status,analysis_state,analysis_probable_items,analysis_counter_visible_items,analysis_count_limited,analysis_summary,analysis_movements,analysis_uncertain_tracks,requested_start_at,requested_end_at,expires_at")
     .eq("organization_id",org).eq("branch_code",first.branchCode).eq("terminal_id",first.terminalId).eq("camera_id",first.cameraId).eq("zone_id",first.zoneId)
     .in("sale_id",batch.map(saleIdentity)).gt("expires_at",now).limit(801);
    if(res.error||!res.data||res.data.length>=801){complete=false;continue;}
