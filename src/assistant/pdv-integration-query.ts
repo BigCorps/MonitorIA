@@ -7,10 +7,13 @@ import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale
  * The existing monitoring loader enforces pilot, terminal, camera, subscription
  * and customer visibility gates before any fiscal result can be returned.
  */
-export type PdvQuestionKind="cancelled"|"differences"|"sales"|"units"|"revenue"|"products"|"operations";
+export type PdvQuestionKind="cancelled"|"differences"|"sales"|"units"|"revenue"|"products"|"operations"|"comparison"|"quality";
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null=null):PdvQuestionKind|null {
  const q=normalize(message).replace(/\s+/g," ").trim();
+ const fiscal=/\b(vendas?|pdv|caixas?|faturamento|ticket|produtos?|cupons?)\b/.test(q);
+ if(fiscal&&/\b(sem analise|analise inconclusiva|sem estimativa|conferencia inteligente|qualidade da analise|movimentacoes sem vendas|movimentacao sem venda|evidencia insuficiente)\b/.test(q))return "quality";
+ if(fiscal&&/\b(compar\w*|aument\w*|diminu\w*|cresceu|caiu|variacao)\b/.test(q)&&/\b(semana|7 dias|dia anterior)\b/.test(q))return "comparison";
  if(/\b(cancelad\w*|cancelament\w*|estornad\w*|estorn\w*|revertid\w*)\b/.test(q)&&
    !/\b(assinatura|plano|agendamento|camera|cameras|alerta)\b/.test(q))return "cancelled";
  if(/\b(inconsistenc\w*|divergenc\w*|diferenc\w*|discrepanc\w*)\b/.test(q)&&
@@ -61,18 +64,40 @@ export async function answerPdvIntegrationQuery(input:{
  timeZone:string;fromDate:string|null;toDate:string|null;
  selectedCameraIds?:readonly string[];
  loader?:typeof loadPdvMonitoringSales;
+ reportScope?:{site?:string;camera?:string};
 }):Promise<PdvAnswer>{
- const {fromDate,toDate}=resolvePdvPeriod(input);
+ const resolved=resolvePdvPeriod(input);
+ // A generic comparison uses the last completed day, never compares a
+ // partial current day to a full past day. Explicit dates remain intact.
+ const comparisonDefault=input.kind==="comparison"&&!input.fromDate&&!input.toDate&&!/\b(hoje|ontem|anteontem)\b/.test(normalize(input.message));
+ const {fromDate,toDate}=comparisonDefault?{fromDate:addDaysToDateOnly(input.today,-1),toDate:addDaysToDateOnly(input.today,-1)}:resolved;
  const fromIso=dateOnlyToIso(fromDate,input.timeZone);
  const toIso=dateOnlyToIso(addDaysToDateOnly(toDate,1),input.timeZone);
  if(!fromIso||!toIso)throw new Error("pdv_period_invalid");
  const periodLabel=label(fromDate,toDate);
+ if(input.kind==="comparison"||input.kind==="quality"){
+  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],suggestions:["Quais vendas sem análise tivemos ontem?","Qual o ticket médio de ontem?","Compare o faturamento de ontem com a semana passada."]};
+  if(fromDate!==toDate)return {...base,complete:false,caution:null,answer:"Para esta análise, selecione um dia de cada vez. Não comparo períodos com cobertura diferente."};
+  const data=await import("../daily-reports/data").then(m=>m.loadDailyReport({org:input.organizationId,date:fromDate,...input.reportScope})).catch(()=>null);
+  const report=data?.report;
+  if(!report?.fiscalIntelligence)return {...base,complete:false,caution:null,answer:"Não consegui confirmar dados fiscais e cobertura completos no escopo e data selecionados. Consulte os Relatórios Diários."};
+  if(input.kind==="comparison"){
+   const past=report.fiscalComparison,current=report.fiscalIntelligence;
+   if(!past)return {...base,complete:false,caution:"Comparação entre dias completos e com o mesmo escopo fiscal.",answer:"Não há uma base anterior conciliada para comparar esse dia. Para hoje, consulte um dia já encerrado; a comparação não mistura dias parciais e completos."};
+   const money=(n:number)=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+   const delta=(a:number,b:number)=>b>0?((a/b-1)*100).toLocaleString("pt-BR",{maximumFractionDigits:1,signDisplay:"always"})+"%":"sem base percentual";
+   return {...base,complete:true,caution:"Comparação entre dias completos, mesmo dia da semana e escopo autorizado. Valores fiscais, não conciliação bancária.",answer:`Em ${periodLabel}, foram ${current.sales} vendas pagas e ${money(current.revenueCents)}. Em ${label(past.date,past.date)}, foram ${past.sales} vendas pagas e ${money(past.revenueCents)}. Variação de faturamento: ${delta(current.revenueCents,past.revenueCents)}. Variação de vendas: ${delta(current.sales,past.sales)}.`};
+  }
+  const p=report.fiscalSupplementary,scene=report.fiscalSceneContext;
+  if(!p)return {...base,complete:false,caution:null,answer:"Não foi possível consolidar a conferência complementar neste dia."};
+  return {...base,complete:true,caution:"Parecer baseado nos registros existentes, sem reanálise visual. Não comprova perdas.",answer:`Em ${periodLabel}, ${p.partial} venda(s) tiveram movimentação parcialmente identificada sem contagem; ${p.review} merecem revisão complementar; ${p.insufficient} tiveram análise sem identificação de mercadorias e ${p.unavailable} ficaram sem evidência ou análise completa.`+(p.examples.length?" Exemplos: "+p.examples.slice(0,3).map(s=>new Intl.DateTimeFormat("pt-BR",{timeZone:input.timeZone,hour:"2-digit",minute:"2-digit"}).format(new Date(s.at))+": "+s.title+". "+s.summary).join(" ")+" ":"")+(scene?` Contexto da câmera: ${scene.observations} acontecimentos, ${scene.outsideClipWindows} fora dos intervalos de vídeos disponíveis das vendas desse dia; ${scene.review} marcados para revisão. Isso não indica compras sem pagamento.`:"")+" Consulte as vendas nos Relatórios Diários."};
+ }
  const loader=input.loader??loadPdvMonitoringSales;
  const scope={organizationId:input.organizationId,
   ...(input.selectedCameraIds?{selectedCameraIds:input.selectedCameraIds}:{}),
   fromIso,toIso,countDayFromIso:fromIso};
  const initial=await loader({...scope,
-  ...((input.kind==="operations"||input.kind==="products")&&fromDate===toDate&&input.selectedCameraIds?.length&&input.selectedCameraIds.length<=32?{completeReportRange:true}:{}),
+  ...((input.kind==="operations"||input.kind==="products"||input.kind==="revenue"||input.kind==="units")&&fromDate===toDate&&input.selectedCameraIds?.length&&input.selectedCameraIds.length<=32?{completeReportRange:true}:{}),
   ...(input.kind==="differences"?{visualReview:"difference" as const}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],
