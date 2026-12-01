@@ -17,11 +17,19 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
  if(!process.env.OPENAI_API_KEY?.trim())return {status:"off" as const};
  const sequence=pdvTemporalSequenceSchema.parse(raw),admin=createAdminClient();
  if(!await authorizeTemporalIngestion(admin,sequence))return {status:"denied" as const};
- const zone=await resolveTemporalZone(admin,sequence);if(!zone)return {status:"denied" as const};
- const authorize=async(s:typeof sequence)=>await authorizeTemporalIngestion(admin,s)&&sameTemporalZone((await resolveTemporalZone(admin,s))?.context,zone.context);
+ // Existing completed sessions keep their original mask context.
+ const prior=await admin.from("pdv_temporal_sessions").select("visual,state").eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("session_id",sequence.sessionId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
+ if(prior.error)return {status:"unavailable" as const};
+ const expected=prior.data?.visual?.zoneContext;
+ const zone=await resolveTemporalZone(admin,sequence,expected?{expectedContext:expected}:{analysis:true});if(!zone)return {status:"denied" as const};
+ if(zone.deferUntil){
+  await admin.from("pdv_temporal_sessions").update({retry_after:new Date(zone.deferUntil).toISOString()}).eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("session_id",sequence.sessionId).eq("digest",temporalVisualDigest(sequence)).eq("state","pending").abortSignal(AbortSignal.timeout(5000));
+  return {status:"deferred" as const};
+ }
+ const authorize=async(s:typeof sequence)=>await authorizeTemporalIngestion(admin,s)&&sameTemporalZone((await resolveTemporalZone(admin,s,{expectedContext:zone.context}))?.context,zone.context);
  const rpc=async(name:string,args:Record<string,unknown>)=>{const r=await admin.rpc(name,args).abortSignal(AbortSignal.timeout(5000));return {data:r.data,error:r.error};};
  const storage=makeTemporalStorage(rpc,sequence.organizationId);
- return processPdvTemporalSession(sequence,{enabled:true,authorize,zoneContext:zone.context,storage:{...storage,commitVisual:async(s,d,l,v)=>await authorize(s)&&await storage.commitVisual(s,d,l,v)},analyze:analyzePdvTemporalSequence,
+ return processPdvTemporalSession(sequence,{enabled:true,authorize,zoneContext:zone.context,storage:{...storage,commitVisual:async(s,d,l,v)=>await authorize(s)&&await storage.commitVisual(s,d,l,v)},analyze:(s,images,opts)=>analyzePdvTemporalSequence(s,images,{...opts,sharedCounter:!!zone.additionalPolygons?.length}),
   resolveFrames:async(s,signal)=>{
    const {data,error}=await admin.from("pdv_temporal_sessions").select("frames,digest,expires_at").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).eq("camera_id",s.cameraId).abortSignal(signal).maybeSingle();
    if(error||!data||data.digest!==temporalVisualDigest(s)||!(Date.parse(data.expires_at)>Date.now())||!Array.isArray(data.frames)||data.frames.length!==s.frames.length)throw new Error("pdv_temporal_frames_unavailable");
@@ -77,6 +85,7 @@ export async function runCurrentPdvTemporalCycle(){
  if(error)return {status:"unavailable"};if(!data?.length)return {status:"idle"};
  for(const row of data){
   const result=await runCurrentPdvTemporalSequence(row.sequence).catch(()=>({status:"invalid" as const}));
+  if(result.status==="deferred")continue;
   if(result.status!=="denied"&&result.status!=="invalid")return result;
   // A revoked oldest camera/zone cannot permanently starve the queue.
   await admin.from("pdv_temporal_sessions").update({retry_after:new Date(Date.now()+300000).toISOString()}).eq("organization_id",org).eq("session_id",row.session_id).eq("digest",row.digest).or(`state.eq.pending,leased_until.lte.${new Date().toISOString()}`).abortSignal(AbortSignal.timeout(5000));
