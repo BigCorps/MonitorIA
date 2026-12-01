@@ -147,8 +147,8 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId))continue;
       if(!authorized.has(terminalKey))authorized.set(terminalKey,await authorizeTemporalIngestion(admin,s));
       if(!authorized.get(terminalKey))continue;
-      const zoneKey=s.cameraId+":"+s.zoneId;
-      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s));
+      const zoneKey=s.cameraId+":"+s.zoneId+":"+s.sessionId;
+      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s,{expectedContext:visual.zoneContext}));
       const zone=zones.get(zoneKey);
       if(!zone)continue;
       let visual:null|ReturnType<typeof parseStoredTemporalVisual>=null;
