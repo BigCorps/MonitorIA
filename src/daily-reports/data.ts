@@ -11,6 +11,7 @@ import {isReportDate} from "./links";
 import {protectInstallationEnabled} from "@/src/protect/installation";
 import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
+import {summarizePdvOperations,overlappingFiscalSales,type VisualQuality} from "@/src/pdv-legal/operational-intelligence";
 const DAY=86400_000, MAX_EVENTS=10000;
 type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
 type Client=Awaited<ReturnType<typeof createClient>>;
@@ -33,6 +34,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
    for(const row of res.data as Clip[]){const k=key(row.branch_code,row.terminal_id,row.sale_id);const a=clips.get(k)??[];a.push(row);clips.set(k,a);}
   }
  }
+ const quality=new Map<string,VisualQuality>();
  const rows:ReportSale[]=sales.map(s=>{
   const id=saleIdentity(s), parts=clips.get(key(s.branchCode,s.terminalId,id))??[];
   const expected=planPdvSaleClipParts(s);
@@ -42,6 +44,10 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   else if(parts.some(p=>p.status==="unavailable"||p.analysis_state==="inconclusive"))analysis="failed";
   else if(parts.length===expected.length&&pdvSaleClipCompleteness({parts:parts.map(p=>({partIndex:p.part_index,partCount:p.part_count,status:p.status}))})==="ready"&&parts.every(p=>p.analysis_state==="analyzed"))analysis="analyzed";
   else if(parts.length===expected.length&&parts.every(p=>["pending","retry","claimed","ready"].includes(p.status)))analysis="pending";
+  if(analysis==="analyzed"){
+   const counts=parts.map(p=>p.analysis_counter_visible_items).filter((n):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0);
+   quality.set(s.key,{limited:parts.some(p=>p.analysis_count_limited!==false),visible:counts.length?Math.max(...counts):null});
+  }
   const possibleDifference=parts.length>0&&s.zoneId?isPdvDifferenceCandidate({
     registered_units:s.registeredUnits,cancelled_units:s.cancelledUnits,has_item_cancellation:s.hasItemCancellation,
     is_reversed:s.isReversed,has_payment_record:s.hasPaymentRecord,pdv_sale_clips:parts,
@@ -50,7 +56,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   return {branch:s.branchCode,terminal:s.terminalId,saleId:id,at:s.receivedAt,paid:s.hasPaymentRecord===true,reversed:s.isReversed===true,
    itemCancellation:s.hasItemCancellation,amountCents:cents!==null&&Number.isSafeInteger(cents)&&cents>=0?cents:null,analysis,possibleDifference};
  });
- return {rows,complete};
+ return {rows,complete,quality};
 }
 /** Authorize against the SAME server-selected organization + verified Auth/MFA
  * as Avisos. Scope and retention are checked again on every read; no media access. */
@@ -189,6 +195,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const healthIncidents=!incidents.error&&incidents.data&&incidents.data.length<=500?incidents.data.filter(s=>withinRights(String(s.camera_id),String(s.first_observed_at))):null;
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
+ let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number})|null=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
   const selectedSales=retainedSales.filter(s=>(!scope.branch||s.branchCode===scope.branch)&&(!scope.terminal||s.terminalId===scope.terminal));
@@ -197,9 +204,16 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
   const complete=!!pdv.reportSourceComplete&&analysis.complete&&retainedSales.length===pdv.sales.length&&
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
+  if(complete){
+   const overlap=overlappingFiscalSales(retainedSales);
+   const reviewed=new Set(analysis.rows.filter(r=>r.possibleDifference===true).map(r=>key(r.branch,r.terminal,r.saleId)));
+   fiscalIntelligence={...summarizePdvOperations(selectedSales,timezone,analysis.quality),
+    overlap:selectedSales.filter(s=>overlap.has(s.key)).length,
+    reviewWithOverlap:selectedSales.filter(s=>overlap.has(s.key)&&reviewed.has(key(s.branchCode,s.terminalId,saleIdentity(s)))).length};
+  }
  }
  return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
-  fiscal,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
+  fiscal,fiscalIntelligence,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }
 
 /** Same authorization, retention and fiscal visibility as the daily report.
