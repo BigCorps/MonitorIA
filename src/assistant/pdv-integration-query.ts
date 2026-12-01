@@ -15,8 +15,8 @@ export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null
    !/\b(assinatura|plano|agendamento|camera|cameras|alerta)\b/.test(q))return "cancelled";
  if(/\b(inconsistenc\w*|divergenc\w*|diferenc\w*|discrepanc\w*)\b/.test(q)&&
    !/\b(cameras? offline|rede|conexao|internet|assinatura|plano)\b/.test(q))return "differences";
- if(/\b(produtos? mais vendidos?|itens? mais vendidos?|qual produto|ranking de produtos|produto mais vendido)\b/.test(q))return "products";
- if(/\b(ticket medio|horario de pico|horario de maior faturamento|horario de maior movimento de vendas|tempo (?:medio|mediano) (?:de compra|no caixa)|desempenho dos caixas|compras simultaneas|vendas simultaneas|resumo fiscal|resumo de vendas)\b/.test(q))return "operations";
+ if(/\b(produtos? mais vendidos?|itens? mais vendidos?|qual produto|ranking de produtos|produto mais vendido|produtos? (?:comprados|vendidos) juntos|combina(?:cao|coes) de produtos)\b/.test(q))return "products";
+ if(/\b(ticket medio|horario de pico de vendas|horario de maior faturamento|horario de maior movimento de vendas|tempo (?:medio|mediano) (?:de compra|no caixa)|desempenho dos caixas|compras simultaneas|vendas simultaneas|resumo fiscal|resumo de vendas)\b/.test(q))return "operations";
  if(/\b(faturamento|receita de vendas|quanto vendemos|valor (?:total|das vendas)|total (?:em reais|de vendas em reais))\b/.test(q))return "revenue";
  if(/\b(quantas? unidades?|unidades vendidas|quantos? (?:itens?|produtos?) foram vendidos)\b/.test(q))return "units";
  if(/\b(vendas?|cupons?|fiscal|pdv|caixas? registraram|passaram no caixa)\b/.test(q))return "sales";
@@ -72,7 +72,7 @@ export async function answerPdvIntegrationQuery(input:{
   ...(input.selectedCameraIds?{selectedCameraIds:input.selectedCameraIds}:{}),
   fromIso,toIso,countDayFromIso:fromIso};
  const initial=await loader({...scope,
-  ...(input.kind==="operations"&&fromDate===toDate&&input.selectedCameraIds?.length?{completeReportRange:true}:{}),
+  ...((input.kind==="operations"||input.kind==="products")&&fromDate===toDate&&input.selectedCameraIds?.length&&input.selectedCameraIds.length<=32?{completeReportRange:true}:{}),
   ...(input.kind==="differences"?{visualReview:"difference" as const}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],
@@ -131,13 +131,18 @@ export async function answerPdvIntegrationQuery(input:{
  }
  // A normal listing is capped at 60. Never turn a partial sample into an
  // exact monetary total, item ranking or sum of merchandise units.
- const complete=initial.sales.length===total;
+ const complete=initial.sales.length===total&&initial.reportSourceComplete!==false;
  if(!complete)return {...base,complete:false,caution:"O resumo fiscal dessa consulta é limitado aos registros retornados. Não apresento somas ou rankings parciais como totais.",
   answer:input.kind==="products"
    ?`Há ${total} vendas fiscais no período ${periodLabel}, mas a consulta atual não dispõe de um ranking completo de produtos. Posso informar o total de vendas, cancelamentos ou possíveis diferenças.`
    :`Há ${total} vendas fiscais no período ${periodLabel}, mas ainda não consigo calcular com segurança ${input.kind==="revenue"?"o faturamento total":"as unidades vendidas"} a partir de todos os cupons nessa consulta.`};
- if(input.kind==="products")return {...base,complete:false,caution:null,
-  answer:"Ainda não tenho um ranking fiscal de produtos autorizado para esta consulta. Posso responder sobre vendas, cancelamentos e possíveis inconsistências."};
+ if(input.kind==="products"){
+  // Only consult exact receipts already returned by the authorized loader.
+  // The product helper fails closed if any item's quantity does not reconcile.
+  const products=await import("../pdv-legal/product-intelligence").then(m=>m.loadPdvProductIntelligence(input.organizationId,initial.sales)).catch(()=>null);
+  if(!products)return {...base,complete:false,caution:"Não apresento ranking parcial como completo.",answer:"Não consegui conciliar todos os itens fiscais das vendas autorizadas neste período. Tente consultar um dia ou uma câmera por vez."};
+  return {...base,complete:true,caution:"Produtos registrados nas vendas pagas e não estornadas; exclui itens cancelados. Combinações não representam estoque atual.",answer:`No período ${periodLabel}, entre ${products.receipts} vendas pagas nos registros consultados, os produtos com mais unidades foram: ${products.products.map(p=>p.name+": "+p.units+" unidade(s), "+p.receipts+" compra(s)").join("; ")||"nenhum"}. Combinações repetidas: ${products.pairs.map(p=>p.names.join(" + ")+": "+p.receipts+" compras").join("; ")||"nenhuma"}.`};
+ }
  if(input.kind==="units"){
   const units=initial.sales.reduce((sum,s)=>sum+s.registeredUnits,0);
   return {...base,complete:true,caution:"Soma das unidades fiscais registradas; não é contagem comprovada por vídeo.",
