@@ -66,16 +66,12 @@ export type PdvVisualComparison=Readonly<{
 const unitsLabel=(n:number)=>n===1?"1 unidade registrada":n+" unidades registradas";
 const itemsLabel=(n:number)=>n===1?"1 possível produto observado":n+" possíveis produtos observados";
 
-/**
- * The ONLY direction that may produce a review candidate: the camera
- * estimate is strictly GREATER than the units the register kept. Fewer
- * products seen is expected (occlusion, items outside the zone) and equal
- * counts are not a difference. When the sale has cancelled item lines, the
- * cancelled products may legitimately appear on camera, so the estimate must
- * exceed the net units PLUS the cancelled units. Pure and shared by the
- * dashboard, the server-side filter and the notice materializer contract.
+/** A positive visual estimate differing from net fiscal units is a review
+ * candidate in either direction. Cancelled items are context, not a tolerance:
+ * their presence in the image does not establish that they were returned.
+ * Missing/zero visual estimates are not proof of zero merchandise.
  */
-export function pdvVisualEstimateExceedsFiscal(input:Readonly<{
+export function pdvVisualEstimateDiffersFromFiscal(input:Readonly<{
   possibleItems:number|null|undefined;registeredUnits:number;cancelledUnits:number;
   hasItemCancellation?:boolean;
 }>):boolean{
@@ -83,8 +79,7 @@ export function pdvVisualEstimateExceedsFiscal(input:Readonly<{
   if(typeof possibleItems!=="number"||!Number.isSafeInteger(possibleItems)||possibleItems<1||possibleItems>100)return false;
   if(!Number.isSafeInteger(registeredUnits)||registeredUnits<0||registeredUnits>1000)return false;
   if(!Number.isFinite(cancelledUnits)||cancelledUnits<0)return false;
-  const tolerance=input.hasItemCancellation||cancelledUnits>0?Math.ceil(cancelledUnits):0;
-  return possibleItems>registeredUnits+tolerance;
+  return possibleItems!==registeredUnits;
 }
 
 export function comparePdvSaleItems(input:{
@@ -99,7 +94,7 @@ export function comparePdvSaleItems(input:{
     Number.isFinite(input.cancelledUnits)&&input.cancelledUnits>=0;
   const fiscalUnits=countValid?net:null;
   const base={possibleItems:input.possibleItems,fiscalUnits};
-  if(input.possibleItems===null||!Number.isInteger(input.possibleItems)||input.possibleItems<0||
+  if(input.possibleItems===null||!Number.isInteger(input.possibleItems)||input.possibleItems<1||input.possibleItems>100||
     !countValid||input.isReversed||input.hasPaymentRecord===false) {
     return {...base,status:"inconclusive",title:"Conferência ainda não disponível",
       summary:"O caixa tem o registro, mas a câmera não permitiu estimar os itens com segurança.",
@@ -112,21 +107,16 @@ export function comparePdvSaleItems(input:{
       recommendVideo:false,partialEvidence:true};
   }
   const cancelled=input.hasItemCancellation||input.cancelledUnits>0;
-  if(pdvVisualEstimateExceedsFiscal({possibleItems:input.possibleItems,registeredUnits:net,
+  if(pdvVisualEstimateDiffersFromFiscal({possibleItems:input.possibleItems,registeredUnits:net,
     cancelledUnits:input.cancelledUnits,hasItemCancellation:input.hasItemCancellation})){
     const caveat=input.limited
       ?"A estimativa visual é parcial e não comprova diferença."
       :"A estimativa visual é indicativa e não comprova diferença.";
     return {...base,status:"possible_difference",title:"Possível inconsistência — revisar vídeo",
       summary:`Caixa: ${unitsLabel(net)}. IA: até ${itemsLabel(input.possibleItems)}. ${caveat}`+
-        (cancelled?" A venda tem item cancelado; produtos cancelados podem aparecer nas imagens.":""),
+        (input.possibleItems<net?" A câmera pode não ter visto todos os itens; isso não indica perda por si só.":"")+
+        (cancelled?" A venda tem item cancelado; confira se o produto foi devolvido.":""),
       recommendVideo:true,partialEvidence:input.limited};
-  }
-  if(input.possibleItems<net){
-    // Fewer products seen is NOT an inconsistency: the camera may miss items.
-    return {...base,status:"inconclusive",title:"IA observou menos produtos que o caixa",
-      summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(input.possibleItems)}. A câmera pode não ter visto todos os itens; isso não indica inconsistência.`,
-      recommendVideo:false,partialEvidence:input.limited};
   }
   if(!cancelled&&input.simultaneousItems===net&&input.possibleItems===net){
     return {...base,status:"no_clear_difference",title:"Quantidade visível compatível com o caixa",
