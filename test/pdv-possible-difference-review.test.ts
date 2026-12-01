@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { comparePdvSaleItems, pdvVisualEstimateExceedsFiscal } from "../src/pdv-legal/sale-visual-comparison";
+import { comparePdvSaleItems, pdvVisualEstimateDiffersFromFiscal } from "../src/pdv-legal/sale-visual-comparison";
 import { filterRecentPdvSales } from "../src/pdv-legal/sales-review-filter";
 import {
   decodePdvSalesCursor, encodePdvSalesCursor, isPdvDifferenceCandidate, loadPdvMonitoringSales,
@@ -24,11 +24,12 @@ test("Dreams 21/11 01h43: 4 possible products vs 1 fiscal unit is a possible inc
   assert.equal(filterRecentPdvSales([{ key: "s" }], new Map([["s", { status: "analyzed", videoStatus: "ready", comparison: result }]]), "difference").length, 1);
 });
 
-test("fewer or equal visual estimates never create a possible inconsistency", () => {
+test("positive unequal estimates create a possible inconsistency; equal estimates do not", () => {
   for (const limited of [true, false]) {
     const fewer = comparePdvSaleItems({ ...ready, limited, registeredUnits: 5, possibleItems: 2 });
-    assert.notEqual(fewer.status, "possible_difference");
-    assert.equal(fewer.recommendVideo, false);
+    assert.equal(fewer.status, "possible_difference");
+    assert.equal(fewer.recommendVideo, true);
+    assert.match(fewer.summary,/pode não ter visto todos os itens/);
     const equal = comparePdvSaleItems({ ...ready, limited, registeredUnits: 3, possibleItems: 3 });
     assert.notEqual(equal.status, "possible_difference");
   }
@@ -43,13 +44,17 @@ test("missing video, reversal, missing payment, incomplete data and cancellation
   assert.equal(comparePdvSaleItems({ ...base, possibleItems: null }).status, "inconclusive");
   assert.equal(comparePdvSaleItems({ ...base, registeredUnits: 1.5 }).status, "inconclusive");
   assert.equal(comparePdvSaleItems({ ...base, cancelledUnits: Number.NaN }).status, "inconclusive");
-  // Cancelled products may legitimately appear on camera.
-  assert.notEqual(comparePdvSaleItems({ ...base, possibleItems: 3, cancelledUnits: 2, hasItemCancellation: true }).status, "possible_difference");
+  // Cancelled products are context, not a suppression threshold.
+  assert.equal(comparePdvSaleItems({ ...base, possibleItems: 3, cancelledUnits: 2, hasItemCancellation: true }).status, "possible_difference");
+  const exactCase=comparePdvSaleItems({...base,possibleItems:2,cancelledUnits:1,hasItemCancellation:true});
+  assert.equal(exactCase.status,"possible_difference");
+  assert.match(exactCase.summary,/confira se o produto foi devolvido/);
+  assert.equal(comparePdvSaleItems({...base,possibleItems:0}).status,"inconclusive");
   const exceeds = comparePdvSaleItems({ ...base, possibleItems: 4, cancelledUnits: 2, hasItemCancellation: true });
   assert.equal(exceeds.status, "possible_difference");
   assert.match(exceeds.summary, /item cancelado/);
-  assert.equal(pdvVisualEstimateExceedsFiscal({ possibleItems: 0, registeredUnits: 0, cancelledUnits: 0 }), false);
-  assert.equal(pdvVisualEstimateExceedsFiscal({ possibleItems: 101, registeredUnits: 1, cancelledUnits: 0 }), false);
+  assert.equal(pdvVisualEstimateDiffersFromFiscal({ possibleItems: 0, registeredUnits: 0, cancelledUnits: 0 }), false);
+  assert.equal(pdvVisualEstimateDiffersFromFiscal({ possibleItems: 101, registeredUnits: 1, cancelledUnits: 0 }), false);
 });
 
 test("server candidate needs one ready unexpired single-part clip of the same camera and zone", () => {
@@ -65,7 +70,8 @@ test("server candidate needs one ready unexpired single-part clip of the same ca
   assert.equal(isPdvDifferenceCandidate({ ...row, pdv_sale_clips: [{ ...clip, expires_at: "2026-11-21T04:00:00Z" }] }, binding, now), false);
   assert.equal(isPdvDifferenceCandidate({ ...row, pdv_sale_clips: [] }, binding, now), false, "missing video");
   assert.equal(isPdvDifferenceCandidate({ ...row, is_reversed: true }, binding, now), false);
-  assert.equal(isPdvDifferenceCandidate({ ...row, registered_units: "5" , pdv_sale_clips: [{ ...clip, analysis_probable_items: 2 }] }, binding, now), false);
+  assert.equal(isPdvDifferenceCandidate({ ...row, registered_units: "5" , pdv_sale_clips: [{ ...clip, analysis_probable_items: 2 }] }, binding, now), true);
+  assert.equal(isPdvDifferenceCandidate({...row,cancelled_units:"1",has_item_cancellation:true,pdv_sale_clips:[{...clip,analysis_probable_items:2,analysis_counter_visible_items:2}]},binding,now),true);
 });
 
 test("keyset cursor is opaque, validated and resumes after budget truncation without skipping", () => {
@@ -108,8 +114,8 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
   type Row = Record<string, unknown> & { pdv_sale_clips: Record<string, unknown>[] };
   const rows: Row[] = [];
   const expected = new Set<string>();
-  // 300 sales over 20 days on two terminals sharing one camera; only every
-  // 7th sale has MORE possible products than units. Oldest candidates are far
+  // 300 sales over 20 days on two terminals sharing one camera; positive
+  // unequal counts are candidates in either direction. Oldest candidates are far
   // outside the most recent 60 sales.
   for (let i = 0; i < 300; i++) {
     const terminal = i % 2 ? right : left;
@@ -125,7 +131,7 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
       pdv_sale_clips: seen > 0 ? [{ camera_id: camera, zone_id: zones[terminal], part_count: 1, status: "ready",
         analysis_probable_items: seen, expires_at: "2099-01-01T00:00:00Z" }] : [],
     });
-    if (seen > units) expected.add([org, branch, terminal, saleId].join(":"));
+    if (seen > 0 && seen !== units) expected.add([org, branch, terminal, saleId].join(":"));
   }
   // A clearly "inconsistent" sale of another organization must never leak.
   rows.push({ ...rows[0]!, organization_id: otherOrg, sale_id: "foreign", registered_units: 1,
