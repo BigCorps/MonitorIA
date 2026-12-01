@@ -147,17 +147,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId))continue;
       if(!authorized.has(terminalKey))authorized.set(terminalKey,await authorizeTemporalIngestion(admin,s));
       if(!authorized.get(terminalKey))continue;
-      const zoneKey=s.cameraId+":"+s.zoneId+":"+s.sessionId;
-      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s,{expectedContext:visual.zoneContext}));
-      const zone=zones.get(zoneKey);
-      if(!zone)continue;
       let visual:null|ReturnType<typeof parseStoredTemporalVisual>=null;
       if(row.visual){
-        try{
-          visual=parseStoredTemporalVisual(row.visual);
-          if(!sameTemporalZone(visual.zoneContext,zone.context))continue;
-        }catch{continue;}
+        try{visual=parseStoredTemporalVisual(row.visual);}catch{continue;}
       }
+      const zoneKey=s.cameraId+":"+s.zoneId+(visual?":"+s.sessionId:"");
+      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s,{expectedContext:visual?.zoneContext}));
+      const zone=zones.get(zoneKey);
+      if(!zone||(visual&&!sameTemporalZone(visual.zoneContext,zone.context)))continue;
       const interpretation=describe(visual?.analysis?.result,row.state);
       const count=visual?.analysis.status==="completed"?countProbablePdvItems(visual.analysis.result,s.coverage):null;
       candidates.push({
