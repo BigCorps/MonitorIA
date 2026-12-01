@@ -12,7 +12,7 @@ import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "../pdv-leg
 
 export type ResolvedPdvImage=Readonly<{evidenceId:string;dataUrl:string}>;
 export type PdvTemporalUsage=Readonly<{status:"known"|"unknown";provider:"openai"|"deepinfra";model:string;responseId:string|null;inputTokens:number|null;cachedInputTokens:number|null;outputTokens:number|null;latencyMs:number;providerCalls:0|1;estimatedCostUsd:number|null}>;
-export type PdvTemporalProviderOptions=Readonly<{client?:OpenAI;apiKey?:string;timeoutMs?:number;maxOutputTokens?:number}>;
+export type PdvTemporalProviderOptions=Readonly<{client?:OpenAI;apiKey?:string;timeoutMs?:number;maxOutputTokens?:number;sharedCounter?:boolean}>;
 /** Prompt version 2: a visual inventory of distinct items ON the authorized
  * checkout counter, never a claim about paid/handed-over products. */
 export const PDV_COUNTER_PROMPT_VERSION="counter-items-v4" as const;
@@ -117,7 +117,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let usage:PdvTemporalUsage={status:"unknown",provider:"openai",model:PDV_OPENAI_VISION_MODEL,responseId:null,inputTokens:null,cachedInputTokens:null,outputTokens:null,latencyMs:0,providerCalls:1,estimatedCostUsd:null};
  try{
-  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
+  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
   const u=response.usage;
   const known=!!u&&finite(u.prompt_tokens)&&Number.isInteger(u.prompt_tokens)&&finite(u.completion_tokens)&&Number.isInteger(u.completion_tokens);
   const cached=u?.prompt_tokens_details?.cached_tokens;

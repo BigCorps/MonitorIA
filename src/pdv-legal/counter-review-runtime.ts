@@ -43,7 +43,7 @@ export async function runPdvCounterReviewCycle(){
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
   if(seq.sessionId!==job.clip_id||seq.organizationId!==org||seq.cameraId!==c.data.camera_id||seq.zoneId!==c.data.zone_id||seq.branchId!==c.data.branch_code||seq.terminalId!==String(c.data.terminal_id).toUpperCase()||temporalVisualDigest(seq)!==job.source_digest||visual.digest!==job.source_digest)throw new Error("counter_scope_mismatch");
   if(!await authorizeTemporalIngestion(admin,seq))throw new Error("counter_denied");
-  const zone=await resolveTemporalZone(admin,seq);if(!zone)throw new Error("counter_zone_unavailable");
+  const zone=await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext});if(!zone)throw new Error("counter_zone_unavailable");
   zoneHash=zone.context.polygonHash;
   if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
   const manifest=z.array(frameSchema).min(2).max(64).parse(t.data.frames);
@@ -62,8 +62,9 @@ export async function runPdvCounterReviewCycle(){
    // Never send unmasked people, shelves or the other till. Crop AFTER masking.
    const masked=await maskTemporalZoneImage(raw,zone,s,262144),meta=await sharp(masked).metadata();
    const w=meta.width??0,h=meta.height??0;
-   const x=Math.max(0,Math.floor(Math.min(...zone.polygon.map(v=>v.x))*w)),y=Math.max(0,Math.floor(Math.min(...zone.polygon.map(v=>v.y))*h));
-   const right=Math.min(w,Math.ceil(Math.max(...zone.polygon.map(v=>v.x))*w)),bottom=Math.min(h,Math.ceil(Math.max(...zone.polygon.map(v=>v.y))*h));
+   const bounds=[...zone.polygon,...(zone.additionalPolygons??[]).flat()];
+   const x=Math.max(0,Math.floor(Math.min(...bounds.map(v=>v.x))*w)),y=Math.max(0,Math.floor(Math.min(...bounds.map(v=>v.y))*h));
+   const right=Math.min(w,Math.ceil(Math.max(...bounds.map(v=>v.x))*w)),bottom=Math.min(h,Math.ceil(Math.max(...bounds.map(v=>v.y))*h));
    if(right-x<8||bottom-y<8)throw new Error("counter_crop_invalid");
    const cropped=await sharp(masked).extract({left:x,top:y,width:right-x,height:bottom-y}).png().toBuffer();
    const [pixels,jpeg]=await Promise.all([
@@ -78,7 +79,7 @@ export async function runPdvCounterReviewCycle(){
   const diff=(a:Buffer,b:Buffer)=>{let n=0;for(let i=0;i<a.length;i+=3){const d=Math.max(Math.abs(a[i]!-b[i]!),Math.abs(a[i+1]!-b[i+1]!),Math.abs(a[i+2]!-b[i+2]!));if(d>24)n+=Math.min(d,100);}return n;};
   const scored=crops.map((f,i)=>({...f,score:diff(f.pixels,crops[0]!.pixels)-0.7*Math.min(diff(f.pixels,crops[Math.max(0,i-1)]!.pixels),diff(f.pixels,crops[Math.min(crops.length-1,i+1)]!.pixels))}));
   const selected=selectCounterReviewIndices(scored).map(i=>scored[i]!);
-  if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq))?.context,zone.context))throw new Error("counter_zone_changed");
+  if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
   const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:45000});
   const parts:OpenAI.Chat.Completions.ChatCompletionContentPart[]=selected.flatMap((f,i)=>[{type:"text" as const,text:"Quadro "+(i+1)},{type:"image_url" as const,image_url:{url:f.dataUrl,detail:"high" as const}}]);
   usage={provider:"openai",model:PDV_OPENAI_VISION_MODEL,providerCalls:1,status:"unknown"};
@@ -90,7 +91,7 @@ export async function runPdvCounterReviewCycle(){
   const checked=output.safeParse(wire);
   if(!checked.success){await finish(null,[],"provider_inconclusive");return {status:"inconclusive"};}
   const verified=corroborateCounterReview(checked.data.snapshots,selected);
-  if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq))?.context,zone.context))throw new Error("counter_zone_changed");
+  if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
   const saved=await finish(verified.count,verified.snapshots,verified.count===null?"no_corroboration":null);
   return {status:saved?(verified.count===null?"inconclusive":"done"):"unavailable"};
  }catch{

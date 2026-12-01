@@ -28,7 +28,7 @@ export async function loadCurrentTemporalCards(input:{organizationId:string;came
    if(row.visual){try{visual=parseStoredTemporalVisual(row.visual);}catch{continue;}}
    const sequence=pdvTemporalSequenceSchema.safeParse(row.sequence);
    if(!sequence.success||sequence.data.organizationId!==scope.organizationId||sequence.data.cameraId!==row.camera_id||sequence.data.sessionId!==row.session_id||!await authorizeTemporalIngestion(admin,sequence.data))continue;
-   if(visual&&!sameTemporalZone(visual.zoneContext,(await resolveTemporalZone(admin,sequence.data))?.context))continue;
+   if(visual&&!sameTemporalZone(visual.zoneContext,(await resolveTemporalZone(admin,sequence.data,{expectedContext:visual.zoneContext}))?.context))continue;
    const parsedObservation=pdvTemporalObservationSchema.safeParse(visual?.analysis?.result);
    const observation=parsedObservation.success?parsedObservation.data:null;
    const assessment=observation?assessPdvTemporalObservation(sequence.data,observation):null;
