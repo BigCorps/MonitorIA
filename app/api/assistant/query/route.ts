@@ -342,7 +342,7 @@ export async function POST(request: Request) {
     const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant");
     const previous=objectValue(objectValue(lastFiscal?.query_plan).pdvIntegration).kind;
     previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="sales"||
-      previous==="units"||previous==="revenue"||previous==="products"?previous:null;
+      previous==="units"||previous==="revenue"||previous==="products"||previous==="operations"?previous:null;
     history = (rows ?? []).reverse().map((row: any) => ({
       role: row.role === "assistant" ? "assistant" : "user",
       content: String(row.content).slice(0, 1800),
