@@ -32,10 +32,10 @@ const notices = new Map([
   ["camera_setup_unavailable", "Não foi possível abrir a configuração de câmeras agora. Tente novamente em instantes."],
   ["alerts_invalid", "Confira o estabelecimento e o canal."],
   ["alerts_queued", "O teste foi enfileirado. Acompanhe a resposta em Envios recentes."],
-  ["alerts_rate_limited", "O limite de testes foi atingido. Você pode continuar a contratação normalmente."],
-  ["alerts_rate_limited_sms", "Já foi solicitado um SMS de teste nas últimas 24 horas para este número ou estabelecimento. Os avisos comerciais não são afetados."],
-  ["alerts_rate_limited_whatsapp", "Já foi solicitado um WhatsApp de teste nas últimas 24 horas para este número ou estabelecimento. Os avisos comerciais não são afetados."],
-  ["alerts_rate_limited_push", "Já foi solicitado um Push de teste nos últimos cinco minutos. Confira as notificações e tente novamente depois."],
+  ["alerts_rate_limited", "Já existe um teste recente ou em processamento. Tente novamente depois de um minuto, quando o envio anterior terminar."],
+  ["alerts_rate_limited_sms", "Já existe um SMS de teste recente ou em processamento. Tente novamente depois de um minuto, quando o envio anterior terminar."],
+  ["alerts_rate_limited_whatsapp", "Já existe um WhatsApp de teste recente ou em processamento. Tente novamente depois de um minuto, quando o envio anterior terminar."],
+  ["alerts_rate_limited_push", "Já existe um Push de teste recente ou em processamento. Tente novamente depois de um minuto, quando o envio anterior terminar."],
   ["alerts_unavailable", "Este canal ainda está indisponível para testes neste ambiente."],
   ["alerts_consent_required", "Conclua a ativação neste aparelho ou confirme seu celular nesta etapa. Depois, ative o canal para este estabelecimento."],
   ["alerts_saved", "Preferência salva."],
@@ -450,7 +450,7 @@ export default async function ProtectCentral({
           </label>
           <button className={styles.secondary} type="submit">Exibir local</button>
         </form>
-        {alertNotice && <p role="status" className={styles.notice}>{alertNotice}</p>}
+        {alertNotice && !(onboarding && query.notice?.startsWith("alerts_rate_limited")) && <p role="status" className={styles.notice}>{alertNotice}</p>}
         <p>Primeiro autorize o navegador ou confirme o celular. Depois, escolha os canais para este local. A contratação não depende de testes de envio.</p>
         <div className={`${styles.grid} ${styles.alertSetup}`}>
           {enabledAlertChannels.includes("push") && <AvisosPushPanel protect />}
@@ -468,7 +468,7 @@ export default async function ProtectCentral({
               <input type="hidden" name="channel" value={channel} />
               {onboarding && <input type="hidden" name="onboarding" value="1" />}
               <button className={styles.primary} name="operation" value={enabled ? "disable" : "enable"} disabled={!enabled && !available}>{enabled ? "Desativar" : "Ativar"}</button>{" "}
-              {!onboarding && <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {title}</button>}
+              {Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {title}</button>}
             </form>;
           })}
         </div>

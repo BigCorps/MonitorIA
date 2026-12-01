@@ -78,7 +78,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql","20261130173734_protect_demo_duration.sql","20261130190203_protect_pix_public_scope.sql","20261130190505_protect_pix_order_equipment.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql","20261130173734_protect_demo_duration.sql","20261130190203_protect_pix_public_scope.sql","20261130190505_protect_pix_order_equipment.sql","20261201150444_protect_commercial_notification_tests.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -435,7 +435,13 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
           const credits = async (site = monthly) => (await db.query<{ balance: number }>(
             "select public.protect_alert_balance($1,$2,$3) as balance", [org,site,owner])).rows[0].balance;
           assert.equal(await credits(),90);
-          await db.query("update public.protect_deliveries set state = 'accepted' where id = $1", [testClaim?.id]);
+          await db.query("update public.protect_deliveries set state = 'accepted', created_at = now() - interval '2 minutes' where id = $1", [testClaim?.id]);
+          // Commercial tests have no 24-hour lock; only a short duplicate guard.
+          assert.equal((await queue(monthly, "sms")).rows[0].result, "queued");
+          const repeatedTest = await claim(org, "sms");
+          assert.equal(repeatedTest?.kind, "test");
+          await db.query("update public.protect_deliveries set state = 'accepted' where id = $1", [repeatedTest?.id]);
+          assert.equal(await credits(), 90);
 
           const order = async () => (await db.query<{ id: string | null }>("select public.protect_buy_credits($1,$2,$3,$4,'assistant_pack_100') as id",
             [org,monthly,owner,purchaseRequest])).rows[0].id;
