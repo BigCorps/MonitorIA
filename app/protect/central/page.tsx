@@ -271,7 +271,7 @@ export default async function ProtectCentral({
           Você já pode configurar seus aparelhos. O banco ainda está conferindo o Pix vencido.{" "}
           <Link href={stepHref(2)}>Consultar cobrança anterior</Link>
         </p>}
-        {showOrder && order && <section className={styles.card}>
+        {showOrder && order && <section className={`${styles.card} ${styles.pixCheckout}`}>
           <h2>{order.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.amount_cents)}</h2>
           {!!orderSites.data?.length && <ul className={styles.history}>
             {orderSites.data.map(line => <li key={line.site_id}>
@@ -304,7 +304,7 @@ export default async function ProtectCentral({
                 <input type="hidden" name="organization_id" value={organizationId} />
                 <input type="hidden" name="order_id" value={order.id} />
                 {charge.data
-                  ? <button className={styles.primary} name="action" value="check" type="submit">Consultar pagamento</button>
+                  ? <button className={styles.primary} name="action" value="check" type="submit">Confirmar pagamento</button>
                   : <button className={styles.primary} name="action" value="create" type="submit">Gerar Pix</button>}
               </form>}
           </> : <p>Pedido registrado. A cobrança Pix está desabilitada neste ambiente.</p>}

@@ -1,5 +1,7 @@
 // @ts-ignore Deno requires the extension; Next typechecks this helper through its Node test.
 import { confirmProtectPix, protectBankTxid } from "./confirmation.ts";
+// @ts-ignore Deno requires the extension.
+import { bankResponseData, normalizeBankStatus } from "../_shared/pix.ts";
 
 export type ChargeClaim = {
   order_id: string;
@@ -36,7 +38,27 @@ export async function reconcileProtectCharge(claim: ChargeClaim, organization: s
   if (confirmation.status === "unavailable") return finish("bank_unavailable", "unavailable");
   if (confirmation.status === "pending") return finish("pending", "pending");
   if (confirmation.status === "closed_unpaid") return finish("closed_unpaid", "closed_unpaid");
-  if (confirmation.status === "review") return finish("bank_mismatch", "review");
+  if (confirmation.status === "review") {
+    // Only boolean/shape diagnostics: never log bank identifiers, PII, amounts or credentials.
+    const data = bankResponseData(response);
+    const payment = Array.isArray(data.pix) ? data.pix[0] : null;
+    const p = payment && typeof payment === "object" ? payment as Record<string, unknown> : {};
+    const status = normalizeBankStatus(data.status ?? data.situacao ?? data.state);
+    console.warn("protect_pix_bank_mismatch", {
+      status: ["CONCLUIDA","PAGO","REALIZADO","ATIVA","PENDENTE","REMOVIDA_PELO_USUARIO_RECEBEDOR","REMOVIDA_PELO_PSP","EXPIRADA"].includes(status) ? status : "other",
+      chargeTxidMatches: data.txid === claim.txid,
+      pixCount: Array.isArray(data.pix) ? data.pix.length : null,
+      paymentTxidPresent: typeof p.txid === "string",
+      paymentTxidMatches: p.txid === claim.txid,
+      paymentIdLength: typeof p.endToEndId === "string" ? p.endToEndId.length : null,
+      paymentIdValid: typeof p.endToEndId === "string" && /^E[A-Za-z0-9]{31}$/.test(p.endToEndId),
+      amountType: typeof p.valor,
+      amountMatches: typeof p.valor === "string" && /^\d{1,8}\.\d{2}$/.test(p.valor) && Number(p.valor.replace(".", "")) === claim.amount_cents,
+      timestampValid: typeof p.horario === "string" && /(?:Z|[+-]\d{2}:\d{2})$/.test(p.horario) && Number.isFinite(Date.parse(p.horario)),
+      refundsPresent: p.devolucoes != null && (!Array.isArray(p.devolucoes) || p.devolucoes.length > 0),
+    });
+    return finish("bank_mismatch", "review");
+  }
   const { data, error } = await ports.rpc("protect_settle_verified_pix", {
     ...identity,
     p_txid: claim.txid,

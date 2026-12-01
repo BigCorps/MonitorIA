@@ -214,3 +214,10 @@
 
 .alertCallout { margin-block: 1rem; padding: 1rem 1.25rem; border: 1px solid #83a9a0; background: #e5faf5; color: #102e2b; border-radius: 1rem; }
 .alertCallout p { margin-block: .5rem; }
+
+.pixCheckout { text-align: center; }
+.pixCheckout .pixQr { margin: 1rem auto; }
+.pixCheckout .pixQr img { margin-inline: auto; }
+.pixCheckout .field { max-width: 40rem; margin-inline: auto; }
+.pixCheckout textarea { text-align: left; }
+.pixCheckout .history { text-align: left; }
