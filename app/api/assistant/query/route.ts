@@ -401,7 +401,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ok:false,error:"assistant_allowance_exhausted",
         message:assistantErrorMessage("assistant_allowance_exhausted")},{status:402});
     const fiscalCameraIds=selectedCameraId?[selectedCameraId]:
-      selectedSiteId?cameras.filter(camera=>camera.siteId===selectedSiteId).map(camera=>camera.id):undefined;
+      selectedSiteId?cameras.filter(camera=>camera.siteId===selectedSiteId).map(camera=>camera.id):
+      (fiscalKind==="operations"||fiscalKind==="products")&&cameras.length>0&&cameras.length<=32?cameras.map(camera=>camera.id):undefined;
     if(fiscalCameraIds&&fiscalCameraIds.length===0)
       return NextResponse.json({ok:false,error:"invalid_scope"},{status:400});
     if(!threadId){
