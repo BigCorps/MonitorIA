@@ -1,3 +1,4 @@
+import {interpretStoredSale,type SupplementaryReview} from "./supplementary-review";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {z} from "zod";
 import type {PdvMonitoringSale} from "./monitoring-sales";
@@ -20,6 +21,7 @@ export type PdvSaleVisualInfo=Readonly<{
   shared:boolean;status:"analyzed"|"pending"|"inconclusive";
   videoStatus?:"ready"|"pending"|"incomplete";
   comparison?:PdvVisualComparison;
+  supplementary?:SupplementaryReview|null;
   simultaneousVisibleItems?:number|null;
   excludedObjects?:readonly string[];
 }>;
@@ -267,6 +269,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
         comparison,
+        supplementary:receiptMode?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null}):null,
         excludedObjects:pdvExcludedObjectLabels(parts.filter(p=>p.status==="ready").flatMap(p=>[...(Array.isArray(p.analysis_excluded_object_kinds)?p.analysis_excluded_object_kinds:[]),...(bySession.get(p.id)?.excludedObjectKinds??[])])),
         simultaneousVisibleItems:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });

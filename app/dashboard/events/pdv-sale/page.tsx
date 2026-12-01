@@ -160,6 +160,11 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </p>:null}
    </section>
 
+   {visual?.supplementary?<section className={styles.panel} aria-label="Conferência inteligente">
+    <div className={styles.sectionHeading}><div><span>CONFERÊNCIA INTELIGENTE · DADOS EXISTENTES</span><h2>{visual.supplementary.title}</h2></div></div>
+    <p>{visual.supplementary.summary}</p>
+    <p className={styles.footnote}>Parecer complementar gerado por regras sobre a análise armazenada, sem reanalisar as imagens. A análise original permanece abaixo.</p>
+   </section>:null}
    <section className={styles.panel} aria-label="Interpretação da IA">
     <div className={styles.sectionHeading}>
      <div><span>ANÁLISE VISUAL</span><h2>O que a IA interpretou</h2></div>

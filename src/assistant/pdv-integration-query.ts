@@ -1,4 +1,5 @@
 import {addDaysToDateOnly,dateOnlyToIso} from "../lib/event-search-data";
+import {summarizePdvOperations,overlappingFiscalSales} from "../pdv-legal/operational-intelligence";
 import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale} from "../pdv-legal/monitoring-sales";
 
 /** Read-only fiscal answers are separate from camera event planning. Never
@@ -6,15 +7,19 @@ import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale
  * The existing monitoring loader enforces pilot, terminal, camera, subscription
  * and customer visibility gates before any fiscal result can be returned.
  */
-export type PdvQuestionKind="cancelled"|"differences"|"sales"|"units"|"revenue"|"products";
+export type PdvQuestionKind="cancelled"|"differences"|"sales"|"units"|"revenue"|"products"|"operations"|"comparison"|"quality";
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null=null):PdvQuestionKind|null {
  const q=normalize(message).replace(/\s+/g," ").trim();
+ const fiscal=/\b(vendas?|pdv|caixas?|faturamento|ticket|produtos?|cupons?)\b/.test(q);
+ if(fiscal&&/\b(sem analise|analise inconclusiva|sem estimativa|conferencia inteligente|qualidade da analise|movimentacoes sem vendas|movimentacao sem venda|evidencia insuficiente)\b/.test(q))return "quality";
+ if(fiscal&&/\b(compar\w*|aument\w*|diminu\w*|cresceu|caiu|variacao)\b/.test(q)&&/\b(semana|7 dias|dia anterior)\b/.test(q))return "comparison";
  if(/\b(cancelad\w*|cancelament\w*|estornad\w*|estorn\w*|revertid\w*)\b/.test(q)&&
    !/\b(assinatura|plano|agendamento|camera|cameras|alerta)\b/.test(q))return "cancelled";
  if(/\b(inconsistenc\w*|divergenc\w*|diferenc\w*|discrepanc\w*)\b/.test(q)&&
    !/\b(cameras? offline|rede|conexao|internet|assinatura|plano)\b/.test(q))return "differences";
- if(/\b(produtos? mais vendidos?|itens? mais vendidos?|qual produto|ranking de produtos|produto mais vendido)\b/.test(q))return "products";
+ if(/\b(produtos? mais vendidos?|itens? mais vendidos?|qual produto|ranking de produtos|produto mais vendido|produtos? (?:comprados|vendidos) juntos|combina(?:cao|coes) de produtos)\b/.test(q))return "products";
+ if(/\b(ticket medio|horario de pico de vendas|horario de maior faturamento|horario de maior movimento de vendas|tempo (?:medio|mediano) (?:de compra|no caixa)|desempenho dos caixas|compras simultaneas|vendas simultaneas|resumo fiscal|resumo de vendas)\b/.test(q))return "operations";
  if(/\b(faturamento|receita de vendas|quanto vendemos|valor (?:total|das vendas)|total (?:em reais|de vendas em reais))\b/.test(q))return "revenue";
  if(/\b(quantas? unidades?|unidades vendidas|quantos? (?:itens?|produtos?) foram vendidos)\b/.test(q))return "units";
  if(/\b(vendas?|cupons?|fiscal|pdv|caixas? registraram|passaram no caixa)\b/.test(q))return "sales";
@@ -59,17 +64,40 @@ export async function answerPdvIntegrationQuery(input:{
  timeZone:string;fromDate:string|null;toDate:string|null;
  selectedCameraIds?:readonly string[];
  loader?:typeof loadPdvMonitoringSales;
+ reportScope?:{site?:string;camera?:string};
 }):Promise<PdvAnswer>{
- const {fromDate,toDate}=resolvePdvPeriod(input);
+ const resolved=resolvePdvPeriod(input);
+ // A generic comparison uses the last completed day, never compares a
+ // partial current day to a full past day. Explicit dates remain intact.
+ const comparisonDefault=input.kind==="comparison"&&!input.fromDate&&!input.toDate&&!/\b(hoje|ontem|anteontem)\b/.test(normalize(input.message));
+ const {fromDate,toDate}=comparisonDefault?{fromDate:addDaysToDateOnly(input.today,-1),toDate:addDaysToDateOnly(input.today,-1)}:resolved;
  const fromIso=dateOnlyToIso(fromDate,input.timeZone);
  const toIso=dateOnlyToIso(addDaysToDateOnly(toDate,1),input.timeZone);
  if(!fromIso||!toIso)throw new Error("pdv_period_invalid");
  const periodLabel=label(fromDate,toDate);
+ if(input.kind==="comparison"||input.kind==="quality"){
+  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],suggestions:["Quais vendas sem análise tivemos ontem?","Qual o ticket médio de ontem?","Compare o faturamento de ontem com a semana passada."]};
+  if(fromDate!==toDate)return {...base,complete:false,caution:null,answer:"Para esta análise, selecione um dia de cada vez. Não comparo períodos com cobertura diferente."};
+  const data=await import("../daily-reports/data").then(m=>m.loadDailyReport({org:input.organizationId,date:fromDate,...input.reportScope})).catch(()=>null);
+  const report=data?.report;
+  if(!report?.fiscalIntelligence)return {...base,complete:false,caution:null,answer:"Não consegui confirmar dados fiscais e cobertura completos no escopo e data selecionados. Consulte os Relatórios Diários."};
+  if(input.kind==="comparison"){
+   const past=report.fiscalComparison,current=report.fiscalIntelligence;
+   if(!past)return {...base,complete:false,caution:"Comparação entre dias completos e com o mesmo escopo fiscal.",answer:"Não há uma base anterior conciliada para comparar esse dia. Para hoje, consulte um dia já encerrado; a comparação não mistura dias parciais e completos."};
+   const money=(n:number)=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+   const delta=(a:number,b:number)=>b>0?((a/b-1)*100).toLocaleString("pt-BR",{maximumFractionDigits:1,signDisplay:"always"})+"%":"sem base percentual";
+   return {...base,complete:true,caution:"Comparação entre dias completos, mesmo dia da semana e escopo autorizado. Valores fiscais, não conciliação bancária.",answer:`Em ${periodLabel}, foram ${current.sales} vendas pagas e ${money(current.revenueCents)}. Em ${label(past.date,past.date)}, foram ${past.sales} vendas pagas e ${money(past.revenueCents)}. Variação de faturamento: ${delta(current.revenueCents,past.revenueCents)}. Variação de vendas: ${delta(current.sales,past.sales)}.`};
+  }
+  const p=report.fiscalSupplementary,scene=report.fiscalSceneContext;
+  if(!p)return {...base,complete:false,caution:null,answer:"Não foi possível consolidar a conferência complementar neste dia."};
+  return {...base,complete:true,caution:"Parecer baseado nos registros existentes, sem reanálise visual. Não comprova perdas.",answer:`Em ${periodLabel}, ${p.partial} venda(s) tiveram movimentação parcialmente identificada sem contagem; ${p.review} merecem revisão complementar; ${p.insufficient} tiveram análise sem identificação de mercadorias e ${p.unavailable} ficaram sem evidência ou análise completa.`+(p.examples.length?" Exemplos: "+p.examples.slice(0,3).map(s=>new Intl.DateTimeFormat("pt-BR",{timeZone:input.timeZone,hour:"2-digit",minute:"2-digit"}).format(new Date(s.at))+": "+s.title+". "+s.summary).join(" ")+" ":"")+(scene?` Contexto da câmera: ${scene.observations} acontecimentos, ${scene.outsideClipWindows} fora dos intervalos de vídeos disponíveis das vendas desse dia; ${scene.review} marcados para revisão. Isso não indica compras sem pagamento.`:"")+" Consulte as vendas nos Relatórios Diários."};
+ }
  const loader=input.loader??loadPdvMonitoringSales;
  const scope={organizationId:input.organizationId,
   ...(input.selectedCameraIds?{selectedCameraIds:input.selectedCameraIds}:{}),
   fromIso,toIso,countDayFromIso:fromIso};
  const initial=await loader({...scope,
+  ...((input.kind==="operations"||input.kind==="products"||input.kind==="revenue"||input.kind==="units")&&fromDate===toDate&&input.selectedCameraIds?.length&&input.selectedCameraIds.length<=32?{completeReportRange:true}:{}),
   ...(input.kind==="differences"?{visualReview:"difference" as const}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],
@@ -113,19 +141,33 @@ export async function answerPdvIntegrationQuery(input:{
  const total=count(initial);
  if(total===null)return {...base,complete:false,caution:null,
   answer:"A integração PDV está conectada, mas não consegui confirmar a quantidade completa de vendas desse período. Tente novamente."};
+ if(input.kind==="operations"){
+  if(initial.sales.length!==total||initial.reportSourceComplete===false)return {...base,complete:false,caution:"Não apresento indicadores exatos com amostra incompleta.",answer:`Encontrei ${total} registros fiscais em ${periodLabel}, mas não consegui carregar todos para consolidar a operação. Consulte um dia ou uma câmera por vez.`};
+  const summary=summarizePdvOperations(initial.sales,input.timeZone);
+  const overlap=overlappingFiscalSales(initial.sales);
+  const money=(c:number|null)=>c===null?"indisponível":(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  const peak=summary.peak?`${String(summary.peak.hour).padStart(2,"0")}h, com ${money(summary.peak.revenueCents)} em vendas pagas`:"sem vendas pagas";
+  const terminal=summary.terminals.map(t=>`caixa ${t.terminal.slice(-4)} (filial ${t.branch}): ${t.sales} vendas pagas, ${money(t.revenueCents)}`).join("; ");
+  return {...base,complete:true,caution:"Dados fiscais disponíveis, não conciliação bancária. Duração entre abertura e pagamento não mede espera; simultaneidade não comprova divergência. O dia atual pode estar incompleto.",answer:`No período ${periodLabel}, os registros disponíveis indicam ${summary.sales} vendas pagas sem estorno, ${money(summary.revenueCents)} em valor fiscal, ${summary.units} unidades e ticket médio de ${money(summary.ticketCents)}. Pico por hora local: ${peak}. Tempo mediano entre abertura e pagamento: ${summary.medianSeconds===null?"indisponível":Math.round(summary.medianSeconds)+" segundos"} (amostra: ${summary.durationSamples}). ${overlap.size} registros coincidiram com intervalos de compras de outro caixa da mesma câmera. ${terminal? "Por terminal: "+terminal+".":""}`,suggestions:["Quais possíveis inconsistências tivemos hoje?","Tivemos vendas canceladas?","Qual o ticket médio de ontem?"]};
+ }
  if(input.kind==="sales"){
   return {...base,sales:initial.sales.slice(0,12),complete:true,caution:"Contagem de registros fiscais do PDV Legal; não corresponde ao total de acontecimentos detectados pela câmera.",
    answer:`O PDV Legal registrou ${total} ${salesTerm(total)} no período ${periodLabel}. Consulte os acontecimentos fiscais abaixo.`};
  }
  // A normal listing is capped at 60. Never turn a partial sample into an
  // exact monetary total, item ranking or sum of merchandise units.
- const complete=initial.sales.length===total;
+ const complete=initial.sales.length===total&&initial.reportSourceComplete!==false;
  if(!complete)return {...base,complete:false,caution:"O resumo fiscal dessa consulta é limitado aos registros retornados. Não apresento somas ou rankings parciais como totais.",
   answer:input.kind==="products"
    ?`Há ${total} vendas fiscais no período ${periodLabel}, mas a consulta atual não dispõe de um ranking completo de produtos. Posso informar o total de vendas, cancelamentos ou possíveis diferenças.`
    :`Há ${total} vendas fiscais no período ${periodLabel}, mas ainda não consigo calcular com segurança ${input.kind==="revenue"?"o faturamento total":"as unidades vendidas"} a partir de todos os cupons nessa consulta.`};
- if(input.kind==="products")return {...base,complete:false,caution:null,
-  answer:"Ainda não tenho um ranking fiscal de produtos autorizado para esta consulta. Posso responder sobre vendas, cancelamentos e possíveis inconsistências."};
+ if(input.kind==="products"){
+  // Only consult exact receipts already returned by the authorized loader.
+  // The product helper fails closed if any item's quantity does not reconcile.
+  const products=await import("../pdv-legal/product-intelligence").then(m=>m.loadPdvProductIntelligence(input.organizationId,initial.sales)).catch(()=>null);
+  if(!products)return {...base,complete:false,caution:"Não apresento ranking parcial como completo.",answer:"Não consegui conciliar todos os itens fiscais das vendas autorizadas neste período. Tente consultar um dia ou uma câmera por vez."};
+  return {...base,complete:true,caution:"Produtos registrados nas vendas pagas e não estornadas; exclui itens cancelados. Combinações não representam estoque atual.",answer:`No período ${periodLabel}, entre ${products.receipts} vendas pagas nos registros consultados, os produtos com mais unidades foram: ${products.products.map(p=>p.name+": "+p.units+" unidade(s), "+p.receipts+" compra(s)").join("; ")||"nenhum"}. Combinações repetidas: ${products.pairs.map(p=>p.names.join(" + ")+": "+p.receipts+" compras").join("; ")||"nenhuma"}.`};
+ }
  if(input.kind==="units"){
   const units=initial.sales.reduce((sum,s)=>sum+s.registeredUnits,0);
   return {...base,complete:true,caution:"Soma das unidades fiscais registradas; não é contagem comprovada por vídeo.",
