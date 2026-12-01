@@ -13,12 +13,13 @@ import { protectInstallationEnabled } from "@/src/protect/installation";
 import { protectInstaller, protectProductionEnabled } from "@/src/protect/release";
 import { protectEntryDestination } from "@/src/protect/entry";
 import { PairingForm } from "./PairingForm";
-import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil } from "./LiveInventory";
+import { DeviceActions } from "./DeviceActions";
+import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil, ProtectRealtimeStatus } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
 import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
-import { createProtectOrder, createProtectSite, manageProtectPix, updateProtectDevice, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
+import { createProtectOrder, createProtectSite, manageProtectPix, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
 
 export type ProtectSearchParams = { edit?: string; order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string; tab?: string };
 const dashboardTabs = [
@@ -73,7 +74,7 @@ const notices = new Map([
 async function readInventory(supabase: Awaited<ReturnType<typeof protectAccount>>["supabase"], organizationId: string) {
   const pageSize = 500;
   const queryPage = (offset: number) => supabase.from("protect_devices")
-    .select("site_id,installation_id,device_id,name,operator,state,last_detection,paused_until,revision,applied_revision")
+    .select("site_id,installation_id,device_id,name,operator,state,last_detection,paused_until,revision,applied_revision,desired_name")
     .eq("organization_id", organizationId).is("removed_at", null)
     .order("site_id").order("device_id").range(offset, offset + pageSize - 1);
   const rows: NonNullable<Awaited<ReturnType<typeof queryPage>>["data"]> = [];
@@ -273,7 +274,7 @@ export default async function ProtectCentral({
     healthByInstallation.get(d.installation_id)?.network === "confirmed" &&
     Date.parse(healthByInstallation.get(d.installation_id)?.last_sync_at ?? "") + 90_000 > now);
   const content = (
-    <LiveInventory measuredAt={now} refreshEnabled={(installationEnabled && (show("install") || show("identify") || show("alerts") || (dashboard && tab === "overview"))) ||
+    <LiveInventory organizationId={dashboard ? organizationId : undefined} measuredAt={now} refreshEnabled={(installationEnabled && (show("install") || show("identify") || show("alerts") || (dashboard && tab === "overview"))) ||
       (showOrder && pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
     <div className={onboarding ? `standard-onboarding-shell ${styles.wizard}` : dashboard ? styles.dashboard : styles.shell}>
       {onboarding ? <>
@@ -296,7 +297,7 @@ export default async function ProtectCentral({
       <section className={styles.section}>
         {dashboard ? <>
           <header className="dashboard-header"><div><span className="dashboard-eyebrow">MONITORIA PROTECT</span><h1>Proteção de aparelhos</h1>
-          <p>Acompanhe a conexão dos seus aparelhos e gerencie a proteção de cada estabelecimento.</p></div></header>
+          <p>Acompanhe a conexão dos seus aparelhos e gerencie a proteção de cada estabelecimento.</p></div><ProtectRealtimeStatus /></header>
           <nav className={styles.protectTabs} aria-label="Navegação do Protect">{dashboardTabs.map(item =>
             <Link key={item.key} href={tabHref(item.key)} aria-current={tab === item.key ? "page" : undefined}>{item.label}</Link>)}</nav>
         </> : <h1>{optionalAlerts ? "Configure seus avisos (opcional)" : onboarding ? step.title : "Central Protect"}</h1>}
@@ -393,18 +394,21 @@ export default async function ProtectCentral({
                   <p>{paidUntil ? <ProtectValidUntil until={paidUntil.getTime()} expired={<>Vencida em {validity}</>}>
                     Ativa até {validity} · restam <ProtectTimeLeft until={paidUntil.getTime()}/>
                   </ProtectValidUntil> : "Sem assinatura Protect"}</p>
-                  {canManage && <label className={styles.field}>
-                    Plano para {site.name}
+                  {subscription && <p><strong>Plano {subscription.plan === "annual" ? "anual" : "mensal"}</strong> · {protectMoney(protectPlans[subscription.plan === "annual" ? "annual" : "monthly"].cents)}</p>}
+                  {canManage && <details open={!subscription || onboarding} className={styles.renewal}>
+                    <summary>{subscription ? "Renovar assinatura" : "Escolher plano"}</summary>
+                    <label className={styles.field}>
+                    {subscription ? "Plano para renovação" : "Plano desejado"}
                     <select name={"plan:" + site.id} defaultValue="">
-                      <option value="">{onboarding && purchasableSites.length === 1 ? "Selecione um plano" : "Deixar fora do pedido"}</option>
+                      <option value="">{subscription ? "Selecione para renovar" : "Selecione um plano"}</option>
                       {Object.entries(protectPlans).map(([key, plan]) =>
                         <option key={key} value={key}>{plan.title} · {protectMoney(plan.cents)}</option>)}
                     </select>
-                  </label>}
+                  </label></details>}
                 </article>;
               })}
             </div>
-            {canManage && <button className={styles.primary} type="submit">Preparar pedido</button>}
+            {canManage && <button className={styles.primary} type="submit">{onboarding ? "Continuar para pagamento" : "Gerar pedido dos planos selecionados"}</button>}
           </form>
         </> : <p>Cadastre pelo menos um aparelho no aplicativo para escolher o plano deste estabelecimento.</p>}
       </section>}
@@ -452,30 +456,21 @@ export default async function ProtectCentral({
               <ul className={styles.history}>
                 {registered.map(device => {
                   const pending = device.revision > device.applied_revision;
+                  const displayName = pending && device.desired_name ? device.desired_name : device.name;
                   const current = fresh && active && !interrupted && device.installation_id === installation;
                   const state = current && heartbeat.network === "confirmed" && device.state !== "paused"
                     ? deviceLabels[device.state as keyof typeof deviceLabels]
                     : device.paused_until * 1000 > now && current ? deviceLabels.paused : deviceLabels.unknown;
                   return <li key={device.device_id}>
                     <div>
-                      <strong>{device.name}</strong>{device.operator && <> · {device.operator}</>} · <CurrentProtectStatus
+                      <strong>{displayName}</strong>{device.operator && <> · {device.operator}</>} · <CurrentProtectStatus
                         until={current ? Math.min(heartbeatUntil, paidUntil, state === deviceLabels.paused ? device.paused_until * 1000 : Infinity) : 0}
                         current={state} stale={active ? deviceLabels.unknown : "Aguardando ativação"} />
                       {device.last_detection && <p>Última detecção registrada em {stamp.format(new Date(device.last_detection * 1000))}</p>}
                       {pending && <p>Alteração aguardando confirmação do computador.</p>}
                     </div>
-                    {!onboarding && canManage && device.installation_id === installation && <form action={updateProtectDevice} data-protect-editing>
-                      <input type="hidden" name="organization_id" value={organizationId} />
-                      <input type="hidden" name="site_id" value={site.id} />
-                      <input type="hidden" name="device_id" value={device.device_id} />
-                      <label className={styles.field}>Nome de {device.name}
-                        <input name="device_name" defaultValue={device.name} maxLength={80} />
-                      </label>
-                      <button className={styles.secondary} type="submit" name="operation" value="rename">Salvar nome</button>{" "}
-                      <button className={styles.secondary} type="submit" name="operation" value="pause_hour">Pausar por 1 hora</button>{" "}
-                      <button className={styles.secondary} type="submit" name="operation" value="pause_day">Pausar por 24 horas</button>{" "}
-                      <button className={styles.secondary} type="submit" name="operation" value="resume">Reativar</button>
-                    </form>}
+                    {!onboarding && canManage && device.installation_id === installation && <DeviceActions key={device.device_id + ":" + device.revision}
+                      organizationId={organizationId} siteId={site.id} deviceId={device.device_id} name={displayName} />}
                   </li>;
                 })}
               </ul>
@@ -517,7 +512,7 @@ export default async function ProtectCentral({
         </form>
         {(!dashboard || tab === "alerts") && <>
         {alertNotice && !(onboarding && query.notice?.startsWith("alerts_rate_limited")) && <p role="status" className={styles.notice}>{alertNotice}</p>}
-        <p>Primeiro autorize o navegador ou confirme o celular. Depois, escolha os canais para este local. A contratação não depende de testes de envio.</p>
+        <p>Escolha um ou mais canais para este estabelecimento. Push é ilimitado e gratuito; SMS e WhatsApp usam um crédito por aviso enviado e aceito pelo provedor.</p>
         <div className={`${styles.grid} ${styles.alertSetup}`}>
           {enabledAlertChannels.includes("push") && <AvisosPushPanel protect />}
           {!!phoneChannels.length && <AvisosPhonePanel protectChannels={phoneChannels} />}
@@ -528,7 +523,7 @@ export default async function ProtectCentral({
             const title = { push: "Neste aparelho", sms: "SMS", whatsapp: "WhatsApp" }[channel];
             const available = enabledAlertChannels.includes(channel);
             return <form key={channel} action={manageProtectNotification} className={styles.card}>
-              <h3>{title}</h3><p>{available ? (enabled ? "Ativado" : "Desativado") : "Temporariamente indisponível"} · {channel === "push" ? "Sem débito" : "1 crédito reservado por envio"}</p>
+              <h3>{title}</h3><p>{available ? (enabled ? "Ativado" : "Desativado") : "Temporariamente indisponível"} · {channel === "push" ? "Gratuito e ilimitado" : "1 crédito por aviso"}</p>
               <input type="hidden" name="organization_id" value={organizationId} />
               <input type="hidden" name="site_id" value={alertSite.id} />
               <input type="hidden" name="channel" value={channel} />

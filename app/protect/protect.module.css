@@ -235,3 +235,10 @@
 .dashboard .card { margin-bottom:.6rem; }
 .dashboard .pixCheckout > p { margin-inline:auto; }
 @media(max-width:600px){.protectTabs a{padding:.55rem .65rem;font-size:.85rem}.summaryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.deviceActions { flex: 1; min-width: min(100%, 18rem); }
+.deviceButtons { display:flex; flex-wrap:wrap; gap:.4rem; }
+.deviceButtons button { margin-block: .1rem; }
+.renewal { border-top:1px solid #c6dcd6; padding-top:.8rem; margin-top:.8rem; }
+.renewal summary { cursor:pointer; font-weight:650; color:#076452; }
+.renewal[open] summary { margin-bottom:.8rem; }

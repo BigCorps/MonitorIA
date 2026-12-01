@@ -2,16 +2,19 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/src/lib/supabase/client";
 
 const InventoryClock = createContext(0);
+const RealtimeStatus = createContext(false);
 
-export function LiveInventory({ measuredAt, refreshEnabled, children }: {
-  measuredAt: number; refreshEnabled: boolean; children: ReactNode;
+export function LiveInventory({ measuredAt, refreshEnabled, children, organizationId }: {
+  measuredAt: number; refreshEnabled: boolean; children: ReactNode; organizationId?: string;
 }) {
   const router = useRouter();
   const [clock, setClock] = useState({ measuredAt, elapsed: 0 });
   const [pending, startRefresh] = useTransition();
   const lastRefresh = useRef(0);
+  const [connected, setConnected] = useState(false);
 
   useEffect(() => {
     const started = performance.now();
@@ -42,9 +45,43 @@ export function LiveInventory({ measuredAt, refreshEnabled, children }: {
     };
   }, [refreshEnabled, pending, router]);
 
+  useEffect(() => {
+    if (!organizationId) return;
+    const supabase = createClient();
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refreshSoon = () => {
+      if (!active || timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!active || document.visibilityState !== "visible" || !navigator.onLine ||
+            document.querySelector("form[data-protect-editing]:focus-within")) return;
+        lastRefresh.current = performance.now();
+        startRefresh(() => router.refresh());
+      }, 5_000);
+    };
+    const channel = supabase.channel("protect-dashboard:" + organizationId);
+    for (const table of ["protect_devices", "protect_occurrences", "protect_health_incidents"]) {
+      for (const event of ["INSERT", "UPDATE"] as const) channel.on("postgres_changes", {
+        event, schema: "public", table, filter: "organization_id=eq." + organizationId,
+      }, refreshSoon);
+    }
+    channel.subscribe(status => {
+      if (!active) return;
+      setConnected(status === "SUBSCRIBED");
+      if (status === "SUBSCRIBED") refreshSoon();
+    });
+    return () => { active = false; if (timer) clearTimeout(timer); void supabase.removeChannel(channel); };
+  }, [organizationId, router]);
+
   return <InventoryClock.Provider value={measuredAt + (clock.measuredAt === measuredAt ? clock.elapsed : 0)}>
-    {children}
+    <RealtimeStatus.Provider value={connected}>{children}</RealtimeStatus.Provider>
   </InventoryClock.Provider>;
+}
+
+export function ProtectRealtimeStatus() {
+  const connected = useContext(RealtimeStatus);
+  return <span role="status" style={{fontSize: ".8rem", fontWeight: 600, color: "#237965"}}>{connected ? "● Em tempo real" : "Atualização automática"}</span>;
 }
 
 export function CurrentProtectStatus({ until, current, stale }: { until: number; current: string; stale: string }) {
