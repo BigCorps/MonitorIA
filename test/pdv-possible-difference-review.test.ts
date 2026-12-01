@@ -198,7 +198,11 @@ test("Possível inconsistência searches the whole authorized range (>60 sales),
   assert.ok(pages >= 2);
   assert.ok(!found.some(key => key.includes("foreign")));
   assert.ok(saleQueries < 40, "bounded number of queries");
-  // Terminal filter keeps only that terminal.
+  const counted=await loadPdvMonitoringSales({organizationId:org,fromIso:"2026-11-01T00:00:00Z",toIso:"2026-11-22T00:00:00Z",visualReview:"difference",countReviewTotal:true});
+  assert.equal(counted.reviewTotal,expected.size);
+  assert.equal(counted.sales.length,PDV_DIFFERENCE_PAGE_SIZE);
+  assert.ok(counted.nextCursor);
+    // Terminal filter keeps only that terminal.
   const leftOnly = await loadPdvMonitoringSales({ organizationId: org, fromIso: "2026-11-01T00:00:00Z",
     toIso: "2026-11-22T00:00:00Z", visualReview: "difference", terminalFilter: left });
   assert.ok(leftOnly.sales.length > 0 && leftOnly.sales.every(s => s.terminalId === left));
