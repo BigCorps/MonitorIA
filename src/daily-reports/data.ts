@@ -46,7 +46,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   else if(parts.length===expected.length&&pdvSaleClipCompleteness({parts:parts.map(p=>({partIndex:p.part_index,partCount:p.part_count,status:p.status}))})==="ready"&&parts.every(p=>p.analysis_state==="analyzed"))analysis="analyzed";
   else if(parts.length===expected.length&&parts.every(p=>["pending","retry","claimed","ready"].includes(p.status)))analysis="pending";
   if(analysis==="analyzed"){
-   const counts=parts.map(p=>p.analysis_counter_visible_items).filter((n):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0);
+   const counts=parts.map(p=>p.analysis_counter_visible_items).filter((n):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=100);
    quality.set(s.key,{limited:parts.some(p=>p.analysis_count_limited!==false),visible:counts.length?Math.max(...counts):null});
   }
   const possibleDifference=parts.length>0&&s.zoneId?isPdvDifferenceCandidate({
@@ -196,7 +196,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const healthIncidents=!incidents.error&&incidents.data&&incidents.data.length<=500?incidents.data.filter(s=>withinRights(String(s.camera_id),String(s.first_observed_at))):null;
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
- let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number})|null=null;
+ let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number;reviewQueue:{key:string;at:string;terminal:string;units:number;visible:number|null;overlap:boolean;cancelled:boolean}[]})|null=null;
  let fiscalProducts:Awaited<ReturnType<typeof loadPdvProductIntelligence>>=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
@@ -207,12 +207,16 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
   if(complete){
-   fiscalProducts=await loadPdvProductIntelligence(organization.id,selectedSales).catch(()=>null);
+   if(protectAccess==="session")fiscalProducts=await loadPdvProductIntelligence(organization.id,selectedSales).catch(()=>null);
    const overlap=overlappingFiscalSales(retainedSales);
    const reviewed=new Set(analysis.rows.filter(r=>r.possibleDifference===true).map(r=>key(r.branch,r.terminal,r.saleId)));
    fiscalIntelligence={...summarizePdvOperations(selectedSales,timezone,analysis.quality),
     overlap:selectedSales.filter(s=>overlap.has(s.key)).length,
-    reviewWithOverlap:selectedSales.filter(s=>overlap.has(s.key)&&reviewed.has(key(s.branchCode,s.terminalId,saleIdentity(s)))).length};
+    reviewWithOverlap:selectedSales.filter(s=>overlap.has(s.key)&&reviewed.has(key(s.branchCode,s.terminalId,saleIdentity(s)))).length,
+    reviewQueue:selectedSales.filter(s=>reviewed.has(key(s.branchCode,s.terminalId,saleIdentity(s))))
+      .map(s=>({key:s.key,at:s.receivedAt,terminal:s.zoneName??"Caixa "+s.terminalId.slice(-4),units:s.registeredUnits,
+        visible:analysis.quality.get(s.key)?.visible??null,overlap:overlap.has(s.key),cancelled:s.hasItemCancellation}))
+      .sort((a,b)=>Number(a.overlap)-Number(b.overlap)||Number(a.cancelled)-Number(b.cancelled)||Date.parse(b.at)-Date.parse(a.at)).slice(0,12)};
   }
  }
  return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
