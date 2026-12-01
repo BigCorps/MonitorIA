@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {z} from "zod";
 import {decideSharedCounter} from "./shared-counter-policy";
+import {historicalSharedPdvConfigs} from "./shared-counter-settings";
 import type {PdvTemporalSequence} from "./temporal-sequence";
 
 const point=z.object({x:z.number().finite().min(0).max(1),y:z.number().finite().min(0).max(1)}).strict();
@@ -53,8 +54,13 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
   if(profile.error||!profile.data)return null;
   const primary=parseTemporalZone(String(profile.data.id),sequence.zoneId,zone.data.polygon);
   if(options.expectedContext&&sameTemporalZone(options.expectedContext,primary.context))return primary;
-  if((!options.analysis&&!options.expectedContext)||!admin.rpc||!profile.data.profile_metadata?.sharedPdvReview)return primary;
-  const decision=await decideSharedCounter(admin as Pick<SupabaseClient,"from"|"rpc">,sequence,String(profile.data.id),profile.data.profile_metadata.sharedPdvReview);
+  if((!options.analysis&&!options.expectedContext)||!admin.rpc)return primary;
+  const metadata=profile.data.profile_metadata;
+  const historical=options.expectedContext?historicalSharedPdvConfigs(metadata?.sharedPdvReviewHistory,sequence.startedAt):[];
+  // Historical configuration is never used to start a new analysis.
+  const config=historical.length===1?historical[0]:metadata?.sharedPdvReview;
+  if(!config)return primary;
+  const decision=await decideSharedCounter(admin as Pick<SupabaseClient,"from"|"rpc">,sequence,String(profile.data.id),config);
   if(decision.kind==="defer")return options.analysis?{...primary,deferUntil:decision.until}:primary;
   if(decision.kind!=="shared")return primary;
   const peer=await admin.from("camera_zones").select("polygon").eq("organization_id",sequence.organizationId).eq("camera_profile_id",profile.data.id).eq("id",decision.peerZoneId).eq("zone_type","service").abortSignal(signal).maybeSingle();
