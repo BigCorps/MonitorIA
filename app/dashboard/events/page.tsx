@@ -204,7 +204,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         toIso,
         // Exact totals are not computed for the server-side review page.
         ...(pdvServerReview?{}:{countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone) ?? undefined}),
-        ...(pdvServerReview?{visualReview:"difference" as const,cursor:pdvCursor}:{}),
+        ...(pdvServerReview?{visualReview:"difference" as const,cursor:pdvCursor,countReviewTotal:!pdvCursor}:{}),
       })
     : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null};
 
@@ -241,14 +241,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
+  const pdvReviewTotal=pdvServerReview&&"reviewTotal" in pdv&&typeof pdv.reviewTotal==="number"?pdv.reviewTotal:null;
   const pdvHeading=pdvCountKnown
     ?pdvTotal+" venda"+(pdvTotal===1?"":"s")+" do PDV"+
       (chartHour?" no horário selecionado":fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
     :pdvServerReview
-      ?pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+
-        " com possível inconsistência"+(pdvCursor||pdv.nextCursor?" nesta página":" no período")
+      ?(pdvReviewTotal??pdvVisibleSales.length)+" venda"+((pdvReviewTotal??pdvVisibleSales.length)===1?"":"s")+
+        " com possível inconsistência"+(pdvReviewTotal!==null||(!pdvCursor&&!pdv.nextCursor&&pdv.reviewScope==="server_range")?" no período":" nesta página")
     :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
       (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
@@ -499,8 +500,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               {pdv.connected&&pdvServerReview
                 ?(pdv.reviewScope==="recent_only"
                   ?" Não foi possível consultar todo o período agora; a lista pode estar incompleta. Tente novamente em instantes."
-                  :" A busca considera todo o período e os caixas selecionados. Somente vendas em que a IA estimou mais produtos do que as unidades registradas aparecem aqui. É uma estimativa visual para revisão do vídeo, não uma comprovação de diferença.")
+                  :" A busca considera todo o período e os caixas selecionados. São exibidas vendas com quantidade estimada pela IA diferente das unidades efetivamente vendidas, inclusive quando há itens cancelados. A câmera pode não ter visto todos os produtos. É uma estimativa visual para revisão do vídeo, não uma comprovação de perda.")
                 :""}
+              {pdvReviewTotal!==null&&pdvReviewTotal>pdvVisibleSales.length?" Exibindo "+pdvVisibleSales.length+" nesta página; consulte as vendas mais antigas para ver as demais.":""}
               {pdv.connected&&pdvReview!=="all"&&!pdvServerReview
                 ?" A conferência visual é filtrada entre as vendas recentes carregadas (até 60), não todo o período.":""}
               {pdv.connected&&pdvReview==="all"&&!pdvCountKnown
@@ -519,6 +521,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
+        {pdvNextHref ? <nav className={styles.pagination} aria-label="Mais vendas para conferência"><Link className={styles.paginationDirection} href={pdvNextHref}>Vendas mais antigas →</Link></nav>:null}
         {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
             rows={visibleCameraRows}
