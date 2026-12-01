@@ -1,4 +1,5 @@
 import {addDaysToDateOnly,dateOnlyToIso} from "../lib/event-search-data";
+import {summarizePdvOperations,overlappingFiscalSales} from "../pdv-legal/operational-intelligence";
 import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale} from "../pdv-legal/monitoring-sales";
 
 /** Read-only fiscal answers are separate from camera event planning. Never
@@ -6,7 +7,7 @@ import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale
  * The existing monitoring loader enforces pilot, terminal, camera, subscription
  * and customer visibility gates before any fiscal result can be returned.
  */
-export type PdvQuestionKind="cancelled"|"differences"|"sales"|"units"|"revenue"|"products";
+export type PdvQuestionKind="cancelled"|"differences"|"sales"|"units"|"revenue"|"products"|"operations";
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null=null):PdvQuestionKind|null {
  const q=normalize(message).replace(/\s+/g," ").trim();
@@ -15,6 +16,7 @@ export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null
  if(/\b(inconsistenc\w*|divergenc\w*|diferenc\w*|discrepanc\w*)\b/.test(q)&&
    !/\b(cameras? offline|rede|conexao|internet|assinatura|plano)\b/.test(q))return "differences";
  if(/\b(produtos? mais vendidos?|itens? mais vendidos?|qual produto|ranking de produtos|produto mais vendido)\b/.test(q))return "products";
+ if(/\b(ticket medio|horario de pico|horario de maior faturamento|horario de maior movimento de vendas|tempo (?:medio|mediano) (?:de compra|no caixa)|desempenho dos caixas|compras simultaneas|vendas simultaneas|resumo fiscal|resumo de vendas)\b/.test(q))return "operations";
  if(/\b(faturamento|receita de vendas|quanto vendemos|valor (?:total|das vendas)|total (?:em reais|de vendas em reais))\b/.test(q))return "revenue";
  if(/\b(quantas? unidades?|unidades vendidas|quantos? (?:itens?|produtos?) foram vendidos)\b/.test(q))return "units";
  if(/\b(vendas?|cupons?|fiscal|pdv|caixas? registraram|passaram no caixa)\b/.test(q))return "sales";
@@ -70,6 +72,7 @@ export async function answerPdvIntegrationQuery(input:{
   ...(input.selectedCameraIds?{selectedCameraIds:input.selectedCameraIds}:{}),
   fromIso,toIso,countDayFromIso:fromIso};
  const initial=await loader({...scope,
+  ...(input.kind==="operations"&&fromDate===toDate&&input.selectedCameraIds?.length?{completeReportRange:true}:{}),
   ...(input.kind==="differences"?{visualReview:"difference" as const}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],
@@ -113,6 +116,15 @@ export async function answerPdvIntegrationQuery(input:{
  const total=count(initial);
  if(total===null)return {...base,complete:false,caution:null,
   answer:"A integração PDV está conectada, mas não consegui confirmar a quantidade completa de vendas desse período. Tente novamente."};
+ if(input.kind==="operations"){
+  if(initial.sales.length!==total||initial.reportSourceComplete===false)return {...base,complete:false,caution:"Não apresento indicadores exatos com amostra incompleta.",answer:`Encontrei ${total} registros fiscais em ${periodLabel}, mas não consegui carregar todos para consolidar a operação. Consulte um dia ou uma câmera por vez.`};
+  const summary=summarizePdvOperations(initial.sales,input.timeZone);
+  const overlap=overlappingFiscalSales(initial.sales);
+  const money=(c:number|null)=>c===null?"indisponível":(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  const peak=summary.peak?`${String(summary.peak.hour).padStart(2,"0")}h, com ${money(summary.peak.revenueCents)} em vendas pagas`:"sem vendas pagas";
+  const terminal=summary.terminals.map(t=>`caixa ${t.terminal.slice(-4)} (filial ${t.branch}): ${t.sales} vendas pagas, ${money(t.revenueCents)}`).join("; ");
+  return {...base,complete:true,caution:"Dados fiscais disponíveis, não conciliação bancária. Duração entre abertura e pagamento não mede espera; simultaneidade não comprova divergência. O dia atual pode estar incompleto.",answer:`No período ${periodLabel}, os registros disponíveis indicam ${summary.sales} vendas pagas sem estorno, ${money(summary.revenueCents)} em valor fiscal, ${summary.units} unidades e ticket médio de ${money(summary.ticketCents)}. Pico por hora local: ${peak}. Tempo mediano entre abertura e pagamento: ${summary.medianSeconds===null?"indisponível":Math.round(summary.medianSeconds)+" segundos"} (amostra: ${summary.durationSamples}). ${overlap.size} registros coincidiram com intervalos de compras de outro caixa da mesma câmera. ${terminal? "Por terminal: "+terminal+".":""}`,suggestions:["Quais possíveis inconsistências tivemos hoje?","Tivemos vendas canceladas?","Qual o ticket médio de ontem?"]};
+ }
  if(input.kind==="sales"){
   return {...base,sales:initial.sales.slice(0,12),complete:true,caution:"Contagem de registros fiscais do PDV Legal; não corresponde ao total de acontecimentos detectados pela câmera.",
    answer:`O PDV Legal registrou ${total} ${salesTerm(total)} no período ${periodLabel}. Consulte os acontecimentos fiscais abaixo.`};
