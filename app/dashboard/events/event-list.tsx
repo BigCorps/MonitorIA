@@ -139,7 +139,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
         <div className={styles.cardHeading}>
           <div>
             <span>{sale.cameraName} · {sale.zoneName||`Caixa ${sale.terminalId}`} · Filial {sale.branchCode}</span>
-            <h2>{event.headline}</h2>
+            <h2>{visual?.comparison?.status==="possible_difference"?visual.comparison.title:event.headline}</h2>
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>

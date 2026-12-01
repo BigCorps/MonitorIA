@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
-import { pdvVisualEstimateExceedsFiscal, pdvReceiptVisualEstimate } from "./sale-visual-comparison";
+import { pdvVisualEstimateDiffersFromFiscal, pdvReceiptVisualEstimate } from "./sale-visual-comparison";
 
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
@@ -47,6 +47,8 @@ export type PdvMonitoringSnapshot = Readonly<{
   nextCursor?: PdvSalesCursor | null;
   /** True when the server-side visual review covered the whole authorized range. */
   reviewScope?: "server_range" | "recent_only";
+  /** Exact count only when the bounded first-page review scan exhausted every authorized terminal. */
+  reviewTotal?: number | null;
   /** Only requested by daily reports. False means a count/scan could not be reconciled. */
   reportSourceComplete?: boolean;
   reportBranches?: readonly string[];
@@ -122,7 +124,7 @@ export function isPdvDifferenceCandidate(row: Readonly<{
   if (!clips.length||clips.some(clip=>clip.camera_id!==binding.cameraId||clip.zone_id!==binding.zoneId||
       clip.status!=="ready"||!(Date.parse(clip.expires_at)>nowMs)))return false;
   const estimate=pdvReceiptVisualEstimate(clips);
-  return pdvVisualEstimateExceedsFiscal({
+  return pdvVisualEstimateDiffersFromFiscal({
     possibleItems: estimate?.possibleItems,
     registeredUnits: Number(row.registered_units),
     cancelledUnits: Number(row.cancelled_units),
@@ -209,10 +211,11 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   sortDirection?: "ascending" | "descending";
   /**
    * "difference": search the WHOLE authorized range on the server for sales
-   * whose persisted visual estimate exceeds the fiscal units, one bounded
+   * whose persisted positive visual estimate differs from net fiscal units, one bounded
    * keyset page at a time. Never loads images or the full history.
    */
   visualReview?: "difference";
+  countReviewTotal?: boolean;
   /** Internal server-only report mode. Existing timeline limits are unchanged. */
   completeReportRange?: boolean;
   cursor?: PdvSalesCursor | null;
@@ -380,6 +383,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       };
       return scanPdvDifferenceTerminal<Row,PdvMonitoringSale>({
         cursor,toIso,
+        ...(input.countReviewTotal&&!cursor?{pageSize:5000}:{}),
         fetchBefore:(upper,limit)=>rows(base().lt("received_at",upper)
           .order("received_at",{ascending:false}).limit(limit)),
         fetchBucket:(from,to,limit)=>rows(base().gte("received_at",from).lt("received_at",to).limit(limit)),
@@ -393,9 +397,11 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       });
     }));
     const page=pdvDifferencePage(pages);
+    const reviewTotal=input.countReviewTotal&&!cursor&&pages.every(p=>!p.failed&&!p.floor)&&allowedBindings.length<12&&bindings.data.length<50&&checkpoints.data.length<50
+      ?new Set(pages.flatMap(p=>p.sales.map(s=>s.key))).size:null;
     return {
       connected:true,cameraIds:[...authorizedCameras.keys()],terminals,sales:page.sales,
-      nextCursor:page.nextCursor,
+      nextCursor:page.nextCursor,reviewTotal,
       reviewScope:pages.some(p=>p.failed)?"recent_only":"server_range",
       totalSalesCount:null,selectedDaySalesCount:null,
     };
