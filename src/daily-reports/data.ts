@@ -12,11 +12,13 @@ import {protectInstallationEnabled} from "@/src/protect/installation";
 import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
 import {summarizePdvOperations,overlappingFiscalSales,type VisualQuality} from "@/src/pdv-legal/operational-intelligence";
+import {interpretStoredSale,type SupplementaryReview} from "@/src/pdv-legal/supplementary-review";
+import {pdvReceiptVisualEstimate} from "@/src/pdv-legal/sale-visual-comparison";
 import {loadPdvProductIntelligence} from "@/src/pdv-legal/product-intelligence";
 const DAY=86400_000, MAX_EVENTS=10000;
 type Scope={site?:string;camera?:string;date?:string;org?:string;branch?:string;terminal?:string};
 type Client=Awaited<ReturnType<typeof createClient>>;
-type Clip={sale_id:string;branch_code:string;terminal_id:string;camera_id:string;zone_id:string;part_index:number;part_count:number;status:string;analysis_state:string;analysis_probable_items:number|null;analysis_counter_visible_items:number|null;analysis_count_limited:boolean|null;expires_at:string};
+type Clip={sale_id:string;branch_code:string;terminal_id:string;camera_id:string;zone_id:string;part_index:number;part_count:number;status:string;analysis_state:string;analysis_probable_items:number|null;analysis_counter_visible_items:number|null;analysis_count_limited:boolean|null;analysis_movements:unknown;analysis_uncertain_tracks:number|null;requested_start_at:string;requested_end_at:string;expires_at:string};
 function saleIdentity(s:PdvMonitoringSale){return decodeURIComponent(s.key.split(":").at(-1)??"");}
 function key(branch:string,terminal:string,saleId:string){return JSON.stringify([branch,terminal,saleId]);}
 function chunks<T>(items:T[],size:number){const result:T[][]=[];for(let i=0;i<items.length;i+=size)result.push(items.slice(i,i+size));return result;}
@@ -28,7 +30,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   const first=group[0]!;
   if(!first.zoneId){complete=false;continue;}
   for(const batch of chunks(group,100)){
-   const res=await admin.from("pdv_sale_clips").select("sale_id,branch_code,terminal_id,camera_id,zone_id,part_index,part_count,status,analysis_state,analysis_probable_items,analysis_counter_visible_items,analysis_count_limited,expires_at")
+   const res=await admin.from("pdv_sale_clips").select("sale_id,branch_code,terminal_id,camera_id,zone_id,part_index,part_count,status,analysis_state,analysis_probable_items,analysis_counter_visible_items,analysis_count_limited,analysis_movements,analysis_uncertain_tracks,requested_start_at,requested_end_at,expires_at")
     .eq("organization_id",org).eq("branch_code",first.branchCode).eq("terminal_id",first.terminalId).eq("camera_id",first.cameraId).eq("zone_id",first.zoneId)
     .in("sale_id",batch.map(saleIdentity)).gt("expires_at",now).limit(801);
    if(res.error||!res.data||res.data.length>=801){complete=false;continue;}
@@ -36,6 +38,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   }
  }
  const quality=new Map<string,VisualQuality>();
+ const supplementary=new Map<string,SupplementaryReview>();
  const rows:ReportSale[]=sales.map(s=>{
   const id=saleIdentity(s), parts=clips.get(key(s.branchCode,s.terminalId,id))??[];
   const expected=planPdvSaleClipParts(s);
@@ -49,6 +52,9 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
    const counts=parts.map(p=>p.analysis_counter_visible_items).filter((n):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=100);
    quality.set(s.key,{limited:parts.some(p=>p.analysis_count_limited!==false),visible:counts.length?Math.max(...counts):null});
   }
+  const estimate=pdvReceiptVisualEstimate(parts);
+  const opinion=interpretStoredSale({parts,videoReady:parts.length>0&&pdvSaleClipCompleteness({parts:parts.map(p=>({partIndex:p.part_index,partCount:p.part_count,status:p.status}))})==="ready",registeredUnits:s.registeredUnits,cancelledUnits:s.cancelledUnits,hasItemCancellation:s.hasItemCancellation,possibleItems:estimate?.possibleItems??null});
+  if(opinion&&s.hasPaymentRecord===true&&!s.isReversed&&(s.totalAmount??0)>0)supplementary.set(s.key,opinion);
   const possibleDifference=parts.length>0&&s.zoneId?isPdvDifferenceCandidate({
     registered_units:s.registeredUnits,cancelled_units:s.cancelledUnits,has_item_cancellation:s.hasItemCancellation,
     is_reversed:s.isReversed,has_payment_record:s.hasPaymentRecord,pdv_sale_clips:parts,
@@ -57,7 +63,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   return {branch:s.branchCode,terminal:s.terminalId,saleId:id,at:s.receivedAt,paid:s.hasPaymentRecord===true,reversed:s.isReversed===true,
    itemCancellation:s.hasItemCancellation,amountCents:cents!==null&&Number.isSafeInteger(cents)&&cents>=0?cents:null,analysis,possibleDifference};
  });
- return {rows,complete,quality};
+ return {rows,complete,quality,supplementary,clips:[...clips.values()].flat()};
 }
 /** Authorize against the SAME server-selected organization + verified Auth/MFA
  * as Avisos. Scope and retention are checked again on every read; no media access. */
@@ -199,6 +205,8 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number;reviewQueue:{key:string;at:string;terminal:string;units:number;visible:number|null;overlap:boolean;cancelled:boolean}[]})|null=null;
  let fiscalProducts:Awaited<ReturnType<typeof loadPdvProductIntelligence>>=null;
  let fiscalComparison:{date:string;revenueCents:number;sales:number}|null=null;
+ let fiscalSupplementary:{partial:number;review:number;insufficient:number;unavailable:number;examples:{key:string;at:string;title:string;summary:string}[]}|null=null;
+ let fiscalSceneContext:{observations:number;outsideClipWindows:number;review:number;lowConfidence:number}|null=null;
  if(pdv?.connected){
   const retainedSales=pdv.sales.filter(s=>{const e=rights.get(s.cameraId);if(!e||!selected.some(c=>c.id===s.cameraId))return false;const t=Date.parse(s.receivedAt);if(t<Date.parse(now)-Number(e.metadata_retention_days)*DAY)return false;if(e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))return false;return true;});
   const selectedSales=retainedSales.filter(s=>(!scope.branch||s.branchCode===scope.branch)&&(!scope.terminal||s.terminalId===scope.terminal));
@@ -208,8 +216,25 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
    fiscalIds.every(id=>fiscalCameraIds.has(id))&&!coverage.error&&coverage.data===true;
   fiscal=aggregateReportSales(day,analysis.rows,complete);
   if(complete){
+   const counts={partial:0,review:0,insufficient:0,unavailable:0};
+   for(const opinion of analysis.supplementary.values())counts[opinion.status]++;
+   fiscalSupplementary={...counts,examples:selectedSales.flatMap(s=>{const p=analysis.supplementary.get(s.key);return p?[{key:s.key,at:s.receivedAt,title:p.title,summary:p.summary,status:p.status}]:[];})
+    .sort((a,b)=>Number(b.status==="review")-Number(a.status==="review")||Date.parse(b.at)-Date.parse(a.at)).slice(0,12)};
    if(protectAccess==="session"){
     fiscalProducts=await loadPdvProductIntelligence(organization.id,selectedSales).catch(()=>null);
+    // Camera-wide context, never attribution to a receipt or a terminal. No
+    // events are counted for terminal/branch-specific filters on a shared camera.
+    if(!fiscalFilter&&fiscalIds.length){
+     try{
+      const windows=analysis.clips.filter(p=>p.status==="ready").map(p=>({camera:p.camera_id,start:Date.parse(p.requested_start_at),end:Date.parse(p.requested_end_at)}));
+      const result=await client.from("events").select("id,camera_id,started_at,ended_at,confidence,requires_review,trial_run_id",{count:"exact"})
+       .eq("organization_id",organization.id).in("camera_id",fiscalIds).gte("started_at",from).lt("started_at",to).is("deleted_at",null).gt("expires_at",now).limit(1001);
+      if(!result.error&&result.data&&result.count===result.data.length&&result.data.length<=1000){
+       const rows=result.data.filter(e=>{const r=rights.get(String(e.camera_id)),t=Date.parse(e.started_at);return !!r&&r.assistant_access_allowed===true&&t>=Date.parse(now)-Number(r.metadata_retention_days)*DAY&&(r.access_source!=="trial"||(e.trial_run_id===r.trial_run_id&&t>=Date.parse(String(r.period_starts_at))&&t<Date.parse(String(r.capture_ends_at))));});
+       fiscalSceneContext={observations:rows.length,outsideClipWindows:rows.filter(e=>{const start=Date.parse(e.started_at),end=Date.parse(e.ended_at??e.started_at);return !windows.some(w=>w.camera===e.camera_id&&w.start<=end&&w.end>=start);}).length,review:rows.filter(e=>e.requires_review===true).length,lowConfidence:rows.filter(e=>e.confidence!==null&&Number(e.confidence)<0.5).length};
+      }
+     }catch{/* optional context never blocks report */}
+    }
     // Compare completed calendar days only, with the same scope and reconciled fiscal coverage.
     if(day.date<reportLocalDay(now,timezone)){
      const previousDate=addDaysToDateOnly(day.date,-7);
@@ -244,7 +269,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
   }
  }
  return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
-  fiscal,fiscalIntelligence,fiscalProducts,fiscalComparison,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
+  fiscal,fiscalIntelligence,fiscalProducts,fiscalComparison,fiscalSupplementary,fiscalSceneContext,fiscalAvailable,fiscalConfigured:configuredIds.size>0,lastUpdated:now,operatingSessions,healthIncidents,observed,alertCount:alertRows?.length??null,alerts:alertRows?.slice(0,10)??[],bindings,reportCameraCount:reportCameraIds.length}};
 }
 
 /** Same authorization, retention and fiscal visibility as the daily report.
