@@ -17,9 +17,34 @@ export function sharedPdvEnabled(raw:unknown,pair:SharedPdvPair):boolean{
  const v=raw as Record<string,unknown>;
  return v.enabled===true&&typeof v.effectiveFrom==="string"&&Number.isFinite(Date.parse(v.effectiveFrom))&&Array.isArray(v.zoneIds)&&v.zoneIds.length===2&&pair.every(z=>(v.zoneIds as unknown[]).includes(z.id));
 }
-export function sharedPdvMetadata(raw:unknown,pair:SharedPdvPair,enabled:boolean,now:string):Record<string,unknown>{
+type StoredSharedConfig={enabled:true;effectiveFrom:string;zoneIds:string[]};
+function validStoredConfig(raw:unknown):raw is StoredSharedConfig{
+ if(!raw||typeof raw!=="object")return false;
+ const v=raw as Record<string,unknown>;
+ return v.enabled===true&&typeof v.effectiveFrom==="string"&&Number.isFinite(Date.parse(v.effectiveFrom))&&Array.isArray(v.zoneIds)&&v.zoneIds.length===2&&new Set(v.zoneIds).size===2&&v.zoneIds.every(z=>typeof z==="string"&&/^[0-9a-f-]{36}$/i.test(z));
+}
+/** Historical entries are used ONLY to resolve an already recorded mask hash.
+ * Turning off sharing cannot retroactively hide the previously stored mask. */
+export function historicalSharedPdvConfigs(raw:unknown,startedAt:string):StoredSharedConfig[]{
+ if(!Array.isArray(raw))return [];
+ const start=Date.parse(startedAt);
+ if(!Number.isFinite(start))return [];
+ return raw.slice(-64).flatMap(entry=>{
+  if(!entry||typeof entry!=="object")return [];
+  const v=entry as Record<string,unknown>;
+  if(!validStoredConfig(v.config)||typeof v.disabledAt!=="string"||!Number.isFinite(Date.parse(v.disabledAt))||start<Date.parse(v.config.effectiveFrom)||start>=Date.parse(v.disabledAt))return [];
+  return [v.config];
+ });
+}
+export function sharedPdvMetadata(raw:unknown,pair:SharedPdvPair|null,enabled:boolean,now:string):Record<string,unknown>{
  const metadata=raw&&typeof raw==="object"&&!Array.isArray(raw)?{...raw as Record<string,unknown>}:{};
+ if(enabled&&!pair)throw new Error("shared_pdv_pair_required");
+ if(enabled&&pair&&sharedPdvEnabled(metadata.sharedPdvReview,pair))return metadata;
+ if(validStoredConfig(metadata.sharedPdvReview)){
+  const history=Array.isArray(metadata.sharedPdvReviewHistory)?metadata.sharedPdvReviewHistory.filter(entry=>entry&&typeof entry==="object"&&typeof entry.disabledAt==="string"&&Date.parse(entry.disabledAt)>Date.parse(now)-8*86400000):[];
+  metadata.sharedPdvReviewHistory=[...history,{config:metadata.sharedPdvReview,disabledAt:now}].slice(-64);
+ }
  if(!enabled){delete metadata.sharedPdvReview;return metadata;}
- if(!sharedPdvEnabled(metadata.sharedPdvReview,pair))metadata.sharedPdvReview={enabled:true,effectiveFrom:now,zoneIds:pair.map(z=>z.id)};
+ metadata.sharedPdvReview={enabled:true,effectiveFrom:now,zoneIds:pair!.map(z=>z.id)};
  return metadata;
 }
