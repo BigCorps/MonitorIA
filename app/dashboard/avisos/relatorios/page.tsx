@@ -94,6 +94,12 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
        <article><span>Tempo mediano entre abertura e pagamento</span><strong>{intel.medianSeconds===null?"Indisponível":Math.round(intel.medianSeconds)+" s"}</strong></article>
        <article><span>Vendas em intervalos simultâneos de caixas da mesma câmera</span><strong>{intel.overlap}</strong></article>
       </div><p className={styles.hint}>Tempo fiscal, não tempo de espera. Compras simultâneas não comprovam mistura de produtos. Amostra de duração: {intel.durationSamples} vendas.</p>
+      {report.fiscalComparison&&<div><h3>Comparação com {dateLabel(report.fiscalComparison.date)}</h3><div className={styles.overview}>
+       <article><span>Receita na semana anterior</span><strong>{money(report.fiscalComparison.revenueCents)}</strong></article>
+       <article><span>Variação da receita</span><strong>{report.fiscalComparison.revenueCents>0?((intel.revenueCents/report.fiscalComparison.revenueCents-1)*100).toLocaleString("pt-BR",{maximumFractionDigits:1,signDisplay:"always"})+"%":"Sem base comparável"}</strong></article>
+       <article><span>Vendas pagas na semana anterior</span><strong>{report.fiscalComparison.sales}</strong></article>
+       <article><span>Variação de vendas</span><strong>{report.fiscalComparison.sales>0?((intel.sales/report.fiscalComparison.sales-1)*100).toLocaleString("pt-BR",{maximumFractionDigits:1,signDisplay:"always"})+"%":"Sem base comparável"}</strong></article>
+      </div><p className={styles.hint}>Mesmo dia da semana e escopo fiscal, somente quando ambos os dias estão conciliados.</p></div>}
       <h3>Qualidade da conferência visual</h3>{intel.quality?<><div className={styles.overview}>
        <article><span>Quantidade visível coincidente</span><strong>{intel.quality.equal}</strong></article>
        <article><span>Mais itens visíveis</span><strong>{intel.quality.higher}</strong></article>
