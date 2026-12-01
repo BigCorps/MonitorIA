@@ -512,23 +512,25 @@ export default async function ProtectCentral({
         </form>
         {(!dashboard || tab === "alerts") && <>
         {alertNotice && !(onboarding && query.notice?.startsWith("alerts_rate_limited")) && <p role="status" className={styles.notice}>{alertNotice}</p>}
-        <p>Escolha um ou mais canais para este estabelecimento. Push é ilimitado e gratuito; SMS e WhatsApp usam um crédito por aviso enviado e aceito pelo provedor.</p>
+        <p>Escolha um canal para receber os avisos deste estabelecimento. Push é gratuito e ilimitado; SMS e WhatsApp utilizam um crédito por aviso aceito pelo provedor.</p>
         <div className={`${styles.grid} ${styles.alertSetup}`}>
           {enabledAlertChannels.includes("push") && <AvisosPushPanel protect />}
           {!!phoneChannels.length && <AvisosPhonePanel protectChannels={phoneChannels} />}
         </div>
+        {(alerts[0].data?.length ?? 0) > 1 && <p className={styles.notice}>Você tem mais de um canal ativo. Selecione o canal que deseja manter para os próximos avisos.</p>}
         <div className={styles.grid}>
           {protectAlertChannels.options.map(channel => {
             const enabled = alerts[0].data?.some(item => item.channel === channel);
             const title = { push: "Neste aparelho", sms: "SMS", whatsapp: "WhatsApp" }[channel];
             const available = enabledAlertChannels.includes(channel);
-            return <form key={channel} action={manageProtectNotification} className={styles.card}>
-              <h3>{title}</h3><p>{available ? (enabled ? "Ativado" : "Desativado") : "Temporariamente indisponível"} · {channel === "push" ? "Gratuito e ilimitado" : "1 crédito por aviso"}</p>
+            const selected = enabled && alerts[0].data?.length === 1;
+            return <form key={channel} action={manageProtectNotification} className={`${styles.card} ${selected ? styles.selectedChannel : ""}`}>
+              <h3>{title}</h3><p>{available ? (selected ? "Selecionado" : enabled ? "Ativo anteriormente" : "Disponível") : "Temporariamente indisponível"} · {channel === "push" ? "Gratuito e ilimitado" : "1 crédito por aviso"}</p>
               <input type="hidden" name="organization_id" value={organizationId} />
               <input type="hidden" name="site_id" value={alertSite.id} />
               <input type="hidden" name="channel" value={channel} />
               {onboarding && <input type="hidden" name="onboarding" value="1" />}
-              <button className={styles.primary} name="operation" value={enabled ? "disable" : "enable"} disabled={!enabled && !available}>{enabled ? "Desativar" : "Ativar"}</button>{" "}
+              <button className={styles.primary} name="operation" value={selected ? "disable" : "enable"} disabled={!selected && !available}>{selected ? "Desativar" : enabled ? "Manter somente este canal" : "Selecionar canal"}</button>{" "}
               {Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {title}</button>}
             </form>;
           })}

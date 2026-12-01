@@ -242,3 +242,5 @@
 .renewal { border-top:1px solid #c6dcd6; padding-top:.8rem; margin-top:.8rem; }
 .renewal summary { cursor:pointer; font-weight:650; color:#076452; }
 .renewal[open] summary { margin-bottom:.8rem; }
+
+.selectedChannel { border: 2px solid #159c83; background: #f1fcf8; }
