@@ -221,3 +221,17 @@
 .pixCheckout .field { max-width: 40rem; margin-inline: auto; }
 .pixCheckout textarea { text-align: left; }
 .pixCheckout .history { text-align: left; }
+
+.dashboard { color: #102e2b; min-width: 0; }
+.dashboard .section { width: 100%; margin-block: 1.5rem; }
+.dashboard .section:first-child { margin-top: 0; }
+.protectTabs { display:flex; flex-wrap:wrap; gap:.35rem; border-bottom:1px solid #c6dcd6; margin: 1.25rem 0; padding-bottom:.5rem; }
+.protectTabs a { padding:.65rem .85rem; border-radius:.6rem; color:inherit; font-weight:650; text-decoration:none; }
+.protectTabs a[aria-current="page"] { background:#d8f8ee; color:#075d4c; }
+.protectTabs a:focus-visible { outline:3px solid #076452; outline-offset:2px; }
+.summaryGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:1rem; }
+.metric { display:block; font-size:2rem; margin-top:.4rem; font-variant-numeric:tabular-nums; }
+.statusHint { font-size:.85rem; color:#41655d; }
+.dashboard .card { margin-bottom:.6rem; }
+.dashboard .pixCheckout > p { margin-inline:auto; }
+@media(max-width:600px){.protectTabs a{padding:.55rem .65rem;font-size:.85rem}.summaryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}

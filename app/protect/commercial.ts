@@ -25,7 +25,7 @@ export async function protectDashboardLink(organizationId: string) {
     .eq("organization_id", organizationId);
   if (error) return { href: "/protect/central", label: "Abrir Central Protect", contracted: null };
   return count
-    ? { href: "/protect/central", label: "Acessar Protect", contracted: true }
+    ? { href: "/dashboard/protect", label: "MonitorIA Protect", contracted: true }
     : { href: "/protect/start", label: "Experimentar Protect", contracted: false };
 }
 
