@@ -8,7 +8,7 @@ type Confirmation = { status: "pending" } | { status: "review" } | { status: "un
 const unpaidStatuses = new Set(["ATIVA", "PENDENTE"]);
 const closedStatuses = new Set(["REMOVIDA_PELO_USUARIO_RECEBEDOR", "REMOVIDA_PELO_PSP", "EXPIRADA"]);
 
-export function confirmProtectPix(response: unknown, txid: string, amountCents: number): Confirmation {
+export function confirmProtectPix(response: unknown, txid: string, amountCents: number, observedAt = new Date()): Confirmation {
   const data = bankResponseData(response);
   const status = normalizeBankStatus(data.status ?? data.situacao ?? data.state);
   if (closedStatuses.has(status)) {
@@ -18,6 +18,18 @@ export function confirmProtectPix(response: unknown, txid: string, amountCents: 
   if (!PAID_BANK_STATUSES.has(status)) {
     if (!unpaidStatuses.has(status)) return { status: "unavailable" };
     return data.txid === txid ? { status: "pending" } : { status: "review" };
+  }
+  // The authenticated Inter bridge can return a compact completed charge.
+  // Accept only the terminal status, exact fixed amount and unique charge txid.
+  // Never fall back when detailed evidence is present but malformed.
+  if (data.txid === txid && protectBankTxid.test(txid) && status === "CONCLUIDA" &&
+      !Object.prototype.hasOwnProperty.call(data, "pix") &&
+      (data.devolucoes == null || (Array.isArray(data.devolucoes) && data.devolucoes.length === 0)) &&
+      typeof data.valor === "string" && /^\d{1,8}\.\d{2}$/.test(data.valor) &&
+      Number(data.valor.replace(".", "")) === amountCents && Number.isFinite(observedAt.getTime())) {
+    // This is the charge reference, not an EndToEndId. Use verification time,
+    // not an invented transfer timestamp.
+    return { status: "confirmed", paidAt: observedAt.toISOString(), paymentId: "inter-txid:" + txid };
   }
   if (data.txid !== txid || !Array.isArray(data.pix) || data.pix.length !== 1) return { status: "review" };
   const payment = data.pix[0];
