@@ -16,7 +16,7 @@ export function ExternalSupportLauncher() {
   if (!sessionRef.current) sessionRef.current = createSupportSession();
 
   useEffect(() => {
-    const next = supportOptions(pathname, window.location.hostname);
+    const next = supportOptions(pathname, window.location.hostname, window.location.search);
     optionsRef.current = next;
     setState(current => ({ ...current, options: next, error: false }));
   }, [pathname]);

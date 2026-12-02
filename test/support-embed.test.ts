@@ -28,6 +28,9 @@ test("Protect landing and onboarding use the shared floating support", () => {
     assert.deepEqual(supportOptions(pathname, "monitoria.cam"), { product: "monitoria", variant: "standard", mode: "floating", color: "#58E2C7" });
   }
   assert.equal(supportOptions("/protect", "vip.monitoria.cam")?.mode, "floating");
+  for (const next of ["/protect/start", "/protect/central", "/dashboard/protect"])
+    assert.equal(supportOptions("/login", "monitoria.cam", "?next=" + encodeURIComponent(next))?.mode, "floating");
+  assert.equal(supportOptions("/login", "monitoria.cam", "?next=%2Fdashboard"), null);
   for (const pathname of ["/protection", "/api/protect/installation/pair", "/login"])
     assert.equal(supportOptions(pathname, "monitoria.cam"), null);
 });

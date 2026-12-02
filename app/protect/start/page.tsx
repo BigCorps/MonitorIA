@@ -6,7 +6,7 @@ import { protectProductionEnabled } from "@/src/protect/release";
 import { getAuthenticatedUser } from "@/src/lib/auth";
 import { createClient } from "@/src/lib/supabase/server";
 import { requireProtectCommercial } from "../commercial";
-import styles from "../protect.module.css";
+import loginStyles from "../../login/login-page.module.css";
 import { createProtectWorkspace, signUpForProtect } from "./actions";
 
 const notices = new Map([
@@ -27,42 +27,76 @@ export default async function ProtectStart({ searchParams }: { searchParams: Pro
   const query = await searchParams;
   if (protectProductionEnabled() && origin !== appConfig.url) redirect(appConfig.url + "/protect/start" + (query.recover === "1" ? "?recover=1" : ""));
   const user = await getAuthenticatedUser();
+  let recover = false;
+  let membershipError = false;
   if (user) {
     const supabase = await createClient();
     const membership = await supabase.from("organization_members").select("organization_id").eq("user_id", user.id).limit(1);
     if (membership.data?.length) {
       if (query.recover !== "1") redirect("/protect/central");
-      return <main className={styles.shell}><section className={styles.section}>
-        <h1>Retomar a configuração Protect</h1>
-        <p>Sua conta já tem um estabelecimento. Abra a Central Protect para retomar ou encerre a sessão para trocar de conta.</p>
-        <Link className={styles.primary} href="/protect/central" prefetch={false}>Abrir a Central Protect</Link>
-        <form action="/auth/signout" method="post"><button type="submit">Encerrar sessão</button></form>
-      </section></main>;
+      recover = true;
     }
-    if (membership.error) return <main className={styles.shell}><h1>MonitorIA Protect</h1><p>Tente abrir sua conta novamente em instantes.</p></main>;
+    membershipError = Boolean(membership.error);
   }
   const notice = query.status && notices.get(query.status);
   return (
-    <main className={styles.shell}>
-      <section className={styles.section}>
-        <h1>Experimente a proteção das suas maquininhas</h1>
-        <p>Cadastre suas maquininhas e teste os avisos antes de contratar. O monitoramento contínuo começa após a confirmação do pagamento.</p>
-        {notice && <p className={styles.notice} role="status">{notice}</p>}
-        {user ? (
-          <form action={createProtectWorkspace}>
-            <label className={styles.field}>Primeiro estabelecimento<input name="site_name" required minLength={2} maxLength={160} autoComplete="organization" /></label>
-            <button className={styles.primary}>Continuar</button>
-          </form>
-        ) : (
-          <>
-            <form action={signUpForProtect}>
-              <label className={styles.field}>E-mail<input type="email" name="email" required maxLength={254} autoComplete="email" /></label>
-              <label className={styles.field}>Senha<input type="password" name="password" required minLength={8} maxLength={128} autoComplete="new-password" /></label>
-              <button className={styles.primary}>Criar minha conta</button>
+    <main className={`auth-page ${loginStyles.page}`}>
+      <section className={`auth-intro ${loginStyles.intro}`}>
+        <Link href="/protect" className="auth-brand" aria-label="MonitorIA Protect — página inicial">
+          <span className="auth-logo-mark" aria-hidden="true">
+            <img src="/favicon.svg" alt="" width={25} height={25} />
+          </span>
+          <span>Monitor<span>IA</span> Protect</span>
+        </Link>
+        <div>
+          <span className="auth-kicker">PROTEÇÃO PARA O SEU NEGÓCIO</span>
+          <h1>Suas maquininhas protegidas. Sua loja mais tranquila.</h1>
+          <p>Receba avisos quando maquininhas e outros aparelhos compatíveis deixam de responder na rede do seu estabelecimento ou voltam a ser detectados.</p>
+          <ul>
+            <li>Funciona sem precisar de câmeras</li>
+            <li>Avisos por Push, SMS e WhatsApp</li>
+            <li>Monitoramento em segundo plano no Windows</li>
+            <li>Uma assinatura por estabelecimento</li>
+          </ul>
+        </div>
+        <small>Desenvolvido por {appConfig.company} · MonitorIA Protect</small>
+      </section>
+      <section className={`auth-form-shell ${loginStyles.formShell}`}>
+        <div className={`auth-form-card ${loginStyles.formCard}`}>
+          <Link href="/protect" className={loginStyles.mobileBrand} aria-label="MonitorIA Protect — página inicial">
+            <img src="/favicon.svg" alt="" width={30} height={30} />
+            <span>Monitor<em>IA</em> Protect</span>
+          </Link>
+          <div className="auth-form-heading">
+            <span className={loginStyles.desktopKicker}>MonitorIA Protect</span>
+            <h2>{recover ? "Retomar sua proteção" : membershipError ? "Não foi possível abrir sua conta" : user ? "Cadastre seu estabelecimento" : "Comece seu teste grátis"}</h2>
+            <p>{recover ? "Sua conta já tem um estabelecimento. Retome a configuração ou encerre a sessão para trocar de conta." : membershipError ? "Tente abrir sua conta novamente em instantes." : user ? "Informe o nome do local que você quer proteger. Não é necessário cadastrar câmeras." : "Crie sua conta e configure a proteção dos seus aparelhos antes de contratar. O monitoramento contínuo começa após a confirmação do pagamento."}</p>
+          </div>
+          {notice && <div className={`form-alert ${query.status === "confirm" ? "success" : "error"}`} role="status">{notice}</div>}
+          {membershipError ? (
+            <Link href="/protect/start" className={loginStyles.switchLink}>Tentar novamente</Link>
+          ) : recover ? (
+            <div className="auth-form">
+              <Link className={loginStyles.switchLink} href="/protect/central" prefetch={false}>Abrir a Central Protect</Link>
+              <form action="/auth/signout" method="post" className="auth-form"><button className="auth-submit secondary" type="submit">Encerrar sessão</button></form>
+            </div>
+          ) : user ? (
+            <form action={createProtectWorkspace} className="auth-form">
+              <label><span>Primeiro estabelecimento</span><input name="site_name" required minLength={2} maxLength={160} autoComplete="organization" placeholder="Ex.: Minha loja" /></label>
+              <button className="auth-submit" type="submit">Continuar</button>
             </form>
-            <Link href="/login?next=%2Fprotect%2Fstart">Já tenho conta na MonitorIA</Link>
-          </>
-        )}
+          ) : (
+            <>
+              <form action={signUpForProtect} className="auth-form">
+                <label><span>E-mail</span><input type="email" name="email" required maxLength={254} autoComplete="email" placeholder="voce@empresa.com.br" /></label>
+                <label><span>Senha</span><input type="password" name="password" required minLength={8} maxLength={128} autoComplete="new-password" placeholder="Mínimo de 8 caracteres" /></label>
+                <button className="auth-submit" type="submit">Criar minha conta</button>
+              </form>
+              <div className="auth-divider"><span>já possui conta?</span></div>
+              <Link className={loginStyles.switchLink} href="/login?next=%2Fprotect%2Fstart">Entrar com minha conta MonitorIA</Link>
+            </>
+          )}
+        </div>
       </section>
     </main>
   );
