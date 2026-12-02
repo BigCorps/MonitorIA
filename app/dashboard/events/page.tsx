@@ -175,7 +175,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const page = fiscalOnly ? 1 : Math.max(1, Number.parseInt(scalar(rawParams.page) || "1", 10) || 1);
   const limit = 24;
 
-  const result = fiscalOnly?{rows:[],total:0}:await searchEventTimeline(organization.id, {
+  const timelinePromise = fiscalOnly?Promise.resolve({rows:[],total:0}):searchEventTimeline(organization.id, {
     from: fromIso,
     to: toIso,
     cameraIds,
@@ -193,7 +193,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ? cameras.filter(c => c.siteId===siteId &&
         (!cameraIds.length || cameraIds.includes(c.id))).map(c=>c.id)
     : cameraIds;
-  const pdv = page===1 && (!eventType||fiscalOnly) && !ageGroup && review==="all" &&
+  const pdvPromise = (async () => page===1 && (!eventType||fiscalOnly) && !ageGroup && review==="all" &&
     (!siteId || eligibleCameras.length>0)
     ? await loadPdvMonitoringSales({
         organizationId:organization.id,
@@ -206,7 +206,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         ...(pdvServerReview?{}:{countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone) ?? undefined}),
         ...(pdvServerReview?{visualReview:"difference" as const,cursor:pdvCursor,countReviewTotal:!pdvCursor}:{}),
       })
-    : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null};
+    : {connected:false,sales:[],cameraIds:[],terminals:[],totalSalesCount:null,selectedDaySalesCount:null}) (); 
+  const [result, pdv] = await Promise.all([timelinePromise, pdvPromise]);
 
   // Cameras configured exclusively for fiscal integrations have one customer
   // experience: each sale is the occurrence, never a duplicate camera event.

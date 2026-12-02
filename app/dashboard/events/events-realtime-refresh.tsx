@@ -16,6 +16,7 @@ type Props = {
 type RealtimeState = "connecting" | "live" | "updating" | "offline";
 const REFRESH_DEBOUNCE_MS = 1400;
 const SAFETY_POLL_MS = 60_000;
+const MIN_REFRESH_GAP_MS = 5_000;
 
 export function EventsRealtimeRefresh({
   organizationId,
@@ -74,18 +75,29 @@ export function EventsRealtimeRefresh({
   useEffect(() => {
     const supabase = createClient();
     let active = true;
+    let dirty = false;
+    let lastRefresh = Date.now();
+
+    function refreshIfVisible() {
+      if (!active || document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (Date.now() - lastRefresh < MIN_REFRESH_GAP_MS) return;
+      dirty = false;
+      lastRefresh = Date.now();
+      router.refresh();
+    }
 
     function refreshSoon() {
       if (!active) return;
+      dirty = true;
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (timerRef.current) return;
       setState("updating");
-      if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
+        timerRef.current = null;
         if (!active) return;
-        router.refresh();
-        timerRef.current = setTimeout(() => {
-          if (active) setState("live");
-        }, 450);
-      }, REFRESH_DEBOUNCE_MS);
+        refreshIfVisible();
+        if (document.visibilityState === "visible" && navigator.onLine) setState("live");
+      }, Math.max(REFRESH_DEBOUNCE_MS, MIN_REFRESH_GAP_MS - (Date.now() - lastRefresh)));
     }
 
     const channel = supabase
@@ -116,19 +128,30 @@ export function EventsRealtimeRefresh({
     // de dezenas de cards.
     const safetyPoll = window.setInterval(() => {
       if (!active || document.visibilityState !== "visible") return;
-      router.refresh();
+      refreshIfVisible();
     }, pdvMonitoringEnabled ? 15_000 : SAFETY_POLL_MS);
 
     const onVisibility = () => {
-      if (active && document.visibilityState === "visible") router.refresh();
+      if (!active) return;
+      if (document.visibilityState !== "visible") {
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = null;
+        return;
+      }
+      if (dirty || Date.now() - lastRefresh >= MIN_REFRESH_GAP_MS) refreshSoon();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", refreshSoon);
+    window.addEventListener("offline", onOffline);
+    function onOffline() { if (active) setState("offline"); }
 
     return () => {
       active = false;
       if (timerRef.current) clearTimeout(timerRef.current);
       window.clearInterval(safetyPoll);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", refreshSoon);
+      window.removeEventListener("offline", onOffline);
       void supabase.removeChannel(channel);
     };
   }, [organizationId, router, pdvMonitoringEnabled]);

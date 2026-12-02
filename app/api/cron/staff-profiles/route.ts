@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   const supabase = createAdminClient();
   const startedAt = new Date().toISOString();
 
-  const result = mode === "full"
+  let result = mode === "full"
     ? await supabase.rpc("refresh_all_staff_profile_intelligence_v1", {
         p_organization_id: organizationId || null,
         p_camera_id: cameraId || null,
@@ -38,8 +38,16 @@ export async function GET(request: NextRequest) {
         p_limit: batchSize() * 20,
       })
     : await supabase.rpc("process_staff_profile_learning_queue_v1", {
-        p_limit: batchSize(),
+        p_limit: Math.min(batchSize(), 20),
       });
+
+  // A canceled SQL statement rolls back the entire batch. Retry once with a
+  // small batch so queued work can advance instead of repeatedly timing out.
+  if (mode === "queue" && result.error?.code === "57014" && batchSize() > 1) {
+    result = await supabase.rpc("process_staff_profile_learning_queue_v1", {
+      p_limit: Math.min(batchSize(), 5),
+    });
+  }
 
   if (result.error) {
     console.error("Falha na inteligência de perfis operacionais:", result.error.message);
