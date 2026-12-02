@@ -244,3 +244,13 @@
 .renewal[open] summary { margin-bottom:.8rem; }
 
 .selectedChannel { border: 2px solid #159c83; background: #f1fcf8; }
+
+/* Reuse the Standard billing card; only Protect-specific layout overrides. */
+.protectPixCard { min-width: 0; color: #142033; }
+.protectPixCard h2 { margin: 0; }
+.protectPixCard p { max-width: none; }
+.protectPixCard [aria-label="Resumo do pedido"] { margin-bottom: 16px; }
+.pixEditLink { display: block; width: fit-content; max-width: 100%; margin: 16px auto 0; color: #126c4e; text-decoration: underline; text-underline-offset: 3px; font-size: 13px; font-weight: 700; }
+.pixCheckAction { display: flex; justify-content: flex-end; margin-top: 12px; }
+.pixCheckAction button { width: min(100%, 360px); margin: 0; }
+@media (max-width: 700px) { .pixCheckAction button { width: 100%; } }

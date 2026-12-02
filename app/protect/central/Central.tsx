@@ -17,6 +17,8 @@ import { DeviceActions } from "./DeviceActions";
 import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil, ProtectRealtimeStatus } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
+import billing from "@/app/dashboard/billing/billing.module.css";
+import { ProtectPixCopy } from "./ProtectPixCopy";
 import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
@@ -336,43 +338,64 @@ export default async function ProtectCentral({
           Você já pode configurar seus aparelhos. O banco ainda está conferindo o Pix vencido.{" "}
           <Link href={stepHref(2)}>Consultar cobrança anterior</Link>
         </p>}
-        {showOrder && order && <section className={`${styles.card} ${styles.pixCheckout}`}>
-          <h2>{order.purpose === "credits" ? "Créditos de avisos" : "Pedido"} · {protectMoney(order.amount_cents)}</h2>
-          {!!orderSites.data?.length && <ul className={styles.history}>
-            {orderSites.data.map(line => <li key={line.site_id}>
-              <strong>{siteNames.get(line.site_id) ?? "Estabelecimento"}</strong>
-              <span>{line.plan === "annual" ? protectPlans.annual.title : protectPlans.monthly.title}</span>
-              <span>{protectMoney(line.amount_cents)}</span>
-            </li>)}
-          </ul>}
-          {order.paid_at ? <p>Pagamento confirmado em {stamp.format(new Date(order.paid_at))}.</p> : pixEnabled ? <>
+        {showOrder && order && <section className={`${billing.pixCard} ${styles.protectPixCard}`}>
+          <div className={billing.pixHeading}>
+            <div><span>PAGAMENTO PIX BIGCORPS</span><h2>{order.purpose === "credits" ? "Créditos de avisos" : "MonitorIA Protect"}</h2></div>
+            <strong>{protectMoney(order.amount_cents)}</strong>
+          </div>
+          {!!orderSites.data?.length && <div className={billing.invoiceItems} aria-label="Resumo do pedido">
+            {orderSites.data.map(line => <div key={line.site_id}>
+              <span><strong>{siteNames.get(line.site_id) ?? "Estabelecimento"}</strong><small>Plano {line.plan === "annual" ? protectPlans.annual.title : protectPlans.monthly.title}</small></span>
+              <b>{protectMoney(line.amount_cents)}</b>
+            </div>)}
+          </div>}
+          <div className={`${billing.statusBanner} ${order.paid_at ? billing.statusPaid : ""}`}>
+            <div><span>Status</span><strong>{order.paid_at ? "Pagamento confirmado" : !pixEnabled ? "Pagamento indisponível" : charge.data?.status === "closed_unpaid" ? "Cobrança encerrada" : pixInReview ? "Em conferência" : charge.data?.status === "preparing" ? "Preparando Pix" : charge.data?.status === "pending" ? (pixExpiry > now ? "Aguardando pagamento" : "Pix expirado") : "Aguardando geração do Pix"}</strong></div>
+            {charge.data?.status === "pending" && pixExpiry > now && !order.paid_at && <ProtectValidUntil until={pixExpiry} expired={<small>Prazo encerrado</small>}><small>Vence em <ProtectTimeLeft until={pixExpiry}/></small></ProtectValidUntil>}
+          </div>
+          {order.paid_at ? <div className={billing.paidState}>
+            <div aria-hidden="true">✓</div><h3>Pagamento confirmado</h3>
+            <p>{order.purpose === "credits" ? "Seus créditos de avisos foram atualizados." : "A confirmação do pagamento foi registrada."}</p>
+            <small>Confirmado em {stamp.format(new Date(order.paid_at))}</small>
+            <Link className={styles.secondary} href="/dashboard/protect">Abrir Central Protect</Link>
+          </div> : pixEnabled ? <>
             {charge.data?.status === "pending" && <ProtectValidUntil until={pixExpiry} expired={
-              <p>O código Pix expirou. Aguardamos a confirmação do banco antes de liberar outro pedido para os mesmos locais.</p>
+              <div className={billing.generateState}><h3>Pix expirado</h3><p>O código Pix expirou. Aguardamos a confirmação do banco antes de liberar outro pedido para os mesmos locais.</p></div>
             }>
-              <p>Aguardando confirmação do banco. O código vence em <ProtectTimeLeft until={pixExpiry}/>.</p>
-              {pixQr && <figure className={styles.pixQr}>
-                {/* The QR is generated on the server from this authenticated order. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={pixQr} width={240} height={240} alt="QR Code do Pix" />
-                <figcaption>Abra a opção Pix no aplicativo do seu banco e escaneie o código.</figcaption>
-              </figure>}
-              {pixCode && <label className={styles.field}>Pix copia e cola
-                <textarea value={pixCode} readOnly rows={3} />
-              </label>}
+              <div className={billing.pixContent}>
+                <div className={billing.qrArea}>
+                  {pixQr ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={pixQr} width={230} height={230} alt="QR Code do Pix" />
+                  ) : <p>Use o código Pix copia e cola ao lado.</p>}
+                  <small>Abra a opção Pix no aplicativo do seu banco e escaneie o código.</small>
+                </div>
+                <div className={billing.copyArea}>
+                  {pixCode && <ProtectPixCopy key={pixCode} code={pixCode}/>}
+                  <small>A confirmação do pagamento é consultada automaticamente.</small>
+                </div>
+              </div>
             </ProtectValidUntil>}
-            {!charge.data && order.purpose === "subscription" && <p>
-              <Link className={styles.secondary} href="/protect/central?step=activation&edit=1">Alterar plano ou estabelecimento</Link>
-            </p>}
-            {charge.data?.status === "preparing" && !pixInReview && <p>Preparando o Pix. Acompanhe nesta página.</p>}
-            {charge.data?.status === "closed_unpaid" ? <p>O banco encerrou esta cobrança sem pagamento.</p>
-              : pixInReview ? <p>A cobrança precisa de conferência antes de um novo pagamento.</p>              : <form action={manageProtectPix}>
+            {!charge.data ? <div className={billing.generateState}>
+              <h3>Gere seu QR Code Pix</h3>
+              <p>{order.purpose === "subscription" ? "Confira o resumo do pedido acima. A proteção começa após a confirmação do pagamento." : "Confira o valor acima e pague pelo aplicativo do seu banco."}</p>
+              <form action={manageProtectPix}>
                 <input type="hidden" name="organization_id" value={organizationId} />
                 <input type="hidden" name="order_id" value={order.id} />
-                {charge.data
-                  ? <button className={styles.primary} name="action" value="check" type="submit">Confirmar pagamento</button>
-                  : <button className={styles.primary} name="action" value="create" type="submit">Gerar Pix</button>}
-              </form>}
-          </> : <p>Pedido registrado. A cobrança Pix está desabilitada neste ambiente.</p>}
+                <button name="action" value="create" type="submit">Gerar QR Code Pix</button>
+              </form>
+              {order.purpose === "subscription" && <Link className={styles.pixEditLink} href="/protect/central?step=activation&edit=1">Alterar plano ou estabelecimento</Link>}
+            </div> : charge.data.status === "closed_unpaid" ? <div className={billing.generateState}><h3>Cobrança encerrada</h3><p>O banco encerrou esta cobrança sem pagamento.</p></div>
+              : pixInReview ? <div className={billing.generateState}><h3>Pagamento em conferência</h3><p>A cobrança precisa de conferência antes de um novo pagamento.</p></div>
+              : <>
+                {charge.data.status === "preparing" && <div className={billing.generateState}><h3>Preparando o Pix</h3><p>Acompanhe nesta página.</p></div>}
+                <form className={styles.pixCheckAction} action={manageProtectPix}>
+                  <input type="hidden" name="organization_id" value={organizationId} />
+                  <input type="hidden" name="order_id" value={order.id} />
+                  <button className={styles.secondary} name="action" value="check" type="submit">Já paguei, verificar agora</button>
+                </form>
+              </>}
+          </> : <div className={billing.generateState}><p>Pedido registrado. A cobrança Pix está desabilitada neste ambiente.</p></div>}
         </section>}
       </section>
       {show("activation") && (!onboarding || !showOrder || charge.data?.status === "closed_unpaid") && <section className={styles.section}>
