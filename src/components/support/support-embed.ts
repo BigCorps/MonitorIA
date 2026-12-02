@@ -18,7 +18,8 @@ export function supportOptions(pathname: string, hostname: string): SupportOptio
   const marketing = pathname === "/" || pathname === "/vip/landing";
   const help = pathname === "/dashboard/support" || pathname === "/vip/dashboard/support";
   const onboarding = pathname === "/onboarding" || pathname.startsWith("/dashboard");
-  if (!marketing && !help && !onboarding) return null;
+  const protect = pathname === "/protect" || pathname.startsWith("/protect/");
+  if (!marketing && !help && !onboarding && !protect) return null;
   const vip = hostname.toLowerCase() === "vip.monitoria.cam" || pathname.startsWith("/vip/");
   return { product: "monitoria", variant: vip ? "vip" : "standard", mode: help ? "manual" : "floating", color: vip ? "#D4AF37" : "#58E2C7" };
 }

@@ -32,7 +32,7 @@ export default function ProtectLanding() {
           <article className={styles.card}><h3>Entenda o aviso</h3><p>Uma ausência indica perda de detecção na rede autorizada. O aviso orienta a conferência do aparelho no estabelecimento.</p></article>
         </div>
       </section>
-      <section className={styles.section}>
+      <section className={`${landing.container} ${styles.section}`}>
         <h2 className={landing.h2}>Planos por estabelecimento</h2>
         <p className={landing.lede}>Assinatura independente de câmeras. A capacidade da instalação define quantos equipamentos podem ser monitorados.</p>
         <div className={styles.grid}>

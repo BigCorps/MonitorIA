@@ -23,6 +23,15 @@ test("Standard/VIP use canonical presentation, including VIP host on shared help
   assert.equal(supportOptions("/dashboard/plans", "monitoria.cam")?.mode, "floating");
 });
 
+test("Protect landing and onboarding use the shared floating support", () => {
+  for (const pathname of ["/protect", "/protect/start", "/protect/central", "/dashboard/protect"]) {
+    assert.deepEqual(supportOptions(pathname, "monitoria.cam"), { product: "monitoria", variant: "standard", mode: "floating", color: "#58E2C7" });
+  }
+  assert.equal(supportOptions("/protect", "vip.monitoria.cam")?.mode, "floating");
+  for (const pathname of ["/protection", "/api/protect/installation/pair", "/login"])
+    assert.equal(supportOptions(pathname, "monitoria.cam"), null);
+});
+
 test("close/reopen keeps one mount and the same iframe session", async () => {
   const { api, calls } = fixture(); let loads = 0;
   const session = createSupportSession(async () => { loads++; return api; });
