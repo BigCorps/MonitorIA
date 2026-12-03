@@ -19,5 +19,8 @@ foreach ($test in @('Test-CoreParity.ps1', 'Test-WindowsCredentialParity.ps1')) 
 $project = Join-Path $PSScriptRoot 'Worker/MonitorIA.Protect.Worker.csproj'
 & dotnet build $project -c Release --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Worker compile failed.' }
-Write-Host "PASS: core/legacy parity, synthetic Windows credentials and local IPC, worker compilation ($commit)."
+$desktop = Join-Path $PSScriptRoot 'Desktop/MonitorIA.Protect.Desktop.csproj'
+& dotnet build $desktop -c Release --nologo
+if ($LASTEXITCODE -ne 0) { throw 'Desktop compile failed.' }
+Write-Host "PASS: core/legacy parity, synthetic Windows credentials and local IPC, worker and desktop compilation ($commit)."
 Write-Host 'Not covered: real LAN, installer, live migration, rollback, consent, lifecycle/restart, field QA.'

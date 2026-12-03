@@ -59,6 +59,7 @@ Console.Error.WriteLine($"PASS: {await RediscoveryTests.RunAsync()} rediscovery 
 Console.Error.WriteLine($"PASS: {CheckpointTests.Run()} checkpoint assertions.");
 Console.Error.WriteLine($"PASS: {await EngineTests.RunAsync()} integrated monitor assertions.");
 Console.Error.WriteLine($"PASS: {MigrationTests.Run()} ownership and migration assertions.");
+Console.Error.WriteLine($"PASS: {ViewTests.Run()} display freshness assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {

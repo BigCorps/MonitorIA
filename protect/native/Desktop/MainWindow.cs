@@ -1,0 +1,179 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace MonitorIA.Protect.Desktop;
+internal sealed class MainWindow : Form
+{
+    private static readonly Color Background = ColorTranslator.FromHtml("#F1F7F6");
+    private static readonly Color Ink = ColorTranslator.FromHtml("#112E2B");
+    private static readonly Color Muted = ColorTranslator.FromHtml("#47625E");
+    private static readonly Color Accent = ColorTranslator.FromHtml("#57E6C7");
+    private static readonly Color Border = ColorTranslator.FromHtml("#AECFC7");
+    private readonly bool preview;
+    private readonly DisplaySource source;
+    private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
+    private readonly ListBox devices = new() { BackColor = Color.White, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 41 };
+    private readonly ListBox history = new() { BackColor = Color.White, BorderStyle = BorderStyle.None };
+    private readonly ComboBox types = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly DateTimePicker date = new() { Format = DateTimePickerFormat.Short, ShowCheckBox = true, Checked = false };
+    private readonly CheckBox selectedOnly = new() { Text = "Somente aparelho selecionado", AutoSize = true };
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 3000 };
+    private readonly NotifyIcon tray;
+    private readonly ContextMenuStrip trayMenu = new();
+    private readonly ToolTip tooltips = new();
+    private DisplayData data = new("Aguardando atualização", [], []);
+    private bool exiting;
+    private bool refreshing;
+    private Icon? brandIcon;
+    private Image? logoImage;
+
+    public MainWindow(bool preview)
+    {
+        this.preview = preview; source = new DisplaySource(preview);
+        Text = preview ? "MonitorIA Protect · Prévia 1.1.0" : "MonitorIA Protect";
+        Size = new Size(850,755); MinimumSize = new Size(320,240);
+        AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Background; ForeColor = Ink; Font = new Font("Segoe UI", 10);
+        AutoScroll = true;
+        var content = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1, Padding = new Padding(24,20,24,20) };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        Controls.Add(content);
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,62)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        var logo = new PictureBox { Size = new Size(52,52), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0,0,10,0) };
+        try {
+            brandIcon = new Icon(Path.Combine(AppContext.BaseDirectory,"monitoria.ico")); Icon = brandIcon;
+            using var image = Image.FromFile(Path.Combine(AppContext.BaseDirectory,"monitoria-logo.png"));
+            logoImage = new Bitmap(image); logo.Image = logoImage;
+        } catch (Exception) { Icon = SystemIcons.Application; }
+        header.Controls.Add(logo,0,0); header.SetRowSpan(logo,2);
+        var title = new Label { Text = "MonitorIA Protect", Font = new Font("Segoe UI",20,FontStyle.Bold), AutoSize = true };
+        header.Controls.Add(title,1,0);
+        header.Controls.Add(new Label { Text = preview ? "Estabelecimento de demonstração" : "Proteção de aparelhos do estabelecimento", ForeColor = Muted, AutoSize = true },1,1);
+        Add(content,header);
+        summary.Height = 64; summary.Dock = DockStyle.Top; Add(content,summary);
+        devices.Height = 135; devices.Dock = DockStyle.Top; devices.DrawItem += DrawDevice;
+        devices.SelectedIndexChanged += (_,_) => { if (!refreshing) RefreshHistory(); };
+        Add(content,devices);
+
+        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
+        actions.Controls.Add(ActionButton("Identificar automaticamente",true));
+        actions.Controls.Add(ActionButton("Identificar por desconexão"));
+        actions.Controls.Add(ActionButton("Iniciar / reiniciar"));
+        actions.Controls.Add(ActionButton("Vincular conta"));
+        actions.Controls.Add(ActionButton("▤",accessible:"Salvar diagnóstico"));
+        Add(content,actions);
+        Add(content,new Label { Text = "Interface em homologação. As ações serão liberadas após a validação do motor.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
+        var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
+        Add(content,progress);
+        Add(content,new Label { Text = "Acontecimentos", Font = new Font("Segoe UI",12,FontStyle.Bold), AutoSize = true });
+        var filters = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
+        types.Width = 192; types.Items.AddRange(["Todos os tipos","Ausência e retorno","Rede","Avisos","Pausas"]); types.SelectedIndex = 0;
+        date.Width = 135;
+        filters.Controls.Add(types); filters.Controls.Add(date); filters.Controls.Add(selectedOnly);
+        types.SelectedIndexChanged += (_,_) => RefreshHistory();
+        date.ValueChanged += (_,_) => RefreshHistory();
+        selectedOnly.CheckedChanged += (_,_) => RefreshHistory();
+        Add(content,filters);
+        history.Height = 214; history.Dock = DockStyle.Top; Add(content,history);
+        tray = new NotifyIcon { Text = "MonitorIA Protect", Icon = Icon ?? SystemIcons.Application, Visible = true };
+        trayMenu.Items.Add("Abrir MonitorIA Protect",null,(_,_)=>OpenWindow());
+        trayMenu.Items.Add("Fechar interface",null,(_,_)=> { exiting=true; Close(); });
+        tray.ContextMenuStrip = trayMenu; tray.DoubleClick += (_,_) => OpenWindow();
+        FormClosing += (_,e) => { if (!exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel=true; Hide(); } };
+        Shown += (_,_) => {
+            var area = Screen.FromControl(this).WorkingArea;
+            Size = new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+            RefreshView(); timer.Start();
+        };
+        timer.Tick += (_,_) => RefreshView();
+    }
+    private static void Add(TableLayoutPanel panel, Control child)
+    {
+        child.Margin = new Padding(0,0,0,8);
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.Controls.Add(child,0,panel.RowCount); panel.RowCount++;
+    }
+    private Button ActionButton(string text,bool primary=false,string? accessible=null)
+    {
+        var b = new Button { Text=text, AutoSize=true, Height=38, MinimumSize=new Size(44,38), FlatStyle=FlatStyle.Flat,
+            BackColor=primary?Accent:Color.White, Enabled=false, AccessibleName=accessible??text, Padding=new Padding(7,0,7,0) };
+        b.FlatAppearance.BorderColor=Border; b.FlatAppearance.BorderSize=primary?0:1;
+        tooltips.SetToolTip(b,"Disponível após homologação");
+        return b;
+    }
+    private void OpenWindow() { Show(); WindowState=FormWindowState.Normal; Activate(); }
+    private void RefreshView()
+    {
+        if (refreshing) return;
+        refreshing=true;
+        try
+        {
+            try { data=source.Read(); }
+            catch (Exception) { data=new("Aguardando confirmação da Central Protect",[],[]); }
+            var id=(devices.SelectedItem as DisplayDevice)?.Id;
+            devices.BeginUpdate();
+            try
+            {
+                devices.Items.Clear();
+                foreach(var item in data.Devices) { devices.Items.Add(item); if(item.Id==id) devices.SelectedIndex=devices.Items.Count-1; }
+            }
+            finally { devices.EndUpdate(); }
+            summary.Text=data.Summary+Environment.NewLine+
+                $"{data.Devices.Count} cadastrados · {data.Devices.Count(d=>d.State=="connected")} conectados · {data.Devices.Count(d=>d.State=="absent")} ausentes";
+            RefreshHistory();
+        }
+        finally { refreshing=false; }
+    }
+    private void RefreshHistory()
+    {
+        history.BeginUpdate();
+        try
+        {
+            history.Items.Clear();
+            var selected=(devices.SelectedItem as DisplayDevice)?.Id;
+            var names=data.Devices.ToDictionary(x=>x.Id,x=>x.Name);
+            foreach(var e in data.Events)
+            {
+                if(selectedOnly.Checked && (selected is null || e.Device!=selected)) continue;
+                if(date.Checked && !Labels.Stamp(e.At).StartsWith(date.Value.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.GetCultureInfo("pt-BR")),StringComparison.Ordinal)) continue;
+                var matches=types.SelectedIndex switch {
+                    1=>e.Kind is "checking" or "absent" or "returned" or "presence_reconfirmed",
+                    2=>e.Kind is "interrupted" or "resumed" or "monitor_gap",
+                    3=>e.Kind.StartsWith("push_",StringComparison.Ordinal)||e.Kind is "test" or "pairing_failed",
+                    4=>e.Kind is "paused" or "reactivated", _=>true
+                };
+                if(!matches)continue;
+                var suffix=e.Device is Guid id && names.TryGetValue(id,out var name)?" · "+name:"";
+                history.Items.Add($"{Labels.Stamp(e.At)}   {Labels.Events[e.Kind]}{suffix}");
+            }
+        }
+        finally { history.EndUpdate(); }
+    }
+    private void DrawDevice(object? sender,DrawItemEventArgs e)
+    {
+        if(e.Index<0||e.Index>=devices.Items.Count)return;
+        var d=(DisplayDevice)devices.Items[e.Index]!;
+        e.DrawBackground();
+        var color=(e.State&DrawItemState.Selected)!=0?SystemColors.HighlightText:d.State switch {
+            "connected"=>ColorTranslator.FromHtml("#086B58"),"checking"=>ColorTranslator.FromHtml("#825400"),"absent"=>ColorTranslator.FromHtml("#A12D39"),_=>Muted
+        };
+        var x=e.Bounds.X+9;
+        if(d.Photo is not null)
+        {
+            try { using var image=Image.FromFile(d.Photo); e.Graphics.DrawImage(image,x,e.Bounds.Y+3,34,34); x+=44; }
+            catch(Exception) { }
+        }
+        var state=Labels.States.GetValueOrDefault(d.State,"Monitoramento indisponível");
+        TextRenderer.DrawText(e.Graphics,$"{d.Name}{(d.Operator.Length>0?" · "+d.Operator:"")} · {state}",devices.Font,
+            new Rectangle(x,e.Bounds.Y+2,Math.Max(0,e.Bounds.Right-x-4),19),color,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(e.Graphics,"Última resposta: "+Labels.Stamp(d.LastDetection),devices.Font,
+            new Rectangle(x,e.Bounds.Y+20,Math.Max(0,e.Bounds.Right-x-4),19),color,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        e.DrawFocusRectangle();
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing) { timer.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); tooltips.Dispose(); logoImage?.Dispose(); brandIcon?.Dispose(); }
+        base.Dispose(disposing);
+    }
+}

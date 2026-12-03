@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>Protect</AssemblyName>
+    <ApplicationIcon>../../../installer/monitoria.ico</ApplicationIcon>
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/MonitorIA.Protect.Core.csproj" />
+    <Content Include="../../../store-assets/logo-300x300.png" Link="monitoria-logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../installer/monitoria.ico" Link="monitoria.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

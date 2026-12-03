@@ -3,9 +3,6 @@ using MonitorIA.Protect.Core;
 
 namespace MonitorIA.Protect.Worker;
 
-internal sealed record WorkerSnapshot(int SchemaVersion, Guid? Installation, Guid? Site, long At,
-    int ProcessId, string Access, long ValidUntil, string Network, IReadOnlyList<SyncObservation> Devices);
-
 /// <summary>Display-only snapshot. The UI must check process identity, freshness
 /// (40s maximum) and ValidUntil; this file never authorizes monitoring.</summary>
 internal sealed class WorkerStatus(string root)
@@ -17,7 +14,8 @@ internal sealed class WorkerStatus(string root)
         var isFresh = access == "monitoring" && validUntil > now &&
             reading is not null && reading.InstallationId == installation &&
             reading.At <= now && now - reading.At <= 15;
-        var snapshot = new WorkerSnapshot(1, installation, site, now, Environment.ProcessId,
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var snapshot = new WorkerViewSnapshot(2, installation, site, now, Environment.ProcessId, process.StartTime.ToUniversalTime().Ticks,
             access, isFresh ? validUntil : 0, isFresh ? reading!.Network : "unknown",
             isFresh ? reading!.Devices : Array.Empty<SyncObservation>());
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
