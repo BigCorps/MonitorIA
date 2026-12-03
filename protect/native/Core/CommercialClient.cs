@@ -24,6 +24,7 @@ public sealed class CommercialClient : IDisposable
 {
     private readonly HttpClient client;
     private readonly string endpoint;
+    public string Endpoint => endpoint;
     public CommercialClient(string endpoint) : this(endpoint, new HttpClientHandler
     {
         AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None

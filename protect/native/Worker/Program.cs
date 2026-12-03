@@ -56,6 +56,8 @@ try
     var exitAccess = "stopped";
     try
     {
+        if (File.Exists(Path.Combine(root, "native-first-pair-pending.json")))
+            throw new InvalidDataException("pairing_recovery_required");
         binding = LocalBinding.Read(owner);
         var token = WindowsCredentialCodec.Unprotect(binding.Encrypted);
         using var client = new CommercialClient(binding.Api);

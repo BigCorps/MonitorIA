@@ -10,6 +10,11 @@ internal sealed class MainWindow : Form
     private static readonly Color Accent = ColorTranslator.FromHtml("#57E6C7");
     private static readonly Color Border = ColorTranslator.FromHtml("#AECFC7");
     private readonly DisplaySource source;
+    private readonly bool preview;
+    private readonly Button pairButton;
+    private readonly Button startButton;
+    private readonly Button stopButton;
+    private bool actionRunning;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
     private readonly ListBox devices = new() { BackColor = Color.White, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 41 };
     private readonly ListBox history = new() { BackColor = Color.White, BorderStyle = BorderStyle.None };
@@ -28,7 +33,7 @@ internal sealed class MainWindow : Form
 
     public MainWindow(bool preview)
     {
-        source = new DisplaySource(preview);
+        this.preview = preview; source = new DisplaySource(preview);
         Text = preview ? "MonitorIA Protect · Prévia 1.1.0" : "MonitorIA Protect";
         Size = new Size(850,755); MinimumSize = new Size(320,240);
         AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterScreen;
@@ -59,11 +64,25 @@ internal sealed class MainWindow : Form
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
         actions.Controls.Add(ActionButton("Identificar automaticamente",true));
         actions.Controls.Add(ActionButton("Identificar por desconexão"));
-        actions.Controls.Add(ActionButton("Iniciar / reiniciar"));
-        actions.Controls.Add(ActionButton("Vincular conta"));
+        startButton=ActionButton("Iniciar"); startButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
+            await Task.Run(DesktopActions.Start);
+            MessageBox.Show(this,"Inicialização solicitada. Aguarde a confirmação do monitoramento na janela.","MonitorIA Protect");
+        });
+        stopButton=ActionButton("Parar"); stopButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
+            if(MessageBox.Show(this,"Ao parar, a proteção ficará indisponível. Deseja continuar?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            await DesktopActions.StopAsync();
+            MessageBox.Show(this,"Monitoramento encerrado.","MonitorIA Protect");
+        });
+        pairButton=ActionButton("Vincular conta"); pairButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
+            using var dialog=new PairDialog();
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            var site=await DesktopActions.PairAsync(dialog.Code);
+            MessageBox.Show(this,"Conta vinculada ao estabelecimento: "+site+". Agora você pode iniciar o monitoramento.","MonitorIA Protect");
+        });
+        actions.Controls.Add(startButton); actions.Controls.Add(stopButton); actions.Controls.Add(pairButton);
         actions.Controls.Add(ActionButton("▤",accessible:"Salvar diagnóstico"));
         Add(content,actions);
-        Add(content,new Label { Text = "Interface em homologação. As ações serão liberadas após a validação do motor.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
+        Add(content,new Label { Text = "Interface em homologação. A identificação e os demais controles ainda estão em preparação.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
         var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
         Add(content,progress);
         Add(content,new Label { Text = "Acontecimentos", Font = new Font("Segoe UI",12,FontStyle.Bold), AutoSize = true });
@@ -80,7 +99,7 @@ internal sealed class MainWindow : Form
         trayMenu.Items.Add("Abrir MonitorIA Protect",null,(_,_)=>OpenWindow());
         trayMenu.Items.Add("Fechar interface",null,(_,_)=> { exiting=true; Close(); });
         tray.ContextMenuStrip = trayMenu; tray.DoubleClick += (_,_) => OpenWindow();
-        FormClosing += (_,e) => { if (!exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel=true; Hide(); } };
+        FormClosing += (_,e) => { if(actionRunning && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;return;} if (!exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel=true; Hide(); } };
         Shown += (_,_) => {
             var area = Screen.FromControl(this).WorkingArea;
             Size = new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
@@ -123,8 +142,26 @@ internal sealed class MainWindow : Form
             summary.Text=data.Summary+Environment.NewLine+
                 $"{data.Devices.Count} cadastrados · {data.Devices.Count(d=>d.State=="connected")} conectados · {data.Devices.Count(d=>d.State=="absent")} ausentes";
             RefreshHistory();
+            UpdateActions();
         }
         finally { refreshing=false; }
+    }
+    private void UpdateActions()
+    {
+        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=false;return;}
+        pairButton.Enabled=DesktopActions.CanOfferFirstPair();
+        startButton.Enabled=stopButton.Enabled=DesktopActions.HasAdoption();
+        tooltips.SetToolTip(pairButton,pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
+        tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
+        tooltips.SetToolTip(stopButton,"Parar o monitoramento");
+    }
+    private async Task RunActionAsync(Func<Task> action)
+    {
+        if(preview||actionRunning)return;
+        actionRunning=true;UpdateActions();
+        try { await action(); }
+        catch(Exception) { MessageBox.Show(this,"Não foi possível concluir a operação. Confira a Central Protect e, se o código já foi utilizado, não tente vincular novamente antes de verificar a instalação.","MonitorIA Protect"); }
+        finally { actionRunning=false; if(!IsDisposed)RefreshView(); }
     }
     private void RefreshHistory()
     {

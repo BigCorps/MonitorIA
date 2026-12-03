@@ -11,7 +11,7 @@
     <Version>1.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Core/MonitorIA.Protect.Core.csproj" />
+    <ProjectReference Include="../Windows/MonitorIA.Protect.Windows.csproj" />
     <Content Include="../../../store-assets/logo-300x300.png" Link="monitoria-logo.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../installer/monitoria.ico" Link="monitoria.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
