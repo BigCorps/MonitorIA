@@ -2,6 +2,9 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import periodStyles from "@/app/dashboard/overview.module.css";
+import styles from "../protect.module.css";
 import { createClient } from "@/src/lib/supabase/client";
 
 const InventoryClock = createContext(0);
@@ -101,4 +104,28 @@ export function ProtectTimeLeft({ until }: { until: number }) {
   return days > 0 ? <>{days} d e {hours % 24} h</>
     : hours > 0 ? <>{hours} h e {minutes % 60} min</>
       : <>{minutes} min</>;
+}
+
+
+// Uses the same server-aligned clock as the rest of the Protect dashboard.
+export function ProtectPeriodBanner({ name, plan, until, expiresLabel, href }: {
+  name: string; plan: string; until: number; expiresLabel: string; href: string;
+}) {
+  const now = useContext(InventoryClock);
+  const expired = until <= now;
+  return (
+    <section className={`${periodStyles.periodBanner} ${styles.protectPeriodBanner}`} data-urgent={until - now <= 24 * 60 * 60 * 1000} aria-label={"Vigência do plano Protect: " + name}>
+      <div className={periodStyles.periodBannerCopy}>
+        <span>{expired ? "Plano Protect vencido" : "Vigência do plano Protect"} · {name} · {plan}</span>
+        <p>{expired ? "Venceu em" : "Vencimento em"} {expiresLabel} (horário de Brasília)</p>
+      </div>
+      <div className={periodStyles.periodBannerActions}>
+        <div className={periodStyles.periodTimer}>
+          <small>Tempo restante</small>
+          <strong className={periodStyles.periodRemaining}>{expired ? "Prazo encerrado" : <ProtectTimeLeft until={until}/>}</strong>
+        </div>
+        <Link href={href}>Ver plano</Link>
+      </div>
+    </section>
+  );
 }

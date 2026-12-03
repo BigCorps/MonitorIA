@@ -16,7 +16,7 @@ import { protectEntryDestination } from "@/src/protect/entry";
 import { PairingForm } from "./PairingForm";
 import { ProtectChoiceCards } from "./ProtectChoiceCards";
 import { DeviceActions } from "./DeviceActions";
-import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil, ProtectRealtimeStatus } from "./LiveInventory";
+import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil, ProtectRealtimeStatus, ProtectPeriodBanner } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
 import styles from "../protect.module.css";
 import billing from "@/app/dashboard/billing/billing.module.css";
@@ -277,6 +277,13 @@ export default async function ProtectCentral({
     installationBySite.get(d.site_id) === d.installation_id && !interruptionsBySite.has(d.site_id) &&
     healthByInstallation.get(d.installation_id)?.network === "confirmed" &&
     Date.parse(healthByInstallation.get(d.installation_id)?.last_sync_at ?? "") + 90_000 > now);
+  const subscriptionPeriods = (sites.data ?? []).flatMap(site => {
+    const subscription = activeBySite.get(site.id);
+    if (!subscription) return [];
+    const until = Date.parse(subscription.paid_until);
+    if (!Number.isFinite(until)) return [];
+    return [{ id: site.id, name: site.name, plan: subscription.plan === "annual" ? "Anual" : "Mensal", until, expiresLabel: stamp.format(new Date(until)) }];
+  }).sort((a, b) => a.until - b.until || a.name.localeCompare(b.name, "pt-BR"));
   const content = (
     <LiveInventory organizationId={dashboard ? organizationId : undefined} measuredAt={now} refreshEnabled={(installationEnabled && (show("install") || show("identify") || show("alerts") || (dashboard && tab === "overview"))) ||
       (showOrder && pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
@@ -305,6 +312,9 @@ export default async function ProtectCentral({
           <nav className={styles.protectTabs} aria-label="Navegação do Protect">{dashboardTabs.map(item =>
             <Link key={item.key} href={tabHref(item.key)} aria-current={tab === item.key ? "page" : undefined}>{item.label}</Link>)}</nav>
         </> : <h1>{optionalAlerts ? "Configure seus avisos (opcional)" : onboarding ? step.title : "Central Protect"}</h1>}
+        {dashboard && subscriptionPeriods.length > 0 && <div className={styles.protectPeriods} role="group" aria-label="Vigência dos planos Protect">
+          {subscriptionPeriods.map(period => <ProtectPeriodBanner key={period.id} name={period.name} plan={period.plan} until={period.until} expiresLabel={period.expiresLabel} href={tabHref("billing", {site: period.id})} />)}
+        </div>}
         {onboarding ? <p>{optionalAlerts ? "Escolha os canais de sua preferência. Você pode configurar agora ou após contratar." : step.hint}</p> : !dashboard ? <>
           <p><strong>{organization.data.name}</strong></p>
           <p>Consulte a assinatura de cada estabelecimento e prepare uma contratação ou renovação agrupada.</p>

@@ -288,3 +288,12 @@
 .protectOrderActions button,.protectCreditForm>button{margin:0;min-height:44px}
 .protectCreditForm>button{justify-self:end}
 @media(max-width:600px){.choiceGrid{grid-template-columns:1fr}.protectOrderActions button,.protectCreditForm>button{width:100%}.protectCreditForm>button{justify-self:stretch}}
+
+/* Match the Standard validity banner above the Protect tab content. */
+.protectPeriods { display:grid; gap:10px; margin:0 0 20px; }
+.protectPeriodBanner { min-width:0; }
+@media(max-width:580px) {
+  .protectPeriodBanner { flex-wrap:wrap; }
+  .protectPeriodBanner > div:last-child { flex:1 1 100%; justify-content:space-between; }
+  .protectPeriodBanner > div:last-child > div { text-align:left; }
+}
