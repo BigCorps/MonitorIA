@@ -1,0 +1,152 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace MonitorIA.Protect.Core;
+
+public sealed record MigrationMarker(int Version, Guid Installation, Guid Site, string Api, string Fingerprint);
+
+/// <summary>Same-root adoption. No legacy files are removed or overwritten.
+/// Legacy queued events do not carry a binding, so initial adoption is blocked
+/// until they have been drained by the old verified installation. A changed
+/// binding requires explicit quarantine/re-pair, never implicit reuse.</summary>
+public sealed class LegacyMigration(MonitorOwnership owner)
+{
+    private string PathFor(string name) => Path.Combine(owner.Root, name);
+    private const string MarkerName = "native-adoption.json";
+    private const string CheckpointName = "native-monitor-checkpoint.json";
+
+    private MigrationMarker Expected(LocalBinding binding) => new(1, binding.InstallationId,
+        binding.SiteId, binding.Api, binding.Fingerprint);
+    public bool IsAdopted(LocalBinding binding)
+    {
+        owner.EnsureHeld();
+        if (!File.Exists(PathFor(MarkerName))) return false;
+        var value = JsonSerializer.Deserialize<MigrationMarker>(File.ReadAllText(PathFor(MarkerName)));
+        if (value != Expected(binding) || !File.Exists(PathFor(CheckpointName)))
+            throw new InvalidDataException("native_binding_changed_or_incomplete");
+        return true;
+    }
+    public void Adopt(LocalBinding binding, CommercialLease verified)
+    {
+        owner.EnsureHeld();
+        if (verified.InstallationId != binding.InstallationId || verified.SiteId != binding.SiteId)
+            throw new InvalidDataException("migration_binding_unverified");
+        if (!binding.SameAs(LocalBinding.Read(owner, binding.Api)))
+            throw new InvalidDataException("migration_binding_changed");
+        if (IsAdopted(binding)) return;
+        if (Directory.EnumerateFiles(owner.Root, "commercial-event-*.json").Any())
+            throw new InvalidDataException("legacy_pending_events_require_drain");
+        if (File.Exists(PathFor(CheckpointName)))
+            throw new InvalidDataException("incomplete_native_adoption_requires_review");
+        var sequencePath = PathFor("commercial-sync.json");
+        if (File.Exists(sequencePath))
+        {
+            using var sequence = JsonDocument.Parse(File.ReadAllText(sequencePath));
+            var data = sequence.RootElement;
+            if (!data.TryGetProperty("installationId", out var id) ||
+                !Guid.TryParseExact(id.GetString(), "D", out var installation) || installation != binding.InstallationId ||
+                !data.TryGetProperty("sequence", out var number) || !number.TryGetInt64(out var seq) ||
+                seq < 0 || seq > SyncProtocol.MaxSequence)
+                throw new InvalidDataException("legacy_sequence_binding_mismatch");
+        }
+        var inventory = new InventoryStore(owner.Root).Read();
+        var prior = ReadLegacyState(binding);
+        var devices = new List<MonitorDeviceCheckpoint>();
+        foreach (var node in inventory.Copy()["devices"]!.AsArray())
+        {
+            var row = (JsonObject)node!;
+            var id = InventoryDocument.DeviceId(row);
+            var network = new AuthorizedNetwork(checked((uint)row["index"]!.GetValue<int>()),
+                InventoryDocument.StringField(row, "ip"), row["prefix"]!.GetValue<int>(),
+                InventoryDocument.StringField(row, "gateway"), InventoryDocument.StringField(row, "gatewayMac"));
+            var mac = InventoryDocument.StringField(row, "mac");
+            var identity = MonitorEngine.DeviceIdentity(network, mac);
+            prior.TryGetValue(id, out var old);
+            // Only restore the last known alert/history, not status or lease.
+            devices.Add(new(id, identity, old?.Alerted ?? false, old?.LastDetection,
+                InventoryDocument.StringField(row, "lastIp")));
+        }
+        Backup();
+        var checkpoint = new MonitorCheckpointStore(owner.Root, binding.InstallationId, binding.SiteId);
+        checkpoint.Commit(new(binding.InstallationId, binding.SiteId, devices, []));
+        // If interrupted before the marker, the worker refuses automatic retry.
+        AtomicWrite(PathFor(MarkerName), Expected(binding));
+    }
+
+    private sealed record Prior(bool Alerted, long? LastDetection);
+    private Dictionary<Guid, Prior> ReadLegacyState(LocalBinding binding)
+    {
+        var result = new Dictionary<Guid, Prior>();
+        var path = PathFor("status.json");
+        if (!File.Exists(path)) return result;
+        using var json = JsonDocument.Parse(File.ReadAllText(path));
+        var data = json.RootElement;
+        if (data.ValueKind != JsonValueKind.Object ||
+            !data.TryGetProperty("installationId", out var id) || id.ValueKind != JsonValueKind.String ||
+            !Guid.TryParseExact(id.GetString(), "D", out var installation) || installation != binding.InstallationId)
+            throw new InvalidDataException("legacy_status_binding_mismatch");
+        if (!data.TryGetProperty("schemaVersion", out var schema) || !schema.TryGetInt32(out var version) || version != 2 ||
+            !data.TryGetProperty("devices", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("invalid_legacy_status");
+        foreach (var row in rows.EnumerateArray())
+        {
+            var device = row.GetProperty("device").GetGuid();
+            if (device == Guid.Empty) throw new InvalidDataException("invalid_legacy_device");
+            var alerted = row.TryGetProperty("alerted", out var alert) && alert.GetBoolean();
+            long? last = null;
+            if (row.TryGetProperty("lastDetection", out var seen) && seen.ValueKind != JsonValueKind.Null)
+            {
+                if (!seen.TryGetInt64(out var at) || at < 0 || at > SyncProtocol.MaxEpoch)
+                    throw new InvalidDataException("invalid_legacy_detection");
+                last = at;
+            }
+            if (!result.TryAdd(device, new(alerted, last))) throw new InvalidDataException("duplicate_legacy_device");
+        }
+        return result;
+    }
+
+    private void Backup()
+    {
+        // Existing files remain intact. Same-user backup is local, not uploaded.
+        var destination = PathFor("native-adoption-backup");
+        if (Directory.Exists(destination)) throw new InvalidDataException("existing_migration_backup_requires_review");
+        var staged = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        Directory.CreateDirectory(staged);
+        try
+        {
+            foreach (var name in new[] { "devices.json", "config.json", "commercial-pairing.json", "commercial-site.json",
+                         "commercial-sync.json", "status.json", "events.jsonl", "actions.jsonl", "tests.jsonl" })
+            {
+                var source = PathFor(name);
+                if (File.Exists(source)) Copy(source, Path.Combine(staged, name));
+            }
+            foreach (var photo in Directory.EnumerateFiles(owner.Root, "photo-*.png"))
+                Copy(photo, Path.Combine(staged, Path.GetFileName(photo)));
+            Directory.Move(staged, destination);
+        }
+        finally { if (Directory.Exists(staged)) Directory.Delete(staged, true); }
+    }
+    private static void Copy(string source, string destination)
+    {
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("invalid_migration_source");
+        using var input = File.OpenRead(source);
+        using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        input.CopyTo(output);
+        output.Flush(flushToDisk: true);
+    }
+    private static void AtomicWrite<T>(string path, T value)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, value);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temp, path);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}

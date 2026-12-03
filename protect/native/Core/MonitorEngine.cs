@@ -43,6 +43,7 @@ public sealed class MonitorEngine
         node["prefix"]!.GetValue<int>(), InventoryDocument.StringField(node, "gateway"),
         InventoryDocument.StringField(node, "gatewayMac"));
     private static string Key(AuthorizedNetwork n) => $"{n.Index}|{n.Source}|{n.Prefix}|{n.Gateway}|{n.GatewayMac.ToUpperInvariant()}";
+    internal static string DeviceIdentity(AuthorizedNetwork network, string mac) => Key(network) + "|" + mac.ToUpperInvariant();
     private static (string? Key, AuthorizedNetwork? Network, LocalDevice[] Devices) Read(InventoryDocument doc)
     {
         var rows = doc.Copy()["devices"]!.AsArray().Select(x => (JsonObject)x!).ToArray();
@@ -51,7 +52,7 @@ public sealed class MonitorEngine
         return (key, net, rows.Select(row =>
         {
             var mac = InventoryDocument.StringField(row, "mac");
-            return new LocalDevice(InventoryDocument.DeviceId(row), key + "|" + mac.ToUpperInvariant(), mac,
+            return new LocalDevice(InventoryDocument.DeviceId(row), DeviceIdentity(net, mac), mac,
                 InventoryDocument.StringField(row, "lastIp"), row["pausedUntil"]?.GetValue<long>() ?? 0,
                 row["absentAfter"]!.GetValue<int>());
         }).ToArray());
