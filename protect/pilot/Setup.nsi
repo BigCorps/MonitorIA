@@ -3,7 +3,7 @@ Unicode true
 Var ScriptHost
 !ifdef PROTECT_COMMERCIAL_API
 !define PROTECT_PRODUCT "MonitorIA Protect"
-!define PROTECT_VERSION "1.0.1"
+!define PROTECT_VERSION "1.0.4"
 !define PROTECT_DESCRIPTION "Instalador do MonitorIA Protect"
 !define PROTECT_APP_DIR "MonitorIAProtectApp"
 !define PROTECT_SHORTCUT "MonitorIA Protect"
@@ -63,6 +63,7 @@ Section
   File "Network.cs"
   File "WindowsIdentity.cs"
   File "State.ps1"
+  File "Presence.ps1"
   File "Inventory.ps1"
   File "Commercial.ps1"
 !ifdef PROTECT_COMMERCIAL_API
@@ -113,6 +114,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Network.cs"
   Delete "$INSTDIR\WindowsIdentity.cs"
   Delete "$INSTDIR\State.ps1"
+  Delete "$INSTDIR\Presence.ps1"
   Delete "$INSTDIR\Inventory.ps1"
   Delete "$INSTDIR\Commercial.ps1"
   Delete "$INSTDIR\commercial-api.txt"

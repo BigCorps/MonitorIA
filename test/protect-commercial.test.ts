@@ -78,7 +78,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
     await db.exec(await readFile(new URL("../supabase/migrations/20261127214809_protect_commercial_pairing.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127220405_protect_commercial_inventory.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../supabase/migrations/20261127222521_protect_commercial_alerts.sql", import.meta.url), "utf8"));
-    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql"]) {
+    for (const migration of ["20261127021400_daily_report_state.sql","20261127021403_daily_report_worker.sql","20261127224136_protect_health_daily_reports.sql","20261128030425_protect_pix_reconciliation.sql","20261128034500_protect_workspace_onboarding.sql","20261128124153_protect_commercial_worker_targets.sql","20261128130000_protect_release_workspace.sql","20261128131407_protect_release_pix_kill_switch.sql","20261128135347_protect_onboarding_intent.sql","20261128193013_protect_site_demo.sql","20261130163929_protect_demo_sessions.sql","20261130173734_protect_demo_duration.sql","20261130190203_protect_pix_public_scope.sql","20261130190505_protect_pix_order_equipment.sql","20261201150444_protect_commercial_notification_tests.sql","20261201163559_protect_whatsapp_gateway_permit.sql"]) {
       await db.exec(await readFile(new URL("../supabase/migrations/" + migration, import.meta.url), "utf8"));
     }
     await db.query("insert into public.organizations(id) values ($1), ($2)", [org, other]);
@@ -104,6 +104,85 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         assert.equal(await begin(hash, device), "unauthorized");
         await db.exec("set local role authenticated");
         await assert.rejects(() => begin(hash,device), /permission denied/);
+      } finally { await db.exec("rollback"); }
+    });
+
+    await t.test("public Pix scope defaults off and remains readable only by the service role", async () => {
+      const settings = () => db.query<{ value: { general_enabled: boolean } | null }>(
+        "select public.protect_release_pix_settings() as value");
+      await db.exec("begin");
+      try {
+        const scope = (await settings()).rows[0].value;
+        assert.equal(scope?.general_enabled ?? false, false);
+        await db.exec("set local role authenticated");
+        await assert.rejects(settings, /permission denied/);
+      } finally { await db.exec("rollback"); }
+    });
+
+    await t.test("initial checkout requires an enrolled device on a live installation", async () => {
+      await db.exec("begin");
+      try {
+        const authorizedOrder = (await db.query<{ id: string }>("select public.protect_create_order($1,$2,$3,$4) as id",
+          [owner, org, randomUUID(), JSON.stringify([{ site_id: monthly, plan: "monthly" }])])).rows[0].id;
+        const ready = async (organization = org) => (await db.query<{ ready: boolean }>(
+          "select public.protect_pix_order_equipment_ready($1,$2) as ready", [organization, authorizedOrder])).rows[0].ready;
+        assert.equal(await ready(), false);
+        const installation = randomUUID();
+        await db.query("insert into public.protect_installations(id,organization_id,site_id,token_hash) values($1,$2,$3,$4)",
+          [installation, org, monthly, "a".repeat(64)]);
+        await db.query("insert into public.protect_devices(installation_id,organization_id,site_id,device_id,name,operator,state) values($1,$2,$3,$4,'Caixa','','unknown')",
+          [installation, org, monthly, randomUUID()]);
+        assert.equal(await ready(), true);
+        assert.equal(await ready(randomUUID()), false);
+        await db.query("update public.protect_installations set revoked_at=now() where id=$1",[installation]);
+        assert.equal(await ready(), false);
+        await db.exec("set local role authenticated");
+        await assert.rejects(ready, /permission denied/);
+      } finally { await db.exec("rollback"); }
+    });
+
+    await t.test("demo sessions permit retries after interruption without resetting enrollment or granting continuous access", async () => {
+      const installation = randomUUID(), first = randomUUID(), second = randomUUID(), token = "e".repeat(64);
+      await db.exec("begin");
+      try {
+        await db.query("insert into public.protect_installations(id,organization_id,site_id,token_hash) values($1,$2,$3,$4)",
+          [installation, org, monthly, token]);
+        await db.query(`insert into public.protect_devices(installation_id,organization_id,site_id,device_id,name,operator,state)
+           values($1,$2,$3,$4,'Balcão','','unknown'),($1,$2,$3,$5,'Caixa','','unknown')`, [installation,org,monthly,first,second]);
+        await db.query("select public.protect_begin_site_demo($1,$2)", [token, first]);
+        const manage = async (action: string, device: string | null, session: string | null, completed = false, hash = token) =>
+          (await db.query<{ response: { result: string; session_id?: string; duration_seconds?: number } }>(
+            "select public.protect_manage_demo_session($1,$2,$3,$4,$5) as response", [hash, action, device, session ?? randomUUID(), completed])).rows[0].response;
+        assert.equal((await manage("start", first, null, false, "f".repeat(64))).result, "unauthorized");
+        assert.equal((await manage("start", randomUUID(), null)).result, "device_pending");
+        const one = await manage("start", first, null);
+        assert.equal(one.result, "started");
+        assert.equal(one.duration_seconds, 600);
+        const replay = await manage("start", first, one.session_id!);
+        assert.equal(replay.session_id, one.session_id);
+        assert.equal((await manage("start", second, null)).result, "demo_busy");
+        assert.equal((await manage("finish", null, one.session_id!)).result, "ended");
+        assert.equal((await manage("start", second, null)).result, "demo_busy");
+        await db.query("update public.protect_demo_sessions set expires_at=clock_timestamp()-interval '1 second' where site_id=$1", [monthly]);
+        assert.equal((await manage("finish", null, one.session_id!)).result, "ended");
+        const two = await manage("start", second, null);
+        assert.equal(two.result, "started");
+        assert.notEqual(two.session_id, one.session_id);
+        assert.equal((await manage("finish", null, one.session_id!, true)).result, "demo_unknown");
+        assert.equal((await manage("start", first, null)).result, "demo_busy");
+        await db.query("update public.protect_demo_sessions set expires_at=clock_timestamp()-interval '1 second' where site_id=$1", [monthly]);
+        assert.equal((await manage("finish", null, two.session_id!, true)).result, "demo_expired");
+        assert.equal((await manage("finish", null, two.session_id!)).result, "ended");
+        const three = await manage("start", first, null);
+        assert.equal(three.result, "started");
+        assert.equal((await manage("finish", null, three.session_id!, true)).result, "ended");
+        assert.equal((await manage("start", first, null)).result, "demo_used");
+        await db.query("update public.protect_demo_sessions set completed=false, attempts=3, expires_at=now()-interval '1 second' where site_id=$1", [monthly]);
+        assert.equal((await manage("start", first, null)).result, "demo_used");
+        assert.equal((await db.query<{ count: number }>("select count(*)::int as count from public.protect_devices where site_id=$1", [monthly])).rows[0].count, 2);
+        assert.equal((await db.query<{ count: number }>("select count(*)::int as count from public.protect_subscriptions where site_id=$1", [monthly])).rows[0].count, 0);
+        await db.exec("set local role authenticated");
+        await assert.rejects(() => manage("start", first, null), /permission denied/);
       } finally { await db.exec("rollback"); }
     });
 
@@ -163,7 +242,7 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
         "select public.protect_prepare_release_workspace($1, 'Local de homologação', $2) as prepared", [actor,expected],
       )).rows[0].prepared;
       assert.deepEqual((await db.query<{ scope: unknown }>("select public.protect_release_pix_settings() as scope")).rows[0].scope,
-        { organization_id: reserved, enabled: false, credits_enabled: false });
+        { organization_id: reserved, enabled: false, credits_enabled: false, general_enabled: false });
       await assert.rejects(() => prepare(invited), /protect_release_workspace_unavailable/);
       await assert.rejects(() => prepare(owner), /protect_release_workspace_unavailable/);
       await db.exec("reset role");
@@ -356,7 +435,13 @@ test("Protect grouped settlement preserves tenant isolation, prepaid time and de
           const credits = async (site = monthly) => (await db.query<{ balance: number }>(
             "select public.protect_alert_balance($1,$2,$3) as balance", [org,site,owner])).rows[0].balance;
           assert.equal(await credits(),90);
-          await db.query("update public.protect_deliveries set state = 'accepted' where id = $1", [testClaim?.id]);
+          await db.query("update public.protect_deliveries set state = 'accepted', created_at = now() - interval '2 minutes' where id = $1", [testClaim?.id]);
+          // Commercial tests have no 24-hour lock; only a short duplicate guard.
+          assert.equal((await queue(monthly, "sms")).rows[0].result, "queued");
+          const repeatedTest = await claim(org, "sms");
+          assert.equal(repeatedTest?.kind, "test");
+          await db.query("update public.protect_deliveries set state = 'accepted' where id = $1", [repeatedTest?.id]);
+          assert.equal(await credits(), 90);
 
           const order = async () => (await db.query<{ id: string | null }>("select public.protect_buy_credits($1,$2,$3,$4,'assistant_pack_100') as id",
             [org,monthly,owner,purchaseRequest])).rows[0].id;

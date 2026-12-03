@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/State.ps1"
 . "$PSScriptRoot/Inventory.ps1"
 . "$PSScriptRoot/Commercial.ps1"
+. "$PSScriptRoot/Presence.ps1"
 if ($Graphic) { . "$PSScriptRoot/Prompts.ps1" }
 $root = Join-Path $env:LOCALAPPDATA $(if (Test-ProtectCommercialDirectory $PSScriptRoot) { 'MonitorIAProtect' } else { 'MonitorIAProtectPilot' })
 $null = New-Item -ItemType Directory -Force $root
@@ -250,56 +251,163 @@ function Confirm-Network($Observed) {
 
 if ($Mode -eq 'Demo') {
     if (-not $Progress) { $Progress = @{} }
-    if (-not $commercialApi) { throw 'A demonstração está disponível depois de vincular uma conta.' }
+    if (-not $commercialApi) { throw 'Vincule a conta antes de testar a proteção.' }
     $binding = Read-ProtectCommercialBinding $bindingPath $commercialApi
-    if (-not $binding) { throw 'Vincule a conta antes de iniciar a demonstração.' }
-    $config = Read-ProtectDevices $root | Where-Object { $_.device -eq $DeviceId } | Select-Object -First 1
+    if (-not $binding) { throw 'Vincule a conta antes de testar a proteção.' }
+    $devices = @(Read-ProtectDevices $root)
+    $config = $devices | Where-Object { $_.device -eq $DeviceId } | Select-Object -First 1
     if (-not $config) { throw 'Escolha um aparelho cadastrado.' }
-    Confirm-Network (Get-Observations @($config.gateway))
-    $target = [string]$config.lastIp
-    $range = @(Get-NetworkRange $config)
-    if ($target -notin $range -or -not (Get-Observations @($target)).ContainsKey($config.mac)) {
-        throw 'O aparelho não respondeu. Confira se ele está ligado, na mesma rede e com a tela ativa. Caso tenha mudado de endereço, refaça a identificação.'
+    $devices = @($devices | Where-Object { Same-ProtectNetwork $config $_ })
+    $states = @{}
+    foreach ($device in $devices) {
+        $states[$device.device] = @{ status = 'unknown'; hits = 0; alerted = $false; missingSince = $null; lastIp = $device.lastIp }
     }
 
+    $discovery = New-ProtectDiscovery
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $secure = ConvertTo-SecureString $binding.encrypted
-    try {
-        $credential = [PSCredential]::new('protect', $secure)
-        $auth = @{ Authorization = 'Bearer ' + $credential.GetNetworkCredential().Password }
-        $result = Invoke-RestMethod -Uri "$commercialApi/demo" -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 10 `
-            -Headers $auth -ContentType 'application/json' -Body (ConvertTo-Json -Compress @{ device = $DeviceId })
-    } catch { throw 'Não foi possível autorizar a demonstração. Confira o vínculo com a Central Protect e tente novamente.' }
-    finally { $secure.Dispose() }
-    switch ($result.result) {
-        device_pending { throw 'Aguarde a sincronização do aparelho com a Central Protect e tente novamente.' }
-        demo_used { throw 'Este estabelecimento já usou a demonstração. Acesse a Central Protect para escolher seu plano.' }
-        subscription_active { throw 'Sua assinatura já está ativa. Acompanhe os aparelhos na Central Protect.' }
-        started { }
-        default { throw 'A demonstração está temporariamente indisponível.' }
-    }
-    $until = [Math]::Min(300, [int]$result.duration_seconds)
-    $state = @{ status = 'unknown'; hits = 0; alerted = $false; missingSince = $null }
-    $connected = $false
-    $Progress.demo = 'Confirmando a presença do aparelho.'
-    while ($watch.Elapsed.TotalSeconds -lt $until) {
-        $Cancellation.ThrowIfCancellationRequested()
-        Confirm-Network (Get-Observations @($config.gateway))
-        $seen = (Get-Observations @($target)).ContainsKey($config.mac)
-        if ($watch.Elapsed.TotalSeconds -ge $until) { break }
-        $transition = Update-ProtectState $state $true $seen ([int]$watch.Elapsed.TotalSeconds) 60
-        switch ($transition) {
-            presence_reconfirmed { $connected = $true; $Progress.demo = 'Aparelho conectado. Desligue apenas o Wi-Fi dele.' }
-            checking { if ($connected) { $Progress.demo = 'Verificando ausência. Mantenha o Wi-Fi do aparelho desligado.' } }
-            absent {
-                if (-not $connected) { throw 'A presença inicial não foi confirmada. Mantenha o aparelho na rede no início do teste.' }
-                $Progress.demo = 'Aparelho ausente. Ligue o Wi-Fi dele novamente.'
-            }
-            returned { $Progress.demo = 'Conexão restabelecida. Teste concluído.'; return }
+    $sessionId = $null
+    $sessionStarted = $null
+    $outcome = 'technical_error'
+    $healthy = $null
+    $demoPath = Join-Path $root 'demo-history.jsonl'
+    function Write-ProtectDemoEvent([string]$Kind, [string]$Device, [string]$Reason) {
+        $entry = @{
+            at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); kind = $Kind; device = $Device; reason = $Reason
+            elapsedSeconds = [int]$watch.Elapsed.TotalSeconds
+            attemptsRemaining = $attemptsRemaining
+            routerConfirmed = $healthy
+            discovery = $(if ($sample) { $sample.scan })
+            presence = $(if ($Device -and $details) { $details[$Device] })
+            sessionElapsedSeconds = $(if ($sessionId) { [int]($watch.Elapsed.TotalSeconds - $sessionStarted) })
         }
-        if ($Cancellation.WaitHandle.WaitOne(4000)) { $Cancellation.ThrowIfCancellationRequested() }
+        Add-Content -LiteralPath $demoPath -Value (ConvertTo-Json $entry -Compress) -Encoding UTF8
     }
-    throw 'O tempo da demonstração acabou. Os aparelhos cadastrados continuam disponíveis na Central Protect.'
+    function Invoke-ProtectDemo($Payload) {
+        $secure = ConvertTo-SecureString $binding.encrypted
+        try {
+            $credential = [PSCredential]::new('protect', $secure)
+            Invoke-RestMethod -Uri "$commercialApi/demo" -Method Post -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 8 `
+                -Headers @{ Authorization = 'Bearer ' + $credential.GetNetworkCredential().Password } -ContentType 'application/json' `
+                -Body (ConvertTo-Json -InputObject $Payload -Compress)
+        } finally { $secure.Dispose() }
+    }
+
+    try {
+        $Progress.demo = 'Procurando os aparelhos ligados na rede autorizada…'
+        Write-ProtectDemoEvent 'demo_starting' $DeviceId 'initial_presence'
+        $tested = @()
+        $remaining = @{}
+        while ($watch.Elapsed.TotalSeconds -lt $(if ($sessionId) { $sessionStarted + $duration } else { 120 })) {
+            $Cancellation.ThrowIfCancellationRequested()
+            $clock = [int]$watch.Elapsed.TotalSeconds
+            $sample = Get-ProtectPresence $config $devices $states $discovery $clock
+            if ($sessionId -and $watch.Elapsed.TotalSeconds -ge $sessionStarted + $duration) { break }
+            $Cancellation.ThrowIfCancellationRequested()
+            if ($sample.rediscovery) { Write-ProtectDemoEvent 'demo_rediscovery' '' $sample.rediscovery }
+            if ($healthy -ne $sample.healthy) {
+                $healthy = $sample.healthy
+                if ($healthy) { Write-ProtectDemoEvent 'demo_network_ready' '' 'router_confirmed' }
+                else { Write-ProtectDemoEvent 'demo_network_unavailable' '' 'router_not_confirmed' }
+            }
+            $visual = @{}
+            $details = @{}
+            $clock = [int]$watch.Elapsed.TotalSeconds
+            foreach ($device in $devices) {
+                $id = $device.device
+                $state = $states[$id]
+                $seen = $healthy -and $sample.observed.ContainsKey($device.mac)
+                if ($seen -and $state.lastIp -ne $sample.observed[$device.mac]) {
+                    Update-ProtectAddress $root $device $sample.observed[$device.mac]
+                    $state.lastIp = $sample.observed[$device.mac]
+                    Write-ProtectDemoEvent 'demo_address_updated' $id 'confirmed_by_mac'
+                }
+                $transition = Update-ProtectState $state $healthy $seen $clock 60 -AllowAbsent ($sessionId -and $sample.pending[$device.mac] -eq 'directed_misses')
+                if ($transition -and ($transition -eq 'presence_reconfirmed' -or $sessionId)) {
+                    Write-ProtectDemoEvent ('demo_' + $transition) $id $state.reason
+                }
+                if ($transition -eq 'returned' -and $remaining.ContainsKey($id)) { $remaining.Remove($id) }
+                $details[$id] = @{
+                    missingSeconds = $(if ($null -ne $state.missingSince) { $clock - $state.missingSince })
+                    reason = $state.reason; pendingReason = $sample.pending[$device.mac]
+                }
+                $visual[$id] = if ($id -in $tested -and -not $remaining.ContainsKey($id)) { 'returned' } else { $state.status }
+            }
+            $Progress.demoStates = $visual
+            $Progress.demoDetails = $details
+            if ($sessionId) {
+                $Progress.demoRemaining = [Math]::Max(0, [int]($sessionStarted + $duration - $watch.Elapsed.TotalSeconds))
+                $Progress.demoTested = $tested.Count - $remaining.Count
+                $Progress.demoPending = $remaining.Count
+            }
+            $Progress.demoScan = $sample.scan
+            if ($sessionId -and -not $remaining.Count) {
+                $outcome = 'completed'
+                $Progress.demo = 'Conexão restabelecida. Teste concluído.'
+                return
+            }
+            if (-not $sessionId -and $states[$DeviceId].status -eq 'connected') {
+                $tested = @($devices | Where-Object { $states[$_.device].status -eq 'connected' } | ForEach-Object { $_.device })
+                $Cancellation.ThrowIfCancellationRequested()
+                $sessionStarted = $watch.Elapsed.TotalSeconds
+                $request = @{ action = 'start'; device = $DeviceId; request_id = [guid]::NewGuid().ToString() }
+                try { $result = Invoke-ProtectDemo $request }
+                catch {
+                    $Cancellation.ThrowIfCancellationRequested()
+                    try { $result = Invoke-ProtectDemo $request }
+                    catch { throw 'Não foi possível iniciar o teste. Confira a conexão com a Central e tente novamente.' }
+                }
+                switch ($result.result) {
+                    started { }
+                    demo_busy { throw 'Já existe um teste em andamento ou recém-encerrado neste local. Aguarde um pouco antes de tentar novamente.' }
+                    demo_used { throw 'As tentativas de teste deste local foram concluídas. Acesse a Central Protect.' }
+                    device_pending { throw 'Aguarde a sincronização do aparelho com a Central Protect e tente novamente.' }
+                    subscription_active { throw 'A assinatura já está ativa. Acompanhe os aparelhos na Central Protect.' }
+                    default { throw 'A demonstração está temporariamente indisponível.' }
+                }
+                if ($result.session_id -notmatch '^[a-f0-9-]{36}$') { throw 'Atualize a Central Protect antes de testar novamente.' }
+                $sessionId = $result.session_id
+                $duration = [Math]::Min(600, [int]$result.duration_seconds)
+                if ($duration -le 0) { throw 'A demonstração está temporariamente indisponível.' }
+                foreach ($id in $tested) { $remaining[$id] = $true }
+                # Devices that were off at the beginning do not block a test.
+                $devices = @($devices | Where-Object { $_.device -in $tested })
+                $attemptsRemaining = $result.attempts_remaining
+                Write-ProtectDemoEvent 'demo_authorized' $DeviceId 'initial_presence_confirmed'
+            }
+            $Progress.demo = if (-not $healthy) { 'A rede perdeu contato com o roteador. Restabeleça a conexão para continuar.' }
+                elseif (-not $sessionId) { 'Mantenha o aparelho selecionado ligado enquanto localizamos sua conexão.' }
+                elseif (@($remaining.Keys | Where-Object { $states[$_].status -eq 'absent' }).Count) { 'Reconecte o Wi-Fi ou o cabo dos aparelhos marcados como ausentes.' }
+                elseif (@($remaining.Keys | Where-Object { $states[$_].status -eq 'checking' }).Count) { 'Verificando ausência. Aguarde o estado Ausente antes de reconectar.' }
+                else { 'Desconecte o Wi-Fi ou cabo dos aparelhos que ainda precisam ser testados.' }
+            if ($Cancellation.WaitHandle.WaitOne(4000)) { $Cancellation.ThrowIfCancellationRequested() }
+        }
+        if (-not $sessionId) {
+            $outcome = 'initial_presence_unconfirmed'
+            throw 'O teste ainda não começou. Confirme o Wi-Fi ou o cabo do aparelho, mantenha a tela ativa e tente novamente.'
+        }
+        $outcome = 'expired'
+        $Progress.demo = 'Tempo encerrado. Seus aparelhos continuam cadastrados.'
+    } finally {
+        Close-ProtectDiscovery $discovery
+        if ($Cancellation.IsCancellationRequested) { $outcome = 'cancelled' }
+        if ($sessionId) {
+            try {
+                $close = Invoke-ProtectDemo @{ action = 'finish'; session_id = $sessionId; completed = ($outcome -eq 'completed') }
+                if ($close.result -notin @('ended','demo_expired')) { throw 'demo_finish_unconfirmed' }
+            } catch {
+                # An expired session no longer grants access, even if the backend cannot be reached.
+                if ($outcome -ne 'expired') {
+                    try {
+                        $close = Invoke-ProtectDemo @{ action = 'finish'; session_id = $sessionId; completed = ($outcome -eq 'completed') }
+                        if ($close.result -notin @('ended','demo_expired')) { throw 'demo_finish_unconfirmed' }
+                    } catch { Write-ProtectDemoEvent 'demo_backend_unavailable' $DeviceId 'finish_unconfirmed' }
+                } else { Write-ProtectDemoEvent 'demo_finish_retry_skipped' $DeviceId 'session_expired' }
+            }
+        }
+        $Progress.demoOutcome = $outcome
+        Write-ProtectDemoEvent 'demo_ended' $DeviceId $outcome
+    }
+    return
 }
 
 if ($Mode -in @('Identify', 'Discover', 'Batch')) {
@@ -320,7 +428,23 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $known = @(Get-NetNeighbor -InterfaceIndex $config.index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -in $range -and $_.State -in @('Reachable','Stale','Delay','Probe') } |
         Select-Object -ExpandProperty IPAddress -Unique)
-    $first = Get-Observations ($known + @($range | Where-Object { $_ -notin $known })) 'Buscando aparelhos na rede'
+    $cachePath = Join-Path $root 'identification-baseline.json'
+    $cached = if (Test-Path -LiteralPath $cachePath) {
+        try { Read-ProtectJson $cachePath } catch [IO.IOException] { $null }
+    }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $recentAddresses = @()
+    if ($cached -and (Same-ProtectNetwork $cached $config) -and $now -ge $cached.at -and $now - $cached.at -le 120) {
+        $recentAddresses = @($cached.addresses | Where-Object { $_ -in $range })
+    }
+    $priority = @($recentAddresses + @($existing.lastIp) + $known | Where-Object { $_ -in $range } | Select-Object -Unique)
+    $first = @{}
+    if ($recentAddresses.Count) {
+        $first = Get-Observations $priority 'Atualizando a busca recente'
+    }
+    if (-not $first.Count -or ($Mode -ne 'Discover' -and -not @($first.Keys | Where-Object { $_ -notin $existing.mac }).Count)) {
+        $first = Get-Observations ($priority + @($range | Where-Object { $_ -notin $priority })) 'Buscando aparelhos na rede'
+    }
     $firstScan = $script:lastScan
     Confirm-Network (Get-Observations @($config.gateway))
     $baseline = Get-Observations @($first.Values) 'Confirmando aparelhos encontrados'
@@ -336,6 +460,10 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         Set-IdentificationResult 'no_stable_devices'
         throw 'O computador não detectou aparelhos estáveis nessa conexão. Confirme que o aparelho está conectado à rede, com a tela ligada quando aplicável, e que o computador está na mesma rede. Evite a rede de convidados.'
     }
+    Save-Json @{
+        index = $config.index; ip = $config.ip; prefix = $config.prefix; gateway = $config.gateway
+        gatewayMac = $config.gatewayMac; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); addresses = @($baseline.Values)
+    } $cachePath
     Set-IdentificationResult 'baseline_ready'
     if ($Mode -eq 'Discover') {
         $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
@@ -344,14 +472,27 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
             $vendor = $vendors | Where-Object { $_.prefix -eq $id.Substring(0, 8) } | Select-Object -First 1
             [pscustomobject]@{ id = $id; address = $baseline[$id]; maker = $vendor.manufacturer }
         })
+        if (-not $choices.Count -and $recentAddresses.Count) {
+            Remove-Item -LiteralPath $cachePath -ErrorAction SilentlyContinue
+            throw 'Nenhum aparelho novo apareceu na busca recente. Confira se está ligado e clique em Identificar automaticamente para fazer uma busca completa.'
+        }
         $chosen = @(Select-ProtectCandidates @($choices | Sort-Object @{ Expression = { [bool]$_.maker }; Descending = $true }, maker))
         if (-not $chosen.Count) { return }
+        $Cancellation.ThrowIfCancellationRequested()
+        $final = Get-Observations @($chosen | ForEach-Object { $_.address }) 'Confirmando os aparelhos selecionados'
+        Confirm-Network (Get-Observations @($config.gateway))
         $new = @(foreach ($item in $chosen) {
-            $name = (Read-Host ('Nome do aparelho sugerido: ' + $(if ($item.maker) { $item.maker } else { 'fabricante desconhecido' }))).Trim()
-            if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
-            New-ProtectDevice $config $item.id $item.address $name
+            if ($final.ContainsKey($item.id)) { New-ProtectDevice $config $item.id $final[$item.id] '' }
         })
-        Add-ProtectDevices $root $new
+        if (-not $new.Count) {
+            Set-IdentificationResult 'automatic_selection_unconfirmed'
+            throw 'Os aparelhos selecionados não responderam na conferência. Mantenha-os ligados e tente novamente.'
+        }
+        $Cancellation.ThrowIfCancellationRequested()
+        Add-ProtectDevices $root $new -SequentialNames
+        if ($Progress -and $new.Count -lt $chosen.Count) {
+            $Progress.result = "Cadastrei $($new.Count). A busca pode ser repetida apenas para os pendentes."
+        }
         Set-IdentificationResult 'confirmed'
         return
     }
@@ -379,7 +520,19 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         $attempt.disappeared = $missing.Count
         if ($missing.Count -ne [int]$expected) {
             Set-IdentificationResult 'batch_disappearance_ambiguous'
-            throw 'A quantidade de aparelhos que saíram da rede difere do lote informado. Religue o Wi-Fi e repita o processo.'
+            if ($missing.Count -gt [int]$expected) {
+                throw 'Mais aparelhos do que o esperado saíram da rede. Reconecte-os e tente novamente, mantendo os demais ligados.'
+            }
+            $null = Read-Host 'Ainda faltam aparelhos. Confirme se todos os aparelhos do lote estão desconectados e aguarde alguns segundos. Pressione Enter'
+            Confirm-Network (Get-Observations @($config.gateway))
+            $off = Get-Observations @($before.Values) 'Conferindo os aparelhos que saíram da rede'
+            Confirm-Network (Get-Observations @($config.gateway))
+            $retryMissing = @($before.Keys | Where-Object { -not $off.ContainsKey($_) })
+            if ($retryMissing.Count -ne [int]$expected -or @($missing | Where-Object { $_ -notin $retryMissing }).Count) {
+                throw 'Não consegui relacionar as desconexões ao lote. Reconecte os aparelhos e tente um lote menor.'
+            }
+            $missing = $retryMissing
+            $attempt.disappeared = $missing.Count
         }
 
         $null = Read-Host 'Reconecte todos os aparelhos do lote à mesma rede. Aguarde voltarem à rede e mantenha as telas dos celulares ligadas. Pressione Enter'
@@ -408,13 +561,13 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         $attempt.returned = $candidates.Count
         $attempt.returnObserved = @($missing | Where-Object { $returned.ContainsKey($_) -and $confirmed.ContainsKey($_) }).Count
         $attempt.privateIdentifiers = @($missing | Where-Object { $returned.ContainsKey($_) -and $confirmed.ContainsKey($_) -and (([Convert]::ToByte($_.Substring(0, 2), 16) -band 3) -ne 0) }).Count
-        if ($candidates.Count -ne [int]$expected) {
+        if (-not $candidates.Count) {
             if ($attempt.privateIdentifiers -gt 0) {
                 Set-IdentificationResult 'batch_private_identifier'
-                throw 'Um ou mais aparelhos usam um endereço de rede privado. Para testar nesta rede autorizada, use o endereço MAC do aparelho nas configurações do Wi-Fi ou escolha outros aparelhos. Não altere essa configuração em redes públicas.'
+                throw 'O identificador privado não pôde ser validado no lote. Use endereço privado fixo para esta rede e identifique o aparelho separadamente.'
             }
             Set-IdentificationResult 'batch_return_ambiguous'
-            throw 'Não foi possível confirmar o retorno de todo o lote com identificadores estáveis. Confira a conexão dos aparelhos e repita.'
+            throw 'Ainda não confirmei o retorno dos aparelhos. Reconecte-os à mesma rede e tente novamente.'
         }
         $vendors = Import-Csv -LiteralPath "$PSScriptRoot/vendors.csv"
         foreach ($item in $candidates) {
@@ -428,17 +581,20 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         Confirm-Network (Get-Observations @($config.gateway))
         $final = Get-Observations @($chosen | ForEach-Object { $_.address }) 'Validando os aparelhos selecionados'
         Confirm-Network (Get-Observations @($config.gateway))
-        foreach ($item in $chosen) {
-            if (-not $final.ContainsKey($item.id)) {
-                Set-IdentificationResult 'batch_changed_during_review'
-                throw 'Um aparelho selecionado saiu da rede durante a conferência. Religue o Wi-Fi e repita a identificação.'
-            }
+        $new = @(foreach ($item in $chosen) {
+            if ($final.ContainsKey($item.id)) { New-ProtectDevice $config $item.id $final[$item.id] '' }
+        })
+        if (-not $new.Count) {
+            Set-IdentificationResult 'batch_changed_during_review'
+            throw 'Os aparelhos selecionados deixaram de responder. Reconecte-os antes de tentar novamente.'
         }
         $Cancellation.ThrowIfCancellationRequested()
-        $new = @(foreach ($item in $chosen) { New-ProtectDevice $config $item.id $final[$item.id] '' })
         Add-ProtectDevices $root $new -SequentialNames
         $attempt.registered = $new.Count
-        Set-IdentificationResult 'batch_confirmed'
+        if ($new.Count -lt [int]$expected) {
+            Set-IdentificationResult 'batch_partial'
+            if ($Progress) { $Progress.result = "Cadastrei $($new.Count) de $expected aparelhos. Identifique somente os pendentes na próxima busca." }
+        } else { Set-IdentificationResult 'batch_confirmed' }
         return
     }
 
@@ -461,6 +617,10 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         throw 'Mais de um aparelho deixou de responder. Reconecte o aparelho e repita em um momento em que os outros aparelhos possam permanecer ligados na mesma rede.'
     }
     $candidate = $missing[0]
+    if ($candidate -in $existing.mac) {
+        Set-IdentificationResult 'already_registered'
+        throw [InvalidOperationException]::new('Este aparelho já está cadastrado. Selecione-o na lista de aparelhos.')
+    }
     $null = Read-Host 'Reconecte o aparelho à mesma rede. Aguarde a conexão e mantenha a tela ligada quando aplicável. Pressione Enter'
     Confirm-Network (Get-Observations @($config.gateway))
     $after = Get-Observations @($baseline[$candidate]) 'Verificando o endereço conhecido'
@@ -477,17 +637,16 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
         throw 'O aparelho não voltou com a mesma identidade. Confirme a rede e, se o celular usar endereço privado, escolha a opção fixa para este Wi-Fi. Depois repita a identificação.'
     }
     Set-IdentificationResult 'return_confirmed'
-    $null = Read-Host 'Reinicie o aparelho. Aguarde a conexão à rede e mantenha a tela ligada quando aplicável. Pressione Enter'
+    $private = (([Convert]::ToByte($candidate.Substring(0, 2), 16) -band 2) -ne 0)
+    if ($private) {
+        $null = Read-Host 'Este aparelho tem endereço privado. Confira se ele está definido como fixo para este Wi-Fi, desligue e ligue o Wi-Fi mais uma vez e aguarde reconectar. Pressione Enter'
+    }
     Confirm-Network (Get-Observations @($config.gateway))
-    $restarted = Get-Observations @($after[$candidate]) 'Confirmando após reiniciar'
+    $restarted = Get-Observations @($after[$candidate]) 'Confirmando a identidade do aparelho'
     if (-not $restarted.ContainsKey($candidate)) {
-        Confirm-Network (Get-Observations @($config.gateway))
-        $restarted = Get-Observations $range 'Confirmando após reiniciar'
+        $restarted = Get-Observations $range 'Procurando o aparelho no novo endereço'
     }
-    if (-not $restarted.ContainsKey($candidate)) {
-        Set-IdentificationResult 'not_seen_after_restart'
-        throw 'O aparelho não voltou com a mesma identidade após reiniciar. Confirme a rede e, se o celular usar endereço privado, escolha a opção fixa para este Wi-Fi. Depois repita a identificação.'
-    }
+    Confirm-Network (Get-Observations @($config.gateway))
     $match = Find-ProtectMatch $baseline $disconnected $after $restarted -AllowStablePrivate
     if (-not $match) {
         Set-IdentificationResult 'private_identifier'
@@ -496,7 +655,11 @@ if ($Mode -in @('Identify', 'Discover', 'Batch')) {
     $attempt.privateIdentifiers = [int](([Convert]::ToByte($match.Substring(0, 2), 16) -band 2) -ne 0)
     $name = (Read-Host 'Nome do aparelho').Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 80) { throw 'Informe um nome entre 1 e 80 caracteres.' }
-    Add-ProtectDevices $root @((New-ProtectDevice $config $match $restarted[$match] $name))
+    $final = Get-Observations @($restarted[$match]) 'Conferindo o aparelho antes de cadastrar'
+    Confirm-Network (Get-Observations @($config.gateway))
+    if (-not $final.ContainsKey($match)) { throw 'O aparelho deixou de responder. Reconecte-o antes de cadastrar.' }
+    $Cancellation.ThrowIfCancellationRequested()
+    Add-ProtectDevices $root @((New-ProtectDevice $config $match $final[$match] $name))
     Set-IdentificationResult 'confirmed'
     Write-Host 'Seu aparelho foi cadastrado. Confira o status da configuração.'
     return
@@ -535,9 +698,7 @@ try {
     $needsPairing = $false
     $networkState = $null
     $healthMisses = 0
-    $rediscoveryOffset = 0
-    $rediscovery = $null
-    $rediscoveryCancel = $null
+    $discovery = New-ProtectDiscovery
     Add-Event 'monitor_started'
     if ($previous -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $previous.at -gt 40) { Add-Event 'monitor_gap' }
     while ($true) {
@@ -626,12 +787,7 @@ try {
             }
             $entitled = [bool]$binding -and $clockNow -lt $leaseUntil
             if (-not $entitled) {
-                if ($rediscoveryCancel) {
-                    $rediscoveryCancel.Cancel()
-                    $rediscoveryCancel.Dispose()
-                    $rediscoveryCancel = $null
-                    $rediscovery = $null
-                }
+                Reset-ProtectDiscovery $discovery
                 $networkState = $null
                 $healthMisses = 0
             }
@@ -649,43 +805,12 @@ try {
                 alerted = [bool]$old.alerted; lastDetection = $old.lastDetection; lastIp = $device.lastIp
             }
         }
+        $sample = $null
         try {
             if ($config -and $active.Count) {
-                $range = @(Get-NetworkRange $config | Where-Object { $_ -ne $config.gateway })
-                $adapter = Get-NetIPConfiguration -InterfaceIndex $config.index -ErrorAction Stop
-                if ($adapter.NetAdapter.Status -eq 'Up' -and $config.ip -in $adapter.IPv4Address.IPAddress -and $config.gateway -in $adapter.IPv4DefaultGateway.NextHop) {
-                    $router = Get-Observations @($config.gateway)
-                    $healthy = $router[$config.gatewayMac] -eq $config.gateway
-                }
-                if ($healthy) {
-                    $targets = @($active | ForEach-Object { $states[$_.device].lastIp } | Where-Object { $_ -in $range })
-                    $targets += @(Get-NetNeighbor -InterfaceIndex $config.index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-                        Where-Object { $_.LinkLayerAddress -in $active.mac -and $_.IPAddress -in $range } |
-                        Select-Object -ExpandProperty IPAddress -Unique)
-                    if ($rediscovery -and $rediscovery.Work.IsCompleted) {
-                        if ($rediscovery.Work.Status -eq 'RanToCompletion') {
-                            foreach ($candidate in $rediscovery.Work.Result) {
-                                $foundIp, $foundMac = $candidate.Split(' ')
-                                if ($foundMac -in $active.mac) { $targets += $foundIp }
-                            }
-                        }
-                        $rediscoveryCancel.Dispose()
-                        $rediscoveryCancel = $null
-                        $rediscovery = $null
-                    }
-                    $observed = Get-Observations $targets
-                    $missing = @($active | Where-Object { -not $observed.ContainsKey($_.mac) })
-                    if ($missing.Count -and -not $rediscovery) {
-                        $end = [Math]::Min($rediscoveryOffset + 15, $range.Count - 1)
-                        $candidates = @($range[$rediscoveryOffset..$end] | Where-Object { $_ -notin $targets })
-                        if ($candidates.Count) {
-                            $rediscoveryCancel = [Threading.CancellationTokenSource]::new()
-                            $rediscovery = [ProtectNetwork]::Start($config.index, $config.ip, $candidates, $rediscoveryCancel.Token, 2)
-                        }
-                        $rediscoveryOffset = ($end + 1) % $range.Count
-                    }
-                    if (-not $missing.Count) { $rediscoveryOffset = 0 }
-                }
+                $sample = Get-ProtectPresence $config $active $states $discovery ([int]$watch.Elapsed.TotalSeconds)
+                $healthy = $sample.healthy
+                $observed = $sample.observed
             }
         } catch {
             $healthy = $false
@@ -699,7 +824,7 @@ try {
             $healthy = $false
             $networkState = $null
         }
-        if (-not $healthy -and $rediscoveryCancel) { $rediscoveryCancel.Cancel() }
+        if (-not $healthy) { Reset-ProtectDiscovery $discovery }
         if ($healthy) {
             if ($networkState -eq 'down') { Add-Event 'resumed' }
             $networkState = 'up'
@@ -742,11 +867,15 @@ try {
                 }
                 $seen = $healthy -and $observed.ContainsKey($device.mac)
                 if ($seen) {
-                    if ($state.lastIp -ne $observed[$device.mac]) { Add-Event 'address_updated' 'fresh_arp' 0 $device.device }
+                    if ($state.lastIp -ne $observed[$device.mac]) {
+                        try { Update-ProtectAddress $root $device $observed[$device.mac] }
+                        catch { Add-Event 'internal_error' 'address_persistence' 0 $device.device }
+                        Add-Event 'address_updated' 'fresh_arp' 0 $device.device
+                    }
                     $state.lastIp = $observed[$device.mac]
                     $state.lastDetection = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 }
-                $transition = Update-ProtectState $state $healthy $seen $clock ([int]$device.absentAfter)
+                $transition = Update-ProtectState $state $healthy $seen $clock ([int]$device.absentAfter) -AllowAbsent ($sample -and $sample.pending[$device.mac] -eq 'directed_misses')
                 if ($transition) {
                     $reason = switch ($transition) {
                         checking { 'no_recent_arp_reply' }
@@ -767,7 +896,8 @@ try {
                 status = $state.status; alerted = $state.alerted; absentAfter = $device.absentAfter
                 lastDetection = $state.lastDetection
                 missingAt = $missingAt
-                evidence = $evidence
+                evidence = $evidence; reason = $state.reason
+                pendingReason = $(if ($sample) { $sample.pending[$device.mac] })
             }
         })
         if (-not $commercialApi -and $backendCheck -and $backendCheck.IsCompleted) {
@@ -803,6 +933,7 @@ try {
                 [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long][Math]::Floor($leaseUntil - $watch.Elapsed.TotalSeconds)
             })
             schemaVersion = 2; devices = $results; backend = $backend; router = $routerState
+            rediscovery = $(if ($sample) { $sample.scan })
             at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         } $statusFile
         $previous = $null
@@ -810,7 +941,7 @@ try {
         Start-Sleep -Milliseconds ([Math]::Max(250, 5000 - $iteration.ElapsedMilliseconds))
     }
 } finally {
-    if ($rediscoveryCancel) { $rediscoveryCancel.Cancel(); $rediscoveryCancel.Dispose() }
+    if ($discovery) { Close-ProtectDiscovery $discovery }
     if ($http) { $http.Dispose() }
     if ($commercialApi -and $backendCheck) { $backendCheck.message.Dispose() }
     if ($script:dispatch) { $script:dispatch.message.Dispose() }

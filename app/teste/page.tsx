@@ -2,7 +2,7 @@ import type {Metadata} from "next";
 import Link from "next/link";
 import {QualificationQuiz} from "../compatibilidade/qualification-quiz";
 import {SearchDemonstration} from "@/src/components/landing/search-demonstration";
-import {landingPlans,discountTiers} from "@/src/lib/landing-content";
+import {landingPlans,commercialQuoteCta} from "@/src/lib/landing-content";
 import {appConfig} from "@/src/lib/app-config";
 import landing from "@/src/components/landing/landing.module.css";
 import styles from "../compatibilidade/compatibility.module.css";
@@ -50,15 +50,16 @@ export default function CompatibilityPage(){
    </section>
    <section className={[styles.section,styles.alt].join(" ")} aria-labelledby="precos">
     <div className={styles.container}>
-     <span className={styles.eyebrow}>PREÇO TRANSPARENTE</span>
+     <span className={styles.eyebrow}>PLANOS SOB CONSULTA</span>
      <h2 id="precos">Você paga por câmera ativa.</h2>
-     <p className={styles.sectionIntro}>Escolha o nível de detalhe conforme cada ambiente. Descontos progressivos conforme a quantidade de câmeras. Pagamento por Pix ou cartão, sem cobrança automática no cartão.</p>
+     <p className={styles.sectionIntro}>Escolha o nível de detalhe conforme cada ambiente. Consulte as condições para a quantidade de câmeras do seu negócio. Pagamento por Pix ou cartão, sem cobrança automática no cartão.</p>
      <div className={styles.columns}>
       {landingPlans.map(plan=><div className={styles.miniCard} key={plan.code}>
-       <span>{plan.name}</span><strong>R$ {plan.price}</strong><span>por câmera/mês · {plan.summary}</span>
+       <strong>{plan.name}</strong><span>{plan.summary}</span>
       </div>)}
      </div>
-     <p className={styles.sectionIntro}>Descontos por posição da câmera: {discountTiers.map(tier=>tier.range+": "+tier.off).join(" · ")}. <Link href="/#planos">Ver tabela e exemplo de fatura</Link>.</p>
+     <p className={styles.sectionIntro}><Link href="/#planos">Conhecer os planos</Link>.</p>
+     <a className={`${landing.btn} ${landing.btnPrimary}`} href={commercialQuoteCta.href} target="_blank" rel="noopener noreferrer">{commercialQuoteCta.label}</a>
     </div>
    </section>
    <section className={styles.section} aria-labelledby="privacidade">

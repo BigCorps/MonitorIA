@@ -45,6 +45,7 @@ public static class ProtectNetwork
     {
         private int checkedCount;
         private long probeTicks;
+        internal readonly ConcurrentBag<string> Answers = new ConcurrentBag<string>();
         internal readonly ConcurrentDictionary<string, byte> Devices = new ConcurrentDictionary<string, byte>();
         public int Checked { get { return Volatile.Read(ref checkedCount); } }
         public int Found { get { return Devices.Count; } }
@@ -56,6 +57,7 @@ public static class ProtectNetwork
             }
         }
         public Task<string[]> Work { get; internal set; }
+        public string[] Snapshot() { return Answers.ToArray(); }
         internal void Complete(long ticks) {
             Interlocked.Add(ref probeTicks, ticks);
             Interlocked.Increment(ref checkedCount);
@@ -77,7 +79,6 @@ public static class ProtectNetwork
 
     private static string[] Resolve(uint index, string source, string[] targets, Scan scan, CancellationToken cancellation, int parallelism)
     {
-        var answers = new ConcurrentBag<string>();
         Action<string> probe = ip => {
             var origin = Address(source);
             var row = new Neighbor { Address = Address(ip), InterfaceIndex = index, PhysicalAddress = new byte[32] };
@@ -87,7 +88,7 @@ public static class ProtectNetwork
                 string mac = BitConverter.ToString(row.PhysicalAddress, 0, 6);
                 if (mac != "00-00-00-00-00-00" && mac != "FF-FF-FF-FF-FF-FF") {
                     scan.Devices.TryAdd(mac, 0);
-                    answers.Add(ip + " " + mac);
+                    scan.Answers.Add(ip + " " + mac);
                 }
             }
             scan.Complete(Stopwatch.GetTimestamp() - started);
@@ -105,6 +106,6 @@ public static class ProtectNetwork
             options.MaxDegreeOfParallelism = Math.Min(scan.MeanMilliseconds > 350 ? 8 : 4, parallelism);
             Parallel.ForEach(targets.Skip(offset).Take(24), options, probe);
         }
-        return answers.ToArray();
+        return scan.Snapshot();
     }
 }

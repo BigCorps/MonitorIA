@@ -1,12 +1,7 @@
-import type { VipPlanCatalogEntry } from "@/src/vip/types";
 import { vipConfig } from "@/src/vip/config";
 import { vipFaq } from "@/src/lib/vip-landing-content";
 
-export function VipStructuredData({
-  plans,
-}: {
-  plans: VipPlanCatalogEntry[];
-}) {
+export function VipStructuredData() {
   const data = {
     "@context": "https://schema.org",
     "@graph": [
@@ -40,16 +35,6 @@ export function VipStructuredData({
           "@type": "Country",
           name: "Brasil",
         },
-        offers: plans.map((plan) => ({
-          "@type": "Offer",
-          name: plan.displayName,
-          price: (plan.monthlyAmountCents / 100).toFixed(2),
-          priceCurrency: "BRL",
-          category: "SubscriptionService",
-          availability: "https://schema.org/InStock",
-          url: `${vipConfig.url}/#planos`,
-          description: `${plan.includedCameras} câmeras incluídas em modo Detalhado. Excedentes a R$ ${(plan.excessCameraMonthlyCents / 100).toFixed(2)} por câmera/mês.`,
-        })),
       },
       {
         "@type": "FAQPage",

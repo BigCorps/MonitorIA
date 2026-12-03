@@ -87,13 +87,18 @@ export const compatibility = {
     "Tem dúvidas? Envie o modelo pelo WhatsApp para avaliarmos a compatibilidade.",
 } as const;
 
+export const commercialQuoteCta: Cta = {
+  label: "Consultar",
+  href: `https://wa.me/${appConfig.whatsappNumber}?text=${encodeURIComponent("Olá! Quero saber mais sobre os planos e valores da MonitorIA para as câmeras do meu negócio.")}`,
+  external: true,
+};
+
 export const landingPlans = [
   {
     code: "basic",
     /** Etiqueta de posicionamento. Não repete o nome do plano. */
     badge: "Mais simples",
     name: "Econômico",
-    price: "39,90",
     summary: "Para a câmera que só precisa ficar registrada.",
     history: "1 ano",
     images: "1 imagem de cada acontecimento",
@@ -104,7 +109,6 @@ export const landingPlans = [
     code: "standard",
     badge: "Mais escolhida",
     name: "Equilibrado",
-    price: "79,90",
     summary: "Para atendimento, estoque e áreas de circulação.",
     history: "1 ano",
     images: "2 imagens de cada acontecimento",
@@ -115,7 +119,6 @@ export const landingPlans = [
     code: "intensive",
     badge: "Máximo detalhe",
     name: "Detalhado",
-    price: "149,90",
     summary: "Para caixa, entrada e cofre.",
     history: "1 ano",
     images: "3 imagens de cada acontecimento",
@@ -136,28 +139,6 @@ export const planIncludes = [
   "Programa da loja e atualizações",
   "90 perguntas ao Assistente por mês",
 ] as const;
-
-/** §3.4 — desconto por posição da câmera. */
-export const discountTiers = [
-  { range: "1ª e 2ª câmera", off: "0%" },
-  { range: "3ª e 4ª", off: "5%" },
-  { range: "5ª à 8ª", off: "10%" },
-  { range: "9ª à 16ª", off: "15%" },
-  { range: "17ª em diante", off: "20%" },
-] as const;
-
-/** §3.4 — exemplo de fatura, reproduzido literalmente do plano. */
-export const invoiceExample = {
-  lines: [
-    { label: "Detalhado", value: "R$ 149,90" },
-    { label: "Equilibrado", value: "R$ 79,90" },
-    { label: "Econômico · 5%", value: "R$ 37,90" },
-    { label: "Econômico · 5%", value: "R$ 37,90" },
-  ],
-  subtotal: "R$ 309,60",
-  discount: "R$ 4,00",
-  total: "R$ 305,60",
-} as const;
 
 /** §3.3 — teste gratuito. */
 export const trialFacts = [
@@ -363,6 +344,10 @@ export const faq = [
   {
     q: "Em quais sistemas o programa roda?",
     a: "Windows e Linux. Mac ainda não.",
+  },
+  {
+    q: "Como consultar os valores?",
+    a: "Fale com nossa equipe pelo WhatsApp para conhecer os planos e receber orientação conforme a quantidade de câmeras e as necessidades do seu negócio.",
   },
   {
     q: "Como é o pagamento?",

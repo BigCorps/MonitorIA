@@ -1,3 +1,4 @@
+import {getManagedBilling} from "@/src/lib/managed-billing";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -83,6 +84,7 @@ export default async function DashboardPage({ searchParams }: Props) {
   const organization = await getCurrentOrganization(user.id);
 
   if (!organization) redirect("/onboarding");
+  const managed=await getManagedBilling(organization.id);
 
   const sites = await getOrganizationSites(organization.id);
   if (!sites.length) redirect("/onboarding");
@@ -160,7 +162,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     },
     {
       label: "Plano atual",
-      value: vipProject?.status === "active"
+      value: managed?"Personalizado":vipProject?.status === "active"
         ? `VIP ${vipProject.selectedPlanCode.replace(/^vip/i, "")}`
         : planLabels[organization.planCode] ?? organization.planCode,
       helper: "configuração da organização",

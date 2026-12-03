@@ -1,3 +1,4 @@
+import {describePublishedCounterReview,interpretStoredSale,type SupplementaryReview} from "./supplementary-review";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {z} from "zod";
 import type {PdvMonitoringSale} from "./monitoring-sales";
@@ -20,6 +21,10 @@ export type PdvSaleVisualInfo=Readonly<{
   shared:boolean;status:"analyzed"|"pending"|"inconclusive";
   videoStatus?:"ready"|"pending"|"incomplete";
   comparison?:PdvVisualComparison;
+  supplementary?:SupplementaryReview|null;
+  reviewDirection?:"more"|"less";
+  analysisMode?:"shared"|"individual";
+  counterReviewDescription?:string;
   simultaneousVisibleItems?:number|null;
   excludedObjects?:readonly string[];
 }>;
@@ -29,7 +34,7 @@ export function pdvSaleFrameHref(image:PdvSaleImage){
 const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
 type Candidate=SaleVisualSequence&Readonly<{
   images:readonly PdvSaleImage[];description:string;movements:readonly string[];
-  status:PdvSaleVisualInfo["status"];count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;excludedObjectKinds:string[];
+  status:PdvSaleVisualInfo["status"];analysisMode?:"shared"|"individual";count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;excludedObjectKinds:string[];
 }>;
 function describe(raw:unknown,state:string){
   if(state==="exhausted")return {status:"inconclusive" as const,
@@ -95,6 +100,18 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       if(!clips.error&&clips.data)receiptClips=clips.data;
     }
 
+    const counterReviews=new Map<string,{count:number;description:string}>();
+    if(receiptMode){
+      const ids=[...new Set(receiptClips.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed"&&p.analysis_counter_visible_items!==null).map(p=>p.id))];
+      for(let offset=0;offset<ids.length;offset+=60){
+        const rows=await admin.from("pdv_counter_review_runs").select("clip_id,visible_items,snapshots").eq("organization_id",input.organizationId).eq("state","done").not("published_at","is",null).in("clip_id",ids.slice(offset,offset+60)).limit(60);
+        if(rows.error||!rows.data)continue;
+        for(const row of rows.data){
+          const description=describePublishedCounterReview(row.visible_items,row.snapshots);
+          if(description)counterReviews.set(row.clip_id,{count:row.visible_items,description});
+        }
+      }
+    }
     type TemporalRow=Readonly<{
       session_id:string;camera_id:string;sequence:unknown;frames:unknown;
       visual:unknown;state:string;
@@ -145,17 +162,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId))continue;
       if(!authorized.has(terminalKey))authorized.set(terminalKey,await authorizeTemporalIngestion(admin,s));
       if(!authorized.get(terminalKey))continue;
-      const zoneKey=s.cameraId+":"+s.zoneId;
-      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s));
-      const zone=zones.get(zoneKey);
-      if(!zone)continue;
       let visual:null|ReturnType<typeof parseStoredTemporalVisual>=null;
       if(row.visual){
-        try{
-          visual=parseStoredTemporalVisual(row.visual);
-          if(!sameTemporalZone(visual.zoneContext,zone.context))continue;
-        }catch{continue;}
+        try{visual=parseStoredTemporalVisual(row.visual);}catch{continue;}
       }
+      const zoneKey=s.cameraId+":"+s.zoneId+(visual?":"+s.sessionId:"");
+      if(!zones.has(zoneKey))zones.set(zoneKey,await resolveTemporalZone(admin,s,{expectedContext:visual?.zoneContext}));
+      const zone=zones.get(zoneKey);
+      if(!zone||(visual&&!sameTemporalZone(visual.zoneContext,zone.context)))continue;
       const interpretation=describe(visual?.analysis?.result,row.state);
       const count=visual?.analysis.status==="completed"?countProbablePdvItems(visual.analysis.result,s.coverage):null;
       candidates.push({
@@ -164,6 +178,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         images:s.frames.map(f=>({sessionId:s.sessionId,evidenceId:f.evidenceId})),
         description:interpretation.description,
         movements:interpretation.movements,status:interpretation.status,count,
+        analysisMode:visual?.analysis.status==="completed"?(zone.additionalPolygons?.length?"shared":"individual"):undefined,
         excludedObjectKinds:visual?.analysis.status==="completed"?pdvExcludedObjectKinds(visual.analysis.result,s.frames.map(f=>f.evidenceId)):[],
         simultaneousVisibleItems:visual?.analysis.status==="completed"?estimateSimultaneouslyVisibleItems(visual.analysis.result,s.frames.map(f=>f.evidenceId)):null,
       });
@@ -250,6 +265,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
         simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
+      const modes=exact.map(c=>c.analysisMode);
+      const mode=parts.length>0&&modes.length===parts.length&&modes.every(m=>m&&m===modes[0])?modes[0]:undefined;
+      const counterDescription=complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
         // Interpret the existing OpenAI tracks as a concrete narrative, not
@@ -267,6 +285,10 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
         comparison,
+        reviewDirection:comparison.status==="possible_difference"&&comparison.possibleItems!==null?(comparison.possibleItems>sale.registeredUnits?"more":"less"):undefined,
+        analysisMode:mode,
+        counterReviewDescription:counterDescription,
+        supplementary:receiptMode&&!sale.isReversed&&sale.hasPaymentRecord===true?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,includePositive:true}):null,
         excludedObjects:pdvExcludedObjectLabels(parts.filter(p=>p.status==="ready").flatMap(p=>[...(Array.isArray(p.analysis_excluded_object_kinds)?p.analysis_excluded_object_kinds:[]),...(bySession.get(p.id)?.excludedObjectKinds??[])])),
         simultaneousVisibleItems:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });

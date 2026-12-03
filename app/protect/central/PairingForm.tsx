@@ -17,7 +17,7 @@ export function PairingForm({ organizationId, sites }: {
   }
   return <section className={styles.section}>
     <h2>Conectar um computador Windows</h2>
-    <p>No computador do estabelecimento, abra o aplicativo Protect e clique em <strong>Vincular conta</strong> (ou Conectar local na versão 1.0.0). Gere o código abaixo e cole no aplicativo em até dez minutos.</p>
+    <p>No computador do estabelecimento, abra o aplicativo Protect e clique em <strong>Vincular conta</strong>. Gere o código abaixo e cole no aplicativo em até dez minutos.</p>
     <form action={action} data-protect-editing>
       <fieldset disabled={pending} className={styles.card}>
         <input type="hidden" name="organization_id" value={organizationId} />

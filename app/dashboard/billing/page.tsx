@@ -1,3 +1,4 @@
+import {getManagedBilling} from "@/src/lib/managed-billing";
 import { PaymentGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import { ServiceTarget } from "@/src/customer-service/target";
 import Link from "next/link";
@@ -44,6 +45,7 @@ export default async function BillingPage({
   const target=await ServiceTarget({id:query.invoice,kind:"invoice",currentOrg:organization?.id??null,userId:user.id});
   if(target)return target;
   if (!organization) redirect("/onboarding");
+  const managed=await getManagedBilling(organization.id);
   const canManage = ["owner", "admin"].includes(
     organization.role,
   );
@@ -75,24 +77,25 @@ export default async function BillingPage({
             <span className="dashboard-eyebrow">
               COBRANÇAS · {organization.name.toUpperCase()}
             </span>
-            <h1>Faturas e pagamentos</h1>
+            <h1>{managed?"Plano e pagamentos":"Faturas e pagamentos"}</h1>
             <p>
               Pague com Pix ou cartão, acompanhe a confirmação e consulte os
               ciclos anteriores em um único lugar.
             </p>
           </div>
 
-          <Link
+          {!managed?<Link
             href="/dashboard/plans"
             className={styles.headerAction}
           >
             Alterar planos
-          </Link>
+          </Link>:null}
         </header>
 
         <DashboardSectionTabs group="settings" />
 
 
+        {managed&&canManage?<section className={styles.invoiceCard} style={{marginBottom:16}}><div className={styles.invoiceHeading}><div><span>PLANO PERSONALIZADO</span><h2>{managed.cameraCount} câmeras · {managed.siteCount} estabelecimentos</h2><p>Monitoramento configurado pela equipe MonitorIA conforme sua operação.</p></div></div></section>:null}
         {query.message ? (
           <div className={styles.successNotice}>
             {query.message}
@@ -114,14 +117,11 @@ export default async function BillingPage({
         ) : !billing.selectedInvoice ? (
           <section className={styles.emptyState}>
             <span>PRIMEIRA FATURA</span>
-            <h2>Escolha os planos das câmeras</h2>
+            <h2>{managed?"Nenhuma fatura disponível":"Escolha os planos das câmeras"}</h2>
             <p>
-              A fatura será criada com uma cobrança única e o
-              desconto progressivo calculado automaticamente.
+              {managed?"Sua cobrança será disponibilizada pela equipe MonitorIA.":"A fatura será criada com uma cobrança única e o desconto progressivo calculado automaticamente."}
             </p>
-            <Link href="/dashboard/plans">
-              Configurar planos
-            </Link>
+            {!managed?<Link href="/dashboard/plans">Configurar planos</Link>:null}
           </section>
         ) : (
           <div className={styles.layout}>
@@ -148,7 +148,7 @@ export default async function BillingPage({
                   </div>
                 </div>
 
-                <div className={styles.invoiceItems}>
+                {!managed?<div className={styles.invoiceItems}>
                   {billing.selectedItems.map((item) => (
                     <div key={item.id}>
                       <span>
@@ -165,10 +165,10 @@ export default async function BillingPage({
                       <b>{formatBrl(item.totalAmountCents)}</b>
                     </div>
                   ))}
-                </div>
+                </div>:null}
 
                 <dl className={styles.invoiceTotals}>
-                  <div>
+                  {!managed?<><div>
                     <dt>Subtotal</dt>
                     <dd>
                       {formatBrl(
@@ -185,6 +185,7 @@ export default async function BillingPage({
                       )}
                     </dd>
                   </div>
+                  </>:null}
                   <div>
                     <dt>Total</dt>
                     <dd>
@@ -196,6 +197,7 @@ export default async function BillingPage({
                 </dl>
 
                 <footer>
+                  {billing.selectedInvoice.dueAt?<span>Vencimento: {formatDate(billing.selectedInvoice.dueAt)}</span>:null}
                   <span>
                     Ciclo: {formatDate(
                       billing.selectedInvoice.servicePeriodStart,
@@ -239,7 +241,7 @@ export default async function BillingPage({
               </div>
 
               <nav aria-label="Histórico de faturas">
-                {billing.invoices.map((invoice) => (
+                {billing.invoices.filter(invoice=>!managed||invoice.status!=="void").map((invoice) => (
                   <Link
                     href={`/dashboard/billing?invoice=${invoice.id}`}
                     className={

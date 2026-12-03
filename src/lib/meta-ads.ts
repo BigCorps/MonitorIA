@@ -23,6 +23,7 @@ declare global {
 
 const measuredEvents = new Set<string>();
 let pageViewSent = false;
+let lastPageViewPath = '';
 
 function configuredPixelId() {
   return process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || DEFAULT_META_PIXEL_ID;
@@ -75,6 +76,9 @@ function loadMetaScript() {
 export function initializeMetaAdsPixel() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (!analyticsConsentGranted()) return false;
+  const host = window.location.hostname.toLowerCase();
+  if (!['monitoria.cam', 'www.monitoria.cam', 'vip.monitoria.cam'].includes(host)) return false;
+  if (host === 'vip.monitoria.cam' && window.location.pathname !== '/' && window.location.pathname !== '/vip/landing') return false;
 
   const pixelId = configuredPixelId();
   if (!pixelId) return false;
@@ -92,6 +96,7 @@ export function initializeMetaAdsPixel() {
   if (!pageViewSent) {
     fbq('track', 'PageView');
     pageViewSent = true;
+    lastPageViewPath = window.location.pathname;
   }
 
   return true;
@@ -102,7 +107,11 @@ export function initializeMetaAdsPixel() {
  * Ao aceitar, inicializa imediatamente e registra PageView na página atual.
  */
 export function applyMetaAdsConsent(granted: boolean) {
-  if (!granted) return true;
+  if (!granted) {
+    if (typeof window !== 'undefined') window.fbq?.('consent', 'revoke');
+    return true;
+  }
+  if (typeof window !== 'undefined') window.fbq?.('consent', 'grant');
   return initializeMetaAdsPixel();
 }
 
@@ -180,4 +189,29 @@ export function measureMetaAdsLeadOnce(leadId:string){
  return measureOnce("qualification:"+leadId,"Lead",{
   content_name:"MonitorIA - compatibilidade",content_category:"monitoria",status:true,
  }, "qualification:"+leadId+":Lead");
+}
+
+
+/** Count Protect client-side navigation without re-sending the initial PageView. */
+export function syncMetaAdsProtectPageView(path: string) {
+  if (!['monitoria.cam', 'www.monitoria.cam'].includes(window.location.hostname.toLowerCase())) return;
+  if (!(path === '/protect' || path.startsWith('/protect/') || path === '/dashboard/protect')) {
+    lastPageViewPath = path;
+    return;
+  }
+  if (!initializeMetaAdsPixel() || lastPageViewPath === path) return;
+  ensureFbq()?.('track', 'PageView');
+  lastPageViewPath = path;
+}
+
+export function measureMetaAdsProtectConversionOnce(event: 'CompleteRegistration' | 'InitiateCheckout' | 'Purchase', id: string, cents?: number) {
+  if (!['monitoria.cam', 'www.monitoria.cam'].includes(window.location.hostname.toLowerCase())) return false;
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return false;
+  if (event !== 'CompleteRegistration' && (!Number.isSafeInteger(cents) || (cents ?? 0) <= 0)) return false;
+  const eventId = 'protect:' + (event === 'CompleteRegistration' ? 'organization:' : 'order:') + id + ':' + event;
+  return measureOnce(eventId, event, {
+    content_name: 'MonitorIA Protect',
+    content_category: 'monitoria_protect',
+    ...(event === 'CompleteRegistration' ? { status: true } : { currency: 'BRL', value: cents! / 100 }),
+  }, eventId);
 }

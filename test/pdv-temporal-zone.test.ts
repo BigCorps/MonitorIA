@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import {parseTemporalZone,maskTemporalZoneImage,sameTemporalZone,resolveTemporalZone} from "../src/pdv-legal/temporal-zone";
+import {parseTemporalZone,maskTemporalZoneImage,sameTemporalZone,resolveTemporalZone,combineTemporalZones} from "../src/pdv-legal/temporal-zone";
 import {processPdvTemporalSession,temporalVisualDigest,type StoredTemporalVisual,type TemporalSessionDependencies} from "../src/pdv-legal/temporal-session-executor";
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const square=[{x:.25,y:.25},{x:.75,y:.25},{x:.75,y:.75},{x:.25,y:.75}];
@@ -50,4 +50,21 @@ test("invalid masking input stops the executor before any provider invocation",a
   resolveFrames:async()=>{await maskTemporalZoneImage(Buffer.alloc(16),{...zone,polygon:[{x:0,y:0},{x:1,y:0},{x:.5,y:0}]});return [];},
   analyze:async()=>{calls++;throw new Error("must not call");}};
  assert.equal((await processPdvTemporalSession(sequence,deps)).status,"unavailable");assert.equal(calls,0);
+});
+
+test("shared mask preserves only the two surfaces; the divider stays black",async()=>{
+ const left=parseTemporalZone(id(1),id(2),[{x:.125,y:.25},{x:.375,y:.25},{x:.375,y:.75},{x:.125,y:.75}]);
+ const right=parseTemporalZone(id(1),id(9),[{x:.625,y:.25},{x:.875,y:.25},{x:.875,y:.75},{x:.625,y:.75}]);
+ const combined=combineTemporalZones(left,right);
+ assert.equal(combined.context.zoneId,left.context.zoneId);
+ assert.equal(sameTemporalZone(combined.context,left.context),false);
+ const image=await sharp({create:{width:32,height:24,channels:3,background:"red"}}).jpeg().toBuffer();
+ const {data}=await sharp(await maskTemporalZoneImage(image,combined)).raw().toBuffer({resolveWithObject:true});
+ for(let y=0;y<24;y++)for(let x=0;x<32;x++){
+  const pixel=[...data.subarray((y*32+x)*3,(y*32+x+1)*3)];
+  if(y>=6&&y<18&&((x>=4&&x<12)||(x>=20&&x<28)))assert.ok(pixel[0]!>200);
+  else assert.deepEqual(pixel,[0,0,0]);
+ }
+ await assert.rejects(maskTemporalZoneImage(image,{...combined,additionalPolygons:[]}));
+ assert.throws(()=>combineTemporalZones(left,parseTemporalZone(id(8),id(9),square)));
 });

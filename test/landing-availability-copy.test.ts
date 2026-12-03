@@ -33,7 +33,7 @@ test("modalidades de teste Standard e VIP assistido preservadas", () => {
   assert.match(page, /index: process\.env\.VERCEL_ENV === "production"/);
   assert.match(read("app/vip/layout.tsx"), /index: false/);
   assert.match(page, /<VipAssistedClosing/);
-  assert.match(page, /getVipPlanCatalog/);
+  assert.doesNotMatch(page, /getVipPlanCatalog/);
 });
 
 test("demonstração sem evento ou cliente fictício", () => {

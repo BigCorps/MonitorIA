@@ -535,6 +535,6 @@ export async function sendMagicLink(
   redirect(
     `/login?message=${encodeURIComponent(
       "Enviamos um link de acesso para o seu e-mail.",
-    )}`,
+    )}${["/protect/start", "/protect/central", "/dashboard/protect"].includes(next.split(/[?#]/, 1)[0]) ? `&next=${encodeURIComponent(next)}` : ""}`,
   );
 }

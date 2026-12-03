@@ -8,11 +8,10 @@ import {
   trialCta,
   trialIsLive,
   trialNote,
-  discountTiers,
   faq,
   integration,
-  invoiceExample,
   landingPlans,
+  commercialQuoteCta,
   planIncludes,
   trialFacts,
 } from "@/src/lib/landing-content";
@@ -39,7 +38,7 @@ export function Plans() {
         <div className={`${styles.planGrid} ${styles.stagger}`}>
           {landingPlans.map((plan) => (
             <article
-              className={styles.planCard}
+              className={`${styles.planCard} ${styles.consultPlanCard}`}
               key={plan.code}
               data-featured={plan.code === "standard"}
             >
@@ -47,10 +46,7 @@ export function Plans() {
                   "Equilibrado" logo abaixo). Agora carrega o posicionamento. */}
               <span className={styles.planCode}>{plan.badge}</span>
               <h3 className={styles.planName}>{plan.name}</h3>
-              <p className={styles.planPrice}>
-                <b className={styles.mono}>R$ {plan.price}</b>
-                <span>por câmera / mês</span>
-              </p>
+              <p className={styles.planSummary}><strong>Valores sob consulta</strong></p>
               <p className={styles.planSummary}>{plan.summary}</p>
 
               <ul className={styles.planSpecs}>
@@ -67,6 +63,7 @@ export function Plans() {
                   {plan.clip ? <span>Guardado à parte das imagens</span> : null}
                 </li>
               </ul>
+              <CtaLink cta={commercialQuoteCta} variant="primary" />
             </article>
           ))}
         </div>
@@ -80,45 +77,9 @@ export function Plans() {
           </ul>
         </div>
 
-        {/* Desconto e fatura no mesmo bloco: a régua explica a regra, a fatura
-            prova a regra. Antes eram dois argumentos soltos em sequência. */}
-        <div className={`${styles.discount} ${styles.reveal}`}>
-          <div className={styles.tierTable}>
-            <p className={styles.tableCaption}>Cada câmera nova entra mais barata</p>
-            {discountTiers.map((tier) => (
-              <div className={styles.tierRow} key={tier.range}>
-                <span>{tier.range}</span>
-                <b className={styles.mono}>{tier.off}</b>
-              </div>
-            ))}
-            <p className={styles.scaleNote}>
-              O desconto vale para a posição, não para a conta inteira. Cada câmera nova
-              entra na faixa seguinte e mantém o preço dela.
-            </p>
-          </div>
-
-          <div className={styles.invoiceTable}>
-            <p className={styles.tableCaption}>Exemplo de fatura · 4 câmeras</p>
-            {invoiceExample.lines.map((line, index) => (
-              <div className={styles.invoiceRow} key={`${line.label}-${index}`}>
-                <span>{line.label}</span>
-                <b className={styles.mono}>{line.value}</b>
-              </div>
-            ))}
-            <div className={styles.invoiceRow}>
-              <span className={styles.dim}>Subtotal</span>
-              <b className={`${styles.mono} ${styles.dim}`}>{invoiceExample.subtotal}</b>
-            </div>
-            <div className={styles.invoiceRow}>
-              <span className={styles.dim}>Desconto</span>
-              <b className={`${styles.mono} ${styles.dim}`}>− {invoiceExample.discount}</b>
-            </div>
-            <div className={`${styles.invoiceRow} ${styles.invoiceTotal}`}>
-              <span>Total no mês</span>
-              <b className={styles.mono}>{invoiceExample.total}</b>
-            </div>
-          </div>
-        </div>
+        <p className={`${styles.scaleNote} ${styles.centeredActionNote}`}>
+          Nossa equipe avalia a quantidade de câmeras, o nível de análise e as necessidades da sua operação.
+        </p>
       </div>
     </section>
   );
@@ -221,11 +182,11 @@ export function Trial() {
           </div>
 
           <div>
-            <div className={styles.actions}>
+            <div className={styles.centeredActions}>
               <CtaLink cta={trialCta} variant="primary" />
               <Link href="/teste" className={[styles.btn,styles.btnGhost].join(" ")}>Verificar minhas câmeras</Link>
             </div>
-            <p className={styles.trialNote}>{trialNote}</p>
+            <p className={`${styles.trialNote} ${styles.centeredActionNote}`}>{trialNote}</p>
           </div>
         </div>
 

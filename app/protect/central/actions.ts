@@ -42,27 +42,48 @@ export async function createProtectOrder(form: FormData) {
   if (!account.canManage) redirect("/protect/central?notice=permission");
   if (form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=organization_changed");
   const request = siteId.safeParse(form.get("request_id"));
-  if (!request.success) redirect("/protect/central?step=plan&notice=selection");
+  if (!request.success) redirect("/protect/central?step=activation&notice=selection");
 
   const sites: { site_id: string; plan: z.infer<typeof plan> }[] = [];
   for (const [key, value] of form) {
     if (!key.startsWith("plan:") || value === "") continue;
     const id = siteId.safeParse(key.slice(5));
     const choice = plan.safeParse(value);
-    if (!id.success || !choice.success || sites.length >= 200) redirect("/protect/central?step=plan&notice=selection");
+    if (!id.success || !choice.success || sites.length >= 200) redirect("/protect/central?step=activation&notice=selection");
     sites.push({ site_id: id.data, plan: choice.data });
   }
-  if (sites.length === 0) redirect("/protect/central?step=plan&notice=selection");
+  if (sites.length === 0) redirect("/protect/central?step=activation&notice=selection");
+
+  // Existing subscriptions can be renewed even while a replacement computer is being configured.
+  const db = createAdminClient();
+  const selected = sites.map(site => site.site_id);
+  const [subscriptions, installations] = await Promise.all([
+    account.supabase.from("protect_subscriptions").select("site_id").eq("organization_id", account.organizationId).in("site_id", selected),
+    db.from("protect_installations").select("id,site_id").eq("organization_id", account.organizationId).in("site_id", selected).is("revoked_at", null),
+  ]);
+  if (subscriptions.error || installations.error) redirect("/protect/central?step=activation&notice=order_failed");
+  const previouslySubscribed = new Set(subscriptions.data.map(row => row.site_id));
+  const installationBySite = new Map(installations.data.map(row => [row.site_id, row.id]));
+  const newSites = selected.filter(id => !previouslySubscribed.has(id));
+  if (newSites.some(id => !installationBySite.has(id))) redirect("/protect/central?step=activation&notice=equipment_required");
+  if (newSites.length) {
+    const { data, error } = await account.supabase.from("protect_devices").select("site_id,installation_id")
+      .eq("organization_id", account.organizationId).in("site_id", newSites).is("removed_at", null);
+    if (error) redirect("/protect/central?step=activation&notice=order_failed");
+    const confirmedSites = new Set(data.filter(device => installationBySite.get(device.site_id) === device.installation_id)
+      .map(device => device.site_id));
+    if (newSites.some(id => !confirmedSites.has(id))) redirect("/protect/central?step=activation&notice=equipment_required");
+  }
 
   // The database rechecks membership and ownership, and computes amounts.
-  const { data, error } = await createAdminClient().rpc("protect_create_order", {
+  const { data, error } = await db.rpc("protect_create_order", {
     p_actor: account.userId,
     p_org: account.organizationId,
     p_request_id: request.data,
     p_sites: sites,
   });
   const order = siteId.safeParse(data);
-  if (error || !order.success) redirect("/protect/central?step=plan&notice=order_failed");
+  if (error || !order.success) redirect("/protect/central?step=activation&notice=order_failed");
   redirect("/protect/central?order=" + order.data);
 }
 
@@ -93,7 +114,9 @@ export async function manageProtectPix(form: FormData) {
   const { data, error } = await db.functions.invoke("monitoria-protect-pix", {
     body: { order: order.data, organization: account.organizationId, actor: account.userId, action: action.data },
   });
-  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired", "already_open", "checking", "unavailable", "closed_unpaid"]).safeParse(data?.status);
+  const outcome = z.enum(["paid", "not_started", "pending", "preparing", "review", "expired", "already_open", "checking", "unavailable", "closed_unpaid", "equipment_required"]).safeParse(data?.status);
+  if (outcome.success && outcome.data === "equipment_required") redirect(destination + "&notice=equipment_required");
+  if (!error && outcome.success && outcome.data === "paid") redirect("/dashboard/protect?tab=overview&notice=pix_paid&order=" + order.data);
   redirect(destination + "&notice=" + (!error && outcome.success ? "pix_" + outcome.data : "pix_unavailable"));
 }
 
@@ -138,23 +161,25 @@ export async function manageProtectPairing(
   return { code, expiresAt: data, siteId: site.data };
 }
 
-export async function updateProtectDevice(form: FormData) {
+export async function updateProtectDevice(_previous: { message?: string; ok?: boolean }, form: FormData): Promise<{ message?: string; ok?: boolean }> {
   const account = await protectAccount();
   if (!protectInstallationEnabled() || !account.canManage ||
-      form.get("organization_id") !== account.organizationId) redirect("/protect/central?notice=permission");
+      form.get("organization_id") !== account.organizationId) return { ok: false, message: "Você não tem permissão para alterar este aparelho." };
   const site = siteId.safeParse(form.get("site_id"));
   const device = siteId.safeParse(form.get("device_id"));
   const operation = z.enum(["rename", "pause_hour", "pause_day", "resume"]).safeParse(form.get("operation"));
   const deviceName = z.string().trim().min(1).max(80).safeParse(form.get("device_name"));
   if (!site.success || !device.success || !operation.success ||
-      (operation.data === "rename" && !deviceName.success)) redirect("/protect/central?notice=device_invalid");
+      (operation.data === "rename" && !deviceName.success)) return { ok: false, message: "Confira o nome e o aparelho selecionado." };
 
   const { data, error } = await createAdminClient().rpc("protect_edit_device", {
     p_org: account.organizationId, p_site: site.data, p_device: device.data, p_actor: account.userId,
     p_name: operation.data === "rename" ? deviceName.data : null,
     p_pause_minutes: { rename: null, pause_hour: 60, pause_day: 1440, resume: 0 }[operation.data],
   });
-  redirect("/protect/central?notice=" + (!error && data === true ? "device_queued" : "device_failed") + "#equipamentos");
+  if (error || data !== true) return { ok: false, message: "Não foi possível alterar o aparelho." };
+  revalidatePath("/dashboard/protect");
+  return { ok: true, message: "Alteração salva. O computador confirma em seguida." };
 }
 
 export async function manageProtectNotification(form: FormData) {
@@ -166,13 +191,15 @@ export async function manageProtectNotification(form: FormData) {
       !site.success || !channel.success || !operation.success) redirect("/protect/central?notice=alerts_invalid#avisos-protect");
   const back = (notice: string) => "/protect/central?notice=alerts_" + notice + "&site=" + site.data +
     (form.get("onboarding") === "1" ? "&step=alerts" : "") + "#avisos-protect";
+  if (operation.data === "enable" && (!protectAlertAllowed(account.organizationId) ||
+      !protectReadyChannels().includes(channel.data))) redirect(back("unavailable"));
   const db = createAdminClient();
   const identity = { p_org: account.organizationId, p_site: site.data, p_user: account.userId, p_channel: channel.data };
   if (operation.data === "test") {
     if (!protectAlertAllowed(account.organizationId) || !protectReadyChannels().includes(channel.data)) redirect(back("unavailable"));
     const { data, error } = await db.rpc("protect_queue_test", identity);
     const result = z.enum(["queued", "rate_limited", "unavailable", "consent_required"]).safeParse(data);
-    redirect(back(!error && result.success ? result.data : "unavailable"));
+    redirect(back(!error && result.success ? (result.data === "rate_limited" ? "rate_limited_" + channel.data : result.data) : "unavailable"));
   }
   const { data, error } = await db.rpc("protect_save_notification", { ...identity, p_enabled: operation.data === "enable" });
   redirect(back(!error && data === true ? "saved" : "consent_required"));

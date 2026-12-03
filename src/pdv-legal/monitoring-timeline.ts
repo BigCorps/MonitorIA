@@ -26,3 +26,17 @@ export function orderPdvMonitoringTimeline<T extends Readonly<{
   ];
   return items.sort((a,b)=>Date.parse(b.when)-Date.parse(a.when) || a.key.localeCompare(b.key));
 }
+
+/** Presentation only: consecutive identical low-confidence changes can share
+ * an expandable card, never crossing a sale, another camera or a 10 min gap.
+ * All original items and their links remain available on the same page. */
+export function groupRepeatedVisualChanges<T extends {when:string}>(items:readonly T[],groupKey:(item:T)=>string|null):T[][]{
+ const groups:T[][]=[];
+ for(const item of items){
+  const last=groups.at(-1),previous=last?.at(-1),key=groupKey(item);
+  const gap=previous?Date.parse(previous.when)-Date.parse(item.when):NaN;
+  if(last&&previous&&key&&key===groupKey(previous)&&gap>=0&&gap<=10*60000&&Date.parse(last[0]!.when)-Date.parse(item.when)<=10*60000&&last.length<20)last.push(item);
+  else groups.push([item]);
+ }
+ return groups;
+}

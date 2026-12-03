@@ -8,7 +8,7 @@ export async function IntegrationInstallerBanner() {
     <aside className={styles.banner} aria-labelledby="integration-installer-title">
       <div>
         <strong id="integration-installer-title">Downloads para integrações</strong>
-        <p>Piloto de conferência. A ativação da câmera e do caixa é feita na sua integração.</p>
+        <p>A ativação da câmera e do caixa é feita na sua integração.</p>
       </div>
       <div className={styles.actions}>
         <a href="/api/installer/integration/windows" className={styles.download}>

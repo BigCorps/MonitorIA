@@ -110,3 +110,8 @@
 .statusSpinner{display:inline-block;width:14px;height:14px;border:2px solid var(--dashboard-border,#cad5da);border-top-color:var(--avisos-accent);border-radius:50%;animation:avisosStatusSpin .8s linear infinite;vertical-align:-2px;margin-right:7px}
 @keyframes avisosStatusSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.statusSpinner{animation:none}}
+
+/* Protect: illustrate that Push can be activated on each compatible device. */
+.pushDevices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0 4px}
+.pushDevices span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;padding:12px 4px;border:1px solid var(--dashboard-border,#dbe6ec);border-radius:10px;background:var(--dashboard-surface-muted,#f5f9fa);color:var(--avisos-text);font-size:11px;font-weight:650;overflow-wrap:anywhere;text-align:center}
+.pushDevices svg{color:#087f6a}

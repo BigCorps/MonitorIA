@@ -143,6 +143,7 @@ $deviceFilter.SetBounds(374, 438, 375, 27)
 $deviceFilter.Text = 'Somente aparelho selecionado'
 $form.Controls.Add($deviceFilter)
 
+$demoHistoryPath = Join-Path $root 'demo-history.jsonl'
 $falsePositivePath = Join-Path $root 'false-positive.json'
 $falsePositiveMenu = [Windows.Forms.ContextMenuStrip]::new()
 $falsePositiveItem = $falsePositiveMenu.Items.Add('Confirmar último aviso de ausência como falso positivo')
@@ -173,6 +174,13 @@ $labels = @{
     pairing_failed = 'Falha na conexão dos avisos'; push_requested = 'Aviso solicitado'; push_backend_accepted = 'Aviso aceito pelo backend'; push_failed = 'Falha no envio do aviso'
     internal_error = 'Falha interna de verificação'; presence_reconfirmed = 'Presença confirmada'
     reactivated = 'Proteção reativada'; removed = 'Aparelho removido'
+    waiting_activation = 'Aguardando ativação'
+    demo_starting = 'Teste iniciado'; demo_authorized = 'Presença inicial confirmada'
+    demo_network_ready = 'Rede do teste confirmada'; demo_network_unavailable = 'Rede do teste indisponível'
+    demo_presence_reconfirmed = 'Presença confirmada no teste'; demo_checking = 'Verificando ausência no teste'
+    demo_absent = 'Ausência confirmada no teste'; demo_returned = 'Conexão restabelecida no teste'
+    demo_rediscovery = 'Busca de endereço no teste'; demo_address_updated = 'Aparelho redescoberto no teste'; demo_ended = 'Teste encerrado'
+    demo_backend_unavailable = 'Falha de comunicação no fim do teste'
 }
 try { $siteTimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('E. South America Standard Time') }
 catch { $siteTimeZone = [TimeZoneInfo]::Local }
@@ -195,7 +203,7 @@ function Read-ProtectHistory([int]$Limit = 500) {
         $ids = @(Read-ProtectDevices $root | Select-Object -ExpandProperty device)
         if ($candidate -in $ids) { $legacyDevice = $candidate }
     }
-    foreach ($path in @($eventPath, $actionsPath, $testHistoryPath, $uiHistoryPath)) {
+    foreach ($path in @($eventPath, $actionsPath, $testHistoryPath, $uiHistoryPath, $demoHistoryPath)) {
         if (-not (Test-Path -LiteralPath $path)) { continue }
         foreach ($line in @(Get-Content -LiteralPath $path -Tail $Limit)) {
             try {
@@ -251,13 +259,17 @@ function Refresh-View {
         $inventory = $status.devices
         $selected = $devicesList.SelectedItem.id
         $counts = @{ connected = 0; absent = 0 }
-        $colors = @{ connected = '#086B58'; checking = '#825400'; absent = '#A12D39'; unknown = '#47625E'; paused = '#47625E' }
+        $job = $script:identificationJob
+        $demoStates = if ($job -and $job.mode -eq 'Demo') { $job.progress.demoStates }
+        $colors = @{ returned = '#086B58'; waiting_activation = '#47625E'; connected = '#086B58'; checking = '#825400'; absent = '#A12D39'; unknown = '#47625E'; paused = '#47625E' }
         $devicesList.BeginUpdate()
         try {
             $devicesList.Items.Clear()
             foreach ($device in $inventory) {
                 $reading = $device
                 $state = $reading.status
+                if ($demoStates -and $demoStates.ContainsKey($device.device)) { $state = $demoStates[$device.device] }
+                elseif ($state -eq 'unknown' -and $status.access -eq 'setup') { $state = 'waiting_activation' }
                 if ($counts.ContainsKey($state)) { $counts[$state]++ }
                 $duration = if ($fresh -and $reading.missingAt -and $state -in @('checking','absent')) {
                     ' · Sem detecção há ' + [TimeSpan]::FromSeconds([Math]::Max(0, $now - $reading.missingAt)).ToString('c')
@@ -265,7 +277,13 @@ function Refresh-View {
                 $operator = if ($device.operator) { ' · ' + $device.operator }
                 $index = $devicesList.Items.Add([pscustomobject]@{
                     id = $device.device; photo = $device.photo; title = "$($device.name)$operator · $($labels[$state])"; color = $colors[$state]
-                    detail = "Última detecção: $(Stamp $reading.lastDetection)$duration"
+                    detail = if ($demoStates -and $demoStates.ContainsKey($device.device)) {
+                        $sample = if ($job.progress.demoDetails) { $job.progress.demoDetails[$device.device] }
+                        if ($sample -and $null -ne $sample.missingSeconds -and $state -in @('checking','absent')) {
+                            "Sem resposta há $($sample.missingSeconds) s" + $(if ($sample.pendingReason -eq 'address_candidates_pending') { ' · Verificando outros endereços' })
+                        } else { 'Teste de proteção' }
+                    }
+                        else { "Última detecção: $(Stamp $reading.lastDetection)$duration" }
                 })
                 if ($device.device -eq $selected) { $devicesList.SelectedIndex = $index }
             }
@@ -285,13 +303,17 @@ function Refresh-View {
             $siteLabel.Text = if ($status.siteName) { $status.siteName } else { 'Conecte este computador ao seu estabelecimento' }
             $accessLabel = switch ($status.access) {
                 pairing_required { 'Conecte este computador à Central Protect' }
-                setup { 'Configuração disponível · Aguardando assinatura ativa' }
+                setup { 'Aguardando ativação' }
                 monitoring {
                     if ($status.backend -eq 'ready') { $router } else { 'Proteção ativa · Verificando conexão com a Central' }
                 }
                 default { 'Aguardando confirmação do servidor Protect' }
             }
             $summary.Text = "$accessLabel`r`n$($inventory.Count) cadastrados · $($counts.connected) conectados · $($counts.absent) ausentes"
+            if ($demoButton) {
+                $demoButton.Visible = $status.access -eq 'setup'
+                $demoButton.Enabled = $inventory.Count -gt 0 -and -not $script:identificationJob
+            }
             if ($testButton) {
                 $linked = $fresh -and $status.backend -eq 'ready' -and $status.access -in @('setup','monitoring')
                 $testButton.Text = if ($linked) { 'Conectado' } elseif (-not (Test-Path $commercialBindingPath) -or $status.backend -eq 'unauthorized' -or $status.access -eq 'pairing_required') { 'Vincular conta' } else { 'Verificando vínculo' }
@@ -395,7 +417,19 @@ $cancelButton.Add_Click({
 $form.Controls.Add($cancelButton)
 
 function Start-Identification([string]$Mode, [string]$DeviceId) {
-    if ($script:identificationJob) { return }
+    if ($script:identificationJob) {
+        if ($script:identificationJob.mode -ne 'Demo') {
+            Show-Result 'Aguarde a busca atual ou cancele para iniciar outra.'
+            return
+        }
+        $answer = [Windows.Forms.MessageBox]::Show('Encerrar o teste de proteção para começar a identificação?', 'MonitorIA Protect', 'YesNo', 'Question')
+        if ($answer -eq 'Yes' -and $script:identificationJob) {
+            $script:identificationJob.nextMode = $Mode
+            $script:identificationJob.cancellation.Cancel()
+            $progressLabel.Text = 'Encerrando o teste de proteção…'
+        } elseif ($answer -eq 'Yes') { Start-Identification $Mode }
+        return
+    }
     try {
         $worker = [PowerShell]::Create()
         $worker.Runspace = [RunspaceFactory]::CreateRunspace()
@@ -412,9 +446,12 @@ function Start-Identification([string]$Mode, [string]$DeviceId) {
     } catch { Show-Result $_.Exception.Message }
 }
 
-Add-Button 'Identificar em lote' 16 126 { Start-Identification 'Batch' }
-Add-Button 'Identificar uma' 150 117 { Start-Identification 'Identify' }
-Add-Button 'Busca automática' 275 137 { Start-Identification 'Discover' }
+Add-Button 'Identificar automaticamente' 16 187 { Start-Identification 'Discover' }
+Add-Button 'Identificar por desconexão' 211 192 {
+    $choice = [Windows.Forms.MessageBox]::Show('Vai identificar mais de um aparelho? Escolha Sim para vários ou Não para apenas um.', 'Identificar por desconexão', 'YesNoCancel', 'Question')
+    if ($choice -eq 'Yes') { Start-Identification 'Batch' }
+    elseif ($choice -eq 'No') { Start-Identification 'Identify' }
+}
 
 $scanTimer = [Windows.Forms.Timer]::new()
 $scanTimer.Interval = 140
@@ -427,20 +464,26 @@ $scanTimer.Add_Tick({
         try {
             $null = $job.worker.EndInvoke($job.run)
             if ($job.worker.HadErrors) { throw $job.worker.Streams.Error[0] }
-            $progressLabel.Text = if ($job.mode -eq 'Demo') { $job.progress.demo } else { 'Identificação concluída.' }
-            if ($job.mode -eq 'Demo') {
+            $progressLabel.Text = if ($job.mode -eq 'Demo') { $job.progress.demo } elseif ($job.progress.result) { $job.progress.result } else { 'Identificação concluída.' }
+            if ($job.mode -eq 'Demo' -and $job.progress.demoOutcome -eq 'completed') {
                 $choice = [Windows.Forms.MessageBox]::Show('Conexão restabelecida. Teste concluído. Deseja abrir a Central Protect para testar os avisos e escolher seu plano?', 'Demonstração Protect', 'YesNo', 'Information')
                 if ($choice -eq 'Yes') { Start-Process (([Uri]$commercialApi).GetLeftPart([UriPartial]::Authority) + '/protect/central?step=alerts') }
             }
         } catch {
-            if ($job.cancellation.IsCancellationRequested) { $progressLabel.Text = 'Busca cancelada.' }
-            else {
-                $workerFailure = $job.worker.Streams.Error | Select-Object -First 1
-                Record-ProtectUiError $job.mode $_ $workerFailure
+            $workerFailure = $job.worker.Streams.Error | Select-Object -First 1
+            $failure = if ($workerFailure) { $workerFailure.Exception } else { $_.Exception }
+            $rootFailure = $failure.GetBaseException()
+            if ($job.cancellation.IsCancellationRequested -or $rootFailure -is [OperationCanceledException] -or
+                $rootFailure.Message -eq 'Identificação cancelada.') {
+                $progressLabel.Text = if ($job.mode -eq 'Demo') { 'Teste cancelado.' } else { 'Busca cancelada.' }
+            } else {
+                $message = $rootFailure.Message
+                if ($message -notlike 'Este aparelho já está cadastrado.*' -and $job.mode -ne 'Demo') {
+                    Record-ProtectUiError $job.mode $_ $workerFailure
+                }
                 $progressLabel.Text = if ($job.mode -eq 'Demo') { 'A demonstração foi interrompida.' } else { 'A identificação foi interrompida.' }
-                $message = if ($workerFailure) { $workerFailure.Exception.Message } else { $_.Exception.Message }
                 if ($message.Length -gt 220 -or $message -match 'EndInvoke|ParseError|linha:|At line:') {
-                    $message = 'A identificação encontrou um erro interno. Salve o diagnóstico para o suporte.'
+                    $message = 'Ocorreu um erro. Salve o diagnóstico para o suporte.'
                 }
                 Show-Result $message
             }
@@ -450,11 +493,20 @@ $scanTimer.Add_Tick({
             $job.cancellation.Dispose()
         }
         Refresh-View
+        if ($job.nextMode) { Start-Identification $job.nextMode }
         return
     }
     if ($job.mode -eq 'Demo') {
         $cancelButton.Enabled = -not $job.cancellation.IsCancellationRequested
-        if ($job.progress.demo -and $cancelButton.Enabled) { $progressLabel.Text = $job.progress.demo }
+        if ($job.progress.demo -and $cancelButton.Enabled) {
+            $progressLabel.Text = $job.progress.demo
+            if ($null -ne $job.progress.demoRemaining) {
+                $left = [TimeSpan]::FromSeconds($job.progress.demoRemaining).ToString('mm\:ss')
+                $progressLabel.Text += " · $left restantes · $($job.progress.demoTested) testados · $($job.progress.demoPending) pendentes"
+            }
+            $search = $job.progress.demoScan
+            if ($search -and $search.total) { $progressLabel.Text += " · Busca $($search.checked)/$($search.total)" }
+        }
         return
     }
     $stage = $job.progress.stage
@@ -472,6 +524,7 @@ $scanTimer.Add_Tick({
 $scanTimer.Start()
 
 Add-Button 'Iniciar / reiniciar' 420 123 {
+    if ($script:identificationJob) { Show-Result 'Conclua ou cancele a operação atual antes de reiniciar.'; return }
     try {
         if (-not $commercialApi -and -not @(Read-ProtectDevices $root).Count) { throw 'Identifique seu aparelho primeiro.' }
         $scheduled = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
@@ -483,6 +536,7 @@ Add-Button 'Iniciar / reiniciar' 420 123 {
 $linkButtonLabel = if ($commercialApi) { 'Vincular conta' } else { 'Testar aviso' }
 $testButton = Add-Button $linkButtonLabel 551 $(if ($commercialApi) { 164 } else { 104 }) {
     if ($commercialApi) {
+        if ($script:identificationJob) { Show-Result 'Conclua ou cancele a operação atual antes de vincular.'; return }
         try {
             $code = [Microsoft.VisualBasic.Interaction]::InputBox(
                 'Na Central Protect, selecione o estabelecimento deste computador e gere um código. Cole o código aqui.', 'Vincular conta').Trim()
@@ -547,14 +601,15 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $status = Get-CurrentProtectSnapshot ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         $events = @(Read-ProtectHistory 10000 | Sort-Object at | ForEach-Object {
-            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError }
+            @{ at = $_.at; kind = $_.kind; device = $_.device; reason = $_.reason; httpStatus = $_.httpStatus; errorType = $_.errorType; innerErrorType = $_.innerErrorType; line = $_.line; scriptFrames = $_.scriptFrames; hresult = $_.hresult; nativeError = $_.nativeError; elapsedSeconds = $_.elapsedSeconds; sessionElapsedSeconds = $_.sessionElapsedSeconds; attemptsRemaining = $_.attemptsRemaining; routerConfirmed = $_.routerConfirmed; discovery = $_.discovery; presence = $_.presence }
         })
         $diagnosticPath = Join-Path $root 'identification.json'
         $identification = if (Test-Path $diagnosticPath) { Read-ProtectJson $diagnosticPath }
         $terminalReadings = @(foreach ($reading in $status.devices) {
             @{
                 id = $reading.device; name = $reading.name; status = $reading.status; absentSeconds = $reading.absentAfter
-                lastDetection = $reading.lastDetection; evidence = $reading.evidence
+                lastDetection = $reading.lastDetection; evidence = $reading.evidence; missingAt = $reading.missingAt
+                reason = $reading.reason; pendingReason = $reading.pendingReason
             }
         })
         $falsePositives = if (Test-Path $falsePositivePath) { @(Read-ProtectJson $falsePositivePath).Count } else { 0 }
@@ -563,12 +618,13 @@ $diagnosticButton = Add-Button $(if ($commercialApi) { '▤' } else { 'Salvar di
         if ($commercialApi) { $pairing = $status.access }
         $payload = @{
             timeZone = $siteTimeZone.Id
-            version = $(if ($commercialApi) { '1.0.1' } else { '0.4.4' })
+            version = $(if ($commercialApi) { '1.0.4' } else { '0.4.4' })
             powerShell = $PSVersionTable.PSVersion.ToString()
             service = [string]$taskState
             pairing = $pairing
-            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 8; monitoringConcurrency = 2; rediscoveryConcurrency = 2 }
+            parameters = @{ checkingSeconds = 15; intervalSeconds = 5; discoveryConcurrency = 8; monitoringConcurrency = 2; rediscoveryConcurrency = 8 }
             devices = $terminalReadings
+            rediscovery = $status.rediscovery
             router = $status.router
             backend = $status.backend
             heartbeatFresh = $status.fresh
@@ -596,13 +652,20 @@ if ($commercialApi) {
     $settings.Anchor = 'Top, Right'
     $diagnosticTip.SetToolTip($settings, 'Configurações')
     $settingsMenu = [Windows.Forms.ContextMenuStrip]::new()
-    $demoItem = $settingsMenu.Items.Add('Demonstrar aparelho selecionado')
-    $demoItem.Add_Click({
+    $demoButton = [Windows.Forms.Button]::new()
+    $demoButton.Text = 'Testar proteção'
+    $demoButton.SetBounds(630, 405, 180, 28)
+    $demoButton.Anchor = 'Top, Right'
+    $demoButton.FlatStyle = 'Flat'
+    $demoButton.BackColor = [Drawing.ColorTranslator]::FromHtml('#57E6C7')
+    $demoButton.Visible = $false
+    $form.Controls.Add($demoButton)
+    $demoButton.Add_Click({
         if ($script:identificationJob -or -not $devicesList.SelectedItem) {
             Show-Result 'Selecione um aparelho e aguarde a busca atual terminar.'
             return
         }
-        $choice = [Windows.Forms.MessageBox]::Show('Este estabelecimento pode fazer uma demonstração. Mantenha o aparelho ligado e a tela ativa. O teste dura até cinco minutos. Começar agora?', 'Demonstração Protect', 'YesNo', 'Question')
+        $choice = [Windows.Forms.MessageBox]::Show('Mantenha os aparelhos ligados até a presença ser confirmada. Depois, siga as instruções para desconectar e reconectar. O teste dura até dez minutos após a confirmação. Começar agora?', 'Demonstração Protect', 'YesNo', 'Question')
         if ($choice -eq 'Yes') { Start-Identification 'Demo' $devicesList.SelectedItem.id }
     })
     $resetItem = $settingsMenu.Items.Add('Recomeçar configuração')

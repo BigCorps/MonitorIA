@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {NextResponse,type NextRequest} from "next/server";
+import {after,NextResponse,type NextRequest} from "next/server";
 import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
@@ -67,46 +67,59 @@ export async function GET(request:NextRequest){
     });
     if(insert.error)return unavailable();
   }
-  // Never immediately retry an expired lease. Preserve the old token until
-  // expiry and condition updates on the exact attempt, so an ACK cannot race
-  // with recovery. The original 5-minute APK lease contract stays unchanged.
-  const expiredClaims=await admin.from("pdv_sale_clips").select("id,attempts")
-    .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .in("camera_id",validIds).eq("status","claimed").lt("lease_expires_at",nowIso).limit(64);
-  if(expiredClaims.error)return unavailable();
-  for(const old of expiredClaims.data??[]){
-    const exhausted=Number(old.attempts)>=PDV_NORMAL_CLIP_ATTEMPTS;
-    const released=await admin.from("pdv_sale_clips").update({
-      status:exhausted?"unavailable":"retry",claim_token:null,lease_expires_at:null,
-      next_attempt_at:new Date(now+pdvClipRetryDelayMs(Number(old.attempts))).toISOString(),
-      updated_at:nowIso,error_code:exhausted?"retry_exhausted":"lease_expired",
-    }).eq("id",old.id).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-      .eq("status","claimed").eq("attempts",old.attempts).lt("lease_expires_at",nowIso);
-    if(released.error)return unavailable();
-  }
-  // An upload-signing failure can also exhaust the ordinary budget.
-  await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
-    updated_at:nowIso,error_code:"retry_exhausted"})
-    .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
-    .in("status",["pending","retry"]).gte("attempts",PDV_NORMAL_CLIP_ATTEMPTS);
-  // Video ring is finite. Fail closed rather than retrying source timestamps
-  // which have already been pruned, even if earlier retries were admitted.
-  await admin.from("pdv_sale_clips").update({
-    status:"unavailable",claim_token:null,lease_expires_at:null,
-    updated_at:nowIso,error_code:"source_expired_before_capture",
-  }).eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .in("status",["pending","retry"])
-    .lt("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString());
-  // A restarted Android checkout must not spend its first minutes retrying
-  // media from before the current capture session. The scoped DB policy
-  // retires repeated assembly failures only if no MP4 is known in Storage.
+  // Cleanup can wait until a PDV poll has returned its current work.
+  // Keep the existing inline reaping order for other Agent channels.
   const pdvAndroid=agent.androidMode==="pdv";
+  const maintainClaims=async()=>{
+    const budget=AbortSignal.timeout(6000);
+    const expired=await admin.from("pdv_sale_clips").select("id,attempts")
+      .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
+      .in("camera_id",validIds).eq("status","claimed").lt("lease_expires_at",nowIso)
+      .order("lease_expires_at",{ascending:true}).limit(32).abortSignal(budget);
+    if(expired.error)return false;
+    // Group by attempt so each receipt keeps its original retry deadline.
+    const groups=new Map<number,string[]>();
+    for(const row of expired.data??[]){
+      const attempts=Number(row.attempts);
+      const key=Math.min(attempts,PDV_NORMAL_CLIP_ATTEMPTS);
+      const ids=groups.get(key)??[];ids.push(row.id);groups.set(key,ids);
+    }
+    for(const [attempts,ids] of groups){
+      const exhausted=attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
+      const update=admin.from("pdv_sale_clips").update({
+        status:exhausted?"unavailable":"retry",claim_token:null,lease_expires_at:null,
+        next_attempt_at:new Date(now+pdvClipRetryDelayMs(attempts)).toISOString(),updated_at:nowIso,
+        error_code:exhausted?"retry_exhausted":"lease_expired",
+      }).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("id",ids)
+        .eq("status","claimed").lt("lease_expires_at",nowIso);
+      const result=await (exhausted?update.gte("attempts",attempts):update.eq("attempts",attempts))
+        .abortSignal(budget);
+      if(result.error)return false;
+    }
+
+    await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
+      updated_at:nowIso,error_code:"retry_exhausted"})
+      .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
+      .in("status",["pending","retry"]).gte("attempts",PDV_NORMAL_CLIP_ATTEMPTS)
+      .abortSignal(budget);
+    await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
+      updated_at:nowIso,error_code:"source_expired_before_capture"})
+      .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
+      .in("status",["pending","retry"]).lt("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
+      .abortSignal(budget);
+    return true;
+  };
+  if(pdvAndroid)after(maintainClaims);
+  else if(!await maintainClaims())return unavailable();
+
+  // The scoped policy throttles pre-session recovery and retires repeated
+  // assembly failures only when no MP4 is known in Storage.
   let sessionStarts:Record<string,string>={};
   let oldRecoveryAllowed=false;
   if(pdvAndroid){
     const policy=await admin.rpc("android_pdv_sale_recovery_policy",{
       p_agent_id:agent.id,p_organization_id:agent.organizationId,p_site_id:agent.siteId,p_camera_ids:validIds,
-    });
+    }).abortSignal(AbortSignal.timeout(4000));
     if(!policy.error&&policy.data&&typeof policy.data==="object"&&!Array.isArray(policy.data)){
       const value=policy.data as {sessions?:unknown;oldRecoveryAllowed?:unknown};
       if(value.sessions&&typeof value.sessions==="object"&&!Array.isArray(value.sessions))
@@ -120,7 +133,8 @@ export async function GET(request:NextRequest){
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
     .in("camera_id",validIds).in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
-    .order("requested_start_at",{ascending:!pdvAndroid}).limit(8);
+    .gte("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
+    .order(pdvAndroid?"requested_end_at":"requested_start_at",{ascending:!pdvAndroid}).limit(8);
   if(pending.error||!pending.data)return unavailable();
   const isAuthorized=(item:typeof pending.data[number])=>authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
   // Old pre-restart parts are a separate, throttled recovery class.

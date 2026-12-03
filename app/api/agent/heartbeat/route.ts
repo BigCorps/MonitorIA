@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
   let recoveryReceiptId:string|undefined;
   let recoveryCommand:{id:string;kind:string;expiresAt:string}|undefined;
   if(agent.androidMode==="pdv" && agent.installationProved &&
-    body.version==="0.2.23-private" && agent.androidAuthorization){
+    (body.version==="0.2.23-private" || body.version==="0.2.24-private") && agent.androidAuthorization){
     try {
       const scope={agent_id:agent.id,organization_id:agent.organizationId,site_id:agent.siteId};
       if(body.recoveryReceipt){

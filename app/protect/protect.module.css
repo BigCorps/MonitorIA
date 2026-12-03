@@ -185,3 +185,126 @@
   color: #102e2b;
   background: #f0f8f6;
 }
+
+.secondary {
+  border: 1px solid #83a9a0;
+  border-radius: .65rem;
+  background: white;
+  color: #102e2b;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  padding: .7rem 1.1rem;
+  margin-block: .5rem;
+}
+.secondary:focus-visible { outline: 3px solid #076452; outline-offset: 3px; }
+.primary:disabled, .secondary:disabled {
+  color: #4a655e;
+  background: #edf5f2;
+  cursor: not-allowed;
+}
+.alertSetup {
+  --avisos-accent: #57e6c7;
+  --avisos-text: #102e2b;
+  --avisos-muted: #41655d;
+  margin-block: 1rem;
+}
+
+.protectProgress:global(.standard-onboarding-progress) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.alertCallout { margin-block: 1rem; padding: 1rem 1.25rem; border: 1px solid #83a9a0; background: #e5faf5; color: #102e2b; border-radius: 1rem; }
+.alertCallout p { margin-block: .5rem; }
+
+.pixCheckout { text-align: center; }
+.pixCheckout .pixQr { margin: 1rem auto; }
+.pixCheckout .pixQr img { margin-inline: auto; }
+.pixCheckout .field { max-width: 40rem; margin-inline: auto; }
+.pixCheckout textarea { text-align: left; }
+.pixCheckout .history { text-align: left; }
+
+.dashboard { color: #102e2b; min-width: 0; }
+.dashboard .section { width: 100%; margin-block: 1.5rem; }
+.dashboard .section:first-child { margin-top: 0; }
+.protectTabs { display:flex; flex-wrap:wrap; gap:.35rem; border-bottom:1px solid #c6dcd6; margin: 1.25rem 0; padding-bottom:.5rem; }
+.protectTabs a { padding:.65rem .85rem; border-radius:.6rem; color:inherit; font-weight:650; text-decoration:none; }
+.protectTabs a[aria-current="page"] { background:#d8f8ee; color:#075d4c; }
+.protectTabs a:focus-visible { outline:3px solid #076452; outline-offset:2px; }
+.summaryGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:1rem; }
+.metric { display:block; font-size:2rem; margin-top:.4rem; font-variant-numeric:tabular-nums; }
+.statusHint { font-size:.85rem; color:#41655d; }
+.dashboard .card { margin-bottom:.6rem; }
+.dashboard .pixCheckout > p { margin-inline:auto; }
+@media(max-width:600px){.protectTabs a{padding:.55rem .65rem;font-size:.85rem}.summaryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.deviceActions { flex: 1; min-width: min(100%, 18rem); }
+.deviceButtons { display:flex; flex-wrap:wrap; gap:.4rem; }
+.deviceButtons button { margin-block: .1rem; }
+.renewal { border-top:1px solid #c6dcd6; padding-top:.8rem; margin-top:.8rem; }
+.renewal summary { cursor:pointer; font-weight:650; color:#076452; }
+.renewal[open] summary { margin-bottom:.8rem; }
+
+.selectedChannel { border: 2px solid #159c83; background: #f1fcf8; }
+
+/* Reuse the Standard billing card; only Protect-specific layout overrides. */
+.protectPixCard { min-width: 0; color: #142033; }
+.protectPixCard h2 { margin: 0; }
+.protectPixCard p { max-width: none; }
+.protectPixCard [aria-label="Resumo do pedido"] { margin-bottom: 16px; }
+.pixEditLink { display: block; width: fit-content; max-width: 100%; margin: 16px auto 0; color: #126c4e; text-decoration: underline; text-underline-offset: 3px; font-size: 13px; font-weight: 700; }
+.pixCheckAction { display: flex; justify-content: flex-end; margin-top: 12px; }
+.pixCheckAction button { width: min(100%, 360px); margin: 0; }
+@media (max-width: 700px) { .pixCheckAction button { width: 100%; } }
+
+/* Protect uses the same visual plan-button language as Standard billing. */
+.protectOrderForm,.protectCreditForm{display:grid;gap:16px}
+.protectSitePlans{display:grid;gap:16px}
+.protectSitePlan{padding:clamp(18px,3vw,28px);min-width:0;border-color:#e0e7ef;box-shadow:0 12px 34px rgba(15,31,52,.05)}
+.protectSitePlan h3{margin:0 0 10px;color:#17243a}
+.choiceFieldset{border:0;padding:0;margin:14px 0 0;min-width:0}
+.choiceFieldset legend{font-size:13px;font-weight:800;color:#43546a;margin-bottom:10px;padding:0}
+.choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.choiceLabel{position:relative;display:block;min-width:0;cursor:pointer}
+.choiceInput{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.choiceCard{display:flex;flex-direction:column;gap:7px;height:100%;box-sizing:border-box;padding:18px;text-align:left;min-height:155px;transition:background .16s,border-color .16s,box-shadow .16s}
+.choiceTop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.choiceCard .choiceTop strong{font-size:15px;color:#25364e}
+.choiceCard .choicePrice{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.03em;color:#17243a}
+.choiceCard small{font-size:12px;line-height:1.45;color:#64758a;margin:0}
+.choiceMark{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;border:1px solid #b9c7d3;background:#fff;flex-shrink:0;box-sizing:border-box}
+.choiceInput:checked+.choiceCard,.choiceInput:checked+.choiceNoneCard{border-color:#23a975;background:#ecfaf4;color:#126d4e;box-shadow:0 0 0 1px #23a975}
+.choiceInput:checked+.choiceCard .choicePrice{color:#126d4e}
+.choiceInput:checked+span .choiceMark{border-color:#15845d;background:#15845d}
+.choiceInput:checked+span .choiceMark::after{content:"✓";font-size:12px;font-weight:900;color:#fff}
+.choiceInput:focus-visible+span{outline:3px solid #076452;outline-offset:3px}
+.choiceLabel:hover .choiceCard,.choiceLabel:hover .choiceNoneCard{border-color:#23a975}
+.choiceAction{display:block;margin-top:auto;padding:8px 12px;text-align:center;border:1px solid #dce4ed;border-radius:9px;font-size:12px;font-weight:800;background:#fff;color:#43546a}
+.choiceSelected{display:none}
+.choiceInput:checked+.choiceCard .choiceAction{background:#15845d;border-color:#15845d;color:white}
+.choiceInput:checked+.choiceCard .choiceSelected{display:inline}
+.choiceInput:checked+.choiceCard .choiceSelect{display:none}
+.choiceNone{grid-column:1/-1}
+.choiceNoneCard{display:flex;align-items:center;gap:10px;border:1px dashed #c4ced9;border-radius:10px;padding:10px 13px;color:#64758a;font-size:12px;font-weight:700;background:white}
+.protectOrderActions{display:flex;justify-content:flex-end}
+.protectOrderActions button,.protectCreditForm>button{margin:0;min-height:44px}
+.protectCreditForm>button{justify-self:end}
+@media(max-width:600px){.choiceGrid{grid-template-columns:1fr}.protectOrderActions button,.protectCreditForm>button{width:100%}.protectCreditForm>button{justify-self:stretch}}
+
+/* Match the Standard validity banner above the Protect tab content. */
+.protectPeriods { display:grid; gap:10px; margin:0 0 20px; }
+.protectPeriodBanner { min-width:0; }
+@media(max-width:580px) {
+  .protectPeriodBanner { flex-wrap:wrap; }
+  .protectPeriodBanner > div:last-child { flex:1 1 100%; justify-content:space-between; }
+  .protectPeriodBanner > div:last-child > div { text-align:left; }
+}
+
+/* Optional credit purchases stay out of the main notification setup. */
+.creditDisclosure{border:1px solid #c6dcd6;background:#fff;border-radius:14px;margin:16px 0 24px;overflow:hidden}
+.creditDisclosure>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;color:#076452}
+.creditDisclosure>summary::-webkit-details-marker{display:none}
+.creditDisclosure>summary>span{display:grid;gap:4px;min-width:0}
+.creditDisclosure>summary small{font-size:12px;font-weight:400;color:#41655d}
+.creditDisclosure>summary::after{content:"";display:block;width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);flex-shrink:0;margin:0 4px 4px}
+.creditDisclosure[open]>summary::after{transform:rotate(225deg);margin-bottom:0}
+.creditDisclosure>summary:focus-visible{outline:3px solid #076452;outline-offset:-4px}
+.creditDisclosureBody{border-top:1px solid #c6dcd6;padding:16px 18px 20px}

@@ -25,7 +25,7 @@ export async function GET(_request:Request,context:{params:Promise<{sessionId:st
   const seq=pdvTemporalSequenceSchema.safeParse(row.data.sequence);
   if(!seq.success||seq.data.organizationId!==scope.organizationId||seq.data.sessionId!==sessionId||!seq.data.frames.some(f=>f.evidenceId===evidenceId)||!await authorizeTemporalIngestion(admin,seq.data))return unavailable();
   // A completed observation/evidence link cannot survive an edited zone/profile.
-  const zone=await resolveTemporalZone(admin,seq.data);
+  const zone=await resolveTemporalZone(admin,seq.data,{expectedContext:row.data.visual?.zoneContext});
   if(!zone||(row.data.visual&&!sameTemporalZone(row.data.visual.zoneContext,zone.context)))return unavailable();
   const frames=row.data.frames;if(!Array.isArray(frames))return unavailable();
   const f=frames.find(v=>v?.evidenceId===evidenceId);

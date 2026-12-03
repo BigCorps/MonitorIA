@@ -67,17 +67,20 @@ test("logo e favicon VIP usam a mesma marca em dourado sem alterar o manifest TW
   assert.match(manifest, /android-chrome-192x192\.png/);
 });
 
-test("landing VIP mantém preços vindos do catálogo em vez de valores escritos à mão", async () => {
-  const [page, commerce] = await Promise.all([
+test("landing VIP oferece solução individual sem expor catálogo ou preços", async () => {
+  const [page, commerce, structured, content, hero] = await Promise.all([
     read("app/vip/landing/page.tsx"),
     read("src/components/vip-landing/commerce.tsx"),
+    read("src/components/vip-landing/structured-data.tsx"),
+    read("src/lib/vip-landing-content.ts"),
+    read("src/components/vip-landing/hero.tsx"),
   ]);
-
-  assert.match(page, /getVipPlanCatalog/);
-  assert.match(commerce, /monthlyAmountCents/);
-  assert.match(commerce, /annualAmountCents/);
-  assert.match(commerce, /excessCameraMonthlyCents/);
-  assert.doesNotMatch(commerce, /1\.299|4\.999|11\.990/);
+  assert.doesNotMatch(page, /getVipPlanCatalog/);
+  assert.match(page, /<VipSolutions \/>/);
+  assert.doesNotMatch(commerce + structured, /monthlyAmountCents|annualAmountCents|excessCameraMonthlyCents|priceCurrency/);
+  assert.match(commerce, /href=\{vipQuoteUrl\}/);
+  assert.match(hero, /href=\{vipQuoteUrl\}/);
+  assert.match(content, /appConfig\.whatsappNumber/);
 });
 
 test("VIP não replica badges de lojas nem altera o caminho do TWA", async () => {

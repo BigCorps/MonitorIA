@@ -9,7 +9,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.ToStri
     throw 'Use Windows PowerShell 5.1 to validate the commercial installer.'
 }
 
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Setup).FileVersion -ne '1.0.1') {
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Setup).FileVersion -ne '1.0.4') {
     throw 'The commercial package has the wrong version metadata.'
 }
 $source = Split-Path -Parent $PSScriptRoot
@@ -52,8 +52,8 @@ try {
         $pilotHash = (Get-FileHash (Join-Path $pilotData 'devices.json')).Hash
     }
     if ($PreviousCommercialSetup) {
-        if ([Diagnostics.FileVersionInfo]::GetVersionInfo($PreviousCommercialSetup).FileVersion -ne '1.0.0') {
-            throw 'The previous commercial package must be 1.0.0.'
+        if ([Diagnostics.FileVersionInfo]::GetVersionInfo($PreviousCommercialSetup).FileVersion -ne '1.0.3') {
+            throw 'The previous commercial package must be 1.0.3.'
         }
         $prior = Start-Process -FilePath $PreviousCommercialSetup -ArgumentList '/S' -PassThru
         if (-not $prior.WaitForExit(60000) -or $prior.ExitCode -ne 0) { throw 'Previous commercial installation failed.' }
@@ -68,19 +68,25 @@ try {
             }
             if (-not $priorReady) { Start-Sleep -Seconds 1 }
         }
-        if (-not $priorReady) { throw 'The 1.0.0 fixture did not start its interface.' }
+        if (-not $priorReady) { throw 'The 1.0.3 fixture did not start its interface.' }
         & "$app/Install-Task.ps1"
         $network = @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' }
         $original = New-ProtectDevice $network '00-01-02-03-04-05' '192.168.1.8' 'Caixa preservado'
-        Add-ProtectDevices $data @($original)
+        $second = New-ProtectDevice $network '00-01-02-03-04-06' '192.168.1.9' 'Segundo caixa preservado'
+        Add-ProtectDevices $data @($original, $second)
+        . "$app/Commercial.ps1"
+        $priorBindingPath = Join-Path $data 'commercial-pairing.json'
+        Save-ProtectCommercialBinding @{ installation_id=[guid]::NewGuid().ToString(); token=('mtp_' + ('p' * 43)) } $ExpectedApi $priorBindingPath
+        $priorBindingHash = (Get-FileHash -LiteralPath $priorBindingPath).Hash
         Add-Content -LiteralPath (Join-Path $data 'events.jsonl') -Value '{"kind":"qa_preserve_history"}'
         $previousHash = (Get-FileHash (Join-Path $data 'devices.json')).Hash
     }
     $process = Start-Process -FilePath $Setup -ArgumentList '/S' -PassThru
     if (-not $process.WaitForExit(60000) -or $process.ExitCode -ne 0) { throw 'Installation failed.' }
     if ($PreviousCommercialSetup -and ((Get-FileHash (Join-Path $data 'devices.json')).Hash -ne $previousHash -or
+        (Get-FileHash -LiteralPath $priorBindingPath).Hash -ne $priorBindingHash -or
         -not (Select-String -LiteralPath (Join-Path $data 'events.jsonl') -Pattern 'qa_preserve_history' -Quiet))) {
-        throw 'The 1.0.0 upgrade did not preserve the commercial inventory and history.'
+        throw 'The 1.0.3 upgrade did not preserve the two devices, pairing and history.'
     }
     foreach ($directory in @($source, $app)) {
         foreach ($file in Get-ChildItem -LiteralPath $directory -Filter '*.ps1' -Recurse) {
@@ -90,7 +96,7 @@ try {
             if ($errors.Count) { throw "$($file.FullName): $($errors | Out-String)" }
         }
     }
-    foreach ($file in @('State.ps1','Inventory.ps1','Commercial.ps1','Protect.ps1','PilotUI.ps1','Install-Task.ps1','Open-Pilot.ps1')) {
+    foreach ($file in @('State.ps1','Inventory.ps1','Presence.ps1','Commercial.ps1','Protect.ps1','PilotUI.ps1','Install-Task.ps1','Open-Pilot.ps1')) {
         if ((Get-FileHash (Join-Path $app $file)).Hash -ne (Get-FileHash (Join-Path $source $file)).Hash) {
             throw "Installed script differs from source: $file"
         }
@@ -106,6 +112,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Protect fixture failed: $fixture" }
     }
 
+    & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File "$source/Test-Presence.ps1" -ScriptDirectory $app
+    if ($LASTEXITCODE -ne 0) { throw 'Installed presence fixture failed.' }
+
     $startup = Join-Path $data 'ui-startup.json'
     $ready = $false
     for ($sample = 0; $sample -lt 30 -and -not $ready; $sample++) {
@@ -117,6 +126,10 @@ try {
     }
     if (-not $ready) { throw 'The installed commercial UI did not initialize.' }
 
+    if ($PreviousCommercialSetup) {
+        Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $priorBindingPath
+    }
     & "$app/Install-Task.ps1"
     $statusPath = Join-Path $data 'status.json'
     $heartbeat = $false
@@ -168,7 +181,7 @@ try {
             (Get-ScheduledTask -TaskName $pilotTask).State -ne 'Running') {
             throw 'The 0.4.4 inventory and history transfer, credential isolation or continuity check failed.'
         }
-        Write-Host 'Installed 0.4.4 to 1.0.1 migration fixture passed with the pilot interface and monitoring active.'
+        Write-Host 'Installed 0.4.4 to 1.0.4 migration fixture passed with the pilot interface and monitoring active.'
     } elseif (-not $PreviousCommercialSetup) {
         $device = New-ProtectDevice @{ index = 7; ip = '192.168.1.33'; gateway = '192.168.1.1'; prefix = 24; gatewayMac = '00-12-34-56-78-90' } '00-01-02-03-04-05' '192.168.1.8' 'Caixa'
         Add-ProtectDevices $data @($device)

@@ -60,3 +60,20 @@ test("Pix worker reads only the leased charge and holds unexpected bank evidence
   assert.equal(await reconcileProtectCharge(claim, "org", { ...ports, readBank: async () => ({ unexpected: true }) }), "unavailable");
   assert.equal(calls.pop()?.args.p_result, "bank_unavailable");
 });
+
+
+test("Authenticated compact Inter completed charge is reconciled only for exact txid and amount", () => {
+  const txid = "c".repeat(30);
+  const observedAt = new Date("2026-12-01T15:52:29.000Z");
+  const compact = { status: "CONCLUIDA", txid, valor: "49.90" };
+  assert.deepEqual(confirmProtectPix({ data: compact }, txid, 4990, observedAt), {
+    status: "confirmed", paymentId: "inter-txid:" + txid, paidAt: observedAt.toISOString(),
+  });
+  for (const invalid of [
+    { ...compact, txid: "d".repeat(30) }, { ...compact, valor: "49.89" },
+    { ...compact, valor: { original: "49.90" } }, { ...compact, pix: [] },
+    { ...compact, pix: null }, { ...compact, devolucoes: [{}] },
+    { ...compact, status: "PAGO" },
+  ]) assert.equal(confirmProtectPix(invalid, txid, 4990, observedAt).status, "review");
+  assert.equal(confirmProtectPix({ ...compact, status: "ATIVA" }, txid, 4990, observedAt).status, "pending");
+});

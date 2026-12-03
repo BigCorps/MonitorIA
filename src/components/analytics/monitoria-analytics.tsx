@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   ANALYTICS_CONSENT_STORAGE_KEY,
   applyGoogleConsent,
@@ -14,6 +15,7 @@ import {
 } from '@/src/lib/openai-ads';
 import {
   initializeMetaAdsPixel,
+  syncMetaAdsProtectPageView,
   measureMetaAdsBeginCheckoutOnce,
   measureMetaAdsCompleteRegistrationOnce,
   measureMetaAdsPurchaseOnce,
@@ -49,8 +51,9 @@ function parseBrl(value: string) {
 function loadGtm() {
   if (document.getElementById('monitoria-gtm-script')) return;
 
-  const granted =
-    localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === 'granted';
+  let granted = false;
+  try { granted = localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === 'granted'; } catch { return; }
+  if (!granted) return;
 
   ensureGtag();
   applyGoogleConsent(granted, 'default');
@@ -134,6 +137,10 @@ function inspectState() {
 }
 
 export function MonitoriaAnalytics() {
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname) syncMetaAdsProtectPageView(pathname);
+  }, [pathname]);
   useEffect(() => {
     const host = window.location.hostname.toLowerCase();
     if (!PRODUCTION_HOSTS.has(host)) return;
@@ -145,6 +152,7 @@ export function MonitoriaAnalytics() {
     }
 
     loadGtm();
+    window.addEventListener('monitoria:measurement-consent', loadGtm);
 
     if (host !== 'vip.monitoria.cam') {
       initializeOpenAiAdsPixel();
@@ -209,6 +217,7 @@ export function MonitoriaAnalytics() {
     });
 
     return () => {
+      window.removeEventListener('monitoria:measurement-consent', loadGtm);
       document.removeEventListener('click', clickHandler, true);
       observer.disconnect();
     };

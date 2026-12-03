@@ -7,6 +7,7 @@ import styles from "./dashboard-sidebar.module.css";
 
 export type DashboardSection =
   | "overview"
+  | "protect"
   | "cameras"
   | "recordings"
   | "events"
@@ -30,6 +31,7 @@ export type DashboardSection =
   | "admin";
 
 type NavId =
+  | "protect"
   | "overview"
   | "monitoring"
   | "cameras"
@@ -192,6 +194,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     return "monitoring";
   }
 
+  if (pathname.startsWith("/dashboard/protect")) return "protect";
   if (pathname.startsWith("/dashboard/avisos")) return "avisos";
 
   if (pathname.startsWith("/dashboard/integrations")) {
@@ -217,6 +220,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
 
   const map: Record<DashboardSection, NavId> = {
     overview: "overview",
+    protect: "protect",
     cameras: "cameras",
     recordings: "cameras",
     installer: "cameras",
@@ -343,7 +347,7 @@ function Account({
 
   return (
     <div className={`sidebar-account ${styles.account}`}>
-      {protectLink && <Link className={styles.accountSettings} href={protectLink.href}>
+      {protectLink && !protectLink.href.startsWith("/dashboard/protect") && <Link className={styles.accountSettings} href={protectLink.href}>
         <span>{protectLink.label}</span>
       </Link>}
       {preview ? <div className={styles.accountIdentity}>
@@ -396,8 +400,8 @@ export function DashboardSidebarClient({
   const current = resolvedActive(pathname, active);
 
   const items = useMemo(
-    () => [...baseItems, ...(isInternalOperator && !preview ? [adminItem] : [])],
-    [isInternalOperator, preview],
+    () => [...baseItems, ...(protectLink?.href.startsWith("/dashboard/protect") ? [{ id: "protect" as const, href: protectLink.href, label: "Protect", icon: <Icon><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/></Icon> }] : []), ...(isInternalOperator && !preview ? [adminItem] : [])],
+    [isInternalOperator, preview, protectLink],
   );
 
   const navigationItems = items.map((item) => ({

@@ -32,12 +32,13 @@ async function runOrganization(db: ReturnType<typeof createAdminClient>, organiz
   if (!channels.length) return 0;
 
   let processed = 0;
-  for (let attempt = 0; attempt < 8 && processed < 5; attempt++) {
+  const deadline = Date.now() + 22_000;
+  for (let attempt = 0; attempt < 8 && processed < 5 && Date.now() < deadline; attempt++) {
     const { data, error } = await db.rpc("protect_claim_notification", { p_org: organization, p_channels: channels });
     if (error) throw new Error("protect_alert_claim_unavailable");
     if (!data) break;
     if (data.skipped) continue;
-    const outcome = await sendProtectNotification(data, process.env);
+    const outcome = await sendProtectNotification({ ...data, organization_id: organization }, process.env);
     const { data: settled, error: settle } = await db.rpc("protect_settle_notification", {
       p_org: organization, p_id: data.id, p_state: outcome.state, p_receipt: outcome.receipt,
     });

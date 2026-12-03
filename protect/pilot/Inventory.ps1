@@ -117,7 +117,7 @@ function Add-ProtectDevices([string]$Root, [object[]]$NewDevices, [switch]$Seque
         $seen = @{}
         foreach ($device in @($existing + $NewDevices)) {
             if (-not (Same-ProtectNetwork $reference $device)) { throw 'Use a mesma rede autorizada dos aparelhos já cadastrados.' }
-            if ($seen.ContainsKey($device.mac)) { throw 'Esse aparelho já está cadastrado.' }
+            if ($seen.ContainsKey($device.mac)) { throw [InvalidOperationException]::new('Este aparelho já está cadastrado. Selecione-o na lista de aparelhos.') }
             $seen[$device.mac] = $true
             $device
         }
@@ -160,6 +160,7 @@ function Get-ProtectSnapshot([string]$Root, [long]$Now, [string]$InstallationId,
             device = $device.device; name = $device.name; operator = $device.operator; photo = $device.photo
             status = $state; lastDetection = $lastDetection; evidence = $reading.evidence
             absentAfter = $device.absentAfter; missingAt = $missingAt
+            reason = $reading.reason; pendingReason = $reading.pendingReason
         }
     })
     $router = 'unknown'
@@ -168,5 +169,5 @@ function Get-ProtectSnapshot([string]$Root, [long]$Now, [string]$InstallationId,
         if ($eligible) { $router = $snapshot.router }
         $backend = $snapshot.backend
     }
-    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend; access = $access; siteName = $siteName; installationId = $InstallationId }
+    [pscustomobject]@{ fresh = [bool]$fresh; devices = $devices; at = $snapshot.at; router = $router; backend = $backend; rediscovery = $snapshot.rediscovery; access = $access; siteName = $siteName; installationId = $InstallationId }
 }

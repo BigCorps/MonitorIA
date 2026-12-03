@@ -78,9 +78,9 @@ Deno.serve(async (request: Request) => {
   const settings = !configuredScope || configuredScope === "managed" ? await admin.rpc("protect_release_pix_settings") : null;
   const managesReservation = typeof payload?.organization === "string" &&
     settings?.data?.organization_id === payload.organization.toLowerCase();
-  const scopeMode = configuredScope ?? (managesReservation || !previewOrganization ? "managed" : "preview");
-  const generalScope = scopeMode === "general";
+  const scopeMode = configuredScope ?? (settings?.data?.general_enabled === true || managesReservation || !previewOrganization ? "managed" : "preview");
   const managedScope = scopeMode === "managed";
+  const generalScope = scopeMode === "general" || (managedScope && settings?.data?.general_enabled === true);
   const releaseScope = scopeMode === "release" || generalScope || managedScope;
   if (settings?.error) return reply({ error: "protect_pix_config_unavailable" }, 503);
   const authorizedOrganization = managedScope
@@ -142,12 +142,23 @@ Deno.serve(async (request: Request) => {
 
   if (action === "create") {
     const alertsOrg = managedScope
-      ? (settings?.data?.credits_enabled === true ? authorizedOrganization : null)
+      ? (settings?.data?.credits_enabled === true ? (generalScope ? organization : authorizedOrganization) : null)
       : releaseScope
       ? (Deno.env.get("MONITORIA_PROTECT_PIX_RELEASE_CREDITS_ENABLED") === "true" ? (generalScope ? organization : authorizedOrganization) : null)
       : Deno.env.get("MONITORIA_PROTECT_ALERTS_PREVIEW_ORG")?.trim().toLowerCase();
     if (invoice.purpose === "credits" && alertsOrg !== organization) {
       return reply({ error: "credit_checkout_unavailable" }, 403);
+    }
+    if (invoice.purpose === "subscription") {
+      const existing = await loadCharge();
+      if (existing.error) return reply({ error: "charge_unavailable" }, 503);
+      if (!existing.data) {
+        const { data: ready, error } = await admin.rpc("protect_pix_order_equipment_ready", {
+          p_org: organization, p_order: order,
+        });
+        if (error) return reply({ error: "charge_unavailable" }, 503);
+        if (ready !== true) return reply({ status: "equipment_required" });
+      }
     }
     const { data: claimed, error } = await admin.rpc("protect_claim_pix_charge", {
       p_order: order, p_org: organization, p_actor: actor,

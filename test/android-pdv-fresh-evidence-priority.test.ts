@@ -37,3 +37,20 @@ test("fresh capture takes priority over historical retries, including when old r
  assert.deepEqual(selectPdvRecoveryCandidates([old,current],false,starts,false),[old,current]);
  assert.deepEqual(selectPdvRecoveryCandidates([current],true,{},false),[current]);
 });
+
+test("a fresh sale takes priority over 120 historical jobs; only one old part is admitted",()=>{
+ const starts={cam:"2026-11-29T23:04:18Z"};
+ const history=Array.from({length:120},(_,index)=>({
+   id:`old-${index}`,camera_id:"cam",requested_end_at:"2026-11-29T22:58:16Z",
+ }));
+ const current={id:"new-sale",camera_id:"cam",requested_end_at:"2026-11-29T23:10:00Z"};
+ for(const version of ["0.2.23-private","0.2.24-private"]){
+  assert.deepEqual(selectPdvRecoveryCandidates([...history,current],true,starts,true),[current],version);
+  assert.deepEqual(selectPdvRecoveryCandidates(history,true,starts,true),history.slice(0,1),version);
+ }
+ const route=readFileSync("app/api/agent/pdv/sale-clips/pending/route.ts","utf8");
+ assert.match(route,/if\(pdvAndroid\)after\(maintainClaims\)/);
+ assert.match(route,/\.eq\("status","claimed"\)\.lt\("lease_expires_at",nowIso\)/);
+ const offlineRepair=readFileSync("src/pdv-legal/sale-clip-reconciliation.ts","utf8");
+ assert.match(offlineRepair,/expired\(\)\.eq\("status","claimed"\)\.lt\("lease_expires_at",nowIso\)/);
+});

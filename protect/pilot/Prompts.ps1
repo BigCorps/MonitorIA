@@ -49,7 +49,7 @@ function Read-Host([string]$Prompt) {
     $dialog.CancelButton = $cancel
     $dialog.Controls.Add($cancel)
     try {
-        if ($dialog.ShowDialog() -ne 'OK') { throw 'Identificação cancelada.' }
+        if ($dialog.ShowDialog() -ne 'OK') { throw [OperationCanceledException]::new('Identificação cancelada.') }
         return $inputField.Text
     } finally {
         $logo.Image.Dispose()
@@ -69,7 +69,7 @@ function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
     $instructions.SetBounds(16, 16, 510, 42)
     $instructions.Text = 'Marque os aparelhos que deseja proteger. O fabricante é uma sugestão. Para confirmar um aparelho específico, use a identificação assistida.'
     if ($Batch) {
-        $instructions.Text = 'Confira os aparelhos que saíram e voltaram à rede. Todos estão marcados. Desmarque os que não deseja cadastrar.'
+        $instructions.Text = 'Confira os aparelhos que saíram e voltaram à rede. Marque somente os aparelhos que você reconhece.'
     }
     $dialog.Controls.Add($instructions)
     $list = [Windows.Forms.CheckedListBox]::new()
@@ -79,7 +79,8 @@ function Select-ProtectCandidates([object[]]$Choices, [switch]$Batch) {
         $maker = $Choices[$i].maker
         $label = if ($maker) { "Aparelho sugerido · $maker" } else { 'Aparelho desconhecido' }
         if ($Batch -and -not $maker) { $label = 'Aparelho confirmado · fabricante desconhecido' }
-        $null = $list.Items.Add(("{0}. {1}" -f ($i + 1), $label), [bool]$Batch)
+        if (-not $Batch) { $label += ' · identificador final ' + ($Choices[$i].id -replace '^.*-(..)-(..)$', '$1$2') }
+        $null = $list.Items.Add(("{0}. {1}" -f ($i + 1), $label), $false)
     }
     $dialog.Controls.Add($list)
     $add = [Windows.Forms.Button]::new()

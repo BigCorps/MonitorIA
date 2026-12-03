@@ -14,11 +14,14 @@ export type SupportEmbed = {
 export const SUPPORT_SCRIPT = "https://www.minhai.app/bigcorps-support-embed.js";
 const SCRIPT_ID = "monitoria-bigcorps-support-script";
 
-export function supportOptions(pathname: string, hostname: string): SupportOptions | null {
+export function supportOptions(pathname: string, hostname: string, search = ""): SupportOptions | null {
   const marketing = pathname === "/" || pathname === "/vip/landing";
   const help = pathname === "/dashboard/support" || pathname === "/vip/dashboard/support";
   const onboarding = pathname === "/onboarding" || pathname.startsWith("/dashboard");
-  if (!marketing && !help && !onboarding) return null;
+  const next = new URLSearchParams(search).get("next")?.split(/[?#]/, 1)[0];
+  const protectLogin = pathname === "/login" && ["/protect/start", "/protect/central", "/dashboard/protect"].some(path => path === next);
+  const protect = pathname === "/protect" || pathname.startsWith("/protect/") || protectLogin;
+  if (!marketing && !help && !onboarding && !protect) return null;
   const vip = hostname.toLowerCase() === "vip.monitoria.cam" || pathname.startsWith("/vip/");
   return { product: "monitoria", variant: vip ? "vip" : "standard", mode: help ? "manual" : "floating", color: vip ? "#D4AF37" : "#58E2C7" };
 }

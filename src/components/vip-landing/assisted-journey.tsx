@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { ANALYTICS_CONSENT_STORAGE_KEY } from "@/src/lib/analytics";
 import type { VipAssistSection } from "@/src/vip/assisted";
 
 declare global {
@@ -48,7 +49,9 @@ export function AssistedJourneyTracker({
     let attempts = 0;
     const identify = () => {
       attempts += 1;
-      if (typeof window.clarity === "function") {
+      let granted = false;
+      try { granted = localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === "granted"; } catch { /* no consent */ }
+      if (granted && typeof window.clarity === "function") {
         let sessionId = "";
         try {
           sessionId = window.sessionStorage.getItem("monitoria-vip-clarity-session") ?? "";
@@ -69,6 +72,8 @@ export function AssistedJourneyTracker({
     };
 
     identify();
+    const onConsent = () => { if (!identified) identify(); };
+    window.addEventListener("monitoria:measurement-consent", onConsent);
     const clarityTimer = window.setInterval(() => {
       if (identified || attempts >= 30) {
         window.clearInterval(clarityTimer);
@@ -94,7 +99,9 @@ export function AssistedJourneyTracker({
         if (!match || lastSection.current === match.section) return;
         lastSection.current = match.section;
         void report(match.section, "section");
-        window.clarity?.("event", `vip_section_${match.section}`);
+        try {
+          if (localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === "granted") window.clarity?.("event", `vip_section_${match.section}`);
+        } catch { /* no consent */ }
       },
       { threshold: [0.35, 0.55, 0.75], rootMargin: "-15% 0px -35% 0px" },
     );
@@ -106,6 +113,7 @@ export function AssistedJourneyTracker({
 
     return () => {
       observer.disconnect();
+      window.removeEventListener("monitoria:measurement-consent", onConsent);
       window.clearInterval(clarityTimer);
       window.clearInterval(heartbeatTimer);
     };

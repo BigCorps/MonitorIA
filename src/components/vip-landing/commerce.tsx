@@ -1,24 +1,15 @@
-import type { VipPlanCatalogEntry } from "@/src/vip/types";
 import {
   vipAssistantExamples,
   vipAssistantIncludes,
   vipBoundaries,
   vipFaq,
-  vipPlanPositioning,
+  vipSolutionProfiles,
+  vipQuoteUrl,
   vipTrialFacts,
 } from "@/src/lib/vip-landing-content";
 import { requestVipContactAction } from "@/app/vip/landing/actions";
 import styles from "@/src/components/landing/landing.module.css";
 import vip from "@/app/vip/landing/vip-landing.module.css";
-
-function brl(cents: number) {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(cents / 100);
-}
 
 function first(value: string | string[] | undefined) {
   return typeof value === "string" ? value : null;
@@ -86,87 +77,36 @@ export function VipAssistant() {
   );
 }
 
-export function VipPlans({
-  plans,
-}: {
-  plans: VipPlanCatalogEntry[];
-}) {
+export function VipSolutions() {
   return (
-    <section
-      className={`${styles.section} ${vip.vipSection}`}
-      id="planos"
-    >
+    <section className={`${styles.section} ${vip.vipSection}`} id="planos">
       <div className={`${styles.container} ${styles.recede}`}>
         <div className={`${styles.sectionHead} ${styles.wipe}`}>
           <p className={`${styles.eyebrow} ${vip.eyebrow}`}>
             <span className={styles.eyebrowTime}>—</span>
-            <span>Pacotes VIP</span>
+            <span>Soluções empresariais</span>
           </p>
-          <h2 className={styles.h2}>
-            Um contrato por Projeto. Capacidade para crescer sem transformar
-            cada câmera em uma assinatura separada.
-          </h2>
+          <h2 className={styles.h2}>Cada operação é única. Sua solução também.</h2>
           <p className={styles.lede}>
-            Todas as câmeras VIP trabalham no modo Detalhado. O pacote
-            define a capacidade incluída e o valor de cada câmera excedente.
+            Desenvolvemos uma proposta de acordo com a estrutura, os objetivos e as necessidades da sua empresa.
+            Todas as câmeras VIP trabalham no modo Detalhado.
           </p>
-          <p className={styles.scaleNote}>Após proposta e aceite, pague por Pix ou cartão de crédito. Sem cobrança automática no cartão.</p>
         </div>
 
         <div className={`${styles.planGrid} ${styles.stagger}`}>
-          {plans.map((plan) => {
-            const positioning = vipPlanPositioning[plan.code];
-
-            return (
-              <article
-                className={`${styles.planCard} ${vip.planCard} ${
-                  plan.code === "vip50" ? vip.featuredPlan : ""
-                }`}
-                key={plan.code}
-              >
-                <span className={`${styles.planCode} ${vip.planCode}`}>
-                  {positioning.badge}
-                </span>
-                <h3 className={styles.planName}>
-                  {plan.displayName.replace("MonitorIA ", "")}
-                </h3>
-
-                <p className={styles.planPrice}>
-                  <b className={`${styles.mono} ${vip.goldText}`}>
-                    {brl(plan.monthlyAmountCents)}
-                  </b>
-                  <span>/ mês</span>
-                </p>
-
-                <p className={styles.planSummary}>
-                  {positioning.summary}
-                </p>
-
-                <ul className={styles.planSpecs}>
-                  <li>
-                    {positioning.idealFor}
-                    <span>Todas em modo Intensive</span>
-                  </li>
-                  <li>
-                    {brl(plan.annualAmountCents)} no anual
-                    <span>Base anual pré-paga</span>
-                  </li>
-                  <li>
-                    {brl(plan.excessCameraMonthlyCents)} por excedente
-                    <span>Valor mensal por câmera acima do pacote</span>
-                  </li>
-                </ul>
-
-                <a
-                  className={`${styles.btn} ${vip.planButton}`}
-                  href="#contato"
-                  data-vip-event={`plan_${plan.code}`}
-                >
-                  Avaliar este pacote
-                </a>
-              </article>
-            );
-          })}
+          {vipSolutionProfiles.map((profile) => (
+            <article className={`${styles.planCard} ${vip.planCard}`} key={profile.title}>
+              <span className={`${styles.planCode} ${vip.planCode}`}>{profile.badge}</span>
+              <h3 className={styles.planName}>{profile.title}</h3>
+              <p className={styles.planSummary}>{profile.summary}</p>
+            </article>
+          ))}
+        </div>
+        <div className={`${styles.centeredActions} ${styles.spacedActions}`}>
+          <a className={`${styles.btn} ${vip.goldButton}`} href={vipQuoteUrl}
+            target="_blank" rel="noopener noreferrer" data-vip-event="quote_whatsapp">
+            Consultar
+          </a>
         </div>
 
         <div className={`${styles.includes} ${styles.reveal} ${vip.includes}`}>
@@ -184,9 +124,7 @@ export function VipPlans({
         </div>
 
         <p className={`${styles.scaleNote} ${vip.planNote}`}>
-          O especialista compara o tamanho da operação com os pacotes antes da
-          proposta. O sistema pode sugerir uma faixa mais econômica, mas nunca
-          troca seu pacote silenciosamente.
+          Avaliação individual, implantação acompanhada e proposta sem compromisso de contratação.
         </p>
       </div>
     </section>
@@ -297,7 +235,7 @@ export function VipTrial() {
           </div>
 
           <div>
-            <div className={styles.actions}>
+            <div className={styles.centeredActions}>
               <a
                 className={`${styles.btn} ${vip.goldButton}`}
                 href="#contato"
@@ -306,7 +244,7 @@ export function VipTrial() {
                 Solicitar avaliação VIP
               </a>
             </div>
-            <p className={styles.trialNote}>
+            <p className={`${styles.trialNote} ${styles.centeredActionNote}`}>
               O formulário não cria conta e não inicia relógio. Primeiro o
               especialista valida se o cenário faz sentido para o VIP.
             </p>

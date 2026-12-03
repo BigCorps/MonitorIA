@@ -76,13 +76,19 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   }
   // When an offline Agent never polls again, show an explicit missing-source
   // state rather than leaving requests silently pending indefinitely.
+  const nowIso=new Date(now).toISOString(),cutoff=new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString();
   for(const binding of bindings){
-   const expired=await admin.from("pdv_sale_clips").update({
-    status:"unavailable",error_code:"source_expired_before_capture",updated_at:new Date(now).toISOString(),
+   const expired=()=>admin.from("pdv_sale_clips").update({
+    status:"unavailable",claim_token:null,lease_expires_at:null,
+    error_code:"source_expired_before_capture",updated_at:nowIso,
    }).eq("organization_id",org).eq("agent_id",binding.agentId).eq("camera_id",binding.cameraId)
      .eq("zone_id",binding.zoneId).eq("branch_code",binding.branchCode).eq("terminal_id",binding.terminalId)
-     .in("status",["pending","retry"]).lt("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString());
-   if(expired.error)return {status:"unavailable",planned:rows.length,inserted};
+     .lt("requested_start_at",cutoff);
+   const results=await Promise.all([
+    expired().in("status",["pending","retry"]).abortSignal(AbortSignal.timeout(4000)),
+    expired().eq("status","claimed").lt("lease_expires_at",nowIso).abortSignal(AbortSignal.timeout(4000)),
+   ]);
+   if(results.some(result=>result.error))return {status:"unavailable",planned:rows.length,inserted};
   }
   return {status:"ok",planned:rows.length,inserted};
  }catch{return unavailable;}
