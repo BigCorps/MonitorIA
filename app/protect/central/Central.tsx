@@ -14,6 +14,7 @@ import { protectInstallationEnabled } from "@/src/protect/installation";
 import { protectInstaller, protectProductionEnabled } from "@/src/protect/release";
 import { protectEntryDestination } from "@/src/protect/entry";
 import { PairingForm } from "./PairingForm";
+import { ProtectChoiceCards } from "./ProtectChoiceCards";
 import { DeviceActions } from "./DeviceActions";
 import { CurrentProtectStatus, LiveInventory, ProtectTimeLeft, ProtectValidUntil, ProtectRealtimeStatus } from "./LiveInventory";
 import { protectAccount, protectMoney, protectPlans } from "../commercial";
@@ -403,17 +404,17 @@ export default async function ProtectCentral({
         <h2>Planos por estabelecimento</h2>
         {onboarding && hasRegisteredEquipment && !order && <p className={styles.notice}>Você pode ativar a proteção agora e configurar os avisos depois. <Link href={alertsHref}>Configurar avisos agora (opcional)</Link>.</p>}
         {purchasableSites.length ? <>
-          <form action={createProtectOrder} data-protect-editing>
+          <form action={createProtectOrder} data-protect-editing className={styles.protectOrderForm}>
             <input type="hidden" name="request_id" value={randomUUID()} />
             <input type="hidden" name="organization_id" value={organizationId} />
-            <div className={styles.grid}>
+            <div className={styles.protectSitePlans}>
               {purchasableSites.map(site => {
                 const subscription = activeBySite.get(site.id);
                 const paidUntil = subscription ? new Date(subscription.paid_until) : null;
                 const validity = paidUntil ? new Intl.DateTimeFormat("pt-BR", {
                   dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
                 }).format(paidUntil) : null;
-                return <article className={styles.card} key={site.id}>
+                return <article className={`${styles.card} ${styles.protectSitePlan}`} key={site.id}>
                   <h3>{site.name}</h3>
                   <p>{paidUntil ? <ProtectValidUntil until={paidUntil.getTime()} expired={<>Vencida em {validity}</>}>
                     Ativa até {validity} · restam <ProtectTimeLeft until={paidUntil.getTime()}/>
@@ -421,18 +422,20 @@ export default async function ProtectCentral({
                   {subscription && <p><strong>Plano {subscription.plan === "annual" ? "anual" : "mensal"}</strong> · {protectMoney(protectPlans[subscription.plan === "annual" ? "annual" : "monthly"].cents)}</p>}
                   {canManage && <details open={!subscription || onboarding} className={styles.renewal}>
                     <summary>{subscription ? "Renovar assinatura" : "Escolher plano"}</summary>
-                    <label className={styles.field}>
-                    {subscription ? "Plano para renovação" : "Plano desejado"}
-                    <select name={"plan:" + site.id} defaultValue="">
-                      <option value="">{subscription ? "Selecione para renovar" : "Selecione um plano"}</option>
-                      {Object.entries(protectPlans).map(([key, plan]) =>
-                        <option key={key} value={key}>{plan.title} · {protectMoney(plan.cents)}</option>)}
-                    </select>
-                  </label></details>}
+                    <ProtectChoiceCards
+                      name={"plan:" + site.id}
+                      legend={subscription ? "Plano para renovação" : "Escolha o plano para este estabelecimento"}
+                      options={Object.entries(protectPlans).map(([key, plan]) => ({
+                        value: key, title: plan.title, price: protectMoney(plan.cents), detail: plan.unit + " · por estabelecimento",
+                      }))}
+                      allowNone
+                      noneLabel={subscription ? "Não renovar agora" : "Não incluir neste pedido"}
+                    />
+                  </details>}
                 </article>;
               })}
             </div>
-            {canManage && <button className={styles.primary} type="submit">{onboarding ? "Continuar para pagamento" : "Gerar pedido dos planos selecionados"}</button>}
+            {canManage && <div className={styles.protectOrderActions}><button className={styles.primary} type="submit">{onboarding ? "Continuar para pagamento" : "Gerar pedido dos planos selecionados"}</button></div>}
           </form>
         </> : <p>Cadastre pelo menos um aparelho no aplicativo para escolher o plano deste estabelecimento.</p>}
       </section>}
@@ -561,15 +564,13 @@ export default async function ProtectCentral({
           })}
         </div>
         {!onboarding && (alerts[3].error ? <p>Saldo temporariamente indisponível.</p> : <p><strong>{alerts[3].data ?? 0} créditos disponíveis</strong> para SMS e WhatsApp. A franquia de 90 créditos é renovada no início de cada mês com a assinatura ativa. Uma recusa do provedor libera o crédito.</p>)}
-        {canManage && enabledAlertChannels.some(channel => channel !== "push") && !!alerts[4]?.data?.length && Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <form action={buyProtectNotificationCredits}>
+        {canManage && enabledAlertChannels.some(channel => channel !== "push") && !!alerts[4]?.data?.length && Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <form action={buyProtectNotificationCredits} data-protect-editing className={styles.protectCreditForm}>
           <input name="organization_id" type="hidden" value={organizationId} />
           <input name="site_id" type="hidden" value={alertSite.id} />
           <input name="request_id" type="hidden" value={randomUUID()} />
-          <label className={styles.field}>Pacote de créditos
-            <select name="pack">{alerts[4].data.map(pack => <option key={pack.code} value={pack.code}>
-              {pack.configuration.interactions} créditos · {protectMoney(pack.amount_cents)}
-            </option>)}</select>
-          </label>
+          <ProtectChoiceCards name="pack" legend="Escolha um pacote de créditos" options={alerts[4].data.map(pack => ({
+            value: pack.code, title: pack.configuration.interactions + " créditos", price: protectMoney(pack.amount_cents), detail: "SMS e WhatsApp",
+          }))} defaultValue={alerts[4].data[0].code} />
           <button className={styles.primary} type="submit">Comprar créditos por Pix</button>
         </form>}
         </>}

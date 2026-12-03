@@ -254,3 +254,37 @@
 .pixCheckAction { display: flex; justify-content: flex-end; margin-top: 12px; }
 .pixCheckAction button { width: min(100%, 360px); margin: 0; }
 @media (max-width: 700px) { .pixCheckAction button { width: 100%; } }
+
+/* Protect uses the same visual plan-button language as Standard billing. */
+.protectOrderForm,.protectCreditForm{display:grid;gap:16px}
+.protectSitePlans{display:grid;gap:16px}
+.protectSitePlan{padding:clamp(18px,3vw,28px);min-width:0;border-color:#e0e7ef;box-shadow:0 12px 34px rgba(15,31,52,.05)}
+.protectSitePlan h3{margin:0 0 10px;color:#17243a}
+.choiceFieldset{border:0;padding:0;margin:14px 0 0;min-width:0}
+.choiceFieldset legend{font-size:13px;font-weight:800;color:#43546a;margin-bottom:10px;padding:0}
+.choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.choiceLabel{position:relative;display:block;min-width:0;cursor:pointer}
+.choiceInput{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.choiceCard{display:flex;flex-direction:column;gap:7px;height:100%;box-sizing:border-box;padding:18px;text-align:left;min-height:155px;transition:background .16s,border-color .16s,box-shadow .16s}
+.choiceTop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.choiceCard .choiceTop strong{font-size:15px;color:#25364e}
+.choiceCard .choicePrice{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.03em;color:#17243a}
+.choiceCard small{font-size:12px;line-height:1.45;color:#64758a;margin:0}
+.choiceMark{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;border:1px solid #b9c7d3;background:#fff;flex-shrink:0;box-sizing:border-box}
+.choiceInput:checked+.choiceCard,.choiceInput:checked+.choiceNoneCard{border-color:#23a975;background:#ecfaf4;color:#126d4e;box-shadow:0 0 0 1px #23a975}
+.choiceInput:checked+.choiceCard .choicePrice{color:#126d4e}
+.choiceInput:checked+span .choiceMark{border-color:#15845d;background:#15845d}
+.choiceInput:checked+span .choiceMark::after{content:"✓";font-size:12px;font-weight:900;color:#fff}
+.choiceInput:focus-visible+span{outline:3px solid #076452;outline-offset:3px}
+.choiceLabel:hover .choiceCard,.choiceLabel:hover .choiceNoneCard{border-color:#23a975}
+.choiceAction{display:block;margin-top:auto;padding:8px 12px;text-align:center;border:1px solid #dce4ed;border-radius:9px;font-size:12px;font-weight:800;background:#fff;color:#43546a}
+.choiceSelected{display:none}
+.choiceInput:checked+.choiceCard .choiceAction{background:#15845d;border-color:#15845d;color:white}
+.choiceInput:checked+.choiceCard .choiceSelected{display:inline}
+.choiceInput:checked+.choiceCard .choiceSelect{display:none}
+.choiceNone{grid-column:1/-1}
+.choiceNoneCard{display:flex;align-items:center;gap:10px;border:1px dashed #c4ced9;border-radius:10px;padding:10px 13px;color:#64758a;font-size:12px;font-weight:700;background:white}
+.protectOrderActions{display:flex;justify-content:flex-end}
+.protectOrderActions button,.protectCreditForm>button{margin:0;min-height:44px}
+.protectCreditForm>button{justify-self:end}
+@media(max-width:600px){.choiceGrid{grid-template-columns:1fr}.protectOrderActions button,.protectCreditForm>button{width:100%}.protectCreditForm>button{justify-self:stretch}}

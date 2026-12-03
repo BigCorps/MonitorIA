@@ -27,7 +27,7 @@ export function TutorialVideo({ product, compact = false }: { product: TutorialP
   return (
     <section className={`${styles.tutorial} ${compact ? styles.compact : ""}`} aria-label={video.title}>
       <div className={styles.heading}>
-        <span>VEJA NA PRÁTICA</span>
+        <span>{product === "standard" ? "Apresentação" : "VEJA NA PRÁTICA"}</span>
         <h2>{video.title}</h2>
         <p>{video.description}</p>
       </div>
@@ -37,7 +37,7 @@ export function TutorialVideo({ product, compact = false }: { product: TutorialP
             <iframe
               key={videoId}
               src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&playsinline=1`}
-              title={video.title}
+              title={product === "standard" ? "Apresentação da MonitorIA" : "Como instalar a MonitorIA Protect"}
               loading="lazy"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               referrerPolicy="strict-origin-when-cross-origin"
@@ -47,7 +47,7 @@ export function TutorialVideo({ product, compact = false }: { product: TutorialP
             <button type="button" className={styles.cover} onClick={play} aria-label={"Reproduzir: " + video.title}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/favicon.svg" alt="" width={62} height={62}/>
-              <span className={styles.coverText}><strong>Assista ao passo a passo</strong><small>{product === "protect" ? "MonitorIA Protect" : "MonitorIA Standard"}</small></span>
+              <span className={styles.coverText}><strong>{product === "standard" ? "Assista à apresentação" : "Assista ao passo a passo"}</strong><small>{product === "protect" ? "MonitorIA Protect" : "MonitorIA Standard"}</small></span>
               <span className={styles.play} aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M8 5v14l12-7z"/></svg></span>
             </button>
           )}
