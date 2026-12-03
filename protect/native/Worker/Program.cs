@@ -6,22 +6,22 @@ using MonitorIA.Protect.Worker;
 
 // Development entry point. No service, scheduled task, autostart or installer.
 // Never accept a credential, arbitrary root or API URL via command line.
-if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise")) return 2;
+if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise" or "--logon")) return 2;
 if (!OperatingSystem.IsWindows()) return 2;
 
 var initialize = args[0] == "--initialize";
 var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 if (string.IsNullOrWhiteSpace(localAppData)) return 2;
 var root = Path.Combine(localAppData, "MonitorIAProtect");
-if(args[0]=="--supervise")
+if(args[0] is "--supervise" or "--logon")
 {
-    try{return await WorkerSupervisor.RunAsync(root,localAppData);}
+    try{return await WorkerSupervisor.RunAsync(root,localAppData,args[0]=="--logon");}
     catch(Exception){Console.Error.WriteLine("Não foi possível supervisionar a proteção. Confira a configuração.");return 6;}
 }
 if(args[0]=="--stop")
 {
-    using var stopDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    try{return await WorkerSupervisor.StopAsync(root,stopDeadline.Token);}
+    using var stopDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(40));
+    try{LoginStartup.Disable(root);return await WorkerSupervisor.StopAsync(root,stopDeadline.Token);}
     catch(Exception){Console.Error.WriteLine("Não foi possível confirmar o encerramento.");return 5;}
 }
 using var cancellation = new CancellationTokenSource();

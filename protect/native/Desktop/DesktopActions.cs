@@ -45,7 +45,7 @@ internal static class DesktopActions
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory
         }) ?? throw new InvalidOperationException("worker_stop_failed");
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         await stop.WaitForExitAsync(deadline.Token);
         if (stop.ExitCode != 0) throw new IOException("worker_stop_not_confirmed");
     }
@@ -125,6 +125,20 @@ internal static class DesktopActions
         using var client=new CommercialClient(binding.Api);
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,WindowsCredentialCodec.Unprotect,deadline.Token);
+        LoginStartup.Disable(Root);
+    }
+    public static bool StartupConfigured()
+    {
+        try{return HasAdoption()&&LoginStartup.Registered()&&StartupConsent.Matches(Root,LocalBinding.ReadRoot(Root));}
+        catch(Exception){return false;}
+    }
+    public static void SetStartup(bool enabled)
+    {
+        if(!enabled){LoginStartup.Disable(Root);return;}
+        using var owner=OpenMaintenance();
+        var binding=LocalBinding.Read(owner);
+        if(File.Exists(Path.Combine(Root,"native-demo-pending.json")))throw new InvalidDataException("demo_recovery_required");
+        LoginStartup.Enable(owner,binding);
     }
     public static void OpenCentral()
     {

@@ -14,7 +14,7 @@ internal sealed class MainWindow : Form
     private readonly Button pairButton;
     private readonly Button startButton;
     private readonly Button stopButton;
-    private readonly Button autoButton, disconnectButton, diagnosticButton, resetButton, demoButton;
+    private readonly Button autoButton, disconnectButton, diagnosticButton, resetButton, demoButton, startupButton;
     private readonly ContextMenuStrip deviceMenu = new();
     private bool actionRunning;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
@@ -79,7 +79,7 @@ internal sealed class MainWindow : Form
             MessageBox.Show(this,"Inicialização solicitada. Aguarde a confirmação do monitoramento na janela.","MonitorIA Protect");
         });
         stopButton=ActionButton("Parar"); stopButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
-            if(MessageBox.Show(this,"Ao parar, a proteção ficará indisponível. Deseja continuar?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(MessageBox.Show(this,"Ao parar, a proteção ficará indisponível e a inicialização automática será desativada. Deseja continuar?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             await DesktopActions.StopAsync();
             MessageBox.Show(this,"Monitoramento encerrado.","MonitorIA Protect");
         });
@@ -100,6 +100,9 @@ internal sealed class MainWindow : Form
         demoButton=ActionButton("Testar proteção",true);
         demoButton.Click+=async(_,_)=>await RunActionAsync(RunDemo);
         actions.Controls.Add(demoButton);
+        startupButton=ActionButton("Iniciar com Windows");
+        startupButton.Click+=async(_,_)=>await RunActionAsync(ChangeStartup);
+        actions.Controls.Add(startupButton);
         Add(content,actions);
         Add(content,new Label { Text = "Interface em homologação. Pare o monitoramento antes de identificar novos aparelhos; os já cadastrados podem ser editados com a proteção ativa.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
         var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
@@ -167,7 +170,7 @@ internal sealed class MainWindow : Form
     }
     private void UpdateActions()
     {
-        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=demoButton.Enabled=false;return;}
+        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=demoButton.Enabled=startupButton.Enabled=false;return;}
         diagnosticButton.Enabled=true;
         pairButton.Enabled=DesktopActions.CanOfferFirstPair();
         startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=resetButton.Enabled=DesktopActions.HasAdoption();
@@ -175,6 +178,17 @@ internal sealed class MainWindow : Form
         tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
         tooltips.SetToolTip(stopButton,"Parar o monitoramento");
         UpdateDemo();
+        startupButton.Enabled=DesktopActions.HasAdoption();
+        startupButton.Text=DesktopActions.StartupConfigured()?"Desativar início com Windows":"Iniciar com Windows";
+    }
+    private async Task ChangeStartup()
+    {
+        var enable=!DesktopActions.StartupConfigured();
+        var message=enable?"Deseja permitir que a MonitorIA Protect inicie automaticamente quando você entrar no Windows? Pare o monitoramento antes de alterar esta configuração. A proteção continuará dependendo da rede e da autorização da Central. Você pode desativar esta opção aqui ou nas configurações de inicialização do Windows.":
+            "Deseja desativar a inicialização automática nos próximos logins? O monitoramento atual não será interrompido.";
+        if(MessageBox.Show(this,message,"Inicialização com Windows",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        await Task.Run(()=>DesktopActions.SetStartup(enable));
+        MessageBox.Show(this,enable?"Preferência de inicialização configurada. O Windows pode controlar ou atrasar a execução.":"Inicialização automática desativada.","MonitorIA Protect");
     }
     private void UpdateDemo()
     {

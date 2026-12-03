@@ -69,6 +69,7 @@ Console.Error.WriteLine($"PASS: {await ResetTests.RunAsync()} revoked configurat
 Console.Error.WriteLine($"PASS: {await DemoLifecycleTests.RunAsync()} demo lifecycle assertions.");
 Console.Error.WriteLine($"PASS: {RecoveryTests.Run()} recovery and maintenance assertions.");
 Console.Error.WriteLine($"PASS: {WatchdogTests.Run()} watchdog assertions.");
+Console.Error.WriteLine($"PASS: {StartupTests.Run()} startup consent assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {

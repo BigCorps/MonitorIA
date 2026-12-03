@@ -9,7 +9,7 @@ internal static class WorkerSupervisor
 {
     private static string Pipe => WorkerControl.CurrentUserPipeName()+"-supervisor";
 
-    public static async Task<int> RunAsync(string root,string localAppData)
+    public static async Task<int> RunAsync(string root,string localAppData,bool logon)
     {
         MonitorIA.Protect.Windows.LegacyCutoverGuard.Verify(localAppData);
         using var exclusive=MonitorOwnership.AcquireSupervisor(root);
@@ -18,6 +18,7 @@ internal static class WorkerSupervisor
         {
             expected=LocalBinding.Read(owner);
             Verify(root,expected,owner);
+            if(logon&&(!LoginStartup.Registered()||!StartupConsent.Matches(root,expected)))return 0;
         }
         using var stop=new CancellationTokenSource();
         var listen=Listen(stop);
@@ -27,7 +28,11 @@ internal static class WorkerSupervisor
             while(!stop.IsCancellationRequested)
             {
                 MonitorIA.Protect.Windows.LegacyCutoverGuard.Verify(localAppData);
-                using(var owner=MonitorOwnership.Acquire(root))Verify(root,expected,owner);
+                using(var owner=MonitorOwnership.Acquire(root))
+                {
+                    Verify(root,expected,owner);
+                    if(logon&&!StartupConsent.Matches(root,expected))return 0;
+                }
                 stop.Token.ThrowIfCancellationRequested();
                 var executable=Path.Combine(AppContext.BaseDirectory,"ProtectWorker.exe");
                 using var child=Process.Start(new ProcessStartInfo(executable,"--run")
