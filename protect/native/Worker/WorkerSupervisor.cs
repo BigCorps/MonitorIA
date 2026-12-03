@@ -108,9 +108,10 @@ internal static class WorkerSupervisor
             try
             {
                 await WorkerControl.RequestStopAsync(WorkerControl.CurrentUserPipeName(),deadline.Token);
-                await child.WaitForExitAsync(deadline.Token);
             }
             catch(Exception ex) when(ex is IOException or OperationCanceledException){}
+            try{await child.WaitForExitAsync(deadline.Token);}
+            catch(OperationCanceledException) when(deadline.IsCancellationRequested){}
         }
         // Last resort only for the exact spawned child and only after
         // cooperative shutdown failed. Never terminate another process/tree.
