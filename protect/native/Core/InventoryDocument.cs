@@ -40,7 +40,7 @@ public sealed class InventoryDocument
         ip.AddressFamily == AddressFamily.InterNetwork && ip.ToString() == value;
 
     private static bool SameNetwork(JsonObject a, JsonObject b) =>
-        a["index"]!.GetValue<uint>() == b["index"]!.GetValue<uint>() &&
+        a["index"]!.GetValue<int>() == b["index"]!.GetValue<int>() &&
         a["prefix"]!.GetValue<int>() == b["prefix"]!.GetValue<int>() &&
         StringField(a, "ip") == StringField(b, "ip") &&
         StringField(a, "gateway") == StringField(b, "gateway") &&
@@ -63,7 +63,7 @@ public sealed class InventoryDocument
                 !ValidMac(StringField(device, "gatewayMac")) ||
                 !Ipv4(StringField(device, "ip")) || !Ipv4(StringField(device, "gateway")) ||
                 !Ipv4(StringField(device, "lastIp")) ||
-                device["index"]?.GetValue<uint>() is not > 0 ||
+                device["index"]?.GetValue<int>() is not > 0 ||
                 device["prefix"]?.GetValue<int>() is not (>= 24 and <= 30) ||
                 device["absentAfter"]?.GetValue<int>() is not (>= 60 and <= 900))
                 throw new InvalidDataException("invalid_or_duplicate_device");

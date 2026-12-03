@@ -77,7 +77,7 @@ internal static class InventoryLeaseTests
         var setup = CommercialLease.FromReply(id, site, id, site, "Loja", "setup", null, null, 100);
         Check(!setup.IsActive(100), "setup not authorized");
         var lease = CommercialLease.FromReply(id, site, id, site, "Loja", "monitoring", start, start.AddMinutes(3), 100);
-        Check(lease.End == 280 && lease.IsActive(279.99) && !lease.IsActive(280), "expiration and request latency");
+        Check(lease.End == 280 && !lease.IsActive(99) && lease.IsActive(279.99) && !lease.IsActive(280), "expiration and request latency");
         Check(CommercialLease.FromReply(id, site, id, site, "Loja", "monitoring", start, start.AddMinutes(20), 100).End == 400, "five minute cap");
         Check(!CommercialLease.FromReply(id, site, id, site, "Loja", "monitoring", start, start.AddSeconds(-1), 100).IsActive(100), "expired server lease");
         Reject(() => CommercialLease.FromReply(id, site, Guid.NewGuid(), site, "Loja", "monitoring", start, start.AddMinutes(3), 100), "wrong installation");
