@@ -6,7 +6,7 @@ public static class DeviceManagement
         int? threshold=null,long? pausedUntil=null,string? photo=null,bool remove=false)
     {
         if(!inventory.Complete||id==Guid.Empty)throw new InvalidDataException("invalid_device_edit");
-        if(name is not null&&name.Trim().Length is <1 or >80||op is not null&&op.Trim().Length>80||
+        if((name is not null&&(name.Trim().Length is <1 or >80))||(op is not null&&op.Trim().Length>80)||
             threshold is <60 or >900||pausedUntil is <0 or >SyncProtocol.MaxEpoch)
             throw new InvalidDataException("invalid_device_values");
         var copy=inventory.Copy();

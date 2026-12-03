@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../Windows/MonitorIA.Protect.Windows.csproj" />
     <Content Include="../../../store-assets/logo-300x300.png" Link="monitoria-logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../pilot/vendors.csv" Link="vendors.csv" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../installer/monitoria.ico" Link="monitoria.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

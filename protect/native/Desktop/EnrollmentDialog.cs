@@ -100,10 +100,14 @@ internal sealed class EnrollmentDialog : Form
                 candidates=candidates.Where(c=>!c.Id.Equals(authorized.GatewayMac,StringComparison.OrdinalIgnoreCase)).ToArray();
                 found.Items.Clear();
                 int index=0;
-                foreach(var item in candidates)
-                    found.Items.Add(new Choice(item,$"Aparelho encontrado {++index:00} · {item.Address}"),false);
+                var makers=ReadMakers();
+                foreach(var item in candidates.OrderByDescending(x=>makers.ContainsKey(x.Id[..8])).ThenBy(x=>makers.GetValueOrDefault(x.Id[..8])))
+                {
+                    var label=makers.TryGetValue(item.Id[..8],out var maker)?"Aparelho sugerido · "+maker:"Aparelho de fabricante desconhecido";
+                    found.Items.Add(new Choice(item,$"{++index:00}. {label} · identificador final {item.Id[^5..].Replace("-", "")}"),false);
+                }
                 if(candidates.Count==0){status.Text="Nenhum aparelho novo confirmado. Confira a conexão e tente novamente.";candidates=null;return;}
-                status.Text="Selecione os aparelhos que deseja cadastrar.";next.Text="Cadastrar selecionados";return;
+                status.Text="Marque somente os aparelhos que reconhece. O fabricante é uma sugestão; em caso de dúvida, use a identificação por desconexão.";next.Text="Cadastrar selecionados";return;
             }
             var selected=found.CheckedItems.Cast<Choice>().Select(x=>x.Candidate).ToArray();
             if(selected.Length==0){status.Text="Selecione pelo menos um aparelho.";return;}
@@ -116,6 +120,20 @@ internal sealed class EnrollmentDialog : Form
         catch(OperationCanceledException){status.Text="Busca cancelada ou tempo de resposta excedido.";}
         catch(Exception){status.Text="Não foi possível confirmar os aparelhos. Verifique se estão na mesma rede e tente novamente.";candidates=null;found.Items.Clear();next.Text="Buscar aparelhos";}
         finally{busy=false;if(!IsDisposed){next.Enabled=true;network.Enabled=candidates is null;if(shutdown.IsCancellationRequested)Close();}}
+    }
+    private static Dictionary<string,string> ReadMakers()
+    {
+        var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach(var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory,"vendors.csv")).Skip(1))
+            {
+                var fields=line.Split(',',2);
+                if(fields.Length==2&&fields[0].Length==8)result.TryAdd(fields[0],fields[1]);
+            }
+        }
+        catch(IOException){}
+        return result;
     }
     protected override void Dispose(bool disposing){if(disposing)shutdown.Dispose();base.Dispose(disposing);}
 }

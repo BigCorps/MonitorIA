@@ -5,7 +5,7 @@ using MonitorIA.Protect.Core;
 namespace MonitorIA.Protect.Windows;
 public sealed record NetworkChoice(uint Index,string Name,string Source,int Prefix,string Gateway)
 {
-    public override string ToString()=>Name+" · "+Source;
+    public override string ToString()=>Name;
 }
 public static class EnrollmentNetwork
 {
