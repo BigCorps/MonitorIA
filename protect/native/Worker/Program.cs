@@ -4,7 +4,7 @@ using MonitorIA.Protect.Core;
 using MonitorIA.Protect.Windows;
 using MonitorIA.Protect.Worker;
 
-// Development entry point. No service, scheduled task, autostart or installer.
+// Development entry point. No service, scheduled task or installer. Login is explicit opt-in.
 // Never accept a credential, arbitrary root or API URL via command line.
 if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise" or "--logon")) return 2;
 if (!OperatingSystem.IsWindows()) return 2;
@@ -21,7 +21,15 @@ if(args[0] is "--supervise" or "--logon")
 if(args[0]=="--stop")
 {
     using var stopDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(40));
-    try{LoginStartup.Disable(root);return await WorkerSupervisor.StopAsync(root,stopDeadline.Token);}
+    var startupDisabled=true;
+    try{LoginStartup.Disable(root);}
+    catch(Exception){startupDisabled=false;}
+    // A registry failure must never prevent the user's stop request.
+    try
+    {
+        var result=await WorkerSupervisor.StopAsync(root,stopDeadline.Token);
+        return startupDisabled?result:5;
+    }
     catch(Exception){Console.Error.WriteLine("Não foi possível confirmar o encerramento.");return 5;}
 }
 using var cancellation = new CancellationTokenSource();
