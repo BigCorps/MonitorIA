@@ -1,3 +1,4 @@
+import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { protectMoney, protectPlans, requireProtectCommercial } from "./commercial";
@@ -56,6 +57,9 @@ export default function ProtectLanding() {
           </div>
           <ProtectRadar/>
         </div>
+      </section>
+      <section className={`${landing.section} ${landing.sectionDeep}`}>
+        <div className={landing.container}><TutorialVideo product="protect" /></div>
       </section>
       <section id="como-funciona" className={landing.section}>
         <div className={landing.container}>

@@ -1,3 +1,4 @@
+import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import Link from "next/link";
 import { FunctioningGuarantee } from "@/src/components/commerce/functioning-guarantee";
 import { ClarityScript } from "@/src/components/analytics/clarity";
@@ -45,6 +46,9 @@ export default function HomePage() {
 
       <LandingHeader />
       <Hero />
+      <section className={`${styles.section} ${styles.sectionDeep}`}>
+        <div className={styles.container}><TutorialVideo product="standard" /></div>
+      </section>
       <StandardAdvantages />
       <SearchDemonstration experience="standard" />
       {protectCommercialEnabled() && (process.env.VERCEL_ENV !== "production" || protectGeneralEnabled()) && (

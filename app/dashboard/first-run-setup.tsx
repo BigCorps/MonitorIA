@@ -1,3 +1,4 @@
+import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import { IntegrationInstallerBanner } from "./integration-installer-banner";
 import Link from "next/link";
 import type {
@@ -328,6 +329,7 @@ export async function FirstRunSetup({
           </div>
         </header>
 
+        {(phase === "connect" || phase === "discover") && <TutorialVideo product="standard" compact />}
         <IntegrationInstallerBanner />
 
         {message ? <div className="dashboard-message">{message}</div> : null}

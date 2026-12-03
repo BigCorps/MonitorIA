@@ -1,3 +1,4 @@
+import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -435,6 +436,7 @@ export default async function ProtectCentral({
           </form>
         </> : <p>Cadastre pelo menos um aparelho no aplicativo para escolher o plano deste estabelecimento.</p>}
       </section>}
+      {(show("install") || (onboarding && show("identify"))) && installationEnabled && <section className={styles.section}><TutorialVideo product="protect" compact /></section>}
       {show("install") && installationEnabled && canManage && !!sites.data?.length &&
         <>
           {protectProductionEnabled() && <section className={styles.section}>
