@@ -95,7 +95,7 @@ export default async function BillingPage({
         <DashboardSectionTabs group="settings" />
 
 
-        {managed&&canManage?<section className={styles.invoiceCard} style={{marginBottom:16}}><div className={styles.invoiceHeading}><div><span>PLANO PERSONALIZADO</span><h2>{managed.cameraCount} câmeras · {managed.siteCount} estabelecimentos</h2><p>Monitoramento configurado pela equipe MonitorIA conforme sua operação.</p></div><div><small>Valor mensal contratado</small><strong>{formatBrl(managed.monthlyAmountCents)}</strong></div></div></section>:null}
+        {managed&&canManage?<section className={styles.invoiceCard} style={{marginBottom:16}}><div className={styles.invoiceHeading}><div><span>PLANO PERSONALIZADO</span><h2>{managed.cameraCount} câmeras · {managed.siteCount} estabelecimentos</h2><p>Monitoramento configurado pela equipe MonitorIA conforme sua operação.</p></div></div></section>:null}
         {query.message ? (
           <div className={styles.successNotice}>
             {query.message}
@@ -197,6 +197,7 @@ export default async function BillingPage({
                 </dl>
 
                 <footer>
+                  {billing.selectedInvoice.dueAt?<span>Vencimento: {formatDate(billing.selectedInvoice.dueAt)}</span>:null}
                   <span>
                     Ciclo: {formatDate(
                       billing.selectedInvoice.servicePeriodStart,
@@ -240,7 +241,7 @@ export default async function BillingPage({
               </div>
 
               <nav aria-label="Histórico de faturas">
-                {billing.invoices.map((invoice) => (
+                {billing.invoices.filter(invoice=>!managed||invoice.status!=="void").map((invoice) => (
                   <Link
                     href={`/dashboard/billing?invoice=${invoice.id}`}
                     className={
