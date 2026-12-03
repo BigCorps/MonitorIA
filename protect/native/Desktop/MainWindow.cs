@@ -14,7 +14,7 @@ internal sealed class MainWindow : Form
     private readonly Button pairButton;
     private readonly Button startButton;
     private readonly Button stopButton;
-    private readonly Button autoButton, disconnectButton, diagnosticButton, resetButton;
+    private readonly Button autoButton, disconnectButton, diagnosticButton, resetButton, demoButton;
     private readonly ContextMenuStrip deviceMenu = new();
     private bool actionRunning;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
@@ -60,7 +60,7 @@ internal sealed class MainWindow : Form
         Add(content,header);
         summary.Height = 64; summary.Dock = DockStyle.Top; Add(content,summary);
         devices.Height = 135; devices.Dock = DockStyle.Top; devices.DrawItem += DrawDevice;
-        devices.SelectedIndexChanged += (_,_) => { if (!refreshing) RefreshHistory(); };
+        devices.SelectedIndexChanged += (_,_) => { if (!refreshing) { RefreshHistory(); UpdateDemo(); } };
         Add(content,devices);
 
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
@@ -97,6 +97,9 @@ internal sealed class MainWindow : Form
         resetButton=ActionButton("Recomeçar configuração");
         resetButton.Click+=async(_,_)=>await RunActionAsync(ResetConfiguration);
         actions.Controls.Add(resetButton);
+        demoButton=ActionButton("Testar proteção",true);
+        demoButton.Click+=async(_,_)=>await RunActionAsync(RunDemo);
+        actions.Controls.Add(demoButton);
         Add(content,actions);
         Add(content,new Label { Text = "Interface em homologação. Pare o monitoramento antes de identificar novos aparelhos; os já cadastrados podem ser editados com a proteção ativa.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
         var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
@@ -164,13 +167,29 @@ internal sealed class MainWindow : Form
     }
     private void UpdateActions()
     {
-        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=false;return;}
+        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=demoButton.Enabled=false;return;}
         diagnosticButton.Enabled=true;
         pairButton.Enabled=DesktopActions.CanOfferFirstPair();
         startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=resetButton.Enabled=DesktopActions.HasAdoption();
         tooltips.SetToolTip(pairButton,pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
         tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
         tooltips.SetToolTip(stopButton,"Parar o monitoramento");
+        UpdateDemo();
+    }
+    private void UpdateDemo()
+    {
+        if(demoButton is null)return;
+        demoButton.Enabled=!preview&&!actionRunning&&DesktopActions.HasAdoption()&&
+            devices.SelectedItem is DisplayDevice&& !data.Summary.StartsWith("Proteção ativa",StringComparison.Ordinal);
+    }
+    private Task RunDemo()
+    {
+        if(devices.SelectedItem is not DisplayDevice selected)return Task.CompletedTask;
+        if(MessageBox.Show(this,"Mantenha os aparelhos ligados até a presença ser confirmada. O teste dura até dez minutos após autorização da Central. Pare o monitoramento antes de iniciar a demonstração. Deseja continuar?","Testar proteção",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+        using var owner=DesktopActions.OpenMaintenance();
+        using var dialog=new DemoDialog(owner,selected.Id);
+        dialog.ShowDialog(this);
+        return Task.CompletedTask;
     }
     private async Task RunActionAsync(Func<Task> action)
     {

@@ -65,7 +65,7 @@ public sealed class DemoLifecycle
                 File.Delete(marker);
                 return confirmed;
             }
-            catch(Exception ex) when(ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
+            catch(Exception ex) when(ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or JsonException)
             { /* Keep marker on uncertainty. Never open another session automatically. */ }
         }
         return false;
