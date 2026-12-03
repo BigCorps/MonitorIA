@@ -1,3 +1,4 @@
+import {getManagedBilling} from "@/src/lib/managed-billing";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -47,6 +48,7 @@ export default async function CameraDetailPage({ params, searchParams }: Props) 
   const organization = await getCurrentOrganization(user.id);
 
   if (!organization) redirect("/onboarding");
+  const managed=await getManagedBilling(organization.id);
 
   const [camera, profileWorkspace, productHealth] = await Promise.all([
     getOrganizationCamera(organization.id, cameraId),
@@ -180,7 +182,7 @@ export default async function CameraDetailPage({ params, searchParams }: Props) 
 
             <dl className="camera-detail-list">
               <div><dt>Local</dt><dd>{camera.siteName}</dd></div>
-              <div><dt>Plano</dt><dd>{planLabels[camera.planCode] ?? camera.planCode}</dd></div>
+              <div><dt>Monitoramento</dt><dd>{managed?"Personalizado":planLabels[camera.planCode] ?? camera.planCode}</dd></div>
               <div><dt>Frequência de observação</dt><dd>{camera.captureIntervalSeconds}s</dd></div>
               <div><dt>Intervalo do resumo</dt><dd>{camera.consolidationIntervalSeconds}s</dd></div>
               <div>

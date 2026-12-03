@@ -1,3 +1,4 @@
+import {getManagedBilling} from "@/src/lib/managed-billing";
 import { getComputerStorage } from "@/src/lib/computer-storage";
 import { Suspense } from "react";
 import { StorageLoading } from "./storage-loading";
@@ -45,6 +46,7 @@ export default async function StoragePage() {
 }
 
 async function StorageDetails({ organizationId }: { organizationId: string }) {
+  const managed=await getManagedBilling(organizationId);
   let cameras;
   try { cameras = await getOrganizationRetentionUsage(organizationId); }
   catch { return <section className={styles.explanation} role="status"><div><h2>Armazenamento na MonitorIA</h2><p>Não foi possível consultar os dados agora. Seus arquivos continuam preservados. Recarregue a página para tentar novamente.</p><a href="/dashboard/storage">Tentar novamente</a></div></section>; }
@@ -73,7 +75,7 @@ async function StorageDetails({ organizationId }: { organizationId: string }) {
   return <>
     <div className={styles.headerFact}>
       <span>Armazenamento na MonitorIA · histórico pesquisável</span>
-      <strong>{longestHistoryDays === null ? "Consulte o plano de cada câmera" : `até ${longestHistoryDays} dias`}</strong>
+      <strong>{longestHistoryDays === null ? (managed?"Consulte a configuração de cada câmera":"Consulte o plano de cada câmera") : `até ${longestHistoryDays} dias`}</strong>
     </div>
         <section className={styles.summaryGrid} aria-label="Resumo dos dados armazenados">
           <article>
@@ -109,7 +111,7 @@ async function StorageDetails({ organizationId }: { organizationId: string }) {
             imagens usadas apenas durante a análise são apagadas automaticamente
             depois do prazo indicado em cada câmera.
           </p>
-          <Link href="/dashboard/plans">Comparar planos</Link>
+          {!managed?<Link href="/dashboard/plans">Comparar planos</Link>:null}
         </section>
 
         <section className={styles.cameraSection}>
@@ -131,7 +133,7 @@ async function StorageDetails({ organizationId }: { organizationId: string }) {
                         {camera.sourceKind === "local_recording"
                           ? "Fonte de teste"
                           : "Câmera conectada"}
-                        {" · "}Plano {retentionPlanLabel(camera.planCode)}
+                        {managed?" · Monitoramento personalizado":` · Plano ${retentionPlanLabel(camera.planCode)}`}
                       </span>
                       <h3>{camera.cameraName}</h3>
                     </div>

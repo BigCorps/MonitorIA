@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {getManagedBilling} from "@/src/lib/managed-billing";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formatBrl } from "@/src/billing/pricing";
@@ -79,6 +80,7 @@ export default async function PlansPage({
   const organization = await getCurrentOrganization(user.id);
 
   if (!organization) redirect("/onboarding");
+  if (await getManagedBilling(organization.id)) redirect("/dashboard/billing");
 
   const [cameras, commercial, query] = await Promise.all([
     getOrganizationCameras(organization.id),
