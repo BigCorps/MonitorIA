@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "status": "baseline-only",
+  "sourceCommit": "5e132070202e7e6554c7b7fa55c2c277d43ebd27",
+  "sourceTree": "4c5c4d6e52f6b9f41997127b07b325d6e21c4b36",
+  "commercial": {
+    "version": "1.0.4",
+    "url": "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/protect-windows-1.0.4-homologacao/MonitorIA-Protect-1.0.4-Setup.exe",
+    "sha256": "7548cf4c8243a4153925353746eec2d8ed284f14e49ccb2c494d1ec80288fcbe",
+    "bytes": 361224,
+    "verification": "GitHub release asset digest matches src/protect/release.ts; Authenticode not rerun in this gate"
+  },
+  "sources": [
+    {
+      "path": "protect/pilot/Commercial.ps1",
+      "gitBlob": "d78966d395e1cb1ce1ff15362566b055bda0a401",
+      "bytes": 6481
+    },
+    {
+      "path": "protect/pilot/Install-Task.ps1",
+      "gitBlob": "63087eccfed9b73f393aebf73d24603a1ab2e54c",
+      "bytes": 1816
+    },
+    {
+      "path": "protect/pilot/Inventory.ps1",
+      "gitBlob": "c40a428edcc53ff65b3ddc1ea81d568c8dab3609",
+      "bytes": 8995
+    },
+    {
+      "path": "protect/pilot/Launch.vbs",
+      "gitBlob": "02cd01991e5946aa68102c093139ac89eaabf65e",
+      "bytes": 1457
+    },
+    {
+      "path": "protect/pilot/Network.cs",
+      "gitBlob": "80dbb6fc0bb9d019a5bed22024ad74ab66830387",
+      "bytes": 4687
+    },
+    {
+      "path": "protect/pilot/Open-Pilot.ps1",
+      "gitBlob": "f1116863ff9ef650aafb79c1efcc5cf497f2f29e",
+      "bytes": 1820
+    },
+    {
+      "path": "protect/pilot/PilotUI.ps1",
+      "gitBlob": "5f308f4aad8460eb613d2ed9491e555b3362b3c8",
+      "bytes": 50204
+    },
+    {
+      "path": "protect/pilot/Presence.ps1",
+      "gitBlob": "99f09b548688d1d2f5f7d0b659149b6295cf126f",
+      "bytes": 6105
+    },
+    {
+      "path": "protect/pilot/Prompts.ps1",
+      "gitBlob": "ea7342d08b7e6a54be419c9e8a79451120ed59dc",
+      "bytes": 4605
+    },
+    {
+      "path": "protect/pilot/Protect.ps1",
+      "gitBlob": "a2372b8790dca7837613217fea2f0f82b19be0d7",
+      "bytes": 55634
+    },
+    {
+      "path": "protect/pilot/README.md",
+      "gitBlob": "bc1cacfe54717849e6ba1bc1801816a276d2b2da",
+      "bytes": 5638
+    },
+    {
+      "path": "protect/pilot/Setup.nsi",
+      "gitBlob": "9040c1d838b951077bb8fe9f842856d9b8e43b9a",
+      "bytes": 4715
+    },
+    {
+      "path": "protect/pilot/State.ps1",
+      "gitBlob": "a0dc842b0ae23f1428a0ef385656691296ef0c97",
+      "bytes": 2973
+    },
+    {
+      "path": "protect/pilot/Test-Batch.ps1",
+      "gitBlob": "88c836e304808274445d377e43dde421bfa715d9",
+      "bytes": 4541
+    },
+    {
+      "path": "protect/pilot/Test-Commercial.ps1",
+      "gitBlob": "ca82437730fe668d5a4b8cc49003bcb603fe3a1b",
+      "bytes": 7558
+    },
+    {
+      "path": "protect/pilot/Test-Inventory.ps1",
+      "gitBlob": "dc424f768143802759497a0ed33484ba00905719",
+      "bytes": 5496
+    },
+    {
+      "path": "protect/pilot/Test-Presence.ps1",
+      "gitBlob": "fe931c493a077b26643bc3e2c05a70368c1238f6",
+      "bytes": 6432
+    },
+    {
+      "path": "protect/pilot/Test-State.ps1",
+      "gitBlob": "d85b4aa3dcb01911a9252914ae58ff7479151b5d",
+      "bytes": 2935
+    },
+    {
+      "path": "protect/pilot/Upgrade-Task.ps1",
+      "gitBlob": "daea73d927deb0590656e1ed199730914055aec9",
+      "bytes": 2492
+    },
+    {
+      "path": "protect/pilot/WindowsIdentity.cs",
+      "gitBlob": "b26aa150dfef7bb74f6480356b5708656e8b4d23",
+      "bytes": 1995
+    },
+    {
+      "path": "protect/pilot/artifacts/MonitorIA-Protect-Piloto-Setup.exe",
+      "gitBlob": "4ec887587a828f09acfcf9b81dd7a518d8ffda38",
+      "bytes": 389736
+    },
+    {
+      "path": "protect/pilot/artifacts/SHA256SUMS",
+      "gitBlob": "8d4f069853c60e92c7a3cfe197e13e7f1b97b38c",
+      "bytes": 101
+    },
+    {
+      "path": "protect/pilot/qa/Test-WindowsCommercialPairing.ps1",
+      "gitBlob": "adfb6a8149b3a90c8ed4ef37b23dd248433a04df",
+      "bytes": 13144
+    },
+    {
+      "path": "protect/pilot/qa/Test-WindowsPackage.ps1",
+      "gitBlob": "1b817b043d1e0edffaf7a9ec080a1458589c4045",
+      "bytes": 13389
+    },
+    {
+      "path": "protect/pilot/vendors.csv",
+      "gitBlob": "d7aaf3f04cadf58bef09a20db57fb1e4e9e28f3c",
+      "bytes": 759
+    }
+  ],
+  "target": {
+    "version": "1.1.0",
+    "status": "not-built",
+    "channels": [
+      "site",
+      "store"
+    ],
+    "architecture": "win-x64",
+    "storeBlobPath": "protect/1.1.0/MonitorIA-Protect-Store-Setup.exe",
+    "storeBlobUrl": null,
+    "storeSha256": null
+  },
+  "gates": {
+    "baseline": "recorded",
+    "nativeParity": "pending",
+    "unsignedWindowsQA": "pending",
+    "signedWindowsQA": "pending",
+    "blobVerification": "pending",
+    "partnerCenter": "pending",
+    "publicPromotion": "pending"
+  }
+}
