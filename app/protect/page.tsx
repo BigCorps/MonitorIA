@@ -1,3 +1,4 @@
+import { ClarityScript } from "@/src/components/analytics/clarity";
 import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -36,6 +37,7 @@ export default function ProtectLanding() {
   requireProtectCommercial();
   return (
     <main className={landing.page}>
+      <ClarityScript />
       <div className={landing.rail} aria-hidden="true"><span className={landing.railFill}/></div>
       <header className={landing.header+" "+landing.container+" "+styles.protectHeader}>
         <Link href="/protect" className={landing.brand} aria-label="MonitorIA Protect — página inicial"><img src="/favicon.svg" alt="" width={27} height={27}/><span>Monitor<em>IA</em> Protect</span></Link>

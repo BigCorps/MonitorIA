@@ -76,6 +76,9 @@ function loadMetaScript() {
 export function initializeMetaAdsPixel() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (!analyticsConsentGranted()) return false;
+  const host = window.location.hostname.toLowerCase();
+  if (!['monitoria.cam', 'www.monitoria.cam', 'vip.monitoria.cam'].includes(host)) return false;
+  if (host === 'vip.monitoria.cam' && window.location.pathname !== '/' && window.location.pathname !== '/vip/landing') return false;
 
   const pixelId = configuredPixelId();
   if (!pixelId) return false;
@@ -104,7 +107,11 @@ export function initializeMetaAdsPixel() {
  * Ao aceitar, inicializa imediatamente e registra PageView na página atual.
  */
 export function applyMetaAdsConsent(granted: boolean) {
-  if (!granted) return true;
+  if (!granted) {
+    if (typeof window !== 'undefined') window.fbq?.('consent', 'revoke');
+    return true;
+  }
+  if (typeof window !== 'undefined') window.fbq?.('consent', 'grant');
   return initializeMetaAdsPixel();
 }
 

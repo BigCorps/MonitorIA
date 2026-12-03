@@ -51,8 +51,9 @@ function parseBrl(value: string) {
 function loadGtm() {
   if (document.getElementById('monitoria-gtm-script')) return;
 
-  const granted =
-    localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === 'granted';
+  let granted = false;
+  try { granted = localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === 'granted'; } catch { return; }
+  if (!granted) return;
 
   ensureGtag();
   applyGoogleConsent(granted, 'default');
@@ -151,6 +152,7 @@ export function MonitoriaAnalytics() {
     }
 
     loadGtm();
+    window.addEventListener('monitoria:measurement-consent', loadGtm);
 
     if (host !== 'vip.monitoria.cam') {
       initializeOpenAiAdsPixel();
@@ -215,6 +217,7 @@ export function MonitoriaAnalytics() {
     });
 
     return () => {
+      window.removeEventListener('monitoria:measurement-consent', loadGtm);
       document.removeEventListener('click', clickHandler, true);
       observer.disconnect();
     };
