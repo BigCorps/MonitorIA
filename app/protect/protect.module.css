@@ -297,3 +297,14 @@
   .protectPeriodBanner > div:last-child { flex:1 1 100%; justify-content:space-between; }
   .protectPeriodBanner > div:last-child > div { text-align:left; }
 }
+
+/* Optional credit purchases stay out of the main notification setup. */
+.creditDisclosure{border:1px solid #c6dcd6;background:#fff;border-radius:14px;margin:16px 0 24px;overflow:hidden}
+.creditDisclosure>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;color:#076452}
+.creditDisclosure>summary::-webkit-details-marker{display:none}
+.creditDisclosure>summary>span{display:grid;gap:4px;min-width:0}
+.creditDisclosure>summary small{font-size:12px;font-weight:400;color:#41655d}
+.creditDisclosure>summary::after{content:"";display:block;width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);flex-shrink:0;margin:0 4px 4px}
+.creditDisclosure[open]>summary::after{transform:rotate(225deg);margin-bottom:0}
+.creditDisclosure>summary:focus-visible{outline:3px solid #076452;outline-offset:-4px}
+.creditDisclosureBody{border-top:1px solid #c6dcd6;padding:16px 18px 20px}

@@ -26,6 +26,7 @@ const faq = [
   ["Preciso deixar a janela do programa aberta?", "Não. O aplicativo pode ser fechado pelo X. Mantenha o computador Windows ligado, conectado à rede, com a sessão iniciada e sem suspensão. Após reiniciar, o monitoramento retoma depois do login."],
   ["O Protect rastreia um aparelho fora da loja?", "Não. O Protect verifica a presença na rede local autorizada; não usa GPS nem comprova um furto. Um aviso de ausência orienta a conferir o equipamento e a conexão."],
   ["E se cair a internet ou a rede da loja?", "O Protect distingue interrupções gerais de comunicação de ausências individuais quando consegue identificar a situação. Uma falha de comunicação não significa que todos os aparelhos foram retirados; consulte a saúde da instalação no painel. Os avisos dependem de comunicação disponível."],
+  ["Posso receber avisos em mais de um dispositivo?", "Sim. As notificações Push são ilimitadas nos dispositivos compatíveis e autorizados, sem consumir créditos. Entre na mesma conta pelo aplicativo ou site e ative as notificações em cada dispositivo. No iPhone ou iPad, adicione o site à tela inicial e abra por lá."],
   ["Como posso experimentar?", "Crie sua conta, cadastre o estabelecimento, instale o aplicativo, identifique os aparelhos e configure os avisos antes de contratar. O monitoramento contínuo começa após a confirmação do pagamento via Pix."],
 ] as const;
 
@@ -53,7 +54,7 @@ export default function ProtectLanding() {
             <div className={landing.actions}><StartLink/><Link className={landing.btn+" "+landing.btnGhost} href="#como-funciona">Ver como funciona</Link></div>
             <div className={landing.proof}>
               <div className={landing.proofItem}><strong>Sem câmeras</strong><span>Contratação independente.</span></div>
-              <div className={landing.proofItem}><strong>Push ilimitado</strong><span>Com assinatura ativa.</span></div>
+              <div className={landing.proofItem}><strong>Push ilimitado</strong><span>Em todos os dispositivos autorizados.</span></div>
               <div className={landing.proofItem}><strong>Por estabelecimento</strong><span>Proteja os aparelhos compatíveis do local.</span></div>
             </div>
           </div>
@@ -75,7 +76,8 @@ export default function ProtectLanding() {
             <p className={landing.eyebrow}>INFORMAÇÃO QUANDO VOCÊ PRECISA</p>
             <h2 className={landing.h2}>Não espere perceber que uma maquininha está faltando.</h2>
             <p className={landing.lede}>Configure os canais de aviso, acompanhe a saúde das conexões e consulte os acontecimentos na Central Protect.</p>
-            <div className={styles.channelList}>{["Push no seu dispositivo","WhatsApp","SMS"].map(channel=><span key={channel}>{channel}</span>)}</div>
+            <div className={styles.channelList}>{["Push ilimitado","WhatsApp","SMS"].map(channel=><span key={channel}>{channel}</span>)}</div>
+            <p className={styles.smallNote}>Receba notificações Push ilimitadas no celular, tablet ou computador, sem consumir créditos. Instale o aplicativo da MonitorIA ou acesse o site em um dispositivo compatível, entre na sua conta e autorize as notificações em cada dispositivo.</p>
             <p className={styles.smallNote}>Os canais precisam estar configurados. Uma ausência indica perda de detecção na rede, não uma confirmação de furto.</p>
           </div>
           <div className={styles.alertPreview}>
@@ -95,7 +97,7 @@ export default function ProtectLanding() {
       <section id="planos" className={landing.section+" "+landing.sectionDeep}>
         <div className={landing.container}>
           <div className={landing.sectionHead}><p className={landing.eyebrow}>PLANOS TRANSPARENTES</p><h2 className={landing.h2}>Uma assinatura por estabelecimento.</h2><p className={landing.lede}>Sem contratar câmeras. Escolha o período de proteção que faz sentido para sua loja.</p></div>
-          <div className={styles.planGrid}>{Object.entries(protectPlans).map(([key, plan])=><article className={styles.planCard} key={key}><h3 className={landing.h3}>{plan.title}</h3><p className={styles.price}><strong>{protectMoney(plan.cents)}</strong> {plan.unit}</p><ul><li>Monitoramento contínuo dos aparelhos compatíveis</li><li>Avisos Push ilimitados</li><li>90 créditos mensais compartilhados entre SMS e WhatsApp</li><li>Histórico de acontecimentos na Central Protect</li></ul><StartLink label="Começar a configuração"/></article>)}</div>
+          <div className={styles.planGrid}>{Object.entries(protectPlans).map(([key, plan])=><article className={styles.planCard} key={key}><h3 className={landing.h3}>{plan.title}</h3><p className={styles.price}><strong>{protectMoney(plan.cents)}</strong> {plan.unit}</p><ul><li>Monitoramento contínuo dos aparelhos compatíveis</li><li>Avisos Push ilimitados em todos os dispositivos autorizados</li><li>90 créditos mensais compartilhados entre SMS e WhatsApp</li><li>Histórico de acontecimentos na Central Protect</li></ul><StartLink label="Começar a configuração"/></article>)}</div>
           <p className={styles.smallNote}>A franquia é renovada no início de cada mês com a assinatura ativa. A capacidade depende da instalação. Pagamento via Pix.</p>
         </div>
       </section>

@@ -139,9 +139,17 @@ export function AvisosPushPanel({pilotReady=false,protect=false}:{pilotReady?:bo
   const needsPermission = hasConsent && state.phase === "permission_required";
   const needsConfirmation = !verified && !busy && !state.failureCode && hasConsent && ["confirmation_required","revalidation_pending"].includes(state.phase);
   return <section className={styles.card} aria-labelledby="avisos-device-title">
-    <span className={styles.eyebrow}>NO SEU APARELHO</span>
-    <h2 id="avisos-device-title">Notificações neste aparelho</h2>
-    <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>
+    <span className={styles.eyebrow}>{protect ? "EM TODOS OS SEUS DISPOSITIVOS" : "NO SEU APARELHO"}</span>
+    <h2 id="avisos-device-title">{protect ? "Notificações Push ilimitadas" : "Notificações neste aparelho"}</h2>
+    {protect ? <>
+      <p>Receba avisos no celular, tablet ou computador, sem consumir seus créditos. Instale o aplicativo da MonitorIA ou acesse o site em um dispositivo compatível, entre na mesma conta e autorize as notificações.</p>
+      <div className={styles.pushDevices} aria-label="Dispositivos compatíveis">
+        <span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 19h2"/></svg>Celular</span>
+        <span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M11 19h2"/></svg>Tablet</span>
+        <span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/></svg>Computador</span>
+      </div>
+      <p className={styles.hint}>Repita a ativação em cada dispositivo em que deseja receber avisos. No iPhone ou iPad, adicione o site à tela inicial e abra por lá.</p>
+    </> : <p>Escolha se deseja receber avisos aqui. Você pode mudar essa preferência a qualquer momento.</p>}
     {protect && supported !== null && !available && !hasDevice ? <p role="status">Não foi possível preparar as notificações. Use uma janela normal do navegador e confirme se o site pode armazenar dados e solicitar permissões.</p> : null}
     {pilotReady && !protect ? <p>A confirmação deste aparelho também solicita uma mensagem de boas-vindas. As notificações neste aparelho são gratuitas e não têm cota diária.</p> : null}
     {verified ? <p className={styles.status} role="status">Notificações ativas neste aparelho</p> : null}
@@ -174,7 +182,7 @@ export function AvisosPushPanel({pilotReady=false,protect=false}:{pilotReady?:bo
             await browserPushController().prepare(consent);
             if (!rememberedPushConsent()) throw Error("push_consent_not_saved");
           })}>
-          Ativar neste aparelho
+          {protect ? "Ativar neste dispositivo" : "Ativar neste aparelho"}
         </button>
       </div>
     </> : null}

@@ -567,7 +567,7 @@ export default async function ProtectCentral({
         </form>
         {(!dashboard || tab === "alerts") && <>
         {alertNotice && !(onboarding && query.notice?.startsWith("alerts_rate_limited")) && <p role="status" className={styles.notice}>{alertNotice}</p>}
-        <p>Escolha um canal para receber os avisos deste estabelecimento. Push é gratuito e ilimitado; SMS e WhatsApp utilizam um crédito por aviso aceito pelo provedor.</p>
+        <p>Escolha como deseja receber os avisos deste estabelecimento. <strong>As notificações Push são gratuitas e ilimitadas em todos os seus dispositivos autorizados.</strong> SMS e WhatsApp utilizam um crédito por aviso aceito pelo provedor.</p>
         <div className={`${styles.grid} ${styles.alertSetup}`}>
           {enabledAlertChannels.includes("push") && <AvisosPushPanel protect />}
           {!!phoneChannels.length && <AvisosPhonePanel protectChannels={phoneChannels} />}
@@ -576,22 +576,27 @@ export default async function ProtectCentral({
         <div className={styles.grid}>
           {protectAlertChannels.options.map(channel => {
             const enabled = alerts[0].data?.some(item => item.channel === channel);
-            const title = { push: "Neste aparelho", sms: "SMS", whatsapp: "WhatsApp" }[channel];
+            const title = { push: "Notificações Push", sms: "SMS", whatsapp: "WhatsApp" }[channel];
             const available = enabledAlertChannels.includes(channel);
             const selected = enabled && alerts[0].data?.length === 1;
             return <form key={channel} action={manageProtectNotification} className={`${styles.card} ${selected ? styles.selectedChannel : ""}`}>
               <h3>{title}</h3><p>{available ? (selected ? "Selecionado" : enabled ? "Ativo anteriormente" : "Disponível") : "Temporariamente indisponível"} · {channel === "push" ? "Gratuito e ilimitado" : "1 crédito por aviso"}</p>
+              {channel === "push" && <p className={styles.statusHint}>Em todos os dispositivos autorizados, sem consumir créditos.</p>}
               <input type="hidden" name="organization_id" value={organizationId} />
               <input type="hidden" name="site_id" value={alertSite.id} />
               <input type="hidden" name="channel" value={channel} />
               {onboarding && <input type="hidden" name="onboarding" value="1" />}
               <button className={styles.primary} name="operation" value={selected ? "disable" : "enable"} disabled={!selected && !available}>{selected ? "Desativar" : enabled ? "Manter somente este canal" : "Selecionar canal"}</button>{" "}
-              {Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {title}</button>}
+              {Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <button className={styles.secondary} name="operation" value="test" disabled={!enabled || !available}>Testar {channel === "push" ? "Push" : title}</button>}
             </form>;
           })}
         </div>
         {!onboarding && (alerts[3].error ? <p>Saldo temporariamente indisponível.</p> : <p><strong>{alerts[3].data ?? 0} créditos disponíveis</strong> para SMS e WhatsApp. A franquia de 90 créditos é renovada no início de cada mês com a assinatura ativa. Uma recusa do provedor libera o crédito.</p>)}
-        {canManage && enabledAlertChannels.some(channel => channel !== "push") && !!alerts[4]?.data?.length && Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <form action={buyProtectNotificationCredits} data-protect-editing className={styles.protectCreditForm}>
+        {canManage && enabledAlertChannels.some(channel => channel !== "push") && !!alerts[4]?.data?.length && Date.parse(activeBySite.get(alertSite.id)?.paid_until ?? "") > now && <details key={alertSite.id} className={styles.creditDisclosure}>
+          <summary><span><strong>Comprar créditos adicionais</strong><small>Opcional, somente para SMS e WhatsApp</small></span></summary>
+          <div className={styles.creditDisclosureBody}>
+          <p className={styles.statusHint}>Os avisos Push continuam ilimitados e não exigem a compra de créditos.</p>
+          <form action={buyProtectNotificationCredits} data-protect-editing className={styles.protectCreditForm}>
           <input name="organization_id" type="hidden" value={organizationId} />
           <input name="site_id" type="hidden" value={alertSite.id} />
           <input name="request_id" type="hidden" value={randomUUID()} />
@@ -599,7 +604,9 @@ export default async function ProtectCentral({
             value: pack.code, title: pack.configuration.interactions + " créditos", price: protectMoney(pack.amount_cents), detail: "SMS e WhatsApp",
           }))} defaultValue={alerts[4].data[0].code} />
           <button className={styles.primary} type="submit">Comprar créditos por Pix</button>
-        </form>}
+        </form>
+          </div>
+        </details>}
         </>}
         {!onboarding && (!dashboard || tab === "events") && <>
         <h3>Acontecimentos recentes</h3>
