@@ -69,12 +69,24 @@ test("monitor receives only fresh capture records and reattaches under new conse
     assert.equal(capture.attach(initialGeneration, receiver), false);
     assert.equal(capture.attach(generation, receiver), true);
 
+    const displayed = async () => {
+      let sequence: string | undefined;
+      await capture.preview({ writeHead(status, headers) {
+        assert.equal(status, 200);
+        sequence = headers?.["X-MonitorIA-Capture-Sequence"];
+        return { end() {} };
+      } });
+      return Number(sequence);
+    };
+    const firstDisplayed = await displayed();
     stdout.write(record("MVP3", 2));
     await setImmediate();
     assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
     const signal = AbortSignal.timeout(1_000);
     assert.equal(await received[0]?.authorize?.(2, signal), true);
     assert.equal((await capture.authorizedSnapshot(signal))?.identity?.sequence, 2);
+    assert.equal(await displayed(), 2);
+    assert.equal((await capture.reference(generation, firstDisplayed))?.identity?.sequence, 1);
     nativeRevokedThrough = 2;
     stdout.write(record("MVP4")); // Temporary interruption of the same authorized window.
     await setImmediate();
@@ -82,6 +94,7 @@ test("monitor receives only fresh capture records and reattaches under new conse
     assert.equal(capture.state().generation, generation);
     assert.equal(interrupts, 1);
     assert.equal(await capture.authorizedSnapshot(signal), null);
+    assert.equal(await capture.reference(generation, firstDisplayed), null);
     assert.equal(revocations, 0);
     assert.equal(await received[0]?.authorize?.(2, signal), false);
     stdout.write(record("MVP3", 3));

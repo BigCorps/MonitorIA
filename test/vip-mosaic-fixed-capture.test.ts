@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { verifyStartReference } from "../agent/src/vip-mosaic/desktop-monitor";
 import { openAuthorizedFixedMosaic } from "../agent/src/vip-mosaic/fixed-mosaic";
 import { gridRects, type MosaicWindow } from "../agent/src/vip-mosaic/layout";
 import { MosaicFrameMonitor } from "../agent/src/vip-mosaic/frames";
@@ -57,6 +58,17 @@ test("fixed mosaic requires approval and rejects indistinguishable sources, page
   assert.equal((await menu.assess(reference, signal)).content, "menu");
   screenText = "";
   assert.equal((await menu.assess(reference, signal)).content, "unavailable");
+});
+
+test("starting with a newer frame preserves the confirmed layout and rejects source swaps", async () => {
+  const draft = { groupId: layout.groupId, revision: layout.revision, previousRevision: null, width, height,
+    tiles: layout.tiles.map(({ rect, cameraId }) => ({ rect, cameraId, name: cameraId, originalName: null })) };
+  const pinned = { ...frame([0, 1, 2]), identity: { sequence: 1, capturedAtMs: Date.now() - 60_000 } };
+  const live = { ...frame([0, 1, 2], 20), identity: { sequence: 99, capturedAtMs: Date.now() } };
+  assert.equal(await verifyStartReference(draft, pinned, live), true);
+  assert.equal(await verifyStartReference(draft, pinned, frame([3, 1, 2])), true, "an unavailable camera does not stop the others");
+  assert.equal(await verifyStartReference(draft, pinned, frame([1, 0, 2])), false, "a swapped source requires reconfirmation");
+  assert.equal(await verifyStartReference(draft, pinned, { ...live, height: height + 1 }), false);
 });
 
 test("fixed desktop stages three individual photos and a clip after the local checks", { timeout: 30_000 }, async () => {

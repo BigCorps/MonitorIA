@@ -70,21 +70,32 @@ export async function readMosaicEditorStream(source, setFrame, onPacket = () => 
   }
 }
 
-export function encodeMosaicBgraJpeg({ data, width, height }) {
+function mosaicRgb({ data, width, height }) {
   const rgb = Buffer.allocUnsafe(width * height * 3);
   for (let from = 0, to = 0; from < data.length; from += 4, to += 3) {
     rgb[to] = data[from + 2];
     rgb[to + 1] = data[from + 1];
     rgb[to + 2] = data[from];
   }
-  return sharp(rgb, { raw: { width, height, channels: 3 } }).jpeg({ quality: 86 }).toBuffer();
+  return sharp(rgb, { raw: { width, height, channels: 3 } });
+}
+
+export function encodeMosaicBgraJpeg(frame) {
+  return mosaicRgb(frame).jpeg({ quality: 86 }).toBuffer();
+}
+
+export async function encodeMosaicSetupJpeg(frame) {
+  const image = mosaicRgb(frame);
+  const jpeg = await image.clone().jpeg({ quality: 86 }).toBuffer();
+  return jpeg.length > 256 * 1024
+    ? image.resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer() : jpeg;
 }
 
 export function createMosaicLocalCapture(executable, environment, launch = spawn) {
   if (!path.isAbsolute(executable)) throw new Error("invalid_capture_executable");
   let capture;
   let frame;
-  let shown;
+  const shown = new Map();
   let receiver;
   let watchdog;
   const checkpoints = new Map();
@@ -96,22 +107,35 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
   let lastPacketAt = 0;
   let lastFrameAt = 0;
   let selectorUntil = 0;
+  let received = 0;
+  let interruption = null;
+  let lastInterruptionAtMs = null;
+  let fence = 0;
   const ready = () => Boolean(frame) && performance.now() - lastFrameAt < 4500;
-  function pause() {
+  function interrupted(reason) {
+    if (interruption !== reason) lastInterruptionAtMs = Date.now();
+    interruption = reason;
+  }
+
+  function pause(reason = "capture_interrupted") {
+    interrupted(reason);
+    fence++;
     frame = undefined;
-    shown = undefined;
+    shown.clear();
     receiver?.interrupt?.();
   }
   function revoke() {
+    fence++;
     consent++;
     for (const checkpoint of checkpoints.values()) checkpoint.finish(false);
     frame = undefined;
-    shown = undefined;
+    shown.clear();
     receiver?.revoke();
     receiver = undefined;
   }
 
-  function stop() {
+  function stop(reason = "window_unavailable") {
+    interrupted(reason);
     const child = capture;
     capture = undefined;
     controlReady = false;
@@ -143,7 +167,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
 
   return {
     stop,
-    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
+    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, received, interruption, lastInterruptionAtMs, sequence: frame?.identity?.sequence ?? null, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
     attach(generation, approvedReceiver) {
       const stamp = frame?.identity?.capturedAtMs;
       if (!controlReady || !ready() || !stamp || stamp > Date.now() || Date.now() - stamp > 5_000 || generation !== consent || receiver) return false;
@@ -155,16 +179,24 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
       const child = capture;
       const generation = consent;
       const stamp = snapshot?.identity?.capturedAtMs;
+      const epoch = fence;
       if (!child || !stamp || !ready() || stamp > Date.now() || Date.now() - stamp > 5_000) return null;
       if (!await authorize(child, generation, snapshot.identity.sequence, signal) ||
-          generation !== consent || !ready() || Date.now() - stamp > 5_000) return null;
-      return { ...snapshot, generation, data: Buffer.from(snapshot.data) };
+          generation !== consent || epoch !== fence || !ready() || Date.now() - stamp > 5_000) return null;
+      return { ...snapshot, generation, epoch, data: Buffer.from(snapshot.data) };
+    },
+    async confirmSnapshot(snapshot, signal) {
+      const stamp = snapshot?.identity?.capturedAtMs;
+      const fresh = () => !!stamp && stamp <= Date.now() && Date.now() - stamp <= 5_000 &&
+        snapshot.generation === consent && snapshot.epoch === fence && ready();
+      return fresh() && await authorize(capture, snapshot.generation, snapshot.identity.sequence, signal) && fresh();
     },
     async reference(generation, sequence) {
-      const snapshot = shown;
+      const snapshot = shown.get(sequence);
       const child = capture;
+      const epoch = fence;
       if (!ready() || !child || snapshot?.identity?.sequence !== sequence ||
-          !await authorize(child, generation, sequence, AbortSignal.timeout(1_500))) return null;
+          !await authorize(child, generation, sequence, AbortSignal.timeout(1_500)) || epoch !== fence || !ready()) return null;
       return { ...snapshot, data: Buffer.from(snapshot.data) };
     },
     async start(reply, showSelector = false) {
@@ -172,6 +204,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
       if (!capture) {
         capture = launch(executable, [], { env: { ...environment, MONITORIA_VIP_EDITOR_PIPE: "1" },
           shell: false, stdio: ["pipe", "pipe", "pipe"] });
+        interruption = null;
         selectorUntil = performance.now() + 15_000;
         const process = capture;
         let position = 0;
@@ -200,13 +233,14 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
         lastPacketAt = performance.now();
         watchdog = setInterval(() => {
           if (capture !== process) return;
-          if (performance.now() - lastPacketAt > 30_000) stop();
+          if (performance.now() - lastPacketAt > 30_000) stop("capture_timeout");
           else if (frame && !ready()) pause();
         }, 1_000);
         watchdog.unref();
         process.once("close", () => {
           if (capture !== process) return;
           capture = undefined;
+          interrupted("window_unavailable");
           controlReady = false;
           clearInterval(watchdog);
           revoke();
@@ -215,18 +249,23 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
         void readMosaicEditorStream(process.stdout, (value) => {
           if (capture !== process) return;
           if (!value) {
+            interrupted("window_unavailable");
             revoke();
             return;
           }
           if (!value.identity && receiver) { pause(); return; }
           frame = value;
-          if (value.identity) selectorUntil = 0;
+          if (value.identity) {
+            received++;
+            interruption = null;
+            selectorUntil = 0;
+          }
           lastFrameAt = performance.now();
           const generation = consent;
           if (value.identity) receiver?.offer({ ...value, ...value.identity, generation,
             authorize: (sequence, signal) => authorize(process, generation, sequence, signal),
             canResume: () => capture === process && generation === consent && controlReady });
-        }, () => { if (capture === process) lastPacketAt = performance.now(); }, () => { if (capture === process) pause(); }).catch(() => { if (capture === process) stop(); });
+        }, () => { if (capture === process) lastPacketAt = performance.now(); }, () => { if (capture === process) pause(); }).catch(() => { if (capture === process) stop("capture_protocol"); });
         const started = await new Promise((resolve) => {
           process.once("spawn", () => resolve(true));
           process.once("error", () => resolve(false));
@@ -249,10 +288,14 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
           reply.writeHead(204, { "Cache-Control": "no-store" }).end(); return;
         }
         const age = Date.now() - (snapshot.identity?.capturedAtMs ?? 0);
-        shown = snapshot.identity && age >= 0 && age <= 5_000 ? snapshot : undefined;
+        const current = snapshot.identity && age >= 0 && age <= 5_000 ? snapshot.identity.sequence : null;
+        if (current !== null) {
+          shown.set(current, snapshot);
+          if (shown.size > 2) shown.delete(shown.keys().next().value);
+        }
         reply.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
           "X-MonitorIA-Capture-Generation": String(generation),
-          ...(shown ? { "X-MonitorIA-Capture-Sequence": String(shown.identity.sequence) } : {}) }).end(jpeg);
+          ...(current !== null ? { "X-MonitorIA-Capture-Sequence": String(current) } : {}) }).end(jpeg);
       } catch {
         if (!reply.destroyed) reply.writeHead(503).end();
       } finally {

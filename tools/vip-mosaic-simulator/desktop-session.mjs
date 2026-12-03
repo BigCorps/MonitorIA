@@ -1,4 +1,4 @@
-/** Loopback status only. The runtime does not send images in Gate 1. */
+/** Loopback presentation of local capture and installation status. */
 export function createDesktopSession(openInstallation, clock = Date.now) {
   let paired = false;
   let connection = "checking";
@@ -13,8 +13,8 @@ export function createDesktopSession(openInstallation, clock = Date.now) {
       connection = "connected";
       nextCheckAt = clock() + 15_000;
     },
-    read(capture, monitor) {
-      if (!inFlight && clock() >= nextCheckAt) {
+    read(capture, monitor, transport) {
+      if (!transport && !inFlight && clock() >= nextCheckAt) {
         const epoch = pairingEpoch;
         nextCheckAt = clock() + 15_000;
         inFlight = (async () => {
@@ -37,6 +37,7 @@ export function createDesktopSession(openInstallation, clock = Date.now) {
         capture: fresh ? "available" : capture?.selecting ? "waiting" : "unavailable",
         paired,
         connection,
+        ...transport,
         monitoring: !!(fresh && monitor?.observing && !monitor.revoked && !monitor.reconfirm),
       };
     },

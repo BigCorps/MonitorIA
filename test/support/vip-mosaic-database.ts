@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
-import type { PGlite } from "@electric-sql/pglite";
 
-export async function installMosaicDatabaseFixture(db: PGlite) {
+export async function installMosaicDatabaseFixture(db: { exec(sql: string): Promise<unknown> }) {
   await db.exec(`
     create role anon;
     create role authenticated;

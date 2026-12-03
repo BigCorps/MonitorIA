@@ -4,6 +4,8 @@ import path from "node:path";
 import { validateLocalInstallationKey } from "../v104/identity-verify.js";
 import { encodeInstallationProofHeader, signInstallationHttpRequest, type InstallationSigner } from "../v104/request-proof.js";
 
+import { VIP_MOSAIC_SETUP_PATH, type SetupPreview, type SetupReport } from "./setup-contract.js";
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;
 const PATHS = {
@@ -14,6 +16,7 @@ const PATHS = {
   evidence: "/api/agent/vip-mosaic/evidence",
   publication: "/api/agent/vip-mosaic/publication",
   diagnostics: "/api/agent/vip-mosaic/diagnostics",
+  setup: VIP_MOSAIC_SETUP_PATH,
 } as const;
 
 export type VipMosaicConfiguration = {
@@ -131,8 +134,8 @@ export class VipMosaicInstallation {
     if (reply.groupId !== groupId || reply.revision !== revision) throw new Error("invalid_vip_group_response");
   }
 
-  async pairingStatus() {
-    const result = await this.request("pairingStatus");
+  async pairingStatus(signal?: AbortSignal) {
+    const result = await this.request("pairingStatus", undefined, signal);
     if (typeof result.paired !== "boolean") throw new Error("invalid_vip_pairing_status");
     return result.paired;
   }
@@ -150,6 +153,21 @@ export class VipMosaicInstallation {
       throw new Error("invalid_vip_configuration");
     }
     return value;
+  }
+
+  async checkOperationalStartup(groupId: string, revision: string) {
+    try {
+      const current = await this.configuration();
+      if (!current.fixedPilotApproved) return { authorization: "unavailable", issue: "authorization_denied" } as const;
+      if (!current.groups.some(({ id, revision: active }) => id === groupId && active === revision)) {
+        return { authorization: "allowed", issue: "revision_changed" } as const;
+      }
+      return { authorization: "allowed", issue: null } as const;
+    } catch (error) {
+      return error instanceof Error && error.message === "vip_request_denied"
+        ? { authorization: "unavailable", issue: "authorization_denied" } as const
+        : { authorization: "unknown", issue: "configuration_unavailable" } as const;
+    }
   }
 
   /** Analysis acknowledgment. A media-upload acknowledgment is distinct. */
@@ -172,6 +190,24 @@ export class VipMosaicInstallation {
 
   async reportDiagnostics(report: object, signal: AbortSignal) {
     await this.request("diagnostics", report, signal);
+  }
+
+  async setupHeartbeat(report: SetupReport, signal: AbortSignal) {
+    const reply = await this.request("setup", { report }, signal);
+    const { paired, previewAllowed, requestId, previewId } = reply;
+    if (paired !== true || typeof previewAllowed !== "boolean" ||
+        !(requestId === null || typeof requestId === "string" && UUID.test(requestId)) ||
+        !(previewId === null || typeof previewId === "string" && UUID.test(previewId))) {
+      throw new Error("invalid_vip_setup_response");
+    }
+    return { previewAllowed, requestId, previewId };
+  }
+
+  async sendSetupPreview(preview: SetupPreview, signal: AbortSignal) {
+    const reply = await this.request("setup", { preview }, signal);
+    if (reply.previewId !== preview.id || typeof reply.receivedAt !== "string" ||
+        !Number.isFinite(Date.parse(reply.receivedAt))) throw new Error("invalid_vip_setup_receipt");
+    return { id: preview.id, receivedAt: reply.receivedAt };
   }
 
   private async request(operation: keyof typeof PATHS, value?: object, cancel?: AbortSignal) {

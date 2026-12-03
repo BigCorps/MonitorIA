@@ -54,4 +54,4 @@ export async function openWindowsVipMosaicInstallation(backendOrigin: string) {
   };
 }
 
-export { startFixedMosaicDesktop } from "./desktop-monitor.js";
+export { startFixedMosaicDesktop, verifyStartReference } from "./desktop-monitor.js";

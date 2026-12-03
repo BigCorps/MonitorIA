@@ -1,11 +1,12 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createMosaicLocalCapture, encodeMosaicBgraJpeg } from "./local-capture.mjs";
+import { createMosaicLocalCapture, encodeMosaicBgraJpeg, encodeMosaicSetupJpeg } from "./local-capture.mjs";
 import { createDesktopSession } from "./desktop-session.mjs";
+import { createMosaicSetupRuntime } from "./setup-runtime.mjs";
 import { createLocalOcr, createMosaicScreenLabels } from "./local-ocr.mjs";
 
 const packaged = process.env.MONITORIA_VIP_PACKAGED === "1";
@@ -20,7 +21,8 @@ function makeSession() {
   sessions.set(key, {
     desktop: packaged ? createDesktopSession(() => installation()) : undefined,
     capture: captureExecutable && createMosaicLocalCapture(captureExecutable, packaged ? { ...systemEnvironment, MONITORIA_VIP_COMPACT_CAPTURE: "1" } : systemEnvironment),
-    registering: false, liveMonitor: null, groupId: null,
+    registering: false, liveMonitor: null, groupId: null, pinned: null,
+    operational: { authorization: "unknown", issue: null, requestedRevision: null, appliedRevision: null },
   });
   return key;
 }
@@ -37,10 +39,12 @@ const editorKey = (pairingOrigin || ocrExecutable || captureExecutable) && makeS
 let installation;
 let startFixedMosaicDesktop;
 let pairingBusy = false;
+let verifyStartReference;
 if (pairingOrigin && packaged) {
   const desktop = await import(new URL("./desktop.mjs", import.meta.url).href);
   installation = () => desktop.openWindowsVipMosaicInstallation(pairingOrigin);
   startFixedMosaicDesktop = desktop.startFixedMosaicDesktop;
+  verifyStartReference = desktop.verifyStartReference;
 } else if (pairingOrigin) {
   const { build } = await import("esbuild");
   const require = createRequire(import.meta.url);
@@ -55,7 +59,37 @@ if (pairingOrigin && packaged) {
   const desktop = await import("data:text/javascript;base64," + Buffer.from(bundle.text).toString("base64"));
   installation = () => desktop.openWindowsVipMosaicInstallation(pairingOrigin);
   startFixedMosaicDesktop = desktop.startFixedMosaicDesktop;
+  verifyStartReference = desktop.verifyStartReference;
 }
+
+if (installation) {
+  const open = installation;
+  let client;
+  installation = () => client ??= open().catch((error) => { client = undefined; throw error; });
+}
+
+const rootSession = sessions.get(editorKey);
+const sum = (statuses, field) => statuses.reduce((total, status) => total + (Number(status[field]) || 0), 0);
+const setup = installation && rootSession && createMosaicSetupRuntime({
+  open: installation, capture: rootSession.capture, encode: encodeMosaicSetupJpeg,
+  operational() {
+    const active = [...sessions.values()];
+    const statuses = active.flatMap((session) => session.liveMonitor ? [session.liveMonitor.status()] : []);
+    const relevant = active.find((session) => session.operational.issue) ??
+      active.find((session) => session.operational.requestedRevision) ?? rootSession;
+    const lastDeliveryAtMs = Math.max(0, ...statuses.map((status) => status.lastDeliveredAtMs ?? 0)) || null;
+    return { ...relevant.operational,
+      authorization: statuses.some(({ authorizationIssue }) => authorizationIssue === "denied" || authorizationIssue === "expired")
+        ? "unavailable" : relevant.operational.authorization,
+      processed: sum(statuses, "processed"), dropped: sum(statuses, "dropped"), segmentsStarted: sum(statuses, "segmentsStarted"),
+      segmentsCompleted: sum(statuses, "segmentsCompleted"), clipsRendered: sum(statuses, "clipsRendered"),
+      pendingBatches: sum(statuses, "pendingBatches"), eventsDelivered: sum(statuses, "eventsDelivered"), lastDeliveryAtMs,
+      errors: sum(statuses, "requestsFailed"),
+    };
+  },
+});
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function pair(request, reply, session) {
   if (request.headers["content-type"] !== "text/plain" || request.headers["content-length"] !== "43") {
@@ -77,6 +111,7 @@ async function pair(request, reply, session) {
     }
     await (await installation()).pair(input);
     session.desktop?.markPaired();
+    setup?.paired();
     reply.writeHead(204, { "Cache-Control": "no-store" }).end();
   } catch (error) {
     if (!reply.destroyed) reply.writeHead(error?.message === "vip_request_denied" ? 403 : 503).end();
@@ -95,6 +130,12 @@ async function configure(request, reply, session) {
     reply.writeHead(415).end(); return;
   }
   session.registering = true;
+  const starting = request.url === "/start-fixed-mosaic";
+  function fail(issue, error = "vip_layout_conflict") {
+    session.operational.issue = issue;
+    throw new Error(error);
+  }
+  if (starting) session.operational = { ...session.operational, issue: null, requestedRevision: null };
   const deadline = setTimeout(() => request.destroy(), 5000);
   try {
     const chunks = [];
@@ -116,41 +157,54 @@ async function configure(request, reply, session) {
         data = { paired: await client.pairingStatus(), configurationAvailable: false };
       }
     } else if (request.url === "/start-fixed-mosaic") {
-      if (!localCapture || !path.isAbsolute(process.env.MONITORIA_VIP_FFMPEG || "") ||
-          !path.isAbsolute(process.env.MONITORIA_VIP_FFPROBE || "") ||
-          body?.approved !== true || !Number.isSafeInteger(body.generation) || !Number.isSafeInteger(body.sequence)) {
-        throw new Error("invalid_vip_layout");
-      }
-      if (session.liveMonitor && !session.liveMonitor.status().revoked) {
-        throw new Error("vip_layout_conflict");
-      }
-      const configuration = await client.configuration();
-      if (configuration.fixedPilotApproved !== true) throw new Error("vip_request_denied");
-      const draft = await client.readLayout(body.groupId);
-      if (draft.revision !== body.revision) throw new Error("vip_layout_conflict");
+      if (body?.approved !== true || !uuid.test(body.groupId) || !uuid.test(body.revision) ||
+          !Number.isSafeInteger(body.generation)) fail("invalid_start_request", "invalid_vip_layout");
+      session.operational.requestedRevision = body.revision;
+      if (!localCapture?.state().ready) fail("capture_not_ready");
+      const { MONITORIA_VIP_FFMPEG: ffmpeg = "", MONITORIA_VIP_FFPROBE: ffprobe = "" } = process.env;
+      if (![ffmpeg, ffprobe].every(path.isAbsolute)) fail("media_unavailable");
+      try { await Promise.all([access(ffmpeg), access(ffprobe)]); } catch { fail("media_unavailable"); }
+      if (session.liveMonitor && !session.liveMonitor.status().revoked) fail("group_in_use");
+
+      const permission = await client.installation.checkOperationalStartup(body.groupId, body.revision);
+      session.operational.authorization = permission.authorization;
+      if (permission.issue) fail(permission.issue,
+        permission.issue === "authorization_denied" ? "vip_request_denied"
+        : permission.issue === "configuration_unavailable" ? "vip_backend_unavailable" : "vip_layout_conflict");
+      let draft;
+      try { draft = await client.readLayout(body.groupId); } catch { fail("map_unavailable", "vip_layout_missing"); }
+      if (draft.revision !== body.revision) fail("revision_changed");
+
+      const pinned = session.pinned;
+      if (pinned?.groupId !== draft.groupId || pinned.revision !== draft.revision ||
+          pinned.generation !== body.generation) fail("reference_missing");
+      const captured = await localCapture.authorizedSnapshot(AbortSignal.timeout(1_500));
+      if (!captured || captured.generation !== pinned.generation) fail("capture_changed");
+      const readLabels = ocrExecutable && createMosaicScreenLabels({ executable: ocrExecutable,
+        language: process.env.MONITORIA_VIP_OCR_LANGUAGE, env: { ...systemEnvironment, OMP_THREAD_LIMIT: "1" }, tiles: draft.tiles });
+      if (!await verifyStartReference(draft, pinned.reference, captured, readLabels)) fail("source_changed");
+
       const occupied = groups.get(draft.groupId);
-      if (occupied && (occupied.liveMonitor === null || !occupied.liveMonitor.status().revoked)) {
-        throw new Error("vip_layout_conflict");
-      }
+      if (occupied && (occupied.liveMonitor === null || !occupied.liveMonitor.status().revoked)) fail("group_in_use");
       if (session.groupId && groups.get(session.groupId) === session) groups.delete(session.groupId);
       session.groupId = draft.groupId;
       session.liveMonitor = null;
       groups.set(draft.groupId, session);
       try {
-        const reference = await localCapture.reference(body.generation, body.sequence);
-        if (!reference) throw new Error("vip_layout_conflict");
-        const monitor = await startFixedMosaicDesktop({
-          draft, root: client.root, installation: client.installation, generation: body.generation,
-          reference, ownerApproved: true, pilotApproved: true, gpu: () => localCapture.state().gpu, encode: encodeMosaicBgraJpeg,
-          ffmpeg: process.env.MONITORIA_VIP_FFMPEG, ffprobe: process.env.MONITORIA_VIP_FFPROBE, env: systemEnvironment,
-          ...(ocrExecutable ? { readLabels: createMosaicScreenLabels({ executable: ocrExecutable,
-            language: process.env.MONITORIA_VIP_OCR_LANGUAGE, env: { ...systemEnvironment, OMP_THREAD_LIMIT: "1" }, tiles: draft.tiles }) } : {}),
-        });
-        if (!localCapture.attach(body.generation, monitor)) {
+        let monitor;
+        try {
+          monitor = await startFixedMosaicDesktop({
+            draft, root: client.root, installation: client.installation, generation: pinned.generation,
+            reference: pinned.reference, ownerApproved: true, pilotApproved: true, gpu: () => localCapture.state().gpu,
+            encode: encodeMosaicBgraJpeg, ffmpeg, ffprobe, env: systemEnvironment, ...(readLabels ? { readLabels } : {}),
+          });
+        } catch { fail("processing_start_failed", "vip_processing_unavailable"); }
+        if (!await localCapture.confirmSnapshot(captured, AbortSignal.timeout(1_500)) || !localCapture.attach(pinned.generation, monitor)) {
           await monitor.revoke();
-          throw new Error("vip_layout_conflict");
+          fail("capture_changed");
         }
         session.liveMonitor = monitor;
+        session.operational.appliedRevision = draft.revision;
       } finally {
         if (!session.liveMonitor) groups.delete(draft.groupId);
       }
@@ -169,12 +223,25 @@ async function configure(request, reply, session) {
       if (!(await client.configuration()).fixedPilotApproved) throw new Error("vip_request_denied");
       if (sessions.size >= 3) throw new Error("vip_layout_conflict");
       data = { url: "/#sessao=" + makeSession() + "&parear=1&captura=1" };
+    } else if (request.url === "/register-layout") {
+      const { draft, reference } = body ?? {};
+      if (!draft || !Number.isSafeInteger(reference?.generation) || !Number.isSafeInteger(reference?.sequence)) {
+        throw new Error("invalid_vip_layout");
+      }
+      const pinned = session.pinned;
+      const sameRevision = pinned?.groupId === draft.groupId && pinned?.revision === draft.revision;
+      const snapshot = sameRevision && pinned.generation === reference.generation && pinned.reference.identity.sequence === reference.sequence
+        ? pinned.reference : await localCapture?.reference(reference.generation, reference.sequence);
+      if (!snapshot || snapshot.width !== draft.width || snapshot.height !== draft.height ||
+          localCapture?.state().generation !== reference.generation) throw new Error("vip_layout_conflict");
+      data = await client.registerLayout(draft);
+      session.pinned = { groupId: data.groupId, revision: data.revision, generation: reference.generation, reference: snapshot };
     } else {
-      data = settings ? await client.configuration() : request.url === "/read-layout"
-        ? await client.readLayout(body?.groupId) : await client.registerLayout(body);
+      data = settings ? await client.configuration() : await client.readLayout(body?.groupId);
     }
     reply.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(data));
   } catch (error) {
+    if (starting && !session.operational.issue) session.operational.issue = error instanceof SyntaxError ? "invalid_start_request" : "request_failed";
     if (reply.destroyed) return;
     const status = error?.message === "vip_layout_missing" ? 404
       : error?.message === "vip_request_denied" ? 403
@@ -184,6 +251,7 @@ async function configure(request, reply, session) {
   } finally {
     clearTimeout(deadline);
     session.registering = false;
+    if (starting) setup?.wake();
   }
 }
 
@@ -227,7 +295,7 @@ const server = createServer((request, response) => {
     if (desktopState) {
       if (request.headers["content-length"] !== "0" || !installation) { response.writeHead(400).end(); return; }
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      response.end(JSON.stringify(session.desktop.read(localCapture?.state(), session.liveMonitor?.status())));
+      response.end(JSON.stringify(session.desktop.read(localCapture?.state(), session.liveMonitor?.status(), setup?.state())));
       return;
     }
     const available = captureRoute ? localCapture : request.url === "/local-ocr" ? localOcr : installation;
@@ -257,6 +325,7 @@ const server = createServer((request, response) => {
 if (process.send) {
   process.once("message", async (command) => {
     if (command !== "shutdown") return;
+    setup?.close();
     server.close();
     server.closeAllConnections();
     const closing = [];
@@ -272,6 +341,7 @@ process.once("exit", () => {
   for (const session of sessions.values()) session.capture?.stop();
 });
 server.listen(Number(process.env.VIP_SIMULATOR_PORT ?? 0), "127.0.0.1", () => {
+  setup?.wake();
   // Delivered only over the launch pipe. URL fragments never reach the HTTP server.
   const session = editorKey ? `#sessao=${editorKey}${pairingOrigin ? "&parear=1" : ""}${captureExecutable ? "&captura=1" : ""}` : "";
   process.stdout.write(`http://127.0.0.1:${server.address().port}/${session}\n`);

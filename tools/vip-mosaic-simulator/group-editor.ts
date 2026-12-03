@@ -20,15 +20,16 @@ export function mountGroupEditor(key: string, editor: {
   const fixedStop = document.querySelector<HTMLButtonElement>("#editor-fixed-stop")!;
   const newGroup = document.querySelector<HTMLButtonElement>("#editor-fixed-new-group")!;
   const fixedStatus = document.querySelector<HTMLElement>("#editor-fixed-status")!;
-  let fixedTarget: { groupId: string; revision: string; generation: number; sequence: number } | undefined;
+  let fixedTarget: { groupId: string; revision: string; generation: number } | undefined;
   let fixedPoll: number | undefined;
   const links = new Map<string, string>();
   const manualSelections = new Set<string>();
   let configuration: VipMosaicConfiguration | undefined;
   let pending: VipMosaicLayoutDraft | undefined;
+  let pendingReference: ReturnType<typeof editor.reference>;
   let busy = false;
 
-  const request = (route: string, draft?: VipMosaicLayoutDraft | { groupId: string } | { approved: true }) => fetch(route, {
+  const request = (route: string, draft?: object) => fetch(route, {
     method: "POST", body: draft ? JSON.stringify(draft) : undefined,
     headers: { "X-MonitorIA-Editor-Key": key, "Content-Type": "application/json" },
     signal: AbortSignal.timeout(35000),
@@ -52,7 +53,7 @@ export function mountGroupEditor(key: string, editor: {
     const rows = editor.map()?.tiles;
     const ids = rows?.map(({ id }) => links.get(id));
     const complete = !!ids?.length && ids.every(Boolean) && new Set(ids).size === ids.length;
-    register.disabled = busy || !configuration || (!pending && !complete);
+    register.disabled = busy || !configuration || (!pending && (!complete || !editor.reference()));
     register.textContent = pending ? "Tentar novamente" : "Confirmar grupo";
     reload.disabled = busy || !!pending;
     groups.disabled = busy || !!pending || !configuration;
@@ -61,7 +62,7 @@ export function mountGroupEditor(key: string, editor: {
     fixedPanel.hidden = configuration?.fixedPilotApproved !== true;
     const current = editor.reference();
     fixedStart.disabled = busy || !!fixedPoll || !fixedConsent.checked || !fixedTarget || !current ||
-      current.generation !== fixedTarget.generation || current.sequence !== fixedTarget.sequence;
+      current.generation !== fixedTarget.generation;
     fixedStop.hidden = !fixedPoll;
   }
 
@@ -190,7 +191,8 @@ export function mountGroupEditor(key: string, editor: {
     if (register.disabled || !configuration) return;
     if (!pending) {
       const map = editor.map();
-      if (!map) return;
+      pendingReference = editor.reference();
+      if (!map || !pendingReference) return;
       const active = configuration.groups.find(({ id }) => id === groups.value);
       pending = {
         groupId: active?.id ?? crypto.randomUUID(), revision: crypto.randomUUID(), previousRevision: active?.revision ?? null,
@@ -200,7 +202,7 @@ export function mountGroupEditor(key: string, editor: {
     busy = true;
     sync();
     try {
-      const response = await request("/register-layout", pending);
+      const response = await request("/register-layout", { draft: pending, reference: pendingReference });
       if (response.status === 403 || response.status === 409 || response.status === 400) {
         pending = undefined;
         message.textContent = "Não foi possível confirmar este grupo. Atualize as câmeras e confira os vínculos.";
@@ -218,8 +220,7 @@ export function mountGroupEditor(key: string, editor: {
       groups.replaceChildren(option("Novo grupo", ""), ...configuration.groups.map(({ id, cameraIds }, position) =>
         option(`Grupo ${position + 1} · ${cameraIds.length} câmeras`, id)));
       groups.value = updated.id;
-      const reference = editor.reference();
-      fixedTarget = reference ? { ...reference, groupId: pending.groupId, revision: pending.revision } : undefined;
+      fixedTarget = pendingReference ? { generation: pendingReference.generation, groupId: pending.groupId, revision: pending.revision } : undefined;
       fixedConsent.checked = false;
       pending = undefined;
       if (document.body.hasAttribute("data-vip-desktop")) document.body.dataset.desktopStep = "4";

@@ -14,6 +14,29 @@ import { createVerifiedMosaicCapture, type MosaicCapturePacket } from "./verifie
 
 const MAX_PENDING = 16;
 
+type ReferenceFrame = Pick<MosaicCapturePacket, "width" | "height" | "data">;
+type ReadLabels = NonNullable<Parameters<typeof openAuthorizedFixedMosaic>[0]["readLabels"]>;
+
+function fixedLayout(draft: VipMosaicLayoutDraft) {
+  return { ...draft, windowId: draft.groupId,
+    tiles: draft.tiles.map(({ cameraId, rect }) => ({ cameraId, rect, sourceId: cameraId })) };
+}
+
+function originalNames(draft: VipMosaicLayoutDraft) {
+  return Object.fromEntries(draft.tiles.flatMap(({ cameraId, originalName }) => originalName ? [[cameraId, originalName]] : []));
+}
+
+export async function verifyStartReference(draft: VipMosaicLayoutDraft, reference: ReferenceFrame,
+  current: ReferenceFrame, readLabels?: ReadLabels) {
+  const verifier = openAuthorizedFixedMosaic({ layout: fixedLayout(draft), reference,
+    approval: { owner: true, pilot: true, fixedLayout: true }, originalNames: originalNames(draft), ...(readLabels ? { readLabels } : {}) });
+  // The current frame must still match the confirmed immutable anchors. The
+  // operational monitor will assess each subsequent frame against those anchors.
+  const observed = await verifier.assess(current, AbortSignal.timeout(2_500)).catch(() => null);
+  return observed?.content === "mosaic" && Object.values(observed.tiles).includes("consistent") &&
+    Object.keys(verifier.state().tileSuspensionReasons).length === 0;
+}
+
 /** Per-group media and uploads stay under the Windows user's VIP profile. */
 export async function startFixedMosaicDesktop(options: {
   draft: VipMosaicLayoutDraft;
@@ -33,12 +56,11 @@ export async function startFixedMosaicDesktop(options: {
 }) {
   const { draft, installation, reference, generation, ffmpeg, ffprobe, env } = options;
   if (!options.ownerApproved || !options.pilotApproved) throw new Error("mosaic_fixed_approval_required");
-  const layout = { ...draft, windowId: draft.groupId,
-    tiles: draft.tiles.map(({ cameraId, rect }) => ({ cameraId, rect, sourceId: cameraId })) };
+  const layout = fixedLayout(draft);
   const fixed = openAuthorizedFixedMosaic({
     layout, reference, approval: { owner: true, pilot: true, fixedLayout: true },
     ...(options.readLabels ? { readLabels: options.readLabels } : {}),
-    originalNames: Object.fromEntries(draft.tiles.flatMap(({ cameraId, originalName }) => originalName ? [[cameraId, originalName]] : [])),
+    originalNames: originalNames(draft),
   });
   const root = path.join(options.root, "monitoring", draft.groupId, draft.revision);
   const media = path.join(root, "media");
@@ -56,6 +78,7 @@ export async function startFixedMosaicDesktop(options: {
   let deliveryFailed = false;
   let requestsFailed = 0;
   let eventsDelivered = 0;
+  let pendingBatches = (await queue.list()).length;
   let lastDeliveredAtMs: number | null = null;
   let reporting = false;
   let approvalUntil = performance.now() + 60_000;
@@ -142,6 +165,7 @@ export async function startFixedMosaicDesktop(options: {
     } catch {
       if (!abort.signal.aborted) deliveryFailed = true;
     } finally {
+      pendingBatches = await queue.list().then((items) => items.length, () => pendingBatches);
       processing = false;
     }
   }
@@ -198,6 +222,7 @@ export async function startFixedMosaicDesktop(options: {
           // The publisher only reads committed batches. A crash during the
           // consent check cannot turn an unfinished staging record into work.
           await link(marker, path.join(folder(batchId), "authorized"));
+          pendingBatches++;
         } catch (error) {
           await queue.complete(batchId);
           await rm(folder(batchId), { recursive: true, force: true });
@@ -249,6 +274,7 @@ export async function startFixedMosaicDesktop(options: {
     },
     interrupt: capture.interrupt,
     revoke: deactivate,
-    status: () => ({ ...fixed.state(), authorizationIssue, deliveryFailed, ...capture.state(), ...monitor.state }),
+    status: () => ({ ...fixed.state(), authorizationIssue, deliveryFailed, ...capture.state(), ...monitor.state,
+      pendingBatches, requestsFailed, eventsDelivered, lastDeliveredAtMs }),
   };
 }

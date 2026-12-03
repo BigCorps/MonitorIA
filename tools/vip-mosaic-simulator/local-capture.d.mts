@@ -7,6 +7,12 @@ export type CaptureFrame = {
   identity: { sequence: number; capturedAtMs: number } | null;
 };
 
+export type AuthorizedCaptureSnapshot = CaptureFrame & {
+  identity: NonNullable<CaptureFrame["identity"]>;
+  generation: number;
+  epoch: number;
+};
+
 export function readMosaicEditorStream(
   source: Readable,
   setFrame: (frame: CaptureFrame | null) => void,
@@ -16,15 +22,22 @@ export function readMosaicEditorStream(
 
 export function encodeMosaicBgraJpeg(frame: Pick<CaptureFrame, "width" | "height" | "data">): Promise<Buffer>;
 
+export function encodeMosaicSetupJpeg(frame: Pick<CaptureFrame, "width" | "height" | "data">): Promise<Buffer>;
+
 export function createMosaicLocalCapture(
   executable: string,
   environment: NodeJS.ProcessEnv,
   launch?: typeof import("node:child_process").spawn,
 ): {
-  state(): { selecting: boolean; gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number; capturedAtMs: number | null };
+  state(): { selecting: boolean; gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number;
+    capturedAtMs: number | null; received: number; sequence: number | null;
+    lastInterruptionAtMs: number | null; interruption: import("../../agent/src/vip-mosaic/setup-contract.js").SetupReport["captureIssue"] };
   start(reply: { writeHead(status: number, headers?: Record<string,string>): { end(): unknown } }, showSelector?: boolean): Promise<void>;
   stop(): void;
-  authorizedSnapshot(signal: AbortSignal): Promise<(CaptureFrame & { generation: number }) | null>;
+  authorizedSnapshot(signal: AbortSignal): Promise<AuthorizedCaptureSnapshot | null>;
+  confirmSnapshot(snapshot: AuthorizedCaptureSnapshot, signal: AbortSignal): Promise<boolean>;
+  preview(reply: { writeHead(status: number, headers?: Record<string, string>): { end(data?: Buffer): unknown } }): Promise<void>;
+  reference(generation: number, sequence: number): Promise<CaptureFrame | null>;
   attach(generation: number, receiver: {
     offer(packet: import("../../agent/src/vip-mosaic/verified-capture.js").MosaicCapturePacket): void;
     interrupt?(): void;

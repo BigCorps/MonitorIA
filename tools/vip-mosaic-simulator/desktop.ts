@@ -3,6 +3,7 @@ type LocalState = {
   connection: "checking" | "unpaired" | "connected" | "unavailable";
   paired: boolean;
   monitoring: boolean;
+  firstImageReceived?: boolean;
 };
 
 const heading = document.querySelector<HTMLHeadingElement>("#heading")!;
@@ -50,7 +51,8 @@ if (key) {
       : pairing || state.connection === "checking" ? "Conectando à MonitorIA."
       : !state.paired ? pairError || "Cole o código gerado no painel VIP."
       : state.monitoring ? "A MonitorIA está recebendo imagens verificadas."
-      : "Conectado à MonitorIA. Continue a configuração das câmeras no painel VIP.";
+      : state.firstImageReceived ? "A MonitorIA recebeu a primeira imagem. Continue a configuração no painel VIP."
+      : "Conectado à MonitorIA. Aguardando confirmação da primeira imagem.";
     if (detail.textContent !== message) detail.textContent = message;
     steps.forEach((item, index) => {
       if (index === stage) item.setAttribute("aria-current", "step");

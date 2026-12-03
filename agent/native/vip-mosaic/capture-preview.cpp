@@ -247,7 +247,9 @@ void StartCapture(HWND hwnd) {
         closed_event_registered = true;
         wchar_t title[240]{};
         GetWindowTextW(hwnd, title, ARRAYSIZE(title));
-        const auto consent = std::wstring(L"Autoriza a prévia local da janela abaixo?\n\n") + title;
+        const auto consent = std::wstring(compact_selector
+            ? L"Autoriza a captura da janela abaixo? A MonitorIA envia a primeira imagem e as prévias solicitadas ao painel VIP da sua organização para configuração.\n\n"
+            : L"Autoriza a prévia local da janela abaixo?\n\n") + title;
         const auto answer = MessageBoxW(main_window, consent.c_str(), L"MonitorIA VIP",
             MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
         if (generation != capture_generation || !session_available) return;

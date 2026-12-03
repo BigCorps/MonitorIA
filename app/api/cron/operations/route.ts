@@ -28,6 +28,12 @@ export async function GET(request: NextRequest) {
   if (process.env.MONITORIA_VIP_MOSAIC_PUBLICATION_ENABLED === "true") {
     after(() => drainVipMosaicOperationalDelivery(supabase));
   }
+  if (process.env.MONITORIA_VIP_MOSAIC_PAIRING_ENABLED === "true") {
+    after(async () => {
+      const { error } = await supabase.rpc("purge_vip_mosaic_setup_transport");
+      if (error) console.error("vip_mosaic_setup_cleanup_failed", error.code);
+    });
+  }
   const { data: run, error: runError } = await supabase
     .from("operational_refresh_runs")
     .insert({ status: "running", metadata: { source: "vercel_cron" } })
