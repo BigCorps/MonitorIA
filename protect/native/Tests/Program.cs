@@ -61,6 +61,7 @@ Console.Error.WriteLine($"PASS: {await EngineTests.RunAsync()} integrated monito
 Console.Error.WriteLine($"PASS: {MigrationTests.Run()} ownership and migration assertions.");
 Console.Error.WriteLine($"PASS: {ViewTests.Run()} display freshness assertions.");
 Console.Error.WriteLine($"PASS: {await FirstPairingTests.RunAsync()} first-pair assertions.");
+Console.Error.WriteLine($"PASS: {EnrollmentManagementTests.Run()} enrollment and management assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {
