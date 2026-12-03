@@ -55,3 +55,7 @@ Primeiro núcleo de presença e identificação em `Core/`, com fixtures e runne
 ## Implementação G1b
 
 Inventário local compatível e regras de autorização comercial em C#, com testes sintéticos. Veja [G1B-STATUS.md](G1B-STATUS.md). G1 ainda aberto; compilação, integração e testes Windows pendentes.
+
+## Gate de validação nativa
+
+O comando `powershell -NoProfile -File protect/native/Test-NativeGate.ps1` reúne paridade, testes sintéticos Windows e compilação do worker. Consulte [G1E5-STATUS.md](G1E5-STATUS.md). Execução pendente; não equivale à homologação da instalação ou migração.

@@ -6,13 +6,39 @@ using MonitorIA.Protect.Worker;
 
 // Development entry point. No service, scheduled task, autostart or installer.
 // Never accept a credential, arbitrary root or API URL via command line.
-if (args.Length != 1 || args[0] is not ("--initialize" or "--run")) return 2;
+if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop")) return 2;
 if (!OperatingSystem.IsWindows()) return 2;
 
 var initialize = args[0] == "--initialize";
 var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 if (string.IsNullOrWhiteSpace(localAppData)) return 2;
 var root = Path.Combine(localAppData, "MonitorIAProtect");
+if (args[0] == "--stop")
+{
+    // A confirmed stop requires the native worker to acknowledge and release
+    // the legacy-compatible lock. Never kill a PID from a status file.
+    using var stopDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    try
+    {
+        await WorkerControl.RequestStopAsync(WorkerControl.CurrentUserPipeName(), stopDeadline.Token);
+        while (true)
+        {
+            stopDeadline.Token.ThrowIfCancellationRequested();
+            try
+            {
+                using var released = new FileStream(Path.Combine(root, "monitor.lock"),
+                    FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return 0;
+            }
+            catch (IOException) { await Task.Delay(250, stopDeadline.Token); }
+        }
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("Não foi possível confirmar o encerramento. Aguarde a conclusão do monitoramento e tente novamente.");
+        return 5;
+    }
+}
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 
@@ -23,6 +49,9 @@ try
     // No worker status write before acquiring the legacy-compatible lock.
     var status = new WorkerStatus(root);
     status.Write(null, null, "starting", 0, null);
+    // Listener starts only once ownership is acquired. A listener fault stops
+    // monitoring rather than leaving an uncontrollable background process.
+    var control = RunControlAsync(cancellation);
     LocalBinding? binding = null;
     var exitAccess = "stopped";
     try
@@ -91,6 +120,8 @@ try
     }
     finally
     {
+        cancellation.Cancel();
+        try { await control; } catch (Exception) { /* already fail-closed */ }
         try { status.Write(binding?.InstallationId, binding?.SiteId, exitAccess, 0, null); }
         catch (IOException) { /* Stale display must expire independently. */ }
         catch (UnauthorizedAccessException) { }
@@ -100,4 +131,10 @@ catch (Exception)
 {
     Console.Error.WriteLine("Feche a versão anterior do Protect ou confira a preparação da atualização antes de iniciar.");
     return 3;
+}
+
+static async Task RunControlAsync(CancellationTokenSource shutdown)
+{
+    try { await WorkerControl.ListenAsync(WorkerControl.CurrentUserPipeName(), shutdown.Cancel, shutdown.Token); }
+    catch (Exception) { shutdown.Cancel(); throw; }
 }
