@@ -12,6 +12,8 @@ type Props = {
   automaticToDate?: string;
   pdvMonitoringEnabled?: boolean;
   context?: "timeline" | "overview";
+  selectedCameraIds?: readonly string[];
+  historicalPage?: boolean;
 };
 type RealtimeState = "connecting" | "live" | "updating" | "offline";
 const REFRESH_DEBOUNCE_MS = 1400;
@@ -25,8 +27,11 @@ export function EventsRealtimeRefresh({
   automaticToDate,
   pdvMonitoringEnabled = false,
   context = "timeline",
+  selectedCameraIds,
+  historicalPage = false,
 }: Props) {
   const router = useRouter();
+  const cameraScope=(selectedCameraIds??[]).slice().sort().join(",");
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,12 +79,13 @@ export function EventsRealtimeRefresh({
 
   useEffect(() => {
     const supabase = createClient();
+    const allowed=new Set(cameraScope.split(",").filter(Boolean));
     let active = true;
     let dirty = false;
     let lastRefresh = Date.now();
 
     function refreshIfVisible() {
-      if (!active || document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (!active || historicalPage || document.visibilityState !== "visible" || !navigator.onLine) return;
       if (Date.now() - lastRefresh < MIN_REFRESH_GAP_MS) return;
       dirty = false;
       lastRefresh = Date.now();
@@ -89,6 +95,7 @@ export function EventsRealtimeRefresh({
     function refreshSoon() {
       if (!active) return;
       dirty = true;
+      if(historicalPage){setState("live");return;}
       if (document.visibilityState !== "visible" || !navigator.onLine) return;
       if (timerRef.current) return;
       setState("updating");
@@ -100,6 +107,11 @@ export function EventsRealtimeRefresh({
       }, Math.max(REFRESH_DEBOUNCE_MS, MIN_REFRESH_GAP_MS - (Date.now() - lastRefresh)));
     }
 
+    const onEvent=(payload:{new:Record<string,unknown>})=>{
+      const id=payload.new?.camera_id;
+      if(allowed.size&&typeof id==="string"&&!allowed.has(id))return;
+      refreshSoon();
+    };
     const channel = supabase
       .channel(`events-timeline:${organizationId}`)
       .on("postgres_changes", {
@@ -107,13 +119,13 @@ export function EventsRealtimeRefresh({
         schema: "public",
         table: "events",
         filter: `organization_id=eq.${organizationId}`,
-      }, refreshSoon)
+      }, onEvent)
       .on("postgres_changes", {
         event: "UPDATE",
         schema: "public",
         table: "events",
         filter: `organization_id=eq.${organizationId}`,
-      }, refreshSoon)
+      }, onEvent)
       .subscribe((status: string) => {
         if (!active) return;
         if (status === "SUBSCRIBED") return void setState("live");
@@ -129,7 +141,7 @@ export function EventsRealtimeRefresh({
     const safetyPoll = window.setInterval(() => {
       if (!active || document.visibilityState !== "visible") return;
       refreshIfVisible();
-    }, pdvMonitoringEnabled ? 15_000 : SAFETY_POLL_MS);
+    }, pdvMonitoringEnabled ? 30_000 : SAFETY_POLL_MS);
 
     const onVisibility = () => {
       if (!active) return;
@@ -154,7 +166,7 @@ export function EventsRealtimeRefresh({
       window.removeEventListener("offline", onOffline);
       void supabase.removeChannel(channel);
     };
-  }, [organizationId, router, pdvMonitoringEnabled]);
+  }, [organizationId, router, pdvMonitoringEnabled, cameraScope, historicalPage]);
 
   const label = state === "live"
     ? "Sincronizado"
