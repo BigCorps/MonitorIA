@@ -13,6 +13,7 @@ public sealed class PresenceState
 
     // The legacy worker restores only the outstanding alert across restarts.
     public PresenceState(bool alerted = false) => Alerted = alerted;
+    internal PresenceState Copy() => (PresenceState)MemberwiseClone();
 
     /// <summary>Port of Update-ProtectState. seen means a fresh directed reply;
     /// allowAbsent means the required directed checks have completed. An unhealthy
