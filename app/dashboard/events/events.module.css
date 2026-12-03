@@ -387,6 +387,17 @@
   margin-top: 0;
 }
 
+.timelineFooter .paginationPages:only-child {
+  grid-column: 1 / -1;
+}
+
+.timelineFooter .paginationDirection,
+.timelineFooter .paginationDirectionDisabled {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
 .paginationCount {
   color: #526a82;
   font-size: 12px;
