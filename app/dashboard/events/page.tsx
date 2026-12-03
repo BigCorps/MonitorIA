@@ -191,11 +191,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
   }):{connected:false,sales:[]};
   const pdvCameras=new Set(pdv.cameraIds??[]);
-  const pdvFiltersActive=pdv.connected&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
+  const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
   const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
   const eventOffset=pdv.connected?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
   // Never pass an empty camera scope to a query which interprets it as "all".
-  const result=fiscalOnly||pdvFiltersActive||!conventional.length?{rows:[],total:0}:await searchEventTimeline(organization.id,{
+  const result=fiscalOnly||(scalar(rawParams.pdv_done)==="1"&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length?{rows:[],total:0}:await searchEventTimeline(organization.id,{
     from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,
     reviewFilter:review,apparentAgeGroup:ageGroup||null,limit,offset:eventOffset,
   });
@@ -382,12 +382,14 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </summary>
 
           <div className={disclosureStyles.content}>
-            {chartHour?<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:12}}><span>Horário selecionado: {chartLabel}</span><Link href="/dashboard/events" className="panel-secondary-action" scroll={false}>Limpar horário</Link></div>:null}
+            {chartHour?<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:12}}><span>Horário selecionado: {chartLabel}</span><Link href={unitHref(siteId)} className="panel-secondary-action" scroll={false}>Limpar horário</Link></div>:null}
             <form
               id="events-filter-form"
               className={`${styles.filters} ${disclosureStyles.filterForm}`}
               method="get"
             >
+              {eventsOnly?<input type="hidden" name="stream" value="events"/>:null}
+              {fiscalOnly&&pdv.connected&&!conventional.length?<input type="hidden" name="type" value="pdv_sale"/>:null}
               <input
                 type="hidden"
                 name="range"
@@ -565,7 +567,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <EventList
             rows={[]}
             timezone={timeZone}
-            emptyMessage={chartHour?"Nenhum registro encontrado no horário selecionado.":pdv.connected?"Nenhuma venda recente corresponde aos filtros. Confira um período maior ou outra situação.":"A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."}
+            emptyMessage={chartHour?"Nenhum registro encontrado no horário selecionado.":pdv.connected?(pdvNextHref?"Nenhum registro desta página corresponde ao filtro. Consulte a próxima página.":"Nenhum registro corresponde aos filtros."):"A MonitorIA está acompanhando as câmeras. Os primeiros acontecimentos aparecerão aqui assim que forem recebidos."}
           />
         )}
 
