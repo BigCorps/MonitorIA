@@ -39,6 +39,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
  }
  const quality=new Map<string,VisualQuality>();
  const supplementary=new Map<string,SupplementaryReview>();
+ const reviewEstimates=new Map<string,number>();
  const rows:ReportSale[]=sales.map(s=>{
   const id=saleIdentity(s), parts=clips.get(key(s.branchCode,s.terminalId,id))??[];
   const expected=planPdvSaleClipParts(s);
@@ -59,11 +60,12 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
     registered_units:s.registeredUnits,cancelled_units:s.cancelledUnits,has_item_cancellation:s.hasItemCancellation,
     is_reversed:s.isReversed,has_payment_record:s.hasPaymentRecord,pdv_sale_clips:parts,
   },{cameraId:s.cameraId,zoneId:s.zoneId},Date.parse(now)):null;
+  if(possibleDifference===true&&estimate)reviewEstimates.set(s.key,estimate.possibleItems);
   const cents=s.totalAmount===null?null:Math.round(s.totalAmount*100);
   return {branch:s.branchCode,terminal:s.terminalId,saleId:id,at:s.receivedAt,paid:s.hasPaymentRecord===true,reversed:s.isReversed===true,
    itemCancellation:s.hasItemCancellation,amountCents:cents!==null&&Number.isSafeInteger(cents)&&cents>=0?cents:null,analysis,possibleDifference};
  });
- return {rows,complete,quality,supplementary,clips:[...clips.values()].flat()};
+ return {rows,complete,quality,supplementary,reviewEstimates,clips:[...clips.values()].flat()};
 }
 /** Authorize against the SAME server-selected organization + verified Auth/MFA
  * as Avisos. Scope and retention are checked again on every read; no media access. */
@@ -202,7 +204,7 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
  const healthIncidents=!incidents.error&&incidents.data&&incidents.data.length<=500?incidents.data.filter(s=>withinRights(String(s.camera_id),String(s.first_observed_at))):null;
  const fiscalAvailable=!!pdv?.connected;
  let fiscal:ReturnType<typeof aggregateReportSales>|null=null;
- let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number;reviewQueue:{key:string;at:string;terminal:string;units:number;visible:number|null;overlap:boolean;cancelled:boolean}[]})|null=null;
+ let fiscalIntelligence:(ReturnType<typeof summarizePdvOperations>&{overlap:number;reviewWithOverlap:number;reviewQueue:{key:string;at:string;terminal:string;units:number;visible:number|null;estimate:number|null;overlap:boolean;cancelled:boolean}[]})|null=null;
  let fiscalProducts:Awaited<ReturnType<typeof loadPdvProductIntelligence>>=null;
  let fiscalComparison:{date:string;revenueCents:number;sales:number}|null=null;
  let fiscalSupplementary:{partial:number;review:number;insufficient:number;unavailable:number;examples:{key:string;at:string;title:string;summary:string}[]}|null=null;
@@ -264,8 +266,8 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
     reviewWithOverlap:selectedSales.filter(s=>overlap.has(s.key)&&reviewed.has(key(s.branchCode,s.terminalId,saleIdentity(s)))).length,
     reviewQueue:selectedSales.filter(s=>reviewed.has(key(s.branchCode,s.terminalId,saleIdentity(s))))
       .map(s=>({key:s.key,at:s.receivedAt,terminal:s.zoneName??"Caixa "+s.terminalId.slice(-4),units:s.registeredUnits,
-        visible:analysis.quality.get(s.key)?.visible??null,overlap:overlap.has(s.key),cancelled:s.hasItemCancellation}))
-      .sort((a,b)=>Number(a.overlap)-Number(b.overlap)||Number(a.cancelled)-Number(b.cancelled)||Date.parse(b.at)-Date.parse(a.at)).slice(0,12)};
+        visible:analysis.quality.get(s.key)?.visible??null,estimate:analysis.reviewEstimates.get(s.key)??null,overlap:overlap.has(s.key),cancelled:s.hasItemCancellation}))
+      .sort((a,b)=>Number((b.estimate??0)>b.units)-Number((a.estimate??0)>a.units)||Number(a.overlap)-Number(b.overlap)||Number(b.cancelled)-Number(a.cancelled)||Date.parse(b.at)-Date.parse(a.at)).slice(0,12)};
   }
  }
  return {organization,day,sites,cameras:visible,protect:await protectPromise,report:{operational,eventComplete,conventionalCount:conventional.length,outside:events.filter(e=>e.outside).length,
