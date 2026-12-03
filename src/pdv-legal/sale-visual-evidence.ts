@@ -53,7 +53,7 @@ function describe(raw:unknown,state:string){
  * "confirmed" matches. Only persisted media can be offered.
  */
 export async function loadPdvSaleVisualEvidence(input:Readonly<{
-  organizationId:string;sales:readonly PdvMonitoringSale[];
+  organizationId:string;sales:readonly PdvMonitoringSale[];summaryOnly?:boolean;
 }>):Promise<Map<string,PdvSaleVisualInfo>>{
   const result=new Map<string,PdvSaleVisualInfo>();
   if(process.env.PDV_TEMPORAL_API_ENABLED!=="true"||
@@ -117,7 +117,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       visual:unknown;state:string;
     }>;
     let sourceRows:TemporalRow[]=[];
-    if(receiptMode){
+    if(receiptMode&&!input.summaryOnly){
       // Only inspect visual sessions with the SAME immutable clip UUID.
       // No nearby-camera search or 200-session scan across other terminals.
       const ids=[...new Set(receiptClips.filter(clip=>clip.status==="ready")
@@ -133,7 +133,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         // unavailable, revoked, expired or being recovered.
         if(!source.error&&source.data)sourceRows.push(...source.data);
       }
-    }else{
+    }else if(!receiptMode){
       const source=await admin.from("pdv_temporal_sessions")
         .select("session_id,camera_id,sequence,frames,visual,state")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds)
