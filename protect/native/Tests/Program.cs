@@ -53,6 +53,7 @@ Check(left.Observe(true, false, 60) == "absent" && right.Status == "connected", 
 var inventoryChecks = InventoryLeaseTests.Run();
 Console.Error.WriteLine($"PASS: {inventoryChecks} inventory and lease assertions.");
 Console.Error.WriteLine($"PASS: {SyncTests.Run()} sync and journal assertions.");
+Console.Error.WriteLine($"PASS: {await TransportTests.RunAsync()} LAN and transport assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {

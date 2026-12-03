@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The linked, previously qualified Network.cs predates nullable reference types. -->
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/MonitorIA.Protect.Core.csproj" />
+    <Compile Include="../../pilot/Network.cs" Link="LegacyNetwork.cs" />
+  </ItemGroup>
+</Project>
