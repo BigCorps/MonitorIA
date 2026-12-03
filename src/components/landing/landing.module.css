@@ -305,7 +305,7 @@
 }
 .centeredActions > a { min-width: min(180px, 100%); max-width: 100%; text-align: center; }
 .spacedActions { margin-block: 28px; }
-.centeredActionNote { margin: 16px auto 0; text-align: center; max-width: 76ch; }
+.trialNote.centeredActionNote, .scaleNote.centeredActionNote { margin: 16px auto 0; text-align: center; max-width: 76ch; }
 @media (max-width: 680px) {
   .centeredActions > a { width: 100%; }
 }
