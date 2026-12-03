@@ -1,5 +1,2 @@
 namespace MonitorIA.Protect.Worker;
-internal static class LegacyCutoverGuard
-{
-    public static void Verify(string localAppData) => MonitorIA.Protect.Windows.LegacyCutoverGuard.Verify(localAppData);
-}
+// Cutover guard is now shared by both native executables in the Windows assembly.

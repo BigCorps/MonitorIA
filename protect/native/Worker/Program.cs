@@ -44,7 +44,7 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 
 try
 {
-    LegacyCutoverGuard.Verify(localAppData);
+    MonitorIA.Protect.Windows.LegacyCutoverGuard.Verify(localAppData);
     using var owner = MonitorOwnership.Acquire(root);
     // No worker status write before acquiring the legacy-compatible lock.
     var status = new WorkerStatus(root);
@@ -74,7 +74,7 @@ try
             using var response = await client.ConfigAsync(token, cancellation.Token);
             var verified = CommercialReply.Config(response.RootElement, binding.InstallationId, binding.SiteId, started);
             cancellation.Token.ThrowIfCancellationRequested();
-            LegacyCutoverGuard.Verify(localAppData);
+            MonitorIA.Protect.Windows.LegacyCutoverGuard.Verify(localAppData);
             migration.Adopt(binding, verified);
         }
 
