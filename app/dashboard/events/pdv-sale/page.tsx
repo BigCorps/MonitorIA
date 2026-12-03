@@ -127,7 +127,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      </div>
     </div>
     <div className={styles.stats}>
-     <div><span>Produtos efetivamente vendidos</span><strong>{units(sale.registeredUnits)}</strong></div>
+     <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{units(sale.registeredUnits)}</strong></div>
      <div><span>Produtos cancelados</span><strong>{units(sale.cancelledUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
      <div><span>Estimativa visual de produtos</span><strong>{visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems??"Sem contagem"}</strong></div>
