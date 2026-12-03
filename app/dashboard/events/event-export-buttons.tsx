@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import styles from "./event-export.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
 import { useDashboardSourceContext } from "../dashboard-source-context";
@@ -16,6 +16,7 @@ type Props = {
     review: string;
   };
   total: number;
+  includeFiscal?: boolean;
   multiCameraSelection?: boolean;
   disabledReason?: string | null;
 };
@@ -24,11 +25,13 @@ function exportUrl(
   filters: Props["filters"],
   format: "md" | "json",
   download: boolean,
+  includeFiscal=false,
 ) {
   const params = new URLSearchParams({
     ...filters,
     format,
     download: download ? "1" : "0",
+    ...(includeFiscal&&format==="json"?{include_fiscal:"1"}:{}),
   });
   return `/api/events/export?${params.toString()}`;
 }
@@ -36,10 +39,10 @@ function exportUrl(
 export function EventExportButtons({
   filters,
   total,
+  includeFiscal=false,
   multiCameraSelection = false,
   disabledReason = null,
 }: Props) {
-  const disclosureRef = useRef<HTMLDetailsElement>(null);
   const { mode } = useDashboardSourceContext();
   const allLabel = allSourcesLabel(mode);
   const singularLabel =
@@ -51,26 +54,6 @@ export function EventExportButtons({
   const pluralLabel = sourceCollectionLabel(mode).toLowerCase();
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 761px)");
-
-    const syncDisclosure = () => {
-      if (!disclosureRef.current) return;
-
-      // Desktop: exportação fica visível sem clique.
-      // Mobile: começa recolhida e continua usando o comportamento nativo
-      // do <details> para abrir/fechar pelo usuário.
-      disclosureRef.current.open = media.matches;
-    };
-
-    syncDisclosure();
-    media.addEventListener("change", syncDisclosure);
-
-    return () => {
-      media.removeEventListener("change", syncDisclosure);
-    };
-  }, []);
 
   async function copy(format: "md" | "json") {
     if (disabledReason) {
@@ -86,13 +69,13 @@ export function EventExportButtons({
     setStatus("");
     try {
       const response = await fetch(
-        exportUrl(filters, format, false),
+        exportUrl(filters, format, false,includeFiscal),
         { cache: "no-store" },
       );
       if (!response.ok) throw new Error("export_failed");
       await navigator.clipboard.writeText(await response.text());
       setStatus(
-        `${format === "md" ? "Markdown" : "JSON"} completo copiado.`,
+        `${format === "md" ? "Markdown" : "JSON"} copiado.`,
       );
     } catch {
       setStatus("Não foi possível copiar a exportação.");
@@ -110,16 +93,16 @@ export function EventExportButtons({
       setStatus(`Para exportar, use ${allLabel} ou selecione apenas ${singularLabel}.`);
       return;
     }
-    window.location.href = exportUrl(filters, format, true);
+    window.location.href = exportUrl(filters, format, true,includeFiscal);
   }
 
   return (
-    <details ref={disclosureRef} className={disclosureStyles.disclosure}>
+    <details className={disclosureStyles.disclosure}>
       <summary className={disclosureStyles.summary}>
         <span className={disclosureStyles.summaryCopy}>
           <span>EXPORTAR PERÍODO</span>
           <strong>
-            {total} acontecimento{total === 1 ? "" : "s"} em Markdown ou JSON
+            {includeFiscal?"Baixar registros do período em JSON ou Markdown":`${total} acontecimento${total===1?"":"s"} em Markdown ou JSON`}
           </strong>
           <small>
             {disabledReason
@@ -145,13 +128,12 @@ export function EventExportButtons({
             ⇩
           </div>
           <div className={styles.copy}>
-            <span>EXPORTAR O PERÍODO FILTRADO</span>
+            <span>EXPORTAR O PERÍODO SELECIONADO</span>
             <strong>
-              {total} acontecimento{total === 1 ? "" : "s"} em Markdown ou JSON
+              {includeFiscal?"Baixar registros do período em JSON ou Markdown":`${total} acontecimento${total===1?"":"s"} em Markdown ou JSON`}
             </strong>
             <p>
-              Inclui os resultados visíveis do período e os indicadores
-              estimados para uso em relatórios, integrações ou outras IAs.
+              {includeFiscal?"O JSON inclui acontecimentos e vendas autorizadas (quando disponíveis) do período, local e câmera selecionados. Markdown mantém o relatório de acontecimentos. O arquivo é gerado somente ao solicitar.":"Inclui os resultados visíveis do período e os indicadores estimados para uso em relatórios, integrações ou outras IAs."}
             </p>
             {status ? <small>{status}</small> : null}
           </div>
