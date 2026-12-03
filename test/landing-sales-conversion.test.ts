@@ -69,7 +69,7 @@ test("Gate Comercial não altera os contratos de trial ou backend", async () => 
   ]);
 
   assert.match(standard, /<Trial \/>/);
-  assert.match(vip, /getVipPlanCatalog/);
+  assert.doesNotMatch(vip, /getVipPlanCatalog/);
   assert.match(vip, /<VipTrial \/>/);
   assert.match(vip, /<VipClosing query=\{query\} \/>/);
 });
@@ -146,7 +146,7 @@ test("hero Standard e VIP preservam dois CTAs largos e benefícios legíveis no 
   assert.match(layout, /\.heroAlignedGrid > \.heroMedia[\s\S]*?align-self: start;/);
   assert.match(standard, /cta=\{heroPrimaryCta\}/);
   assert.match(standard, /cta=\{heroSecondaryCta\}/);
-  assert.match(vip, /href="#contato"/);
+  assert.match(vip, /href=\{vipQuoteUrl\}/);
   assert.match(vip, /href="#planos"/);
 });
 
@@ -189,7 +189,7 @@ test("no mobile ambas as landings apresentam título, animação, CTAs e só dep
   }
   assert.match(standard, /Suas câmeras já gravam/);
   assert.match(standard, /compatibility\.short/);
-  assert.match(standard, /A partir de R\$ 39,90/);
+  assert.match(standard, /Valores sob consulta/);
   assert.match(css, /@media \(max-width: 1059px\)[\s\S]*?\.heroAlignedGrid > \.heroCopy\s*\{\s*display: contents;/);
   const rows: Array<[string, number]> = [
     [".heroIntro", 1], [".heroMedia", 2], [".heroActions", 3],

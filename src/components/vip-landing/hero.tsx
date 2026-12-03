@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { vipConfig } from "@/src/vip/config";
-import { vipHero, vipProof } from "@/src/lib/vip-landing-content";
+import { vipHero, vipProof, vipQuoteUrl } from "@/src/lib/vip-landing-content";
 import { SceneHero } from "@/src/components/landing/scenes";
 import styles from "@/src/components/landing/landing.module.css";
 import vip from "@/app/vip/landing/vip-landing.module.css";
@@ -30,7 +30,7 @@ export function VipLandingHeader() {
       <nav className={styles.nav} aria-label="Navegaçãa MonitorIA VIP">
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
-        <Link href="#planos">Pacotes</Link>
+        <Link href="#planos">Soluções</Link>
         <Link href="#duvidas">Dúvidas</Link>
         <Link href="#contato">Falar com especialista</Link>
       </nav>
@@ -103,17 +103,19 @@ export function VipHero() {
         <div className={`${styles.actions} ${styles.heroActions}`}>
           <a
             className={`${styles.btn} ${vip.goldButton}`}
-            href="#contato"
+            href={vipQuoteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
             data-vip-event="hero_contact"
           >
-            Solicitar demonstração
+            Falar com especialista
           </a>
           <a
             className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
             href="#planos"
             data-vip-event="hero_plans"
           >
-            Conhecer os planos
+            Conhecer as soluções
           </a>
         </div>
 
@@ -152,7 +154,7 @@ export function VipLandingFooter() {
         <nav aria-label="Links do rodapé">
           <a href="#como-funciona">Como funciona</a>
           <a href="#inteligencia">Inteligência</a>
-          <a href="#planos">Pacotes</a>
+          <a href="#planos">Soluções</a>
           <a href="https://monitoria.cam/seguranca-e-privacidade">Segurança</a>
           <a href="https://monitoria.cam/contato">Contato</a>
           <a href="https://monitoria.cam/privacidade">Privacidade</a>

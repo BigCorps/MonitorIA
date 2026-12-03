@@ -156,7 +156,7 @@ export function Hero() {
 
         <dl className={`${styles.proof} ${styles.stagger} ${styles.heroProof}`}>
             <div className={styles.proofItem}>
-              <strong className={styles.mono}>A partir de R$ 39,90</strong>
+              <strong className={styles.mono}>Valores sob consulta</strong>
               <span>Por câmera ativa, a cada 30 dias. Sem mensalidade fixa.</span>
             </div>
             <div className={styles.proofItem}>

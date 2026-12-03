@@ -49,9 +49,17 @@ test("cadastro geral está aberto no lançamento público e gate possui tela int
   assert.match(page, /requireInternalOperator/);
 });
 
-test("preços da landing permanecem alinhados ao gate comercial", () => {
+test("valores comerciais sob consulta sem alterar tabela interna", () => {
   const landing = read("src/lib/landing-content.ts");
+  const commerce = read("src/components/landing/commerce.tsx");
+  const hero = read("src/components/landing/hero.tsx");
+  const structured = read("src/components/seo/monitoria-structured-data.tsx");
+  const social = read("src/components/seo/social-image.tsx");
+  const compatibility = read("app/teste/page.tsx");
   const sql = read("supabase/migrations/20260808193000_phase12_launch_gate_intelligent_alerts.sql");
-  for (const price of ["39,90", "79,90", "149,90"]) assert.match(landing, new RegExp(price));
+  assert.doesNotMatch(landing + commerce + hero + structured + social + compatibility, /39[,.]90|79[,.]90|149[,.]90|plan\.price|invoiceExample|discountTiers/);
+  assert.match(landing, /appConfig\.whatsappNumber/);
+  assert.match(commerce, /cta=\{commercialQuoteCta\}/);
+  assert.match(compatibility, /commercialQuoteCta\.href/);
   for (const cents of ["3990", "7990", "14990"]) assert.match(sql, new RegExp(cents));
 });

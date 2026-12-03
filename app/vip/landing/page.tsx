@@ -17,7 +17,7 @@ import {
   VipAssistant,
   VipClosing,
   VipFaq,
-  VipPlans,
+  VipSolutions,
   VipPartnerships,
   VipTrial,
 } from "@/src/components/vip-landing/commerce";
@@ -28,7 +28,6 @@ import { SalesProof } from "@/src/components/landing/sales-proof";
 import { SearchDemonstration } from "@/src/components/landing/search-demonstration";
 import { VipStructuredData } from "@/src/components/vip-landing/structured-data";
 import { getSalesTrialInvite } from "@/src/lib/sales-trial";
-import { getVipPlanCatalog } from "@/src/vip/server";
 import { VIP_ASSIST_COOKIE, vipAssistAlias } from "@/src/vip/assisted";
 import { vipConfig } from "@/src/vip/config";
 import styles from "@/src/components/landing/landing.module.css";
@@ -101,8 +100,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
   const cookieStore = await cookies();
   const assistToken = cookieStore.get(VIP_ASSIST_COOKIE)?.value ?? "";
 
-  const [plans, query, invite] = await Promise.all([
-    getVipPlanCatalog(),
+  const [query, invite] = await Promise.all([
     searchParams,
     assistToken
       ? getSalesTrialInvite(assistToken).catch(() => null)
@@ -116,7 +114,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
 
   return (
     <main className={`${styles.page} ${vip.vipPage}`}>
-      <VipStructuredData plans={plans} />
+      <VipStructuredData />
       <ClarityScript />
       {assisted && invite && alias ? (
         <AssistedJourneyTracker inviteId={invite.id} alias={alias} />
@@ -136,7 +134,7 @@ export default async function VipLandingPage({ searchParams }: Props) {
       <VipVideoEvidence />
       <VipUnderstands />
       <VipAssistant />
-      <VipPlans plans={plans} />
+      <VipSolutions />
       <VipPartnerships query={query} />
       <VipTrial />
       <FunctioningGuarantee vip />

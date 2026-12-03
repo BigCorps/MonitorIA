@@ -152,7 +152,7 @@ export function createSocialImage() {
           >
             <span style={{ color: "#58e2c7" }}>{appConfig.domain}</span>
             <span style={{ color: "#63788f" }}>
-              R$ 39,90 por câmera · 365 dias de histórico · sem cartão
+              365 dias de histórico · teste sem cartão
             </span>
           </div>
         </div>

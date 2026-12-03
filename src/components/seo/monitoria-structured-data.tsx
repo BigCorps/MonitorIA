@@ -66,43 +66,6 @@ function createStructuredData() {
         "@type": "Country",
         name: "Brasil",
       },
-      // Preços congelados no docs/PRODUCT-CONTRACT.md §3.2.
-      // Mantenha em sincronia com src/lib/landing-content.ts.
-      offers: [
-        {
-          "@type": "Offer",
-          name: "Modo Econômico",
-          price: "39.90",
-          priceCurrency: "BRL",
-          category: "SubscriptionService",
-          availability: "https://schema.org/InStock",
-          url: `${appConfig.url}/#planos`,
-          description:
-            "Por câmera, por mês. 365 dias de histórico pesquisável, 1 imagem por acontecimento e vídeo preservado por 3 dias, quando disponível.",
-        },
-        {
-          "@type": "Offer",
-          name: "Modo Equilibrado",
-          price: "79.90",
-          priceCurrency: "BRL",
-          category: "SubscriptionService",
-          availability: "https://schema.org/InStock",
-          url: `${appConfig.url}/#planos`,
-          description:
-            "Por câmera, por mês. 365 dias de histórico pesquisável, 2 imagens por acontecimento e vídeo preservado por 7 dias, quando disponível.",
-        },
-        {
-          "@type": "Offer",
-          name: "Modo Detalhado",
-          price: "149.90",
-          priceCurrency: "BRL",
-          category: "SubscriptionService",
-          availability: "https://schema.org/InStock",
-          url: `${appConfig.url}/#planos`,
-          description:
-            "Por câmera, por mês. 365 dias de histórico, 3 imagens por acontecimento e vídeo do acontecimento preservado por 30 dias.",
-        },
-      ],
       // §3.3 — o teste gratuito é uma oferta distinta, não um preço zero dos planos.
       isRelatedTo: {
         "@type": "Offer",

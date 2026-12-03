@@ -1,4 +1,6 @@
-import type { VipPlanCode } from "@/src/vip/types";
+import { appConfig } from "@/src/lib/app-config";
+
+export const vipQuoteUrl = `https://wa.me/${appConfig.whatsappNumber}?text=${encodeURIComponent("Olá! Quero saber mais sobre a MonitorIA VIP e solicitar uma proposta personalizada para minha empresa.")}`;
 
 export const vipHero = {
   kicker: "MonitorIA VIP · Operações em escala",
@@ -7,7 +9,7 @@ export const vipHero = {
   lede:
     "Transforme acontecimentos das câmeras da sua empresa em informações pesquisáveis com IA. Investigue diferentes locais, períodos e evidências sem revisar câmera por câmera.",
   note:
-    "Projetos de 10 a 150 câmeras, ou maiores sob avaliação · Demonstração e implantação assistidas",
+    "Projetos a partir de 10 câmeras, dimensionados individualmente · Demonstração e implantação assistidas",
 } as const;
 
 export const vipProof = [
@@ -159,26 +161,11 @@ export const vipAssistantIncludes = [
   "Acesso também por integrações MCP autorizadas",
 ] as const;
 
-export const vipPlanPositioning: Record<
-  VipPlanCode,
-  { badge: string; summary: string; idealFor: string }
-> = {
-  vip10: {
-    badge: "Entrada VIP",
-    summary: "Para uma operação crítica ou primeiro Projeto corporativo.",
-    idealFor: "Até 10 câmeras incluídas",
-  },
-  vip50: {
-    badge: "Escala",
-    summary: "Para múltiplos ambientes, unidades ou uma central em crescimento.",
-    idealFor: "Até 50 câmeras incluídas",
-  },
-  vip150: {
-    badge: "Grande operação",
-    summary: "Para redes, grandes centrais e projetos com alta densidade de câmeras.",
-    idealFor: "Até 150 câmeras incluídas",
-  },
-};
+export const vipSolutionProfiles = [
+  { badge: "Inteligência operacional", title: "Operações empresariais", summary: "Empresas, indústrias e ambientes críticos que precisam de análise e acompanhamento." },
+  { badge: "Múltiplas unidades", title: "Redes e franquias", summary: "Inteligência centralizada para diferentes locais, com contexto de cada unidade." },
+  { badge: "Alta escala", title: "Grandes operações", summary: "Centrais de monitoramento e projetos especiais com alta densidade de câmeras." },
+] as const;
 
 export const vipTrialFacts = [
   { value: "60 min", label: "de análise real acompanhada" },
@@ -204,7 +191,7 @@ export const vipFaq = [
   {
     q: "Qual é a diferença entre a MonitorIA padrão e a MonitorIA VIP?",
     a:
-      "No VIP, todas as câmeras usam o nível máximo de análise, o contrato é por Projeto, existe capacidade incluída por pacote, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
+      "No VIP, todas as câmeras usam o nível máximo de análise, o contrato é por Projeto, a capacidade é dimensionada conforme a operação, implantação assistida, piloto acompanhado de 60 minutos e uma camada própria para Projetos e recursos avançados.",
   },
   {
     q: "Preciso trocar minhas câmeras?",
@@ -222,9 +209,13 @@ export const vipFaq = [
       "Não. O produto trabalha com acontecimentos e contexto observável, sem reconhecimento facial e sem leitura automática de placas. Continuidade entre câmeras é tratada como correspondência provável, não como identidade.",
   },
   {
+    q: "Como consultar os valores da MonitorIA VIP?",
+    a: "Cada operação recebe uma proposta individual, considerando a quantidade de câmeras, a estrutura e os objetivos do Projeto. Fale com nossa equipe pelo WhatsApp para solicitar uma avaliação.",
+  },
+  {
     q: "Como funciona o pagamento?",
     a:
-      "Após proposta e aceite, o Projeto pode ser pago por Pix ou cartão de crédito no checkout da BigCorps com InfinitePay. A base anual é pré-paga, excedentes seguem mensais e não há cobrança automática no cartão.",
+      "Após proposta e aceite, o Projeto pode ser pago por Pix ou cartão de crédito no checkout da BigCorps com InfinitePay. As condições são apresentadas na proposta e não há cobrança automática no cartão.",
   },
   {
     q: "O VIP se integra a sistemas de PDV?",
