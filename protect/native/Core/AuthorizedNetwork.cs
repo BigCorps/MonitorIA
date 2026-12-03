@@ -37,6 +37,17 @@ public sealed class AuthorizedNetwork
         var ip = Number(address);
         return ip > start && ip < end && address != Source;
     }
+    public IReadOnlyList<string> DeviceAddresses()
+    {
+        var list = new List<string>();
+        for (var value = start + 1; value < end; value++)
+        {
+            var address = new IPAddress(new byte[] { (byte)(value >> 24), (byte)(value >> 16),
+                (byte)(value >> 8), (byte)value }).ToString();
+            if (address != Source && address != Gateway) list.Add(address);
+        }
+        return list;
+    }
     public string[] ValidateTargets(IEnumerable<string> addresses)
     {
         var targets = addresses.Distinct(StringComparer.Ordinal).ToArray();
