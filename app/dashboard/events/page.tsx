@@ -4,6 +4,7 @@ import { loadRollingActivity } from "@/src/daily-reports/data";
 import reportStyles from "../avisos/relatorios/reports.module.css";
 import reportCardStyles from "../avisos/avisos.module.css";
 import { redirect } from "next/navigation";
+import {createClient} from "@/src/lib/supabase/server";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCameraProfileWorkspace } from "@/src/lib/camera-profile-data";
 import {
@@ -16,7 +17,7 @@ import {
   dateOnlyToIso,
   siteTimezone,
 } from "@/src/lib/event-search-data";
-import { searchEventTimeline } from "@/src/lib/event-timeline-data";
+import { searchEventTimeline,normalizeCompletedThumbnails } from "@/src/lib/event-timeline-data";
 import { EVENT_TYPE_OPTIONS } from "@/src/lib/event-labels";
 import { paginationWindow } from "@/src/lib/pagination";
 import { getRunningTrialCameraState } from "@/src/lib/trial-camera-state";
@@ -179,6 +180,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvServerReview=pdvReview==="difference"&&process.env.PDV_SALE_CLIPS_ENABLED==="true";
   const pdvCursor=decodePdvSalesCursor(scalar(rawParams.pdv_cursor));
   const limit=20;
+  const maxNumberedPage=250;
+  const directJump=page>1&&page<=maxNumberedPage&&!pdvCursor&&!scalar(rawParams.event_offset)&&scalar(rawParams.pdv_done)!=="1";
+  const rankLimit=directJump?page*limit:limit;
   const eligibleCameras=cameras.filter(c=>(!siteId||c.siteId===siteId)&&(!cameraIds.length||cameraIds.includes(c.id)));
   const restricted=Boolean(siteId||cameraIds.length);
   const eventScopeOnly=eventsOnly||(!fiscalOnly&&Boolean(eventType))||Boolean(ageGroup)||review!=="all";
@@ -189,30 +193,43 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     organizationId:organization.id,
     selectedCameraIds:restricted?eligibleCameras.map(c=>c.id):undefined,
     fiscalFilter:pdvFiscal,terminalFilter:pdvTerminal,fromIso,toIso,
-    timelinePage:true,scopeOnly:scopeOnly&&!countExhaustedSales,countOnly:countExhaustedSales,cursor:pdvCursor,
-    ...(pdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&page===1}:{
+    timelinePage:true,timelinePrefixLimit:rankLimit,scopeOnly:scopeOnly&&!countExhaustedSales,countOnly:countExhaustedSales,cursor:pdvCursor,
+    ...(pdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&(page===1||directJump)}:{
       countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
   }):{connected:false,sales:[]};
   const pdvCameras=new Set(pdv.cameraIds??[]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
   const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
-  const eventOffset=pdv.connected?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
-  // Never pass an empty camera scope to a query which interprets it as "all".
-  let result=fiscalOnly||(scalar(rawParams.pdv_done)==="1"&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length?{rows:[],total:0}:await searchEventTimeline(organization.id,{
-    from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,
-    reviewFilter:review,apparentAgeGroup:ageGroup||null,limit,offset:eventOffset,
-  });
-  // The timeline RPC attaches its exact count to rows. When this stream is
-  // already exhausted on a mixed page, recover the count with one small
-  // request rather than reporting a spurious zero or reloading its history.
-  if(eventOffset>0&&!result.rows.length&&!fiscalOnly&&!pdvFiltersActive&&conventional.length&&!(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))){
-    const countProbe=await searchEventTimeline(organization.id,{from:fromIso,to:toIso,
-      cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,
-      reviewFilter:review,apparentAgeGroup:ageGroup||null,limit:1,offset:0});
-    result={rows:[],total:countProbe.total};
+  const rankJump=directJump&&pdv.connected&&!eventScopeOnly;
+  const eventOffset=rankJump?0:pdv.connected&&!eventScopeOnly?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
+  // On numbered jumps only, retrieve bounded prefixes of lightweight rows.
+  // Preserve source order, never load thumbnails or visual sessions for skipped rows.
+  const suppressEvents=fiscalOnly||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
+  const eventQuery={from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
+  const batchLimit=rankJump?Math.min(rankLimit,200):limit;
+  let result=suppressEvents?{rows:[],total:0}:await searchEventTimeline(organization.id,{...eventQuery,limit:batchLimit,offset:eventOffset,skipThumbnails:rankJump});
+  let rankUnavailable=false;
+  if(rankJump&&!suppressEvents){
+    const rows=[...result.rows],total=result.total,target=Math.min(rankLimit,total);
+    while(rows.length<target){
+      const batch=await searchEventTimeline(organization.id,{...eventQuery,limit:Math.min(200,target-rows.length),offset:rows.length,skipThumbnails:true});
+      if(!batch.rows.length||batch.total!==total){rankUnavailable=true;break;}
+      rows.push(...batch.rows);
+    }
+    result={rows,total};
+    if(rows.length<target||new Set(rows.map(row=>row.id)).size!==rows.length)rankUnavailable=true;
   }
-  const merged=mergePdvTimelinePage(result.rows,pdv.sales,limit);
-  const visibleCameraRows=merged.flatMap(item=>item.kind==="event"&&item.eventIndex!==undefined?[result.rows[item.eventIndex]!]:[]);
+  if(rankJump&&(pdv.reviewScope==="recent_only"||(pdv.nextCursor&&pdv.sales.length<rankLimit)))rankUnavailable=true;
+  if(eventOffset>0&&!result.rows.length&&!suppressEvents){
+    const probe=await searchEventTimeline(organization.id,{...eventQuery,limit:1,offset:0,skipThumbnails:true});
+    result={rows:[],total:probe.total};
+  }
+  const consumed=rankUnavailable?[]:mergePdvTimelinePage(result.rows,pdv.sales,rankJump?rankLimit:limit);
+  const merged=rankJump?consumed.slice((page-1)*limit):consumed;
+  const consumedEvents=consumed.filter(item=>item.kind==="event").length;
+  const consumedSales=consumed.flatMap(item=>item.kind==="sale"&&item.sale?[item.sale]:[]);
+  const selectedRows=merged.flatMap(item=>item.kind==="event"&&item.eventIndex!==undefined?[result.rows[item.eventIndex]!]:[]);
+  const visibleCameraRows=rankJump&&selectedRows.length?await normalizeCompletedThumbnails(await createClient(),selectedRows):selectedRows;
   const selectedSales=merged.flatMap(item=>item.kind==="sale"&&item.sale?[item.sale]:[]);
   const pdvVisual:Map<string,PdvSaleVisualInfo>=selectedSales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:selectedSales,summaryOnly:true})
@@ -269,15 +286,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   };
   // Each source advances only by the records actually consumed by the merged
   // page. The next page therefore cannot skip sales displaced by newer events.
-  const lastSale=selectedSales.at(-1);
-  const moreSales=!scopeOnly&&(selectedSales.length<pdv.sales.length||!!pdv.nextCursor);
-  const nextSaleCursor=selectedSales.length<pdv.sales.length
+  const lastSale=consumedSales.at(-1);
+  const moreSales=!scopeOnly&&(consumedSales.length<pdv.sales.length||!!pdv.nextCursor);
+  const nextSaleCursor=consumedSales.length<pdv.sales.length
     ?(lastSale?{receivedAt:lastSale.receivedAt,key:lastSale.key}:pdvCursor)
     :pdv.nextCursor??null;
-  const moreEvents=eventOffset+visibleCameraRows.length<result.total;
-  const pdvNextHref=pdv.connected&&(moreSales||moreEvents)
+  const moreEvents=eventOffset+consumedEvents<result.total;
+  const pdvNextHref=pdv.connected&&!rankUnavailable&&(moreSales||moreEvents)
     ?"/dashboard/events?"+new URLSearchParams({...preserved,page:String(page+1),snapshot:new Date(snapshot).toISOString(),
-       event_offset:String(eventOffset+visibleCameraRows.length),
+       event_offset:String(eventOffset+consumedEvents),
        ...(nextSaleCursor?{pdv_cursor:encodePdvSalesCursor(nextSaleCursor)}:{}),
        ...(!moreSales?{pdv_done:"1"}:{})}).toString()
     :null;
@@ -305,7 +322,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     pdv.connected && pdvReview!=="all" ? pdvReview : "",
     pdv.connected ? pdvTerminal : "",
   ].filter(Boolean).length;
-  const visiblePages = paginationWindow(page, totalPages, 5);
+  const numberedTotal=pdv.connected?exactMixedPages:totalPages;
+  const numberedNavigation=!pdv.connected||(numberedTotal!==null&&page<=maxNumberedPage);
+  const numberedWindow=paginationWindow(page,Math.min(numberedTotal??1,pdv.connected?maxNumberedPage:Number.MAX_SAFE_INTEGER),5);
+  const numberedHref=(target:number)=>target===page+1&&pdv.connected&&pdvNextHref?pdvNextHref:pageHref(paginationPreserved,target);
   const activeTrialCameraIds = new Set(trialState.cameraIds);
 
   let starterFrame: StarterFrame | null = null;
@@ -532,7 +552,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
-        {pdvNextHref ? <nav className={styles.pagination} aria-label="Mais registros"><Link prefetch={false} className={styles.paginationDirection} href={pdvNextHref}>Próxima página →</Link></nav>:null}
+        {rankUnavailable?<p role="status" className={styles.resultNote}>Não foi possível localizar esta página com segurança. Volte à primeira página ou tente novamente.</p>:null}
         {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
             rows={visibleCameraRows}
@@ -540,7 +560,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             pdvVisual={pdvVisual}
             pdvClockCalibrated={process.env.PDV_LEGAL_CLOCK_CALIBRATED==="true"}
             timezone={timeZone}
-            detailParams={{ ...preserved, page: String(page),...(page>1?{snapshot:new Date(snapshot).toISOString(),event_offset:String(eventOffset),...(pdvCursor?{pdv_cursor:encodePdvSalesCursor(pdvCursor)}:{}),...(scalar(rawParams.pdv_done)==="1"?{pdv_done:"1"}:{})}:{}) }}
+            detailParams={{ ...preserved, page: String(page),...(page>1?{snapshot:new Date(snapshot).toISOString(),...(!rankJump?{event_offset:String(eventOffset)}:{}),...(pdvCursor?{pdv_cursor:encodePdvSalesCursor(pdvCursor)}:{}),...(scalar(rawParams.pdv_done)==="1"?{pdv_done:"1"}:{})}:{}) }}
           />
         ) : !pdv.connected&&starterFrame ? (
           <section className={styles.card}>
@@ -597,7 +617,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           multiCameraSelection={cameraIds.length>1}
           disabledReason={chartHour?"Limpe o horário para exportar o período por dia.":null}
         />
-        {pdv.connected ? (
+        {pdv.connected&&!numberedNavigation ? (
           <nav className={styles.pagination} aria-label="Paginação de registros">
             {pdvFirstHref ? (
               <Link className={styles.paginationDirection} prefetch={false} href={pdvFirstHref}>← Mais recentes</Link>
@@ -613,10 +633,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </nav>
         ) : null}
 
-        {totalPages > 1 && !pdv.connected ? (
+        {numberedNavigation&&(numberedTotal??1)>1 ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">
             {page > 1 ? (
-              <Link className={styles.paginationDirection} prefetch={false} href={pageHref(paginationPreserved, page - 1)}>
+              <Link className={styles.paginationDirection} prefetch={false} href={numberedHref(page - 1)}>
                 ← Anterior
               </Link>
             ) : (
@@ -624,28 +644,28 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             )}
 
             <div className={styles.paginationPages}>
-              {visiblePages.hasPreviousBlock ? (
+              {numberedWindow.hasPreviousBlock ? (
                 <Link
-                  prefetch={false} href={pageHref(paginationPreserved, visiblePages.previousBlockPage)}
+                  prefetch={false} href={numberedHref(numberedWindow.previousBlockPage)}
                   aria-label="Mostrar as cinco páginas anteriores"
                 >
                   …
                 </Link>
               ) : null}
 
-              {visiblePages.pages.map((pageNumber: number) => (
+              {numberedWindow.pages.map((pageNumber: number) => (
                 <Link
                   key={pageNumber}
-                  prefetch={false} href={pageHref(paginationPreserved, pageNumber)}
+                  prefetch={false} href={numberedHref(pageNumber)}
                   aria-current={pageNumber === page ? "page" : undefined}
                 >
                   {pageNumber}
                 </Link>
               ))}
 
-              {visiblePages.hasNextBlock ? (
+              {numberedWindow.hasNextBlock ? (
                 <Link
-                  prefetch={false} href={pageHref(paginationPreserved, visiblePages.nextBlockPage)}
+                  prefetch={false} href={numberedHref(numberedWindow.nextBlockPage)}
                   aria-label="Mostrar as próximas cinco páginas"
                 >
                   …
@@ -653,8 +673,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               ) : null}
             </div>
 
-            {page < totalPages ? (
-              <Link className={styles.paginationDirection} prefetch={false} href={pageHref(paginationPreserved, page + 1)}>
+            {page < (numberedTotal??1) ? (
+              <Link className={styles.paginationDirection} prefetch={false} href={numberedHref(page + 1)}>
                 Próxima →
               </Link>
             ) : (
@@ -662,7 +682,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             )}
           </nav>
         ) : null}
-        {!pdv.connected&&totalPages===1?<nav className={styles.pagination} aria-label="Paginação dos acontecimentos"><div className={styles.paginationPages}><span className={styles.paginationCount} aria-current="page">{pageLabel}</span></div></nav>:null}
+        {numberedNavigation&&numberedTotal===1?<nav className={styles.pagination} aria-label="Paginação dos acontecimentos"><div className={styles.paginationPages}><span className={styles.paginationCount} aria-current="page">{pageLabel}</span></div></nav>:null}
         </div>
       </section>
     </main>
