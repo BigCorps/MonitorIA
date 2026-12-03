@@ -1,4 +1,4 @@
-import { appConfig } from "@/src/lib/app-config";
+import { appConfig } from "./app-config";
 
 export const vipQuoteUrl = `https://wa.me/${appConfig.whatsappNumber}?text=${encodeURIComponent("Olá! Quero saber mais sobre a MonitorIA VIP e solicitar uma proposta personalizada para minha empresa.")}`;
 

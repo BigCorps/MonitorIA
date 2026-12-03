@@ -46,7 +46,7 @@ export function Plans() {
                   "Equilibrado" logo abaixo). Agora carrega o posicionamento. */}
               <span className={styles.planCode}>{plan.badge}</span>
               <h3 className={styles.planName}>{plan.name}</h3>
-              <p className={styles.planPrice}><b>Valores sob consulta</b></p>
+              <p className={styles.planSummary}><strong>Valores sob consulta</strong></p>
               <p className={styles.planSummary}>{plan.summary}</p>
 
               <ul className={styles.planSpecs}>
