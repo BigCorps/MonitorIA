@@ -40,7 +40,7 @@ public sealed class DemoEvidence
             if(transition=="absent")absent.Add(id);
             if(transition=="returned"&&absent.Contains(id))pending.Remove(id);
         }
-        var ready=states.Values.Count(s=>s.Status=="connected");
+        var ready=pending.Count(id=>states[id].Status=="connected"&&armed.Contains(id));
         return new(healthy,states.Count,ready,pending.Count(id=>absent.Contains(id)&&states[id].Status=="absent"),
             states.Count-pending.Count,healthy&&pending.Count==0);
     }
