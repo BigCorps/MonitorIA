@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   ANALYTICS_CONSENT_STORAGE_KEY,
   applyGoogleConsent,
@@ -14,6 +15,7 @@ import {
 } from '@/src/lib/openai-ads';
 import {
   initializeMetaAdsPixel,
+  syncMetaAdsProtectPageView,
   measureMetaAdsBeginCheckoutOnce,
   measureMetaAdsCompleteRegistrationOnce,
   measureMetaAdsPurchaseOnce,
@@ -134,6 +136,10 @@ function inspectState() {
 }
 
 export function MonitoriaAnalytics() {
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname) syncMetaAdsProtectPageView(pathname);
+  }, [pathname]);
   useEffect(() => {
     const host = window.location.hostname.toLowerCase();
     if (!PRODUCTION_HOSTS.has(host)) return;

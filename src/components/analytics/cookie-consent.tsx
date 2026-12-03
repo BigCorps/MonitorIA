@@ -53,6 +53,7 @@ export function CookieConsent() {
     applyGoogleConsent(granted);
     applyOpenAiAdsConsent(granted);
     applyMetaAdsConsent(granted);
+    window.dispatchEvent(new Event('monitoria:measurement-consent'));
     setVisible(false);
   }
 

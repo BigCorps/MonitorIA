@@ -77,5 +77,5 @@ export async function createProtectWorkspace(formData: FormData) {
   } catch {
     redirect(startPath + "?status=unavailable");
   }
-  redirect("/protect/central");
+  redirect("/protect/central?protect_signup_completed=1");
 }

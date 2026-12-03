@@ -1,3 +1,4 @@
+import { ProtectMetaConversions } from "@/src/components/analytics/protect-meta-conversions";
 import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
@@ -25,7 +26,7 @@ import { protectPixAllowed } from "@/src/protect/payments";
 import { protectAlertChannels, protectAlertAllowed, protectReadyChannels } from "@/src/protect/alerts";
 import { createProtectOrder, createProtectSite, manageProtectPix, manageProtectNotification, buyProtectNotificationCredits, startProtectCameraSetup } from "./actions";
 
-export type ProtectSearchParams = { edit?: string; order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string; tab?: string };
+export type ProtectSearchParams = { protect_signup_completed?: string; edit?: string; order?: string; step?: string; notice?: string; site?: string; event?: string; incident?: string; tab?: string };
 const dashboardTabs = [
   { key: "overview", label: "Visão geral" }, { key: "devices", label: "Aparelhos" },
   { key: "events", label: "Acontecimentos" }, { key: "alerts", label: "Avisos" },
@@ -131,13 +132,13 @@ export default async function ProtectCentral({
     supabase.from("sites").select("id,name,timezone").eq("organization_id", organizationId).order("name"),
     supabase.from("protect_subscriptions").select("site_id,plan,paid_until").eq("organization_id", organizationId),
     canManage && chosenOrder.success
-      ? supabase.from("protect_orders").select("id,amount_cents,paid_at,purpose").eq("organization_id", organizationId).eq("id", chosenOrder.data).maybeSingle()
+      ? supabase.from("protect_orders").select("id,amount_cents,created_at,paid_at,purpose").eq("organization_id", organizationId).eq("id", chosenOrder.data).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     canManage
       ? supabase.from("protect_orders").select("id,amount_cents,created_at,paid_at,purpose")
         .eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(20)
       : Promise.resolve({ data: null, error: null }),
-    supabase.from("organizations").select("name").eq("id", organizationId).single(),
+    supabase.from("organizations").select("name,slug,created_by,created_at").eq("id", organizationId).single(),
     installationEnabled
       ? readInventory(supabase, organizationId)
       : Promise.resolve({ data: null, error: null }),
@@ -164,7 +165,10 @@ export default async function ProtectCentral({
   if (!dashboard && contracted) {
     const confirmedCheckout = selectedOrder.data?.paid_at && (query.notice?.startsWith("pix_") || query.step === "activation");
     const next = new URLSearchParams({ tab: confirmedCheckout ? "overview" : tab });
-    if (confirmedCheckout) next.set("notice", "pix_paid");
+    if (confirmedCheckout) {
+      next.set("notice", "pix_paid");
+      if (selectedOrder.data) next.set("order", selectedOrder.data.id);
+    }
     else for (const key of ["order", "notice", "site", "event", "incident", "edit"] as const) {
       if (query[key]) next.set(key, query[key]!);
     }
@@ -284,9 +288,22 @@ export default async function ProtectCentral({
     if (!Number.isFinite(until)) return [];
     return [{ id: site.id, name: site.name, plan: subscription.plan === "annual" ? "Anual" : "Mensal", until, expiresLabel: stamp.format(new Date(until)) }];
   }).sort((a, b) => a.until - b.until || a.name.localeCompare(b.name, "pt-BR"));
+  const recentConversion = (timestamp: string | null | undefined) => {
+    const time = Date.parse(timestamp ?? "");
+    return Number.isFinite(time) && time <= now && now - time <= 24 * 60 * 60 * 1000;
+  };
+  const registrationConversion = query.protect_signup_completed === "1" && canManage &&
+    organization.data.created_by === account.userId && organization.data.slug === "protect-" + organizationId &&
+    recentConversion(organization.data.created_at) ? organizationId : undefined;
+  const checkoutConversion = canManage && showOrder && selectedOrder.data?.id === order?.id &&
+    order?.purpose === "subscription" && !order.paid_at && charge.data?.status !== "closed_unpaid" &&
+    recentConversion(order.created_at) ? { id: order.id, cents: order.amount_cents } : undefined;
+  const purchaseConversion = canManage && query.notice === "pix_paid" && selectedOrder.data?.purpose === "subscription" &&
+    recentConversion(selectedOrder.data.paid_at) ? { id: selectedOrder.data.id, cents: selectedOrder.data.amount_cents } : undefined;
   const content = (
     <LiveInventory organizationId={dashboard ? organizationId : undefined} measuredAt={now} refreshEnabled={(installationEnabled && (show("install") || show("identify") || show("alerts") || (dashboard && tab === "overview"))) ||
       (showOrder && pixEnabled && !!charge.data && ["preparing","pending"].includes(charge.data.status) && (!pixInReview || pixExpiry > now))}>
+    <ProtectMetaConversions registration={registrationConversion} checkout={checkoutConversion} purchase={purchaseConversion}/>
     <div className={onboarding ? `standard-onboarding-shell ${styles.wizard}` : dashboard ? styles.dashboard : styles.shell}>
       {onboarding ? <>
         <header className="standard-onboarding-header">
