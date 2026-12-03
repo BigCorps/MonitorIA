@@ -9,83 +9,27 @@
 body { margin: 0; }
 .desktop-header {
   display: flex; align-items: center; gap: 9px;
-  padding: 9px max(16px, calc((100% - 1140px) / 2));
-  border-bottom: 1px solid #e7ddc5; background: #fff;
+  padding: 9px 16px;
+  border-bottom: 1px solid #e7ddc5;
 }
-.desktop-header img { object-fit: contain; object-position: left; }
 .desktop-header strong { font-size: 1.18rem; }
-.desktop-header span { margin-left: 5px; padding-left: 12px; border-left: 1px solid #e7ddc5; color: #775719; font-weight: 700; white-space: nowrap; }
-main { max-width: 1560px; margin: auto; padding: 12px 16px; }
-#desktop-steps {
-  display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 12px;
-  list-style: none; counter-reset: steps;
+.desktop-header span { padding-left: 12px; border-left: 1px solid #e7ddc5; color: #775719; font-weight: 700; }
+main { max-width: 520px; margin: auto; padding: 26px 16px; }
+#steps {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 6px;
+  list-style: none; margin: 0 0 16px; padding: 0;
 }
-#desktop-steps li {
-  counter-increment: steps; display: flex; align-items: center; gap: 7px;
-  padding: 5px 8px; border: 1px solid #e4dfd3; border-radius: 8px; color: #5c6068;
-}
-#desktop-steps li::before { content: counter(steps); font-weight: 700; color: #775719; }
-#desktop-steps li[aria-current] {
-  background: #f6dfa0; border-color: #a57924; color: #382409; font-weight: 700;
-}
-#desktop-steps li[data-complete] { background: #fff8e7; border-color: #d1ad5b; color: #624818; }
-#desktop-steps li[data-complete]::before { content: "✓"; }
-.desktop-intro { margin-bottom: 10px; }
-.desktop-intro p { margin: 5px 0 0; }
-.desktop-intro h1 { margin: 0; font-size: 1.65rem; }
-p { line-height: 1.55; color: #4e535d; }
-#installation-pairing, #editor {
-  padding: 14px; background: #fff;
-  border: 1px solid #e7ddc5; border-radius: 16px;
-}
-h2, h3 { margin: 0 0 12px; }
-label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-button, input, select { font: inherit; }
-input, select, button { min-height: 38px; padding: 7px 10px; border-radius: 10px; border: 1px solid #bfb9aa; background: #fff; color: inherit; }
-input[type=checkbox] { min-height: 0; }
-input[type=password] { width: 100%; }
-button { cursor: pointer; font-weight: 650; }
-button[type=submit], #editor-start-capture, #editor-fixed-start { background: #f3d780; border-color: #ad822b; color: #2d2007; }
+#steps li { padding: 6px 9px; border: 1px solid #e4dfd3; border-radius: 8px; color: #5c6068; }
+#steps li[aria-current] { background: #f6dfa0; border-color: #a57924; color: #382409; font-weight: 700; }
+#steps li[data-complete] { background: #fff8e7; color: #624818; }
+#steps li[data-complete]::before { content: "✓ "; }
+.desktop-card { padding: 22px; border: 1px solid #e7ddc5; border-radius: 16px; box-shadow: 0 3px 12px #442b1110; }
+h1 { margin: 0; font-size: 1.55rem; }
+p { margin: 9px 0 17px; line-height: 1.5; color: #4e535d; }
+form { display: grid; gap: 7px; }
+label { font-weight: 600; }
+input, button, #dashboard { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #bfb9aa; border-radius: 10px; font: inherit; }
+button, #dashboard { background: #f3d780; border-color: #ad822b; color: #2d2007; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
+#dashboard { display: grid; place-items: center; text-decoration: none; }
 :focus-visible { outline: 2px solid #986b15; outline-offset: 3px; }
-#installation-pairing-form, .editor-bar, fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-body[data-desktop-step="0"] :is(#desktop-steps, .desktop-intro) { justify-content: center; text-align: center; }
-#installation-pairing { width: min(100%, 426px); margin-inline: auto; box-shadow: 0 3px 12px #442b1110; }
-#installation-pairing h2 { font-size: 1rem; margin-bottom: 8px; }
-#installation-pairing-form { display: grid; gap: 8px; }
-#installation-pairing-form label { display: grid; gap: 4px; }
-#installation-pairing-status { margin: 8px 0 0; }
-#installation-pairing-status:empty { margin: 0; }
-.desktop-file { position: relative; }
-.desktop-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.desktop-file span { padding: 7px 10px; border: 1px solid #bfb9aa; border-radius: 10px; }
-.desktop-file:focus-within span { outline: 2px solid #986b15; outline-offset: 3px; }
-.desktop-file:has(input:disabled) { opacity: .55; }
-.desktop-file input:disabled { cursor: default; }
-.editor-bar, #editor-registration, #editor-fixed-mode { margin-top: 8px; }
-.editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(160px, 21vw, 250px); gap: 10px; }
-.editor-surface { position: relative; align-self: start; }
-.editor-surface canvas { display: block; width: 100%; height: auto; }
-.editor-surface svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-.editor-surface rect { fill: #e4ad4622; stroke: #f4cc72; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.editor-surface .active-tile > rect { stroke: #fff4cb; stroke-width: 3; }
-.editor-surface .size-handle { fill: #fff4cb; }
-.editor-surface text { fill: #fff; stroke: #201609; stroke-width: 3; paint-order: stroke; font: bold 22px system-ui; }
-#editor-cameras { margin: 0; padding: 0; list-style: none; max-height: 520px; overflow: auto; }
-#editor-cameras li, fieldset, #editor-fixed-mode { padding: 12px; margin-bottom: 8px; border: 1px solid #e7ddc5; border-radius: 8px; }
-#editor-cameras li.selected, button[aria-pressed=true] { border-color: #a57924; background: #fff6df; }
-#editor-cameras canvas { display: block; max-width: 100%; height: auto; }
-#editor-coordinates input { width: 80px; }
-body:is([data-desktop-step="1"], [data-desktop-step="2"]) :is(
-  #editor-draft .editor-bar:nth-child(2),
-  #editor-registration,
-  #editor-advanced,
-  #editor-coordinates,
-  #editor-save,
-  #editor-open-map,
-  label:has(#editor-open-map)
-) { display: none; }
-@media(max-width: 620px) { .editor-grid { grid-template-columns: 1fr; } main { padding-inline: 10px; } }
-
-#editor-advanced { margin-top: 8px; }
-#editor-advanced summary { cursor: pointer; color: #624818; }

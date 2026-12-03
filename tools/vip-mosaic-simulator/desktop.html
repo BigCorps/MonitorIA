@@ -8,21 +8,26 @@
   <link rel="stylesheet" href="/desktop.css">
   <script defer src="/desktop.js"></script>
 </head>
-<body data-vip-desktop data-desktop-step="0">
+<body>
   <header class="desktop-header">
     <img src="/vip-favicon.svg" alt="" width="38" height="38">
-    <strong>MonitorIA</strong>
-    <span>VIP Mosaico</span>
+    <strong>MonitorIA</strong><span>VIP Mosaico</span>
   </header>
   <main>
-    <ol id="desktop-steps" aria-label="Etapas de configuração">
-      <li>Pareamento</li><li>Janela do DVR</li><li>Prévia</li><li>Quadros</li><li>Monitoramento</li>
+    <ol id="steps" aria-label="Progresso da instalação">
+      <li>Janela das câmeras</li><li>Pareamento</li><li>Painel VIP</li>
     </ol>
-    <section class="desktop-intro">
-      <h1 id="desktop-step-heading">Pareamento</h1>
-      <p id="desktop-step-detail">Cole o código gerado na implantação VIP.</p>
+    <section class="desktop-card" aria-labelledby="heading">
+      <h1 id="heading">Selecione a janela das câmeras</h1>
+      <p id="detail" role="status">Abra a MonitorIA pelo menu Iniciar para conectar esta instalação.</p>
+      <button id="select-window" type="button" hidden>Selecionar janela</button>
+      <form id="pairing" hidden>
+        <label for="pairing-code">Código de pareamento</label>
+        <input id="pairing-code" type="password" required minlength="43" maxlength="43" autocomplete="off">
+        <button type="submit">Parear</button>
+      </form>
+      <a id="dashboard" href="https://vip.monitoria.cam/vip/onboarding" target="_blank" rel="noopener noreferrer" hidden>Abrir painel VIP</a>
     </section>
-    <!-- VIP_EDITOR_CONTROLS -->
   </main>
 </body>
 </html>

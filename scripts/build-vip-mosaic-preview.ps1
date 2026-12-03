@@ -109,7 +109,7 @@ if errorlevel 1 (
   echo VIP_NATIVE stage=launcher_compile exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
 )
-link.exe /nologo /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-Mosaico.exe desktop-launcher.obj desktop-launcher.res user32.lib
+link.exe /nologo /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-Mosaico.exe desktop-launcher.obj desktop-launcher.res user32.lib shell32.lib
 if errorlevel 1 (
   echo VIP_NATIVE stage=launcher_link exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%

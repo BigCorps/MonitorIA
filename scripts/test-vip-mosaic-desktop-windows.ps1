@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory)][string]$Launcher,
-  [Parameter(Mandatory)][string]$ProfileRoot
+  [Parameter(Mandatory)][string]$ProfileRoot,
+  [switch]$ExpectWindowSelector
 )
 $ErrorActionPreference = 'Stop'
 $launcher = (Resolve-Path -LiteralPath $Launcher).Path
@@ -65,8 +66,9 @@ try {
   $visibleSince = $null
   $verified = $false
   $descendants = [Windows.Automation.TreeScope]::Descendants
-  $pairButton = [Windows.Automation.AndCondition]::new(
-    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Parear'),
+  $buttonName = if ($ExpectWindowSelector) { 'Selecionar janela' } else { 'Parear' }
+  $primaryButton = [Windows.Automation.AndCondition]::new(
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $buttonName),
     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button))
   $codeInput = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@(
     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Código de pareamento'),
@@ -91,13 +93,13 @@ try {
         $root = [Windows.Automation.AutomationElement]::FromHandle($window.Handle)
         if (!$root -or $root.Current.Name -cnotmatch '^MonitorIA VIP Mosaico(?: [-–—] .*)?$') { continue }
         $sawTitle = $true
-        $button = $root.FindFirst($descendants, $pairButton)
+        $button = $root.FindFirst($descendants, $primaryButton)
         $field = $root.FindFirst($descendants, $codeInput)
         $buttonReady = $button -and $button.Current.IsEnabled -and !$button.Current.IsOffscreen
         $fieldReady = $field -and $field.Current.IsEnabled -and !$field.Current.IsOffscreen
         $sawButton = $sawButton -or $buttonReady
         $sawField = $sawField -or $fieldReady
-        if ($buttonReady -and $fieldReady) {
+        if ($buttonReady -and ($ExpectWindowSelector -or $fieldReady)) {
           $pairing = $true
         }
       } catch [Windows.Automation.ElementNotAvailableException] {
@@ -110,9 +112,9 @@ try {
     Start-Sleep -Milliseconds 200
   }
   if (!$verified) {
-    throw "VIP visual timeout. window=$sawWindow title=$sawTitle pairing_button=$sawButton pairing_password_field=$sawField hidden_node_runtime=$sawRuntime"
+    throw "VIP visual timeout. window=$sawWindow title=$sawTitle primary_button=$sawButton pairing_password_field=$sawField hidden_node_runtime=$sawRuntime"
   }
-  Write-Host 'VIP visual smoke passed: desktop launcher opened pairing without a visible Node console.'
+  Write-Host "VIP visual smoke passed: $buttonName without a visible Node console."
 } finally {
   try {
     if ($desktop) {

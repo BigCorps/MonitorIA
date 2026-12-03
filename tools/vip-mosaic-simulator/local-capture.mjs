@@ -95,6 +95,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
   let encoding = false;
   let lastPacketAt = 0;
   let lastFrameAt = 0;
+  let selectorUntil = 0;
   const ready = () => Boolean(frame) && performance.now() - lastFrameAt < 4500;
   function pause() {
     frame = undefined;
@@ -114,6 +115,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
     const child = capture;
     capture = undefined;
     controlReady = false;
+    selectorUntil = 0;
     gpu = "unknown";
     revoke();
     child?.kill();
@@ -141,12 +143,22 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
 
   return {
     stop,
-    state: () => ({ gpu, ready: ready(), generation: consent, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
+    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
     attach(generation, approvedReceiver) {
       const stamp = frame?.identity?.capturedAtMs;
       if (!controlReady || !ready() || !stamp || stamp > Date.now() || Date.now() - stamp > 5_000 || generation !== consent || receiver) return false;
       receiver = approvedReceiver;
       return true;
+    },
+    async authorizedSnapshot(signal) {
+      const snapshot = frame;
+      const child = capture;
+      const generation = consent;
+      const stamp = snapshot?.identity?.capturedAtMs;
+      if (!child || !stamp || !ready() || stamp > Date.now() || Date.now() - stamp > 5_000) return null;
+      if (!await authorize(child, generation, snapshot.identity.sequence, signal) ||
+          generation !== consent || !ready() || Date.now() - stamp > 5_000) return null;
+      return { ...snapshot, generation, data: Buffer.from(snapshot.data) };
     },
     async reference(generation, sequence) {
       const snapshot = shown;
@@ -155,10 +167,12 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
           !await authorize(child, generation, sequence, AbortSignal.timeout(1_500))) return null;
       return { ...snapshot, data: Buffer.from(snapshot.data) };
     },
-    async start(reply) {
+    async start(reply, showSelector = false) {
+      if (capture && showSelector && !ready() && performance.now() >= selectorUntil) stop();
       if (!capture) {
         capture = launch(executable, [], { env: { ...environment, MONITORIA_VIP_EDITOR_PIPE: "1" },
           shell: false, stdio: ["pipe", "pipe", "pipe"] });
+        selectorUntil = performance.now() + 15_000;
         const process = capture;
         let position = 0;
         const reply = Buffer.alloc(8);
@@ -206,6 +220,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
           }
           if (!value.identity && receiver) { pause(); return; }
           frame = value;
+          if (value.identity) selectorUntil = 0;
           lastFrameAt = performance.now();
           const generation = consent;
           if (value.identity) receiver?.offer({ ...value, ...value.identity, generation,

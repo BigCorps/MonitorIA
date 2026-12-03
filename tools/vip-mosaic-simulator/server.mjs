@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createMosaicLocalCapture, encodeMosaicBgraJpeg } from "./local-capture.mjs";
+import { createDesktopSession } from "./desktop-session.mjs";
 import { createLocalOcr, createMosaicScreenLabels } from "./local-ocr.mjs";
 
 const packaged = process.env.MONITORIA_VIP_PACKAGED === "1";
@@ -17,7 +18,8 @@ const groups = new Map();
 function makeSession() {
   const key = randomBytes(32).toString("base64url");
   sessions.set(key, {
-    capture: captureExecutable && createMosaicLocalCapture(captureExecutable, systemEnvironment),
+    desktop: packaged ? createDesktopSession(() => installation()) : undefined,
+    capture: captureExecutable && createMosaicLocalCapture(captureExecutable, packaged ? { ...systemEnvironment, MONITORIA_VIP_COMPACT_CAPTURE: "1" } : systemEnvironment),
     registering: false, liveMonitor: null, groupId: null,
   });
   return key;
@@ -55,7 +57,7 @@ if (pairingOrigin && packaged) {
   startFixedMosaicDesktop = desktop.startFixedMosaicDesktop;
 }
 
-async function pair(request, reply) {
+async function pair(request, reply, session) {
   if (request.headers["content-type"] !== "text/plain" || request.headers["content-length"] !== "43") {
     reply.writeHead(400).end(); return;
   }
@@ -70,7 +72,11 @@ async function pair(request, reply) {
     }
     clearTimeout(deadline);
     if (!/^[A-Za-z0-9_-]{43}$/.test(input)) { reply.writeHead(400).end(); return; }
+    if (packaged && !await session.capture?.authorizedSnapshot(AbortSignal.timeout(1500))) {
+      reply.writeHead(409).end(); return;
+    }
     await (await installation()).pair(input);
+    session.desktop?.markPaired();
     reply.writeHead(204, { "Cache-Control": "no-store" }).end();
   } catch (error) {
     if (!reply.destroyed) reply.writeHead(error?.message === "vip_request_denied" ? 403 : 503).end();
@@ -204,8 +210,9 @@ const server = createServer((request, response) => {
   const host = `127.0.0.1:${server.address().port}`;
   if (request.headers.host !== host) { response.writeHead(403).end(); return; }
   const sameOrigin = request.headers.origin === `http://${host}` && request.headers["sec-fetch-site"] === "same-origin";
+  const desktopState = packaged && request.url === "/desktop-state";
   const captureRoute = ["/start-capture", "/capture-preview", "/capture-state"].includes(request.url);
-  if (request.method === "POST" && (captureRoute ||
+  if (request.method === "POST" && (desktopState || captureRoute ||
       ["/pair-installation", "/local-ocr", "/pairing-status", "/configuration", "/register-layout", "/read-layout", "/start-fixed-mosaic", "/fixed-mosaic-status", "/stop-fixed-mosaic", "/open-mosaic-group"].includes(request.url))) {
     const key = request.headers["x-monitoria-editor-key"];
     let session;
@@ -217,18 +224,24 @@ const server = createServer((request, response) => {
     }
     if (!session) { response.writeHead(403).end(); return; }
     const localCapture = session.capture;
+    if (desktopState) {
+      if (request.headers["content-length"] !== "0" || !installation) { response.writeHead(400).end(); return; }
+      response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      response.end(JSON.stringify(session.desktop.read(localCapture?.state(), session.liveMonitor?.status())));
+      return;
+    }
     const available = captureRoute ? localCapture : request.url === "/local-ocr" ? localOcr : installation;
     if (!available) { response.writeHead(404).end(); return; }
     if (captureRoute) {
       if (request.headers["content-length"] !== "0") { response.writeHead(400).end(); return; }
       if (request.url === "/start-capture") {
-        void localCapture.start(response).catch(() => { if (!response.destroyed) response.writeHead(503).end(); });
+        void localCapture.start(response, packaged).catch(() => { if (!response.destroyed) response.writeHead(503).end(); });
       } else if (request.url === "/capture-state") {
         const { ready, generation } = localCapture.state();
         response.writeHead(ready ? 200 : 204, { "Cache-Control": "no-store",
           "X-MonitorIA-Capture-Generation": String(generation) }).end();
       } else void localCapture.preview(response);
-    } else if (request.url === "/pair-installation") void pair(request, response);
+    } else if (request.url === "/pair-installation") void pair(request, response, session);
     else if (request.url === "/local-ocr") void localOcr(request, response);
     else void configure(request, response, session);
     return;
@@ -241,6 +254,20 @@ const server = createServer((request, response) => {
     "X-Content-Type-Options": "nosniff",
   }).end(resource[1]);
 });
+if (process.send) {
+  process.once("message", async (command) => {
+    if (command !== "shutdown") return;
+    server.close();
+    server.closeAllConnections();
+    const closing = [];
+    for (const session of sessions.values()) {
+      session.capture?.stop();
+      if (session.liveMonitor) closing.push(session.liveMonitor.revoke());
+    }
+    await Promise.allSettled(closing);
+    process.exit(0);
+  });
+}
 process.once("exit", () => {
   for (const session of sessions.values()) session.capture?.stop();
 });

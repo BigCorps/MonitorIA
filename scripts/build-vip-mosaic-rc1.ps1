@@ -113,7 +113,7 @@ try {
   }
   Write-Output 'VIP_RC1 phase=release_manifest'
   [ordered]@{
-    version = "1.0.0-rc.6"
+    version = "1.0.0-rc.7"
     sourceCommit = if ($env:VIP_TRANSFER_SOURCE) { $env:VIP_TRANSFER_SOURCE } else { (git rev-parse HEAD).Trim() }
     file = "MonitorIA-VIP-Setup.exe"
     sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -21,9 +21,10 @@ export function createMosaicLocalCapture(
   environment: NodeJS.ProcessEnv,
   launch?: typeof import("node:child_process").spawn,
 ): {
-  state(): { gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number; capturedAtMs: number | null };
-  start(reply: { writeHead(status: number, headers?: Record<string,string>): { end(): unknown } }): Promise<void>;
+  state(): { selecting: boolean; gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number; capturedAtMs: number | null };
+  start(reply: { writeHead(status: number, headers?: Record<string,string>): { end(): unknown } }, showSelector?: boolean): Promise<void>;
   stop(): void;
+  authorizedSnapshot(signal: AbortSignal): Promise<(CaptureFrame & { generation: number }) | null>;
   attach(generation: number, receiver: {
     offer(packet: import("../../agent/src/vip-mosaic/verified-capture.js").MosaicCapturePacket): void;
     interrupt?(): void;
