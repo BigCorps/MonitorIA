@@ -41,9 +41,9 @@ export function interpretStoredSale(input:Readonly<{
  if(positive){
   const uncertainCounts=analyzed.map(p=>p.analysis_uncertain_tracks).filter((n):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0&&n<=1000);
   const uncertainMax=uncertainCounts.length?Math.max(...uncertainCounts):0;
-  const notes=(uncertainMax?" A análise registrou "+(parts.length>1?"até ":"")+uncertainMax+" trajetória(s) incerta(s)"+(parts.length>1?" em uma parte do vídeo":"")+". Não são produtos adicionais confirmados.":"")+
-   (cancelled?" Confira no vídeo se o(s) item(ns) cancelado(s) foi(ram) devolvido(s).":"");
-  if(!notes&&!context)return null;
+  const notes=(uncertainMax?" A análise registrou "+(parts.length>1?"até ":"")+uncertainMax+(uncertainMax===1?" trajetória incerta":" trajetórias incertas")+(parts.length>1?" em uma parte do vídeo":"")+". Não são produtos adicionais confirmados; podem incluir o mesmo produto.":"")+
+   (cancelled?" Confira no vídeo se os produtos cancelados foram devolvidos.":"");
+  if(!notes&&!context&&possibleItems===registeredUnits)return null;
   const difference=possibleItems!==registeredUnits;
   return {status:difference||cancelled?"review":"partial",title:possibleItems>registeredUnits?"Produtos a mais: confira o vídeo":possibleItems<registeredUnits?"Contagem visual inferior à venda":cancelled?"Confira os itens cancelados":"Limitações da conferência",summary:(possibleItems>registeredUnits?"A câmera estimou mais produtos do que os registrados. Isso não comprova retirada sem pagamento.":possibleItems<registeredUnits?"A câmera pode não ter visto todos os produtos vendidos. A diferença não indica perda por si só.":"As quantidades estimadas e vendidas coincidem, mas isso não confirma a entrega.")+notes+context};
  }
@@ -58,9 +58,9 @@ export function interpretStoredSale(input:Readonly<{
 export function describePublishedCounterReview(count:unknown,raw:unknown):string|undefined{
  if(typeof count!=="number"||!Number.isSafeInteger(count)||count<1||count>100||!Array.isArray(raw))return undefined;
  const labels={packaged_item:["embalagem","embalagens"],bottle_or_can:["garrafa ou lata","garrafas ou latas"],produce:["produto hortifrúti","produtos hortifrúti"]} as const;
- const frames=new Map<string,{signature:string;description:string}>();
+ const frames=new Map<string,{signature:string;description:string;offset:number}>();
  for(const snapshot of raw.slice(0,12)){
-  if(!snapshot||typeof snapshot!=="object"||snapshot.visibleItems!==count||typeof snapshot.evidenceId!=="string"||!Number.isFinite(snapshot.confidence)||snapshot.confidence<0.5||snapshot.confidence>1||!Array.isArray(snapshot.groups)||!snapshot.groups.length||snapshot.groups.length>20)continue;
+  if(!snapshot||typeof snapshot!=="object"||snapshot.visibleItems!==count||typeof snapshot.evidenceId!=="string"||!Number.isSafeInteger(snapshot.offsetMs)||snapshot.offsetMs<0||!Number.isFinite(snapshot.confidence)||snapshot.confidence<0.8||snapshot.confidence>1||!Array.isArray(snapshot.groups)||!snapshot.groups.length||snapshot.groups.length>20)continue;
   const totals=new Map<keyof typeof labels,number>();let valid=true;
   for(const g of snapshot.groups){
    if(!g||!Object.hasOwn(labels,g.kind)||!Number.isSafeInteger(g.count)||g.count<1||g.count>100){valid=false;break;}
@@ -68,9 +68,9 @@ export function describePublishedCounterReview(count:unknown,raw:unknown):string
   }
   if(!valid||[...totals.values()].reduce((a,b)=>a+b,0)!==count)continue;
   const ordered=[...totals.entries()].sort(([a],[b])=>a.localeCompare(b));
-  frames.set(snapshot.evidenceId,{signature:JSON.stringify(ordered),description:ordered.map(([kind,n])=>n+" "+labels[kind][n===1?0:1]).join(", ")});
+  frames.set(snapshot.evidenceId,{signature:JSON.stringify(ordered),description:ordered.map(([kind,n])=>n+" "+labels[kind][n===1?0:1]).join(", "),offset:snapshot.offsetMs});
  }
- if(frames.size<2)return undefined;
+ if(frames.size<2||Math.max(...[...frames.values()].map(f=>f.offset))-Math.min(...[...frames.values()].map(f=>f.offset))<500)return undefined;
  const matches=new Map<string,{n:number;description:string}>();
  for(const frame of frames.values()){const group=matches.get(frame.signature);matches.set(frame.signature,{n:(group?.n??0)+1,description:frame.description});}
  const consistent=[...matches.values()].sort((a,b)=>b.n-a.n)[0];
