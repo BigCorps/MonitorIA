@@ -1,5 +1,6 @@
 "use server";
 
+import { getManagedBilling } from "@/src/lib/managed-billing";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -138,6 +139,7 @@ export async function createDraftInvoiceAction(
   const organization = await getCurrentOrganization(user.id);
 
   if (!organization) redirect("/onboarding");
+  if (await getManagedBilling(organization.id)) redirect("/dashboard/billing");
 
   if (
     organization.role !== "owner" &&
