@@ -178,7 +178,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <p>{visual?.counterReviewDescription??"A descrição abaixo corresponde às observações originais das imagens da venda."}</p>
      {visual?.excludedObjects?.length?<div className={styles.analysisDetail}><h4>Objetos não comerciais desconsiderados</h4><p>{visual.excludedObjects.join(", ")}. Não incluídos na estimativa de mercadorias.</p></div>:null}
      {visual?.description?<div className={styles.analysisDetail}>
-      <h4>Observações da análise original</h4><p>{visual.description}</p>
+      <h4>Explicação detalhada da IA</h4><p><strong>Observações da análise original:</strong> {visual.description}</p>
      </div>:null}
      {visual?.movements.length?<div className={styles.analysisDetail}>
       <h4>Movimentos identificados ({visual.movements.length})</h4>
