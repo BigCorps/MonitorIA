@@ -17,7 +17,7 @@ import {
   dateOnlyToIso,
   siteTimezone,
 } from "@/src/lib/event-search-data";
-import { searchEventTimeline,normalizeCompletedThumbnails } from "@/src/lib/event-timeline-data";
+import { searchEventTimeline,normalizeCompletedThumbnails,type TimelineSearchInput } from "@/src/lib/event-timeline-data";
 import { EVENT_TYPE_OPTIONS } from "@/src/lib/event-labels";
 import { paginationWindow } from "@/src/lib/pagination";
 import { getRunningTrialCameraState } from "@/src/lib/trial-camera-state";
@@ -205,7 +205,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   // On numbered jumps only, retrieve bounded prefixes of lightweight rows.
   // Preserve source order, never load thumbnails or visual sessions for skipped rows.
   const suppressEvents=fiscalOnly||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
-  const eventQuery={from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
+  const eventQuery:TimelineSearchInput={from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
   const batchLimit=rankJump?Math.min(rankLimit,200):limit;
   let result=suppressEvents?{rows:[],total:0}:await searchEventTimeline(organization.id,{...eventQuery,limit:batchLimit,offset:eventOffset,skipThumbnails:rankJump});
   let rankUnavailable=false;
