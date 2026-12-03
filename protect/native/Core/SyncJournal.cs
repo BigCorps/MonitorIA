@@ -11,6 +11,7 @@ public sealed class SyncJournal
 {
     private readonly string root;
     private readonly Guid installation;
+    public Guid InstallationId => installation;
     public SyncJournal(string root, Guid installation)
     {
         this.root = Path.GetFullPath(root);

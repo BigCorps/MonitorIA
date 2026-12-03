@@ -1,0 +1,9 @@
+# G1E.1 — validated commercial sync session (candidate)
+
+Source contracts: existing Commercial.ps1 and Protect.ps1, installation/config and sync routes, frozen SQL definitions returning config + commands + last_sequence + event_ack. No SQL or API changes.
+
+- CommercialReply validates installation/site/mode/timestamps, last_sequence, command revision/name/pause, IDs restricted to the sent inventory, ACK IDs restricted to the sent batch, limits and duplicates before any changes. Initial config parsing accepts a missing pin for discovery; caller must persist/verify the pin before constructing a session.
+- CommercialSession serializes one sync cycle for a previously pinned, exclusively owned installation. Sequence reserved before sending, reading omitted without active lease, validated commands applied under inventory lock, sequence confirmed, then ACK applied. Foreign/malformed successful replies invalidate the lease. 401 clears and latches revocation. Transient HTTP failure retains only the still-unexpired prior lease. A server lease is never persisted as active.
+- Journal installation identity is checked by the session. Existing journal caveat remains: legacy event files do not have an installation ID; caller must prove ownership and quarantine/reconcile on re-pair before opening any actual root. No production calls, auto-pairing, pin migration, worker loop, or live use.
+- Added mocked HTTP tests for foreign site/ACK, successful command and event reconciliation, expiration, transient error and revocation. The test runner is updated. Native build and tests NOT executed: no .NET/PowerShell installed locally and no workflow-dispatch connector. Gate G1 remains open.
+- Next: rediscovery/presence orchestration, migration/ownership and durable state+event transaction, worker lifecycle, actual Windows compilation and parity before GUI and packaging. No release or Blob change.

@@ -54,6 +54,7 @@ var inventoryChecks = InventoryLeaseTests.Run();
 Console.Error.WriteLine($"PASS: {inventoryChecks} inventory and lease assertions.");
 Console.Error.WriteLine($"PASS: {SyncTests.Run()} sync and journal assertions.");
 Console.Error.WriteLine($"PASS: {await TransportTests.RunAsync()} LAN and transport assertions.");
+Console.Error.WriteLine($"PASS: {await SessionTests.RunAsync()} commercial session assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {
