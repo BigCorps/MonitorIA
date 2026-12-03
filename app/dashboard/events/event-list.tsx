@@ -144,18 +144,14 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p><strong>Vendidos: {sale.registeredUnits}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null} · <strong>Estimativa visual: {visual?.comparison?.possibleItems??"não determinada"}</strong></p>
+        <p><strong>{sale.hasPaymentRecord===true&&!sale.isReversed?"Vendidos":"Registrados no caixa"}: {sale.registeredUnits}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null} · <strong>Estimativa visual: {visual?.comparison?.possibleItems??"não determinada"}</strong></p>
         {visual?.reviewDirection?<p><strong>{visual.reviewDirection==="more"?"Produtos a mais na imagem — conferir":"Produtos a menos na imagem — possível limitação da câmera"}</strong></p>:null}
         {visual?.counterReviewDescription?<p>{visual.counterReviewDescription}</p>:null}
         <p>{visual?.supplementary?.summary??visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
           {visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
-          {visual?.comparison?.possibleItems!=null?(
-            <span>IA: {visual.comparison.possibleItems} possível(is) produto(s)</span>
-          ):null}
           {visual?.analysisMode?<span>{visual.analysisMode==="shared"?"Análise dos dois balcões":"Análise do balcão individual"}</span>:null}
-          <span>◎ {countLabel(sale.registeredUnits,"unidade registrada","unidades registradas")}</span>
           {sale.totalAmount!==null&&Number.isFinite(sale.totalAmount)?(
             <span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</span>
           ):null}
