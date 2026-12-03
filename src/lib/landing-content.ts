@@ -88,7 +88,7 @@ export const compatibility = {
 } as const;
 
 export const commercialQuoteCta: Cta = {
-  label: "Consultar valores pelo WhatsApp",
+  label: "Consultar",
   href: `https://wa.me/${appConfig.whatsappNumber}?text=${encodeURIComponent("Olá! Quero saber mais sobre os planos e valores da MonitorIA para as câmeras do meu negócio.")}`,
   external: true,
 };

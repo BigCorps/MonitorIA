@@ -105,7 +105,7 @@ export function VipSolutions() {
         <div className={styles.actions}>
           <a className={`${styles.btn} ${vip.goldButton}`} href={vipQuoteUrl}
             target="_blank" rel="noopener noreferrer" data-vip-event="quote_whatsapp">
-            Solicitar proposta pelo WhatsApp
+            Consultar
           </a>
         </div>
 

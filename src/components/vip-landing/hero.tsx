@@ -108,7 +108,7 @@ export function VipHero() {
             rel="noopener noreferrer"
             data-vip-event="hero_contact"
           >
-            Falar com especialista
+            Consultar
           </a>
           <a
             className={`${styles.btn} ${styles.btnGhost} ${vip.goldGhost}`}
