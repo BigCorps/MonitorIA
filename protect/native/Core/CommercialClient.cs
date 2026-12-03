@@ -59,6 +59,19 @@ public sealed class CommercialClient : IDisposable
     public Task<JsonDocument> SyncAsync(string token, SyncBody body, CancellationToken cancellation) =>
         SendAsync("sync", HttpMethod.Post, token, SyncProtocol.Encode(body), SyncProtocol.MaxBodyBytes, cancellation);
 
+    public Task<JsonDocument> StartDemoAsync(string token, Guid device, Guid requestId, CancellationToken cancellation)
+    {
+        if (device == Guid.Empty || requestId == Guid.Empty) throw new InvalidDataException("invalid_demo_request");
+        return SendAsync("demo", HttpMethod.Post, token,
+            JsonSerializer.SerializeToUtf8Bytes(new { action = "start", device, request_id = requestId }), 256, cancellation);
+    }
+    public Task<JsonDocument> FinishDemoAsync(string token, Guid sessionId, bool completed, CancellationToken cancellation)
+    {
+        if (sessionId == Guid.Empty) throw new InvalidDataException("invalid_demo_session");
+        return SendAsync("demo", HttpMethod.Post, token,
+            JsonSerializer.SerializeToUtf8Bytes(new { action = "finish", session_id = sessionId, completed }), 256, cancellation);
+    }
+
     private async Task<JsonDocument> SendAsync(string route, HttpMethod method, string? token, byte[]? body, int maxRequest, CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
