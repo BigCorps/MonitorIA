@@ -9,7 +9,7 @@ import {
 import { EventThumbnailImage } from "./event-thumbnail";
 import styles from "./events.module.css";
 import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
-import { orderPdvMonitoringTimeline } from "@/src/pdv-legal/monitoring-timeline";
+import { orderPdvMonitoringTimeline, groupRepeatedVisualChanges, type PdvTimelineItem } from "@/src/pdv-legal/monitoring-timeline";
 import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
 import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
 import {pdvSaleFrameHref,type PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
@@ -45,6 +45,7 @@ function CardContents({ event, timezone, sale }: {
 }) {
   const processing = isProcessing(event);
   const unverifiedVisual = !processing && event.requiresReview && event.confidence<=0 && !event.humanVerdict;
+  const visualChangeOnly=unverifiedVisual&&event.eventType==="scene_change";
   return (
     <>
       <div className={styles.thumbnail}>
@@ -62,7 +63,7 @@ function CardContents({ event, timezone, sale }: {
                 : "Analisando…"}
           </span>
         ) : event.requiresReview && !event.humanVerdict ? (
-          <span data-kind="review">Revisar</span>
+          <span data-kind="review">{visualChangeOnly?"Inconclusivo":"Revisar"}</span>
         ) : event.humanVerdict === "irrelevant" ? (
           <span data-kind="irrelevant">Irrelevante</span>
         ) : null}
@@ -72,12 +73,12 @@ function CardContents({ event, timezone, sale }: {
         <div className={styles.cardHeading}>
           <div>
             <span>{event.siteName} · {event.cameraName}</span>
-            <h2>{unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
+            <h2>{visualChangeOnly?"Alteração visual sem identificação":unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
           </div>
           <time>{formatMonitoringDateTime(event.startedAt, timezone)}</time>
         </div>
 
-        <p>{unverifiedVisual?"A análise da câmera não conseguiu comprovar essa movimentação. Abra o registro para revisar as evidências antes de classificá-la como acontecimento confirmado.":event.summary}</p>
+        <p>{visualChangeOnly?"A câmera registrou uma alteração entre imagens, mas não identificou com segurança o que aconteceu. Não é um alerta de perda ou venda não registrada.":unverifiedVisual?"A análise da câmera não conseguiu comprovar essa movimentação. Abra o registro para revisar as evidências antes de classificá-la como acontecimento confirmado.":event.summary}</p>
 
         {sale ? (
           <p><strong>Venda registrada para este horário:</strong>{" "}
@@ -143,18 +144,14 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p>{visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>
-        {visual?.supplementary?<p><strong>{visual.supplementary.title}:</strong> {visual.supplementary.summary}</p>:null}
+        <p><strong>{sale.hasPaymentRecord===true&&!sale.isReversed?"Vendidos":"Registrados no caixa"}: {sale.registeredUnits}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null} · <strong>Estimativa visual: {visual?.comparison?.possibleItems??"não determinada"}</strong></p>
+        {visual?.reviewDirection?<p><strong>{visual.reviewDirection==="more"?"Produtos a mais na imagem — conferir":"Produtos a menos na imagem — possível limitação da câmera"}</strong></p>:null}
+        {visual?.counterReviewDescription?<p>{visual.counterReviewDescription}</p>:null}
+        <p>{visual?.supplementary?.summary??visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
           {visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
-          {visual?.comparison?.possibleItems!=null?(
-            <span>IA: {visual.comparison.possibleItems} possível(is) produto(s)</span>
-          ):null}
-          {visual?.status==="analyzed"&&visual.movements.length>0?(
-            <span>IA: {visual.movements[0]}</span>
-          ):null}
-          <span>◎ {countLabel(sale.registeredUnits,"unidade registrada","unidades registradas")}</span>
+          {visual?.analysisMode?<span>{visual.analysisMode==="shared"?"Análise dos dois balcões":"Análise do balcão individual"}</span>:null}
           {sale.totalAmount!==null&&Number.isFinite(sale.totalAmount)?(
             <span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</span>
           ):null}
@@ -201,30 +198,36 @@ export function EventList({
     );
   }
 
-  return (
-    <div className={styles.list}>
-
-      {(awaitingSales.length
-        ? orderPdvMonitoringTimeline(rows,awaitingSales)
-        : rows.map((event,index)=>({
-            kind:"event" as const,key:event.id,when:event.startedAt,eventIndex:index,
-          }))
-      ).map(item => {
-        if(item.kind==="sale"&&item.sale) {
-          return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
-        }
-        const event=rows[item.eventIndex!];
-        return isProcessing(event) ? (
-          <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
-            <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} />
-          </article>
-        ) : (
-          <Link key={event.id} href={detailHref(event.id,detailParams)}
-            prefetch={false} className={styles.card}>
-            <CardContents event={event} timezone={timezone} />
-          </Link>
-        );
-      })}
-    </div>
-  );
+  const items:PdvTimelineItem[]=awaitingSales.length?orderPdvMonitoringTimeline(rows,awaitingSales):rows.map((event,index)=>({kind:"event",key:event.id,when:event.startedAt,eventIndex:index}));
+  const pdvCameras=new Set(pdvSales.map(s=>s.cameraId));
+  const groups=groupRepeatedVisualChanges(items,item=>{
+    if(item.kind!=="event"||item.eventIndex===undefined)return null;
+    const event=rows[item.eventIndex];
+    if(!event||isProcessing(event)||!pdvCameras.has(event.cameraId)||!event.requiresReview||event.humanVerdict||event.confidence!==0||event.eventType!=="scene_change")return null;
+    return JSON.stringify([event.cameraId,event.summary]);
+  });
+  const renderItem=(item:PdvTimelineItem)=>{
+    if(item.kind==="sale"&&item.sale)return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
+    const event=rows[item.eventIndex!];
+    return isProcessing(event)?(
+      <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
+        <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} />
+      </article>
+    ):(
+      <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={styles.card}>
+        <CardContents event={event} timezone={timezone} />
+      </Link>
+    );
+  };
+  return <div className={styles.list}>
+    {groups.map(group=>group.length===1?renderItem(group[0]!):(
+      <details key={`visual-group-${group[0]!.key}`} style={{border:"1px solid #dae1e5",borderRadius:12,padding:14}}>
+        <summary style={{cursor:"pointer",fontWeight:600}}>
+          {group.length} alterações visuais sem identificação · {rows[group[0]!.eventIndex!].cameraName}
+        </summary>
+        <p style={{fontSize:13,margin:"8px 0"}}>{formatMonitoringDateTime(group.at(-1)!.when,timezone)} até {formatMonitoringDateTime(group[0]!.when,timezone)}. Registros repetidos sem confirmação de ocorrência. Expanda para consultar todas as evidências.</p>
+        <div className={styles.list}>{group.map(renderItem)}</div>
+      </details>
+    ))}
+  </div>;
 }
