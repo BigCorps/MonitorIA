@@ -9,7 +9,7 @@ import {
 import { EventThumbnailImage } from "./event-thumbnail";
 import styles from "./events.module.css";
 import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
-import { orderPdvMonitoringTimeline } from "@/src/pdv-legal/monitoring-timeline";
+import { orderPdvMonitoringTimeline, groupRepeatedVisualChanges, type PdvTimelineItem } from "@/src/pdv-legal/monitoring-timeline";
 import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
 import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
 import {pdvSaleFrameHref,type PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
@@ -198,30 +198,36 @@ export function EventList({
     );
   }
 
-  return (
-    <div className={styles.list}>
-
-      {(awaitingSales.length
-        ? orderPdvMonitoringTimeline(rows,awaitingSales)
-        : rows.map((event,index)=>({
-            kind:"event" as const,key:event.id,when:event.startedAt,eventIndex:index,
-          }))
-      ).map(item => {
-        if(item.kind==="sale"&&item.sale) {
-          return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
-        }
-        const event=rows[item.eventIndex!];
-        return isProcessing(event) ? (
-          <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
-            <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} />
-          </article>
-        ) : (
-          <Link key={event.id} href={detailHref(event.id,detailParams)}
-            prefetch={false} className={styles.card}>
-            <CardContents event={event} timezone={timezone} />
-          </Link>
-        );
-      })}
-    </div>
-  );
+  const items:PdvTimelineItem[]=awaitingSales.length?orderPdvMonitoringTimeline(rows,awaitingSales):rows.map((event,index)=>({kind:"event",key:event.id,when:event.startedAt,eventIndex:index}));
+  const pdvCameras=new Set(pdvSales.map(s=>s.cameraId));
+  const groups=groupRepeatedVisualChanges(items,item=>{
+    if(item.kind!=="event"||item.eventIndex===undefined)return null;
+    const event=rows[item.eventIndex];
+    if(!event||isProcessing(event)||!pdvCameras.has(event.cameraId)||!event.requiresReview||event.humanVerdict||event.confidence!==0||event.eventType!=="scene_change")return null;
+    return JSON.stringify([event.cameraId,event.summary]);
+  });
+  const renderItem=(item:PdvTimelineItem)=>{
+    if(item.kind==="sale"&&item.sale)return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
+    const event=rows[item.eventIndex!];
+    return isProcessing(event)?(
+      <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
+        <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} />
+      </article>
+    ):(
+      <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={styles.card}>
+        <CardContents event={event} timezone={timezone} />
+      </Link>
+    );
+  };
+  return <div className={styles.list}>
+    {groups.map(group=>group.length===1?renderItem(group[0]!):(
+      <details key={`visual-group-${group[0]!.key}`} style={{border:"1px solid #dae1e5",borderRadius:12,padding:14}}>
+        <summary style={{cursor:"pointer",fontWeight:600}}>
+          {group.length} alterações visuais sem identificação · {rows[group[0]!.eventIndex!].cameraName}
+        </summary>
+        <p style={{fontSize:13,margin:"8px 0"}}>{formatMonitoringDateTime(group.at(-1)!.when,timezone)} até {formatMonitoringDateTime(group[0]!.when,timezone)}. Registros repetidos sem confirmação de ocorrência. Expanda para consultar todas as evidências.</p>
+        <div className={styles.list}>{group.map(renderItem)}</div>
+      </details>
+    ))}
+  </div>;
 }
