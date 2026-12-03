@@ -295,7 +295,8 @@
   gap: 6px;
 }
 
-.paginationPages a {
+.paginationPages a,
+.paginationPages .paginationCurrent {
   min-width: 34px;
   height: 34px;
   padding: 0 8px;
@@ -315,7 +316,8 @@
   background: #f3faf8;
 }
 
-.paginationPages a[aria-current="page"] {
+.paginationPages a[aria-current="page"],
+.paginationPages .paginationCurrent {
   color: #071711;
   border-color: #43d1b4;
   background: linear-gradient(135deg, #61e8ce, #3fd0b3);
@@ -396,18 +398,6 @@
   min-height: 40px;
   display: flex;
   align-items: center;
-}
-
-.paginationCount {
-  color: #526a82;
-  font-size: 12px;
-  font-weight: 750;
-  padding: 9px 14px;
-  border: 1px solid #dce4eb;
-  border-radius: 8px;
-  background: #fff;
-  white-space: nowrap;
-  text-align: center;
 }
 
 @media (max-width: 760px) {

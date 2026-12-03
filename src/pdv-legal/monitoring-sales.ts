@@ -218,6 +218,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   countReviewTotal?: boolean;
   /** Bounded customer timeline page; other callers keep their original behavior. */
   timelinePage?: boolean;
+  /** On explicit numbered jumps, return a bounded chronological prefix of lightweight fiscal records. */
+  timelinePrefixLimit?: number;
   scopeOnly?: boolean;
   /** Count the authorized range after its fiscal stream is exhausted. */
   countOnly?: boolean;
@@ -344,6 +346,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const differenceMode=input.visualReview==="difference"&&
     process.env.PDV_SALE_CLIPS_ENABLED==="true"&&sortDirection==="descending";
   const cursor=differenceMode||input.timelinePage?input.cursor??null:null;
+  const timelineLimit=input.timelinePage?Math.max(20,Math.min(5000,Math.floor(input.timelinePrefixLimit??20))):20;
   const saleSelect="sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed";
   type SaleRow=Readonly<{sale_id:unknown;branch_code:unknown;terminal_id:unknown;opened_at:unknown;
     received_at:unknown;registered_units:unknown;cancelled_units:unknown;total_amount:unknown;
@@ -390,7 +393,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       };
       return scanPdvDifferenceTerminal<Row,PdvMonitoringSale>({
         cursor,toIso,
-        ...(input.countReviewTotal&&!cursor?{pageSize:5000}:{}),
+        ...(input.countReviewTotal&&!cursor?{pageSize:5000}:input.timelinePage?{pageSize:timelineLimit}:{}),
         fetchBefore:(upper,limit)=>rows(base().lt("received_at",upper)
           .order("received_at",{ascending:false}).limit(limit)),
         fetchBucket:(from,to,limit)=>rows(base().gte("received_at",from).lt("received_at",to).limit(limit)),
@@ -403,7 +406,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         isCandidate:row=>isPdvDifferenceCandidate(row,camera,nowMs),
       });
     }));
-    const page=pdvDifferencePage(pages,input.timelinePage?20:PDV_DIFFERENCE_PAGE_SIZE);
+    const page=pdvDifferencePage(pages,input.timelinePage?timelineLimit:PDV_DIFFERENCE_PAGE_SIZE);
     const reviewTotal=input.countReviewTotal&&!cursor&&pages.every(p=>!p.failed&&!p.floor)&&allowedBindings.length<12&&bindings.data.length<50&&checkpoints.data.length<50
       ?new Set(pages.flatMap(p=>p.sales.map(s=>s.key))).size:null;
     return {
@@ -462,7 +465,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       };
       const [scan,periodCount,dayCount]=await Promise.all([
         scanPdvDifferenceTerminal<SaleRow,PdvMonitoringSale>({
-          cursor,toIso,pageSize:20,batchRows:21,maxBatches:4,
+          cursor,toIso,pageSize:timelineLimit,batchRows:timelineLimit>20?200:21,maxBatches:timelineLimit>20?Math.ceil(timelineLimit/199)+2:4,
           fetchBefore:(upper,limit)=>rows(listQuery().lt("received_at",upper).order("received_at",{ascending:false}).limit(limit)),
           fetchBucket:(from,to,limit)=>rows(listQuery().gte("received_at",from).lt("received_at",to).limit(limit)),
           toSale:row=>toSale(camera,row)[0]??null,isCandidate:()=>true,
@@ -483,7 +486,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   }));
   const countsComplete=!!requestedDayFrom&&results.every(row=>
     typeof row.periodCount==="number"&&typeof row.dayCount==="number");
-  const timelinePage=input.timelinePage?pdvDifferencePage(results.map(row=>({sales:row.sales,floor:"floor" in row?row.floor??null:null})),20):null;
+  const timelinePage=input.timelinePage?pdvDifferencePage(results.map(row=>({sales:row.sales,floor:"floor" in row?row.floor??null:null})),timelineLimit):null;
   const sorted=results.flatMap(row=>row.sales).sort((a,b)=>sortDirection==="ascending"
       ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
       :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key));
