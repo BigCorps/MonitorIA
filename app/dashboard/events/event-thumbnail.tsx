@@ -43,6 +43,8 @@ export function EventThumbnailImage({ assetId, alt = "" }: Props) {
       key={`${assetId}-${attempt}`}
       src={`/api/storage-assets/${assetId}${suffix}`}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       onError={() => {
         if (timerRef.current) return;
 
