@@ -36,7 +36,7 @@ import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
 import {comparePdvSaleItems} from "@/src/pdv-legal/sale-visual-comparison";
 import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
-import {orderPdvMonitoringTimeline} from "@/src/pdv-legal/monitoring-timeline";
+import {mergePdvTimelinePage} from "@/src/pdv-legal/monitoring-timeline";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -196,10 +196,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const eventOffset=pdv.connected?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
   // Never pass an empty camera scope to a query which interprets it as "all".
   const result=fiscalOnly||pdvFiltersActive||!conventional.length?{rows:[],total:0}:await searchEventTimeline(organization.id,{
-    from:fromIso,to:toIso,cameraIds:conventional,siteId,eventType,
+    from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,
     reviewFilter:review,apparentAgeGroup:ageGroup||null,limit,offset:eventOffset,
   });
-  const merged=orderPdvMonitoringTimeline(result.rows,pdv.sales).slice(0,limit);
+  const merged=mergePdvTimelinePage(result.rows,pdv.sales,limit);
   const visibleCameraRows=merged.flatMap(item=>item.kind==="event"&&item.eventIndex!==undefined?[result.rows[item.eventIndex]!]:[]);
   const selectedSales=merged.flatMap(item=>item.kind==="sale"&&item.sale?[item.sale]:[]);
   const pdvVisual:Map<string,PdvSaleVisualInfo>=selectedSales.length
@@ -230,7 +230,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
   const pdvReviewTotal=pdvServerReview&&"reviewTotal" in pdv&&typeof pdv.reviewTotal==="number"?pdv.reviewTotal:null;
-  const pdvHeading=pdvCountKnown
+  const pdvHeading=scopeOnly?"Acontecimentos de câmera":pdvCountKnown
     ?pdvTotal+" venda"+(pdvTotal===1?"":"s")+" do PDV"+
       (chartHour?" no horário selecionado":fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
@@ -241,7 +241,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
       (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
-  const preserved = {
+  const preserved:Record<string,string> = {
     ...(chartHour?{chart_hour:chartHour.from}:customDateRange
       ? { range: "custom", from: fromDate, to: toDate }
       : {}),
@@ -275,6 +275,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(customDateRange&&!chartHour?{range:"custom",from:fromDate,to:toDate}:{}),
     ...(id?{site:id}:{}),
   }).toString();
+  const paginationPreserved={...preserved,snapshot:new Date(snapshot).toISOString()};
   const optionalFilterCount = [
     customDateRange ? "datas" : "",
     siteId,
@@ -493,7 +494,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               {pdvReviewTotal!==null&&pdvReviewTotal>pdvVisibleSales.length?" Exibindo "+pdvVisibleSales.length+" nesta página; consulte as vendas mais antigas para ver as demais.":""}
               {pdv.connected&&pdvReview!=="all"&&!pdvServerReview
                 ?" A conferência visual é aplicada às vendas desta página; navegue para consultar as demais.":""}
-              {pdv.connected&&pdvReview==="all"&&!pdvCountKnown
+              {pdv.connected&&!scopeOnly&&pdvReview==="all"&&!pdvCountKnown
                 ?" A contagem total está temporariamente indisponível.":""}
             </p>
           </div>
@@ -586,7 +587,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         {totalPages > 1 && !pdv.connected ? (
           <nav className={styles.pagination} aria-label="Paginação dos acontecimentos">
             {page > 1 ? (
-              <Link className={styles.paginationDirection} prefetch={false} href={pageHref(preserved, page - 1)}>
+              <Link className={styles.paginationDirection} prefetch={false} href={pageHref(paginationPreserved, page - 1)}>
                 ← Anterior
               </Link>
             ) : (
@@ -596,7 +597,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             <div className={styles.paginationPages}>
               {visiblePages.hasPreviousBlock ? (
                 <Link
-                  prefetch={false} href={pageHref(preserved, visiblePages.previousBlockPage)}
+                  prefetch={false} href={pageHref(paginationPreserved, visiblePages.previousBlockPage)}
                   aria-label="Mostrar as cinco páginas anteriores"
                 >
                   …
@@ -606,7 +607,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               {visiblePages.pages.map((pageNumber: number) => (
                 <Link
                   key={pageNumber}
-                  prefetch={false} href={pageHref(preserved, pageNumber)}
+                  prefetch={false} href={pageHref(paginationPreserved, pageNumber)}
                   aria-current={pageNumber === page ? "page" : undefined}
                 >
                   {pageNumber}
@@ -615,7 +616,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
               {visiblePages.hasNextBlock ? (
                 <Link
-                  prefetch={false} href={pageHref(preserved, visiblePages.nextBlockPage)}
+                  prefetch={false} href={pageHref(paginationPreserved, visiblePages.nextBlockPage)}
                   aria-label="Mostrar as próximas cinco páginas"
                 >
                   …
@@ -624,7 +625,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             </div>
 
             {page < totalPages ? (
-              <Link className={styles.paginationDirection} prefetch={false} href={pageHref(preserved, page + 1)}>
+              <Link className={styles.paginationDirection} prefetch={false} href={pageHref(paginationPreserved, page + 1)}>
                 Próxima →
               </Link>
             ) : (
@@ -634,8 +635,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         ) : null}
         <EventExportButtons
           total={result.total}
-          includeFiscal={pdv.connected}
-          filters={{from:fromDate,to:toDate,site:siteId,camera:cameraIds.length===1?cameraIds[0]:"",type:"",review:"all"}}
+          includeFiscal={true}
+          filters={{from:fromDate,to:toDate,site:siteId,camera:cameraIds.length===1?cameraIds[0]:"",type:pdv.connected?"":eventType,review:pdv.connected?"all":review}}
           multiCameraSelection={cameraIds.length>1}
           disabledReason={chartHour?"Limpe o horário para exportar o período por dia.":null}
         />
