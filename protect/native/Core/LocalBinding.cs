@@ -18,15 +18,17 @@ public sealed class LocalBinding
         InstallationId = id; SiteId = site; Api = api; Encrypted = encrypted;
         Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(encrypted)));
     }
-    public static LocalBinding Read(MonitorOwnership owner, string expectedApi)
+    public static LocalBinding Read(MonitorOwnership owner, string? expectedApi = null)
     {
         owner.EnsureHeld();
-        if (!CommercialClient.IsOfficialEndpoint(expectedApi)) throw new InvalidDataException("invalid_api");
+        if (expectedApi is not null && !CommercialClient.IsOfficialEndpoint(expectedApi)) throw new InvalidDataException("invalid_api");
         using var binding = JsonDocument.Parse(File.ReadAllText(Path.Combine(owner.Root, "commercial-pairing.json")));
         using var pin = JsonDocument.Parse(File.ReadAllText(Path.Combine(owner.Root, "commercial-site.json")));
         var node = binding.RootElement;
         if (node.ValueKind != JsonValueKind.Object ||
-            !node.TryGetProperty("api", out var api) || api.ValueKind != JsonValueKind.String || api.GetString() != expectedApi ||
+            !node.TryGetProperty("api", out var api) || api.ValueKind != JsonValueKind.String ||
+            api.GetString() is not string configuredApi || !CommercialClient.IsOfficialEndpoint(configuredApi) ||
+            (expectedApi is not null && configuredApi != expectedApi) ||
             !node.TryGetProperty("installationId", out var id) || id.ValueKind != JsonValueKind.String ||
             !Guid.TryParseExact(id.GetString(), "D", out var installation) || installation == Guid.Empty ||
             pin.RootElement.ValueKind != JsonValueKind.String ||
@@ -35,7 +37,7 @@ public sealed class LocalBinding
             secret.GetString() is not string encrypted || encrypted.Length is < 2 or > 131072 ||
             encrypted.Length % 2 != 0 || encrypted.Any(c => !Uri.IsHexDigit(c)))
             throw new InvalidDataException("invalid_local_binding");
-        return new(installation, site, expectedApi, encrypted);
+        return new(installation, site, configuredApi, encrypted);
     }
     public bool SameAs(LocalBinding other) => InstallationId == other.InstallationId &&
         SiteId == other.SiteId && Api == other.Api && Fingerprint == other.Fingerprint;

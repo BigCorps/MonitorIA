@@ -1,0 +1,103 @@
+using System.Diagnostics;
+using System.Net;
+using MonitorIA.Protect.Core;
+using MonitorIA.Protect.Windows;
+using MonitorIA.Protect.Worker;
+
+// Development entry point. No service, scheduled task, autostart or installer.
+// Never accept a credential, arbitrary root or API URL via command line.
+if (args.Length != 1 || args[0] is not ("--initialize" or "--run")) return 2;
+if (!OperatingSystem.IsWindows()) return 2;
+
+var initialize = args[0] == "--initialize";
+var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+if (string.IsNullOrWhiteSpace(localAppData)) return 2;
+var root = Path.Combine(localAppData, "MonitorIAProtect");
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+
+try
+{
+    LegacyCutoverGuard.Verify(localAppData);
+    using var owner = MonitorOwnership.Acquire(root);
+    // No worker status write before acquiring the legacy-compatible lock.
+    var status = new WorkerStatus(root);
+    status.Write(null, null, "starting", 0, null);
+    LocalBinding? binding = null;
+    var exitAccess = "stopped";
+    try
+    {
+        binding = LocalBinding.Read(owner);
+        var token = WindowsCredentialCodec.Unprotect(binding.Encrypted);
+        using var client = new CommercialClient(binding.Api);
+        var migration = new LegacyMigration(owner);
+        var watch = Stopwatch.StartNew();
+        double Clock() => watch.Elapsed.TotalSeconds;
+        long Epoch() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        if (!migration.IsAdopted(binding))
+        {
+            if (!initialize) throw new InvalidDataException("explicit_initialization_required");
+            // Initial migration is never attempted offline or on an unverified site.
+            var started = Clock();
+            using var response = await client.ConfigAsync(token, cancellation.Token);
+            var verified = CommercialReply.Config(response.RootElement, binding.InstallationId, binding.SiteId, started);
+            cancellation.Token.ThrowIfCancellationRequested();
+            LegacyCutoverGuard.Verify(localAppData);
+            migration.Adopt(binding, verified);
+        }
+
+        var inventory = new InventoryStore(root);
+        var journal = new SyncJournal(root, binding.InstallationId);
+        var checkpoint = new MonitorCheckpointStore(root, binding.InstallationId, binding.SiteId);
+        var session = new CommercialSession(client, inventory, journal, binding.InstallationId, binding.SiteId, Clock, Epoch);
+        var engine = new MonitorEngine(binding.InstallationId, binding.SiteId, inventory, journal,
+            checkpoint, session, new WindowsLanAdapter(), Clock, Epoch);
+
+        while (!cancellation.IsCancellationRequested)
+        {
+            var iteration = Clock();
+            // The UI must stop the worker before altering the binding. This
+            // additional check prevents reuse across a new pair on the next tick.
+            if (!binding.SameAs(LocalBinding.Read(owner, binding.Api)))
+                throw new InvalidDataException("worker_binding_changed");
+            var reading = await engine.TickAsync(token, cancellation.Token);
+            if (!binding.SameAs(LocalBinding.Read(owner, binding.Api)))
+                throw new InvalidDataException("worker_binding_changed");
+            var access = session.Revoked ? "pairing_required" :
+                session.CanMonitor ? "monitoring" :
+                session.CurrentLease is { Monitoring: false } ? "setup" : "unconfirmed";
+            var remaining = session.CanMonitor && session.CurrentLease is CommercialLease lease
+                ? Math.Max(0, (long)Math.Floor(lease.End - Clock())) : 0;
+            status.Write(binding.InstallationId, binding.SiteId, access,
+                remaining > 0 ? Epoch() + remaining : 0, reading);
+            if (session.Revoked) { exitAccess = "pairing_required"; return 4; }
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0.25, 5 - (Clock() - iteration))), cancellation.Token);
+        }
+        return 0;
+    }
+    catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return 0; }
+    catch (CommercialHttpException ex) when (ex.Status == HttpStatusCode.Unauthorized)
+    {
+        exitAccess = "pairing_required";
+        return 4;
+    }
+    catch (Exception)
+    {
+        // Fail closed; do not log raw server/credential/local-network details.
+        exitAccess = "unconfirmed";
+        Console.Error.WriteLine("Não foi possível iniciar ou manter o monitoramento. Confira a instalação e o vínculo na Central Protect.");
+        return 3;
+    }
+    finally
+    {
+        try { status.Write(binding?.InstallationId, binding?.SiteId, exitAccess, 0, null); }
+        catch (IOException) { /* Stale display must expire independently. */ }
+        catch (UnauthorizedAccessException) { }
+    }
+}
+catch (Exception)
+{
+    Console.Error.WriteLine("Feche a versão anterior do Protect ou confira a preparação da atualização antes de iniciar.");
+    return 3;
+}
