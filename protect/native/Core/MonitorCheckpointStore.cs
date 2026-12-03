@@ -36,7 +36,7 @@ public sealed class MonitorCheckpointStore
             value.Devices.Any(d => d is null || d.Device == Guid.Empty || string.IsNullOrEmpty(d.Identity) ||
                 string.IsNullOrEmpty(d.LastIp) || d.LastDetection is < 0 or > SyncProtocol.MaxEpoch) ||
             value.Devices.Select(d => d.Device).Distinct().Count() != value.Devices.Count ||
-            value.Outbox.Select(e => e.Id).Distinct().Count() != value.Outbox.Count)
+            value.Outbox.Any(e => e is null) || value.Outbox.Select(e => e.Id).Distinct().Count() != value.Outbox.Count)
             throw new InvalidDataException("invalid_or_foreign_checkpoint");
         foreach (var item in value.Outbox) SyncProtocol.ValidateEvent(item);
     }

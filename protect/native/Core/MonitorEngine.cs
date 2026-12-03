@@ -21,6 +21,7 @@ public sealed class MonitorEngine
     private RediscoveryCycle? discovery;
     private string? networkKey;
     private SyncReading? reading;
+    private LocalDevice[] readingDevices = [];
     private double nextSync;
     private int misses;
     private string networkStatus = "unknown";
@@ -72,7 +73,7 @@ public sealed class MonitorEngine
                 {
                     // Previous sample is valid only while the inventory/identity has not changed.
                     var safeReading = before.Key == networkKey && reading is not null &&
-                        before.Devices.All(d => states.TryGetValue(d.Id, out var s) && s.Identity == d.Identity)
+                        before.Devices.SequenceEqual(readingDevices)
                         ? reading : null;
                     await session.SyncOnceAsync(token, safeReading, cancellation).ConfigureAwait(false);
                 }
@@ -131,11 +132,17 @@ public sealed class MonitorEngine
                 var lastDetection = previous?.LastDetection ?? old?.LastDetection;
                 var lastIp = previous?.LastIp ?? old?.LastIp ?? device.LastIp;
                 var status = "unknown";
-                if (!authorized || device.Pause > now)
+                if (device.Pause > now || session.Revoked || session.CurrentLease is { Monitoring: false })
                 {
-                    // Legacy clears the outstanding alert when paused or not entitled.
+                    // Explicit pause/setup/revocation ends an outstanding alert.
                     state = new PresenceState();
                     status = device.Pause > now ? "paused" : "unknown";
+                }
+                else if (!authorized)
+                {
+                    // An offline restart or an unconfirmed lease is not a
+                    // confirmed end of the alert. Keep it, reset fresh evidence.
+                    state = new PresenceState(state.Alerted);
                 }
                 else
                 {
@@ -159,13 +166,14 @@ public sealed class MonitorEngine
             checkpoint.Commit(new(installation, site, durable, pending));
             states = updated;
             checkpoint.Drain(journal);
+            readingDevices = after.Devices;
             reading = new SyncReading(installation, now, networkStatus, outbound);
             return reading;
         }
         catch
         {
             // Re-read durable state on retry, never continue a partially applied tick.
-            states.Clear(); reading = null; discovery = null; networkKey = null; misses = 0; networkStatus = "unknown";
+            states.Clear(); reading = null; readingDevices = []; discovery = null; networkKey = null; misses = 0; networkStatus = "unknown";
             throw;
         }
         finally { gate.Release(); }

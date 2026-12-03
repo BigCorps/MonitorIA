@@ -57,6 +57,7 @@ Console.Error.WriteLine($"PASS: {await TransportTests.RunAsync()} LAN and transp
 Console.Error.WriteLine($"PASS: {await SessionTests.RunAsync()} commercial session assertions.");
 Console.Error.WriteLine($"PASS: {await RediscoveryTests.RunAsync()} rediscovery assertions.");
 Console.Error.WriteLine($"PASS: {CheckpointTests.Run()} checkpoint assertions.");
+Console.Error.WriteLine($"PASS: {await EngineTests.RunAsync()} integrated monitor assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {
