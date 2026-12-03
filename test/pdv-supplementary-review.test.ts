@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {interpretStoredSale} from "../src/pdv-legal/supplementary-review";
+import {interpretStoredSale,describePublishedCounterReview} from "../src/pdv-legal/supplementary-review";
 const base={videoReady:true,registeredUnits:1,hasItemCancellation:false,cancelledUnits:0,possibleItems:null};
 const part={status:"ready",analysis_state:"analyzed",analysis_probable_items:0,analysis_counter_visible_items:null,analysis_uncertain_tracks:1,analysis_movements:["Produto possivelmente observado sobre o balcão"],analysis_summary:"Nas imagens amostradas, a IA sugeriu uma possível trajetória de garrafa ou lata, na qual o objeto permaneceu visível. Há limitações como oclusões e ângulo da câmera. Objetos não comerciais observados e excluídos da contagem: celular."};
 test("stored uncertain bottle trajectory gives context but no inferred count",()=>{
@@ -22,4 +22,22 @@ test("missing or incomplete evidence stays unavailable; positive completed count
  assert.equal(interpretStoredSale({...base,videoReady:false,parts:[part]})?.status,"unavailable");
  assert.equal(interpretStoredSale({...base,parts:[part,{...part,analysis_state:"pending"}]})?.status,"unavailable");
  assert.equal(interpretStoredSale({...base,possibleItems:2,parts:[part]}),null);
+});
+
+test("positive counts get a clear explanation without changing count or inventing products",()=>{
+ const opinion=interpretStoredSale({...base,includePositive:true,registeredUnits:15,possibleItems:2,parts:[{...part,analysis_uncertain_tracks:12}]});
+ assert.equal(opinion?.status,"review");assert.match(opinion!.summary,/12 trajetórias incertas/);assert.match(opinion!.summary,/Não são produtos adicionais confirmados/);
+ const higher=interpretStoredSale({...base,includePositive:true,registeredUnits:2,possibleItems:3,hasItemCancellation:true,cancelledUnits:1,parts:[part]});
+ assert.match(higher!.summary,/mais produtos/);assert.match(higher!.summary,/cancelados foram devolvidos/);
+});
+test("second count describes independently corroborated groups and never sums frames",()=>{
+ const groups=[{kind:"packaged_item",count:2},{kind:"bottle_or_can",count:1}];
+ const a={visibleItems:3,confidence:.87,evidenceId:"a",offsetMs:1000,groups},b={...a,evidenceId:"b",offsetMs:2000};
+ const description=describePublishedCounterReview(3,[a,b]);
+ assert.match(description!,/3 produtos simultaneamente em 2 quadros/);
+ assert.match(description!,/2 embalagens/);assert.match(description!,/1 garrafa ou lata/);
+ assert.equal(describePublishedCounterReview(3,[a,a]),undefined);
+ assert.equal(describePublishedCounterReview(3,[a,{...b,confidence:.7}]),undefined);
+ assert.equal(describePublishedCounterReview(3,[a,{...b,groups:[{kind:"packaged_item",count:2}]}]),undefined);
+ assert.equal(describePublishedCounterReview(3,[a,{...b,offsetMs:1200}]),undefined);
 });
