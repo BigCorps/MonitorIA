@@ -233,3 +233,28 @@ test("Standard separa limites da Pesquisa IA das integrações MCP", async () =>
   assert.match(vipCommerce, /MOTOR MÁXIMO 2\.0/);
   assert.match(vipCommerce, /O Projeto inteiro/);
 });
+
+
+test("CTAs comerciais centralizados com respiro e sem consulta duplicada", async () => {
+  const [standard, vip, css, home, protect] = await Promise.all([
+    read("src/components/landing/commerce.tsx"),
+    read("src/components/vip-landing/commerce.tsx"),
+    read("src/components/landing/landing.module.css"),
+    read("app/page.tsx"),
+    read("app/protect/protect-landing.module.css"),
+  ]);
+  const plans = standard.split("export function Plans()")[1].split("export function Assistant()")[0];
+  assert.equal((plans.match(/cta=\{commercialQuoteCta\}/g) || []).length, 1);
+  assert.match(plans, /styles\.consultPlanCard/);
+  assert.match(standard, /styles\.centeredActions[\s\S]*?cta=\{trialCta\}/);
+  assert.match(vip, /styles\.centeredActions[\s\S]*?href=\{vipQuoteUrl\}/);
+  assert.match(vip, /styles\.centeredActions[\s\S]*?data-vip-event="trial_contact"/);
+  assert.match(home, /styles\.centeredActions[\s\S]*?href="\/protect"/);
+  assert.match(standard, /styles\.centeredActionNote/);
+  assert.match(vip, /styles\.centeredActionNote/);
+  assert.match(css, /\.centeredActions\s*\{[^}]*justify-content: center;/);
+  assert.match(css, /\.spacedActions\s*\{\s*margin-block: 28px;/);
+  assert.match(css, /\.centeredActionNote\s*\{\s*margin: 16px auto 0;/);
+  assert.match(css, /@media \(max-width: 680px\)\s*\{\s*\.centeredActions > a\s*\{\s*width: 100%/);
+  assert.match(protect, /\.promoActions\s*\{\s*margin-bottom: 0;/);
+});

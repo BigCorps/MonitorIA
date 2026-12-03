@@ -38,7 +38,7 @@ export function Plans() {
         <div className={`${styles.planGrid} ${styles.stagger}`}>
           {landingPlans.map((plan) => (
             <article
-              className={styles.planCard}
+              className={`${styles.planCard} ${styles.consultPlanCard}`}
               key={plan.code}
               data-featured={plan.code === "standard"}
             >
@@ -77,10 +77,7 @@ export function Plans() {
           </ul>
         </div>
 
-        <div className={styles.actions}>
-          <CtaLink cta={commercialQuoteCta} variant="primary" />
-        </div>
-        <p className={styles.scaleNote}>
+        <p className={`${styles.scaleNote} ${styles.centeredActionNote}`}>
           Nossa equipe avalia a quantidade de câmeras, o nível de análise e as necessidades da sua operação.
         </p>
       </div>
@@ -185,11 +182,11 @@ export function Trial() {
           </div>
 
           <div>
-            <div className={styles.actions}>
+            <div className={styles.centeredActions}>
               <CtaLink cta={trialCta} variant="primary" />
               <Link href="/teste" className={[styles.btn,styles.btnGhost].join(" ")}>Verificar minhas câmeras</Link>
             </div>
-            <p className={styles.trialNote}>{trialNote}</p>
+            <p className={`${styles.trialNote} ${styles.centeredActionNote}`}>{trialNote}</p>
           </div>
         </div>
 

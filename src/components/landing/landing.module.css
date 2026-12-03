@@ -295,6 +295,21 @@
 
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
+/* CTAs de seção: mesma composição central da demonstração, sem alterar o hero. */
+.centeredActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+.centeredActions > a { min-width: min(180px, 100%); max-width: 100%; text-align: center; }
+.spacedActions { margin-block: 28px; }
+.centeredActionNote { margin: 16px auto 0; text-align: center; max-width: 76ch; }
+@media (max-width: 680px) {
+  .centeredActions > a { width: 100%; }
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -791,6 +806,11 @@
   border-radius: 12px;
   background: var(--card);
 }
+.consultPlanCard {
+  grid-template-rows: auto auto auto auto 1fr auto;
+  align-content: stretch;
+}
+.consultPlanCard > a { margin-top: 6px; width: 100%; }
 .planCard[data-featured="true"] { border-color: var(--hair-mint); background: #0d2032; }
 
 .planCode {

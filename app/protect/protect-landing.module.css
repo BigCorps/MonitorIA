@@ -10,7 +10,8 @@
   color: var(--ink);
   padding: clamp(24px, 4vw, 48px);
 }
-.promoCard p { margin-bottom: 24px; }
+.promoCard p { margin-bottom: 0; }
+.promoActions { margin-bottom: 0; }
 .promoCard a, .hero a { max-width: 100%; text-align: center; }
 .hero {
   padding-block: clamp(44px, 8vw, 104px);

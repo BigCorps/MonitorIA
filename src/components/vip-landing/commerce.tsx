@@ -102,7 +102,7 @@ export function VipSolutions() {
             </article>
           ))}
         </div>
-        <div className={styles.actions}>
+        <div className={`${styles.centeredActions} ${styles.spacedActions}`}>
           <a className={`${styles.btn} ${vip.goldButton}`} href={vipQuoteUrl}
             target="_blank" rel="noopener noreferrer" data-vip-event="quote_whatsapp">
             Consultar
@@ -235,7 +235,7 @@ export function VipTrial() {
           </div>
 
           <div>
-            <div className={styles.actions}>
+            <div className={styles.centeredActions}>
               <a
                 className={`${styles.btn} ${vip.goldButton}`}
                 href="#contato"
@@ -244,7 +244,7 @@ export function VipTrial() {
                 Solicitar avaliação VIP
               </a>
             </div>
-            <p className={styles.trialNote}>
+            <p className={`${styles.trialNote} ${styles.centeredActionNote}`}>
               O formulário não cria conta e não inicia relógio. Primeiro o
               especialista valida se o cenário faz sentido para o VIP.
             </p>

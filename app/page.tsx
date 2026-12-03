@@ -53,7 +53,9 @@ export default function HomePage() {
           <div className={protectStyles.promoCard}>
             <h2 id="protect-promo-title" className={styles.h2}>MonitorIA Protect</h2>
             <p className={styles.lede}>Receba avisos quando uma maquininha compatível sair da rede da loja e quando voltar. A proteção por estabelecimento também funciona com outros dispositivos compatíveis e pode ser contratada independentemente das câmeras.</p>
-            <Link className={`${styles.btn} ${styles.btnPrimary}`} href="/protect">Conhecer o Protect</Link>
+            <div className={`${styles.centeredActions} ${styles.spacedActions} ${protectStyles.promoActions}`}>
+              <Link className={`${styles.btn} ${styles.btnPrimary}`} href="/protect">Conhecer o Protect</Link>
+            </div>
           </div>
           </div>
         </section>
