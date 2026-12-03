@@ -52,3 +52,27 @@ export function interpretStoredSale(input:Readonly<{
  if(movement||uncertain)return {status:registeredUnits>1?"review":"partial",title:registeredUnits>1?"Revisão complementar recomendada":"Movimentação visual parcialmente identificada",summary:fiscal+"A análise registrou possíveis movimentos ou trajetórias de objetos, mas não conseguiu determinar a quantidade de mercadorias. "+(uncertain?"As trajetórias incertas não equivalem a produtos distintos. ":"")+"Não é possível confirmar correspondência com o cupom."+context};
  return {status:"insufficient",title:"Análise sem identificação de produtos",summary:fiscal+"A análise foi realizada, mas não identificou movimentos de mercadorias com clareza. Isso não significa ausência de produtos. Confira o vídeo se precisar esclarecer a compra."+context};
 }
+
+/** Describe the corroborated simultaneous maximum from a published counter
+ * review. Never sum frames or substitute the original trajectory count. */
+export function describePublishedCounterReview(count:unknown,raw:unknown):string|undefined{
+ if(typeof count!=="number"||!Number.isSafeInteger(count)||count<1||count>100||!Array.isArray(raw))return undefined;
+ const labels={packaged_item:["embalagem","embalagens"],bottle_or_can:["garrafa ou lata","garrafas ou latas"],produce:["produto hortifrúti","produtos hortifrúti"]} as const;
+ const frames=new Map<string,{signature:string;description:string}>();
+ for(const snapshot of raw.slice(0,12)){
+  if(!snapshot||typeof snapshot!=="object"||snapshot.visibleItems!==count||typeof snapshot.evidenceId!=="string"||!Number.isFinite(snapshot.confidence)||snapshot.confidence<0.5||snapshot.confidence>1||!Array.isArray(snapshot.groups)||!snapshot.groups.length||snapshot.groups.length>20)continue;
+  const totals=new Map<keyof typeof labels,number>();let valid=true;
+  for(const g of snapshot.groups){
+   if(!g||!Object.hasOwn(labels,g.kind)||!Number.isSafeInteger(g.count)||g.count<1||g.count>100){valid=false;break;}
+   const kind=g.kind as keyof typeof labels;totals.set(kind,(totals.get(kind)??0)+g.count);
+  }
+  if(!valid||[...totals.values()].reduce((a,b)=>a+b,0)!==count)continue;
+  const ordered=[...totals.entries()].sort(([a],[b])=>a.localeCompare(b));
+  frames.set(snapshot.evidenceId,{signature:JSON.stringify(ordered),description:ordered.map(([kind,n])=>n+" "+labels[kind][n===1?0:1]).join(", ")});
+ }
+ if(frames.size<2)return undefined;
+ const matches=new Map<string,{n:number;description:string}>();
+ for(const frame of frames.values()){const group=matches.get(frame.signature);matches.set(frame.signature,{n:(group?.n??0)+1,description:frame.description});}
+ const consistent=[...matches.values()].sort((a,b)=>b.n-a.n)[0];
+ return "A conferência complementar identificou "+count+" produto"+(count===1?"":"s")+" simultaneamente em "+frames.size+" quadros"+(consistent&&consistent.n>=2?". Em "+consistent.n+" quadros: "+consistent.description:". Os tipos de objetos variaram entre os quadros")+". Não é uma soma de imagens nem confirmação de entrega.";
+}
