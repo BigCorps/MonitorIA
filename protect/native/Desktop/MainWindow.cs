@@ -9,7 +9,6 @@ internal sealed class MainWindow : Form
     private static readonly Color Muted = ColorTranslator.FromHtml("#47625E");
     private static readonly Color Accent = ColorTranslator.FromHtml("#57E6C7");
     private static readonly Color Border = ColorTranslator.FromHtml("#AECFC7");
-    private readonly bool preview;
     private readonly DisplaySource source;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
     private readonly ListBox devices = new() { BackColor = Color.White, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 41 };
@@ -29,7 +28,7 @@ internal sealed class MainWindow : Form
 
     public MainWindow(bool preview)
     {
-        this.preview = preview; source = new DisplaySource(preview);
+        source = new DisplaySource(preview);
         Text = preview ? "MonitorIA Protect · Prévia 1.1.0" : "MonitorIA Protect";
         Size = new Size(850,755); MinimumSize = new Size(320,240);
         AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterScreen;
@@ -92,7 +91,9 @@ internal sealed class MainWindow : Form
     private static void Add(TableLayoutPanel panel, Control child)
     {
         child.Margin = new Padding(0,0,0,8);
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.Controls.Add(child,0,panel.RowCount); panel.RowCount++;
+        var row = panel.RowCount;
+        panel.RowCount = row + 1;
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.Controls.Add(child,0,row);
     }
     private Button ActionButton(string text,bool primary=false,string? accessible=null)
     {

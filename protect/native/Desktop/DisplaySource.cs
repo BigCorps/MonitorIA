@@ -33,7 +33,7 @@ internal sealed class DisplaySource(bool preview)
         try { snapshot = WorkerViewPolicy.Parse(File.ReadAllText(Path.Combine(root, "native-status.json"))); }
         catch (IOException) { }
         catch (JsonException) { }
-        catch (InvalidDataException) { }
+        catch (Exception ex) when (ex is InvalidDataException) { }
         var verified = snapshot is not null && ProcessMatches(snapshot);
         var active = WorkerViewPolicy.Monitoring(snapshot, marker.Installation, marker.Site, now, verified);
         var fresh = WorkerViewPolicy.Fresh(snapshot, marker.Installation, marker.Site, now, verified);
