@@ -47,3 +47,7 @@ Testes de paridade devem executar as fixtures legadas e o novo Core com os mesmo
 ## Continuidade para Codex
 
 Começar pelo G1 na branch existente. Ler AGENTS.md, a política de custo e este documento; não alterar main. Implementar incrementalmente, começando pela máquina de estado pura e fixtures legadas; comparar casos limite, só depois portar descoberta/inventário e sync. Não alterar APIs comerciais nem efetuar chamadas de produção em testes. Usar mocks locais e testes Windows manuais em marco escolhido. Registrar arquivos, SHA, testes realmente executados, divergências, riscos e gate seguinte. Não gerar instalador assinado nem abrir release/Blob neste gate.
+
+## Implementação G1a
+
+Primeiro núcleo de presença e identificação em `Core/`, com fixtures e runner de paridade em `Tests/` e `Test-CoreParity.ps1`. Consulte [G1A-STATUS.md](G1A-STATUS.md). Compilação e execução pendentes; G1 não concluído.

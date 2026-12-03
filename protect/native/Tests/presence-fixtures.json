@@ -1,0 +1,458 @@
+[
+  {
+    "name": "legacy-presence-and-return",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 5,
+        "healthy": true,
+        "seen": true,
+        "expected": "presence_reconfirmed",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 10,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 25,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 30,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 69,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 70,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 80,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 85,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 90,
+        "healthy": true,
+        "seen": true,
+        "expected": "returned",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 95,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 155,
+        "healthy": false,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 160,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      }
+    ]
+  },
+  {
+    "name": "router-loss-overrides-seen",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 15,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 100,
+        "healthy": false,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 101,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 160,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 161,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 60
+      }
+    ]
+  },
+  {
+    "name": "pending-directed-checks",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 15,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 60,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": false,
+        "absentAfter": 60
+      },
+      {
+        "now": 61,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 62,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": false,
+        "absentAfter": 60
+      }
+    ]
+  },
+  {
+    "name": "consistent-misses-required",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 60,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 61,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 60
+      }
+    ]
+  },
+  {
+    "name": "custom-threshold",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 90
+      },
+      {
+        "now": 15,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 90
+      },
+      {
+        "now": 60,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 90
+      },
+      {
+        "now": 89,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 90
+      },
+      {
+        "now": 90,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 90
+      }
+    ]
+  },
+  {
+    "name": "restored-alert-after-restart",
+    "alerted": true,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 5,
+        "healthy": true,
+        "seen": true,
+        "expected": "returned",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 10,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      }
+    ]
+  },
+  {
+    "name": "absence-survives-outage-without-duplicate",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 15,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 60,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 65,
+        "healthy": false,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 70,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 85,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 130,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 135,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 140,
+        "healthy": true,
+        "seen": true,
+        "expected": "returned",
+        "allowAbsent": true,
+        "absentAfter": 60
+      }
+    ]
+  },
+  {
+    "name": "interrupted-return-needs-two-fresh-replies",
+    "alerted": false,
+    "steps": [
+      {
+        "now": 0,
+        "healthy": true,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 15,
+        "healthy": true,
+        "seen": false,
+        "expected": "checking",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 60,
+        "healthy": true,
+        "seen": false,
+        "expected": "absent",
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 65,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 70,
+        "healthy": false,
+        "seen": false,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 75,
+        "healthy": true,
+        "seen": true,
+        "expected": null,
+        "allowAbsent": true,
+        "absentAfter": 60
+      },
+      {
+        "now": 80,
+        "healthy": true,
+        "seen": true,
+        "expected": "returned",
+        "allowAbsent": true,
+        "absentAfter": 60
+      }
+    ]
+  }
+]
