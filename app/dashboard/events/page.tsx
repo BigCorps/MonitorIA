@@ -323,9 +323,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     pdv.connected ? pdvTerminal : "",
   ].filter(Boolean).length;
   const numberedTotal=pdv.connected?exactMixedPages:totalPages;
-  const numberedNavigation=!pdv.connected||(numberedTotal!==null&&page<=maxNumberedPage);
+  const numberedNavigation=!pdv.connected||(numberedTotal!==null&&page<=maxNumberedPage&&!rankUnavailable);
   const numberedWindow=paginationWindow(page,Math.min(numberedTotal??1,pdv.connected?maxNumberedPage:Number.MAX_SAFE_INTEGER),5);
-  const numberedHref=(target:number)=>target===page+1&&pdv.connected&&pdvNextHref?pdvNextHref:pageHref(paginationPreserved,target);
+  const numberedHref=(target:number)=>target===page+1&&pdv.connected&&pdvNextHref&&(!pdvServerReview||target>maxNumberedPage)?pdvNextHref:pageHref(paginationPreserved,target);
   const activeTrialCameraIds = new Set(trialState.cameraIds);
 
   let starterFrame: StarterFrame | null = null;
@@ -624,7 +624,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             ) : (
               <span className={styles.paginationDirectionDisabled}>← Mais recentes</span>
             )}
-            <div className={styles.paginationPages}><span className={styles.paginationCount} aria-current="page">{pageLabel}</span></div>
+            <div className={styles.paginationPages}>
+              {page>1&&pdvFirstHref?<Link prefetch={false} href={pdvFirstHref}>1</Link>:null}
+              {page>2?<span aria-hidden="true">…</span>:null}
+              <span className={styles.paginationCurrent} aria-current="page">{page}</span>
+              {pdvNextHref?<Link prefetch={false} href={pdvNextHref}>{page+1}</Link>:null}
+            </div>
             {pdvNextHref ? (
               <Link className={styles.paginationDirection} prefetch={false} href={pdvNextHref}>Próxima página →</Link>
             ) : (
@@ -682,7 +687,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             )}
           </nav>
         ) : null}
-        {numberedNavigation&&numberedTotal===1?<nav className={styles.pagination} aria-label="Paginação dos acontecimentos"><div className={styles.paginationPages}><span className={styles.paginationCount} aria-current="page">{pageLabel}</span></div></nav>:null}
+        
         </div>
       </section>
     </main>
