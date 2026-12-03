@@ -181,12 +181,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const limit=20;
   const eligibleCameras=cameras.filter(c=>(!siteId||c.siteId===siteId)&&(!cameraIds.length||cameraIds.includes(c.id)));
   const restricted=Boolean(siteId||cameraIds.length);
-  const scopeOnly=eventsOnly||(!fiscalOnly&&Boolean(eventType))||Boolean(ageGroup)||review!=="all"||scalar(rawParams.pdv_done)==="1";
+  const eventScopeOnly=eventsOnly||(!fiscalOnly&&Boolean(eventType))||Boolean(ageGroup)||review!=="all";
+  const fiscalDone=scalar(rawParams.pdv_done)==="1";
+  const scopeOnly=eventScopeOnly||fiscalDone;
+  const countExhaustedSales=fiscalDone&&!eventScopeOnly&&pdvReview==="all";
   const pdv:PdvMonitoringSnapshot=(!restricted||eligibleCameras.length)?await loadPdvMonitoringSales({
     organizationId:organization.id,
     selectedCameraIds:restricted?eligibleCameras.map(c=>c.id):undefined,
     fiscalFilter:pdvFiscal,terminalFilter:pdvTerminal,fromIso,toIso,
-    timelinePage:true,scopeOnly,cursor:pdvCursor,
+    timelinePage:true,scopeOnly:scopeOnly&&!countExhaustedSales,countOnly:countExhaustedSales,cursor:pdvCursor,
     ...(pdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&page===1}:{
       countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
   }):{connected:false,sales:[]};
@@ -195,10 +198,19 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
   const eventOffset=pdv.connected?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
   // Never pass an empty camera scope to a query which interprets it as "all".
-  const result=fiscalOnly||(scalar(rawParams.pdv_done)==="1"&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length?{rows:[],total:0}:await searchEventTimeline(organization.id,{
+  let result=fiscalOnly||(scalar(rawParams.pdv_done)==="1"&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length?{rows:[],total:0}:await searchEventTimeline(organization.id,{
     from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,
     reviewFilter:review,apparentAgeGroup:ageGroup||null,limit,offset:eventOffset,
   });
+  // The timeline RPC attaches its exact count to rows. When this stream is
+  // already exhausted on a mixed page, recover the count with one small
+  // request rather than reporting a spurious zero or reloading its history.
+  if(eventOffset>0&&!result.rows.length&&!fiscalOnly&&!pdvFiltersActive&&conventional.length&&!(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))){
+    const countProbe=await searchEventTimeline(organization.id,{from:fromIso,to:toIso,
+      cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,
+      reviewFilter:review,apparentAgeGroup:ageGroup||null,limit:1,offset:0});
+    result={rows:[],total:countProbe.total};
+  }
   const merged=mergePdvTimelinePage(result.rows,pdv.sales,limit);
   const visibleCameraRows=merged.flatMap(item=>item.kind==="event"&&item.eventIndex!==undefined?[result.rows[item.eventIndex]!]:[]);
   const selectedSales=merged.flatMap(item=>item.kind==="sale"&&item.sale?[item.sale]:[]);
@@ -230,7 +242,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
   const pdvReviewTotal=pdvServerReview&&"reviewTotal" in pdv&&typeof pdv.reviewTotal==="number"?pdv.reviewTotal:null;
-  const pdvHeading=scopeOnly?"Acontecimentos de câmera":pdvCountKnown
+  const pdvHeading=eventScopeOnly?"Acontecimentos de câmera":pdvCountKnown
     ?pdvTotal+" venda"+(pdvTotal===1?"":"s")+" do PDV"+
       (chartHour?" no horário selecionado":fromDate===toDate?" em "+compactDate(toDate):
         " no período"+(typeof pdvDayTotal==="number"?
@@ -271,6 +283,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     :null;
   const pdvFirstHref=pdv.connected&&(page>1||pdvCursor)
     ?"/dashboard/events?"+new URLSearchParams(preserved).toString():null;
+  // Only show a denominator when the existing authorized count is exact.
+  // Other visual filters scan bounded pages; their total is not yet known.
+  const countedSales=eventScopeOnly?0:pdvServerReview?pdvReviewTotal:pdvReview==="all"?pdvTotal:null;
+  const countedTotal=typeof countedSales==="number"?Math.max(1,Math.ceil((countedSales+result.total)/limit)):null;
+  const exactMixedPages=countedTotal!==null&&countedTotal>=page&&(!pdvNextHref||countedTotal>page)&&pdv.reviewScope!=="recent_only"?countedTotal:null;
+  const pageLabel=pdv.connected?`Página ${page}${exactMixedPages!==null?` de ${exactMixedPages}`:""}`:`Página ${page} de ${totalPages}`;
   const unitHref=(id:string)=>"/dashboard/events?"+new URLSearchParams({
     ...(customDateRange&&!chartHour?{range:"custom",from:fromDate,to:toDate}:{}),
     ...(id?{site:id}:{}),
@@ -501,7 +519,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             </p>
           </div>
           <div className={realtimeStyles.headingMeta}>
-            <small>{pdv.connected?`Página ${page} · até 20 registros`:`Página ${page} de ${totalPages}`}</small>
+            <small>{pageLabel}</small>
             <EventsRealtimeRefresh
               organizationId={organization.id}
               autoDateRange={!customDateRange}
@@ -571,13 +589,22 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           />
         )}
 
-        {pdvNextHref||pdvFirstHref ? (
+        <div className={styles.timelineFooter}>
+        <EventExportButtons
+          total={result.total}
+          includeFiscal={true}
+          filters={{from:fromDate,to:toDate,site:siteId,camera:cameraIds.length===1?cameraIds[0]:"",type:pdv.connected?"":eventType,review:pdv.connected?"all":review}}
+          multiCameraSelection={cameraIds.length>1}
+          disabledReason={chartHour?"Limpe o horário para exportar o período por dia.":null}
+        />
+        {pdv.connected ? (
           <nav className={styles.pagination} aria-label="Paginação de registros">
             {pdvFirstHref ? (
               <Link className={styles.paginationDirection} prefetch={false} href={pdvFirstHref}>← Mais recentes</Link>
             ) : (
               <span className={styles.paginationDirectionDisabled}>← Mais recentes</span>
             )}
+            <div className={styles.paginationPages}><span className={styles.paginationCount} aria-current="page">{pageLabel}</span></div>
             {pdvNextHref ? (
               <Link className={styles.paginationDirection} prefetch={false} href={pdvNextHref}>Próxima página →</Link>
             ) : (
@@ -635,13 +662,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             )}
           </nav>
         ) : null}
-        <EventExportButtons
-          total={result.total}
-          includeFiscal={true}
-          filters={{from:fromDate,to:toDate,site:siteId,camera:cameraIds.length===1?cameraIds[0]:"",type:pdv.connected?"":eventType,review:pdv.connected?"all":review}}
-          multiCameraSelection={cameraIds.length>1}
-          disabledReason={chartHour?"Limpe o horário para exportar o período por dia.":null}
-        />
+        {!pdv.connected&&totalPages===1?<nav className={styles.pagination} aria-label="Paginação dos acontecimentos"><div className={styles.paginationPages}><span className={styles.paginationCount} aria-current="page">{pageLabel}</span></div></nav>:null}
+        </div>
       </section>
     </main>
   );
