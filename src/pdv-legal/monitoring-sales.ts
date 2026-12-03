@@ -216,6 +216,10 @@ export async function loadPdvMonitoringSales(input: Readonly<{
    */
   visualReview?: "difference";
   countReviewTotal?: boolean;
+  /** Bounded customer timeline page; other callers keep their original behavior. */
+  timelinePage?: boolean;
+  scopeOnly?: boolean;
+  exportRange?: boolean;
   /** Internal server-only report mode. Existing timeline limits are unchanged. */
   completeReportRange?: boolean;
   cursor?: PdvSalesCursor | null;
@@ -232,7 +236,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       Date.parse(toIso)<=Date.parse(fromIso) ||
       Date.parse(toIso)-Date.parse(fromIso)>31*86400_000) return inactiveSnapshot();
   // Never use an empty selected scope as unrestricted in report mode.
-  if(input.completeReportRange && (!input.selectedCameraIds?.length || input.selectedCameraIds.length>32 || input.visualReview || !input.countDayFromIso || Date.parse(toIso)-Date.parse(fromIso)>26*3600_000)) return inactiveSnapshot();
+  if(input.completeReportRange && (!input.selectedCameraIds?.length || input.selectedCameraIds.length>32 || input.visualReview || !input.countDayFromIso || Date.parse(toIso)-Date.parse(fromIso)>(input.exportRange?31*86400_000:26*3600_000))) return inactiveSnapshot();
   const requested=(input.selectedCameraIds??[]).filter(id=>idPattern.test(id)).slice(0,32);
   if (input.selectedCameraIds?.length && !requested.length) return inactiveSnapshot();
 
@@ -326,6 +330,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   const allowedBindings=cameras.filter(c=>authorizedCameras.has(c.cameraId));
   const terminals=allowedBindings.map(c=>({id:c.terminalId,label:zoneNames.get(c.zoneId)??"Caixa "+c.terminalId.slice(-4)}))
     .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i);
+  if(input.scopeOnly)return {connected:true,cameraIds:[...authorizedCameras.keys()],terminals,sales:[]};
   const {terminalFilter, fiscalFilter}=input;
   function applyFiscalFilter<T extends {eq(column: string, value: boolean): T}>(query: T): T {
     if(fiscalFilter==="cancelled")return query.eq("has_item_cancellation",true);
@@ -336,7 +341,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   // Filter the authorized bindings directly. Unknown terminals match no bindings.
   const differenceMode=input.visualReview==="difference"&&
     process.env.PDV_SALE_CLIPS_ENABLED==="true"&&sortDirection==="descending";
-  const cursor=differenceMode?input.cursor??null:null;
+  const cursor=differenceMode||input.timelinePage?input.cursor??null:null;
   const saleSelect="sale_id,branch_code,terminal_id,opened_at,received_at,registered_units,cancelled_units,total_amount,has_item_cancellation,has_payment_record,is_reversed";
   type SaleRow=Readonly<{sale_id:unknown;branch_code:unknown;terminal_id:unknown;opened_at:unknown;
     received_at:unknown;registered_units:unknown;cancelled_units:unknown;total_amount:unknown;
@@ -396,7 +401,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         isCandidate:row=>isPdvDifferenceCandidate(row,camera,nowMs),
       });
     }));
-    const page=pdvDifferencePage(pages);
+    const page=pdvDifferencePage(pages,input.timelinePage?20:PDV_DIFFERENCE_PAGE_SIZE);
     const reviewTotal=input.countReviewTotal&&!cursor&&pages.every(p=>!p.failed&&!p.floor)&&allowedBindings.length<12&&bindings.data.length<50&&checkpoints.data.length<50
       ?new Set(pages.flatMap(p=>p.sales.map(s=>s.key))).size:null;
     return {
@@ -441,6 +446,23 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       const complete=countAfter===countBefore&&sales.length===countBefore&&new Set(sales.map(x=>x.key)).size===countBefore;
       return {sales,periodCount:complete?countBefore:null,dayCount:complete?countBefore:null,complete};
     }
+    if(input.timelinePage){
+      const rows=async(q:PromiseLike<{data:unknown;error:unknown}>)=>{
+        const {data,error}=await q;
+        return error||!Array.isArray(data)?null:data as SaleRow[];
+      };
+      const [scan,periodCount,dayCount]=await Promise.all([
+        scanPdvDifferenceTerminal<SaleRow,PdvMonitoringSale>({
+          cursor,toIso,pageSize:20,batchRows:21,maxBatches:4,
+          fetchBefore:(upper,limit)=>rows(listQuery().lt("received_at",upper).order("received_at",{ascending:false}).limit(limit)),
+          fetchBucket:(from,to,limit)=>rows(listQuery().gte("received_at",from).lt("received_at",to).limit(limit)),
+          toSale:row=>toSale(camera,row)[0]??null,isCandidate:()=>true,
+        }),
+        requestedDayFrom?countSales(effectiveFrom):Promise.resolve(null),
+        requestedDayFrom&&dayLowerBound!==effectiveFrom?countSales(dayLowerBound):Promise.resolve(null),
+      ]);
+      return {...scan,periodCount,dayCount:dayLowerBound===effectiveFrom?periodCount:dayCount,complete:false};
+    }
     const [listResult,periodCount,dayCount]=await Promise.all([
       listQuery().order("received_at",{ascending:sortDirection==="ascending"}).limit(50),
       requestedDayFrom?countSales(effectiveFrom):Promise.resolve(null),
@@ -452,6 +474,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   }));
   const countsComplete=!!requestedDayFrom&&results.every(row=>
     typeof row.periodCount==="number"&&typeof row.dayCount==="number");
+  const timelinePage=input.timelinePage?pdvDifferencePage(results.map(row=>({sales:row.sales,floor:"floor" in row?row.floor??null:null})),20):null;
   const sorted=results.flatMap(row=>row.sales).sort((a,b)=>sortDirection==="ascending"
       ?Date.parse(a.receivedAt)-Date.parse(b.receivedAt)||a.key.localeCompare(b.key)
       :Date.parse(b.receivedAt)-Date.parse(a.receivedAt)||b.key.localeCompare(a.key));
@@ -460,7 +483,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     connected:true,
     cameraIds:[...authorizedCameras.keys()],
     terminals,
-    sales:input.completeReportRange?sorted:sorted.slice(0,60),
+    sales:timelinePage?timelinePage.sales:input.completeReportRange?sorted:sorted.slice(0,60),
+    ...(timelinePage?{nextCursor:timelinePage.nextCursor,reviewScope:results.some(row=>"failed" in row&&row.failed)?"recent_only" as const:"server_range" as const}:{}),
     ...(input.completeReportRange?{reportSourceComplete:reportSourceComplete&&(!visibleFrom||Date.parse(visibleFrom)<=Date.parse(fromIso)),reportBranches:[...new Set(allowedBindings.map(c=>c.branchCode))],reportBindings:allowedBindings.map(c=>({branchCode:c.branchCode,terminalId:c.terminalId,cameraId:c.cameraId,zoneId:c.zoneId,label:zoneNames.get(c.zoneId)??"Caixa "+c.terminalId.slice(-4)}))}:{}),
     // Não rotular uma contagem parcial como total em caso de falha de consulta.
     totalSalesCount:requestedDayFrom?(countsComplete?

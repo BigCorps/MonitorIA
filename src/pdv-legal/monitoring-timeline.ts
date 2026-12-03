@@ -40,3 +40,18 @@ export function groupRepeatedVisualChanges<T extends {when:string}>(items:readon
  }
  return groups;
 }
+
+/** Consume a prefix of each already ordered source, preserving ties within
+ * each source so its independent cursor/offset can advance without gaps. */
+export function mergePdvTimelinePage<T extends {id:string;cameraId:string;startedAt:string}>(events:readonly T[],sales:readonly PdvMonitoringSale[],limit=20):PdvTimelineItem[]{
+ const entries:PdvTimelineItem[]=[];
+ let e=0,s=0;
+ while(entries.length<limit&&(e<events.length||s<sales.length)){
+  if(e<events.length&&(s>=sales.length||Date.parse(events[e]!.startedAt)>=Date.parse(sales[s]!.receivedAt))){
+   const row=events[e]!;entries.push({kind:"event",key:row.id,when:row.startedAt,eventIndex:e++});
+  }else{
+   const row=sales[s++]!;entries.push({kind:"sale",key:row.key,when:row.receivedAt,sale:row});
+  }
+ }
+ return entries;
+}
