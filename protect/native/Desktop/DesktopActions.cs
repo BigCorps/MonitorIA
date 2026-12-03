@@ -116,6 +116,23 @@ internal static class DesktopActions
         if(photo is not null)SavePhoto(Root,id,photo);
         else if(change is not null)store.Edit(d=>{CheckRevision(d);return change(d);});
     }
+    public static async Task ResetAsync()
+    {
+        // A stopped worker and an exact previously verified binding are required.
+        // No automatic reset, no remote revocation, no subscription changes.
+        using var owner=OpenMaintenance();
+        var binding=LocalBinding.Read(owner);
+        using var client=new CommercialClient(binding.Api);
+        var token=WindowsCredentialCodec.Unprotect(binding.Encrypted);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,token,deadline.Token);
+    }
+    public static void OpenCentral()
+    {
+        var api=ReadAdopted().Api;
+        var origin=new Uri(api).GetLeftPart(UriPartial.Authority);
+        using var opened=Process.Start(new ProcessStartInfo(origin+"/protect/central?step=install"){UseShellExecute=true});
+    }
     public static bool CanOfferFirstPair()
     {
         // UI hint only. The exclusive guard repeats this check before exchange.
@@ -123,14 +140,15 @@ internal static class DesktopActions
         {
             if (Directory.Exists(Path.Combine(Local, "MonitorIAProtectApp"))) return false;
             return !Directory.Exists(Root) ||
-                Directory.EnumerateFileSystemEntries(Root).All(path => Path.GetFileName(path) == "monitor.lock");
+                Directory.EnumerateFileSystemEntries(Root).All(path => ConfigurationReset.IsLock(Path.GetFileName(path)));
         }
         catch (Exception) { return false; }
     }
     public static bool HasAdoption()
     {
         try { return File.Exists(Path.Combine(Root, "native-adoption.json")) &&
-            !File.Exists(Path.Combine(Root, "native-first-pair-pending.json")); }
+            !File.Exists(Path.Combine(Root, "native-first-pair-pending.json")) &&
+            !File.Exists(Path.Combine(Root, ConfigurationReset.PendingFile)); }
         catch (Exception) { return false; }
     }
 }

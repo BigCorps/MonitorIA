@@ -14,7 +14,7 @@ internal sealed class MainWindow : Form
     private readonly Button pairButton;
     private readonly Button startButton;
     private readonly Button stopButton;
-    private readonly Button autoButton, disconnectButton, diagnosticButton;
+    private readonly Button autoButton, disconnectButton, diagnosticButton, resetButton;
     private readonly ContextMenuStrip deviceMenu = new();
     private bool actionRunning;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
@@ -94,6 +94,9 @@ internal sealed class MainWindow : Form
         diagnosticButton.Click+=async(_,_)=>await RunActionAsync(SaveDiagnostic);
         tooltips.SetToolTip(diagnosticButton,"Salvar diagnóstico para suporte");
         actions.Controls.Add(diagnosticButton);
+        resetButton=ActionButton("Recomeçar configuração");
+        resetButton.Click+=async(_,_)=>await RunActionAsync(ResetConfiguration);
+        actions.Controls.Add(resetButton);
         Add(content,actions);
         Add(content,new Label { Text = "Interface em homologação. Pare o monitoramento antes de identificar novos aparelhos; os já cadastrados podem ser editados com a proteção ativa.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
         var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
@@ -161,10 +164,10 @@ internal sealed class MainWindow : Form
     }
     private void UpdateActions()
     {
-        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=false;return;}
+        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=false;return;}
         diagnosticButton.Enabled=true;
         pairButton.Enabled=DesktopActions.CanOfferFirstPair();
-        startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=DesktopActions.HasAdoption();
+        startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=resetButton.Enabled=DesktopActions.HasAdoption();
         tooltips.SetToolTip(pairButton,pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
         tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
         tooltips.SetToolTip(stopButton,"Parar o monitoramento");
@@ -219,6 +222,20 @@ internal sealed class MainWindow : Form
         }
         if(change is not null||photo is not null)
             await Task.Run(()=>DesktopActions.EditLiveAsync(binding,selected.Id,revision,change,photo));
+    }
+    private async Task ResetConfiguration()
+    {
+        if(MessageBox.Show(this,"Para recomeçar, desvincule este computador na Central Protect e pare o monitoramento. Os cadastros e acontecimentos antigos serão arquivados neste computador. Assinaturas e pagamentos não serão alterados. Deseja continuar?","Recomeçar configuração",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        try
+        {
+            await DesktopActions.ResetAsync();
+            MessageBox.Show(this,"Configuração arquivada. Gere um novo código na Central Protect e vincule este computador.","MonitorIA Protect");
+        }
+        catch(MonitorIA.Protect.Core.ResetRejectedException)
+        {
+            MessageBox.Show(this,"O vínculo ainda está válido. Desvincule o computador na Central Protect e tente novamente.","MonitorIA Protect");
+            DesktopActions.OpenCentral();
+        }
     }
     private async Task SaveDiagnostic()
     {

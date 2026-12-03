@@ -14,7 +14,7 @@ public static class FirstPairing
     {
         owner.EnsureHeld();
         return Directory.EnumerateFileSystemEntries(owner.Root).All(path =>
-            string.Equals(Path.GetFileName(path), "monitor.lock", StringComparison.OrdinalIgnoreCase));
+            ConfigurationReset.IsLock(Path.GetFileName(path)));
     }
 
     public static async Task<CommercialLease> PairAsync(MonitorOwnership owner, CommercialClient client, string api,
