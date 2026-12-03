@@ -50,6 +50,8 @@ left.Observe(true, false, 0); left.Observe(true, false, 15);
 right.Observe(true, true, 0); right.Observe(true, true, 5);
 Check(left.Observe(true, false, 60) == "absent" && right.Status == "connected", "independent device states");
 
+var inventoryChecks = InventoryLeaseTests.Run();
+Console.Error.WriteLine($"PASS: {inventoryChecks} inventory and lease assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {

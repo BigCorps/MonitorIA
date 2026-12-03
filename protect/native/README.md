@@ -51,3 +51,7 @@ Começar pelo G1 na branch existente. Ler AGENTS.md, a política de custo e este
 ## Implementação G1a
 
 Primeiro núcleo de presença e identificação em `Core/`, com fixtures e runner de paridade em `Tests/` e `Test-CoreParity.ps1`. Consulte [G1A-STATUS.md](G1A-STATUS.md). Compilação e execução pendentes; G1 não concluído.
+
+## Implementação G1b
+
+Inventário local compatível e regras de autorização comercial em C#, com testes sintéticos. Veja [G1B-STATUS.md](G1B-STATUS.md). G1 ainda aberto; compilação, integração e testes Windows pendentes.

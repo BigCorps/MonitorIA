@@ -8,6 +8,8 @@ $project = Join-Path $native 'Tests/MonitorIA.Protect.Core.Tests.csproj'
 
 # Run the actual legacy assertions as well.
 & (Join-Path $legacy 'Test-State.ps1') | Out-Host
+& (Join-Path $legacy 'Test-Inventory.ps1') | Out-Host
+& (Join-Path $legacy 'Test-Commercial.ps1') | Out-Host
 & dotnet build $project -c Release --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Native core build failed.' }
 $dll = Join-Path $native 'Tests/bin/Release/net10.0/MonitorIA.Protect.Core.Tests.dll'
