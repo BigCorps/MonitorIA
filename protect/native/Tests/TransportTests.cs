@@ -16,6 +16,7 @@ internal static class TransportTests
         var probe = new DirectedPresence(adapter);
         var reading = await probe.ObserveAsync(network, ["192.168.1.8"], default);
         Check(reading.Healthy && reading.Observed.Count == 1, "directed reading");
+        adapter.Probed = false;
         adapter.DropAfterProbe = true;
         reading = await probe.ObserveAsync(network, ["192.168.1.8"], default);
         Check(!reading.Healthy && reading.Observed.Count == 0, "router loss discards evidence");
@@ -72,9 +73,10 @@ internal static class TransportTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Auth = request.Headers.Authorization?.ToString();
-            Route = request.RequestUri!.AbsolutePath;
+            var route = request.RequestUri!.AbsolutePath;
+            Route = route;
             var response = new HttpResponseMessage(Redirect ? HttpStatusCode.Redirect : HttpStatusCode.OK);
-            response.Content = new StringContent(Route.EndsWith("/pair")
+            response.Content = new StringContent(route.EndsWith("/pair")
                 ? System.Text.Json.JsonSerializer.Serialize(new { installation_id = id, token }) : "{}", Encoding.UTF8, "application/json");
             return Task.FromResult(response);
         }
