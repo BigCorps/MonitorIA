@@ -123,9 +123,8 @@ internal static class DesktopActions
         using var owner=OpenMaintenance();
         var binding=LocalBinding.Read(owner);
         using var client=new CommercialClient(binding.Api);
-        var token=WindowsCredentialCodec.Unprotect(binding.Encrypted);
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,token,deadline.Token);
+        await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,WindowsCredentialCodec.Unprotect,deadline.Token);
     }
     public static void OpenCentral()
     {

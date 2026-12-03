@@ -26,14 +26,14 @@ internal static class ResetTests
             using var client=new CommercialClient(api,handler);
             var token="mtp_"+new string('x',43);
             bool blocked=false;
-            try{await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,token,default);}catch(ResetRejectedException){blocked=true;}
+            try{await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,encrypted=>encrypted==binding.Encrypted?token:throw new InvalidDataException(),default);}catch(ResetRejectedException){blocked=true;}
             Check(blocked&&File.Exists(Path.Combine(root,"commercial-pairing.json")),"valid credential blocks reset");
             handler.Status=HttpStatusCode.ServiceUnavailable;
             blocked=false;
-            try{await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,token,default);}catch(CommercialHttpException){blocked=true;}
+            try{await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,encrypted=>encrypted==binding.Encrypted?token:throw new InvalidDataException(),default);}catch(CommercialHttpException){blocked=true;}
             Check(blocked&&journal.Pending().Single()==ev,"outage never resets");
             handler.Status=HttpStatusCode.Unauthorized;
-            await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,token,default);
+            await ConfigurationReset.ArchiveRevokedAsync(owner,client,binding,encrypted=>encrypted==binding.Encrypted?token:throw new InvalidDataException(),default);
             Check(FirstPairing.IsPristine(owner),"revoked root can pair anew");
             var archive=Directory.GetDirectories(root+"Archives").Single();
             Check(File.Exists(Path.Combine(archive,"archive-complete.json"))&&File.Exists(Path.Combine(archive,"commercial-pairing.json")),"complete archive");

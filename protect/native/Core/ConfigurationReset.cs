@@ -14,7 +14,7 @@ public static class ConfigurationReset
     public static bool IsLock(string name)=>name is "monitor.lock" or "native-inventory-mutation.lock";
 
     public static async Task ArchiveRevokedAsync(MonitorOwnership owner,CommercialClient client,LocalBinding expected,
-        string token,CancellationToken cancellation)
+        Func<string,string> unprotect,CancellationToken cancellation)
     {
         owner.EnsureHeld();
         using var mutation=await InventoryMutationGate.AcquireAsync(owner.Root,cancellation).ConfigureAwait(false);
@@ -23,6 +23,8 @@ public static class ConfigurationReset
             !expected.SameAs(LocalBinding.Read(owner))||!new LegacyMigration(owner).IsAdopted(expected)||
             client.Endpoint!=expected.Api)
             throw new InvalidDataException("reset_binding_unverified");
+        var token=unprotect(expected.Encrypted);
+        CommercialClient.ValidateToken(token);
         var confirmedRevoked=false;
         try
         {
