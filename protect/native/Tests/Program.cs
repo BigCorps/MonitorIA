@@ -68,6 +68,7 @@ Console.Error.WriteLine($"PASS: {await DemoTests.RunAsync()} demo protocol and e
 Console.Error.WriteLine($"PASS: {await ResetTests.RunAsync()} revoked configuration reset assertions.");
 Console.Error.WriteLine($"PASS: {await DemoLifecycleTests.RunAsync()} demo lifecycle assertions.");
 Console.Error.WriteLine($"PASS: {RecoveryTests.Run()} recovery and maintenance assertions.");
+Console.Error.WriteLine($"PASS: {WatchdogTests.Run()} watchdog assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {

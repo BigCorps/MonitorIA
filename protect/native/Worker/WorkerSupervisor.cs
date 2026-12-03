@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using MonitorIA.Protect.Core;
 using MonitorIA.Protect.Windows;
 
@@ -33,25 +34,43 @@ internal static class WorkerSupervisor
                 {
                     UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=AppContext.BaseDirectory
                 })??throw new InvalidOperationException("child_start_failed");
+                // Keep a handle to the exact child we created, never open a
+                // process for termination using a PID from the status file.
+                _=child.SafeHandle;
                 var started=Stopwatch.StartNew();
-                try { await child.WaitForExitAsync(stop.Token); }
-                catch(OperationCanceledException) when(stop.IsCancellationRequested)
+                var watchdog=new HeartbeatWatchdog();
+                var hung=false;
+                try
                 {
-                    // Do not kill, and do not release the supervisor lock while
-                    // the child could still be monitoring. Stop UI may time out.
+                    var exited=child.WaitForExitAsync();
+                    var childStarted=child.HasExited?0:child.StartTime.ToUniversalTime().Ticks;
                     while(!child.HasExited)
                     {
-                        try
+                        stop.Token.ThrowIfCancellationRequested();
+                        if(watchdog.Stalled(started.Elapsed.TotalSeconds,ReadHeartbeat(root,child.Id,childStarted)))
                         {
-                            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                            await WorkerControl.RequestStopAsync(WorkerControl.CurrentUserPipeName(),deadline.Token);
+                            hung=true;
+                            await StopOwnedChildAsync(child);
+                            break;
                         }
-                        catch(Exception ex) when(ex is IOException or OperationCanceledException) {}
-                        if(!child.HasExited)await Task.Delay(500);
+                        await Task.WhenAny(exited,Task.Delay(TimeSpan.FromSeconds(5),stop.Token));
                     }
+                    await exited;
+                }
+                catch(OperationCanceledException) when(stop.IsCancellationRequested)
+                {
+                    await StopOwnedChildAsync(child);
                     return 0;
                 }
+                catch
+                {
+                    // A supervisor-side error must not intentionally leave a
+                    // running unsupervised child.
+                    await StopOwnedChildAsync(child);
+                    throw;
+                }
                 var code=child.ExitCode;
+                if(hung&&code is not (4 or 6))code=3;
                 var wait=policy.Next(code,started.Elapsed,stop.IsCancellationRequested);
                 if(wait is null)return code;
                 await Task.Delay(wait.Value,stop.Token);
@@ -64,6 +83,38 @@ internal static class WorkerSupervisor
             stop.Cancel();
             try{await listen;}catch(Exception){}
         }
+    }
+    private static long? ReadHeartbeat(string root,int pid,long start)
+    {
+        try
+        {
+            using var stream=new FileStream(Path.Combine(root,"native-status.json"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            if(stream.Length>1024*1024)return null;
+            using var reader=new StreamReader(stream);
+            return HeartbeatWatchdog.ForChild(WorkerViewPolicy.Parse(reader.ReadToEnd()),pid,start);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException){return null;}
+    }
+    private static async Task StopOwnedChildAsync(Process child)
+    {
+        if(child.HasExited)return;
+        using(var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+        {
+            try
+            {
+                await WorkerControl.RequestStopAsync(WorkerControl.CurrentUserPipeName(),deadline.Token);
+                await child.WaitForExitAsync(deadline.Token);
+            }
+            catch(Exception ex) when(ex is IOException or OperationCanceledException){}
+        }
+        // Last resort only for the exact spawned child and only after
+        // cooperative shutdown failed. Never terminate another process/tree.
+        if(!child.HasExited)
+        {
+            try{child.Kill(entireProcessTree:false);}
+            catch(InvalidOperationException) when(child.HasExited){}
+        }
+        await child.WaitForExitAsync();
     }
     private static void Verify(string root,LocalBinding expected,MonitorOwnership owner)
     {
