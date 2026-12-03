@@ -14,7 +14,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
 import sharp from "sharp";
 import { VipMosaicInstallation } from "../agent/src/vip-mosaic/installation";
-import { VIP_MOSAIC_SETUP_PATH, type StartupIssue } from "../agent/src/vip-mosaic/setup-contract";
+import { VIP_MOSAIC_SETUP_PATH, type SetupReport, type StartupIssue } from "../agent/src/vip-mosaic/setup-contract";
 import { decodeInstallationProofHeader, verifyInstallationHttpRequest } from "../src/lib/agent-proof-request";
 import { readVipMosaicConfiguration, VIP_MOSAIC_CONFIGURATION_PATH } from "../src/lib/vip-mosaic-configuration";
 import { redeemVipMosaicPairing, VIP_MOSAIC_PAIR_PATH } from "../src/lib/vip-mosaic-pairing";
@@ -22,6 +22,9 @@ import { receiveVipMosaicSetup, serveVipMosaicSetup } from "../src/lib/vip-mosai
 import { encodeInstallationProofHeader, signInstallationHttpRequest } from "../agent/src/v104/request-proof";
 import { createMosaicSetupRuntime } from "../tools/vip-mosaic-simulator/setup-runtime.mjs";
 import { createMosaicLocalCapture, encodeMosaicSetupJpeg } from "../tools/vip-mosaic-simulator/local-capture.mjs";
+import { createVipMosaicPairingCode } from "../src/lib/vip-mosaic-pairing-code";
+import { serveVipMosaicOnboarding } from "../src/lib/vip-mosaic-onboarding-transport";
+import { mosaicOnboardingBrowserAssets, verifyMosaicOnboardingInBrowser } from "./support/vip-mosaic-onboarding-browser";
 import { installMosaicDatabaseFixture } from "./support/vip-mosaic-database";
 
 const sitePath = "/api/vip/mosaic/setup";
@@ -31,6 +34,7 @@ const frameBytes = width * height * 4;
 const version = "1.0.0-rc.7";
 const postgrest = process.env.MONITORIA_VIP_GATE2_POSTGREST;
 const postgres = process.env.MONITORIA_VIP_GATE2_POSTGRES;
+const gate3 = !!process.env.MONITORIA_VIP_GATE3_EVIDENCE;
 
 async function openDatabase(): Promise<Pick<PGlite, "exec" | "query" | "close">> {
   if (!postgres) return new PGlite();
@@ -96,7 +100,16 @@ function source() {
   };
 }
 
-test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL procedures before trial", { timeout: 70_000 }, async () => {
+function movingFrames() {
+    const pixels = execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi",
+      "-i", `testsrc2=size=${width}x${height}:rate=5`, "-vf", "drawgrid=w=120:h=120:t=2:c=black",
+      "-frames:v", "8", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"],
+      { maxBuffer: 4 * 1024 * 1024 });
+    return (n: number) => pixels.subarray(n * frameBytes, (n + 1) * frameBytes);
+}
+
+test(gate3 ? "Gate 3 browser onboarding transitions and persists over the real Gate 2 backend" :
+  "Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL procedures before trial", { timeout: 120_000 }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), "monitoria-rc7-gate2-"));
   const db = await openDatabase();
   const rest = postgrest && createClient(postgrest, process.env.MONITORIA_VIP_GATE2_POSTGREST_SERVICE_KEY!, {
@@ -113,6 +126,8 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
     [randomUUID(), { organizationId: otherOrg!, role: "admin" }], [randomUUID(), { organizationId: org!, role: "member" }]]);
   const [owner, outsider, viewer] = [...logins.keys()];
   const capture = source();
+  const browserAssets = gate3 ? await mosaicOnboardingBrowserAssets() : null;
+  let browserTimer: ReturnType<typeof setInterval> | undefined;
   let unavailable = false;
   let dropReceipt = true;
   let capturedPost: { body: Buffer; proof: string } | undefined;
@@ -138,6 +153,7 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
     } catch (error) { return { data: null, error }; }
   }
 
+  const getSession = (request: Request) => logins.get(request.headers.get("cookie")?.split("=")[1] ?? "") ?? null;
   const server = createServer(async (incoming, outgoing) => {
     try {
       const url = new URL(incoming.url!, `http://${incoming.headers.host}`);
@@ -145,7 +161,29 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
       const request = new Request(url, { method: incoming.method, headers: incoming.headers as HeadersInit,
         ...(isPost ? { body: Readable.toWeb(incoming), duplex: "half" } : {}) } as RequestInit);
       let response: Response;
-      if (url.pathname === VIP_MOSAIC_PAIR_PATH) {
+      const asset = isPost ? null : browserAssets?.get(url.pathname);
+      if (asset) {
+        response = new Response(asset[1], { headers: { "Content-Type": asset[0], "Cache-Control": "no-store" } });
+      } else if (gate3 && url.pathname === "/lab/pairing-code" && isPost && getSession(request)?.organizationId === org) {
+        const code = await createVipMosaicPairingCode(new Date(Date.now() + 3_600_000).toISOString(), async (hash, expiresAt) => {
+          await db.query("insert into vip_mosaic_pairing_codes(code_hash,organization_id,site_id,expires_at) values($1,$2,$3,$4)",
+            [hash, org, location, expiresAt]);
+          return { error: null };
+        });
+        response = Response.json(code, { headers: { "Cache-Control": "no-store" } });
+      } else if (gate3 && url.pathname === "/api/vip/mosaic/onboarding") {
+        response = await serveVipMosaicOnboarding(request, {
+          async session() { return getSession(request); },
+          read: (organization) => rest ? rest.rpc("read_vip_mosaic_onboarding", { p_org: organization })
+            : rpc("read_vip_mosaic_onboarding", [organization]),
+          image: (organization, agent) => rest ? rest.rpc("read_vip_mosaic_setup", {
+            p_org: organization, p_agent: agent, p_request: false, p_image: true,
+          }) : rpc("read_vip_mosaic_setup", [agent, organization, false, true]),
+          save: (organization, mutation, dimensions) => rest ? rest.rpc("save_vip_mosaic_onboarding", {
+            p_org: organization, p_change: mutation, p_dimensions: dimensions,
+          }) : rpc("save_vip_mosaic_onboarding", [organization, mutation, dimensions]),
+        });
+      } else if (url.pathname === VIP_MOSAIC_PAIR_PATH) {
         response = await redeemVipMosaicPairing(request, (p) => rest ? rest.rpc("pair_vip_mosaic_installation", p) : rpc("pair_vip_mosaic_installation",
           [p.p_code_hash, p.p_agent_id, p.p_key_id, p.p_public_key_pem]));
       } else if (url.pathname === "/api/agent/vip-mosaic/pairing-status") {
@@ -172,11 +210,11 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
         if (isImage && response.ok && dropReceipt) { dropReceipt = false; outgoing.destroy(); return; }
       } else if (url.pathname === sitePath) {
         response = await serveVipMosaicSetup(request, {
-          async session() { return logins.get(request.headers.get("cookie")?.split("=")[1] ?? "") ?? null; },
+          async session() { return getSession(request); },
           read: (p) => rest ? rest.rpc("read_vip_mosaic_setup", p) : rpc("read_vip_mosaic_setup", [p.p_agent, p.p_org, p.p_request, p.p_image]),
         });
       } else {
-        unauthorizedOperationCalls++;
+        if (url.pathname.startsWith("/api/")) unauthorizedOperationCalls++;
         response = new Response(null, { status: 404 });
       }
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
@@ -225,11 +263,69 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
       [rc6Group, otherOrg, rc6Revision, { version: "1.0.0-rc.6" }]);
     await db.exec("reset role");
     await db.exec(await readFile(new URL("../supabase/migrations/20261203195400_vip_mosaic_setup_transport.sql", import.meta.url), "utf8"));
+    if (gate3) {
+      await db.exec("alter table public.trial_runs add column max_cameras smallint");
+      await db.query("insert into trial_runs(id,organization_id,vip_project_id,status,max_cameras) values ($1,$2,$3,'draft',8)",
+        [randomUUID(), org, pilot]);
+      await db.query("update vip_mosaic_pilots set setup_site_id=$1 where organization_id=$2", [otherSite, otherOrg]);
+      const existingCamera = randomUUID();
+      await db.query("insert into cameras(id,organization_id,site_id,status,name) values($1,$2,$3,'online','Câmera preservada')",
+        [existingCamera, otherOrg, otherSite]);
+      await db.query("insert into vip_mosaic_tiles values($1,$2,$3,1)", [otherOrg, rc6Group, existingCamera]);
+      await db.exec(await readFile(new URL("../supabase/migrations/20261203202000_vip_mosaic_rc7_onboarding.sql", import.meta.url), "utf8"));
+    }
     if (rest) {
       await db.exec("notify pgrst, 'reload schema'");
       await eventually(async () => !(await rest.from("vip_mosaic_setup_transport").select("agent_id")).error, "PostgREST Gate 2 schema loaded");
     }
     await db.exec("set role service_role");
+    if (gate3) {
+      assert.ok(rest, "browser lab must use PostgreSQL and PostgREST");
+      await verifyMosaicOnboardingInBrowser({
+        origin, owner: owner!, outsider: outsider!,
+        async pair(code) {
+          await installation.pair(code);
+          runtime = createMosaicSetupRuntime({ open: async () => ({ root, installation }), capture: capture.capture,
+            encode: encodeMosaicSetupJpeg, operational: () => approvals, intervalMs: 150 });
+          runtime.paired();
+        },
+        async startCapture() {
+          await capture.start();
+          const frame = movingFrames();
+          let sequence = 0;
+          browserTimer = setInterval(() => capture.frame(frame(sequence++ % 8)), 150);
+        },
+        async goOffline() {
+          runtime?.close();
+          await wait(200);
+          await db.query("update vip_mosaic_setup_transport set last_contact_at=now()-interval '1 minute' where agent_id=$1",
+            [installation.agentId]);
+        },
+        async acknowledgePreservedMap() {
+          const row = await db.query<{ diagnostic: SetupReport }>(
+            "select diagnostic from vip_mosaic_setup_transport where agent_id=$1", [installation.agentId]);
+          await rc6.setupHeartbeat({ ...row.rows[0]!.diagnostic, source: randomUUID(),
+            capture: "unavailable", lastImageAtMs: null, appliedRevision: rc6Revision,
+            operationalAuthorization: "unavailable" }, AbortSignal.timeout(3_000));
+        },
+        async resume() {
+          const reopened = await VipMosaicInstallation.open(root, origin, vault);
+          assert.equal(reopened.agentId, installation.agentId);
+          runtime = createMosaicSetupRuntime({ open: async () => ({ root, installation: reopened }), capture: capture.capture,
+            encode: encodeMosaicSetupJpeg, operational: () => approvals, intervalMs: 150 });
+          runtime.wake();
+        },
+      });
+      assert.equal((await db.query("select * from vip_mosaic_groups where agent_id=$1", [installation.agentId])).rows.length, 0);
+      assert.equal((await db.query<{ status: string }>("select status from trial_runs where organization_id=$1", [org])).rows[0]?.status, "draft");
+      assert.equal((await db.query("select * from usage_events")).rows.length, 0);
+      assert.equal(unauthorizedOperationCalls, 0);
+      await db.exec("reset role");
+      await db.exec("set role authenticated");
+      await assert.rejects(db.query("select * from vip_mosaic_onboarding_maps"), /permission denied/);
+      await assert.rejects(db.query("select read_vip_mosaic_onboarding($1)", [org]), /permission denied/);
+      return;
+    }
     await assert.rejects(installation.pair(randomBytes(32).toString("base64url")), /vip_request_denied/);
     await installation.pair(await issue(org!, location!));
     const client = await VipMosaicInstallation.open(root, origin, vault);
@@ -254,11 +350,7 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
     assert.equal((await db.query("select id from vip_mosaic_groups where agent_id=$1", [client.agentId])).rows.length, 0);
     assert.equal((await view({ image: true, login: owner })).status, 404);
 
-    const pixels = execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi",
-      "-i", `testsrc2=size=${width}x${height}:rate=5`, "-vf", "drawgrid=w=120:h=120:t=2:c=black",
-      "-frames:v", "8", "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"],
-      { maxBuffer: 4 * 1024 * 1024 });
-    const frame = (n: number) => pixels.subarray(n * frameBytes, (n + 1) * frameBytes);
+    const frame = movingFrames();
     await capture.start();
     let sequence = 0;
     let feeder = setInterval(() => capture.frame(frame(sequence++ % 8)), 150);
@@ -396,6 +488,7 @@ test("Gate 2 uses signed HTTP, decoded moving video and real VIP PostgreSQL proc
       }
     } finally { clearInterval(feeder); }
   } finally {
+    clearInterval(browserTimer);
     runtime?.close();
     capture.capture.stop();
     server.closeAllConnections();

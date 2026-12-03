@@ -82,8 +82,9 @@ export async function serveVipMosaicSetup(request: Request, backend: {
   const url = new URL(request.url);
   const agentId = url.searchParams.get("installation");
   const image = url.searchParams.get("image") === "1";
+  const previewId = url.searchParams.get("preview");
   const refresh = request.method === "POST";
-  if (!id.safeParse(agentId).success || (request.method !== "GET" && !refresh) ||
+  if (!id.safeParse(agentId).success || (previewId !== null && (!image || !id.safeParse(previewId).success)) || (request.method !== "GET" && !refresh) ||
     (refresh && (image || request.headers.get("origin") !== url.origin))) {
     return new Response(null, { status: 400, headers });
   }
@@ -93,7 +94,7 @@ export async function serveVipMosaicSetup(request: Request, backend: {
   if (result.error) return new Response(null, { status: 503, headers });
   if (!result.data) return new Response(null, { status: 404, headers });
   if (image) {
-    if (!result.data.jpeg) return new Response(null, { status: 404, headers });
+    if (!result.data.jpeg || (previewId !== null && previewId !== result.data.previewId)) return new Response(null, { status: 404, headers });
     return new Response(Buffer.from(result.data.jpeg, "base64"), {
       headers: { ...headers, "Content-Type": "image/jpeg", "X-MonitorIA-Preview": result.data.previewId ?? "" },
     });

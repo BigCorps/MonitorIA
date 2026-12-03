@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OnboardingSteps } from "@/src/components/onboarding-steps";
 import { appConfig } from "@/src/lib/app-config";
 import type { StandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import "./standard-onboarding-frame.css";
@@ -48,14 +49,9 @@ export function StandardOnboardingFrame({
           <form action="/auth/signout" method="post"><button type="submit">Sair</button></form>
         </div>
       </header>
-      <nav className="standard-onboarding-progress" aria-label="Progresso do onboarding Standard">
-        {sections.map((step, index) => (
-          <Link href={step.href} key={step.key} aria-current={index === active ? "step" : undefined}
-            data-current={index === active} data-complete={index < active}>
-            <b>{index < active ? "✓" : index + 1}</b><span>{step.label}</span>
-          </Link>
-        ))}
-      </nav>
+      <OnboardingSteps className="standard-onboarding-progress" label="Progresso do onboarding Standard"
+        steps={sections} current={active} link={(href, contents, attributes, key) =>
+          <Link href={href} key={key} {...attributes}>{contents}</Link>} />
       {showReturnToTest ? (
         <div className="standard-onboarding-test-banner" role="status">
           <span>Seu teste está em andamento. A câmera continua sendo analisada enquanto você navega pelo painel.</span>

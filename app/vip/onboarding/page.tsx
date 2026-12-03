@@ -28,6 +28,10 @@ import { VipLiveRefresh } from "@/src/components/vip-live-refresh";
 import { getVipTrialLiveSnapshotByProject } from "@/src/vip/live";
 import { VipAssistantPanel } from "./vip-assistant-panel";
 import { getVipMosaicSetup } from "@/src/lib/vip-mosaic-setup";
+import { MosaicOnboarding } from "./mosaic-onboarding";
+import { readVipMosaicOnboardingState } from "@/src/lib/vip-mosaic-onboarding-server";
+import { useVipMosaicRc7Onboarding } from "@/src/lib/vip-mosaic-onboarding-settings";
+import { issueMosaicSetupCode } from "./mosaic-actions";
 import { MosaicInstallation } from "./mosaic-installation";
 import { VipTrialEvents } from "./vip-trial-events";
 import { getVipPlanCatalog, getVipProjectForOrganization } from "@/src/vip/server";
@@ -73,6 +77,10 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
 
   const mosaic = await getVipMosaicSetup(organization.id, project.id);
   if (mosaic && ["owner", "admin"].includes(organization.role)) {
+    if (useVipMosaicRc7Onboarding(organization.id)) {
+      const { data } = await readVipMosaicOnboardingState(organization.id);
+      return <MosaicOnboarding organization={organization.name} initial={data} issueCodeAction={issueMosaicSetupCode} />;
+    }
     const db = createAdminClient();
     const { data: agent } = await db.from("agents").select("id")
       .eq("organization_id", organization.id).eq("site_id", mosaic.siteId)
