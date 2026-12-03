@@ -894,6 +894,30 @@ begin
     raise exception 'invoice_payment_amount_mismatch';
   end if;
 
+
+  -- A previously issued retail checkout may remain payable externally.
+  -- Record any verified late payment for reconciliation, never apply it to
+  -- a managed contract or silently change its amount/period.
+  if exists(select 1 from public.billing_accounts a
+       where a.organization_id=v_payment.organization_id and a.metadata ? 'managedMonthly')
+     and (v_invoice.metadata->>'managedMonthly' is distinct from 'true'
+          or v_invoice.status='void') then
+    update public.billing_pix_payments
+    set status='manual_review', bank_status=p_provider_status,
+        provider_last_response=coalesce(p_provider_payload,'{}'::jsonb),
+        error_code='superseded_managed_invoice',
+        error_message='Pagamento recebido em cobrança anterior; conciliação manual necessária.',
+        last_checked_at=now(), updated_at=now()
+    where id=v_payment.id;
+    insert into public.billing_payment_events
+      (organization_id,invoice_id,pix_payment_id,event_type,provider_status,amount_cents,idempotency_key,payload)
+    values (v_payment.organization_id,v_invoice.id,v_payment.id,
+      'pix.superseded_managed_invoice',p_provider_status,p_paid_amount_cents,
+      'pix-superseded-managed:'||v_payment.id::text,coalesce(p_provider_payload,'{}'::jsonb))
+    on conflict (idempotency_key) do nothing;
+    return jsonb_build_object('success',false,'status','manual_review','reason','superseded_managed_invoice');
+  end if;
+
   v_duration := v_invoice.service_period_end - v_invoice.service_period_start;
   if v_duration < interval '1 day' then
     v_duration := interval '30 days';
@@ -1286,6 +1310,30 @@ begin
 
   if v_invoice.total_cents <> v_payment.amount_cents then
     raise exception 'invoice_payment_amount_mismatch';
+  end if;
+
+
+  -- A previously issued retail checkout may remain payable externally.
+  -- Record any verified late payment for reconciliation, never apply it to
+  -- a managed contract or silently change its amount/period.
+  if exists(select 1 from public.billing_accounts a
+       where a.organization_id=v_payment.organization_id and a.metadata ? 'managedMonthly')
+     and (v_invoice.metadata->>'managedMonthly' is distinct from 'true'
+          or v_invoice.status='void') then
+    update public.billing_card_payments
+    set status='manual_review', provider_status=p_provider_status,
+        provider_last_response=coalesce(p_provider_payload,'{}'::jsonb),
+        error_code='superseded_managed_invoice',
+        error_message='Pagamento recebido em cobrança anterior; conciliação manual necessária.',
+        last_checked_at=now(), updated_at=now()
+    where id=v_payment.id;
+    insert into public.billing_payment_events
+      (organization_id,invoice_id,card_payment_id,event_type,provider_status,amount_cents,idempotency_key,payload)
+    values (v_payment.organization_id,v_invoice.id,v_payment.id,
+      'card.superseded_managed_invoice',p_provider_status,p_paid_amount_cents,
+      'card-superseded-managed:'||v_payment.id::text,coalesce(p_provider_payload,'{}'::jsonb))
+    on conflict (idempotency_key) do nothing;
+    return jsonb_build_object('success',false,'status','manual_review','reason','superseded_managed_invoice');
   end if;
 
   v_duration := v_invoice.service_period_end - v_invoice.service_period_start;
