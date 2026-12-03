@@ -219,6 +219,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   /** Bounded customer timeline page; other callers keep their original behavior. */
   timelinePage?: boolean;
   scopeOnly?: boolean;
+  /** Count the authorized range after its fiscal stream is exhausted. */
+  countOnly?: boolean;
   exportRange?: boolean;
   /** Internal server-only report mode. Existing timeline limits are unchanged. */
   completeReportRange?: boolean;
@@ -445,6 +447,13 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       const countAfter=await countSales(effectiveFrom);
       const complete=countAfter===countBefore&&sales.length===countBefore&&new Set(sales.map(x=>x.key)).size===countBefore;
       return {sales,periodCount:complete?countBefore:null,dayCount:complete?countBefore:null,complete};
+    }
+    if(input.timelinePage&&input.countOnly){
+      const [periodCount,dayCount]=await Promise.all([
+        requestedDayFrom?countSales(effectiveFrom):Promise.resolve(null),
+        requestedDayFrom&&dayLowerBound!==effectiveFrom?countSales(dayLowerBound):Promise.resolve(null),
+      ]);
+      return {sales:[] as PdvMonitoringSale[],floor:null,failed:false,periodCount,dayCount:dayLowerBound===effectiveFrom?periodCount:dayCount,complete:false};
     }
     if(input.timelinePage){
       const rows=async(q:PromiseLike<{data:unknown;error:unknown}>)=>{
