@@ -6,38 +6,23 @@ using MonitorIA.Protect.Worker;
 
 // Development entry point. No service, scheduled task, autostart or installer.
 // Never accept a credential, arbitrary root or API URL via command line.
-if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop")) return 2;
+if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise")) return 2;
 if (!OperatingSystem.IsWindows()) return 2;
 
 var initialize = args[0] == "--initialize";
 var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 if (string.IsNullOrWhiteSpace(localAppData)) return 2;
 var root = Path.Combine(localAppData, "MonitorIAProtect");
-if (args[0] == "--stop")
+if(args[0]=="--supervise")
 {
-    // A confirmed stop requires the native worker to acknowledge and release
-    // the legacy-compatible lock. Never kill a PID from a status file.
-    using var stopDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    try
-    {
-        await WorkerControl.RequestStopAsync(WorkerControl.CurrentUserPipeName(), stopDeadline.Token);
-        while (true)
-        {
-            stopDeadline.Token.ThrowIfCancellationRequested();
-            try
-            {
-                using var released = new FileStream(Path.Combine(root, "monitor.lock"),
-                    FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                return 0;
-            }
-            catch (IOException) { await Task.Delay(250, stopDeadline.Token); }
-        }
-    }
-    catch (Exception)
-    {
-        Console.Error.WriteLine("Não foi possível confirmar o encerramento. Aguarde a conclusão do monitoramento e tente novamente.");
-        return 5;
-    }
+    try{return await WorkerSupervisor.RunAsync(root,localAppData);}
+    catch(Exception){Console.Error.WriteLine("Não foi possível supervisionar a proteção. Confira a configuração.");return 6;}
+}
+if(args[0]=="--stop")
+{
+    using var stopDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    try{return await WorkerSupervisor.StopAsync(root,stopDeadline.Token);}
+    catch(Exception){Console.Error.WriteLine("Não foi possível confirmar o encerramento.");return 5;}
 }
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
@@ -56,6 +41,8 @@ try
     var exitAccess = "stopped";
     try
     {
+        if (File.Exists(Path.Combine(root, "native-demo-pending.json")))
+            throw new InvalidDataException("demo_recovery_required");
         if (File.Exists(Path.Combine(root, ConfigurationReset.PendingFile)))
             throw new InvalidDataException("reset_recovery_required");
         if (File.Exists(Path.Combine(root, "native-first-pair-pending.json")))
@@ -114,6 +101,11 @@ try
     {
         exitAccess = "pairing_required";
         return 4;
+    }
+    catch (Exception ex) when(ex is InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    {
+        exitAccess="unconfirmed";
+        return 6; // permanent local/binding error; do not retry automatically
     }
     catch (Exception)
     {

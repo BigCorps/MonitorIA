@@ -14,7 +14,7 @@ internal static class DesktopActions
     {
         // This is an explicit user action, never invoked by startup or preview.
         LegacyCutoverGuard.Verify(Local);
-        using var owner = MonitorOwnership.Acquire(Root);
+        using var owner = MonitorOwnership.AcquireMaintenance(Root);
         using var client = new CommercialClient(Api);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var verified = await FirstPairing.PairAsync(owner, client, Api, code, WindowsCredentialCodec.Protect, cancellation.Token);
@@ -24,7 +24,7 @@ internal static class DesktopActions
     {
         LegacyCutoverGuard.Verify(Local);
         if (!File.Exists(Worker)) throw new InvalidDataException("worker_missing");
-        using (var owner = MonitorOwnership.Acquire(Root))
+        using (var owner = MonitorOwnership.AcquireMaintenance(Root))
         {
             if (File.Exists(Path.Combine(Root, "native-first-pair-pending.json")))
                 throw new InvalidDataException("pairing_recovery_required");
@@ -33,7 +33,7 @@ internal static class DesktopActions
                 throw new InvalidDataException("migration_required");
         }
         // The worker re-acquires monitor.lock and validates the binding itself.
-        using var launched = Process.Start(new ProcessStartInfo(Worker, "--run")
+        using var launched = Process.Start(new ProcessStartInfo(Worker, "--supervise")
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory
         }) ?? throw new InvalidOperationException("worker_start_failed");
@@ -54,7 +54,7 @@ internal static class DesktopActions
     public static MonitorOwnership OpenMaintenance()
     {
         LegacyCutoverGuard.Verify(Local);
-        var owner=MonitorOwnership.Acquire(Root);
+        var owner=MonitorOwnership.AcquireMaintenance(Root);
         try
         {
             var binding=LocalBinding.Read(owner);

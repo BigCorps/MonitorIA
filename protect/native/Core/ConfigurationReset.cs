@@ -11,7 +11,7 @@ public sealed class ResetRejectedException(): InvalidOperationException("unlink_
 public static class ConfigurationReset
 {
     public const string PendingFile="native-reset-pending.json";
-    public static bool IsLock(string name)=>name is "monitor.lock" or "native-inventory-mutation.lock";
+    public static bool IsLock(string name)=>name is "monitor.lock" or "native-inventory-mutation.lock" or MonitorOwnership.SupervisorLock;
 
     public static async Task ArchiveRevokedAsync(MonitorOwnership owner,CommercialClient client,LocalBinding expected,
         Func<string,string> unprotect,CancellationToken cancellation)

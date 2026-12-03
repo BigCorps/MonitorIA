@@ -67,6 +67,7 @@ Console.Error.WriteLine($"PASS: {DiagnosticTests.Run()} diagnostic privacy asser
 Console.Error.WriteLine($"PASS: {await DemoTests.RunAsync()} demo protocol and evidence assertions.");
 Console.Error.WriteLine($"PASS: {await ResetTests.RunAsync()} revoked configuration reset assertions.");
 Console.Error.WriteLine($"PASS: {await DemoLifecycleTests.RunAsync()} demo lifecycle assertions.");
+Console.Error.WriteLine($"PASS: {RecoveryTests.Run()} recovery and maintenance assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {
