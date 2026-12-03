@@ -14,6 +14,8 @@ internal sealed class MainWindow : Form
     private readonly Button pairButton;
     private readonly Button startButton;
     private readonly Button stopButton;
+    private readonly Button autoButton, disconnectButton;
+    private readonly ContextMenuStrip deviceMenu = new();
     private bool actionRunning;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
     private readonly ListBox devices = new() { BackColor = Color.White, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 41 };
@@ -62,8 +64,16 @@ internal sealed class MainWindow : Form
         Add(content,devices);
 
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
-        actions.Controls.Add(ActionButton("Identificar automaticamente",true));
-        actions.Controls.Add(ActionButton("Identificar por desconexão"));
+        autoButton=ActionButton("Identificar automaticamente",true);autoButton.Click+=async(_,_)=>await RunActionAsync(()=>Enroll(false));
+        disconnectButton=ActionButton("Identificar por desconexão");disconnectButton.Click+=async(_,_)=>await RunActionAsync(()=>Enroll(true));
+        actions.Controls.Add(autoButton);actions.Controls.Add(disconnectButton);
+        foreach(var entry in new[]{("Editar aparelho","edit"),("Escolher foto…","photo"),("Pausar por 1 hora","pause"),("Reativar proteção","resume"),("Remover aparelho","remove")})
+        {
+            var action=entry.Item2;
+            deviceMenu.Items.Add(entry.Item1,null,async(_,_)=>await RunActionAsync(()=>Manage(action)));
+        }
+        deviceMenu.Opening+=(_,e)=>e.Cancel=preview||actionRunning||devices.SelectedItem is not DisplayDevice||!DesktopActions.HasAdoption();
+        devices.ContextMenuStrip=deviceMenu;
         startButton=ActionButton("Iniciar"); startButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
             await Task.Run(DesktopActions.Start);
             MessageBox.Show(this,"Inicialização solicitada. Aguarde a confirmação do monitoramento na janela.","MonitorIA Protect");
@@ -82,7 +92,7 @@ internal sealed class MainWindow : Form
         actions.Controls.Add(startButton); actions.Controls.Add(stopButton); actions.Controls.Add(pairButton);
         actions.Controls.Add(ActionButton("▤",accessible:"Salvar diagnóstico"));
         Add(content,actions);
-        Add(content,new Label { Text = "Interface em homologação. A identificação e os demais controles ainda estão em preparação.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
+        Add(content,new Label { Text = "Interface em homologação. Pare o monitoramento antes de identificar ou editar aparelhos; depois, inicie novamente.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
         var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
         Add(content,progress);
         Add(content,new Label { Text = "Acontecimentos", Font = new Font("Segoe UI",12,FontStyle.Bold), AutoSize = true });
@@ -148,9 +158,9 @@ internal sealed class MainWindow : Form
     }
     private void UpdateActions()
     {
-        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=false;return;}
+        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=false;return;}
         pairButton.Enabled=DesktopActions.CanOfferFirstPair();
-        startButton.Enabled=stopButton.Enabled=DesktopActions.HasAdoption();
+        startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=DesktopActions.HasAdoption();
         tooltips.SetToolTip(pairButton,pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
         tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
         tooltips.SetToolTip(stopButton,"Parar o monitoramento");
@@ -162,6 +172,42 @@ internal sealed class MainWindow : Form
         try { await action(); }
         catch(Exception) { MessageBox.Show(this,"Não foi possível concluir a operação. Confira a Central Protect e, se o código já foi utilizado, não tente vincular novamente antes de verificar a instalação.","MonitorIA Protect"); }
         finally { actionRunning=false; if(!IsDisposed)RefreshView(); }
+    }
+    private Task Enroll(bool disconnect)
+    {
+        using var owner=DesktopActions.OpenMaintenance();
+        using var dialog=new EnrollmentDialog(owner,disconnect);
+        if(dialog.ShowDialog(this)==DialogResult.OK)
+            MessageBox.Show(this,"Aparelhos cadastrados. Inicie o monitoramento para confirmar a presença.","MonitorIA Protect");
+        return Task.CompletedTask;
+    }
+    private Task Manage(string action)
+    {
+        if(devices.SelectedItem is not DisplayDevice selected)return Task.CompletedTask;
+        using var owner=DesktopActions.OpenMaintenance();
+        var store=new MonitorIA.Protect.Core.InventoryStore(owner.Root);
+        var row=store.Read().Copy()["devices"]!.AsArray().Select(x=>(System.Text.Json.Nodes.JsonObject)x!)
+            .Single(x=>MonitorIA.Protect.Core.InventoryDocument.DeviceId(x)==selected.Id);
+        var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if(action=="edit")
+        {
+            using var dialog=new DeviceEditor(row);
+            if(dialog.ShowDialog(this)==DialogResult.OK)
+                store.Edit(d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,name:dialog.DeviceName,op:dialog.Operator,threshold:dialog.Threshold));
+        }
+        else if(action=="photo")
+        {
+            using var picker=new OpenFileDialog{Filter="Fotos (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png"};
+            if(picker.ShowDialog(this)==DialogResult.OK)DesktopActions.SavePhoto(owner,selected.Id,picker.FileName);
+        }
+        else if(action=="remove")
+        {
+            if(MessageBox.Show(this,"Remover "+selected.Name+" do monitoramento?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
+                store.Edit(d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,remove:true));
+        }
+        else if(action is "pause" or "resume")
+            store.Edit(d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,pausedUntil:action=="pause"?now+3600:0));
+        return Task.CompletedTask;
     }
     private void RefreshHistory()
     {
@@ -211,7 +257,7 @@ internal sealed class MainWindow : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing) { timer.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); tooltips.Dispose(); logoImage?.Dispose(); brandIcon?.Dispose(); }
+        if(disposing) { timer.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deviceMenu.Dispose(); tooltips.Dispose(); logoImage?.Dispose(); brandIcon?.Dispose(); }
         base.Dispose(disposing);
     }
 }

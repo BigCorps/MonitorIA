@@ -6,7 +6,7 @@ namespace MonitorIA.Protect.Windows;
 
 /// <summary>Compiles the original Windows resolver into the native assembly;
 /// no scripts or runtime compilation. Never probes outside the authorized network.</summary>
-public sealed class WindowsLanAdapter : ILanAdapter
+public sealed class WindowsLanAdapter(int parallelism = 2) : ILanAdapter
 {
     public bool Matches(AuthorizedNetwork network)
     {
@@ -29,7 +29,7 @@ public sealed class WindowsLanAdapter : ILanAdapter
         cancellation.ThrowIfCancellationRequested();
         if (!Matches(network)) throw new IOException("authorized_network_unavailable");
         if (targets.Length == 0) return Array.Empty<LanObservation>();
-        var scan = global::ProtectNetwork.Start(network.Index, network.Source, targets, cancellation, 2);
+        var scan = global::ProtectNetwork.Start(network.Index, network.Source, targets, cancellation, Math.Clamp(parallelism, 1, 8));
         var lines = await scan.Work.ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         if (!Matches(network)) throw new IOException("authorized_network_changed");

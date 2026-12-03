@@ -49,6 +49,38 @@ internal static class DesktopActions
         await stop.WaitForExitAsync(deadline.Token);
         if (stop.ExitCode != 0) throw new IOException("worker_stop_not_confirmed");
     }
+    // No mutation while the worker is running: own the same lock throughout the
+    // wizard/dialog and verify the adopted binding. Never stop a worker silently.
+    public static MonitorOwnership OpenMaintenance()
+    {
+        LegacyCutoverGuard.Verify(Local);
+        var owner=MonitorOwnership.Acquire(Root);
+        try
+        {
+            var binding=LocalBinding.Read(owner);
+            if(!HasAdoption()||!new LegacyMigration(owner).IsAdopted(binding))throw new InvalidDataException("binding_unverified");
+            return owner;
+        }
+        catch{owner.Dispose();throw;}
+    }
+    public static void SavePhoto(MonitorOwnership owner,Guid id,string input)
+    {
+        owner.EnsureHeld();
+        if(new FileInfo(input).Length>5*1024*1024)throw new InvalidDataException("photo_too_large");
+        var path=Path.Combine(owner.Root,"photo-"+id.ToString("D")+".png");
+        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using var source=System.Drawing.Image.FromFile(input);
+            if(source.Width>12000||source.Height>12000)throw new InvalidDataException("photo_dimensions");
+            using(var thumb=new System.Drawing.Bitmap(source,new System.Drawing.Size(80,80)))
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {thumb.Save(stream,System.Drawing.Imaging.ImageFormat.Png);stream.Flush(true);}
+            File.Move(temp,path,true);
+            new InventoryStore(owner.Root).Edit(doc=>DeviceManagement.Edit(doc,id,photo:path));
+        }
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
     public static bool CanOfferFirstPair()
     {
         // UI hint only. The exclusive guard repeats this check before exchange.
