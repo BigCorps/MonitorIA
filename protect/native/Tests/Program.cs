@@ -63,6 +63,7 @@ Console.Error.WriteLine($"PASS: {ViewTests.Run()} display freshness assertions."
 Console.Error.WriteLine($"PASS: {await FirstPairingTests.RunAsync()} first-pair assertions.");
 Console.Error.WriteLine($"PASS: {EnrollmentManagementTests.Run()} enrollment and management assertions.");
 Console.Error.WriteLine($"PASS: {await NativeHistoryTests.RunAsync()} history and mutation gate assertions.");
+Console.Error.WriteLine($"PASS: {DiagnosticTests.Run()} diagnostic privacy assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {

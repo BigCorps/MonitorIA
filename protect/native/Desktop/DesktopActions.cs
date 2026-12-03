@@ -63,11 +63,11 @@ internal static class DesktopActions
         }
         catch{owner.Dispose();throw;}
     }
-    public static void SavePhoto(MonitorOwnership owner,Guid id,string input)
+    private static void SavePhoto(string root,Guid id,string input)
     {
-        owner.EnsureHeld();
+        _=new InventoryStore(root).Read().Copy()["devices"]!.AsArray().Single(x=>InventoryDocument.DeviceId((System.Text.Json.Nodes.JsonObject)x!)==id);
         if(new FileInfo(input).Length>5*1024*1024)throw new InvalidDataException("photo_too_large");
-        var path=Path.Combine(owner.Root,"photo-"+id.ToString("D")+".png");
+        var path=Path.Combine(root,"photo-"+id.ToString("D")+".png");
         var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
@@ -77,9 +77,44 @@ internal static class DesktopActions
             using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {thumb.Save(stream,System.Drawing.Imaging.ImageFormat.Png);stream.Flush(true);}
             File.Move(temp,path,true);
-            new InventoryStore(owner.Root).Edit(doc=>DeviceManagement.Edit(doc,id,photo:path));
+            new InventoryStore(root).Edit(doc=>DeviceManagement.Edit(doc,id,photo:path));
         }
         finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    public static LocalBinding ReadAdopted()
+    {
+        LegacyCutoverGuard.Verify(Local);
+        if(!HasAdoption())throw new InvalidDataException("binding_unverified");
+        var binding=LocalBinding.ReadRoot(Root);
+        var marker=System.Text.Json.JsonSerializer.Deserialize<MigrationMarker>(File.ReadAllText(Path.Combine(Root,"native-adoption.json")));
+        if(marker!=new MigrationMarker(1,binding.InstallationId,binding.SiteId,binding.Api,binding.Fingerprint)||
+            !File.Exists(Path.Combine(Root,"native-monitor-checkpoint.json")))
+            throw new InvalidDataException("binding_unverified");
+        return binding;
+    }
+    public static System.Text.Json.Nodes.JsonObject ReadDevice(Guid id)
+    {
+        _=ReadAdopted();
+        return new InventoryStore(Root).Read().Copy()["devices"]!.AsArray()
+            .Select(x=>(System.Text.Json.Nodes.JsonObject)x!).Single(x=>InventoryDocument.DeviceId(x)==id);
+    }
+    public static async Task EditLiveAsync(LocalBinding expected,Guid id,int expectedRevision,
+        Func<InventoryDocument,InventoryDocument>? change,string? photo=null)
+    {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        using var mutation=await InventoryMutationGate.AcquireAsync(Root,deadline.Token).ConfigureAwait(false);
+        if(!expected.SameAs(ReadAdopted()))throw new InvalidDataException("binding_changed");
+        var store=new InventoryStore(Root);
+        void CheckRevision(InventoryDocument d)
+        {
+            var row=d.Copy()["devices"]!.AsArray().Select(x=>(System.Text.Json.Nodes.JsonObject)x!)
+                .Single(x=>InventoryDocument.DeviceId(x)==id);
+            if((row["syncRevision"]?.GetValue<int>()??0)!=expectedRevision)
+                throw new InvalidDataException("device_changed_remotely");
+        }
+        CheckRevision(store.Read());
+        if(photo is not null)SavePhoto(Root,id,photo);
+        else if(change is not null)store.Edit(d=>{CheckRevision(d);return change(d);});
     }
     public static bool CanOfferFirstPair()
     {

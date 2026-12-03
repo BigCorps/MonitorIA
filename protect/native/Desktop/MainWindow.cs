@@ -14,7 +14,7 @@ internal sealed class MainWindow : Form
     private readonly Button pairButton;
     private readonly Button startButton;
     private readonly Button stopButton;
-    private readonly Button autoButton, disconnectButton;
+    private readonly Button autoButton, disconnectButton, diagnosticButton;
     private readonly ContextMenuStrip deviceMenu = new();
     private bool actionRunning;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
@@ -90,9 +90,12 @@ internal sealed class MainWindow : Form
             MessageBox.Show(this,"Conta vinculada ao estabelecimento: "+site+". Agora você pode iniciar o monitoramento.","MonitorIA Protect");
         });
         actions.Controls.Add(startButton); actions.Controls.Add(stopButton); actions.Controls.Add(pairButton);
-        actions.Controls.Add(ActionButton("▤",accessible:"Salvar diagnóstico"));
+        diagnosticButton=ActionButton("▤",accessible:"Salvar diagnóstico para suporte");
+        diagnosticButton.Click+=async(_,_)=>await RunActionAsync(SaveDiagnostic);
+        tooltips.SetToolTip(diagnosticButton,"Salvar diagnóstico para suporte");
+        actions.Controls.Add(diagnosticButton);
         Add(content,actions);
-        Add(content,new Label { Text = "Interface em homologação. Pare o monitoramento antes de identificar ou editar aparelhos; depois, inicie novamente.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
+        Add(content,new Label { Text = "Interface em homologação. Pare o monitoramento antes de identificar novos aparelhos; os já cadastrados podem ser editados com a proteção ativa.", AutoSize = true, ForeColor = Muted, MaximumSize = new Size(710,0) });
         var progress = new ProgressBar { Width = 450, Height = 10, Dock = DockStyle.Top };
         Add(content,progress);
         Add(content,new Label { Text = "Acontecimentos", Font = new Font("Segoe UI",12,FontStyle.Bold), AutoSize = true });
@@ -158,7 +161,8 @@ internal sealed class MainWindow : Form
     }
     private void UpdateActions()
     {
-        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=false;return;}
+        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=false;return;}
+        diagnosticButton.Enabled=true;
         pairButton.Enabled=DesktopActions.CanOfferFirstPair();
         startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=DesktopActions.HasAdoption();
         tooltips.SetToolTip(pairButton,pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
@@ -170,7 +174,8 @@ internal sealed class MainWindow : Form
         if(preview||actionRunning)return;
         actionRunning=true;UpdateActions();
         try { await action(); }
-        catch(Exception) { MessageBox.Show(this,"Não foi possível concluir a operação. Confira a Central Protect e, se o código já foi utilizado, não tente vincular novamente antes de verificar a instalação.","MonitorIA Protect"); }
+        catch(OperationCanceledException) { MessageBox.Show(this,"A proteção está processando uma atualização. Tente novamente em instantes.","MonitorIA Protect"); }
+        catch(Exception) { MessageBox.Show(this,"Não foi possível concluir a operação. Confira o vínculo e o estado da proteção na Central Protect. Se o código já foi utilizado, verifique a instalação antes de vincular novamente.","MonitorIA Protect"); }
         finally { actionRunning=false; if(!IsDisposed)RefreshView(); }
     }
     private Task Enroll(bool disconnect)
@@ -181,33 +186,53 @@ internal sealed class MainWindow : Form
             MessageBox.Show(this,"Aparelhos cadastrados. Inicie o monitoramento para confirmar a presença.","MonitorIA Protect");
         return Task.CompletedTask;
     }
-    private Task Manage(string action)
+    private async Task Manage(string action)
     {
-        if(devices.SelectedItem is not DisplayDevice selected)return Task.CompletedTask;
-        using var owner=DesktopActions.OpenMaintenance();
-        var store=new MonitorIA.Protect.Core.InventoryStore(owner.Root);
-        var row=store.Read().Copy()["devices"]!.AsArray().Select(x=>(System.Text.Json.Nodes.JsonObject)x!)
-            .Single(x=>MonitorIA.Protect.Core.InventoryDocument.DeviceId(x)==selected.Id);
-        var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if(devices.SelectedItem is not DisplayDevice selected)return;
+        var binding=DesktopActions.ReadAdopted();
+        var row=DesktopActions.ReadDevice(selected.Id);
+        var revision=row["syncRevision"]?.GetValue<int>()??0;
+        Func<MonitorIA.Protect.Core.InventoryDocument,MonitorIA.Protect.Core.InventoryDocument>? change=null;
+        string? photo=null;
         if(action=="edit")
         {
             using var dialog=new DeviceEditor(row);
-            if(dialog.ShowDialog(this)==DialogResult.OK)
-                store.Edit(d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,name:dialog.DeviceName,op:dialog.Operator,threshold:dialog.Threshold));
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            var name=dialog.DeviceName;var op=dialog.Operator;var threshold=dialog.Threshold;
+            change=d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,name:name,op:op,threshold:threshold);
         }
         else if(action=="photo")
         {
             using var picker=new OpenFileDialog{Filter="Fotos (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png"};
-            if(picker.ShowDialog(this)==DialogResult.OK)DesktopActions.SavePhoto(owner,selected.Id,picker.FileName);
+            if(picker.ShowDialog(this)!=DialogResult.OK)return;
+            photo=picker.FileName;
         }
         else if(action=="remove")
         {
-            if(MessageBox.Show(this,"Remover "+selected.Name+" do monitoramento?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
-                store.Edit(d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,remove:true));
+            if(MessageBox.Show(this,"Remover "+selected.Name+" do monitoramento?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            change=d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,remove:true);
         }
         else if(action is "pause" or "resume")
-            store.Edit(d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,pausedUntil:action=="pause"?now+3600:0));
-        return Task.CompletedTask;
+        {
+            var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            change=d=>MonitorIA.Protect.Core.DeviceManagement.Edit(d,selected.Id,pausedUntil:action=="pause"?now+3600:0);
+        }
+        if(change is not null||photo is not null)
+            await Task.Run(()=>DesktopActions.EditLiveAsync(binding,selected.Id,revision,change,photo));
+    }
+    private async Task SaveDiagnostic()
+    {
+        if(MessageBox.Show(this,"Deseja salvar um relatório de diagnóstico para enviar ao suporte? O arquivo ficará neste computador e não será enviado automaticamente.","Diagnóstico de suporte",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        using var dialog=new SaveFileDialog{Filter="Diagnóstico JSON (*.json)|*.json",FileName="MonitorIA-Protect-diagnostico.json",OverwritePrompt=true};
+        if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+        var current=data;
+        var status=current.Summary.StartsWith("Proteção ativa",StringComparison.Ordinal)?"monitoring":
+            current.Summary.StartsWith("Aguardando ativação",StringComparison.Ordinal)?"setup":"unavailable";
+        var report=MonitorIA.Protect.Core.SupportDiagnostic.Create(status,
+            current.Devices.Select((d,i)=>new MonitorIA.Protect.Core.DiagnosticDevice(i+1,d.State,d.LastDetection)),
+            current.Events.Select(e=>new MonitorIA.Protect.Core.DiagnosticEvent(e.At,e.Kind)),DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        await File.WriteAllBytesAsync(dialog.FileName,report);
+        MessageBox.Show(this,"Diagnóstico salvo.","MonitorIA Protect");
     }
     private void RefreshHistory()
     {
