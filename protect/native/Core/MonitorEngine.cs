@@ -63,6 +63,7 @@ public sealed class MonitorEngine
         await gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
+            using var mutation = await InventoryMutationGate.AcquireAsync(inventory.Root, cancellation).ConfigureAwait(false);
             // Never sync before clearing the checkpoint outbox. If enqueue or
             // checkpoint persistence fails, stop the tick and retry recovery first.
             var saved = checkpoint.Drain(journal);

@@ -56,8 +56,9 @@ internal sealed class DisplaySource(bool preview)
         } : fresh && snapshot!.Access == "setup" ? "Aguardando ativação da assinatura"
             : fresh && snapshot!.Access == "pairing_required" ? "Vincule este computador à sua conta"
             : "Monitoramento indisponível · Aguardando confirmação";
-        // Legacy history only in this first slice; native history projection is pending.
-        return new(text, devices, ReadHistory());
+        var native = new NativeHistory(root, marker.Installation, marker.Site).Read()
+            .Select(e => new DisplayEvent(e.At, e.Device, e.Kind));
+        return new(text, devices, ReadHistory().Concat(native).OrderByDescending(e=>e.At).Take(500).ToArray());
     }
 
     private bool ProcessMatches(WorkerViewSnapshot s)

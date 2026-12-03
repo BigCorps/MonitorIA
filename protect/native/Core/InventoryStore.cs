@@ -8,6 +8,7 @@ namespace MonitorIA.Protect.Core;
 public sealed class InventoryStore
 {
     private readonly string root;
+    internal string Root => root;
     public InventoryStore(string root) => this.root = Path.GetFullPath(root);
     private string PathFor(string name) => Path.Combine(root, name);
 

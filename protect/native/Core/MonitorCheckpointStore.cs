@@ -60,6 +60,7 @@ public sealed class MonitorCheckpointStore
         if (journal.InstallationId != installation) throw new InvalidDataException("foreign_journal");
         var saved = Read();
         if (saved.Outbox.Count == 0) return saved;
+        new NativeHistory(Path.GetDirectoryName(path)!, installation, site).Append(saved.Outbox);
         foreach (var item in saved.Outbox) journal.Enqueue(item);
         var cleared = saved with { Outbox = [] };
         Commit(cleared);

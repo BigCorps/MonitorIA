@@ -21,9 +21,14 @@ public sealed class LocalBinding
     public static LocalBinding Read(MonitorOwnership owner, string? expectedApi = null)
     {
         owner.EnsureHeld();
+        return ReadRoot(owner.Root, expectedApi);
+    }
+    // Caller holds the inventory mutation gate and must verify the adoption marker.
+    public static LocalBinding ReadRoot(string root, string? expectedApi = null)
+    {
         if (expectedApi is not null && !CommercialClient.IsOfficialEndpoint(expectedApi)) throw new InvalidDataException("invalid_api");
-        using var binding = JsonDocument.Parse(File.ReadAllText(Path.Combine(owner.Root, "commercial-pairing.json")));
-        using var pin = JsonDocument.Parse(File.ReadAllText(Path.Combine(owner.Root, "commercial-site.json")));
+        using var binding = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "commercial-pairing.json")));
+        using var pin = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "commercial-site.json")));
         var node = binding.RootElement;
         if (node.ValueKind != JsonValueKind.Object ||
             !node.TryGetProperty("api", out var api) || api.ValueKind != JsonValueKind.String ||
