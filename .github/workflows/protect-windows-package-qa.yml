@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   installed-windows-powershell:
-    if: github.repository == 'BigCorps/MonitorIA'
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref != 'refs/heads/feature/protect-1.1.0-native-store'
     runs-on: windows-2022
     timeout-minutes: 20
     defaults:
@@ -44,3 +44,35 @@ jobs:
           $previous = (Resolve-Path 'protect/pilot/artifacts/MonitorIA-Protect-Piloto-Setup.exe').Path
           $candidate = Join-Path $env:RUNNER_TEMP 'MonitorIA-Protect-0.4.3-QA.exe'
           & ./protect/pilot/qa/Test-WindowsPackage.ps1 -Setup $candidate -PreviousSetup $previous
+
+  native-windows:
+    name: Protect 1.1.0 - compile and synthetic parity
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate exact checked out commit and Windows environment
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Unexpected checkout SHA' }
+          if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Windows PowerShell required' }
+          Write-Host "Native Protect gate: $head"
+      - name: Compile and execute consolidated native validation
+        run: |
+          & ./protect/native/Test-NativeGate.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Native gate failed' }
+      - name: Report validation scope
+        if: always()
+        run: |
+          Add-Content $env:GITHUB_STEP_SUMMARY "### Protect 1.1.0 native qualification"
+          Add-Content $env:GITHUB_STEP_SUMMARY "Commit: $env:GITHUB_SHA"
+          Add-Content $env:GITHUB_STEP_SUMMARY "Scope: compilation, legacy parity, synthetic core, DPAPI and IPC tests. No real account, production calls, signature, installer, artifact or release. Windows field QA and Store certification are separate gates."
