@@ -1,4 +1,4 @@
-; Unsigned clean-install qualification only.
+; Unsigned qualification: clean install or retained binding after explicit legacy uninstall.
 #ifndef PayloadDir
   #error "PayloadDir required"
 #endif
@@ -63,11 +63,13 @@ begin
   Root := ExpandConstant('{localappdata}\MonitorIAProtect');
   AppDir := ExpandConstant('{localappdata}\Programs\MonitorIAProtectNative');
   if DirExists(ExpandConstant('{localappdata}\MonitorIAProtectApp')) or
-     FileExists(Root + '\commercial-pairing.json') or
+     (FileExists(Root + '\commercial-pairing.json') <> FileExists(Root + '\commercial-site.json')) or
      FileExists(Root + '\native-first-pair-pending.json') or
      FileExists(Root + '\native-reset-pending.json') or
      FileExists(Root + '\native-demo-pending.json') then
-    Result := 'Esta versão de homologação não atualiza um vínculo existente. Mantenha a proteção atual.'
+    Result := 'A instalação anterior ainda está presente ou há uma operação de vínculo pendente. Mantenha os dados e conclua a preparação da atualização.'
+  else if FileExists(Root + '\native-adoption.json') and not FileExists(Root + '\native-monitor-checkpoint.json') then
+    Result := 'Os dados da versão nativa estão incompletos. Solicite suporte antes de reinstalar.'
   else if DirExists(AppDir) then
     Result := 'Já existe uma pasta da versão nativa. Não será sobrescrita nesta homologação.';
 end;

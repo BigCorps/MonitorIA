@@ -20,6 +20,33 @@ internal static class DesktopActions
         var verified = await FirstPairing.PairAsync(owner, client, Api, code, WindowsCredentialCodec.Protect, cancellation.Token);
         return verified.SiteName;
     }
+    public static bool CanOfferAdoption()
+    {
+        try
+        {
+            // Hint only: repeat all checks with exclusive ownership on click.
+            return !File.Exists(Path.Combine(Root,"native-adoption.json")) &&
+                File.Exists(Path.Combine(Root,"commercial-pairing.json")) &&
+                File.Exists(Path.Combine(Root,"commercial-site.json")) &&
+                !Directory.Exists(Path.Combine(Local,"MonitorIAProtectApp")) &&
+                !File.Exists(Path.Combine(Root,"native-first-pair-pending.json")) &&
+                !File.Exists(Path.Combine(Root,ConfigurationReset.PendingFile)) &&
+                !File.Exists(Path.Combine(Root,"native-demo-pending.json"));
+        }
+        catch(Exception){return false;}
+    }
+    public static async Task<string> AdoptExistingAsync()
+    {
+        LegacyCutoverGuard.Verify(Local);
+        using var owner=MonitorOwnership.AcquireMaintenance(Root);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var mutation=await InventoryMutationGate.AcquireAsync(Root,deadline.Token).ConfigureAwait(false);
+        var binding=LocalBinding.Read(owner);
+        using var client=new CommercialClient(binding.Api);
+        var verified=await ExistingBindingAdoption.ConfirmAsync(owner,client,binding,
+            WindowsCredentialCodec.Unprotect,()=>LegacyCutoverGuard.Verify(Local),deadline.Token).ConfigureAwait(false);
+        return verified.SiteName;
+    }
     public static void Start()
     {
         LegacyCutoverGuard.Verify(Local);

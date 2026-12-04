@@ -32,6 +32,23 @@ if(args[0]=="--stop")
     }
     catch(Exception){Console.Error.WriteLine("Não foi possível confirmar o encerramento.");return 5;}
 }
+// Explicit initialization only confirms existing data; no monitoring starts.
+if(initialize)
+{
+    try
+    {
+        LegacyCutoverGuard.Verify(localAppData);
+        using var owner=MonitorOwnership.AcquireMaintenance(root);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var mutation=await InventoryMutationGate.AcquireAsync(root,deadline.Token);
+        var binding=LocalBinding.Read(owner);
+        using var client=new CommercialClient(binding.Api);
+        await ExistingBindingAdoption.ConfirmAsync(owner,client,binding,WindowsCredentialCodec.Unprotect,
+            ()=>LegacyCutoverGuard.Verify(localAppData),deadline.Token);
+        return 0;
+    }
+    catch(Exception){return 6;}
+}
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 
@@ -64,16 +81,7 @@ try
         long Epoch() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         if (!migration.IsAdopted(binding))
-        {
-            if (!initialize) throw new InvalidDataException("explicit_initialization_required");
-            // Initial migration is never attempted offline or on an unverified site.
-            var started = Clock();
-            using var response = await client.ConfigAsync(token, cancellation.Token);
-            var verified = CommercialReply.Config(response.RootElement, binding.InstallationId, binding.SiteId, started);
-            cancellation.Token.ThrowIfCancellationRequested();
-            MonitorIA.Protect.Windows.LegacyCutoverGuard.Verify(localAppData);
-            migration.Adopt(binding, verified);
-        }
+            throw new InvalidDataException("explicit_initialization_required");
 
         var inventory = new InventoryStore(root);
         var journal = new SyncJournal(root, binding.InstallationId);

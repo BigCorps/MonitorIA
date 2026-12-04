@@ -84,6 +84,13 @@ internal sealed class MainWindow : Form
             MessageBox.Show(this,"Monitoramento encerrado.","MonitorIA Protect");
         });
         pairButton=ActionButton("Vincular conta"); pairButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
+            if(DesktopActions.CanOfferAdoption())
+            {
+                if(MessageBox.Show(this,"Usar o vínculo e os aparelhos cadastrados anteriormente? A versão antiga precisa estar desinstalada, sem avisos pendentes. A confirmação não inicia o monitoramento nem ativa o início com Windows.","Atualizar vínculo existente",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                var existingSite=await DesktopActions.AdoptExistingAsync();
+                MessageBox.Show(this,"Dados preservados. Estabelecimento confirmado: "+existingSite+". Clique em Iniciar para retomar a proteção. Se desejar, autorize o início com Windows.","MonitorIA Protect");
+                return;
+            }
             using var dialog=new PairDialog();
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             var site=await DesktopActions.PairAsync(dialog.Code);
@@ -172,9 +179,11 @@ internal sealed class MainWindow : Form
     {
         if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=demoButton.Enabled=startupButton.Enabled=false;return;}
         diagnosticButton.Enabled=true;
-        pairButton.Enabled=DesktopActions.CanOfferFirstPair();
+        var canAdopt=DesktopActions.CanOfferAdoption();
+        pairButton.Enabled=canAdopt||DesktopActions.CanOfferFirstPair();
+        pairButton.Text=canAdopt?"Atualizar vínculo existente":"Vincular conta";
         startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=resetButton.Enabled=DesktopActions.HasAdoption();
-        tooltips.SetToolTip(pairButton,pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
+        tooltips.SetToolTip(pairButton,canAdopt?"Preservar vínculo e aparelhos da versão anterior":pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
         tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
         tooltips.SetToolTip(stopButton,"Parar o monitoramento");
         UpdateDemo();

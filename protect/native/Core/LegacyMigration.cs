@@ -56,6 +56,7 @@ public sealed class LegacyMigration(MonitorOwnership owner)
                 throw new InvalidDataException("legacy_sequence_binding_mismatch");
         }
         var inventory = new InventoryStore(owner.Root).Read();
+        if (!inventory.Complete) throw new InvalidDataException("legacy_inventory_incomplete");
         var prior = ReadLegacyState(binding);
         var devices = new List<MonitorDeviceCheckpoint>();
         foreach (var node in inventory.Copy()["devices"]!.AsArray())

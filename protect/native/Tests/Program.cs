@@ -70,6 +70,7 @@ Console.Error.WriteLine($"PASS: {await DemoLifecycleTests.RunAsync()} demo lifec
 Console.Error.WriteLine($"PASS: {RecoveryTests.Run()} recovery and maintenance assertions.");
 Console.Error.WriteLine($"PASS: {WatchdogTests.Run()} watchdog assertions.");
 Console.Error.WriteLine($"PASS: {StartupTests.Run()} startup consent assertions.");
+Console.Error.WriteLine($"PASS: {await ExistingAdoptionTests.RunAsync()} existing binding adoption assertions.");
 Console.WriteLine(JsonSerializer.Serialize(snapshots, json));
 static void Check(bool value, string name)
 {
