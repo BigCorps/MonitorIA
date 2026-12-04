@@ -92,7 +92,8 @@ test("fixed desktop stages three individual photos and a clip after the local ch
   const installation = {
     async configuration() {
       if (revokedByBackend) throw new Error("vip_request_denied");
-      return { fixedPilotApproved: true, groups: [{ id: groupId, revision }] };
+      return { fixedPilotApproved: true, groups: [{ id: groupId, revision, cameraIds }],
+        cameras: cameraIds.map((id) => ({ id })) };
     },
     async submitEvidence(batch: typeof submitted[number]) { submitted.push(batch); return "analyzed"; },
     async prepareMedia(_batch: string, _event: string, manifest: typeof publication) {

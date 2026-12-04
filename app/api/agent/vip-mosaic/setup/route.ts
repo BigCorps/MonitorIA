@@ -14,5 +14,6 @@ export async function POST(request: Request) {
       return error || !data ? null : { agentId, keyId: String(data.key_id), publicKeyPem: String(data.public_key_pem) };
     },
     exchange: (args) => db.rpc("exchange_vip_mosaic_setup", args),
+    policy: (agentId) => db.rpc("read_vip_mosaic_managed_policy", { p_agent: agentId }),
   });
 }

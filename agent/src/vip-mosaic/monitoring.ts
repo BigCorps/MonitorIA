@@ -30,6 +30,7 @@ type Config = {
     peakMotionPercent: number; framesObserved: number;
     evidence: Awaited<ReturnType<MosaicEvidenceRenderer["render"]>>;
   }, signal: AbortSignal) => Promise<void>;
+  hasMediaCapacity?: () => Promise<boolean>;
   onSegment?: (items: readonly Parameters<Config["onEvidence"]>[0][], signal: AbortSignal, confirmConsent: () => Promise<boolean>) => Promise<void>;
 };
 type Segment = { frames: Buffer[]; times: number[]; peaks: Map<string, { motion: number; frameIndex: number }>; confirmConsent?: ConsentCheck | undefined };
@@ -201,6 +202,10 @@ export class MosaicMonitoringWindow {
     const allowed = async () => !this.consent.signal.aborted &&
       (!segment.confirmConsent || await segment.confirmConsent(this.consent.signal));
     if (!await allowed()) return;
+    if (config.hasMediaCapacity && !await config.hasMediaCapacity()) {
+      this.segmentsDiscarded.backlog++;
+      return;
+    }
     const video = await config.encodeSegment(segment.frames, segment.times);
     if (!await allowed()) return;
     this.consent.signal.throwIfAborted();
@@ -238,6 +243,16 @@ export class MosaicMonitoringWindow {
         } catch (error) {
           if (this.consent.signal.aborted) throw error;
           this.processingFailed = true;
+        }
+        if (items.length === 8 && config.onSegment) {
+          if (!await allowed()) return;
+          await config.onSegment(items, this.consent.signal, allowed);
+          await Promise.all(items.map(remove));
+          items.length = 0;
+          if (config.hasMediaCapacity && !await config.hasMediaCapacity()) {
+            this.segmentsDiscarded.backlog++;
+            return;
+          }
         }
       }
       if (items.length && config.onSegment && await allowed()) await config.onSegment(items, this.consent.signal, allowed);

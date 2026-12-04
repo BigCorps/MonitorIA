@@ -38,9 +38,13 @@ const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url
 const jwt = encode({ alg: "HS256", typ: "JWT" }) + "." + encode({ role: "service_role", exp: Math.floor(Date.now()/1000) + 900 })
 process.stdout.write(jwt + "." + createHmac("sha256", process.env.LAB_JWT_SECRET).update(jwt).digest("base64url"))
 ')
+command=(node --import tsx --test test/vip-mosaic-setup-transport.test.ts)
+if [[ -n ${MONITORIA_VIP_GATE5_CAMERAS:-} ]]; then
+  command=(node --import tsx tools/vip-mosaic-simulator/validate-flow.ts "$MONITORIA_VIP_GATE5_CAMERAS")
+fi
 MONITORIA_VIP_GATE2_POSTGRES="postgres://postgres:$password@$db/postgres" \
 MONITORIA_VIP_GATE2_POSTGREST="http://$rest" \
 MONITORIA_VIP_GATE2_POSTGREST_SERVICE_KEY="$token" \
 MONITORIA_VIP_GATE2_PG_MODULE="$tools_dir/node_modules/pg" \
 MONITORIA_VIP_GATE2_EVIDENCE="${1:-}" \
-  node --import tsx --test test/vip-mosaic-setup-transport.test.ts
+  "${command[@]}"

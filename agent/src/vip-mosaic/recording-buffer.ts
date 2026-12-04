@@ -31,7 +31,7 @@ export class MosaicRecordingBuffer {
   }) {
     const { maximumAgeMs, maximumBytes, maximumSegments } = input;
     const cameraIds = new Set(input.cameraIds);
-    if (!input.restricted || !input.windowId || !input.revision || cameraIds.size < 1 || cameraIds.size > 24 ||
+    if (!input.restricted || !input.windowId || !input.revision || cameraIds.size < 1 || cameraIds.size > 64 ||
         cameraIds.size !== input.cameraIds.length || cameraIds.has("") ||
         ![maximumAgeMs, maximumBytes, maximumSegments].every((value) => Number.isSafeInteger(value) && value > 0)) {
       throw new Error("mosaic_buffer_invalid_configuration");

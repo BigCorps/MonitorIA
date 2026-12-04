@@ -34,6 +34,7 @@ type Args = {
 export async function receiveVipMosaicSetup(request: Request, backend: {
   key(agentId: string): Promise<RegisteredInstallationKey | null>;
   exchange(args: Args): PromiseLike<{ data: unknown; error: unknown }>;
+  policy?(agentId: string): PromiseLike<{ data: unknown; error: unknown }>;
 }) {
   const reply = (status: number, data: unknown = { ok: false }) =>
     Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -69,7 +70,8 @@ export async function receiveVipMosaicSetup(request: Request, backend: {
       p_timestamp: proof.timestampMs, p_report: metrics, p_preview: image });
     if (result.error) return reply(503);
     if (!result.data || (result.data as { denied?: boolean }).denied) return reply(403);
-    return reply(200, { ...result.data as object, ok: true });
+    const policy = metrics && backend.policy ? await backend.policy(proof.agentId) : null;
+    return reply(200, { ...result.data as object, ...(policy && !policy.error ? { policy: policy.data } : {}), ok: true });
   } catch { return reply(503); }
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rename, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -24,19 +24,28 @@ import { configuredMonitoriaVisionModel, VIP_LING_MODEL } from "../../src/ai/mod
 import { simulatorChildEnvironment, withSimulatorBrowser, type SimulatorFrame } from "./browser-capture";
 import { openValidationLedger, simulatorUuid } from "./validation-ledger";
 
-const presets = { "6": ["2x3"], "12": ["3x4"], "24": ["4x6"], "64": ["4x6", "4x6", "4x4"] } as const;
+const presets = {
+  "1": ["1x1"], "4": ["2x2"], "6": ["2x3"], "9": ["3x3"], "12": ["3x4"],
+  "16": ["4x4"], "24": ["4x6"], "32": ["4x8"], "64": ["8x8"],
+} as const;
 const benchmarkStarted = performance.now();
 const cpuStarted = process.cpuUsage();
-const count = process.argv[2] ?? "12";
-if (count !== "6" && count !== "12" && count !== "24" && count !== "64") throw new Error("use 6, 12, 24 ou 64");
+const rawCount = process.argv[2] ?? "12";
+if (!Object.hasOwn(presets, rawCount)) throw new Error("use 1, 4, 6, 9, 12, 16, 24, 32 ou 64");
+const count = rawCount as keyof typeof presets;
 const modes = process.argv.slice(3);
 const paid = modes[0] === "--paid-calls";
+const homologation = process.env.MONITORIA_VIP_GATE5_HOMOLOGATION === "1";
+const split = process.env.MONITORIA_VIP_GATE5_SPLIT === "1";
+const dense = process.env.MONITORIA_VIP_GATE5_DENSE === "1";
+assert.ok(!split || count === "64");
+const windows = split ? ["4x8", "4x8"] : presets[count];
 const callCap = paid ? Number(modes[1]) : 0;
 if (paid ? modes.length !== 2 || !Number.isSafeInteger(callCap) || callCap < 1 || callCap > 8 : modes.length !== 0) {
   throw new Error("use [--paid-calls 1..8]");
 }
 if (paid) {
-  if (callCap < presets[count].length) throw new Error("o teto não cobre uma chamada por grupo");
+  if (callCap < Math.ceil(Number(count) / (dense ? 16 : 32))) throw new Error("o teto não cobre uma chamada por grupo");
   const key = configuredMonitoriaVisionModel("vip") === VIP_LING_MODEL ? "DEEPINFRA_API_KEY" : "OPENAI_API_KEY";
   if (!process.env[key]?.trim()) throw new Error(`missing ${key}`);
 }
@@ -56,6 +65,14 @@ const receiptRows: object[] = [];
 const resultRows: ReturnType<typeof validateMosaicVisionResponse> = [];
 
 let mismatchStops = 0;
+let capturedFrames = 0;
+let outageChecks = 0;
+let cameraSignalChecks = 0;
+let setupImage: Buffer | undefined;
+let segmentsCompleted = 0;
+let localEvidenceBytes = 0;
+const frameCosts: number[] = [];
+let evidenceBytes = 0;
 
 // The simulator knows the source per tile at the same time it draws the
 // scene. Only the raw pixels go through the native-format byte stream; the
@@ -155,10 +172,11 @@ try {
   assert.equal((await initialQueue.stats()).pending, 0);
   const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder: encoder }, { root, restricted: true, childEnv });
 
-  await withSimulatorBrowser(async ({ open, take, swap }) => {
-    for (const [index, preset] of presets[count].entries()) {
-      await open(index + 1, preset);
+  await withSimulatorBrowser(async ({ open, take, swap, loseSignal }) => {
+    for (const [index, preset] of windows.entries()) {
+      await open(index + 1, preset, dense);
       const approval = await take(3);
+      if (!split && count === "64") setupImage = Buffer.from(approval.jpeg,"base64");
       const { windowId, groupId, revision, assignments: tiles } = approval;
       const { width, height } = { width: 960, height: 540 };
       const layout: MosaicWindow = { windowId, groupId, revision, width, height, tiles };
@@ -200,27 +218,41 @@ try {
       });
       const capture = captureBridge(layout, monitor);
       try {
-        layout.tiles.forEach(({ cameraId }, position) => { if (position % 4 === 0) expectedMotion.add(cameraId); });
+        layout.tiles.forEach(({ cameraId }, position) => { if (position % (dense ? 2 : 4) === 0) expectedMotion.add(cameraId); });
         for (let i = 0; i < 8; i++) {
-          const rows = await capture.sample(await take(3 + i / 2), start + i * MOSAIC_SAMPLE_MS);
+          const frame = await take(3 + i / 2);
+          const sampleStarted = performance.now();
+          const rows = await capture.sample(frame, start + i * MOSAIC_SAMPLE_MS);
+          capturedFrames++;
+          frameCosts.push(performance.now() - sampleStarted);
           assert.ok(rows.every((row) => row.status === "available"));
         }
         await monitor.drain();
         assert.equal(monitor.state.skippedSegments, 0);
         assert.equal(monitor.state.processingFailed, false);
         assert.equal(monitor.state.segmentsCompleted, 1);
+        segmentsCompleted += monitor.state.segmentsCompleted;
+        if (layout.tiles.length < 2) continue;
+        await loseSignal(true);
+        const signalLost = await capture.sample(await take(6.9), end);
+        assert.equal(signalLost[0]?.status, "black");
+        assert.ok(signalLost.slice(1).every(({ status }) => status === "available"));
+        await loseSignal(false, dense);
+        const signalReturned = await capture.sample(await take(7.2), end + 500);
+        assert.ok(signalReturned.every(({ status }) => status === "available"));
+        cameraSignalChecks++;
         await swap();
         const swapped = await take(7);
         assert.equal(swapped.width, approval.width);
         assert.equal(swapped.revision, layout.revision);
-        const unverified = await capture.sample(swapped, end, true);
+        const unverified = await capture.sample(swapped, end + 1000, true);
         assert.ok(unverified.every(({ status }) => status === "unverified"));
-        const changed = await capture.sample(swapped, end + 500);
+        const changed = await capture.sample(swapped, end + 1500);
         assert.deepEqual(changed.filter((row) => row.status === "layout_changed").map((row) => row.cameraId),
           layout.tiles.slice(0, 2).map(({ cameraId }) => cameraId));
         assert.ok(changed.slice(2).every(({ status }) => status === "available"));
         await swap();
-        const restored = await capture.sample(await take(7.5), end + 1_000);
+        const restored = await capture.sample(await take(7.5), end + 2000);
         assert.ok(restored.slice(0, 2).every(({ status }) => status === "layout_changed"));
         assert.ok(restored.slice(2).every(({ status }) => status === "available"));
         mismatchStops++;
@@ -233,6 +265,9 @@ try {
   const queue = new PersistentEventQueue({ log: () => {}, layout: queueLayout });
   await queue.open();
   const recovered = (await queue.stats()).pending;
+  for (const file of await readdir(root)) {
+    if (file.endsWith(".jpg") || file.endsWith(".mp4")) localEvidenceBytes += (await stat(path.join(root,file))).size;
+  }
   assert.ok(recovered > 0);
   const entries = await queue.claimFair(64);
   assert.equal(entries.length, recovered);
@@ -240,7 +275,7 @@ try {
   const ledgerDirectory = paid ? await mkdtemp(path.join(tmpdir(), "monitoria-vip-usage-")) : undefined;
   if (ledgerDirectory) console.error(`Registro local de reservas e recibos em ${ledgerDirectory}`);
   db = await openValidationLedger({
-    layouts, cameraLimit: Math.max(12, Number(count)), callCap: paid ? callCap : 8, ledgerDirectory, publication: true,
+    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory, publication: true, managed: true, homologation, setupImage,
     prepare: (options) => async (batch) => {
       const invoke = paid ? await createMosaicVisionPreparer(options)(batch) : async () => {
         const first = batch[0]!;
@@ -269,78 +304,122 @@ try {
   });
 
   let integrityScenarioChecked = false;
+  let lastBatch: VipMosaicEvidenceBatch | undefined;
   for (const groupName of new Set(eventGroup.values())) {
     const groupId = simulatorUuid(groupName);
-    const group = entries.filter(({ id }) => eventGroup.get(id) === groupName);
-    const queued: VipMosaicQueuedBatch = {
-      batchId: randomUUID(), groupId, revision: db.revision(groupId),
-      events: group.map(({ event }) => ({
-        eventId: event.eventId, cameraId: simulatorUuid(event.cameraId),
-        startsAtMs: Date.parse(event.startedAt), endsAtMs: Date.parse(event.endedAt),
-        frames: event.frames.map(({ frame }) => ({ capturedAtMs: Date.parse(frame.capturedAt), path: frame.path })),
-      })),
-    };
-    const uploader = await MosaicAnalysisQueue.open({ root, restricted: true });
-    await uploader.stage(queued);
-    const recoveredUploader = await MosaicAnalysisQueue.open({ root, restricted: true });
-    assert.ok((await recoveredUploader.list()).includes(queued.batchId));
-    let sent: VipMosaicEvidenceBatch | undefined;
-    const transport = { submitEvidence: (payload: VipMosaicEvidenceBatch) => {
-      sent = payload;
-      return db!.submit(payload);
-    } };
-    if (paid) assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
-    else {
-      const concurrent = await Promise.all([
-        uploader.submit(queued.batchId, transport), recoveredUploader.submit(queued.batchId, transport),
-      ]);
-      assert.ok(concurrent.includes("analyzed"));
-      assert.ok(concurrent.every((status) => ["deferred", "awaiting_result", "analyzed"].includes(status)));
-      assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
-      assert.ok(sent);
-      await assert.rejects(db.submit({ ...sent, batchId: randomUUID() }), /vip_request_conflict/);
-      await assert.rejects(db.submit({ ...sent, batchId: randomUUID(), events: [{ ...sent.events[0]!, cameraId: randomUUID() }] }), /vip_request_denied/);
-      await assert.rejects(db.submit({ ...sent, batchId: randomUUID(), revision: randomUUID() }), /vip_request_denied/);
-    }
-    const results = await db.results(queued.batchId);
-    assert.equal(results?.length, queued.events.length);
-    assert.deepEqual(results?.map(({ eventId, cameraId }) => ({ eventId, cameraId })), queued.events.map(({ eventId, cameraId }) => ({ eventId, cameraId })));
-    resultRows.push(...results!);
-    for (const entry of group) {
-      const { event } = entry;
-      const clip = clips.get(event.eventId);
-      assert.ok(clip);
-      const media: Parameters<typeof deliverVipMosaicMedia>[0] = {
-        storage: { root, restricted: true }, installation: db.installation, batchId: queued.batchId, eventId: event.eventId,
-        assets: [
-          ...event.frames.filter(({ label }) => label === "start" || label === "peak" || label === "end")
-            .map(({ label, frame }) => ({ label: label as "start" | "peak" | "end", path: frame.path, capturedAt: frame.capturedAt })),
-          { label: "clip" as const, path: clip, capturedAt: event.startedAt },
-        ],
+    const entriesForGroup = entries.filter(({ id }) => eventGroup.get(id) === groupName);
+    for (let offset = 0; offset < entriesForGroup.length; offset += 8) {
+      const group = entriesForGroup.slice(offset, offset + 8);
+      const queued: VipMosaicQueuedBatch = {
+        batchId: randomUUID(), groupId, revision: db.revision(groupId),
+        events: group.map(({ event }) => ({
+          eventId: event.eventId, cameraId: simulatorUuid(event.cameraId),
+          startsAtMs: Date.parse(event.startedAt), endsAtMs: Date.parse(event.endedAt),
+          frames: event.frames.map(({ frame }) => ({ capturedAtMs: Date.parse(frame.capturedAt), path: frame.path })),
+        })),
       };
-      if (!paid && !integrityScenarioChecked) {
-        const altered = { ...media, assets: media.assets.map((asset) => asset.label === "peak"
-          ? { ...asset, capturedAt: new Date(Date.parse(asset.capturedAt) + 1).toISOString() } : asset) };
-        await assert.rejects(deliverVipMosaicMedia(altered), /vip_request_conflict/);
-        db.corruptNextPhoto();
-        const pendingBefore = (await queue.stats()).pending;
-        await assert.rejects(deliverVipMosaicMedia(media), /vip_request_conflict/);
-        assert.equal((await queue.stats()).pending, pendingBefore);
-        assert.equal(Number((await db.delivered())?.events), 0);
+      const uploader = await MosaicAnalysisQueue.open({ root, restricted: true });
+      await uploader.stage(queued);
+      const recoveredUploader = await MosaicAnalysisQueue.open({ root, restricted: true });
+      assert.ok((await recoveredUploader.list()).includes(queued.batchId));
+      let sent: VipMosaicEvidenceBatch | undefined;
+      const transport = { submitEvidence: (payload: VipMosaicEvidenceBatch) => {
+        sent = payload;
+        return db!.submit(payload);
+      } };
+      if (paid) assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
+      else {
+        if (!outageChecks) {
+          await db.setPolicyState("paused");
+          await assert.rejects(recoveredUploader.submit(queued.batchId, transport), /vip_request_denied/);
+          assert.equal(Number((await db.delivered())?.receipts), 0);
+          await db.setPolicyState("active");
+          db.disconnectNextEvidence();
+          await assert.rejects(recoveredUploader.submit(queued.batchId, transport));
+          assert.ok((await recoveredUploader.list()).includes(queued.batchId));
+          outageChecks++;
+        }
+        const concurrent = await Promise.all([
+          uploader.submit(queued.batchId, transport), recoveredUploader.submit(queued.batchId, transport),
+        ]);
+        assert.ok(concurrent.includes("analyzed"));
+        assert.ok(concurrent.every((status) => ["deferred", "awaiting_result", "analyzed"].includes(status)));
+        assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
+        assert.ok(sent);
+        lastBatch = sent;
+        await assert.rejects(db.submit({ ...sent, batchId: randomUUID() }), /vip_request_conflict/);
+        await assert.rejects(db.submit({ ...sent, batchId: randomUUID(), events: [{ ...sent.events[0]!, cameraId: randomUUID() }] }), /vip_request_denied/);
+        await assert.rejects(db.submit({ ...sent, batchId: randomUUID(), revision: randomUUID() }), /vip_request_denied/);
       }
-      const delivery = await deliverVipMosaicMedia(media);
-      assert.equal(delivery.delivered, true);
-      if (!paid && !integrityScenarioChecked) {
-        const cameraId = simulatorUuid(event.cameraId);
-        await db.setCameraMonitoring(cameraId, false);
-        assert.deepEqual(await deliverVipMosaicMedia(media), delivery);
-        await db.setCameraMonitoring(cameraId, true);
-        integrityScenarioChecked = true;
+      const results = await db.results(queued.batchId);
+      assert.equal(results?.length, queued.events.length);
+      assert.deepEqual(results?.map(({ eventId, cameraId }) => ({ eventId, cameraId })), queued.events.map(({ eventId, cameraId }) => ({ eventId, cameraId })));
+      resultRows.push(...results!);
+      for (const entry of group) {
+        const { event } = entry;
+        const clip = clips.get(event.eventId);
+        assert.ok(clip);
+        const media: Parameters<typeof deliverVipMosaicMedia>[0] = {
+          storage: { root, restricted: true }, installation: db.installation, batchId: queued.batchId, eventId: event.eventId,
+          assets: [
+            ...event.frames.filter(({ label }) => label === "start" || label === "peak" || label === "end")
+              .map(({ label, frame }) => ({ label: label as "start" | "peak" | "end", path: frame.path, capturedAt: frame.capturedAt })),
+            { label: "clip" as const, path: clip, capturedAt: event.startedAt },
+          ],
+        };
+        if (!paid && !integrityScenarioChecked) {
+          const altered = { ...media, assets: media.assets.map((asset) => asset.label === "peak"
+            ? { ...asset, capturedAt: new Date(Date.parse(asset.capturedAt) + 1).toISOString() } : asset) };
+          await assert.rejects(deliverVipMosaicMedia(altered), /vip_request_conflict/);
+          db.corruptNextPhoto();
+          const pendingBefore = (await queue.stats()).pending;
+          await assert.rejects(deliverVipMosaicMedia(media), /vip_request_conflict/);
+          assert.equal((await queue.stats()).pending, pendingBefore);
+          assert.equal(Number((await db.delivered())?.events), 0);
+        }
+        const delivery = await deliverVipMosaicMedia(media);
+        assert.equal(delivery.delivered, true);
+        if (!paid && !integrityScenarioChecked) {
+          const cameraId = simulatorUuid(event.cameraId);
+          await db.setCameraMonitoring(cameraId, false);
+          assert.deepEqual(await deliverVipMosaicMedia(media), delivery);
+          await db.setCameraMonitoring(cameraId, true);
+          integrityScenarioChecked = true;
+        }
+        assert.ok(await queue.complete(entry.id, entry.leaseToken));
       }
-      assert.ok(await queue.complete(entry.id, entry.leaseToken));
     }
   }
   assert.equal((await queue.stats()).pending, 0);
+  let diagnosticBytes = 0;
+  for (const layout of layouts) {
+    const groupId = simulatorUuid(layout.groupId);
+    const cameraSamples = layout.tiles.map(({ cameraId }, index) => ({
+      cameraId: simulatorUuid(cameraId), status: index === 0 ? "black" : "available", motionPercent: index % 4 === 0 ? 25 : 0,
+    }));
+    const tileMetrics = Object.fromEntries(cameraSamples.map(({ cameraId }) => [cameraId, {
+      anchorDistance: 10, competitorDistance: 130, temporalDistance: 6, consecutiveUnverified: 0, reason: null,
+    }]));
+    await db.installation.reportDiagnostics({
+      version: "1.0.0-rc.7", groupId, revision: db.revision(groupId), cameraSamples, tileMetrics, gpu: "unknown",
+      observing: true, revoked: false, reconfirm: false, received: capturedFrames, processed: capturedFrames, dropped: 0,
+      lastFrameAgeMs: 0, segmentsStarted: segmentsCompleted, segmentsCompleted, quietSegments: 0, clipsRendered: recovered,
+      segmentsDiscarded: { unavailable: 0, gap: 0, processing: 0, backlog: 0 },
+      pendingBatches: 0, requestsFailed: outageChecks, eventsDelivered: recovered, lastDeliveredAtMs: Date.now(),
+      residentBytes: process.memoryUsage().rss, cpuMicroseconds: process.cpuUsage().user, freeDiskBytes: null,
+      processingFailed: false, deliveryFailed: false,
+    }, AbortSignal.timeout(10_000));
+    const stored = await db.diagnosticSize(groupId);
+    assert.equal(stored?.samples, layout.tiles.length);
+    diagnosticBytes += stored?.bytes ?? 0;
+  }
+  if (lastBatch && !paid) {
+    assert.ok(await db.limitBudget(receiptRows.length * 0.01));
+    assert.equal(await db.submit({ ...lastBatch, batchId: randomUUID(),
+      events: [{ ...lastBatch.events[0]!, eventId: randomUUID() }],
+    }), "deferred");
+  }
+  evidenceBytes = db.transferBytes();
   const delivery = await db.delivered();
   assert.equal(Number(delivery?.receipts), receiptRows.length);
   if (!paid) {
@@ -351,16 +430,19 @@ try {
   }
   const ledger = await db.overview();
   assert.equal(Number(ledger?.calls_recorded), receiptRows.length);
-  console.log(JSON.stringify({ cameras: Number(count), groups: mismatchStops, scenarios: "barrier opening, same-resolution source swap",
-    eventsRecovered: recovered, eventsPublished: Number(delivery?.events), individualPhotos: Number(delivery?.photos), individualVideos: clips.size, groupedResults: resultRows.length, paid,
+  console.log(JSON.stringify({ cameras: Number(count), groups: layouts.length, denseMotion: dense, channelSwapChecks: mismatchStops, scenarios: "barrier opening, same-resolution source swap",
+    eventsRecovered: recovered, eventsPublished: Number(delivery?.events), individualPhotos: Number(delivery?.photos), individualVideos: clips.size, groupedResults: resultRows.length, paid, authorization: homologation ? "homologation" : "contract",
+    databaseTransport: process.env.MONITORIA_VIP_GATE2_POSTGREST ? "PostgreSQL/PostgREST" : "PGlite",
     classifications: resultRows.reduce<Record<string, number>>((sum, row) => {
       const type = row.event.primaryEventType;
       sum[type] = (sum[type] ?? 0) + 1;
       return sum;
     }, {}),
     elapsedMs: Math.round(performance.now() - benchmarkStarted), harnessCpuUs: process.cpuUsage(cpuStarted),
+    capturedFrames, segmentsCompleted, outageChecks, cameraSignalChecks, localEvidenceBytes, evidenceBytes, diagnosticBytes,
+    frameProcessingP95Ms: Math.round(frameCosts.sort((a, b) => a - b)[Math.ceil(frameCosts.length * 0.95) - 1] ?? 0),
     harnessMaxRssKiB: process.resourceUsage().maxRSS,
-    ledger, receipts: receiptRows }, null, 2));
+    setupMap: db.mapEvidence, ledger, receipts: receiptRows }, null, 2));
 } finally {
   await db?.close();
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

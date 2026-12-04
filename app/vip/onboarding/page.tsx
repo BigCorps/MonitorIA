@@ -75,9 +75,10 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
   const project = await getVipProjectForOrganization(organization.id);
   if (!project) redirect("/vip/access");
 
-  const mosaic = await getVipMosaicSetup(organization.id, project.id);
+  const rc7Onboarding = useVipMosaicRc7Onboarding(organization.id);
+  const mosaic = await getVipMosaicSetup(organization.id, project.id, rc7Onboarding);
   if (mosaic && ["owner", "admin"].includes(organization.role)) {
-    if (useVipMosaicRc7Onboarding(organization.id)) {
+    if (rc7Onboarding) {
       const { data } = await readVipMosaicOnboardingState(organization.id);
       return <MosaicOnboarding organization={organization.name} initial={data} issueCodeAction={issueMosaicSetupCode} />;
     }
@@ -97,7 +98,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
         .gte("received_at", new Date(Date.now() - 5 * 60_000).toISOString()).maybeSingle() : { data: null },
     ]);
     const deadline = trial?.capture_ends_at ?? null;
-    const canStart = !!group && !!agent && isVipMosaicOperationalReady(String(agent.id)) &&
+    const canStart = !!group && !!agent && await isVipMosaicOperationalReady(db, String(agent.id), { legacyTrial: true }) &&
       (trial?.status === "draft" || trial?.status === "ready") &&
       Date.parse(mosaic.endsAt) >= Date.now() + 60 * 60_000;
     return <MosaicInstallation organization={organization.name} paired={!!agent} groupId={group?.id ?? null}

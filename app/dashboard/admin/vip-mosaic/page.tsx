@@ -3,6 +3,7 @@ import { requireInternalOperator } from "@/src/lib/internal-operator";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { AdminShell } from "../admin-shell";
 import { VipMosaicPairingForm } from "./pairing-form";
+import { VipMosaicCapacityForm, type MosaicCapacityFields } from "./capacity-form";
 import styles from "../admin.module.css";
 
 export const dynamic = "force-dynamic";
@@ -18,15 +19,25 @@ export default async function VipMosaicAdminPage() {
     .select("organization_id,enabled,camera_limit,starts_at,ends_at,configured_groups,configured_cameras,calls_recorded,unknown_cost_calls,budget_usd,measured_usd,held_usd")
     .order("starts_at", { ascending: false }).limit(100);
   const pilots = data ?? [];
+  const managed = await db.from("vip_mosaic_managed_policies")
+    .select("organization_id,revision,agent_id,mode,state,camera_limit,group_camera_limit,group_limit,duration_minutes,budget_usd,window_start,window_end");
+  const policies = new Map((managed.data ?? []).map((row) => [String(row.organization_id), row as MosaicCapacityFields]));
   const evidenceEnabled = process.env.MONITORIA_VIP_MOSAIC_EVIDENCE_ENABLED === "true";
   const evidence = evidenceEnabled && pilots.length
     ? await db.from("vip_mosaic_submission_overview").select("organization_id,analyzed,needs_review")
       .in("organization_id", pilots.map(({ organization_id }) => organization_id))
     : null;
   const counts = new Map((evidence?.data ?? []).map((row) => [String(row.organization_id), row]));
+  const groupDiagnostics = pilots.length
+    ? await db.from("vip_mosaic_group_diagnostics")
+      .select("group_id,organization_id,revision,received_at,report,group:vip_mosaic_groups!inner(revision,active)")
+      .in("organization_id", pilots.map(({ organization_id }) => organization_id)).eq("group.active", true)
+    : null;
   const now = Date.now();
   const pairingOrganizations = pilots.filter((pilot) =>
-    pilot.enabled && Date.parse(pilot.starts_at) <= now && Date.parse(pilot.ends_at) > now
+    pilot.enabled && (policies.has(String(pilot.organization_id))
+      ? Date.parse(policies.get(String(pilot.organization_id))!.window_end) > now
+      : Date.parse(pilot.starts_at) <= now && Date.parse(pilot.ends_at) > now)
   ).map((pilot) => String(pilot.organization_id));
 
   return (
@@ -46,10 +57,11 @@ export default async function VipMosaicAdminPage() {
               </tr></thead>
               <tbody>
                 {pilots.map((pilot) => {
+                  const policy = policies.get(String(pilot.organization_id));
                   const active = pilot.enabled && Date.parse(pilot.starts_at) <= now && Date.parse(pilot.ends_at) > now;
                   return <tr key={pilot.organization_id}>
                     <td>{pilot.organization_id}</td>
-                    <td>{!pilot.enabled ? "Desabilitado" : active ? "Autorizado" : "Fora do período"}</td>
+                    <td>{!pilot.enabled ? "Desabilitado" : policy ? ({ draft: "Configuração", active: "Ativa", paused: "Pausada", ended: "Encerrada" }[policy.state] ?? policy.state) : active ? "Autorizado" : "Fora do período"}</td>
                     <td>{pilot.configured_groups}</td><td>{pilot.configured_cameras} / {pilot.camera_limit}</td>
                     {evidenceEnabled && <>
                       <td>{evidence?.error ? "—" : (counts.get(String(pilot.organization_id))?.analyzed ?? 0)}</td>
@@ -64,6 +76,38 @@ export default async function VipMosaicAdminPage() {
             </table>
           </div>
         )}
+      </section>
+      <section className={styles.panel}>
+        <h2>Autorizações do Mosaico</h2>
+        <p>A autorização vale para o projeto e pode ser restrita a uma instalação. Reduzir a capacidade preserva os mapas e o histórico.</p>
+        {managed.error ? <p role="alert">As autorizações estão indisponíveis.</p> : pilots.map((pilot) => {
+          const organization = String(pilot.organization_id);
+          const defaults = policies.get(organization) ?? {
+            revision: "", agent_id: null, mode: "homologation", state: "draft",
+            camera_limit: Math.min(6, pilot.camera_limit), group_camera_limit: Math.min(6, pilot.camera_limit),
+            group_limit: 1, duration_minutes: 60, budget_usd: Number(pilot.budget_usd),
+            window_start: pilot.starts_at, window_end: pilot.ends_at,
+          };
+          return <VipMosaicCapacityForm key={defaults.revision || organization} organization={organization} defaults={defaults} />;
+        })}
+      </section>
+      <section className={styles.panel}>
+        <h2>Diagnóstico por grupo</h2>
+        {groupDiagnostics?.error && <p role="alert">Os diagnósticos estão indisponíveis.</p>}
+        {groupDiagnostics?.data?.map((item) => {
+          const report = item.report as { version?: string; cameraSamples?: { cameraId: string; status: string; motionPercent: number }[] };
+          const group = item.group as unknown as { revision: string };
+          if (!report.cameraSamples?.length || item.revision !== group.revision) return null;
+          const status: Record<string, string> = { available: "Disponível", black: "Sem sinal", stale: "Imagem parada",
+            unverified: "Identidade incerta", layout_changed: "Quadro alterado" };
+          return <details key={item.group_id}>
+            <summary>{item.group_id} · {report.cameraSamples.length} câmeras · {report.version}</summary>
+            <p>Recebido em {new Date(item.received_at).toLocaleString("pt-BR", { timeZone: "UTC" })} UTC</p>
+            <ul>{report.cameraSamples.map((camera) => <li key={camera.cameraId}>
+              {camera.cameraId} · {status[camera.status] ?? camera.status} · {camera.motionPercent.toLocaleString("pt-BR")}%
+            </li>)}</ul>
+          </details>;
+        })}
       </section>
       {process.env.MONITORIA_VIP_MOSAIC_PAIRING_ENABLED === "true" && pairingOrganizations.length > 0 && (
         <section className={styles.panel}>

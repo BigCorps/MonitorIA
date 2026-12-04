@@ -454,7 +454,7 @@ export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
     const tile = mode === "draw" ? undefined : hit;
     if (!tile && mode !== "draw") return;
     if (!tile && tiles.length >= MAX_TILES_PER_WINDOW) {
-      message.textContent = "Uma janela pode ter até 24 quadros.";
+      message.textContent = "Uma janela pode ter até 64 quadros.";
       return;
     }
     if (tile) select(tile.id);

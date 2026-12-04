@@ -28,7 +28,7 @@ function configure() {
       ...gridRects(3, 1).map((rect) => ({ ...rect, left: 2 / 3 }))];
   } else {
     const [rows, columns] = mosaicPresets[layout.value as MosaicPreset];
-    regions = gridRects(rows, columns).slice(0, MAX_TILES_PER_WINDOW);
+    regions = gridRects(rows, columns).slice(0, layout.value === "5x5" ? 24 : MAX_TILES_PER_WINDOW);
   }
   canvas.height = Number(resolution.value);
   canvas.width = canvas.height * 16 / 9;

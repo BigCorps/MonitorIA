@@ -6,7 +6,7 @@ async function migration(name: string) {
 }
 
 /** Compact schema with the real shared event finalizer and retention routines. */
-export async function installMosaicPublicationFixture(db: PGlite) {
+export async function installMosaicPublicationFixture(db: Pick<PGlite, "exec">) {
   await db.exec(`
     grant usage on schema private to service_role;
     create schema storage;

@@ -22,6 +22,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, m
   }
   let refresh;
   let paired = false;
+  let policy = null;
   let connectivity = "checking";
   let delivery = "idle";
 
@@ -77,6 +78,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, m
       lastAvailable = available;
       const reply = await client.installation.setupHeartbeat(report, signal);
       connectivity = "connected";
+      policy = reply.policy ?? null;
       failures = 0;
       if (available) { hadInterruption = false; acknowledgedInterruption = native.lastInterruptionAtMs; }
       if (!reply.previewAllowed) { pending = undefined; receipt = undefined; delivery = "not_authorized"; return; }
@@ -137,7 +139,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, m
   return {
     wake,
     paired() { paired = true; connectivity = "connected"; wake(); },
-    state: () => ({ paired, connection: connectivity, firstImageReceived: !!receipt }),
+    state: () => ({ paired, connection: connectivity, firstImageReceived: !!receipt, policy }),
     close() { controller.abort(); clearTimeout(timer); },
   };
 }

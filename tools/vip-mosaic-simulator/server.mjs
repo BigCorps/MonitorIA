@@ -144,7 +144,7 @@ async function configure(request, reply, session) {
     let bytes = 0;
     for await (const chunk of request) {
       bytes += chunk.length;
-      if (bytes > (settings ? 0 : 16000)) { reply.writeHead(413).end(); return; }
+      if (bytes > (settings ? 0 : request.url === "/register-layout" ? 96 * 1024 : 16000)) { reply.writeHead(413).end(); return; }
       chunks.push(chunk);
     }
     clearTimeout(deadline);
@@ -197,7 +197,8 @@ async function configure(request, reply, session) {
         try {
           monitor = await startFixedMosaicDesktop({
             draft, root: client.root, installation: client.installation, generation: pinned.generation,
-            reference: pinned.reference, ownerApproved: true, pilotApproved: true, gpu: () => localCapture.state().gpu,
+            reference: pinned.reference, ownerApproved: true, pilotApproved: true,
+            authorizationDeadline: permission.authorizationDeadline, gpu: () => localCapture.state().gpu,
             encode: encodeMosaicBgraJpeg, ffmpeg, ffprobe, env: systemEnvironment, ...(readLabels ? { readLabels } : {}),
           });
         } catch { fail("processing_start_failed", "vip_processing_unavailable"); }
@@ -221,9 +222,10 @@ async function configure(request, reply, session) {
       session.groupId = null;
       data = { monitoring: false };
     } else if (request.url === "/open-mosaic-group") {
-      if (!localCapture || sessions.size >= 3) throw new Error("vip_layout_conflict");
-      if (!(await client.configuration()).fixedPilotApproved) throw new Error("vip_request_denied");
-      if (sessions.size >= 3) throw new Error("vip_layout_conflict");
+      if (!localCapture) throw new Error("vip_layout_conflict");
+      const configuration = await client.configuration();
+      if (!configuration.fixedPilotApproved) throw new Error("vip_request_denied");
+      if (sessions.size >= (configuration.policy?.groupLimit ?? 3)) throw new Error("vip_layout_conflict");
       data = { url: "/#sessao=" + makeSession() + "&parear=1&captura=1" };
     } else if (request.url === "/register-layout") {
       const { draft, reference } = body ?? {};

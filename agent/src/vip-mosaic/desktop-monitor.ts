@@ -47,6 +47,7 @@ export async function startFixedMosaicDesktop(options: {
   reference: Pick<MosaicCapturePacket, "width" | "height" | "data">;
   ownerApproved: boolean;
   pilotApproved: boolean;
+  authorizationDeadline?: string | null;
   gpu?: () => "unknown" | "hardware" | "warp";
   ffmpeg: string;
   ffprobe: string;
@@ -79,10 +80,19 @@ export async function startFixedMosaicDesktop(options: {
   let deliveryFailed = false;
   let requestsFailed = 0;
   let eventsDelivered = 0;
-  let pendingBatches = (await queue.list()).length;
+  async function committedCount() {
+    let count = 0;
+    for (const id of await queue.list()) {
+      if (await readFile(path.join(folder(id), "authorized"), "utf8").catch(() => null) === id) count++;
+    }
+    return count;
+  }
+  let pendingBatches = await committedCount();
   let lastDeliveredAtMs: number | null = null;
   let reporting = false;
-  let approvalUntil = performance.now() + 60_000;
+  const approvalDeadline = (end?: string | null) =>
+    performance.now() + Math.min(60_000, end ? Date.parse(end) - Date.now() : 60_000);
+  let approvalUntil = approvalDeadline(options.authorizationDeadline);
   let approvalCheck: Promise<boolean> | undefined;
   let authorizationIssue: "denied" | "expired" | "group_changed" | "backend_unavailable" | undefined;
 
@@ -92,13 +102,15 @@ export async function startFixedMosaicDesktop(options: {
     approvalCheck = installation.configuration().then((current) => {
       if (abort.signal.aborted || capture.state().revoked) return false;
       if (current.fixedPilotApproved !== true ||
-          !current.groups.some(({ id, revision }) => id === draft.groupId && revision === draft.revision)) {
+          !current.groups.some(({ id, revision, cameraIds }) => id === draft.groupId && revision === draft.revision &&
+            cameraIds.length === layout.tiles.length && layout.tiles.every(({ cameraId }, index) =>
+              cameraId === cameraIds[index] && current.cameras.some(({ id: authorizedId }) => authorizedId === cameraId)))) {
         authorizationIssue = current.fixedPilotApproved !== true ? "denied" : "group_changed";
         void deactivate().catch(() => undefined);
         return false;
       }
       if (!approvalValid()) return false;
-      approvalUntil = performance.now() + 60_000;
+      approvalUntil = approvalDeadline(current.policy?.activeUntil);
       authorizationIssue = undefined;
       return true;
     }, (error: unknown) => {
@@ -166,13 +178,18 @@ export async function startFixedMosaicDesktop(options: {
     } catch {
       if (!abort.signal.aborted) deliveryFailed = true;
     } finally {
-      pendingBatches = await queue.list().then((items) => items.length, () => pendingBatches);
+      pendingBatches = await committedCount().catch(() => pendingBatches);
       processing = false;
     }
   }
 
   const monitor = await MosaicMonitoringWindow.open({
     layout, renderer, storage, mode: "fixed", minimumMotionPercent: 3,
+    async hasMediaCapacity() {
+      if (await committedCount() >= MAX_PENDING) return false;
+      const disk = await statfs(root).catch(() => null);
+      return !!disk && disk.bavail * disk.bsize >= 512 * 1024 * 1024;
+    },
     async decodeLuma(jpeg, width, height) {
       const { data, info } = await sharp(jpeg, { limitInputPixels: 960 * 540 }).toColourspace("b-w")
         .raw().toBuffer({ resolveWithObject: true });
@@ -186,11 +203,7 @@ export async function startFixedMosaicDesktop(options: {
     async onSegment(items, signal, confirmConsent) {
       for (let offset = 0; offset < items.length; offset += 8) {
         signal.throwIfAborted();
-        let pendingCount = 0;
-        for (const id of await queue.list()) {
-          if (await readFile(path.join(folder(id), "authorized"), "utf8").catch(() => null) === id) pendingCount++;
-        }
-        if (pendingCount >= MAX_PENDING) throw new Error("mosaic_pending_queue_full");
+        if (await committedCount() >= MAX_PENDING) throw new Error("mosaic_pending_queue_full");
         const batchId = randomUUID();
         const pending: Pending = { batchId, groupId: draft.groupId, revision: draft.revision, events: [], representative: {} };
         try {
@@ -204,8 +217,16 @@ export async function startFixedMosaicDesktop(options: {
             const frames = [];
             for (const [index, snapshot] of snapshots.entries()) {
               const destination = path.join(directory, ["start.jpg", "peak.jpg", "end.jpg"][index]!);
-              await cropMosaicEvidenceImage(snapshot.jpeg, tile.rect, layout.width, layout.height)
-                .resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toFile(destination);
+              const image = cropMosaicEvidenceImage(snapshot.jpeg, tile.rect, layout.width, layout.height)
+                .resize({ width: 480, withoutEnlargement: true });
+              let bytes: Buffer | undefined;
+              // 24 images at 80 KiB stay within the 2 MiB decoded request budget.
+              for (const quality of [72, 54, 36]) {
+                bytes = await image.clone().jpeg({ quality }).toBuffer();
+                if (bytes.length <= 80 * 1024) break;
+              }
+              if (!bytes || bytes.length > 80 * 1024) throw new Error("mosaic_evidence_frame_over_budget");
+              await writeFile(destination, bytes, { flag: "wx" });
               frames.push({ capturedAtMs: snapshot.capturedAtMs, path: destination });
             }
             pending.representative[eventId] = representativeAtMs;
@@ -249,10 +270,10 @@ export async function startFixedMosaicDesktop(options: {
       const cpu = process.cpuUsage();
       const disk = await statfs(root).catch(() => null);
       await installation.reportDiagnostics({
-        ...recording, version: "1.0.0-rc.6", groupId: draft.groupId, revision: draft.revision,
+        ...recording, version: "1.0.0-rc.7", groupId: draft.groupId, revision: draft.revision,
         observing, revoked, reconfirm: fixed.state().reconfirm, suspensionReason: fixed.state().suspensionReason,
         tileSuspensionReasons: fixed.state().tileSuspensionReasons, tileMetrics: fixed.state().tileMetrics, gpu: options.gpu!(),
-        received, processed, dropped, pendingBatches: (await queue.list()).length,
+        received, processed, dropped, pendingBatches: await committedCount(),
         requestsFailed, eventsDelivered, lastDeliveredAtMs, deliveryFailed, authorizationIssue,
         residentBytes: process.memoryUsage.rss(), cpuMicroseconds: cpu.user + cpu.system,
         freeDiskBytes: disk ? disk.bavail * disk.bsize : null,

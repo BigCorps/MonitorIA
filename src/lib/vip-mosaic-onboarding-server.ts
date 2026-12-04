@@ -12,7 +12,7 @@ export async function readVipMosaicOnboardingState(organizationId: string) {
   ]);
   if (error || synchronization.error || !data) return { data: null, error: error ?? synchronization.error };
   const state: MosaicOnboardingStatus = { ...data, synchronization: synchronization.data };
-  if (!state.installation || !isVipMosaicOperationalReady(state.installation)) {
+  if (!state.installation || !await isVipMosaicOperationalReady(db, state.installation)) {
     return { data: { ...state, operationalAllowed: false, monitoring: false }, error: null };
   }
   return { data: state, error: null };

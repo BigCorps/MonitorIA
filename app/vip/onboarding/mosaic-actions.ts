@@ -18,7 +18,7 @@ export async function issueMosaicSetupCode(_previous: MosaicSetupCode): Promise<
   }
   const project = await getVipProjectForOrganization(organization.id);
   const setup = project && await getVipMosaicSetup(organization.id, project.id);
-  if (!setup || !project || !["installing", "trial_running", "active"].includes(project.status)) {
+  if (!setup || !project || !(setup.managed ? ["installing", "calibrating", "ready_for_trial", "trial_running", "active"] : ["installing", "trial_running", "active"]).includes(project.status)) {
     return { message: "A implantação do Mosaico não está autorizada." };
   }
   const db = createAdminClient();

@@ -22,7 +22,32 @@ const PATHS = {
   setupMap: VIP_MOSAIC_MAP_PATH,
 } as const;
 
+type MosaicCapacity = {
+  revision: string;
+  mode: "homologation" | "contract";
+  state: "draft" | "active" | "paused" | "ended";
+  cameraLimit: number;
+  groupCameraLimit: number;
+  groupLimit: number;
+  durationMinutes: number;
+  activeUntil: string | null;
+  allowed: boolean;
+};
+
+function validCapacity(value: unknown): value is MosaicCapacity {
+  const policy = value as MosaicCapacity | undefined;
+  return !!policy && typeof policy.revision === "string" && UUID.test(policy.revision) &&
+    ["homologation", "contract"].includes(policy.mode) && ["draft", "active", "paused", "ended"].includes(policy.state) &&
+    Number.isInteger(policy.cameraLimit) && policy.cameraLimit >= 1 && policy.cameraLimit <= 64 &&
+    Number.isInteger(policy.groupCameraLimit) && policy.groupCameraLimit >= 1 && policy.groupCameraLimit <= policy.cameraLimit &&
+    Number.isInteger(policy.groupLimit) && policy.groupLimit >= 1 && policy.groupLimit <= 3 &&
+    Number.isInteger(policy.durationMinutes) && policy.durationMinutes >= 1 && policy.durationMinutes <= 10080 &&
+    (policy.activeUntil === null || typeof policy.activeUntil === "string" && Number.isFinite(Date.parse(policy.activeUntil))) &&
+    typeof policy.allowed === "boolean";
+}
+
 export type VipMosaicConfiguration = {
+  policy?: MosaicCapacity | null;
   fixedPilotApproved?: boolean;
   cameraLimit: number;
   cameras: { id: string; name: string }[];
@@ -130,7 +155,7 @@ export class VipMosaicInstallation {
   async registerGroup(request: { groupId: string; revision: string; previousRevision: string | null; cameraIds: readonly string[] }) {
     const { groupId, revision, previousRevision, cameraIds } = request;
     if (![groupId, revision, ...(previousRevision === null ? [] : [previousRevision]), ...cameraIds].every((id) => UUID.test(id)) ||
-        cameraIds.length < 1 || cameraIds.length > 24 || new Set(cameraIds).size !== cameraIds.length) {
+        cameraIds.length < 1 || cameraIds.length > 64 || new Set(cameraIds).size !== cameraIds.length) {
       throw new Error("invalid_vip_group");
     }
     const reply = await this.request("groups", { groupId, revision, previousRevision, cameraIds });
@@ -147,12 +172,14 @@ export class VipMosaicInstallation {
     const reply = await this.request("configuration");
     const value = reply.configuration as VipMosaicConfiguration | null;
     if (!value || (value.fixedPilotApproved !== undefined && typeof value.fixedPilotApproved !== "boolean") ||
-        ![12, 24, 64].includes(value.cameraLimit) ||
+        (value.policy != null && !validCapacity(value.policy)) ||
+        (!Number.isInteger(value.cameraLimit) || value.cameraLimit < 1 || value.cameraLimit > 64) ||
         !Array.isArray(value.cameras) || value.cameras.length > 64 ||
         !value.cameras.every((camera) => camera && UUID.test(camera.id) && typeof camera.name === "string" && camera.name.length <= 240) ||
         !Array.isArray(value.groups) || value.groups.length > 64 ||
         !value.groups.every((group) => group && UUID.test(group.id) && UUID.test(group.revision) &&
-          Array.isArray(group.cameraIds) && group.cameraIds.length <= 24 && group.cameraIds.every((id) => UUID.test(id)))) {
+          Array.isArray(group.cameraIds) && group.cameraIds.length > 0 && group.cameraIds.length <= 64 &&
+          new Set(group.cameraIds).size === group.cameraIds.length && group.cameraIds.every((id) => UUID.test(id)))) {
       throw new Error("invalid_vip_configuration");
     }
     return value;
@@ -165,7 +192,8 @@ export class VipMosaicInstallation {
       if (!current.groups.some(({ id, revision: active }) => id === groupId && active === revision)) {
         return { authorization: "allowed", issue: "revision_changed" } as const;
       }
-      return { authorization: "allowed", issue: null } as const;
+      return { authorization: "allowed", issue: null,
+        authorizationDeadline: current.policy?.activeUntil ?? null } as const;
     } catch (error) {
       return error instanceof Error && error.message === "vip_request_denied"
         ? { authorization: "unavailable", issue: "authorization_denied" } as const
@@ -203,7 +231,7 @@ export class VipMosaicInstallation {
         !(previewId === null || typeof previewId === "string" && UUID.test(previewId))) {
       throw new Error("invalid_vip_setup_response");
     }
-    return { previewAllowed, requestId, previewId };
+    return { previewAllowed, requestId, previewId, policy: validCapacity(reply.policy) ? reply.policy : null };
   }
 
   async sendSetupPreview(preview: SetupPreview, signal: AbortSignal) {

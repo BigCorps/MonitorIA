@@ -1,9 +1,9 @@
-export const MAX_TILES_PER_WINDOW = 24;
+export const MAX_TILES_PER_WINDOW = 64;
 export const MAX_TILES_PER_ORGANIZATION = 64;
 
 export const mosaicPresets = {
-  "2x2": [2, 2], "2x3": [2, 3], "3x3": [3, 3], "3x4": [3, 4],
-  "4x4": [4, 4], "4x6": [4, 6], "5x5": [5, 5],
+  "1x1": [1, 1], "2x2": [2, 2], "2x3": [2, 3], "3x3": [3, 3], "3x4": [3, 4],
+  "4x4": [4, 4], "4x6": [4, 6], "5x5": [5, 5], "4x8": [4, 8], "8x8": [8, 8],
 } as const;
 
 export type MosaicPreset = keyof typeof mosaicPresets;
@@ -19,7 +19,7 @@ export type MosaicWindow = {
 };
 
 export function gridRects(rows: number, columns: number): MosaicRect[] {
-  if (!Number.isInteger(rows) || !Number.isInteger(columns) || rows < 1 || columns < 1 || rows * columns > 25) {
+  if (!Number.isInteger(rows) || !Number.isInteger(columns) || rows < 1 || columns < 1 || rows * columns > MAX_TILES_PER_WINDOW) {
     throw new Error("invalid_mosaic_grid");
   }
   return Array.from({ length: rows * columns }, (_, index) => {
@@ -114,7 +114,7 @@ export function suggestMosaicGrid(frame: LumaFrame): MosaicPreset | null {
   };
   const matches = (Object.keys(mosaicPresets) as MosaicPreset[]).filter((preset) => {
     const [rows, columns] = mosaicPresets[preset];
-    return dividers(true, columns) && dividers(false, rows);
+    return rows * columns > 1 && dividers(true, columns) && dividers(false, rows);
   });
   // A 4×4 can contain the dividers of 2×2. Choose a strict refinement only.
   const refinements = matches.filter((candidate) => matches.every((other) =>

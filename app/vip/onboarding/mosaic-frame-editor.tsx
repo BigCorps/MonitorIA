@@ -293,6 +293,9 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
           left: -crop.x * 100 / crop.width + "%", top: -crop.y * 100 / crop.height + "%" }} />
       </div>}
       <div><p>{active && "name" in active && typeof active.name === "string" && active.name ? active.name : "Quadro selecionado"}</p>
+        {crop && (crop.width < 160 || crop.height < 90) && <p className={styles.notice}>
+          Este recorte tem {crop.width} × {crop.height} pixels. Detalhes pequenos podem ficar difíceis de reconhecer.
+        </p>}
         <button className={styles.secondary} type="button" disabled={!editing || !config.selected.has(active.id)}
           onClick={() => remove(active.id, false)}>Ignorar quadro</button>{" "}
         <button className={styles.secondary} type="button" disabled={!editing}
