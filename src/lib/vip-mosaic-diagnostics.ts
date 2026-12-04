@@ -1,4 +1,4 @@
-import { mosaicTimingStages } from "../../agent/src/vip-mosaic/performance.js";
+import { mosaicTimingStages } from "../../agent/src/vip-mosaic/performance";
 import { z } from "zod";
 import { verifyInstallationSignature } from "./agent-installation-proof";
 import { decodeInstallationProofHeader, INSTALLATION_PROOF_HEADER, type RegisteredInstallationKey } from "./agent-proof-request";

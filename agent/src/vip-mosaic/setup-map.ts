@@ -1,10 +1,9 @@
 import { mkdir, writeFile, readFile, link, rm, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { mosaicCropBounds, pixelRect, rectsOverlap, type MosaicRect } from "./layout.js";
+import { minimumTileHeight, minimumTileWidth, mosaicCropBounds, pixelRect, rectsOverlap, type MosaicRect } from "./layout.js";
 import { cropMosaicEvidenceImage } from "./frame-crop.js";
 import { openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
-import { minimumTileHeight, minimumTileWidth } from "./tile-detection.js";
 import type { MapRejection, VipMosaicSetupMap } from "./setup-map-contract.js";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

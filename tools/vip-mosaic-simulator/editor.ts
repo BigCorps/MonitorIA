@@ -1,6 +1,5 @@
 import { mountGroupEditor } from "./group-editor.js";
-import { gridRects, MAX_TILES_PER_WINDOW, mosaicPresets, pixelRect, type MosaicPreset, type MosaicRect } from "../../agent/src/vip-mosaic/layout.js";
-import { isDarkMosaicTile, minimumTileHeight, minimumTileWidth, suggestMosaicTiles } from "../../agent/src/vip-mosaic/tile-detection.js";
+import { gridRects, isDarkMosaicTile, MAX_TILES_PER_WINDOW, minimumTileHeight, minimumTileWidth, mosaicPresets, pixelRect, suggestMosaicTiles, type MosaicPreset, type MosaicRect } from "../../agent/src/vip-mosaic/layout.js";
 
 type Draft = { id: string; name: string; originalName: string | null; rect: MosaicRect };
 type Point = { x: number; y: number };

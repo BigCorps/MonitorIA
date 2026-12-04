@@ -1,4 +1,3 @@
-import { suggestMosaicTiles } from "../agent/src/vip-mosaic/tile-detection";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { MosaicEvidenceRenderer } from "../agent/src/vip-mosaic/evidence";
 import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../agent/src/vip-mosaic/monitoring";
-import { gridRects, mosaicPresets, pixelRect, suggestMosaicGrid, validateMosaicWindows, type MosaicPreset, type MosaicWindow } from "../agent/src/vip-mosaic/layout.js";
+import { gridRects, mosaicPresets, pixelRect, suggestMosaicGrid, suggestMosaicTiles, validateMosaicWindows, type MosaicPreset, type MosaicWindow } from "../agent/src/vip-mosaic/layout.js";
 import { MosaicFrameMonitor, type MosaicCaptureFrame } from "../agent/src/vip-mosaic/frames.js";
 
 function fixture(preset: MosaicPreset, group = "one", width = 640, height = 360): MosaicWindow {

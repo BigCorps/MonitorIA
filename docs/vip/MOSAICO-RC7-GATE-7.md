@@ -6,6 +6,8 @@ Base `8ffb881f06984187e3ec344f07165522e0ca3624`. A branch incorpora a `main` `80
 
 O heartbeat e o envio temporário da primeira imagem usam o transporte assinado da instalação, antes do mapa e da autorização operacional. O site confere a sessão da organização para disponibilizar a prévia e publicar uma revisão. O Agent verifica a origem, aplica a revisão e envia o recibo. A operação depende de autorização administrativa ou comercial, revisão aplicada e captura válida. A fila de evidências fica no computador e o backend valida e deduplica as entregas. O site só exibe monitoramento após uma confirmação operacional recente.
 
+O editor web e o Agent usam o mesmo módulo de geometria e detecção de quadros. Os imports usados pelo Next foram consolidados para evitar que o Turbopack tente abrir arquivos JavaScript de uma saída do Agent ausente no build web.
+
 Na atualização da RC.6, use a mesma conta Windows e preserve os dados locais. A RC.7 oferece o mapa legado se o grupo, os IDs, a ordem e a geometria forem compatíveis e ainda não houver mapa web mais recente. A conferência da origem é explícita, pois a RC.6 não registra prova durável da janela. Os vínculos e o histórico são preservados. O Windows pode exigir nova seleção ou autorização da janela. A operação autônoma cobre uma janela por instalação.
 
 ## Migrations e recuperação

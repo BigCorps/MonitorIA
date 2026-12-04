@@ -1,7 +1,6 @@
 import sharp from "sharp";
 import { z } from "zod";
-import { minimumTileHeight, minimumTileWidth } from "../../agent/src/vip-mosaic/tile-detection";
-import { mosaicCropBounds } from "../../agent/src/vip-mosaic/layout";
+import { minimumTileHeight, minimumTileWidth, mosaicCropBounds } from "../../agent/src/vip-mosaic/layout";
 import type { MosaicDraftChange, MosaicOnboardingStatus } from "./vip-mosaic-onboarding-contract";
 import { readVipMosaicBody } from "./vip-mosaic-pairing";
 

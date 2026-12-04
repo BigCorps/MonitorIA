@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { mosaicCropBounds, rectsOverlap, type MosaicRect } from "@/agent/src/vip-mosaic/layout";
-import { minimumTileHeight, minimumTileWidth, suggestMosaicTiles } from "@/agent/src/vip-mosaic/tile-detection";
+import { minimumTileHeight, minimumTileWidth, mosaicCropBounds, rectsOverlap, suggestMosaicTiles, type MosaicRect } from "@/agent/src/vip-mosaic/layout";
 import type { MosaicDraft } from "@/src/lib/vip-mosaic-onboarding-contract";
 import styles from "./mosaic-onboarding.module.css";
 
