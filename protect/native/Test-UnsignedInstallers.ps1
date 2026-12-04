@@ -18,9 +18,24 @@ function Assert-NoStartup {
     if(Get-Process -Name Protect,ProtectWorker -ErrorAction SilentlyContinue){throw 'Unexpected application launch.'}
 }
 function Invoke-Setup([string]$Path,[string[]]$Arguments){
+    # Capture Inno logs for the next real package qualification failure.
+    # Worker --stop is not an Inno command and must not receive /LOG.
+    $isWorker=[IO.Path]::GetFileName($Path) -ieq 'ProtectWorker.exe'
+    $log=$null
+    if(-not $isWorker){
+        $log=Join-Path $root ('inno-'+[Guid]::NewGuid().ToString('N')+'.log')
+        $Arguments=@($Arguments)+('/LOG="'+$log+'"')
+    }
     $proc=Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
-    if(-not $proc.WaitForExit(180000)){throw 'Installer/uninstaller timed out.'}
-    return $proc.ExitCode
+    try {
+        if(-not $proc.WaitForExit(180000)){throw 'Installer/uninstaller timed out.'}
+        $exitCode=$proc.ExitCode
+        Write-Host "Process $([IO.Path]::GetFileName($Path)) exited with $exitCode"
+        if($exitCode -ne 0 -and $log -and (Test-Path -LiteralPath $log)){
+            Get-Content -LiteralPath $log -Tail 100 | Out-Host
+        }
+        return $exitCode
+    } finally {$proc.Dispose()}
 }
 foreach($path in @($data,$legacy,$app,$shortcut,$uninstallKey)){
     if(Test-Path -LiteralPath $path){throw "Runner is not clean: $path"}

@@ -122,4 +122,4 @@ begin
   end;
   Result := True;
 end;
-; No Run, service, startup entry, or UninstallDelete. Keep customer data.
+// No Run, service, startup entry, or UninstallDelete. Keep customer data.
