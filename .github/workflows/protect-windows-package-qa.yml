@@ -111,6 +111,9 @@ jobs:
     if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store' && inputs.sign_candidate == true
     runs-on: windows-2022
     timeout-minutes: 60
+    env:
+      PROTECT_APPROVED_SHA: 670465090dee52e5f403e04d77088c084b0246e0
+      PROTECT_APPROVED_UNSIGNED_RUN: '47432469531'
     permissions:
       contents: write
       actions: read
@@ -132,9 +135,15 @@ jobs:
         run: |
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Unexpected checkout SHA.' }
-          # Product/signing sources must match the reviewed preparation exactly.
-          git diff --exit-code de806ba7c008d4c15ae528148f3f04463b10720a HEAD -- protect/native scripts/sign-inno-authenticode.ps1 ':!protect/native/G4-SIGNING.md'
-          if ($LASTEXITCODE -ne 0) { throw 'Unreviewed product/source change.' }
+          git merge-base --is-ancestor $env:PROTECT_APPROVED_SHA HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'The qualified source must be in the development branch.' }
+          $qualification = gh api "repos/BigCorps/MonitorIA/actions/runs/$env:PROTECT_APPROVED_UNSIGNED_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $qualification.conclusion -ne 'success' -or
+              $qualification.path -ne '.github/workflows/protect-windows-package-qa.yml' -or
+              $qualification.head_sha -ne $env:PROTECT_APPROVED_SHA -or
+              $qualification.head_branch -ne 'feature/protect-1.1.0-native-store' -or $qualification.event -ne 'workflow_dispatch') {
+            throw 'The source has no matching successful unsigned qualification.'
+          }
           $private = gh api repos/BigCorps/MonitorIA --jq '.private'
           if ($LASTEXITCODE -ne 0 -or $private -ne 'true') { throw 'Private repository required.' }
           foreach ($name in @('ESIGNER_USERNAME','ESIGNER_PASSWORD','ESIGNER_CREDENTIAL_ID','ESIGNER_TOTP_SECRET')) {
@@ -143,14 +152,23 @@ jobs:
           # Avoid nested jq quotes: Windows PowerShell strips them for native executables.
           $tags = @(gh api repos/BigCorps/MonitorIA/releases --paginate --jq '.[].tag_name')
           if ($LASTEXITCODE -ne 0) { throw 'Could not list releases; no signing allowed.' }
-          if ($tags -contains 'protect-native-1.1.0-private-qa-r2') { throw 'Check existing private draft; do not re-sign.' }
+          if ($tags -contains 'protect-native-1.1.0-private-qa-r3') { throw 'Check existing private draft; do not re-sign.' }
           Write-Host 'PASS: private environment and required signing settings present.'
+      - name: Check out exactly the source qualified on Windows
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          ref: ${{ env.PROTECT_APPROVED_SHA }}
+          path: qualified
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.x'
-          global-json-file: protect/native/global.json
+          global-json-file: qualified/protect/native/global.json
       - name: Revalidate native source and prepare unsigned payload
+        working-directory: qualified
         run: |
+          $source = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $source -ne $env:PROTECT_APPROVED_SHA) { throw 'Wrong qualified SHA.' }
           & ./protect/native/Test-NativeGate.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Native gate failed.' }
           $path = Join-Path ([IO.Path]::GetTempPath()) ("protect-private-" + [Guid]::NewGuid().ToString('N'))
@@ -165,13 +183,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          & ./protect/native/Preserve-PrivateCandidate.ps1 -Mode reserve -BuildDirectory $env:PROTECT_QA_BUILD
+          & ./protect/native/Preserve-PrivateCandidate.ps1 -Mode reserve -ApprovedSourceSha $env:PROTECT_APPROVED_SHA -BuildDirectory $env:PROTECT_QA_BUILD
       - name: Initialize pinned SSL.com CodeSignTool
         uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b
         with:
           command: --version
           environment_name: PROD
       - name: Sign owned PE files and both installers
+        working-directory: qualified
         shell: pwsh
         env:
           ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
@@ -179,14 +198,18 @@ jobs:
           ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
         run: |
-          & ./protect/native/Sign-QualifiedCandidate.ps1 -BuildDirectory $env:PROTECT_QA_BUILD -ApprovedSourceSha $env:GITHUB_SHA
+          # The approved child's signing script checks that its checkout,
+          # manifest, and explicitly attested source all use the same SHA.
+          $env:GITHUB_SHA = $env:PROTECT_APPROVED_SHA
+          & ./protect/native/Sign-QualifiedCandidate.ps1 -BuildDirectory $env:PROTECT_QA_BUILD -ApprovedSourceSha $env:PROTECT_APPROVED_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Signing candidate failed.' }
       - name: Preserve and verify signed bytes in private draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          & ./protect/native/Preserve-PrivateCandidate.ps1 -Mode preserve -BuildDirectory $env:PROTECT_QA_BUILD
+          & ./protect/native/Preserve-PrivateCandidate.ps1 -Mode preserve -ApprovedSourceSha $env:PROTECT_APPROVED_SHA -BuildDirectory $env:PROTECT_QA_BUILD
       - name: Test actual signed packages and uninstallers
+        working-directory: qualified
         run: |
           $signed = Join-Path $env:PROTECT_QA_BUILD 'signed-qa'
           $candidate = Get-Content -LiteralPath (Join-Path $signed 'SIGNED-CANDIDATE.json') -Raw | ConvertFrom-Json
@@ -196,10 +219,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          & ./protect/native/Preserve-PrivateCandidate.ps1 -Mode approve -BuildDirectory $env:PROTECT_QA_BUILD
+          & ./protect/native/Preserve-PrivateCandidate.ps1 -Mode approve -ApprovedSourceSha $env:PROTECT_APPROVED_SHA -BuildDirectory $env:PROTECT_QA_BUILD
       - name: Report signed candidate scope
         if: always()
         run: |
           Add-Content $env:GITHUB_STEP_SUMMARY "### Protect 1.1.0 - private candidate"
-          Add-Content $env:GITHUB_STEP_SUMMARY "Source: $env:GITHUB_SHA"
-          Add-Content $env:GITHUB_STEP_SUMMARY "Private draft tag: protect-native-1.1.0-private-qa-r2. Do not publish. Only successful signed QA is eligible for internal field testing. No customer release, Blob upload or Store submission."
+          Add-Content $env:GITHUB_STEP_SUMMARY "Qualified source: $env:PROTECT_APPROVED_SHA · signing workflow: $env:GITHUB_SHA"
+          Add-Content $env:GITHUB_STEP_SUMMARY "Private draft tag: protect-native-1.1.0-private-qa-r3. Do not publish. Only successful signed QA is eligible for internal field testing. No customer release, Blob upload or Store submission."

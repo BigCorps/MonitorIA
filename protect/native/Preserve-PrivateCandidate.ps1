@@ -1,9 +1,9 @@
 # Access-controlled draft release. No public release, overwrite, tag promotion or Blob.
-param([Parameter(Mandatory=$true)][ValidateSet('reserve','preserve','approve')][string]$Mode,[Parameter(Mandatory=$true)][string]$BuildDirectory)
+param([Parameter(Mandatory=$true)][ValidateSet('reserve','preserve','approve')][string]$Mode,[Parameter(Mandatory=$true)][string]$BuildDirectory,[Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$ApprovedSourceSha)
 $ErrorActionPreference='Stop'
-if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -ne 'BigCorps/MonitorIA' -or $env:GITHUB_REF -ne 'refs/heads/feature/protect-1.1.0-native-store' -or $env:GITHUB_SHA -notmatch '^[a-f0-9]{40}$' -or -not $env:GH_TOKEN){throw 'Private manual candidate gate required.'}
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -ne 'BigCorps/MonitorIA' -or $env:GITHUB_REF -ne 'refs/heads/feature/protect-1.1.0-native-store' -or $ApprovedSourceSha -notmatch '^[a-f0-9]{40}$' -or -not $env:GH_TOKEN){throw 'Private manual candidate gate required.'}
 $repo=$env:GITHUB_REPOSITORY
-$tag='protect-native-1.1.0-private-qa-r2'
+$tag='protect-native-1.1.0-private-qa-r3'
 function Invoke-Gh([string[]]$Arguments){
     $result=& gh @Arguments
     if($LASTEXITCODE -ne 0){throw 'GitHub draft operation failed; inspect private draft before retrying.'}
@@ -15,7 +15,7 @@ function Assert-Private {
 }
 function Read-Draft {
     $draft=Invoke-Gh @('release','view',$tag,'--repo',$repo,'--json','isDraft,isPrerelease,tagName,targetCommitish,url,assets')|ConvertFrom-Json
-    if(-not $draft.isDraft -or -not $draft.isPrerelease -or $draft.tagName -ne $tag -or $draft.targetCommitish -ne $env:GITHUB_SHA){throw 'Unexpected draft release identity.'}
+    if(-not $draft.isDraft -or -not $draft.isPrerelease -or $draft.tagName -ne $tag -or $draft.targetCommitish -ne $ApprovedSourceSha){throw 'Unexpected draft release identity.'}
     return $draft
 }
 Assert-Private
@@ -27,7 +27,7 @@ if($Mode -eq 'reserve'){
     # No nested quotation marks in arguments passed to gh.exe on Windows PS 5.1.
     $tags=@(Invoke-Gh @('api',"repos/$repo/releases",'--paginate','--jq','.[].tag_name'))
     if($tags -contains $tag){throw 'Private candidate draft already exists. Recover it; do not sign twice.'}
-    $null=Invoke-Gh @('release','create',$tag,'--repo',$repo,'--draft','--prerelease','--target',$env:GITHUB_SHA,'--title','Protect 1.1.0 R2 - HOMOLOGACAO PRIVADA - NAO PUBLICAR','--notes',"Internal signed test candidate. Source $env:GITHUB_SHA. Never publish this draft. Package approval and field testing pending.")
+    $null=Invoke-Gh @('release','create',$tag,'--repo',$repo,'--draft','--prerelease','--target',$ApprovedSourceSha,'--title','Protect 1.1.0 R3 - HOMOLOGACAO PRIVADA - NAO PUBLICAR','--notes',"Internal signed test candidate. Source $ApprovedSourceSha. Never publish this draft. Package approval and field testing pending.")
     $draft=Read-Draft
     if(@($draft.assets).Count -ne 0){throw 'Draft is not empty.'}
     Write-Host "PASS: private draft reserved: $($draft.url)"
@@ -38,7 +38,7 @@ $manifestFile=Join-Path $signed 'signed-payload-manifest.json'
 $reportFile=Join-Path $signed 'SIGNED-CANDIDATE.json'
 $report=Get-Content -LiteralPath $reportFile -Raw | ConvertFrom-Json
 $manifest=Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
-if($report.sourceCommit -ne $env:GITHUB_SHA -or $manifest.sourceCommit -ne $env:GITHUB_SHA -or $report.distributionApproved -ne $false -or $manifest.distributionApproved -ne $false -or $report.syntheticQA -ne 'pending' -or $report.signerThumbprint -notmatch '^[a-fA-F0-9]{40}$' -or $manifest.signerThumbprint -ine $report.signerThumbprint -or @($report.files).Count -ne 2){throw 'Signed candidate metadata invalid.'}
+if($report.sourceCommit -ne $ApprovedSourceSha -or $manifest.sourceCommit -ne $ApprovedSourceSha -or $report.distributionApproved -ne $false -or $manifest.distributionApproved -ne $false -or $report.syntheticQA -ne 'pending' -or $report.signerThumbprint -notmatch '^[a-fA-F0-9]{40}$' -or $manifest.signerThumbprint -ine $report.signerThumbprint -or @($report.files).Count -ne 2){throw 'Signed candidate metadata invalid.'}
 $paths=@{}
 foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-Setup.exe')){
     $entry=@($report.files|Where-Object{$_.name -ceq $name})
