@@ -20,6 +20,7 @@ internal sealed class MainWindow : Form
     private bool actionRunning;
     private readonly SupportJournal support = SupportJournal.ForRoot(DesktopActions.Root);
     private string? runtimeMessage;
+    private CancellationTokenSource? startCancellation;
     private string? lastFailureStage;
     private int? lastFailureCode;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
@@ -81,14 +82,33 @@ internal sealed class MainWindow : Form
         devices.ContextMenuStrip=deviceMenu;
         startButton=ActionButton("Iniciar"); startButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
             summary.Text = "A proteção está sendo iniciada.";
-            await Task.Run(DesktopActions.StartAsync);
+            using var requestedStop = new CancellationTokenSource();
+            startCancellation = requestedStop;
+            UpdateActions();
+            try { await Task.Run(() => DesktopActions.StartAsync(requestedStop.Token)); }
+            catch (OperationCanceledException) when (requestedStop.IsCancellationRequested)
+            {
+                summary.Text = "A proteção está sendo encerrada.";
+                await DesktopActions.StopAsync();
+            }
+            finally { startCancellation = null; }
         }, "start");
-        stopButton=ActionButton("Parar"); stopButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
+        stopButton=ActionButton("Parar"); stopButton.Click+=async (_,_) =>
+        {
+            if (startCancellation is { IsCancellationRequested: false } starting)
+            {
+                starting.Cancel();
+                stopButton.Enabled = false;
+                summary.Text = "A proteção está sendo encerrada.";
+                return;
+            }
+            await RunActionAsync(async()=> {
             if(MessageBox.Show(this,"Ao parar, a proteção ficará indisponível e a inicialização automática será desativada. Deseja continuar?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             summary.Text = "A proteção está sendo encerrada.";
             await DesktopActions.StopAsync();
             MessageBox.Show(this,"Monitoramento encerrado.","MonitorIA Protect");
-        }, "stop");
+            }, "stop");
+        };
         pairButton=ActionButton("Vincular conta"); pairButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
             if(DesktopActions.CanOfferAdoption())
             {
@@ -212,7 +232,13 @@ internal sealed class MainWindow : Form
     }
     private void UpdateActions()
     {
-        if(preview||actionRunning){pairButton.Enabled=startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=diagnosticButton.Enabled=resetButton.Enabled=demoButton.Enabled=startupButton.Enabled=false;return;}
+        if (preview || actionRunning)
+        {
+            pairButton.Enabled = startButton.Enabled = autoButton.Enabled = disconnectButton.Enabled =
+                diagnosticButton.Enabled = resetButton.Enabled = demoButton.Enabled = startupButton.Enabled = false;
+            stopButton.Enabled = !preview && startCancellation is { IsCancellationRequested: false };
+            return;
+        }
         diagnosticButton.Enabled=true;
         var canAdopt=DesktopActions.CanOfferAdoption();
         pairButton.Enabled=canAdopt||DesktopActions.CanOfferFirstPair();
@@ -220,12 +246,12 @@ internal sealed class MainWindow : Form
         var adopted = DesktopActions.HasVerifiedBinding();
         var active = DesktopActions.HasRunningProcess();
         if (adopted) pairButton.Enabled = false;
-        if(adopted)pairButton.Text="Conta vinculada";
-        startButton.Enabled=adopted&&!active&&data.Devices.Count>0;
+        if(adopted)pairButton.Text=data.Revoked ? "Vínculo revogado" : "Conta vinculada";
+        startButton.Enabled=adopted&&!data.Revoked&&!active&&data.Devices.Count>0;
         stopButton.Enabled = active;
-        autoButton.Enabled = disconnectButton.Enabled = adopted;
+        autoButton.Enabled = disconnectButton.Enabled = adopted && !data.Revoked;
         resetButton.Enabled = adopted && !active;
-        if (adopted && !active && !actionRunning && data.Devices.Count == 0)
+        if (adopted && !data.Revoked && !active && !actionRunning && data.Devices.Count == 0)
             summary.Text = "Conta vinculada. Escolha Identificar automaticamente ou Identificar por desconexão.";
         tooltips.SetToolTip(pairButton,canAdopt?"Preservar vínculo e aparelhos da versão anterior":pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
         tooltips.SetToolTip(startButton,data.Devices.Count==0?"Identifique os aparelhos antes de iniciar":active?"Proteção já ativa":"Iniciar monitoramento nesta sessão do Windows");
@@ -246,7 +272,7 @@ internal sealed class MainWindow : Form
     private void UpdateDemo()
     {
         if(demoButton is null)return;
-        demoButton.Enabled=!preview&&!actionRunning&&DesktopActions.HasAdoption()&&
+        demoButton.Enabled=!preview&&!actionRunning&&!data.Revoked&&DesktopActions.HasVerifiedBinding()&&
             devices.SelectedItem is DisplayDevice && !DesktopActions.HasRunningProcess();
     }
     private Task RunDemo()
@@ -300,16 +326,17 @@ internal sealed class MainWindow : Form
         var operation = disconnect ? "identify_disconnect" : "identify_automatic";
         var binding = DesktopActions.ReadAdopted();
         var resume = DesktopActions.HasRunningProcess();
-        if (resume)
-        {
-            if (MessageBox.Show(this, "Pause a proteção para identificar novos aparelhos. Ela será retomada depois do cadastro ou do cancelamento. Continuar?",
-                "Identificar aparelhos", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            summary.Text = "A proteção está sendo encerrada para identificar aparelhos.";
-            try { await DesktopActions.StopAsync(temporary: true); }
-            catch (Exception ex) { support.Record(operation, "close_worker", ex); throw; }
-        }
+        if (resume && MessageBox.Show(this, "Pause a proteção para identificar novos aparelhos. Ela será retomada depois do cadastro ou do cancelamento. Continuar?",
+            "Identificar aparelhos", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        var stopped = false;
         try
         {
+            if (resume)
+            {
+                summary.Text = "A proteção está sendo encerrada para identificar aparelhos.";
+                try { await DesktopActions.StopAsync(temporary: true); stopped = true; }
+                catch (Exception ex) { support.Record(operation, "close_worker", ex); throw; }
+            }
             support.Record(operation, "maintenance_lock");
             using var owner = DesktopActions.OpenMaintenance();
             if (!binding.SameAs(LocalBinding.Read(owner))) throw new InvalidDataException("binding_changed");
@@ -320,10 +347,24 @@ internal sealed class MainWindow : Form
         }
         finally
         {
-            if (resume && DesktopActions.HasVerifiedBinding() && binding.SameAs(DesktopActions.ReadAdopted()) &&
-                new InventoryStore(DesktopActions.Root).Read().Copy()["devices"]!.AsArray().Count > 0)
+            if (resume)
             {
-                try { await Task.Run(DesktopActions.StartAsync); runtimeMessage = null; }
+                try
+                {
+                    if (!stopped)
+                    {
+                        // A request may have stopped the supervisor even if
+                        // the helper timed out before confirming the locks.
+                        for (var i = 0; i < 10 && DesktopActions.HasRunningProcess(); i++) await Task.Delay(500);
+                    }
+                    if (!DesktopActions.HasRunningProcess() && DesktopActions.HasVerifiedBinding() &&
+                        binding.SameAs(DesktopActions.ReadAdopted()) &&
+                        new InventoryStore(DesktopActions.Root).Read().Copy()["devices"]!.AsArray().Count > 0)
+                    {
+                        await Task.Run(() => DesktopActions.StartAsync());
+                        runtimeMessage = null;
+                    }
+                }
                 catch (Exception ex)
                 {
                     support.Record(operation, "resume_worker", ex);

@@ -7,7 +7,7 @@ using MonitorIA.Protect.Core;
 namespace MonitorIA.Protect.Desktop;
 internal sealed record DisplayDevice(Guid Id, string Name, string Operator, string State, long? LastDetection, string? Photo);
 internal sealed record DisplayEvent(long At, Guid? Device, string Kind);
-internal sealed record DisplayData(string Summary, IReadOnlyList<DisplayDevice> Devices, IReadOnlyList<DisplayEvent> Events, string Network = "unknown", long? LastSuccessfulSync = null);
+internal sealed record DisplayData(string Summary, IReadOnlyList<DisplayDevice> Devices, IReadOnlyList<DisplayEvent> Events, string Network = "unknown", long? LastSuccessfulSync = null, bool Revoked = false);
 
 internal sealed class DisplaySource(bool preview)
 {
@@ -49,7 +49,8 @@ internal sealed class DisplaySource(bool preview)
                 d["operator"]?.GetValue<string>() ?? "", paused ? "paused" : reading?.Status ?? "unknown",
                 reading?.LastDetection, SafePhoto(id, d["photo"]?.GetValue<string>()));
         }).ToArray();
-        var text = active ? snapshot!.Network switch {
+        var revoked = snapshot is { Access: "pairing_required" } && snapshot.Installation == marker.Installation && snapshot.Site == marker.Site;
+        var text = revoked ? "Vínculo revogado. Abra a Central Protect para recuperar a configuração." : active ? snapshot!.Network switch {
             "confirmed" => "Proteção ativa · Rede confirmada",
             "interrupted" => "Proteção ativa · Rede interrompida",
             _ => "Proteção ativa · Verificando rede"
@@ -63,7 +64,7 @@ internal sealed class DisplaySource(bool preview)
             .Select(e => new DisplayEvent(e.At, e.Device, e.Kind));
         return new(text, devices, ReadHistory().Concat(native).OrderByDescending(e=>e.At).Take(500).ToArray(),
             fresh ? snapshot!.Network : "unknown", snapshot?.Installation == marker.Installation && snapshot.Site == marker.Site &&
-                snapshot.LastSuccessfulSync is long last && last > 0 && last <= now ? last : null);
+                snapshot.LastSuccessfulSync is long last && last > 0 && last <= now ? last : null, revoked);
     }
 
     private bool ProcessMatches(WorkerViewSnapshot s)

@@ -147,6 +147,8 @@ internal static class WorkerSupervisor
             File.Exists(Path.Combine(root,"native-demo-pending.json"))||
             !expected.SameAs(LocalBinding.Read(owner))||!new LegacyMigration(owner).IsAdopted(expected))
             throw new InvalidDataException("supervisor_binding_or_maintenance");
+        if (new InventoryStore(root).Read().Copy()["devices"]!.AsArray().Count == 0)
+            throw new InvalidDataException("enroll_devices_first");
     }
     private static async Task Listen(CancellationTokenSource stop)
     {

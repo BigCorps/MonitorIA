@@ -69,7 +69,7 @@ internal static class DesktopActions
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { return false; }
     }
 
-    public static async Task StartAsync()
+    public static async Task StartAsync(CancellationToken cancellation = default)
     {
         LegacyCutoverGuard.Verify(Local);
         if (!File.Exists(Worker)) throw new InvalidDataException("worker_missing");
@@ -83,16 +83,40 @@ internal static class DesktopActions
             if (new InventoryStore(Root).Read().Copy()["devices"]!.AsArray().Count == 0)
                 throw new InvalidDataException("enroll_devices_first");
         }
+        cancellation.ThrowIfCancellationRequested();
         // The worker re-acquires monitor.lock and validates the binding itself.
         using var launched = Process.Start(new ProcessStartInfo(Worker, "--supervise")
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Worker)!
         }) ?? throw new InvalidOperationException("worker_start_failed");
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        while (MonitorOwnership.Probe(Root, MonitorOwnership.SupervisorLock) != MonitorOwnership.LockState.Held)
+        var elapsed = Stopwatch.StartNew();
+        while (true)
         {
-            if (launched.HasExited) throw new InvalidOperationException("worker_start_failed");
-            await Task.Delay(150, deadline.Token).ConfigureAwait(false);
+            if (cancellation.IsCancellationRequested)
+            {
+                // If the supervisor has not acquired the lock or installed
+                // its pipe, only this newly spawned process can be stopped here.
+                if (!launched.HasExited && MonitorOwnership.Probe(Root, MonitorOwnership.SupervisorLock) == MonitorOwnership.LockState.Free)
+                {
+                    try { launched.Kill(entireProcessTree: false); }
+                    catch (InvalidOperationException) when (launched.HasExited) { }
+                    await launched.WaitForExitAsync().ConfigureAwait(false);
+                }
+                cancellation.ThrowIfCancellationRequested();
+            }
+            if (launched.HasExited)
+            {
+                SupportJournal.ForRoot(Root).Record("start", "worker_exit", exitCode: launched.ExitCode);
+                throw new InvalidOperationException("worker_start_failed");
+            }
+            if (MonitorOwnership.Probe(Root, "monitor.lock") == MonitorOwnership.LockState.Held) return;
+            // The supervisor may be doing its bounded recovery. Status will
+            // remain starting until a child heartbeat is verified.
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(12) &&
+                MonitorOwnership.Probe(Root, MonitorOwnership.SupervisorLock) == MonitorOwnership.LockState.Held) return;
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(25))
+                throw new TimeoutException("worker_start_not_confirmed");
+            await Task.Delay(150).ConfigureAwait(false);
         }
     }
     public static async Task StopAsync(bool temporary = false)

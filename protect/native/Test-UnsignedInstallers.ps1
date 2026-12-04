@@ -92,6 +92,14 @@ foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-
     # Explicit stop on a pristine synthetic machine proves the actual packaged
     # worker can resolve its own runtime. No monitor or network access.
     if((Invoke-Setup (Join-Path $app 'worker\ProtectWorker.exe') @('--stop')) -ne 0){throw 'Packaged worker did not start and stop cleanly.'}
+    $null=New-Item -ItemType Directory -Path $data -Force
+    $startupMarker=Join-Path $data 'native-startup-consent.json'
+    Set-Content -LiteralPath $startupMarker -Value 'synthetic-preference' -NoNewline
+    $worker=Join-Path $app 'worker\ProtectWorker.exe'
+    if((Invoke-Setup $worker @('--pause-for-enrollment')) -ne 0 -or
+        (Get-Content -LiteralPath $startupMarker -Raw) -ne 'synthetic-preference'){throw 'An enrollment pause changed the startup preference.'}
+    if((Invoke-Setup $worker @('--stop')) -ne 0 -or (Test-Path -LiteralPath $startupMarker)){throw 'A definitive stop did not clear the startup preference.'}
+    Write-Host 'PASS: actual packaged worker distinguishes temporary pause and definitive stop.'
     Assert-NoStartup
     $desktop=Start-Process -FilePath (Join-Path $app 'Protect.exe') -PassThru
     try {
