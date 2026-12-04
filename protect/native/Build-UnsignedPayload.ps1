@@ -1,0 +1,64 @@
+# Build-only, unsigned development payload. Run in isolated Windows checkout.
+# No installer, signing, customer data, registry access, startup or upload.
+param([Parameter(Mandatory=$true)][string]$OutputDirectory)
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) { throw '64-bit Windows PowerShell required.' }
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    $sdk = (& dotnet --version)
+    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.0\.') { throw 'Stable .NET 10 SDK required.' }
+    $commit = (& git rev-parse HEAD)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot identify source commit.' }
+    $dirty = @(& git status --porcelain --untracked-files=no)
+    if ($LASTEXITCODE -ne 0 -or $dirty.Count -gt 0) { throw 'Use a clean tracked checkout.' }
+    $out = [IO.Path]::GetFullPath($OutputDirectory)
+    # Never overwrite previous qualification output or publish into application data.
+    if (Test-Path -LiteralPath $out) { throw 'Output directory must not exist.' }
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+    if (-not $out.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase)) { throw 'Use an isolated output directory under TEMP.' }
+    $null = New-Item -ItemType Directory -Path $out
+    $desktop = Join-Path $out 'desktop'
+    $worker = Join-Path $out 'worker'
+    $payload = Join-Path $out 'payload'
+    $null = New-Item -ItemType Directory -Path $payload
+    $common = @('-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=false','-p:PublishTrimmed=false','-p:DebugType=None','-p:DebugSymbols=false','--nologo')
+    & dotnet publish (Join-Path $PSScriptRoot 'Desktop/MonitorIA.Protect.Desktop.csproj') @common -o $desktop
+    if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed.' }
+    & dotnet publish (Join-Path $PSScriptRoot 'Worker/MonitorIA.Protect.Worker.csproj') @common -o $worker
+    if ($LASTEXITCODE -ne 0) { throw 'Worker publish failed.' }
+    # Consolidate only byte-identical overlapping runtime/dependency files.
+    # If framework resolution produces different bytes, reject instead of
+    # silently selecting one application's dependencies.
+    foreach ($source in @($desktop,$worker)) {
+        foreach ($file in (Get-ChildItem -LiteralPath $source -File -Recurse)) {
+            $relative = $file.FullName.Substring($source.Length+1)
+            $target = Join-Path $payload $relative
+            if (Test-Path -LiteralPath $target) {
+                if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
+                    throw "Conflicting shared payload: $relative"
+                }
+                continue
+            }
+            $parent = Split-Path -Parent $target
+            if (-not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+        }
+    }
+    foreach ($required in @('Protect.exe','ProtectWorker.exe','Protect.dll','ProtectWorker.dll','Protect.runtimeconfig.json','ProtectWorker.runtimeconfig.json','Protect.deps.json','ProtectWorker.deps.json','hostfxr.dll','hostpolicy.dll','coreclr.dll','MonitorIA.Protect.Core.dll','MonitorIA.Protect.Windows.dll','monitoria.ico','monitoria-logo.png','vendors.csv')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $payload $required) -PathType Leaf)) { throw "Missing payload file: $required" }
+    }
+    foreach ($exe in @('Protect.exe','ProtectWorker.exe')) {
+        $file = Join-Path $payload $exe
+        if ((Get-AuthenticodeSignature -FilePath $file).Status -eq 'Valid') { throw "Unexpected signed application executable: $exe" }
+    }
+    $manifest = [ordered]@{
+        schema=1; version='1.1.0'; sourceCommit=$commit; sdk=$sdk; architecture='win-x64'
+        selfContained=$true; distributionApproved=$false
+        files=@(Get-ChildItem -LiteralPath $payload -File -Recurse | Sort-Object FullName | ForEach-Object {
+            [ordered]@{path=$_.FullName.Substring($payload.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+        })
+    }
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'unsigned-payload-manifest.json') -Encoding UTF8
+    Write-Host "PASS: self-contained unsigned payload, $($manifest.files.Count) files, source $commit."
+    Write-Host 'Not a distributable release. Installer, upgrade and actual runtime QA remain required.'
+} finally { Pop-Location }
