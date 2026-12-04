@@ -56,6 +56,12 @@ foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-
         $link=$shell.CreateShortcut($shortcut)
         if($link.TargetPath -ne (Join-Path $app 'Protect.exe') -or $link.Arguments){throw 'Unexpected shortcut target or arguments.'}
     }finally{if($null -ne $link){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($link)};[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)}
+    if(Test-Path -LiteralPath (Join-Path $app 'ProtectWorker.exe')){throw 'Worker must not share desktop runtime directory.'}
+    if(-not(Test-Path -LiteralPath (Join-Path $app 'worker\ProtectWorker.exe') -PathType Leaf)){throw 'Isolated worker executable missing.'}
+    # Explicit stop on a pristine synthetic machine proves the actual packaged
+    # worker can resolve its own runtime. No monitor or network access.
+    if((Invoke-Setup (Join-Path $app 'worker\ProtectWorker.exe') @('--stop')) -ne 0){throw 'Packaged worker did not start and stop cleanly.'}
+    Assert-NoStartup
     $desktop=Start-Process -FilePath (Join-Path $app 'Protect.exe') -PassThru
     try {
         $visible=$false

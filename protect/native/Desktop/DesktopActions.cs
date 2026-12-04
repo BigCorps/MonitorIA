@@ -7,7 +7,7 @@ internal static class DesktopActions
 {
     private static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static string Root => Path.Combine(Local, "MonitorIAProtect");
-    private static string Worker => Path.Combine(AppContext.BaseDirectory, "ProtectWorker.exe");
+    private static string Worker => WorkerLocation.FromDesktop(AppContext.BaseDirectory);
     private const string Api = "https://monitoria.cam/api/protect/installation";
 
     public static async Task<string> PairAsync(string code)
@@ -62,7 +62,7 @@ internal static class DesktopActions
         // The worker re-acquires monitor.lock and validates the binding itself.
         using var launched = Process.Start(new ProcessStartInfo(Worker, "--supervise")
         {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Worker)!
         }) ?? throw new InvalidOperationException("worker_start_failed");
     }
     public static async Task StopAsync()
@@ -70,7 +70,7 @@ internal static class DesktopActions
         if (!File.Exists(Worker)) throw new InvalidDataException("worker_missing");
         using var stop = Process.Start(new ProcessStartInfo(Worker, "--stop")
         {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Worker)!
         }) ?? throw new InvalidOperationException("worker_stop_failed");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         await stop.WaitForExitAsync(deadline.Token);

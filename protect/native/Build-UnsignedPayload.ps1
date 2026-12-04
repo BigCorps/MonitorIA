@@ -35,30 +35,36 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed.' }
     & dotnet publish (Join-Path $PSScriptRoot 'Worker/MonitorIA.Protect.Worker.csproj') @common -o $worker
     if ($LASTEXITCODE -ne 0) { throw 'Worker publish failed.' }
-    # Consolidate only byte-identical overlapping runtime/dependency files.
-    # If framework resolution produces different bytes, reject instead of
-    # silently selecting one application's dependencies.
-    foreach ($source in @($desktop,$worker)) {
-        foreach ($file in (Get-ChildItem -LiteralPath $source -File -Recurse)) {
-            $relative = $file.FullName.Substring($source.Length+1)
-            $target = Join-Path $payload $relative
-            if (Test-Path -LiteralPath $target) {
-                if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
-                    throw "Conflicting shared payload: $relative"
-                }
-                continue
-            }
-            $parent = Split-Path -Parent $target
-            if (-not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
-            Copy-Item -LiteralPath $file.FullName -Destination $target
+    # Preserve each SDK publish graph exactly. WinForms and console publish
+    # different runtime facade assemblies with identical filenames.
+    # No flattening, replacement, or mixed framework dependency resolution.
+    foreach ($file in (Get-ChildItem -LiteralPath $desktop -Force)) {
+        if ($file.Name -ieq 'worker') { throw 'Reserved worker directory collision.' }
+        Copy-Item -LiteralPath $file.FullName -Destination $payload -Recurse
+    }
+    $workerTarget=Join-Path $payload 'worker'
+    $null=New-Item -ItemType Directory -Path $workerTarget
+    foreach ($file in (Get-ChildItem -LiteralPath $worker -Force)) {
+        Copy-Item -LiteralPath $file.FullName -Destination $workerTarget -Recurse
+    }
+    foreach ($pair in @(@{source=$desktop;target=$payload;excludeWorker=$true},@{source=$worker;target=$workerTarget;excludeWorker=$false})) {
+        $sourceFiles=@(Get-ChildItem -LiteralPath $pair.source -File -Recurse)
+        $targetFiles=@(Get-ChildItem -LiteralPath $pair.target -File -Recurse | Where-Object {
+            -not $pair.excludeWorker -or -not $_.FullName.StartsWith($workerTarget+'\',[StringComparison]::OrdinalIgnoreCase)
+        })
+        if($sourceFiles.Count -ne $targetFiles.Count){throw 'Publish graph file count changed.'}
+        foreach($sourceFile in $sourceFiles){
+            $relative=$sourceFile.FullName.Substring($pair.source.Length+1)
+            $targetFile=Get-Item -LiteralPath (Join-Path $pair.target $relative)
+            if($targetFile.Length -ne $sourceFile.Length -or (Get-FileHash -LiteralPath $sourceFile.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $targetFile.FullName -Algorithm SHA256).Hash){throw "Publish graph changed: $relative"}
         }
     }
-    foreach ($required in @('Protect.exe','ProtectWorker.exe','Protect.dll','ProtectWorker.dll','Protect.runtimeconfig.json','ProtectWorker.runtimeconfig.json','Protect.deps.json','ProtectWorker.deps.json','hostfxr.dll','hostpolicy.dll','coreclr.dll','MonitorIA.Protect.Core.dll','MonitorIA.Protect.Windows.dll','monitoria.ico','monitoria-logo.png','vendors.csv')) {
+    foreach ($required in @('Protect.exe','Protect.dll','Protect.runtimeconfig.json','Protect.deps.json','hostfxr.dll','hostpolicy.dll','coreclr.dll','MonitorIA.Protect.Core.dll','MonitorIA.Protect.Windows.dll','monitoria.ico','monitoria-logo.png','vendors.csv','worker/ProtectWorker.exe','worker/ProtectWorker.dll','worker/ProtectWorker.runtimeconfig.json','worker/ProtectWorker.deps.json','worker/hostfxr.dll','worker/hostpolicy.dll','worker/coreclr.dll','worker/MonitorIA.Protect.Core.dll','worker/MonitorIA.Protect.Windows.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $payload $required) -PathType Leaf)) { throw "Missing payload file: $required" }
     }
-    foreach ($exe in @('Protect.exe','ProtectWorker.exe')) {
+    foreach ($exe in @('Protect.exe','worker/ProtectWorker.exe')) {
         $file = Join-Path $payload $exe
-        if ((Get-AuthenticodeSignature -FilePath $file).Status -eq 'Valid') { throw "Unexpected signed application executable: $exe" }
+        if ((Get-AuthenticodeSignature -FilePath $file).Status -ne 'NotSigned') { throw "Unexpected signature state: $exe" }
     }
     $manifest = [ordered]@{
         schema=1; version='1.1.0'; sourceCommit=$commit; sdk=$sdk; architecture='win-x64'

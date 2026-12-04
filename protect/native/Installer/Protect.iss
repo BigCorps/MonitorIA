@@ -107,13 +107,13 @@ begin
       SuppressibleMsgBox('Encerre a janela pelo ícone próximo ao relógio e tente novamente.', mbError, MB_OK, IDOK);
     Exit;
   end;
-  Worker := ExpandConstant('{app}\ProtectWorker.exe');
+  Worker := ExpandConstant('{app}\worker\ProtectWorker.exe');
   if not FileExists(Worker) then
   begin
     Log('Worker missing; cannot confirm safe shutdown.');
     Exit;
   end;
-  if not Exec(Worker, '--stop', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) then
+  if not Exec(Worker, '--stop', ExpandConstant('{app}\worker'), SW_HIDE, ewWaitUntilTerminated, Code) then
     Exit;
   if Code <> 0 then
   begin

@@ -67,7 +67,7 @@ internal sealed class DisplaySource(bool preview)
         {
             using var process = Process.GetProcessById(s.ProcessId);
             using var own = Process.GetCurrentProcess();
-            var expected = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "ProtectWorker.exe"));
+            var expected = MonitorIA.Protect.Windows.WorkerLocation.FromDesktop(AppContext.BaseDirectory);
             var actual = process.MainModule?.FileName;
             return !process.HasExited && process.SessionId == own.SessionId &&
                 actual is not null && string.Equals(Path.GetFullPath(actual), expected, StringComparison.OrdinalIgnoreCase) &&

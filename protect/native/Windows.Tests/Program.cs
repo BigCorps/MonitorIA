@@ -31,6 +31,11 @@ if (encrypted == expected || WindowsCredentialCodec.Unprotect(encrypted) != expe
 File.WriteAllText(args[1], encrypted);
 Console.WriteLine("PASS: synthetic DPAPI legacy read and native roundtrip.");
 
+var fakeDesktop=Path.Combine(Path.GetTempPath(),"Protect-layout-"+Guid.NewGuid().ToString("N"));
+var fakeWorker=Path.Combine(fakeDesktop,"worker");
+if(WorkerLocation.FromDesktop(fakeDesktop)!=WorkerLocation.FromWorker(fakeWorker))
+    throw new InvalidDataException("worker_layout_inconsistent");
+Console.WriteLine("PASS: desktop and worker resolve the same isolated executable path.");
 await RunControlTestAsync();
 await RunLifetimeTestAsync();
 static async Task RunControlTestAsync()

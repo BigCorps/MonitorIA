@@ -11,7 +11,7 @@ public static class LoginStartup
     private const string Name="MonitorIA Protect Native";
     private static string Command()
     {
-        var worker=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"ProtectWorker.exe"));
+        var worker=WorkerLocation.ForCurrentHost();
         var command="\""+worker+"\" --logon";
         if(command.Length>260||!File.Exists(worker)||worker.Contains('"'))throw new InvalidDataException("invalid_startup_executable");
         return command;
