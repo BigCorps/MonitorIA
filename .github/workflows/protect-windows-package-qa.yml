@@ -133,7 +133,7 @@ jobs:
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Unexpected checkout SHA.' }
           # Product/signing sources must match the reviewed preparation exactly.
-          git diff --exit-code 24a48f50f5939a9b087448b9bd3106143b08134f HEAD -- protect/native scripts/sign-inno-authenticode.ps1 ':!protect/native/Sign-QualifiedCandidate.ps1' ':!protect/native/Preserve-PrivateCandidate.ps1' ':!protect/native/G4-SIGNING.md'
+          git diff --exit-code de806ba7c008d4c15ae528148f3f04463b10720a HEAD -- protect/native scripts/sign-inno-authenticode.ps1 ':!protect/native/G4-SIGNING.md'
           if ($LASTEXITCODE -ne 0) { throw 'Unreviewed product/source change.' }
           $private = gh api repos/BigCorps/MonitorIA --jq '.private'
           if ($LASTEXITCODE -ne 0 -or $private -ne 'true') { throw 'Private repository required.' }
@@ -143,7 +143,7 @@ jobs:
           # Avoid nested jq quotes: Windows PowerShell strips them for native executables.
           $tags = @(gh api repos/BigCorps/MonitorIA/releases --paginate --jq '.[].tag_name')
           if ($LASTEXITCODE -ne 0) { throw 'Could not list releases; no signing allowed.' }
-          if ($tags -contains 'protect-native-1.1.0-private-qa') { throw 'Check existing private draft; do not re-sign.' }
+          if ($tags -contains 'protect-native-1.1.0-private-qa-r2') { throw 'Check existing private draft; do not re-sign.' }
           Write-Host 'PASS: private environment and required signing settings present.'
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
@@ -202,4 +202,4 @@ jobs:
         run: |
           Add-Content $env:GITHUB_STEP_SUMMARY "### Protect 1.1.0 - private candidate"
           Add-Content $env:GITHUB_STEP_SUMMARY "Source: $env:GITHUB_SHA"
-          Add-Content $env:GITHUB_STEP_SUMMARY "Private draft tag: protect-native-1.1.0-private-qa. Do not publish. Only successful signed QA is eligible for internal field testing. No customer release, Blob upload or Store submission."
+          Add-Content $env:GITHUB_STEP_SUMMARY "Private draft tag: protect-native-1.1.0-private-qa-r2. Do not publish. Only successful signed QA is eligible for internal field testing. No customer release, Blob upload or Store submission."
