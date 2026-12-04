@@ -330,6 +330,11 @@ test(gate4 ? "Gate 4 browser gestures, signed revision application and native-gr
               exactFrame!.subarray(row * width * 4, (row * width + 480) * 4)));
           }
         } : undefined,
+        expirePreview: gate4 ? async () => {
+          await db.query(`update vip_mosaic_setup_transport
+            set requested_at=now()-interval '16 seconds', preview_expires_at=now()-interval '1 second'
+            where agent_id=$1`, [installation.agentId]);
+        } : undefined,
         verifyAppliedMap: gate4 ? async (groupId, revision, browserRects) => {
           const applied = await eventually(async () => {
             const current = mapSync!.current();

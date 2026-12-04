@@ -8,6 +8,10 @@ import { MosaicCameraNames, setupImageUrl } from "./mosaic-setup-images";
 import styles from "./mosaic-onboarding.module.css";
 
 const statusUrl = "/api/vip/mosaic/onboarding";
+const previewRequestInterval = 120_000;
+const requestImage = (installation: string) => fetch(`/api/vip/mosaic/setup?installation=${installation}`, {
+  method: "POST", signal: AbortSignal.timeout(6_000),
+});
 const steps = [
   { key: "install", label: "Instalar" }, { key: "connect", label: "Conectar" }, { key: "select", label: "Selecionar" },
   { key: "identify", label: "Identificar" }, { key: "review", label: "Conferir" },
@@ -25,6 +29,8 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
   const [editing, setEditing] = useState<"selection" | "names" | null>(null);
   const [connection, setConnection] = useState<"ok" | "retrying" | "denied">("ok");
   const [error, setError] = useState("");
+  const [failedPreview, setFailedPreview] = useState<string | null>(null);
+  const lastAutomaticRequest = useRef<{ installation: string; retryAfter: number } | null>(null);
   const epoch = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttonsDisabled = working || connection !== "ok";
@@ -37,6 +43,11 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
   const sameImage = image && draft?.imageId === state?.previewId ? image : null;
   const online = connection === "ok" && !!state?.connected;
   const live = online && state?.capture === "available";
+  const captureIssue = state?.operation?.captureIssue;
+  const captureHelp = !online ? "Aguardando o aplicativo se conectar novamente. O pareamento já está salvo."
+    : captureIssue === "window_minimized" ? "Restaure a janela das câmeras. Ela pode ficar atrás de outros aplicativos."
+    : captureIssue === "session_locked" ? "Desbloqueie o Windows e autorize novamente a janela das câmeras."
+    : "Abra a janela das câmeras e confira se ela continua autorizada no aplicativo.";
   const validCode = !installation && code?.code && code.expiresAt && Date.parse(code.expiresAt) > Date.now() ? code.code : "";
   const step = editing === "selection" ? 2 : editing === "names" && draft ? 3 :
     hasCameras || draft?.stage === "review" ? 4 : draft ? 3 : state?.imageReceived ? 2 :
@@ -74,6 +85,17 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, []);
 
+  useEffect(() => {
+    if (!installation || !state?.imageReceived || !live || !state.previewAllowed || state.requestPending ||
+        working || step > 2 || (image && image !== failedPreview) || document.visibilityState !== "visible") return;
+    const now = Date.now();
+    const last = lastAutomaticRequest.current;
+    if (last?.installation === installation && now < last.retryAfter) return;
+    lastAutomaticRequest.current = { installation, retryAfter: now + previewRequestInterval };
+    // The status poll observes the server's request and the new image ID.
+    void requestImage(installation).catch(() => undefined);
+  }, [state, installation, live, working, step, image, failedPreview]);
+
   const previousStep = useRef(step);
   useEffect(() => {
     if (previousStep.current === step) return;
@@ -109,9 +131,7 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
     setWorking(true);
     setError("");
     try {
-      const response = await fetch(`/api/vip/mosaic/setup?installation=${installation}`, {
-        method: "POST", signal: AbortSignal.timeout(6_000),
-      });
+      const response = await requestImage(installation);
       if (!response.ok) {
         setError(response.status === 429 ? "Aguarde alguns segundos antes de pedir outra imagem."
           : "Não foi possível solicitar uma imagem. Confira se o aplicativo está conectado.");
@@ -180,8 +200,7 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
             {code?.message && !validCode && <p role="status">{code.message}</p>}
           </> : <>
             {online ? <p className={styles.connected}>Aplicativo conectado</p> : <p className={styles.waiting} role="status">Aguardando o computador voltar a se conectar</p>}
-            <p>{online ? "Se a imagem não aparecer, abra a janela das câmeras e confira no aplicativo se ela continua autorizada."
-              : "Confira se o computador está ligado e conectado à internet. O pareamento já está salvo."}</p>
+            <p>{live ? "A página avança assim que receber a imagem." : captureHelp}</p>
             {online && live && state.previewAllowed && <button className={styles.primary} type="button"
               onClick={() => void refreshImage()} disabled={buttonsDisabled || state.requestPending}>
               {state.requestPending ? "Aguardando nova imagem…" : "Solicitar imagem"}</button>}
@@ -190,11 +209,15 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
           {step === 2 && <>
             <p>Clique em um quadro para ajustar. Para criar um quadro, arraste sobre uma área livre da imagem.</p>
             {!live && image && <p className={styles.notice} role="status">A última imagem continua aqui. Confira se a janela das câmeras está aberta e autorizada para continuar.</p>}
-            {image || draft ? <MosaicFrameEditor image={image ?? ""} limit={state.cameraLimit}
+            {(!image || image === failedPreview) && <p className={styles.notice} role="status">
+              {live ? "Aguardando uma imagem atual das câmeras." : captureHelp}
+            </p>}
+            <MosaicFrameEditor image={image ?? ""} limit={state.cameraLimit}
               draft={draft ?? null} disabled={buttonsDisabled || !live || state.requestPending}
+              onImageAvailability={(src, available) => setFailedPreview((current) => available ? (current === src ? null : current) : src)}
               needsOriginReview={synchronized?.previewNeedsConfirmation} onSave={(tiles, confirmedSource) => void save({
                 action: "selection", previousRevision: draft?.revision ?? null, imageId: state.previewId!, tiles, ...(confirmedSource ? { confirmedSource: true } : {}),
-              })} /> : <div className={styles.waiting} role="status">Abra a janela das câmeras no computador para recuperar a imagem.</div>}
+              })} />
             {online && live && state.previewAllowed && <button type="button" className={styles.secondary} onClick={() => void refreshImage()}
               disabled={buttonsDisabled || state.requestPending}>{state.requestPending ? "Aguardando nova imagem…" : "Atualizar imagem"}</button>}
             {draft && editing && <button type="button" className={styles.secondary} onClick={() => setEditing(null)}>Voltar à configuração salva</button>}

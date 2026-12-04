@@ -36,6 +36,7 @@ export async function verifyMosaicOnboardingInBrowser(options: {
   pair(code: string): Promise<void>; startCapture(): Promise<void>;
   goOffline(): Promise<void>; resume(): Promise<void>; acknowledgePreservedMap(): Promise<void>; verifyAppliedMap?(mapId: string, revision: string, browserRects: Array<{ left: number; right: number; top: number; bottom: number }>): Promise<void>;
   prepareRefresh?(mode: "same" | "square"): Promise<void>;
+  expirePreview?(): Promise<void>;
 }) {
   const require = createRequire(import.meta.url);
   const { chromium } = require(process.env.MONITORIA_VIP_GATE3_PLAYWRIGHT!);
@@ -114,6 +115,16 @@ export async function verifyMosaicOnboardingInBrowser(options: {
     await page.getByRole("button", { name: "Quadro 1", exact: true }).click();
     await page.getByRole("button", { name: "Quadro 3", exact: true }).click();
     await page.getByRole("button", { name: "Quadro 6", exact: true }).click();
+    }
+    if (options.expirePreview) {
+      const expired = (await status()).previewId;
+      const refresh = page.waitForRequest((request: { url(): string; method(): string }) =>
+        request.url().includes("/api/vip/mosaic/setup?installation=") && request.method() === "POST");
+      await options.expirePreview();
+      await refresh;
+      await waitForDifferentPreview(expired);
+      await page.getByText("Imagem recebida", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { pressed: true, name: /Quadro/ }).count(), 3);
     }
     const state = await status();
     assert.equal(state.cameraLimit, 8);

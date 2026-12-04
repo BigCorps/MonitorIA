@@ -83,8 +83,9 @@ function valid(rect: MosaicRect, size: Raster) {
   return bounds.width >= minimumTileWidth && bounds.height >= minimumTileHeight;
 }
 
-export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginReview, onSave }: {
+export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginReview, onImageAvailability, onSave }: {
   image: string; limit: number; draft: MosaicDraft | null; disabled: boolean; needsOriginReview?: boolean;
+  onImageAvailability?(source: string, available: boolean): void;
   onSave(tiles: MosaicArea[], confirmedSource: boolean): void;
 }) {
   const [config, setConfig] = useState<Selection>(() => ({ areas: draft?.tiles ?? [], selected: new Set(draft?.tiles.map(({ id }) => id)) }));
@@ -92,7 +93,8 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
   const [zoom, setZoom] = useState(1);
   const [raster, setRaster] = useState<Raster | null>(null);
   const [loaded, setLoaded] = useState("");
-  const [unavailable, setUnavailable] = useState(false);
+  const [failedImage, setFailedImage] = useState("");
+  const unavailable = !!image && failedImage === image;
   const [attempt, setAttempt] = useState(0);
   const [warning, setWarning] = useState("");
   const [proposal, setProposal] = useState<MosaicRect[] | null>(null);
@@ -111,7 +113,7 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
     return () => window.clearTimeout(timer);
   }, [unavailable, attempt]);
 
-  const ready = loaded === image && !unavailable && !!raster;
+  const ready = !!image && loaded === image && !unavailable && !!raster;
   const confirmed = !!image && confirmedImage === image;
   const editing = ready && !disabled && !aspectChanged && (!needsOriginReview || confirmed);
   const active = config.areas.find(({ id }) => id === activeId);
@@ -151,8 +153,9 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
       setAspectChanged(true);
     }
     setLoaded(image);
-    setUnavailable(false);
+    setFailedImage("");
     setRaster(nextRaster);
+    onImageAvailability?.(image, true);
     if (!initialDetection.current) {
       initialDetection.current = true;
       if (!config.areas.length) {
@@ -230,8 +233,9 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
   const crop = focusArea && raster && valid(focusArea.rect, raster) ? mosaicCropBounds(focusArea.rect, raster.width, raster.height) : null;
 
   return <>
-    <div className={styles.selectionToolbar}>
-      <p role="status">{ready ? <><strong>Imagem recebida</strong><span> · {picked.length} de {limit} selecionadas</span></> : "Carregando a imagem das câmeras…"}</p>
+    {image && <><div className={styles.selectionToolbar}>
+      <p role="status">{ready ? <><strong>Imagem recebida</strong><span> · {picked.length} de {limit} selecionadas</span></> :
+        unavailable ? "A imagem anterior expirou ou ficou indisponível." : "Carregando a imagem das câmeras…"}</p>
       <div className={styles.editorTools}>
         <button className={styles.secondary} type="button" disabled={!editing}
           onClick={() => { try { if (picture.current) suggest(detect(picture.current)); } catch { setWarning("Não foi possível localizar os quadros."); } }}>Detectar quadros</button>
@@ -265,9 +269,12 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
         style={{ width: `${zoom * 100}%` }}
         onPointerDown={(event) => begin(event, "draw")} onPointerMove={move} onPointerUp={(event) => finish(event)}
         onPointerCancel={(event) => finish(event, true)} onLostPointerCapture={(event) => finish(event, true)}>
-        {unavailable && <p role="status">A imagem anterior ficou indisponível. Solicite uma nova prévia.</p>}
-        <img key={attempt} ref={picture} src={image || undefined} alt="Imagem da janela das câmeras" draggable={false}
-          onLoad={(event) => load(event.currentTarget)} onError={() => setUnavailable(true)} />
+        <img key={`${image}:${attempt}`} ref={picture} src={image} alt="Imagem da janela das câmeras" draggable={false}
+          style={{ visibility: unavailable ? "hidden" : undefined }}
+          onLoad={(event) => load(event.currentTarget)} onError={() => {
+            setFailedImage(image);
+            onImageAvailability?.(image, false);
+          }} />
         {ready && display.map((area, index) => {
           const focused = area.id === activeId;
           return <div key={area.id} className={styles.editorBox} data-focused={focused}
@@ -284,9 +291,9 @@ export function MosaicFrameEditor({ image, limit, draft, disabled, needsOriginRe
           </div>;
         })}
       </div>
-    </div>
+    </div></>}
     {warning && <p className={styles.notice} role="alert">{warning}</p>}
-    {active && <div className={styles.frameDetails}>
+    {ready && active && <div className={styles.frameDetails}>
       {crop && raster && <div className={styles.crop} style={{ aspectRatio: crop.width / crop.height }}>
         <img src={image} alt="Prévia do recorte selecionado" draggable={false} style={{ width: raster.width * 100 / crop.width + "%",
           left: -crop.x * 100 / crop.width + "%", top: -crop.y * 100 / crop.height + "%" }} />
