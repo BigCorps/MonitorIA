@@ -5,8 +5,17 @@ $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) { throw '64-bit Windows PowerShell required.' }
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    $sdk = (& dotnet --version)
-    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.0\.') { throw 'Stable .NET 10 SDK required.' }
+    if($env:DOTNET_ROOT){
+        $hostExe=Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+        if(-not(Test-Path -LiteralPath $hostExe -PathType Leaf)){throw 'DOTNET_ROOT host missing.'}
+        $env:PATH="$env:DOTNET_ROOT;$env:PATH"
+    }
+    $env:DOTNET_NOLOGO='1'
+    $versions=@(& dotnet --version)
+    $versionExit=$LASTEXITCODE
+    $sdk=@($versions | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^10\.0\.\d+$'})
+    if($versionExit -ne 0 -or $sdk.Count -ne 1){throw "Stable .NET 10 SDK required: $($versions -join ' | ')"}
+    $sdk=$sdk[0]
     $commit = (& git rev-parse HEAD)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify source commit.' }
     $dirty = @(& git status --porcelain --untracked-files=no)

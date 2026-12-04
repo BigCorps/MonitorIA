@@ -79,7 +79,31 @@ foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-
     if((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath (Join-Path $app 'Protect.exe'))){throw 'Uninstall left application registration or payload.'}
     if((Get-Content -LiteralPath $keep -Raw) -ne 'preserve-customer-data'){throw 'Customer data was modified.'}
     Write-Host "PASS: $name silent install, per-user registration, payload hash, shortcut, explicit opening and data-preserving uninstall."
-    Remove-Item -LiteralPath $keep
+    # Simulate retained data after normal legacy/native uninstall.
+    # No real credentials, no adoption click or network request.
+    for($i=0;$i -lt 30 -and (Test-Path -LiteralPath $app);$i++){Start-Sleep -Milliseconds 200}
+    if(Test-Path -LiteralPath $app){[IO.Directory]::Delete($app,$false)}
+    $id=[Guid]::NewGuid().ToString('D')
+    $site=[Guid]::NewGuid().ToString('D')
+    $pair=Join-Path $data 'commercial-pairing.json'
+    $pin=Join-Path $data 'commercial-site.json'
+    $inventory=Join-Path $data 'devices.json'
+    $utf8=New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($pair,(@{api='https://monitoria.cam/api/protect/installation';installationId=$id;encrypted='abcd'} | ConvertTo-Json -Compress),$utf8)
+    [IO.File]::WriteAllText($pin,('"' + $site + '"'),$utf8)
+    [IO.File]::WriteAllText($inventory,'{"devices":[]}',$utf8)
+    $retained=@{}
+    foreach($file in @($pair,$pin,$inventory,$keep)){$retained[$file]=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
+    if((Invoke-Setup $setup $flags) -ne 0){throw 'Retained binding install failed.'}
+    Assert-NoStartup
+    if((Invoke-Setup (Join-Path $app 'unins000.exe') @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')) -ne 0){throw 'Retained binding uninstall failed.'}
+    Assert-NoStartup
+    foreach($file in $retained.Keys){
+        if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $retained[$file]){throw 'Retained binding data changed.'}
+    }
+    if((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $uninstallKey)){throw 'Reinstall left registration after uninstall.'}
+    Write-Host "PASS: $name retained-binding reinstall/uninstall preserves synthetic files byte-for-byte."
+    foreach($file in @($pair,$pin,$inventory,$keep)){Remove-Item -LiteralPath $file}
     foreach($lock in @('monitor.lock','native-supervisor.lock')){
         $file=Join-Path $data $lock
         if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}

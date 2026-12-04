@@ -46,10 +46,10 @@ jobs:
           & ./protect/pilot/qa/Test-WindowsPackage.ps1 -Setup $candidate -PreviousSetup $previous
 
   native-windows:
-    name: Protect 1.1.0 - compile and synthetic parity
+    name: Protect 1.1.0 - native and unsigned package qualification
     if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store'
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         shell: powershell
@@ -71,9 +71,29 @@ jobs:
         run: |
           & ./protect/native/Test-NativeGate.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Native gate failed' }
+      - name: Prepare isolated unsigned build
+        run: |
+          $env:DOTNET_NOLOGO = '1'
+          $path = Join-Path ([IO.Path]::GetTempPath()) ("protect-native-" + [Guid]::NewGuid().ToString('N'))
+          Add-Content $env:GITHUB_ENV "PROTECT_QA_BUILD=$path"
+          & ./protect/native/Build-UnsignedPayload.ps1 -OutputDirectory $path
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned payload failed.' }
+      - name: Verify Inno compiler and generate both unsigned installers
+        run: |
+          $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+          $iscc = @((Join-Path $pf86 'Inno Setup 6\ISCC.exe'),(Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $iscc) { throw 'Inno Setup 6 not available on the Windows runner. Inspect the runner image before adding a dependency.' }
+          Write-Host "Inno compiler: $iscc"
+          Write-Host "Version: $((Get-Item -LiteralPath $iscc).VersionInfo.FileVersion)"
+          & ./protect/native/Build-UnsignedInstallers.ps1 -BuildDirectory $env:PROTECT_QA_BUILD
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned installer build failed.' }
+      - name: Test both unsigned packages on isolated runner
+        run: |
+          & ./protect/native/Test-UnsignedInstallers.ps1 -BuildDirectory $env:PROTECT_QA_BUILD
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned package QA failed.' }
       - name: Report validation scope
         if: always()
         run: |
           Add-Content $env:GITHUB_STEP_SUMMARY "### Protect 1.1.0 native qualification"
           Add-Content $env:GITHUB_STEP_SUMMARY "Commit: $env:GITHUB_SHA"
-          Add-Content $env:GITHUB_STEP_SUMMARY "Scope: compilation, legacy parity, synthetic core, DPAPI and IPC tests. No real account, production calls, signature, installer, artifact or release. Windows field QA and Store certification are separate gates."
+          Add-Content $env:GITHUB_STEP_SUMMARY "Scope: native compilation, synthetic parity and Windows IPC/lifetime, shared self-contained unsigned payload, dual installer build and synthetic package QA. See individual step outcomes. No real account, production calls, signatures, artifact upload or release. Real upgrade/rollback, non-admin and field QA, and Store certification remain separate."
