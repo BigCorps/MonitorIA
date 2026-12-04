@@ -57,9 +57,10 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.x'
+          global-json-file: protect/native/global.json
       - name: Validate exact checked out commit and Windows environment
         run: |
           $head = git rev-parse HEAD
