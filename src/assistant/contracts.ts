@@ -108,6 +108,8 @@ export type AssistantChartSpec = z.infer<
 export type AssistantUsage = {
   inputTokens: number;
   cachedInputTokens: number;
+  cacheWriteTokens?: number;
+  cacheWrite12hTokens?: number;
   outputTokens: number;
   reasoningTokens: number;
   totalTokens: number;

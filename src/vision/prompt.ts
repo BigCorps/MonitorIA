@@ -303,7 +303,7 @@ export function buildVisionEventContext(
         id: input.eventId,
         startedAt: input.startedAt,
         endedAt: input.endedAt,
-        localMetrics: input.localMetrics,
+        localMetrics: Object.fromEntries(Object.entries(input.localMetrics).filter(([key]) => !["evidenceBytes", "evidenceByteSize", "evidenceBudgetBytes", "evidenceTotalBytes", "evidenceFrameBytes", "evidenceUploadBytes", "evidencePayloadBytes", "evidenceFrameByteSizes"].includes(key))),
       },
       recentOperationalContext:
         (input.recentOperationalContext ?? []).filter((event) =>

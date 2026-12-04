@@ -86,6 +86,9 @@ export interface AnalyzeCameraProfileInput {
 export interface VisionUsage {
   inputTokens: number;
   cachedInputTokens: number;
+  /** Cache writes are already included in inputTokens, not cached reads. */
+  cacheWriteTokens?: number;
+  cacheWrite12hTokens?: number;
   outputTokens: number;
   reasoningTokens: number;
   totalTokens: number;

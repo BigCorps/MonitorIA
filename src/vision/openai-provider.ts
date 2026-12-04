@@ -73,7 +73,7 @@ function responseUsage(
   usage:
     | {
         input_tokens?: number;
-        input_tokens_details?: { cached_tokens?: number };
+        input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number; cache_write_tokens_details?: { ttl_30m_tokens?: number; ttl_12h_tokens?: number } };
         output_tokens?: number;
         output_tokens_details?: { reasoning_tokens?: number };
         total_tokens?: number;
@@ -84,6 +84,8 @@ function responseUsage(
   return {
     inputTokens: usage?.input_tokens ?? 0,
     cachedInputTokens: usage?.input_tokens_details?.cached_tokens ?? 0,
+    cacheWriteTokens: usage?.input_tokens_details?.cache_write_tokens ?? ((usage?.input_tokens_details?.cache_write_tokens_details?.ttl_30m_tokens ?? 0) + (usage?.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0)),
+    cacheWrite12hTokens: usage?.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0,
     outputTokens: usage?.output_tokens ?? 0,
     reasoningTokens: usage?.output_tokens_details?.reasoning_tokens ?? 0,
     totalTokens: usage?.total_tokens ?? 0,
@@ -94,6 +96,8 @@ function addUsage(left: VisionUsage, right: VisionUsage): VisionUsage {
   return {
     inputTokens: left.inputTokens + right.inputTokens,
     cachedInputTokens: left.cachedInputTokens + right.cachedInputTokens,
+    cacheWriteTokens: (left.cacheWriteTokens ?? 0) + (right.cacheWriteTokens ?? 0),
+    cacheWrite12hTokens: (left.cacheWrite12hTokens ?? 0) + (right.cacheWrite12hTokens ?? 0),
     outputTokens: left.outputTokens + right.outputTokens,
     reasoningTokens: left.reasoningTokens + right.reasoningTokens,
     totalTokens: left.totalTokens + right.totalTokens,

@@ -215,7 +215,9 @@ export async function analyzeEventThroughGateway(
     // analyze the existing start/peak/end frames in a single model call.
     // The temporal evidence gate will abstain when fewer frames exist.
     analysisMode: viaNorteGesturePilot ? "detailed" : execution.mode,
-    frames: viaNorteGesturePilot || postoEmerson
+    frames: postoEmerson && execution.maximumFrames >= 4 && input.frames.length === 4
+      ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
+      : viaNorteGesturePilot || postoEmerson
       ? selectViaNorteTemporalFrames(input.frames)
       : markerFrames.length >= 2 ? markerFrames.filter((frame) =>
           frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
