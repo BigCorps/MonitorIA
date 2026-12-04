@@ -285,6 +285,7 @@ void PollCapture() {
             pending_since = 0;
             staging = nullptr;
             ClearPreview(true);
+            if (IsIconic(target)) editor_stream.ReportInterruption(3);
             SetWindowTextW(status_label, L"Janela temporariamente oculta. Restaure-a para continuar.");
         }
         return;
@@ -331,6 +332,7 @@ void PollCapture() {
                 frame = nullptr;
             } else if (received.Width != expected.Width || received.Height != expected.Height) {
                 stage = L"FramePool.Recreate";
+                editor_stream.ReportInterruption(6);
                 frame = nullptr; // No frame or surface is retained across Recreate.
                 pending_since = 0;
                 staging = nullptr;
@@ -624,6 +626,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             wparam == WTS_CONSOLE_DISCONNECT || wparam == WTS_REMOTE_DISCONNECT) {
             session_available = false;
             if (target) RecordFailure(L"session.unavailable", E_ABORT);
+            editor_stream.ReportInterruption(4);
             StopCapture(L"Sessão do Windows indisponível. Autorize uma nova prévia.");
         } else if (wparam == WTS_SESSION_UNLOCK || wparam == WTS_CONSOLE_CONNECT || wparam == WTS_REMOTE_CONNECT) {
             session_available = true;
@@ -653,6 +656,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
     case capture_closed:
         if (wparam == capture_generation) {
             RecordFailure(L"GraphicsCaptureItem.Closed", E_HANDLE);
+            editor_stream.ReportInterruption(5);
             StopCapture(L"A janela autorizada foi fechada. Autorize uma nova prévia.");
         }
         return 0;

@@ -37,7 +37,7 @@ async function readAddress(stream: NodeJS.ReadableStream, pattern: RegExp) {
 }
 
 export async function withSimulatorBrowser<T>(run: (capture: {
-  open: (group: number, layout: string, dense?: boolean) => Promise<void>;
+  open: (group: number, layout: string, dense?: boolean, resolution?: number) => Promise<void>;
   take: (time: number) => Promise<SimulatorFrame>;
   swap: () => Promise<void>;
   loseSignal: (lost: boolean, dense?: boolean) => Promise<void>;
@@ -95,8 +95,9 @@ export async function withSimulatorBrowser<T>(run: (capture: {
       return (await execute<{ result: { value: T } }>("Runtime.evaluate", { expression, returnByValue: true })).result.value;
     }
     return await run({
-      open: async (group, layout, dense) => {
+      open: async (group, layout, dense, resolution) => {
         const query = new URLSearchParams({ validation: "1", group: String(group), layout, scenario: dense ? "busy" : "barrier" });
+        if (resolution) query.set("resolution",String(resolution));
         await execute("Page.navigate", { url: origin + "/?" + query });
         for (let attempt = 0; attempt < 40; attempt++) {
           if (await evaluate<boolean>(`location.search === ${JSON.stringify("?" + query)} && !!window.takeMosaicValidationFrame`)) return;

@@ -30,6 +30,7 @@ type Config = {
     peakMotionPercent: number; framesObserved: number;
     evidence: Awaited<ReturnType<MosaicEvidenceRenderer["render"]>>;
   }, signal: AbortSignal) => Promise<void>;
+  analysisSize?: { width: number; height: number };
   hasMediaCapacity?: () => Promise<boolean>;
   onSegment?: (items: readonly Parameters<Config["onEvidence"]>[0][], signal: AbortSignal, confirmConsent: () => Promise<boolean>) => Promise<void>;
 };
@@ -56,7 +57,7 @@ export class MosaicMonitoringWindow {
   private readonly consent = new AbortController();
 
   private constructor(private readonly config: Config, private readonly recording: MosaicRecordingBuffer) {
-    this.frames = new MosaicFrameMonitor(config.layout, config.ignored, undefined, config.mode);
+    this.frames = new MosaicFrameMonitor({ ...config.layout, ...config.analysisSize }, config.ignored, undefined, config.mode);
   }
 
   static async open(config: Config) {
@@ -107,10 +108,11 @@ export class MosaicMonitoringWindow {
       // Snapshot the same exact bytes for motion verification and eventual recording.
       const jpeg = ready ? Buffer.from(source) : null;
       const frame = structuredClone(metadata);
-      const luma = jpeg ? await this.config.decodeLuma(jpeg, width, height) : new Uint8Array();
+      const raster = this.config.analysisSize ?? { width, height };
+      const luma = jpeg ? await this.config.decodeLuma(jpeg, raster.width, raster.height) : new Uint8Array();
       this.consent.signal.throwIfAborted();
       if (epoch !== this.coverageEpoch) return [];
-      const samples = this.frames.accept({ ...frame, luma }, now);
+      const samples = this.frames.accept({ ...frame, ...raster, luma }, now);
       this.lastSamples = samples;
       if (ready) this.lastFrameAt = capturedAtMs;
       if (!jpeg || !samples.some((sample) => sample.status === "available")) {
@@ -181,6 +183,8 @@ export class MosaicMonitoringWindow {
       this.worker = undefined;
     })();
   }
+
+  get rendering() { return this.worker !== undefined; }
 
   async drain() {
     await this.worker;

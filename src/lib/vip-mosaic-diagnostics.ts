@@ -17,6 +17,7 @@ const diagnosticReport = z.object({
     anchorDistance: distance, competitorDistance: distance, temporalDistance: distance,
     consecutiveUnverified: count, reason: tileReason.nullable(),
   }).strict()).optional(),
+  resolutions: z.record(id, z.object({ width: z.number().int().min(2).max(3840), height: z.number().int().min(2).max(2160) }).strict()).optional(),
   gpu: z.enum(["hardware", "warp", "unknown"]),
   received: count, processed: count, dropped: count,
   lastFrameAgeMs: count.nullable(), segmentsStarted: count, segmentsCompleted: count,
@@ -59,7 +60,7 @@ export async function receiveVipMosaicDiagnostics(request: Request, backend: Bac
     if (!report.success || new Set(report.data.cameraSamples.map(({ cameraId }) => cameraId)).size !== report.data.cameraSamples.length) return reply(400);
     const scope = await backend.authorize(proof, report.data.groupId, report.data.revision);
     if (!scope || [...report.data.cameraSamples.map(({ cameraId }) => cameraId),
-      ...Object.keys(report.data.tileSuspensionReasons ?? {}), ...Object.keys(report.data.tileMetrics ?? {})]
+      ...Object.keys(report.data.tileSuspensionReasons ?? {}), ...Object.keys(report.data.tileMetrics ?? {}), ...Object.keys(report.data.resolutions ?? {})]
       .some((cameraId) => !scope.cameraIds.includes(cameraId))) return reply(403);
     return reply(await backend.record(scope.organizationId, report.data) ? 200 : 503);
   } catch {

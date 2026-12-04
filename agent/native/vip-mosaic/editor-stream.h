@@ -87,6 +87,12 @@ public:
         if (!WriteAll(control_, notice, sizeof(notice))) control_ = nullptr;
     }
 
+    void ReportInterruption(std::uint32_t reason) {
+        if (!control_ || reason < 3 || reason > 6) return;
+        const std::uint32_t notice[]{0, reason};
+        if (!WriteAll(control_, notice, sizeof(notice))) control_ = nullptr;
+    }
+
     // Called from the window thread after processing pending capture state.
     // A fence request can only be sent by the parent after reading the pixels.
     void CheckAuthorization(bool active) {
@@ -114,7 +120,12 @@ public:
 
     void Offer(std::vector<std::uint8_t> const& bgra, int width, int height, std::uint64_t now, std::uint64_t captured_at_ms) {
         if (!writer_.joinable() || (last_frame_ && now - last_frame_ < 500)) return;
-        const double ratio = std::min({1.0, 960.0 / width, 540.0 / height});
+        wchar_t advanced[2]{};
+        const bool high_resolution = GetEnvironmentVariableW(L"MONITORIA_VIP_CAPTURE_4K",advanced,2)==1 && advanced[0]==L'1';
+        const double max_width = high_resolution ? 3840.0 : 1920.0;
+        const double max_height = high_resolution ? 2160.0 : 1080.0;
+        const double ratio = captured_at_ms ? std::min({1.0, max_width / width, max_height / height})
+            : std::min({1.0, 960.0 / width, 540.0 / height});
         Packet packet;
         packet.width = static_cast<std::uint32_t>(std::max(1, int(width * ratio)));
         packet.height = static_cast<std::uint32_t>(std::max(1, int(height * ratio)));
@@ -179,9 +190,9 @@ private:
                 }
             }
             // MVP1 clears the authorized frame, MVP2 checks the parent on
-            // static windows, MVP3 includes sequence and capture time.
+            // static windows, MVP6 includes sequence and an evidence-sized raster.
             const std::uint32_t header[] = {
-                heartbeat ? 0x3250564du : reset == 2 ? 0x3450564du : packet.captured_at_ms ? 0x3350564du : 0x3150564du,
+                heartbeat ? 0x3250564du : reset == 2 ? 0x3450564du : packet.captured_at_ms ? 0x3650564du : 0x3150564du,
                 packet.width, packet.height
             };
             const bool written = WriteAll(pipe, header, static_cast<DWORD>(sizeof(header))) &&

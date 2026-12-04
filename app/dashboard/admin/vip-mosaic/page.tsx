@@ -20,7 +20,7 @@ export default async function VipMosaicAdminPage() {
     .order("starts_at", { ascending: false }).limit(100);
   const pilots = data ?? [];
   const managed = await db.from("vip_mosaic_managed_policies")
-    .select("organization_id,revision,agent_id,mode,state,camera_limit,group_camera_limit,group_limit,duration_minutes,budget_usd,window_start,window_end");
+    .select("organization_id,revision,agent_id,mode,state,camera_limit,group_camera_limit,group_limit,duration_minutes,health_grace_seconds,budget_usd,window_start,window_end");
   const policies = new Map((managed.data ?? []).map((row) => [String(row.organization_id), row as MosaicCapacityFields]));
   const evidenceEnabled = process.env.MONITORIA_VIP_MOSAIC_EVIDENCE_ENABLED === "true";
   const evidence = evidenceEnabled && pilots.length
@@ -85,7 +85,7 @@ export default async function VipMosaicAdminPage() {
           const defaults = policies.get(organization) ?? {
             revision: "", agent_id: null, mode: "homologation", state: "draft",
             camera_limit: Math.min(6, pilot.camera_limit), group_camera_limit: Math.min(6, pilot.camera_limit),
-            group_limit: 1, duration_minutes: 60, budget_usd: Number(pilot.budget_usd),
+            group_limit: 1, duration_minutes: 60, health_grace_seconds: 60, budget_usd: Number(pilot.budget_usd),
             window_start: pilot.starts_at, window_end: pilot.ends_at,
           };
           return <VipMosaicCapacityForm key={defaults.revision || organization} organization={organization} defaults={defaults} />;
@@ -95,16 +95,17 @@ export default async function VipMosaicAdminPage() {
         <h2>Diagnóstico por grupo</h2>
         {groupDiagnostics?.error && <p role="alert">Os diagnósticos estão indisponíveis.</p>}
         {groupDiagnostics?.data?.map((item) => {
-          const report = item.report as { version?: string; cameraSamples?: { cameraId: string; status: string; motionPercent: number }[] };
+          const report = item.report as { version?: string; resolutions?: Record<string, { width: number; height: number }>; cameraSamples?: { cameraId: string; status: string; motionPercent: number }[] };
           const group = item.group as unknown as { revision: string };
           if (!report.cameraSamples?.length || item.revision !== group.revision) return null;
-          const status: Record<string, string> = { available: "Disponível", black: "Sem sinal", stale: "Imagem parada",
+          const status: Record<string, string> = { available: "Disponível", black: "Sem sinal", stale: "Imagem sem atualização",
             unverified: "Identidade incerta", layout_changed: "Quadro alterado" };
           return <details key={item.group_id}>
             <summary>{item.group_id} · {report.cameraSamples.length} câmeras · {report.version}</summary>
             <p>Recebido em {new Date(item.received_at).toLocaleString("pt-BR", { timeZone: "UTC" })} UTC</p>
             <ul>{report.cameraSamples.map((camera) => <li key={camera.cameraId}>
               {camera.cameraId} · {status[camera.status] ?? camera.status} · {camera.motionPercent.toLocaleString("pt-BR")}%
+              {report.resolutions?.[camera.cameraId] && ` · ${report.resolutions[camera.cameraId]!.width} × ${report.resolutions[camera.cameraId]!.height} px`}
             </li>)}</ul>
           </details>;
         })}

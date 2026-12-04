@@ -13,7 +13,7 @@ const rawGroup = Number(input.get("group") ?? 1);
 const group = [1, 2, 3].includes(rawGroup) ? rawGroup : 1;
 const preset = input.get("layout");
 layout.value = preset && (preset === "main" || Object.hasOwn(mosaicPresets, preset)) ? preset : "4x6";
-if (input.get("resolution") === "2160") resolution.value = "2160";
+if ([...resolution.options].some((option) => option.value === input.get("resolution"))) resolution.value = input.get("resolution")!;
 if ([...scenario.options].some((option) => option.value === input.get("scenario"))) scenario.value = input.get("scenario")!;
 document.title = `MonitorIA VIP · Simulador · Grupo ${group}`;
 

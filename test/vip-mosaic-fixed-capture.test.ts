@@ -3,6 +3,8 @@ import test from "node:test";
 import { verifyStartReference } from "../agent/src/vip-mosaic/desktop-monitor";
 import { openAuthorizedFixedMosaic } from "../agent/src/vip-mosaic/fixed-mosaic";
 import { gridRects, type MosaicWindow } from "../agent/src/vip-mosaic/layout";
+import { randomUUID } from "node:crypto";
+import { retainedSetupSourcesMatch } from "../agent/src/vip-mosaic/setup-map";
 import { MosaicFrameMonitor } from "../agent/src/vip-mosaic/frames";
 
 const width = 360, height = 120;
@@ -184,4 +186,15 @@ test("a whole-mosaic blackout with no evidence of a channel swap resumes on veri
   assert.equal(fixed.state().reconfirm, false);
   assert.equal(fixed.state().tileMetrics["0"]?.reason, "insufficient_texture");
   assert.deepEqual(Object.values((await fixed.assess(reference, signal)).tiles), ["consistent", "consistent", "consistent"]);
+});
+
+test("a nova prévia no mesmo DVR não autoriza reutilizar IDs depois da troca de canais", async () => {
+  const previous = { groupId: randomUUID(), revision: randomUUID(), source: randomUUID(), previewId: randomUUID(), width,height,
+    tiles: layout.tiles.map(({rect}) => ({id:randomUUID(),name:"Câmera",context:"",rect})) };
+  const proposed = { ...previous, revision:randomUUID(), previewId:randomUUID() };
+  const reference = frame([0,1,2]);
+  const current = { ...frame([0,1,2],20), generation:2,epoch:1 };
+  assert.equal(await retainedSetupSourcesMatch(previous,reference.data,proposed,current,AbortSignal.timeout(1000)),true);
+  assert.equal(await retainedSetupSourcesMatch(previous,reference.data,proposed,
+    { ...frame([1,0,2]), generation:2,epoch:1 },AbortSignal.timeout(1000)),false);
 });

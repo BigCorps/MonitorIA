@@ -13,6 +13,7 @@ export const AVISO_KINDS = [
   { code: "queue_excessive", label: "Fila acima do esperado", source: "intelligent" },
   { code: "pdv_item_difference", label: "Possível diferença entre produtos observados e registrados no caixa", source: "intelligent" },
   { code: "camera_offline", label: "Câmera desconectada", source: "operational" },
+  { code: "vip_mosaic_recovered", label: "O monitoramento do Mosaico foi retomado", source: "operational" },
   { code: "agent_offline", label: "Computador desconectado", source: "operational" },
   { code: "storage_pressure", label: "Espaço de armazenamento reduzido", source: "operational" },
   { code: "clip_failing", label: "Gravação indisponível", source: "operational" },
@@ -31,6 +32,8 @@ export const AvisoRuleInput = z.object({
 }).superRefine((v,ctx) => {
   if (v.alertCode === "probable_child" && v.channel === "sms")
     ctx.addIssue({code:"custom",path:["channel"],message:"Este aviso está disponível por Push ou WhatsApp."});
+  if (v.alertCode === "vip_mosaic_recovered" && (v.channel !== "push" || v.cameraId !== "all"))
+    ctx.addIssue({code:"custom",path:["channel"],message:"O aviso de retomada do Mosaico usa notificações nos aparelhos e cobre a instalação."});
   if (v.channel === "push" && v.monthlyCreditLimit !== 0)
     ctx.addIssue({code:"custom",path:["monthlyCreditLimit"],message:"Push é gratuito e não usa créditos."});
 });

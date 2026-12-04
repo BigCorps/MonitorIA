@@ -37,6 +37,9 @@ const modes = process.argv.slice(3);
 const paid = modes[0] === "--paid-calls";
 const homologation = process.env.MONITORIA_VIP_GATE5_HOMOLOGATION === "1";
 const split = process.env.MONITORIA_VIP_GATE5_SPLIT === "1";
+const heightRequested = Number(process.env.MONITORIA_VIP_EVIDENCE_RASTER ?? 540);
+assert.ok([540,1080,1440,2160].includes(heightRequested));
+const autonomous = process.env.MONITORIA_VIP_GATE6 === "1";
 const dense = process.env.MONITORIA_VIP_GATE5_DENSE === "1";
 assert.ok(!split || count === "64");
 const windows = split ? ["4x8", "4x8"] : presets[count];
@@ -121,7 +124,7 @@ function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
       });
       if (altered) data[0] = data[0]! ^ 1;
       const header = Buffer.alloc(24);
-      header.writeUInt32LE(0x3350564d, 0);
+      header.writeUInt32LE(width > 960 || height > 540 ? 0x3650564d : 0x3350564d, 0);
       header.writeUInt32LE(width, 4);
       header.writeUInt32LE(height, 8);
       header.writeUInt32LE(id, 12);
@@ -174,19 +177,20 @@ try {
 
   await withSimulatorBrowser(async ({ open, take, swap, loseSignal }) => {
     for (const [index, preset] of windows.entries()) {
-      await open(index + 1, preset, dense);
+      await open(index + 1, preset, dense, heightRequested > 540 ? heightRequested : undefined);
       const approval = await take(3);
-      if (!split && count === "64") setupImage = Buffer.from(approval.jpeg,"base64");
+      if (heightRequested === 540 && !split && (count === "64" || autonomous)) setupImage = Buffer.from(approval.jpeg,"base64");
       const { windowId, groupId, revision, assignments: tiles } = approval;
-      const { width, height } = { width: 960, height: 540 };
+      const { width, height } = { width: Math.round(heightRequested*16/9), height: heightRequested };
       const layout: MosaicWindow = { windowId, groupId, revision, width, height, tiles };
       layouts.push(layout);
       const start = Date.now() - 10_000;
       const end = start + 8 * MOSAIC_SAMPLE_MS;
       const monitor = await MosaicMonitoringWindow.open({
         layout, renderer, storage: { root, restricted: true }, minimumMotionPercent: 3,
+        analysisSize: {width: 960, height: 540},
         async decodeLuma(jpeg, width, height) {
-          const luma = await sharp(jpeg, { limitInputPixels: 2_073_600 })
+          const luma = await sharp(jpeg, { limitInputPixels: 3840*2160 }).resize(width,height,{fit:"fill"})
             .toColourspace("b-w").raw().toBuffer({ resolveWithObject: true });
           assert.equal(luma.info.channels, 1);
           assert.equal(luma.info.width, width);
@@ -204,7 +208,7 @@ try {
             const label = (["start", "peak", "end"] as const)[index]!;
             const file = path.join(root, event.eventId + "-" + label + ".jpg");
             const info = await sharp(jpeg).extract({ left: crop.x, top: crop.y, width: crop.width, height: crop.height })
-              .resize({ width: 480, withoutEnlargement: true }).jpeg().toFile(file);
+              .jpeg({quality:72}).toFile(file);
             return { label, frame: { path: file, width: info.width, height: info.height,
               byteSize: info.size, capturedAt: new Date(capturedAtMs).toISOString() } };
           }));
@@ -275,7 +279,7 @@ try {
   const ledgerDirectory = paid ? await mkdtemp(path.join(tmpdir(), "monitoria-vip-usage-")) : undefined;
   if (ledgerDirectory) console.error(`Registro local de reservas e recibos em ${ledgerDirectory}`);
   db = await openValidationLedger({
-    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory, publication: true, managed: true, homologation, setupImage,
+    layouts, cameraLimit: Number(count), callCap: paid ? callCap : 8, ledgerDirectory, publication: true, managed: true, homologation, setupImage, autonomous, legacy: process.env.MONITORIA_VIP_GATE6_LEGACY === "1",
     prepare: (options) => async (batch) => {
       const invoke = paid ? await createMosaicVisionPreparer(options)(batch) : async () => {
         const first = batch[0]!;
@@ -439,10 +443,12 @@ try {
       return sum;
     }, {}),
     elapsedMs: Math.round(performance.now() - benchmarkStarted), harnessCpuUs: process.cpuUsage(cpuStarted),
+    raster: { width: layouts[0]?.width, height: heightRequested },
+    crop: mosaicEvidenceCrop(layouts[0]!.tiles[0]!.rect,layouts[0]!.width,heightRequested),
     capturedFrames, segmentsCompleted, outageChecks, cameraSignalChecks, localEvidenceBytes, evidenceBytes, diagnosticBytes,
     frameProcessingP95Ms: Math.round(frameCosts.sort((a, b) => a - b)[Math.ceil(frameCosts.length * 0.95) - 1] ?? 0),
     harnessMaxRssKiB: process.resourceUsage().maxRSS,
-    setupMap: db.mapEvidence, ledger, receipts: receiptRows }, null, 2));
+    setupMap: db.mapEvidence, autonomous: db.autoEvidence, ledger, receipts: receiptRows }, null, 2));
 } finally {
   await db?.close();
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

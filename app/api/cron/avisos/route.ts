@@ -25,6 +25,12 @@ export async function GET(request:NextRequest){
   try { return response({ok:true,...await runProtectAlertCycle()}); }
   catch { return response({ok:false,error:"protect_preview_worker_unavailable"},503); }
  }
+ if(process.env.MONITORIA_VIP_MOSAIC_HEALTH_ENABLED==="true"){
+  try {
+   const health=await createAdminClient().rpc("evaluate_vip_mosaic_health");
+   if(health.error)console.warn("vip_mosaic_health_unavailable",{category:"internal_failure"});
+  }catch{console.warn("vip_mosaic_health_unavailable",{category:"internal_failure"});}
+ }
  // PDV notices only: publish the server-environment authorization before
  // any scan or send. Failure is non-fatal for every other notice kind and
  // fail-closed for PDV ones (the previous snapshot simply expires).

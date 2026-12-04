@@ -5,7 +5,14 @@ import { verifyInstallationSignature } from "./agent-installation-proof";
 import { readVipMosaicBody } from "./vip-mosaic-pairing";
 
 const id = z.string().uuid();
+const fraction = z.number().finite().min(0).max(1);
+const tile = z.object({ id, name: z.string().min(1).max(120), context: z.literal(""),
+  rect: z.object({ left: fraction, right: fraction, top: fraction, bottom: fraction }).strict()
+    .refine(({left,right,top,bottom}) => left<right && top<bottom) }).strict();
 const command = z.union([
+  z.object({ action: z.literal("legacy"), source: id, groupId: id, revision: id,
+    width: z.number().int().min(1).max(960), height: z.number().int().min(1).max(540), tiles: z.array(tile).min(1).max(64) }).strict(),
+  z.object({ action: z.literal("bind"), source: id, revision: id }).strict(),
   z.object({ action: z.literal("read"), source: id }).strict(),
   z.object({ action: z.literal("ack"), source: id, revision: id, result: z.literal("applied") }).strict(),
   z.object({ action: z.literal("ack"), source: id, revision: id, result: z.literal("rejected"), reason: z.enum(mapRejections) }).strict(),
@@ -24,7 +31,7 @@ export async function receiveVipMosaicSetupMap(request: Request, backend: {
   if (request.method !== "POST" || url.pathname !== VIP_MOSAIC_MAP_PATH || url.search || !proof || !id.safeParse(proof.agentId).success) return reply(401);
   try {
     const key = await backend.key(proof.agentId);
-    const bytes = key && await readVipMosaicBody(request, 2048);
+    const bytes = key && await readVipMosaicBody(request, 40_960);
     if (!key || !bytes || !verifyInstallationSignature({ expectedAgentId: key.agentId, expectedKeyId: key.keyId,
       publicKeyPem: key.publicKeyPem, method: "POST", pathAndQuery: url.pathname, body: bytes, proof })) return reply(401);
     // The runtime may continue before the RC.7 web experience is enabled.

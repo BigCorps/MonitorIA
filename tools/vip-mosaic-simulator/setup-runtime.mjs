@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { statfs } from "node:fs/promises";
 
-export function createMosaicSetupRuntime({ open, capture, operational, encode, mapSync, intervalMs = 10_000 }) {
+export function createMosaicSetupRuntime({ open, capture, operational, encode, mapSync, reconcile, intervalMs = 10_000 }) {
   const controller = new AbortController();
   let timer;
   let inFlight = false;
@@ -98,6 +98,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, m
       if (mapSync && !refresh && sent) {
         // Setup synchronization is independent from heartbeat availability.
         await mapSync.exchange(client, source.id, anchors, signal).catch(() => undefined);
+        await reconcile?.(client, signal).catch(() => undefined);
       }
       if (sent && !refresh) return;
       if (pending && (pending.preview.requestId !== reply.requestId ||

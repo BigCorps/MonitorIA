@@ -8,6 +8,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
+import { createMosaicAutonomousMonitor } from "./autonomous-monitor.mjs";
+import { validateSetupMapSource } from "../../agent/src/vip-mosaic/setup-map";
+import { startFixedMosaicDesktop } from "../../agent/src/vip-mosaic/desktop-monitor";
+import { encodeMosaicBgraJpeg } from "./local-capture.mjs";
 import { createMosaicMapSync } from "./setup-map-sync.mjs";
 import { receiveVipMosaicSetup } from "../../src/lib/vip-mosaic-setup-transport";
 import { receiveVipMosaicSetupMap } from "../../src/lib/vip-mosaic-setup-map-transport";
@@ -30,6 +34,11 @@ import { installMosaicPublicationFixture } from "../../test/support/vip-mosaic-p
 import { installMosaicCapacityFixture } from "../../test/support/vip-mosaic-capacity-db";
 import { receiveVipMosaicDiagnostics, VIP_MOSAIC_DIAGNOSTICS_PATH } from "../../src/lib/vip-mosaic-diagnostics";
 import { mosaicFixtureRpc } from "../../test/support/vip-mosaic-rpc";
+
+function createHashForTile(tile: number,row: number,column: number) {
+  const pattern = Math.imul(0x9e3779b9,tile+1) ^ Math.imul(row + 1,0x85ebca6b) ^ Math.imul(column + 1,0xc2b2ae35);
+  return (Math.imul(pattern ^ (pattern>>>16),0x45d9f3b) >>> 18)&1;
+}
 
 export function simulatorUuid(id: string) {
   const saved = createHash("sha256").update("monitoria-vip-simulator:" + id).digest("hex").slice(0, 32);
@@ -71,6 +80,8 @@ export async function openValidationLedger(input: {
   managed?: boolean;
   homologation?: boolean;
   setupImage?: Buffer;
+  autonomous?: boolean;
+  legacy?: boolean;
   prepare?: Parameters<typeof receiveVipMosaicEvidence>[1]["prepare"];
 }) {
   const db = await openLedgerDatabase(input.ledgerDirectory);
@@ -109,6 +120,7 @@ export async function openValidationLedger(input: {
   const session = randomUUID();
   const foreignSession = randomUUID();
   const otherOrganization = randomUUID();
+  let autoEvidence: { revision: string; group: string; recovered: boolean; observed: boolean; incident: boolean; edited: boolean; legacy: boolean; resumedPriorRevision: boolean } | null = null;
   let mapEvidence: { revision: string; tiles: number } | null = null;
   async function sqlResult<T>(sql: string, values: unknown[]) {
     try { return { data: (await db.query<{ value: T }>(sql, values)).rows[0]?.value ?? null, error: null }; }
@@ -129,6 +141,7 @@ export async function openValidationLedger(input: {
   const uploadPrefix = "/fixture-upload/";
   let corruptNextPhoto = false;
   let disconnectEvidence = false;
+  let failMapBind = false;
   const publication = {
     ...backendRpc, key,
     async ticket(asset: Asset) {
@@ -182,6 +195,11 @@ export async function openValidationLedger(input: {
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks);
+      if (failMapBind && target.pathname === VIP_MOSAIC_MAP_PATH && JSON.parse(body.toString()).action === "bind") {
+        failMapBind = false;
+        response.writeHead(503).end();
+        return;
+      }
       const proof = String(request.headers["x-monitoria-installation-proof"] ?? "");
       if (target.pathname === VIP_MOSAIC_GROUP_PATH) lastGroupProof.set(body.toString("utf8"), proof);
       if (target.pathname === VIP_MOSAIC_CONFIGURATION_PATH) configurationProof = proof;
@@ -276,6 +294,8 @@ export async function openValidationLedger(input: {
                             sqlResult<{ jpeg: string; previewId: string }>("select public.read_vip_mosaic_setup($1,$2,false,true) value",[agent,org]),
                           save: (org, p, dimensions) => rest ? rest.rpc("save_vip_mosaic_onboarding", { p_org: org, p_change: p, p_dimensions: dimensions }) :
                             sqlResult<boolean>("select public.save_vip_mosaic_onboarding($1,$2,$3) value",[org,p,dimensions]),
+                          activate: (org, revision) => rest ? rest.rpc("request_vip_mosaic_operation", { p_org: org, p_revision: revision }) :
+                            sqlResult<boolean>("select public.request_vip_mosaic_operation($1,$2) value",[org,revision]),
                           publish: (org, revision) => rest ? rest.rpc("publish_vip_mosaic_setup_map", { p_org: org, p_revision: revision }) :
                             sqlResult<boolean>("select public.publish_vip_mosaic_setup_map($1,$2) value",[org,revision]),
                         })
@@ -379,6 +399,20 @@ export async function openValidationLedger(input: {
       const { width, height } = layout;
       const image = await sharp(input.setupImage).resize(width,height).jpeg({ quality: 75 }).toBuffer();
       const data = await sharp(image).ensureAlpha().raw().toBuffer();
+      for (let i=0;i<data.length;i+=4) [data[i],data[i+2]]=[data[i+2]!,data[i]!];
+      if (input.autonomous) {
+        // Cameras have stable, distinct scene textures in this identity fixture.
+        for (const [i,{ rect }] of layout.tiles.entries()) {
+          const left=Math.ceil(rect.left*width), right=Math.floor(rect.right*width);
+          const top=Math.ceil(rect.top*height), bottom=Math.floor(rect.bottom*height);
+          for (let y=top;y<bottom;y++) for (let x=left;x<right;x++) {
+            const column=Math.floor((x-left)*8/(right-left)), row=Math.floor((y-top)*8/(bottom-top));
+            const code=createHashForTile(i,row,column);
+            const pixel=code ? 203 : 55;
+            data.fill(pixel,(y*width+x)*4,(y*width+x)*4+3);
+          }
+        }
+      }
       const source = randomUUID();
       const preview = randomUUID();
       const signal = AbortSignal.timeout(15_000);
@@ -399,18 +433,44 @@ export async function openValidationLedger(input: {
       const post = (body: object, cookie = session) => fetch(origin + onboardingPath, {
         method: "POST", headers: { "content-type": "application/json", origin, cookie }, body: JSON.stringify(body), signal,
       });
-      const selection = { action: "selection", imageId: preview, previousRevision: null,
+      let previousDraft: string|null=null;
+      if(input.legacy) {
+        const legacyGroup=simulatorUuid(layout.groupId);
+        const legacyRevision=randomUUID();
+        await registerVipMosaicLayout(settings,installation,{
+          groupId:legacyGroup,revision:legacyRevision,previousRevision:null,width,height,
+          tiles:layout.tiles.map(({cameraId,rect},i)=>({cameraId:simulatorUuid(cameraId),name:"Legado "+(i+1),originalName:null,rect})),
+        });
+        const current={data,width,height,generation:1,epoch:1,identity:{sequence:1,capturedAtMs:at}};
+        const importer=createMosaicMapSync({
+          state:()=>({width,height,generation:1,epoch:1,ready:true,gpu:"unknown",capturedAtMs:at,evidenceWidth:width,evidenceHeight:height,
+            selecting:false,received:1,interruption:null,lastInterruptionAtMs:null,sequence:1}),
+          authorizedSnapshot:async()=>current,confirmSnapshot:async()=>true,
+        });
+        await importer.exchange({ root:settings,installation,readLayout:(group:string)=>readVipMosaicLayout(settings,installation,group) },
+          source,new Map([[preview,current]]),signal);
+        assert.equal(importer.current(),null);
+        const imported=await (await fetch(origin+onboardingPath,{headers:{cookie:session},signal})).json() as MosaicOnboardingStatus;
+        assert.equal(imported.draft?.id,legacyGroup);
+        assert.deepEqual(imported.draft?.tiles.map(({id})=>id),layout.tiles.map(({cameraId})=>simulatorUuid(cameraId)));
+        assert.equal(imported.draft?.tiles[0]?.name,"Legado 1");
+        previousDraft=imported.draft!.revision;
+      }
+      const selection = { action: "selection", imageId: preview, previousRevision: previousDraft,
         tiles: layout.tiles.map(({ cameraId, rect }) => ({ id: simulatorUuid(cameraId), rect })) };
       assert.equal((await post(selection, foreignSession)).status,404);
-      assert.ok(await savePolicy({ cameraLimit: 6, groupCameraLimit: 6 }));
-      assert.equal((await post(selection)).status,409);
-      assert.ok(await savePolicy({ cameraLimit: input.cameraLimit, groupCameraLimit: input.cameraLimit }));
+      if (input.cameraLimit>6) {
+        assert.ok(await savePolicy({ cameraLimit: 6, groupCameraLimit: 6 }));
+        assert.equal((await post(selection)).status,409);
+        assert.ok(await savePolicy({ cameraLimit: input.cameraLimit, groupCameraLimit: input.cameraLimit }));
+      }
       const selected = await post(selection);
       assert.equal(selected.status,200);
       const naming = await post({ action:"names", previousRevision: (await selected.json()).draft.revision,
         tiles: selection.tiles.map(({ id },index) => ({ id, name: "Câmera "+(index+1), context: "" })) });
       assert.equal(naming.status,200);
       const revision = (await naming.json()).draft.revision;
+      if (input.autonomous) await db.query("update public.vip_mosaic_onboarding_maps set id=$1 where revision=$2",[simulatorUuid(layout.groupId),revision]);
       assert.equal((await post({ action:"publish", previousRevision: revision })).status,200);
       const frame = { data, generation: 1, epoch: 1, width, height, identity: { sequence: 1, capturedAtMs: at } };
       const sync = createMosaicMapSync({
@@ -424,17 +484,107 @@ export async function openValidationLedger(input: {
       assert.equal(ack?.result,"applied");
       assert.equal((await db.query("select id from public.usage_events")).rows.length,0);
       mapEvidence = { revision, tiles: selection.tiles.length };
+      if (input.autonomous) {
+        assert.equal((await post({ action: "activate", previousRevision: revision })).status, 409);
+        assert.ok(await savePolicy({ state: "active" }));
+        await db.query("update public.vip_mosaic_managed_policies set activated_at=window_start where organization_id=$1",[organizationId]);
+        assert.equal((await post({ action: "activate", previousRevision: revision }, foreignSession)).status,404);
+        assert.equal((await post({ action: "activate", previousRevision: revision })).status,200);
+        const group = simulatorUuid(layout.groupId);
+        let receive: Awaited<ReturnType<typeof startFixedMosaicDesktop>> | null = null;
+        let available = true;
+        const nativeState = () => ({ ...frame, ready: available, selecting: false, gpu: "unknown" as const, capturedAtMs: Date.now(),
+          received: 1, sequence: 1, lastInterruptionAtMs: null, interruption: null });
+        const capture = { state: nativeState, authorizedSnapshot: async () => available ? frame : null,
+          confirmSnapshot: async () => available,
+          attach(_generation: number, monitor: NonNullable<typeof receive>) { receive=monitor;return available; },
+          detach() { receive=null; },
+        };
+        const restored = createMosaicMapSync(capture);
+        const local = { root: settings, installation };
+        const desktop = { liveMonitor: null, operational: { issue: null, authorization: "unknown", requestedRevision: null, appliedRevision: null } };
+        const reconcile = createMosaicAutonomousMonitor({ capture, mapSync: restored, session: desktop,
+          verify: async (map, reference, current, verifySignal) => !await validateSetupMapSource(map,reference,current,null,verifySignal),
+          start: async (_local, map, reference, previousRevision, permission) => startFixedMosaicDesktop({
+            draft: { groupId: group, revision: map.revision, previousRevision, width, height,
+              tiles: map.tiles.map(({id,name,rect}: {id:string;name:string;rect: MosaicWindow["tiles"][0]["rect"]}) => ({cameraId:id,name,rect,originalName:null})) },
+            root: settings, installation, generation: 1, reference, ffmpeg: "ffmpeg", ffprobe: "ffprobe", h264Encoder: "libx264",
+            ownerApproved: true, pilotApproved: true, authorizationDeadline: permission.authorizationDeadline, env: process.env, encode: encodeMosaicBgraJpeg,
+          }),
+        });
+        await restored.exchange(local,source,new Map(),signal);
+        await reconcile(local,signal);
+        assert.equal(desktop.operational.appliedRevision,revision);
+        function getMonitor(): Awaited<ReturnType<typeof startFixedMosaicDesktop>> { assert.ok(receive);return receive; }
+        const watcher = getMonitor();
+        watcher.offer({ ...frame, sequence: 1, capturedAtMs: Date.now(), authorize: async () => available });
+        for (let i=0;i<30 && !watcher.status().observing;i++) await new Promise((resolve) => setTimeout(resolve,50));
+        assert.equal(watcher.status().observing,true,JSON.stringify(watcher.status()));
+        available=false;
+        watcher.interrupt();
+        assert.equal(watcher.status().observing,false);
+        available=true;
+        watcher.offer({ ...frame, sequence: 2, capturedAtMs: Date.now(), authorize: async () => available });
+        for (let i=0;i<30 && !watcher.status().observing;i++) await new Promise((resolve) => setTimeout(resolve,50));
+        assert.equal(watcher.status().observing,true,JSON.stringify(watcher.status()));
+        const edited = await post({ action: "names", previousRevision: revision,
+          tiles: selection.tiles.map(({ id },i) => ({ id, name: `Câmera ${i+1} revisada`, context: "" })) });
+        assert.equal(edited.status,200);
+        const nextRevision = (await edited.json()).draft.revision;
+        assert.equal((await post({ action:"publish", previousRevision:nextRevision })).status,200);
+        await restored.exchange(local,source,new Map([[preview,frame]]),signal);
+        const bindFailure=process.env.MONITORIA_VIP_GATE6_BIND_FAILURE==="1";
+        if (bindFailure) {
+          failMapBind=true;
+          await reconcile(local,signal);
+          assert.equal(desktop.operational.appliedRevision,revision);
+          assert.equal(watcher.status().revoked,false);
+          await new Promise((resolve)=>setTimeout(resolve,150));
+          watcher.offer({ ...frame, sequence:3,capturedAtMs:Date.now(),authorize:async()=>available });
+          for(let i=0;i<30&&!watcher.status().observing;i++) await new Promise((resolve)=>setTimeout(resolve,50));
+          assert.equal(watcher.status().observing,true);
+          await new Promise((resolve)=>setTimeout(resolve,2100));
+        }
+        await reconcile(local,signal);
+        assert.equal(desktop.operational.appliedRevision,nextRevision);
+        const newMonitor=getMonitor();
+        assert.notEqual(newMonitor,watcher);
+        assert.equal(watcher.status().revoked,true);
+        const editedGroup=(await installation.configuration()).groups.find(({ id })=>id===group);
+        assert.deepEqual(editedGroup?.cameraIds,selection.tiles.map(({ id })=>id));
+        assert.equal(editedGroup?.revision,nextRevision);
+        await newMonitor.revoke();
+        const evaluate = async () => Number((await db.query<{ opened: number }>("select public.evaluate_vip_mosaic_health() opened")).rows[0]?.opened);
+        const shift = async (seconds: number) => db.query("update public.vip_mosaic_operation_requests set issue_since=now()-make_interval(secs=>$2) where agent_id=$1",[installation.agentId,seconds]);
+        await db.query("update public.vip_mosaic_setup_transport set last_contact_at=now()-interval '3 minutes' where agent_id=$1",[installation.agentId]);
+        assert.equal(await evaluate(),0);
+        await shift(65);
+        assert.equal(await evaluate(),1);
+        assert.equal(await evaluate(),0);
+        assert.equal((await db.query("select id from public.operational_alerts where organization_id=$1 and status='open'",[organizationId])).rows.length,1);
+        await installation.setupHeartbeat({ ...report,lastImageAtMs:Date.now(), appliedRevision: nextRevision, operationalAuthorization:"allowed" },signal);
+        await db.query(`insert into public.vip_mosaic_group_diagnostics(group_id,organization_id,revision,report)
+          values($1,$2,$3,'{"observing":true,"cameraSamples":[]}'::jsonb)`,[group,organizationId,nextRevision]);
+        assert.equal(await evaluate(),0);
+        await shift(35);
+        assert.equal(await evaluate(),1);
+        assert.equal((await db.query("select id from public.operational_alerts where organization_id=$1 and status='resolved' and resolution_reason='mosaic_recovered'",[organizationId])).rows.length,1);
+        assert.equal((await db.query("select id from public.operational_alerts where organization_id=$1 and alert_code='vip_mosaic_recovered' and status='open'",[organizationId])).rows.length,1);
+        autoEvidence={ revision: nextRevision,group,recovered:true,observed:true,incident:true,edited:true,legacy:input.legacy===true,resumedPriorRevision:bindFailure };
+        revisions.set(group,nextRevision);
+      }
     }
     const configuration = await installation.configuration();
+    if (input.autonomous) assert.ok(configuration.groups.some(({ id, revision }) => id === autoEvidence?.group && revision === autoEvidence.revision));
     assert.equal(configuration.cameraLimit, input.cameraLimit);
     assert.equal(configuration.cameras.length, input.layouts.reduce((total, layout) => total + layout.tiles.length, 0));
-    assert.equal(configuration.groups.length, 0);
+    assert.equal(configuration.groups.length, input.autonomous ? 1 : 0);
     const configurationReplay = await fetch(origin + VIP_MOSAIC_CONFIGURATION_PATH, {
       headers: { "x-monitoria-installation-proof": configurationProof },
     });
     assert.equal(configurationReplay.status, 403);
     await configurationReplay.body?.cancel();
-    for (const layout of input.layouts) {
+    for (const layout of input.autonomous ? [] : input.layouts) {
       const groupId = simulatorUuid(layout.groupId);
       const revision = randomUUID();
       const cameraIds = layout.tiles.map(({ cameraId }) => simulatorUuid(cameraId));
@@ -474,7 +624,9 @@ export async function openValidationLedger(input: {
       return { groupId, revision: revisions.get(groupId)!, previousRevision: null,
         cameraIds: layout.tiles.map(({ cameraId }) => simulatorUuid(cameraId)) };
     });
-    if (input.managed) {
+    if (input.autonomous) {
+      assert.equal((await installation.configuration()).fixedPilotApproved, true);
+    } else if (input.managed) {
       assert.equal((await installation.configuration()).fixedPilotApproved, false);
       const otherAgent = randomUUID();
       assert.equal(await savePolicy({ agentId: otherAgent }), null);
@@ -504,7 +656,7 @@ export async function openValidationLedger(input: {
     });
     }
     for (const group of groups) await installation.registerGroup(group);
-    for (const group of groups) {
+    for (const group of input.autonomous ? [] : groups) {
       const restored = await readVipMosaicLayout(settings, installation, group.groupId);
       assert.equal(restored.revision, group.revision);
       assert.deepEqual(restored.tiles.map(({ cameraId }) => cameraId), group.cameraIds);
@@ -514,7 +666,7 @@ export async function openValidationLedger(input: {
     assert.deepEqual(restored.groups.map(({ id, revision }) => [id, revision]).sort(), [...revisions].sort());
     return {
       organizationId,
-      mapEvidence,
+      mapEvidence, autoEvidence,
       disconnectNextEvidence: () => { disconnectEvidence = true; },
       diagnosticSize: async (group: string) => (await db.query<{ bytes: number; samples: number }>(
         "select octet_length(report::text) bytes,jsonb_array_length(report->'cameraSamples') samples from vip_mosaic_group_diagnostics where group_id=$1", [group])).rows[0],

@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "./analysis-queue.js";
 import { encodeMosaicRecording } from "./recording-encoder.js";
+import { mosaicCropBounds } from "./layout.js";
 import { cropMosaicEvidenceImage } from "./frame-crop.js";
 import { MosaicEvidenceRenderer } from "./evidence.js";
 import { openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
@@ -70,6 +71,8 @@ export async function startFixedMosaicDesktop(options: {
   const storage = { root, restricted: true };
   const queue = await MosaicAnalysisQueue.open(storage);
   const abort = new AbortController();
+  const analysisRatio = Math.min(1, 960 / layout.width, 540 / layout.height);
+  const analysisSize = { width: Math.floor(layout.width * analysisRatio), height: Math.floor(layout.height * analysisRatio) };
   const h264Encoder = options.h264Encoder ?? "libopenh264";
   const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder }, { ...storage, childEnv: env });
 
@@ -77,6 +80,7 @@ export async function startFixedMosaicDesktop(options: {
   type Pending = VipMosaicQueuedBatch & { representative: Record<string, number> };
   const folder = (id: string) => path.join(media, id);
   let processing = false;
+  let quiescing = false;
   let deliveryFailed = false;
   let requestsFailed = 0;
   let eventsDelivered = 0;
@@ -184,14 +188,14 @@ export async function startFixedMosaicDesktop(options: {
   }
 
   const monitor = await MosaicMonitoringWindow.open({
-    layout, renderer, storage, mode: "fixed", minimumMotionPercent: 3,
+    layout, renderer, storage, analysisSize, mode: "fixed", minimumMotionPercent: 3,
     async hasMediaCapacity() {
       if (await committedCount() >= MAX_PENDING) return false;
       const disk = await statfs(root).catch(() => null);
       return !!disk && disk.bavail * disk.bsize >= 512 * 1024 * 1024;
     },
     async decodeLuma(jpeg, width, height) {
-      const { data, info } = await sharp(jpeg, { limitInputPixels: 960 * 540 }).toColourspace("b-w")
+      const { data, info } = await sharp(jpeg, { limitInputPixels: 3840 * 2160 }).resize(width,height,{ fit: "fill" }).toColourspace("b-w")
         .raw().toBuffer({ resolveWithObject: true });
       if (info.width !== width || info.height !== height || info.channels !== 1) throw new Error("mosaic_invalid_luma");
       return data;
@@ -217,15 +221,17 @@ export async function startFixedMosaicDesktop(options: {
             const frames = [];
             for (const [index, snapshot] of snapshots.entries()) {
               const destination = path.join(directory, ["start.jpg", "peak.jpg", "end.jpg"][index]!);
-              const image = cropMosaicEvidenceImage(snapshot.jpeg, tile.rect, layout.width, layout.height)
-                .resize({ width: 480, withoutEnlargement: true });
+              const image = cropMosaicEvidenceImage(snapshot.jpeg, tile.rect, layout.width, layout.height);
               let bytes: Buffer | undefined;
               // 24 images at 80 KiB stay within the 2 MiB decoded request budget.
               for (const quality of [72, 54, 36]) {
                 bytes = await image.clone().jpeg({ quality }).toBuffer();
                 if (bytes.length <= 80 * 1024) break;
               }
-              if (!bytes || bytes.length > 80 * 1024) throw new Error("mosaic_evidence_frame_over_budget");
+              if (!bytes || bytes.length > 80 * 1024) {
+                bytes = await image.clone().resize({width: 640, withoutEnlargement: true}).jpeg({ quality: 36 }).toBuffer();
+              }
+              if (bytes.length > 80 * 1024) throw new Error("mosaic_evidence_frame_over_budget");
               await writeFile(destination, bytes, { flag: "wx" });
               frames.push({ capturedAtMs: snapshot.capturedAtMs, path: destination });
             }
@@ -272,6 +278,10 @@ export async function startFixedMosaicDesktop(options: {
       await installation.reportDiagnostics({
         ...recording, version: "1.0.0-rc.7", groupId: draft.groupId, revision: draft.revision,
         observing, revoked, reconfirm: fixed.state().reconfirm, suspensionReason: fixed.state().suspensionReason,
+        resolutions: Object.fromEntries(layout.tiles.map(({ cameraId, rect }) => {
+          const { width, height } = mosaicCropBounds(rect, layout.width, layout.height);
+          return [cameraId, { width, height }];
+        })),
         tileSuspensionReasons: fixed.state().tileSuspensionReasons, tileMetrics: fixed.state().tileMetrics, gpu: options.gpu!(),
         received, processed, dropped, pendingBatches: await committedCount(),
         requestsFailed, eventsDelivered, lastDeliveredAtMs, deliveryFailed, authorizationIssue,
@@ -286,7 +296,7 @@ export async function startFixedMosaicDesktop(options: {
   function deactivate() { clearInterval(timer); clearInterval(healthTimer); abort.abort(); return capture.revoke(); }
   return {
     offer(packet: MosaicCapturePacket) {
-      if (!approvalValid()) return;
+      if (!approvalValid() || quiescing) return;
       if (!packet.authorize) {
         void deactivate().catch(() => undefined);
         return;
@@ -294,6 +304,18 @@ export async function startFixedMosaicDesktop(options: {
       capture.offer(packet);
     },
     interrupt: capture.interrupt,
+    async quiesce() {
+      quiescing = true;
+      capture.interrupt();
+      if (monitor.rendering) return false;
+      if (!processing && await committedCount() === 0) return true;
+      if (!processing) void flush();
+      return false;
+    },
+    async resume() {
+      if (!quiescing || !await refreshApproval()) return;
+      quiescing = false;
+    },
     revoke: deactivate,
     status: () => ({ ...fixed.state(), authorizationIssue, deliveryFailed, ...capture.state(), ...monitor.state,
       pendingBatches, requestsFailed, eventsDelivered, lastDeliveredAtMs }),

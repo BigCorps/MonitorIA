@@ -4,6 +4,7 @@ type LocalState = {
   paired: boolean;
   monitoring: boolean;
   firstImageReceived?: boolean;
+  operation?: string;
 };
 
 const heading = document.querySelector<HTMLHeadingElement>("#heading")!;
@@ -34,7 +35,7 @@ if (key) {
     const ready = state.capture === "available";
     const stage = !ready ? 0 : state.paired ? 2 : 1;
     const title = ["Selecione a janela das câmeras", "Informe o código de pareamento",
-      state.monitoring ? "Monitoramento ativo" : "Aguardando configuração das câmeras pelo site"][stage]!;
+      state.operation === "partial" ? "Monitoramento parcialmente disponível" : state.monitoring ? "Monitoramento ativo" : "Aguardando configuração das câmeras pelo site"][stage]!;
     heading.textContent = title;
     const pairingWasHidden = form.hidden;
     form.hidden = !ready || state.paired || state.connection !== "unpaired";
@@ -50,6 +51,10 @@ if (key) {
       : unavailable || state.connection === "unavailable" ? "Recuperando comunicação com a MonitorIA."
       : pairing || state.connection === "checking" ? "Conectando à MonitorIA."
       : !state.paired ? pairError || "Cole o código gerado no painel VIP."
+      : state.operation === "review" ? "Confira os quadros no painel VIP e confirme se a janela mostra as mesmas câmeras."
+      : state.operation === "pending" ? "Há acontecimentos aguardando envio. A MonitorIA tentará novamente."
+      : state.operation === "authorization" ? "Aguardando autorização para monitorar."
+      : state.operation === "processing" ? "A MonitorIA está tentando recuperar o processamento."
       : state.monitoring ? "A MonitorIA está recebendo imagens verificadas."
       : state.firstImageReceived ? "A MonitorIA recebeu a primeira imagem. Continue a configuração no painel VIP."
       : "Conectado à MonitorIA. Aguardando confirmação da primeira imagem.";

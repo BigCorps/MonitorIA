@@ -17,6 +17,7 @@ const capacity = z.object({
   cameraLimit: positiveInt(64),
   groupCameraLimit: positiveInt(64),
   groupLimit: positiveInt(3),
+  healthGraceSeconds: z.coerce.number().int().min(30).max(1800),
   durationMinutes: positiveInt(10080),
   budgetUsd: z.string().regex(/^\d{1,6}(\.\d{1,8})?$/).refine((value) => Number(value) > 0),
   windowStart: instant,

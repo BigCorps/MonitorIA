@@ -6,6 +6,9 @@ export function createMosaicMapSync(
   capture: Pick<ReturnType<typeof createMosaicLocalCapture>, "state" | "authorizedSnapshot" | "confirmSnapshot">
 ): {
   current(): VipMosaicSetupMap | null;
-  exchange(client: { root: string; installation: VipMosaicInstallation }, source: string,
+  operational(): { operationRequested: boolean; referenceMissing: boolean; activeMap: VipMosaicSetupMap | null;
+    entry: { map: VipMosaicSetupMap; reference: AuthorizedCaptureSnapshot; source: string; generation: number; epoch: number } | null };
+
+  exchange(client: { root: string; installation: VipMosaicInstallation; readLayout?(group: string): Promise<import("../../agent/src/vip-mosaic/register-layout.js").VipMosaicLayoutDraft> }, source: string,
     anchors: ReadonlyMap<string, AuthorizedCaptureSnapshot>, signal: AbortSignal): Promise<void>;
 };

@@ -8,7 +8,7 @@
 #define TRAY_EVENT (WM_APP + 2)
 
 static const wchar_t window_class[] = L"MonitorIAVIPMosaicDesktop";
-static HANDLE runtime_process, runtime_input, runtime_job;
+static HANDLE runtime_process, runtime_input, runtime_notice, runtime_job;
 static NOTIFYICONDATAW tray;
 static UINT taskbar_created;
 static BOOL quitting, tray_added;
@@ -42,6 +42,32 @@ static BOOL CALLBACK find_editor(HWND candidate, LPARAM found) {
     if (!belongs) return TRUE;
     *(HWND *)found = candidate;
     return FALSE;
+}
+
+// The private child pipe carries a single allowlisted byte per transition.
+static void poll_notice(void) {
+    if (!runtime_notice || !tray_added || quitting) return;
+    DWORD available = 0, read = 0;
+    char code;
+    if (!PeekNamedPipe(runtime_notice, NULL, 0, NULL, &available, NULL) || !available ||
+            !ReadFile(runtime_notice, &code, 1, &read, NULL) || read != 1) return;
+    const wchar_t *message = NULL;
+    switch (code) {
+    case 'C': message = L"Abra a janela das câmeras e confira se ela continua autorizada."; break;
+    case 'I': message = L"A MonitorIA está tentando recuperar a comunicação."; break;
+    case 'V': message = L"Confira se a janela ainda mostra as mesmas câmeras."; break;
+    case 'P': message = L"Confira o processamento no aplicativo da MonitorIA."; break;
+    case 'E': message = L"Há acontecimentos aguardando envio. A MonitorIA tentará novamente."; break;
+    case 'S': message = L"Parte das câmeras está indisponível. Confira o painel VIP."; break;
+    case 'R': message = L"A MonitorIA voltou a monitorar as câmeras."; break;
+    default: return;
+    }
+    NOTIFYICONDATAW notice = tray;
+    notice.uFlags = NIF_INFO;
+    notice.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+    StringCchCopyW(notice.szInfoTitle, ARRAYSIZE(notice.szInfoTitle), L"MonitorIA VIP Mosaico");
+    StringCchCopyW(notice.szInfo, ARRAYSIZE(notice.szInfo), message);
+    Shell_NotifyIconW(NIM_MODIFY, &notice);
 }
 
 static LRESULT CALLBACK tray_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -96,6 +122,7 @@ static LRESULT CALLBACK tray_proc(HWND window, UINT message, WPARAM wparam, LPAR
         } else if (!tray_added && !quitting) {
             tray_added = Shell_NotifyIconW(NIM_ADD, &tray);
         }
+        poll_notice();
         return 0;
     case WM_DESTROY:
         KillTimer(window, 1);
@@ -134,7 +161,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     }
 
     SECURITY_ATTRIBUTES security = { sizeof(security), NULL, TRUE };
-    HANDLE input = NULL;
+    HANDLE input = NULL, notice_write = NULL;
     HANDLE output = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
         &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     HANDLE job = CreateJobObjectW(NULL, NULL);
@@ -150,25 +177,29 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     if (output == INVALID_HANDLE_VALUE || !job ||
         !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
         !CreatePipe(&input, &runtime_input, &security, 0) ||
-        !SetHandleInformation(runtime_input, HANDLE_FLAG_INHERIT, 0)) goto cleanup;
+        !SetHandleInformation(runtime_input, HANDLE_FLAG_INHERIT, 0) ||
+        !CreatePipe(&runtime_notice, &notice_write, &security, 0) ||
+        !SetHandleInformation(runtime_notice, HANDLE_FLAG_INHERIT, 0)) goto cleanup;
 
     InitializeProcThreadAttributeList(NULL, 1, 0, &attributes_size);
     startup.lpAttributeList = HeapAlloc(GetProcessHeap(), 0, attributes_size);
     if (!startup.lpAttributeList ||
         !InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &attributes_size)) goto cleanup;
     attributes_ready = TRUE;
-    HANDLE child_handles[] = { input, output };
+    HANDLE child_handles[] = { input, output, notice_write };
     if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
             child_handles, sizeof(child_handles), NULL, NULL)) goto cleanup;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput = input;
-    startup.StartupInfo.hStdOutput = output;
+    startup.StartupInfo.hStdOutput = notice_write;
     startup.StartupInfo.hStdError = output;
     if (!CreateProcessW(node, command, NULL, NULL, TRUE,
             CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
             NULL, folder, &startup.StartupInfo, &process)) goto cleanup;
     CloseHandle(input);
     input = NULL;
+    CloseHandle(notice_write);
+    notice_write = NULL;
     CloseHandle(output);
     output = INVALID_HANDLE_VALUE;
     if (!AssignProcessToJobObject(job, process.hProcess)) goto cleanup;
@@ -215,6 +246,8 @@ cleanup:
     if (attributes_ready) DeleteProcThreadAttributeList(startup.lpAttributeList);
     if (startup.lpAttributeList) HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
     if (runtime_input) CloseHandle(runtime_input);
+    if (runtime_notice) CloseHandle(runtime_notice);
+    if (notice_write) CloseHandle(notice_write);
     if (input) CloseHandle(input);
     if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
     if (job) CloseHandle(job);

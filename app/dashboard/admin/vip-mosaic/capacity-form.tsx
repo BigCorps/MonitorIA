@@ -13,6 +13,7 @@ export type MosaicCapacityFields = {
   group_camera_limit: number;
   group_limit: number;
   duration_minutes: number;
+  health_grace_seconds: number;
   budget_usd: number;
   window_start: string;
   window_end: string;
@@ -38,6 +39,7 @@ export function VipMosaicCapacityForm({ organization, defaults }: { organization
         <label>Câmeras por grupo <input name="groupCameraLimit" type="number" min="1" max="64" defaultValue={defaults.group_camera_limit} required /></label>
         <label>Grupos por instalação <input name="groupLimit" type="number" min="1" max="3" defaultValue={defaults.group_limit} required /></label>
         <label>Duração em minutos <input name="durationMinutes" type="number" min="1" max="10080" defaultValue={defaults.duration_minutes} required /></label>
+        <label>Tolerância dos avisos em segundos <input name="healthGraceSeconds" type="number" min="30" max="1800" defaultValue={defaults.health_grace_seconds} required /></label>
         <label>Orçamento de IA em USD <input name="budgetUsd" type="number" min="0.00000001" step="0.00000001" defaultValue={defaults.budget_usd} required /></label>
         <label>Início da autorização (UTC) <input name="windowStart" defaultValue={new Date(defaults.window_start).toISOString()} required /></label>
         <label>Fim da autorização (UTC) <input name="windowEnd" defaultValue={new Date(defaults.window_end).toISOString()} required /></label>

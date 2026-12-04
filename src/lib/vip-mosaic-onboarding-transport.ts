@@ -25,8 +25,9 @@ export type MosaicOnboardingBackend = {
   session(): Promise<{ organizationId: string; role: string } | null>;
   read(organizationId: string): Result<MosaicOnboardingStatus>;
   image(organizationId: string, installation: string): Result<{ jpeg: string; previewId: string }>;
+  activate?(organizationId: string, revision: string): Result<boolean>;
   publish?(organizationId: string, revision: string): Result<boolean>;
-  save(organizationId: string, mutation: Exclude<MosaicDraftChange, { action: "publish" }>, dimensions: { width: number; height: number } | null): Result<boolean>;
+  save(organizationId: string, mutation: Exclude<MosaicDraftChange, { action: "publish" | "activate" }>, dimensions: { width: number; height: number } | null): Result<boolean>;
 };
 
 export async function serveVipMosaicOnboarding(request: Request, backend: MosaicOnboardingBackend) {
@@ -49,9 +50,17 @@ export async function serveVipMosaicOnboarding(request: Request, backend: Mosaic
     if (!bytes) return respond(400);
     let raw: unknown;
     try { raw = JSON.parse(bytes.toString("utf8")); } catch { return respond(400); }
-    const parsed = z.discriminatedUnion("action", [selection, names, z.object({ action: z.literal("publish"), previousRevision: uuid }).strict()]).safeParse(raw);
+    const parsed = z.discriminatedUnion("action", [selection, names, z.object({ action: z.literal("activate"), previousRevision: uuid }).strict(), z.object({ action: z.literal("publish"), previousRevision: uuid }).strict()]).safeParse(raw);
     if (!parsed.success) return respond(400);
     const change = parsed.data;
+    if (change.action === "activate") {
+      if (!backend.activate || change.previousRevision !== state.data.draft?.revision) return respond(409, "revision_changed");
+      const result = await backend.activate(session.organizationId, change.previousRevision);
+      if (result.error) return respond(503);
+      if (!result.data) return respond(409, "operation_unavailable");
+      const updated = await backend.read(session.organizationId);
+      return updated.data && !updated.error ? Response.json(updated.data, { headers }) : respond(503);
+    }
     if (change.action === "publish") {
       if (!backend.publish || change.previousRevision !== state.data.draft?.revision || state.data.draft.stage !== "review") {
         return respond(409, "revision_changed");
@@ -67,7 +76,7 @@ export async function serveVipMosaicOnboarding(request: Request, backend: Mosaic
       change.tiles.slice(0, index).some(({ rect: other }) =>
         Math.min(tile.right, other.right) > Math.max(tile.left, other.left) &&
         Math.min(tile.bottom, other.bottom) > Math.max(tile.top, other.top)))) return respond(400);
-    if (!state.data.installation || state.data.cameras.length) return respond(409, "configuration_unavailable");
+    if (!state.data.installation || state.data.cameras.length && !state.data.draft) return respond(409, "configuration_unavailable");
     if (change.tiles.length > state.data.cameraLimit) return respond(409, "camera_limit");
     const previousRevision = state.data.draft?.revision ?? null;
     if (change.previousRevision !== previousRevision) return respond(409, "revision_changed");

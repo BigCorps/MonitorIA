@@ -6,6 +6,7 @@ const PREVIEW = 0x3150564d;
 const HEARTBEAT = 0x3250564d;
 const GAP = 0x3450564d;
 const CAPTURE = 0x3350564d;
+const EVIDENCE_CAPTURE = 0x3650564d;
 
 export async function readMosaicEditorStream(source, setFrame, onPacket = () => {}, onGap = () => {}) {
   const iterator = source[Symbol.asyncIterator]();
@@ -42,13 +43,15 @@ export async function readMosaicEditorStream(source, setFrame, onPacket = () => 
         continue;
       }
       if (magic === GAP && width === 0 && height === 0) { onPacket(); onGap(); continue; }
-      if ((magic !== PREVIEW && magic !== CAPTURE) || width > 960 || height > 540 ||
-          (!!width !== !!height) || (magic === CAPTURE && !width)) {
+      const original = magic === EVIDENCE_CAPTURE;
+      if ((magic !== PREVIEW && magic !== CAPTURE && !original) ||
+          width > (original ? 3840 : 960) || height > (original ? 2160 : 540) ||
+          (!!width !== !!height) || ((magic === CAPTURE || original) && !width)) {
         throw new Error("invalid_capture_packet");
       }
       if (!width) { onPacket(); setFrame(null); continue; }
       let identity = null;
-      if (magic === CAPTURE) {
+      if (magic === CAPTURE || original) {
         const record = await read(12);
         if (!record) throw new Error("incomplete_capture_packet");
         const sequence = record.readUInt32LE(0);
@@ -80,9 +83,33 @@ function mosaicRgb({ data, width, height }) {
   return sharp(rgb, { raw: { width, height, channels: 3 } });
 }
 
-export function encodeMosaicBgraJpeg(frame) {
-  return mosaicRgb(frame).jpeg({ quality: 86 }).toBuffer();
+export async function encodeMosaicBgraJpeg(frame) {
+  const rgb = mosaicRgb(frame);
+  for (const quality of [86, 72, 55, 38]) {
+    const output = await rgb.clone().jpeg({ quality }).toBuffer();
+    if (output.length <= 2 * 1024 * 1024) return output;
+  }
+  throw new Error("mosaic_frame_over_budget");
 }
+
+export function mosaicPreviewSize(width, height) {
+  const ratio = Math.min(1, 960 / width, 540 / height);
+  return { width: Math.max(2, Math.floor(width * ratio) & ~1),
+    height: Math.max(2, Math.floor(height * ratio) & ~1) };
+}
+
+export async function mosaicAnalysisFrame(frame) {
+  const size = mosaicPreviewSize(frame.width, frame.height);
+  if (size.width === frame.width && size.height === frame.height) return frame;
+  const data = await mosaicRgb(frame).resize(size.width,size.height,{ fit: "fill" }).ensureAlpha().raw().toBuffer();
+  for (let pos = 0; pos < data.length; pos += 4) {
+    const red = data[pos];
+    data[pos] = data[pos + 2];
+    data[pos + 2] = red;
+  }
+  return { ...frame, ...size, data };
+}
+
 
 export async function encodeMosaicSetupJpeg(frame) {
   const image = mosaicRgb(frame);
@@ -113,6 +140,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
   let selectorUntil = 0;
   let received = 0;
   let interruption = null;
+  let nativeReason = null;
   let lastInterruptionAtMs = null;
   let fence = 0;
   const ready = () => Boolean(frame) && performance.now() - lastFrameAt < 4500;
@@ -122,7 +150,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
   }
 
   function pause(reason = "capture_interrupted") {
-    interrupted(reason);
+    interrupted(nativeReason ?? reason);
     fence++;
     frame = undefined;
     shown.clear();
@@ -171,14 +199,18 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
 
   return {
     stop,
-    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, epoch: fence, width: frame?.width ?? null, height: frame?.height ?? null, received, interruption, lastInterruptionAtMs, sequence: frame?.identity?.sequence ?? null, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
+    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, epoch: fence, width: frame ? mosaicPreviewSize(frame.width,frame.height).width : null, height: frame ? mosaicPreviewSize(frame.width,frame.height).height : null,
+      evidenceWidth: frame?.width ?? null, evidenceHeight: frame?.height ?? null, received, interruption, lastInterruptionAtMs, sequence: frame?.identity?.sequence ?? null, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
     attach(generation, approvedReceiver) {
       const stamp = frame?.identity?.capturedAtMs;
       if (!controlReady || !ready() || !stamp || stamp > Date.now() || Date.now() - stamp > 5_000 || generation !== consent || receiver) return false;
       receiver = approvedReceiver;
       return true;
     },
-    async authorizedSnapshot(signal) {
+    detach(attached) {
+      if (receiver === attached) receiver = undefined;
+    },
+    async authorizedSnapshot(signal, includeEvidence = false) {
       const snapshot = frame;
       const child = capture;
       const generation = consent;
@@ -187,7 +219,10 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
       if (!child || !stamp || !ready() || stamp > Date.now() || Date.now() - stamp > 5_000) return null;
       if (!await authorize(child, generation, snapshot.identity.sequence, signal) ||
           generation !== consent || epoch !== fence || !ready() || Date.now() - stamp > 5_000) return null;
-      return { ...snapshot, generation, epoch, data: Buffer.from(snapshot.data) };
+      const authorized = { ...snapshot, generation, epoch };
+      const reduced = await mosaicAnalysisFrame(authorized);
+      if (generation !== consent || epoch !== fence || !ready() || signal.aborted || Date.now()-stamp>5_000) return null;
+      return includeEvidence && reduced !== authorized ? { ...reduced, evidence: authorized } : reduced;
     },
     async confirmSnapshot(snapshot, signal) {
       const stamp = snapshot?.identity?.capturedAtMs;
@@ -201,7 +236,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
       const epoch = fence;
       if (!ready() || !child || snapshot?.identity?.sequence !== sequence ||
           !await authorize(child, generation, sequence, AbortSignal.timeout(1_500)) || epoch !== fence || !ready()) return null;
-      return { ...snapshot, data: Buffer.from(snapshot.data) };
+      return mosaicAnalysisFrame(snapshot);
     },
     async start(reply, showSelector = false) {
       if (capture && showSelector && !ready() && performance.now() >= selectorUntil) stop();
@@ -209,6 +244,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
         capture = launch(executable, [], { env: { ...environment, MONITORIA_VIP_EDITOR_PIPE: "1" },
           shell: false, stdio: ["pipe", "pipe", "pipe"] });
         interruption = null;
+        nativeReason = null;
         selectorUntil = performance.now() + 15_000;
         const process = capture;
         let position = 0;
@@ -227,6 +263,9 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
               revoke();
             } else if (id === 0 && (sequence === 1 || sequence === 2)) {
               gpu = sequence === 1 ? "hardware" : "warp";
+            } else if (id === 0 && sequence >= 3 && sequence <= 6) {
+              nativeReason = ["window_minimized","session_locked","window_closed","geometry_changed"][sequence-3];
+              interrupted(nativeReason);
             } else {
               const checkpoint = checkpoints.get(id);
               checkpoint?.finish(sequence === checkpoint.sequence);
@@ -253,7 +292,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
         void readMosaicEditorStream(process.stdout, (value) => {
           if (capture !== process) return;
           if (!value) {
-            interrupted("window_unavailable");
+            interrupted(nativeReason ?? "window_unavailable");
             revoke();
             return;
           }
@@ -262,6 +301,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
           if (value.identity) {
             received++;
             interruption = null;
+            nativeReason = null;
             selectorUntil = 0;
           }
           lastFrameAt = performance.now();
@@ -285,7 +325,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
       const generation = consent;
       try {
         const snapshot = frame;
-        const jpeg = await encodeMosaicBgraJpeg(snapshot);
+        const jpeg = await encodeMosaicBgraJpeg(await mosaicAnalysisFrame(snapshot));
         const nativeConfirmed = !controlReady || !snapshot.identity ||
           await authorize(capture, generation, snapshot.identity.sequence, AbortSignal.timeout(1_500));
         if (!nativeConfirmed || !ready() || generation !== consent) {

@@ -6,7 +6,7 @@ import { encodeInstallationProofHeader, signInstallationHttpRequest, type Instal
 
 import { VIP_MOSAIC_SETUP_PATH, type SetupPreview, type SetupReport } from "./setup-contract.js";
 
-import { VIP_MOSAIC_MAP_PATH, type VipMosaicSetupMapAck } from "./setup-map-contract.js";
+import { VIP_MOSAIC_MAP_PATH, type VipMosaicSetupMapAck, type VipMosaicSetupMap } from "./setup-map-contract.js";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;
@@ -168,8 +168,8 @@ export class VipMosaicInstallation {
     return result.paired;
   }
 
-  async configuration(): Promise<VipMosaicConfiguration> {
-    const reply = await this.request("configuration");
+  async configuration(signal?: AbortSignal): Promise<VipMosaicConfiguration> {
+    const reply = await this.request("configuration", undefined, signal);
     const value = reply.configuration as VipMosaicConfiguration | null;
     if (!value || (value.fixedPilotApproved !== undefined && typeof value.fixedPilotApproved !== "boolean") ||
         (value.policy != null && !validCapacity(value.policy)) ||
@@ -185,9 +185,9 @@ export class VipMosaicInstallation {
     return value;
   }
 
-  async checkOperationalStartup(groupId: string, revision: string) {
+  async checkOperationalStartup(groupId: string, revision: string, signal?: AbortSignal) {
     try {
-      const current = await this.configuration();
+      const current = await this.configuration(signal);
       if (!current.fixedPilotApproved) return { authorization: "unavailable", issue: "authorization_denied" } as const;
       if (!current.groups.some(({ id, revision: active }) => id === groupId && active === revision)) {
         return { authorization: "allowed", issue: "revision_changed" } as const;
@@ -242,8 +242,20 @@ export class VipMosaicInstallation {
   }
 
   async readSetupMap(source: string, signal: AbortSignal) {
-    const reply = await this.request("setupMap", { action: "read", source }, signal);
-    return reply.map;
+    return (await this.readSetupState(source, signal)).map;
+  }
+
+  async readSetupState(source: string, signal: AbortSignal) {
+    return this.request("setupMap", { action: "read", source }, signal);
+  }
+
+  async offerLegacyLayout(source: string, layout: Pick<VipMosaicSetupMap,"groupId"|"revision"|"width"|"height"|"tiles">, signal: AbortSignal) {
+    await this.request("setupMap",{ action: "legacy", source, ...layout },signal);
+  }
+
+  async bindSetupMap(source: string, revision: string, signal: AbortSignal) {
+    const reply = await this.request("setupMap", { action: "bind", source, revision }, signal);
+    return reply.bound === true;
   }
 
   async confirmSetupMap(source: string, ack: VipMosaicSetupMapAck, signal: AbortSignal) {
@@ -279,7 +291,7 @@ export class VipMosaicInstallation {
         const chunk = await reader.read();
         if (chunk.done) break;
         bytes += chunk.value.length;
-        if (bytes > (operation === "setupMap" ? 98304 : operation === "configuration" ? 65536 : 4096)) {
+        if (bytes > (operation === "setupMap" ? 320 * 1024 : operation === "configuration" ? 65536 : 4096)) {
           await reader.cancel();
           throw new Error("invalid_vip_backend_response");
         }

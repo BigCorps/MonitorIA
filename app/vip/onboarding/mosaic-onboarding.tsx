@@ -38,8 +38,8 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
   const online = connection === "ok" && !!state?.connected;
   const live = online && state?.capture === "available";
   const validCode = !installation && code?.code && code.expiresAt && Date.parse(code.expiresAt) > Date.now() ? code.code : "";
-  const step = hasCameras ? 4 : editing === "selection" ? 2 : editing === "names" && draft ? 3 :
-    draft?.stage === "review" ? 4 : draft ? 3 : state?.imageReceived ? 2 :
+  const step = editing === "selection" ? 2 : editing === "names" && draft ? 3 :
+    hasCameras || draft?.stage === "review" ? 4 : draft ? 3 : state?.imageReceived ? 2 :
     installation || state?.codeRequested || validCode ? 1 : 0;
 
   const load = useEffectEvent(async (signal: AbortSignal) => {
@@ -123,6 +123,14 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
     finally { setWorking(false); }
   }
 
+  const operation = state?.operation;
+  const monitoringLabel = !online ? "Aplicativo desconectado" : !live && operation?.requested ? "Imagem das câmeras indisponível"
+    : state?.monitoring ? operation && operation.healthyCameras < operation.totalCameras
+      ? "Monitoramento parcialmente disponível" : "Monitoramento ativo"
+    : operation?.requested ? operation.recovering ? "Recuperando monitoramento"
+      : operation.authorized ? "Ativação solicitada · aguardando confirmação" : "Autorização indisponível"
+    : "Aguardando autorização";
+  const dateLabel = (date: string | null | undefined) => date ? new Date(date).toLocaleString("pt-BR") : "Aguardando";
   const title = ["Instale a MonitorIA VIP Mosaico",
     !installation ? "Conecte o aplicativo" : online ? "Aguardando imagem das câmeras" : "Aguardando conexão do aplicativo",
     "Escolha as câmeras que deseja acompanhar", "Dê um nome às câmeras", "Confira suas câmeras"][step];
@@ -211,14 +219,35 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
                 mapCurrent?.state === "pending" ? "Enviada, aguardando o aplicativo" :
                 mapCurrent?.state === "rejected" || mapCurrent?.state === "source_changed" ? "Requer conferência da imagem" :
                 hasCameras ? "Aguardando confirmação do aplicativo" : "Salva, aguardando aplicação"}</dd></div>
-              <div><dt>Monitoramento</dt><dd data-ok={online && state.monitoring}>{online && state.monitoring ? "Ativo" :
+              <div><dt>Monitoramento</dt><dd data-ok={online && state.monitoring}>{operation ? monitoringLabel : online && state.monitoring ? "Ativo" :
                 online && state.operationalAllowed ? "Autorizado, aguardando o aplicativo" : "Aguardando autorização"}</dd></div>
             </dl>
             {mapCurrent?.state === "source_changed" && <p role="status">A imagem das câmeras mudou. Abra os quadros salvos e confira a nova imagem para enviar a configuração.</p>}
             {mapCurrent?.state === "rejected" && <p role="status">Confira os quadros com uma nova imagem. Se já havia uma configuração válida, ela continua disponível.</p>}
-            {!hasCameras && draft && <>
+            {operation?.requested && !live && online && <p role="status">{
+              operation.captureIssue === "window_minimized" ? "Restaure a janela das câmeras. Ela pode ficar atrás de outros aplicativos."
+                : operation.captureIssue === "session_locked" ? "Desbloqueie o Windows e autorize novamente a janela das câmeras."
+                : operation.captureIssue === "geometry_changed" ? "Confira se a janela das câmeras voltou ao tamanho usado na configuração."
+                : "Abra novamente a janela das câmeras e confira se ela continua autorizada."
+            }</p>}
+            {operation?.issue === "reference_missing" && <p role="status">Confira a imagem atual e confirme os quadros salvos para recuperar o monitoramento.</p>}
+            {operation?.healthState === "healthy" && operation.healthChangedAt &&
+              <p role="status">Monitoramento confirmado em {dateLabel(operation.healthChangedAt)}.</p>}
+            {!!operation?.pending && <p role="status">Envio de acontecimentos pendente. A MonitorIA tentará novamente.</p>}
+            {operation && <details>
+              <summary>Últimas confirmações</summary>
+              <dl><div><dt>Comunicação</dt><dd>{dateLabel(operation.lastContact)}</dd></div>
+                <div><dt>Imagem válida</dt><dd>{dateLabel(operation.lastImage)}</dd></div>
+                <div><dt>Monitoramento</dt><dd>{dateLabel(operation.lastConfirmation)}</dd></div></dl>
+            </details>}
+            {hasCameras && draft && !operation?.requested && !mapCurrent &&
+              <p>Confira se os quadros salvos ainda correspondem às mesmas câmeras antes de enviar a configuração.</p>}
+            {draft && <>
               {!mapCurrent && <button className={styles.primary} type="button" disabled={buttonsDisabled || !live}
                 onClick={() => void save({ action: "publish", previousRevision: draft.revision })}>Enviar configuração ao aplicativo</button>}
+              {mapCurrent?.state === "applied" && operation?.authorized && !operation.requested &&
+                <button type="button" className={styles.primary} disabled={buttonsDisabled || !live}
+                  onClick={() => void save({ action: "activate", previousRevision: draft.revision })}>Ativar monitoramento</button>}
               <div className={styles.editorTools}>
                 <button className={styles.secondary} type="button" disabled={buttonsDisabled}
                   onClick={() => setEditing("selection")}>Editar quadros</button>

@@ -40,6 +40,13 @@ function showEditor() {
   editor.on("error", () => child.kill());
   editor.unref();
 }
+const notices = new Map([["capture","C"],["connection","I"],["review","V"],["processing","P"],
+  ["pending","E"],["partial","S"],["recovered","R"]]);
+child.on("message", ({ notice } = {}) => {
+  const code = notices.get(notice);
+  if (code && !quitting) process.stdout.write(code);
+});
+process.stdout.on("error", () => undefined);
 const commands = createInterface({ input: process.stdin, crlfDelay: Infinity });
 commands.on("line", (line) => {
   if (line === "show") { editorRequested = true; showEditor(); }

@@ -20,6 +20,7 @@ async function handle(request: Request) {
     image: (organization, installation) => createAdminClient().rpc("read_vip_mosaic_setup", {
       p_org: organization, p_agent: installation, p_request: false, p_image: true,
     }),
+    activate: (organization, revision) => createAdminClient().rpc("request_vip_mosaic_operation", { p_org: organization, p_revision: revision }),
     publish: (organization, revision) => createAdminClient().rpc("publish_vip_mosaic_setup_map", { p_org: organization, p_revision: revision }),
     save: (organization, change, dimensions) => createAdminClient().rpc("save_vip_mosaic_onboarding", {
       p_org: organization, p_change: change, p_dimensions: dimensions,

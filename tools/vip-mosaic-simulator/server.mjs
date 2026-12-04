@@ -6,6 +6,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createMosaicLocalCapture, encodeMosaicBgraJpeg, encodeMosaicSetupJpeg } from "./local-capture.mjs";
 import { createDesktopSession } from "./desktop-session.mjs";
+import { createOperationNotices, operationState } from "./operation-notices.mjs";
+import { createMosaicAutonomousMonitor } from "./autonomous-monitor.mjs";
+import { validateSetupMapSource } from "../../agent/src/vip-mosaic/setup-map.ts";
 import { createMosaicMapSync } from "./setup-map-sync.mjs";
 import { createMosaicSetupRuntime } from "./setup-runtime.mjs";
 import { createLocalOcr, createMosaicScreenLabels } from "./local-ocr.mjs";
@@ -70,10 +73,30 @@ if (installation) {
 }
 
 const rootSession = sessions.get(editorKey);
+const mapSync = rootSession?.capture && createMosaicMapSync(rootSession.capture);
+const reconcile = mapSync && installation && createMosaicAutonomousMonitor({
+  capture: rootSession.capture, mapSync, session: rootSession,
+  async verify(map, reference, fresh, signal) {
+    return !await validateSetupMapSource(map, reference, fresh, null, signal);
+  },
+  async preflight() {
+    const { MONITORIA_VIP_FFMPEG: ffmpeg = "", MONITORIA_VIP_FFPROBE: ffprobe = "" } = process.env;
+    if (![ffmpeg, ffprobe].every(path.isAbsolute)) throw new Error("mosaic_media_unavailable");
+    await Promise.all([access(ffmpeg), access(ffprobe)]);
+  },
+  async start(client, map, frame, previousRevision, permission) {
+    const { MONITORIA_VIP_FFMPEG: ffmpeg = "", MONITORIA_VIP_FFPROBE: ffprobe = "" } = process.env;
+    const draft = { groupId: map.groupId, revision: map.revision, previousRevision, width: frame.width, height: frame.height,
+      tiles: map.tiles.map(({ id, name, rect }) => ({ cameraId: id, name, rect, originalName: null })) };
+    return startFixedMosaicDesktop({ draft, root: client.root, installation: client.installation, generation: frame.generation,
+      reference: frame, ownerApproved: true, pilotApproved: true, authorizationDeadline: permission.authorizationDeadline,
+      gpu: () => rootSession.capture.state().gpu, ffmpeg, ffprobe, env: systemEnvironment, encode: encodeMosaicBgraJpeg });
+  },
+});
 const sum = (statuses, field) => statuses.reduce((total, status) => total + (Number(status[field]) || 0), 0);
 const setup = installation && rootSession && createMosaicSetupRuntime({
   open: installation, capture: rootSession.capture, encode: encodeMosaicSetupJpeg,
-  mapSync: rootSession.capture && createMosaicMapSync(rootSession.capture),
+  mapSync, reconcile,
   operational() {
     const active = [...sessions.values()];
     const statuses = active.flatMap((session) => session.liveMonitor ? [session.liveMonitor.status()] : []);
@@ -90,6 +113,17 @@ const setup = installation && rootSession && createMosaicSetupRuntime({
     };
   },
 });
+
+function localOperationState() {
+  return operationState(rootSession?.capture?.state(), rootSession?.liveMonitor?.status(),
+    setup?.state(), rootSession?.operational);
+}
+if (packaged && process.send) {
+  const notify = createOperationNotices((notice) => {
+    if (process.connected) process.send({ notice }, () => undefined);
+  });
+  setInterval(() => notify(localOperationState()),5_000).unref();
+}
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -180,7 +214,7 @@ async function configure(request, reply, session) {
       const pinned = session.pinned;
       if (pinned?.groupId !== draft.groupId || pinned.revision !== draft.revision ||
           pinned.generation !== body.generation) fail("reference_missing");
-      const captured = await localCapture.authorizedSnapshot(AbortSignal.timeout(1_500));
+      const captured = await localCapture.authorizedSnapshot(AbortSignal.timeout(1_500),true);
       if (!captured || captured.generation !== pinned.generation) fail("capture_changed");
       const readLabels = ocrExecutable && createMosaicScreenLabels({ executable: ocrExecutable,
         language: process.env.MONITORIA_VIP_OCR_LANGUAGE, env: { ...systemEnvironment, OMP_THREAD_LIMIT: "1" }, tiles: draft.tiles });
@@ -196,8 +230,9 @@ async function configure(request, reply, session) {
         let monitor;
         try {
           monitor = await startFixedMosaicDesktop({
-            draft, root: client.root, installation: client.installation, generation: pinned.generation,
-            reference: pinned.reference, ownerApproved: true, pilotApproved: true,
+            draft: { ...draft, width: captured.evidence?.width ?? draft.width, height: captured.evidence?.height ?? draft.height },
+            root: client.root, installation: client.installation, generation: pinned.generation,
+            reference: captured.evidence ?? captured, ownerApproved: true, pilotApproved: true,
             authorizationDeadline: permission.authorizationDeadline, gpu: () => localCapture.state().gpu,
             encode: encodeMosaicBgraJpeg, ffmpeg, ffprobe, env: systemEnvironment, ...(readLabels ? { readLabels } : {}),
           });
@@ -299,7 +334,8 @@ const server = createServer((request, response) => {
     if (desktopState) {
       if (request.headers["content-length"] !== "0" || !installation) { response.writeHead(400).end(); return; }
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      response.end(JSON.stringify(session.desktop.read(localCapture?.state(), session.liveMonitor?.status(), setup?.state())));
+      response.end(JSON.stringify({ ...session.desktop.read(localCapture?.state(), session.liveMonitor?.status(), setup?.state()),
+        operation: localOperationState() }));
       return;
     }
     const available = captureRoute ? localCapture : request.url === "/local-ocr" ? localOcr : installation;

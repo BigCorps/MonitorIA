@@ -171,8 +171,8 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
       }
       if (!Number.isSafeInteger(packet.sequence) || packet.sequence <= sequence ||
           !Number.isSafeInteger(packet.capturedAtMs) || packet.capturedAtMs <= 0 ||
-          !Number.isInteger(packet.width) || packet.width < 1 || packet.width > 960 ||
-          !Number.isInteger(packet.height) || packet.height < 1 || packet.height > 540 ||
+          !Number.isInteger(packet.width) || packet.width < 1 || packet.width > 3840 ||
+          !Number.isInteger(packet.height) || packet.height < 1 || packet.height > 2160 ||
           packet.data.length !== packet.width * packet.height * 4) {
         failed = true;
         void revoke("invalid_packet");
