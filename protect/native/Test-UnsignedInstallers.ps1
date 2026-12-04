@@ -134,3 +134,6 @@ foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-
     if(Test-Path -LiteralPath $app){[IO.Directory]::Delete($app,$false)}
 }
 Write-Host 'PASS: clean-install synthetic QA, both channels. Not upgrade/rollback, real network, login, or certification.'
+# All assertions and cleanup above completed. Report the actual script result,
+# not an unset or inherited native-command LASTEXITCODE.
+exit 0

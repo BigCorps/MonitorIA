@@ -89,8 +89,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Unsigned installer build failed.' }
       - name: Test both unsigned packages on isolated runner
         run: |
-          & ./protect/native/Test-UnsignedInstallers.ps1 -BuildDirectory $env:PROTECT_QA_BUILD
-          if ($LASTEXITCODE -ne 0) { throw 'Unsigned package QA failed.' }
+          & powershell.exe -NoProfile -NonInteractive -File ./protect/native/Test-UnsignedInstallers.ps1 -BuildDirectory $env:PROTECT_QA_BUILD
+          $qaExit = $LASTEXITCODE
+          if ($qaExit -ne 0) { throw "Unsigned package QA failed: exit $qaExit" }
+          Write-Host 'Package qualification subprocess completed successfully.'
       - name: Report validation scope
         if: always()
         run: |
