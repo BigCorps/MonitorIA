@@ -5,6 +5,10 @@
   #error "VipOutput must name the staging directory"
 #endif
 
+#ifndef VipPayloadBytes
+  #define VipPayloadBytes 0
+#endif
+
 [Setup]
 AppId={{AC2F139F-C074-41DE-BB24-AD4214D979AF}
 AppName=MonitorIA VIP Mosaico
@@ -61,10 +65,30 @@ Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; Description: "
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ExitCode: Integer;
+  TargetFree, TempFree, Total, PayloadBytes: Int64;
+  TargetDrive, TempDrive: String;
   InstallRoot, PowerShellPath, ScriptPath: String;
 begin
   Result := '';
   InstallRoot := ExpandConstant('{app}');
+  PayloadBytes := {#VipPayloadBytes};
+  if PayloadBytes > 0 then
+  begin
+    TargetDrive := ExtractFileDrive(InstallRoot);
+    TempDrive := ExtractFileDrive(ExpandConstant('{tmp}'));
+    if not GetSpaceOnDisk64(AddBackslash(TargetDrive), TargetFree, Total) or
+      not GetSpaceOnDisk64(AddBackslash(TempDrive), TempFree, Total) then
+    begin
+      Result := 'Não foi possível verificar o espaço para a instalação.';
+      Exit;
+    end;
+    if (TargetFree < PayloadBytes) or (TempFree < 16777216) or
+      ((CompareText(TargetDrive, TempDrive) = 0) and (TargetFree < PayloadBytes + 16777216)) then
+    begin
+      Result := 'Espaço insuficiente para instalar a MonitorIA VIP Mosaico. Libere espaço e tente novamente.';
+      Exit;
+    end;
+  end;
   if not FileExists(AddBackslash(InstallRoot) + 'MonitorIA-VIP-Mosaico.exe') then
     Exit;
   ExtractTemporaryFile('stop-vip-mosaic-for-upgrade.ps1');

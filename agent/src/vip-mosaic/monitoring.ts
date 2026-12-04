@@ -1,3 +1,4 @@
+import type { MosaicTiming } from "./performance.js";
 import { rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import type { NormalizedPoint } from "../types.js";
@@ -31,6 +32,7 @@ type Config = {
     evidence: Awaited<ReturnType<MosaicEvidenceRenderer["render"]>>;
   }, signal: AbortSignal) => Promise<void>;
   analysisSize?: { width: number; height: number };
+  timing?: MosaicTiming;
   hasMediaCapacity?: () => Promise<boolean>;
   onSegment?: (items: readonly Parameters<Config["onEvidence"]>[0][], signal: AbortSignal, confirmConsent: () => Promise<boolean>) => Promise<void>;
 };
@@ -109,10 +111,14 @@ export class MosaicMonitoringWindow {
       const jpeg = ready ? Buffer.from(source) : null;
       const frame = structuredClone(metadata);
       const raster = this.config.analysisSize ?? { width, height };
+      const lumaStarted = performance.now();
       const luma = jpeg ? await this.config.decodeLuma(jpeg, raster.width, raster.height) : new Uint8Array();
       this.consent.signal.throwIfAborted();
       if (epoch !== this.coverageEpoch) return [];
+      if (jpeg) this.config.timing?.("lumaResize", performance.now() - lumaStarted);
+      const motionStarted = performance.now();
       const samples = this.frames.accept({ ...frame, ...raster, luma }, now);
+      if (jpeg) this.config.timing?.("motion", performance.now() - motionStarted);
       this.lastSamples = samples;
       if (ready) this.lastFrameAt = capturedAtMs;
       if (!jpeg || !samples.some((sample) => sample.status === "available")) {
@@ -213,10 +219,12 @@ export class MosaicMonitoringWindow {
     const video = await config.encodeSegment(segment.frames, segment.times);
     if (!await allowed()) return;
     this.consent.signal.throwIfAborted();
+    const diskStarted = performance.now();
     await this.recording.append({
       windowId: config.layout.windowId, revision: config.layout.revision,
       startsAtMs: start, endsAtMs: end, eligibleCameraIds: [...segment.peaks.keys()],
     }, video, end);
+    config.timing?.("segmentDisk", performance.now() - diskStarted);
     const items: Parameters<Config["onEvidence"]>[0][] = [];
     const remove = (item: Parameters<Config["onEvidence"]>[0]) => rm(path.dirname(item.evidence.image), { recursive: true, force: true });
     try {

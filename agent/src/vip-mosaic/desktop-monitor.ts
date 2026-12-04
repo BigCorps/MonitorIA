@@ -1,3 +1,4 @@
+import { createMosaicTimingWindow } from "./performance.js";
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readFile, rm, statfs, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -74,7 +75,8 @@ export async function startFixedMosaicDesktop(options: {
   const analysisRatio = Math.min(1, 960 / layout.width, 540 / layout.height);
   const analysisSize = { width: Math.floor(layout.width * analysisRatio), height: Math.floor(layout.height * analysisRatio) };
   const h264Encoder = options.h264Encoder ?? "libopenh264";
-  const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder }, { ...storage, childEnv: env });
+  const timing = createMosaicTimingWindow();
+  const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder }, { ...storage, childEnv: env, timing: timing.add });
 
 
   type Pending = VipMosaicQueuedBatch & { representative: Record<string, number> };
@@ -146,7 +148,9 @@ export async function startFixedMosaicDesktop(options: {
           const committed = await readFile(path.join(folder(id), "authorized"), "utf8").catch(() => null);
           if (committed !== id) continue;
           const metadata = JSON.parse(await readFile(path.join(folder(id), "media.json"), "utf8")) as Pending;
+          const analyzeStarted = performance.now();
           const result = await queue.submit(id, installation, abort.signal);
+          timing.add("evidenceUpload", performance.now() - analyzeStarted);
           if (result !== "analyzed") {
             failed = true;
             continue;
@@ -161,8 +165,10 @@ export async function startFixedMosaicDesktop(options: {
               path: path.join(folder(id), eventId, label + (label === "clip" ? ".mp4" : ".jpg")),
             });
             try {
+              const uploadStarted = performance.now();
               const receipt = await deliverVipMosaicMedia({ storage, installation, batchId: id, eventId, signal: abort.signal,
                 assets: [asset("start", startsAtMs), asset("peak", peak), asset("end", event.frames.at(-1)!.capturedAtMs), asset("clip", startsAtMs)] });
+              timing.add("evidenceUpload", performance.now() - uploadStarted);
               if (receipt.eventId) { eventsDelivered++; lastDeliveredAtMs = Date.now(); }
             } catch {
               requestsFailed++;
@@ -188,7 +194,7 @@ export async function startFixedMosaicDesktop(options: {
   }
 
   const monitor = await MosaicMonitoringWindow.open({
-    layout, renderer, storage, analysisSize, mode: "fixed", minimumMotionPercent: 3,
+    layout, renderer, storage, analysisSize, timing: timing.add, mode: "fixed", minimumMotionPercent: 3,
     async hasMediaCapacity() {
       if (await committedCount() >= MAX_PENDING) return false;
       const disk = await statfs(root).catch(() => null);
@@ -201,7 +207,7 @@ export async function startFixedMosaicDesktop(options: {
       return data;
     },
     encodeSegment: (frames, capturedAtMs) => encodeMosaicRecording({
-      root, ffmpeg, encoder: h264Encoder, env, frames, capturedAtMs, signal: abort.signal,
+      root, ffmpeg, encoder: h264Encoder, env, frames, capturedAtMs, signal: abort.signal, timing: timing.add,
     }),
     async onEvidence() { throw new Error("mosaic_requires_grouped_delivery"); },
     async onSegment(items, signal, confirmConsent) {
@@ -216,11 +222,14 @@ export async function startFixedMosaicDesktop(options: {
             const { startsAtMs, endsAtMs, cameraId, representativeAtMs, evidence, snapshots } = item;
             const directory = path.join(folder(batchId), eventId);
             await mkdir(directory, { recursive: true, mode: 0o700 });
+            const copyStarted = performance.now();
             await copyFile(evidence.clip, path.join(directory, "clip.mp4"));
+            timing.add("evidenceDisk", performance.now() - copyStarted);
             const tile = layout.tiles.find((entry) => entry.cameraId === cameraId)!;
             const frames = [];
             for (const [index, snapshot] of snapshots.entries()) {
               const destination = path.join(directory, ["start.jpg", "peak.jpg", "end.jpg"][index]!);
+              const cropStarted = performance.now();
               const image = cropMosaicEvidenceImage(snapshot.jpeg, tile.rect, layout.width, layout.height);
               let bytes: Buffer | undefined;
               // 24 images at 80 KiB stay within the 2 MiB decoded request budget.
@@ -232,7 +241,10 @@ export async function startFixedMosaicDesktop(options: {
                 bytes = await image.clone().resize({width: 640, withoutEnlargement: true}).jpeg({ quality: 36 }).toBuffer();
               }
               if (bytes.length > 80 * 1024) throw new Error("mosaic_evidence_frame_over_budget");
+              timing.add("photoCrop", performance.now() - cropStarted);
+              const diskStarted = performance.now();
               await writeFile(destination, bytes, { flag: "wx" });
+              timing.add("evidenceDisk", performance.now() - diskStarted);
               frames.push({ capturedAtMs: snapshot.capturedAtMs, path: destination });
             }
             pending.representative[eventId] = representativeAtMs;
@@ -260,7 +272,7 @@ export async function startFixedMosaicDesktop(options: {
     },
   });
 
-  const capture = createVerifiedMosaicCapture({ layout, generation, monitor, fixed, encode: options.encode });
+  const capture = createVerifiedMosaicCapture({ layout, generation, monitor, fixed, encode: options.encode, timing: timing.add });
   const timer = setInterval(() => {
     if (!approvalValid()) return;
     if (processing) void refreshApproval().catch(() => undefined);
@@ -287,6 +299,7 @@ export async function startFixedMosaicDesktop(options: {
         requestsFailed, eventsDelivered, lastDeliveredAtMs, deliveryFailed, authorizationIssue,
         residentBytes: process.memoryUsage.rss(), cpuMicroseconds: cpu.user + cpu.system,
         freeDiskBytes: disk ? disk.bavail * disk.bsize : null,
+        timings: timing.summary(),
       }, abort.signal);
     } catch {
       // Monitoring is independent of diagnostic transport and storage.

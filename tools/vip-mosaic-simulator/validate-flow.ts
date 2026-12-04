@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
@@ -12,6 +13,8 @@ import type { VipMosaicEvidenceBatch } from "../../agent/src/vip-mosaic/installa
 import type { LocalMotionEvent } from "../../agent/src/types";
 import { encodeMosaicRecording } from "../../agent/src/vip-mosaic/recording-encoder";
 import { MosaicEvidenceRenderer, mosaicEvidenceCrop } from "../../agent/src/vip-mosaic/evidence";
+import { createMosaicTimingWindow } from "../../agent/src/vip-mosaic/performance";
+import { openAuthorizedFixedMosaic } from "../../agent/src/vip-mosaic/fixed-mosaic";
 import { createVerifiedMosaicCapture, type MosaicSourceReceipt } from "../../agent/src/vip-mosaic/verified-capture";
 import { encodeMosaicBgraJpeg, readMosaicEditorStream } from "./local-capture.mjs";
 import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../../agent/src/vip-mosaic/monitoring";
@@ -39,6 +42,8 @@ const homologation = process.env.MONITORIA_VIP_GATE5_HOMOLOGATION === "1";
 const split = process.env.MONITORIA_VIP_GATE5_SPLIT === "1";
 const heightRequested = Number(process.env.MONITORIA_VIP_EVIDENCE_RASTER ?? 540);
 assert.ok([540,1080,1440,2160].includes(heightRequested));
+const paced = process.env.MONITORIA_VIP_GATE7_PACED === "1";
+let overCadence = 0;
 const autonomous = process.env.MONITORIA_VIP_GATE6 === "1";
 const dense = process.env.MONITORIA_VIP_GATE5_DENSE === "1";
 assert.ok(!split || count === "64");
@@ -75,6 +80,9 @@ let setupImage: Buffer | undefined;
 let segmentsCompleted = 0;
 let localEvidenceBytes = 0;
 const frameCosts: number[] = [];
+const timing = createMosaicTimingWindow();
+const fixedIdentityTiming = createMosaicTimingWindow();
+let simulatedDrops = 0;
 let evidenceBytes = 0;
 
 // The simulator knows the source per tile at the same time it draws the
@@ -86,8 +94,10 @@ function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
   let sequence = 0;
   let now = 0;
   let accepted: (() => void) | undefined;
+  let fixed: ReturnType<typeof openAuthorizedFixedMosaic> | undefined;
+  let fixedElapsed = 0;
   const bridge = createVerifiedMosaicCapture({
-    layout, monitor, generation: 1, clock: () => now,
+    layout, monitor, generation: 1, clock: () => now, timing: timing.add,
     async identify(reference) {
       const receipt = receipts.get(reference.sequence) ?? null;
       receipts.delete(reference.sequence);
@@ -106,6 +116,7 @@ function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
     async sample(frame: SimulatorFrame, capturedAtMs: number, altered = false) {
       now = capturedAtMs;
       const { width, height } = layout;
+      const prepareStarted = performance.now();
       const { data: rgb, info } = await sharp(Buffer.from(frame.jpeg, "base64"))
         .resize(width, height).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       assert.equal(info.channels, 3);
@@ -116,6 +127,15 @@ function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
         data[to + 2] = rgb[from]!;
         data[to + 3] = 255;
       }
+      timing.add("simulatorPrepare", performance.now() - prepareStarted);
+      if (!altered) {
+        const pixels = { width, height, data };
+        fixed ??= openAuthorizedFixedMosaic({layout,reference:pixels,approval:{owner:true,pilot:true,fixedLayout:true}});
+        const identityStarted = performance.now();
+        await fixed.assess(pixels,AbortSignal.timeout(1_500));
+        fixedElapsed = performance.now() - identityStarted;
+        fixedIdentityTiming.add("identity",fixedElapsed);
+      } else fixedElapsed = 0;
       const id = ++sequence;
       receipts.set(id, { sequence: id, capturedAtMs, width, height, generation: 1,
         windowId: frame.windowId, revision: frame.revision, content: frame.content,
@@ -129,6 +149,7 @@ function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
       header.writeUInt32LE(height, 8);
       header.writeUInt32LE(id, 12);
       header.writeBigUInt64LE(BigInt(capturedAtMs), 16);
+      const transferStarted = performance.now();
       await Promise.race([
         new Promise<void>((resolve) => {
           accepted = resolve;
@@ -139,9 +160,12 @@ function captureBridge(layout: MosaicWindow, monitor: MosaicMonitoringWindow) {
         reading.then(() => { throw new Error("mosaic_fixture_capture_ended"); }),
       ]);
       accepted = undefined;
+      timing.add("simulatorPipe", performance.now() - transferStarted);
       return bridge.drain();
     },
+    fixedElapsed: () => fixedElapsed,
     async close() {
+      simulatedDrops += bridge.state().dropped;
       pipe.end();
       await reading;
       await bridge.revoke();
@@ -173,7 +197,7 @@ try {
   const initialQueue = new PersistentEventQueue({ log: () => {}, layout: queueLayout });
   await initialQueue.open();
   assert.equal((await initialQueue.stats()).pending, 0);
-  const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder: encoder }, { root, restricted: true, childEnv });
+  const renderer = new MosaicEvidenceRenderer({ ffmpeg, ffprobe, h264Encoder: encoder }, { root, restricted: true, childEnv, timing: timing.add });
 
   await withSimulatorBrowser(async ({ open, take, swap, loseSignal }) => {
     for (const [index, preset] of windows.entries()) {
@@ -187,7 +211,7 @@ try {
       const start = Date.now() - 10_000;
       const end = start + 8 * MOSAIC_SAMPLE_MS;
       const monitor = await MosaicMonitoringWindow.open({
-        layout, renderer, storage: { root, restricted: true }, minimumMotionPercent: 3,
+        layout, renderer, storage: { root, restricted: true }, minimumMotionPercent: 3, timing: timing.add,
         analysisSize: {width: 960, height: 540},
         async decodeLuma(jpeg, width, height) {
           const luma = await sharp(jpeg, { limitInputPixels: 3840*2160 }).resize(width,height,{fit:"fill"})
@@ -197,13 +221,14 @@ try {
           assert.equal(luma.info.height, height);
           return luma.data;
         },
-        encodeSegment: (frames, capturedAtMs) => encodeMosaicRecording({ root, ffmpeg, encoder, env: childEnv, frames, capturedAtMs }),
+        encodeSegment: (frames, capturedAtMs) => encodeMosaicRecording({ root, ffmpeg, encoder, env: childEnv, frames, capturedAtMs, timing: timing.add }),
         async onEvidence({ cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence, snapshots }, signal) {
           signal.throwIfAborted();
           const bytes = (await stat(evidence.image)).size;
           const event = makeEvent(cameraId, peakMotionPercent, startsAtMs, endsAtMs, representativeAtMs, framesObserved, evidence, bytes);
           const clip = path.join(root, event.eventId + ".mp4");
           const crop = mosaicEvidenceCrop(layout.tiles.find((tile) => tile.cameraId === cameraId)!.rect, width, height);
+          const cropStarted = performance.now();
           event.frames = await Promise.all(snapshots.map(async ({ jpeg, capturedAtMs }, index) => {
             const label = (["start", "peak", "end"] as const)[index]!;
             const file = path.join(root, event.eventId + "-" + label + ".jpg");
@@ -212,10 +237,13 @@ try {
             return { label, frame: { path: file, width: info.width, height: info.height,
               byteSize: info.size, capturedAt: new Date(capturedAtMs).toISOString() } };
           }));
+          timing.add("photoCrop", performance.now() - cropStarted);
+          const diskStarted = performance.now();
           await rename(evidence.clip, clip);
           assert.ok((await stat(clip)).size > 0);
           signal.throwIfAborted();
           assert.ok(await initialQueue.enqueue(event));
+          timing.add("evidenceDisk", performance.now() - diskStarted);
           clips.set(event.eventId, clip);
           eventGroup.set(event.eventId, layout.groupId);
         },
@@ -223,12 +251,20 @@ try {
       const capture = captureBridge(layout, monitor);
       try {
         layout.tiles.forEach(({ cameraId }, position) => { if (position % (dense ? 2 : 4) === 0) expectedMotion.add(cameraId); });
+        const cadenceStarted = performance.now();
         for (let i = 0; i < 8; i++) {
+          if (paced) {
+            const left = cadenceStarted + i * MOSAIC_SAMPLE_MS - performance.now();
+            if (left > 0) await wait(left);
+            else if (left < -100) overCadence++;
+          }
+          const captureStarted = performance.now();
           const frame = await take(3 + i / 2);
+          timing.add("simulatorCapture", performance.now() - captureStarted);
           const sampleStarted = performance.now();
           const rows = await capture.sample(frame, start + i * MOSAIC_SAMPLE_MS);
           capturedFrames++;
-          frameCosts.push(performance.now() - sampleStarted);
+          frameCosts.push(Math.max(0,performance.now() - sampleStarted - capture.fixedElapsed()));
           assert.ok(rows.every((row) => row.status === "available"));
         }
         await monitor.drain();
@@ -329,7 +365,8 @@ try {
       let sent: VipMosaicEvidenceBatch | undefined;
       const transport = { submitEvidence: (payload: VipMosaicEvidenceBatch) => {
         sent = payload;
-        return db!.submit(payload);
+        const started = performance.now();
+        return db!.submit(payload).finally(() => timing.add("evidenceUpload", performance.now() - started));
       } };
       if (paid) assert.equal(await recoveredUploader.submit(queued.batchId, transport), "analyzed");
       else {
@@ -381,7 +418,9 @@ try {
           assert.equal((await queue.stats()).pending, pendingBefore);
           assert.equal(Number((await db.delivered())?.events), 0);
         }
+        const uploadStarted = performance.now();
         const delivery = await deliverVipMosaicMedia(media);
+        timing.add("evidenceUpload", performance.now() - uploadStarted);
         assert.equal(delivery.delivered, true);
         if (!paid && !integrityScenarioChecked) {
           const cameraId = simulatorUuid(event.cameraId);
@@ -445,6 +484,7 @@ try {
     elapsedMs: Math.round(performance.now() - benchmarkStarted), harnessCpuUs: process.cpuUsage(cpuStarted),
     raster: { width: layouts[0]?.width, height: heightRequested },
     crop: mosaicEvidenceCrop(layouts[0]!.tiles[0]!.rect,layouts[0]!.width,heightRequested),
+    paced, overCadence, simulatedDrops, timings: timing.summary(), fixedIdentityTimings: fixedIdentityTiming.summary(),
     capturedFrames, segmentsCompleted, outageChecks, cameraSignalChecks, localEvidenceBytes, evidenceBytes, diagnosticBytes,
     frameProcessingP95Ms: Math.round(frameCosts.sort((a, b) => a - b)[Math.ceil(frameCosts.length * 0.95) - 1] ?? 0),
     harnessMaxRssKiB: process.resourceUsage().maxRSS,

@@ -95,7 +95,14 @@ export default async function VipMosaicAdminPage() {
         <h2>Diagnóstico por grupo</h2>
         {groupDiagnostics?.error && <p role="alert">Os diagnósticos estão indisponíveis.</p>}
         {groupDiagnostics?.data?.map((item) => {
-          const report = item.report as { version?: string; resolutions?: Record<string, { width: number; height: number }>; cameraSamples?: { cameraId: string; status: string; motionPercent: number }[] };
+          const report = item.report as {
+            version?: string;
+            resolutions?: Record<string, { width: number; height: number }>;
+            cameraSamples?: { cameraId: string; status: string; motionPercent: number }[];
+            gpu?: string; received?: number; processed?: number; dropped?: number; pendingBatches?: number;
+            cpuMicroseconds?: number; residentBytes?: number; freeDiskBytes?: number | null;
+            timings?: Record<string, { count: number; p95Ms: number }>;
+          };
           const group = item.group as unknown as { revision: string };
           if (!report.cameraSamples?.length || item.revision !== group.revision) return null;
           const status: Record<string, string> = { available: "Disponível", black: "Sem sinal", stale: "Imagem sem atualização",
@@ -103,6 +110,19 @@ export default async function VipMosaicAdminPage() {
           return <details key={item.group_id}>
             <summary>{item.group_id} · {report.cameraSamples.length} câmeras · {report.version}</summary>
             <p>Recebido em {new Date(item.received_at).toLocaleString("pt-BR", { timeZone: "UTC" })} UTC</p>
+            {report.timings && <details>
+              <summary>Desempenho da captura</summary>
+              <dl>
+                <dt>GPU</dt><dd>{report.gpu === "warp" ? "WARP" : report.gpu === "hardware" ? "Hardware" : "Indisponível"}</dd>
+                <dt>Quadros recebidos / processados / descartados</dt><dd>{report.received} / {report.processed} / {report.dropped}</dd>
+                <dt>Lotes pendentes</dt><dd>{report.pendingBatches}</dd>
+                <dt>CPU acumulada do processo</dt><dd>{((report.cpuMicroseconds ?? 0) / 1e6).toFixed(1)} s</dd>
+                <dt>Memória residente</dt><dd>{Math.round((report.residentBytes ?? 0) / 2 ** 20)} MiB</dd>
+                <dt>Disco livre</dt><dd>{report.freeDiskBytes == null ? "Indisponível" : `${Math.round(report.freeDiskBytes / 2 ** 20)} MiB`}</dd>
+              </dl>
+              <ul>{Object.entries(report.timings).map(([name, entry]) =>
+                <li key={name}>{name} · p95 {entry.p95Ms} ms · {entry.count} amostras</li>)}</ul>
+            </details>}
             <ul>{report.cameraSamples.map((camera) => <li key={camera.cameraId}>
               {camera.cameraId} · {status[camera.status] ?? camera.status} · {camera.motionPercent.toLocaleString("pt-BR")}%
               {report.resolutions?.[camera.cameraId] && ` · ${report.resolutions[camera.cameraId]!.width} × ${report.resolutions[camera.cameraId]!.height} px`}

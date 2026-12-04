@@ -1,3 +1,4 @@
+import type { MosaicTiming } from "./performance.js";
 import { execFile } from "node:child_process";
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import path from "node:path";
@@ -39,7 +40,7 @@ export class MosaicEvidenceRenderer {
   private busy = false;
 
   constructor(private readonly tools: { ffmpeg: string; ffprobe: string; h264Encoder?: "libx264" | "libopenh264" },
-    private readonly storage: { root: string; restricted: boolean; childEnv?: NodeJS.ProcessEnv }) {}
+    private readonly storage: { root: string; restricted: boolean; childEnv?: NodeJS.ProcessEnv; timing?: MosaicTiming }) {}
 
   async render(input: {
     layout: MosaicWindow;
@@ -94,6 +95,7 @@ export class MosaicEvidenceRenderer {
       const ffmpeg = (args: string[]) => run(this.tools.ffmpeg, [
         "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file", ...args,
       ], options);
+      const encodeStarted = performance.now();
       await ffmpeg([
         "-noautorotate", "-ss", String(offset), "-i", file, "-t", String(limit), "-map", "0:v:0",
         "-an", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
@@ -101,6 +103,7 @@ export class MosaicEvidenceRenderer {
         "-b:v", `${VIDEO_TARGET_KBPS}k`, "-maxrate", `${Math.round(VIDEO_TARGET_KBPS * 1.25)}k`,
         "-bufsize", `${VIDEO_TARGET_KBPS * 2}k`, "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart", clip,
       ]);
+      this.storage.timing?.("clipEncode", performance.now() - encodeStarted);
       const output = await probe(this.tools.ffprobe, clip, this.storage.childEnv);
       const durationSeconds = Number(output.format?.duration);
       if (output.streams?.length !== 1 || output.streams[0]?.codec_type !== "video" ||

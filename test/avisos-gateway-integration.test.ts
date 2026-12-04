@@ -46,10 +46,12 @@ function harness(options:{lost?:boolean;status?:number;unsigned?:boolean;proof?:
 }
 test("same shared fixture, canonical code/camera/time and exact catalog labels",()=>{
  const e=gatewayEnvelope(permit,secret,now());assert.deepEqual(JSON.parse(e.body),m);assert.equal(gatewayDigest(e.body),fixture.query.requestDigest);
- // Same codes and order. Only the PDV estimate uses a shorter, explicit
- // message label for the approved template variable {{1}}.
+ // The local recovery aviso has no paid-gateway contract. The PDV estimate
+ // uses a shorter label for the approved template variable {{1}}.
  const messageLabels:Record<string,string>={pdv_item_difference:'Possível diferença no caixa (estimativa visual)'};
- assert.deepEqual(Object.entries(AVISO_LABELS),AVISO_KINDS.map(k=>[k.code,messageLabels[k.code]??k.label]));
+ assert.equal(Object.hasOwn(AVISO_LABELS,"vip_mosaic_recovered"),false);
+ assert.deepEqual(Object.entries(AVISO_LABELS),AVISO_KINDS.filter(k=>k.code!=="vip_mosaic_recovered")
+  .map(k=>[k.code,messageLabels[k.code]??k.label]));
  assert.equal("title" in JSON.parse(e.body),false);assert.equal("cameraName" in JSON.parse(e.body),false);
  assert.throws(()=>MonitoriaNotificationSchema.parse({...m,title:"arbitrary"}));
 });

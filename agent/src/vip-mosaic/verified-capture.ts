@@ -1,3 +1,4 @@
+import type { MosaicTiming } from "./performance.js";
 import { createHash } from "node:crypto";
 import type { FixedTileContinuity, openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
 import type { MosaicWindow } from "./layout.js";
@@ -31,6 +32,7 @@ type CaptureOptions = {
   monitor: Pick<MosaicMonitoringWindow, "accept" | "close"> & Partial<Pick<MosaicMonitoringWindow, "interrupt">>;
   encode: (packet: MosaicCapturePacket, signal: AbortSignal) => Promise<Buffer>;
   clock?: () => number;
+  timing?: MosaicTiming;
 } & ({
   identify: (reference: CaptureReference, signal: AbortSignal) => Promise<MosaicSourceReceipt | null>;
   fixed?: never;
@@ -107,10 +109,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
   async function processPacket(packet: MosaicCapturePacket) {
     const { width, height, sequence, capturedAtMs, generation, authorize } = packet;
     const epoch = coverageEpoch;
-    const reference = {
-      width, height, sequence, capturedAtMs, generation, windowId: layout.windowId,
-      revision: layout.revision, sha256: createHash("sha256").update(packet.data).digest("hex"),
-    };
+    const started = performance.now();
     const fresh = () => capturedAtMs <= clock() && clock() - capturedAtMs <= 5_000;
     let content: "mosaic" | "unverified" | "menu" | "unavailable" = "unverified";
     let tileSources: Record<string, string> | undefined;
@@ -123,6 +122,8 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
         else void revoke("native_consent");
         return;
       }
+      options.timing?.("authorization", performance.now() - started);
+      const identityStarted = performance.now();
       if (options.fixed) {
         const assessed = await bounded(consent.signal, (signal) => options.fixed!.assess(packet, signal)).catch(() => null);
         consent.signal.throwIfAborted();
@@ -130,19 +131,31 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
           content = assessed.content;
           fixedContinuity = assessed.tiles;
         }
+        options.timing?.("identity", performance.now() - identityStarted);
         if (content === "mosaic" && fixedContinuity && Object.values(fixedContinuity).includes("consistent")) {
+          const encodeStarted = performance.now();
           jpeg = await bounded(consent.signal, (signal) => options.encode(packet, signal));
+          options.timing?.("jpegEncode", performance.now() - encodeStarted);
         }
       } else {
+        const reference = {
+          width, height, sequence, capturedAtMs, generation, windowId: layout.windowId,
+          revision: layout.revision, sha256: createHash("sha256").update(packet.data).digest("hex"),
+        };
         const receipt = await bounded(consent.signal, (signal) => options.identify!(reference, signal)).catch(() => null);
         consent.signal.throwIfAborted();
+        options.timing?.("identity", performance.now() - identityStarted);
         if (receipt && matches(receipt, reference) && fresh()) {
           content = receipt.content;
           tileSources = Object.fromEntries(layout.tiles.flatMap(({ cameraId }) => {
             const source = Object.hasOwn(receipt.tileSources, cameraId) ? receipt.tileSources[cameraId] : undefined;
             return typeof source === "string" && source.length > 0 && source.length <= 256 ? [[cameraId, source]] : [];
           }));
-          if (content === "mosaic" && Object.keys(tileSources).length) jpeg = await bounded(consent.signal, (signal) => options.encode(packet, signal));
+          if (content === "mosaic" && Object.keys(tileSources).length) {
+            const encodeStarted = performance.now();
+            jpeg = await bounded(consent.signal, (signal) => options.encode(packet, signal));
+            options.timing?.("jpegEncode", performance.now() - encodeStarted);
+          }
         }
       }
       if (jpeg.length && authorize && !await bounded(consent.signal, (signal) => authorize(sequence, signal))) {
@@ -180,6 +193,7 @@ export function createVerifiedMosaicCapture(options: CaptureOptions) {
       }
       sequence = packet.sequence;
       received++;
+      options.timing?.("captureAge", clock() - packet.capturedAtMs);
       if (waiting) dropped++;
       waiting = { ...packet, data: Buffer.from(packet.data) };
       if (pending) return;

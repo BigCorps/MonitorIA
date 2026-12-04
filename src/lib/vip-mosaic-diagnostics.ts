@@ -1,3 +1,4 @@
+import { mosaicTimingStages } from "../../agent/src/vip-mosaic/performance.js";
 import { z } from "zod";
 import { verifyInstallationSignature } from "./agent-installation-proof";
 import { decodeInstallationProofHeader, INSTALLATION_PROOF_HEADER, type RegisteredInstallationKey } from "./agent-proof-request";
@@ -18,6 +19,7 @@ const diagnosticReport = z.object({
     consecutiveUnverified: count, reason: tileReason.nullable(),
   }).strict()).optional(),
   resolutions: z.record(id, z.object({ width: z.number().int().min(2).max(3840), height: z.number().int().min(2).max(2160) }).strict()).optional(),
+  timings: z.record(z.enum(mosaicTimingStages), z.object({ count: z.number().int().min(1).max(64), p95Ms: z.number().int().min(0).max(300_000) }).strict()).optional(),
   gpu: z.enum(["hardware", "warp", "unknown"]),
   received: count, processed: count, dropped: count,
   lastFrameAgeMs: count.nullable(), segmentsStarted: count, segmentsCompleted: count,

@@ -1,4 +1,6 @@
 begin;
+set local lock_timeout = '3s';
+set local statement_timeout = '60s';
 
 create table public.vip_mosaic_operation_requests (
   agent_id uuid primary key references public.agents(id) on delete cascade,
@@ -350,6 +352,21 @@ begin
 end
 $$;
 
+create table public.vip_mosaic_health_cycle (
+  singleton boolean primary key default true check (singleton),
+  evaluated_at timestamptz not null
+);
+alter table public.vip_mosaic_health_cycle enable row level security;
+revoke all on public.vip_mosaic_health_cycle from public, anon, authenticated;
+grant select, insert, update on public.vip_mosaic_health_cycle to service_role;
+
+create function private.vip_mosaic_health_cycle_fresh()
+returns boolean language sql stable security invoker set search_path='' as $$
+  select exists(select from public.vip_mosaic_health_cycle where singleton and evaluated_at>now()-interval '3 minutes')
+$$;
+revoke all on function private.vip_mosaic_health_cycle_fresh() from public, anon, authenticated;
+grant execute on function private.vip_mosaic_health_cycle_fresh() to service_role;
+
 create function public.evaluate_vip_mosaic_health()
 returns integer language plpgsql security invoker set search_path=''
 set statement_timeout='15s' as $$
@@ -433,6 +450,8 @@ begin
     update public.vip_mosaic_operation_requests set visible_state=issue,changed_at=checked where agent_id=item.agent_id;
     touched:=touched+1;
   end loop;
+  insert into public.vip_mosaic_health_cycle(singleton,evaluated_at) values(true,checked)
+    on conflict(singleton) do update set evaluated_at=greatest(vip_mosaic_health_cycle.evaluated_at,excluded.evaluated_at);
   return touched;
 end
 $$;
@@ -450,6 +469,7 @@ declare
   v_open_before integer;
   v_open_after integer;
   v_resolved integer;
+  v_mosaic_health_active boolean := private.vip_mosaic_health_cycle_fresh();
 begin
   if coalesce((select auth.role()), '') <> 'service_role' then
     raise exception 'service role required' using errcode = '42501';
@@ -467,7 +487,8 @@ begin
   )
   from public.agents a
   where a.status::text <> 'disabled'
-    and not exists(select 1 from public.vip_mosaic_operation_requests q where q.agent_id=a.id and q.organization_id=a.organization_id)
+    and (not v_mosaic_health_active or not exists(
+      select 1 from public.vip_mosaic_operation_requests q where q.agent_id=a.id and q.organization_id=a.organization_id))
     and coalesce(a.last_heartbeat_at, a.created_at) < v_now - interval '10 minutes';
 
   perform private.upsert_operational_alert_v1(
@@ -479,9 +500,9 @@ begin
   )
   from public.cameras c
   where c.source_kind = 'live_camera' and c.status::text <> 'disabled'
-    and not exists(select 1 from public.vip_mosaic_tiles t join public.vip_mosaic_groups g on g.id=t.group_id and g.organization_id=t.organization_id
+    and (not v_mosaic_health_active or not exists(select 1 from public.vip_mosaic_tiles t join public.vip_mosaic_groups g on g.id=t.group_id and g.organization_id=t.organization_id
       join public.vip_mosaic_operation_requests q on q.agent_id=g.agent_id and q.organization_id=g.organization_id
-      where t.camera_id=c.id and t.organization_id=c.organization_id and g.active)
+      where t.camera_id=c.id and t.organization_id=c.organization_id and g.active))
     and coalesce(c.last_seen_at, c.created_at) < v_now - interval '15 minutes';
 
   perform private.upsert_operational_alert_v1(
@@ -643,7 +664,7 @@ begin
   update public.operational_alerts
   set status = 'resolved', resolved_at = v_now,
       resolution_reason = 'condition_cleared'
-  where status in ('open', 'acknowledged') and alert_code <> 'pdv_sync_delayed' and dedupe_key not like 'vip_mosaic:%' and last_evaluated_at < v_now;
+  where status in ('open', 'acknowledged') and alert_code <> 'pdv_sync_delayed' and (not v_mosaic_health_active or dedupe_key not like 'vip_mosaic:%') and last_evaluated_at < v_now;
   get diagnostics v_resolved = row_count;
 
   perform private.refresh_pdv_sync_health_v1();
@@ -662,23 +683,23 @@ $function$;
 
 ALTER TABLE public.operational_alerts DROP CONSTRAINT operational_alerts_alert_code_check;
 ALTER TABLE public.operational_alerts ADD CONSTRAINT operational_alerts_alert_code_check CHECK
- (alert_code IN ('agent_offline','camera_offline','queue_accumulated','analysis_failing','clip_failing','high_cost','storage_pressure','purge_delayed','pix_pending','payment_divergent','trial_overdue','outdated_agent','assistant_unavailable','pdv_sync_delayed','vip_mosaic_recovered'));
+ (alert_code IN ('agent_offline','camera_offline','queue_accumulated','analysis_failing','clip_failing','high_cost','storage_pressure','purge_delayed','pix_pending','payment_divergent','trial_overdue','outdated_agent','assistant_unavailable','pdv_sync_delayed','vip_mosaic_recovered')) not valid;
 
 ALTER TABLE public.aviso_rules DROP CONSTRAINT aviso_rules_alert_code_check;
 ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_rules_alert_code_check CHECK(alert_code IN (
  'restricted_access','camera_low_quality','process_incomplete','session_long','object_removed',
  'opening_late','queue_excessive','camera_offline','agent_offline','storage_pressure',
  'clip_failing','analysis_failing','establishment_opened','establishment_closed','probable_child',
- 'pdv_item_difference','vip_mosaic_recovered'));
+ 'pdv_item_difference','vip_mosaic_recovered')) not valid;
 ALTER TABLE public.aviso_rules DROP CONSTRAINT aviso_code_kind;
 ALTER TABLE public.aviso_rules ADD CONSTRAINT aviso_code_kind CHECK (
  (source_kind='intelligent' AND alert_code IN ('restricted_access','camera_low_quality',
  'process_incomplete','session_long','object_removed','opening_late','queue_excessive',
  'establishment_opened','establishment_closed','probable_child','pdv_item_difference')) OR
- (source_kind='operational' AND alert_code IN ('camera_offline','agent_offline','storage_pressure','clip_failing','analysis_failing','vip_mosaic_recovered')));
+ (source_kind='operational' AND alert_code IN ('camera_offline','agent_offline','storage_pressure','clip_failing','analysis_failing','vip_mosaic_recovered'))) not valid;
 -- Only the device channel is enabled for this new event kind.
 alter table public.aviso_rules add constraint aviso_vip_mosaic_recovery_push
-  check (alert_code<>'vip_mosaic_recovered' or (channel='push' and camera_scope='all'));
+  check (alert_code<>'vip_mosaic_recovered' or (channel='push' and camera_scope='all')) not valid;
 
 CREATE OR REPLACE FUNCTION public.aviso_create_and_activate_self(
  p_org uuid,p_name text,p_code text,p_source text,p_camera uuid,

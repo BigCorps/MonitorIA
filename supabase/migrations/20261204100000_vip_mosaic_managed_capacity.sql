@@ -1,4 +1,6 @@
 begin;
+set local lock_timeout = '3s';
+set local statement_timeout = '60s';
 
 -- The existing assisted trial and plan contracts are independent of this policy.
 create table public.vip_mosaic_managed_policies (

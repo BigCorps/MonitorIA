@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-export async function installMosaicCapacityFixture(db: { exec(sql: string): Promise<unknown> }) {
+export async function installMosaicCapacityFixture(db: { exec(sql: string): Promise<unknown> }, beforeOperation?: (migration: string) => Promise<void>) {
   await db.exec("alter table public.trial_runs add column max_cameras smallint not null default 6");
   await db.exec("alter table public.camera_profiles add column if not exists environment_description text not null default ''");
   await db.exec(`
@@ -21,6 +21,11 @@ export async function installMosaicCapacityFixture(db: { exec(sql: string): Prom
     "20261204100000_vip_mosaic_managed_capacity.sql",
     "20261204110000_vip_mosaic_autonomous_operation.sql",
   ]) {
-    await db.exec(await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8"));
+    const sql = await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8");
+    if (file.includes("autonomous_operation")) await beforeOperation?.(sql);
+    await db.exec(sql);
+  }
+  for (const file of ["verify_vip_mosaic_rc7.sql", "validate_vip_mosaic_rc7_constraints.sql"]) {
+    await db.exec(await readFile(new URL("../../supabase/verify/" + file,import.meta.url),"utf8"));
   }
 }

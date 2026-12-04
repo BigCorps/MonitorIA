@@ -316,7 +316,19 @@ export async function openValidationLedger(input: {
   try {
     await installMosaicDatabaseFixture(db);
     await installMosaicPublicationFixture(db);
-    if (input.managed) await installMosaicCapacityFixture(db);
+    if (input.managed) {
+      await installMosaicCapacityFixture(db, postgrest && process.env.MONITORIA_VIP_GATE7_LOCK_PROBE === "1"
+        ? async (migration) => {
+          const concurrent = await openLedgerDatabase();
+          try {
+            await concurrent.exec("begin; lock table public.operational_alerts in row exclusive mode");
+            await assert.rejects(db.exec(migration), /lock timeout/);
+            await db.exec("rollback");
+            await concurrent.exec("rollback");
+          } finally { await concurrent.close(); }
+        } : undefined);
+      assert.equal((await db.query<{ healthy: boolean }>("select private.vip_mosaic_health_cycle_fresh() healthy")).rows[0]?.healthy,false);
+    }
     const standardSite = randomUUID();
     const standard = randomUUID();
     const code = randomBytes(32).toString("base64url");
@@ -558,6 +570,9 @@ export async function openValidationLedger(input: {
         const shift = async (seconds: number) => db.query("update public.vip_mosaic_operation_requests set issue_since=now()-make_interval(secs=>$2) where agent_id=$1",[installation.agentId,seconds]);
         await db.query("update public.vip_mosaic_setup_transport set last_contact_at=now()-interval '3 minutes' where agent_id=$1",[installation.agentId]);
         assert.equal(await evaluate(),0);
+        assert.equal((await db.query<{healthy: boolean}>("select private.vip_mosaic_health_cycle_fresh() healthy")).rows[0]?.healthy,true);
+        await db.exec("update public.vip_mosaic_health_cycle set evaluated_at=now()-interval '4 minutes'");
+        assert.equal((await db.query<{healthy: boolean}>("select private.vip_mosaic_health_cycle_fresh() healthy")).rows[0]?.healthy,false);
         await shift(65);
         assert.equal(await evaluate(),1);
         assert.equal(await evaluate(),0);
