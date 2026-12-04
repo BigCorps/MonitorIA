@@ -48,6 +48,10 @@ CloseApplications=no
 RestartApplications=no
 AppMutex=Local\MonitorIAProtect.Native.Desktop
 SetupMutex=Local\MonitorIAProtect.Native.Setup
+#ifdef SignCommand
+SignTool=monitoria
+SignedUninstaller=yes
+#endif
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [Files]

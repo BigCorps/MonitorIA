@@ -1,5 +1,5 @@
 # Synthetic clean-install QA, never run on a customer workstation.
-param([Parameter(Mandatory=$true)][string]$BuildDirectory)
+param([Parameter(Mandatory=$true)][string]$BuildDirectory,[string]$SignedSignerThumbprint)
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:OS -ne 'Windows_NT'){throw 'Only an isolated Windows Actions runner may execute this test.'}
 $local=[Environment]::GetFolderPath('LocalApplicationData')
@@ -10,7 +10,21 @@ $shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'MonitorIA Protec
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $uninstallKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{70E04B82-4F67-4BE7-B612-80F771F0B110}_is1'
 $root=[IO.Path]::GetFullPath($BuildDirectory)
-$manifest=Get-Content -LiteralPath (Join-Path $root 'unsigned-payload-manifest.json') -Raw | ConvertFrom-Json
+$manifestName=if($SignedSignerThumbprint){'signed-payload-manifest.json'}else{'unsigned-payload-manifest.json'}
+$manifest=Get-Content -LiteralPath (Join-Path $root $manifestName) -Raw | ConvertFrom-Json
+if($manifest.distributionApproved -ne $false){throw 'Expected internal QA manifest.'}
+if($SignedSignerThumbprint -and ($SignedSignerThumbprint -notmatch '^[A-Fa-f0-9]{40}$' -or $manifest.signerThumbprint -ine $SignedSignerThumbprint)){throw 'Signed QA identity mismatch.'}
+function Assert-Signed([string]$File){
+    $sig=Get-AuthenticodeSignature -LiteralPath $File
+    if($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ine $SignedSignerThumbprint){throw "Invalid signed candidate: $([IO.Path]::GetFileName($File))"}
+}
+function Assert-InstalledSignatures {
+    if($SignedSignerThumbprint){
+        foreach($relative in @('Protect.exe','Protect.dll','MonitorIA.Protect.Core.dll','MonitorIA.Protect.Windows.dll','worker/ProtectWorker.exe','worker/ProtectWorker.dll','worker/MonitorIA.Protect.Core.dll','worker/MonitorIA.Protect.Windows.dll','unins000.exe')){
+            Assert-Signed (Join-Path $app $relative)
+        }
+    }
+}
 function Assert-NoStartup {
     $run=Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue
     if($run -and $null -ne $run.'MonitorIA Protect Native'){throw 'Unexpected startup entry.'}
@@ -44,6 +58,7 @@ Assert-NoStartup
 $flags=@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
 foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-Setup.exe')){
     $setup=Join-Path (Join-Path $root 'installers') $name
+    if($SignedSignerThumbprint){Assert-Signed $setup}
     $null=New-Item -ItemType Directory -Path $legacy
     $sentinel=Join-Path $legacy 'qa-legacy.txt'
     Set-Content -LiteralPath $sentinel -Value 'preserve-legacy' -NoNewline
@@ -59,6 +74,7 @@ foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-
     if((Invoke-Setup $setup $flags) -ne 0){throw "Clean installation failed: $name"}
     Assert-NoStartup
     if(Test-Path -LiteralPath $data){throw 'Silent install created customer data.'}
+    Assert-InstalledSignatures
     if(-not (Test-Path -LiteralPath $uninstallKey)){throw 'Per-user uninstall registration missing.'}
     foreach($entry in $manifest.files){
         $file=Get-Item -LiteralPath (Join-Path $app $entry.path)
@@ -117,6 +133,7 @@ foreach($name in @('MonitorIA-Protect-1.1.0-Setup.exe','MonitorIA-Protect-Store-
     foreach($file in @($pair,$pin,$inventory,$keep)){$retained[$file]=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
     if((Invoke-Setup $setup $flags) -ne 0){throw 'Retained binding install failed.'}
     Assert-NoStartup
+    Assert-InstalledSignatures
     if((Invoke-Setup (Join-Path $app 'unins000.exe') @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')) -ne 0){throw 'Retained binding uninstall failed.'}
     Assert-NoStartup
     foreach($file in $retained.Keys){
