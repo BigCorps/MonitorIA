@@ -13,4 +13,4 @@ export default class OpenAI {
 }
 export function createAdminClient() { return {}; }
 export async function resolveOrganizationAiTrack(_admin: unknown, organizationId: string) { return organizationId === "vip" ? "vip" : "standard"; }
-export function configuredMonitoriaModel(track: string) { return track === "vip" ? "gpt-6-luna" : "gpt-5-nano"; }
+export function configuredMonitoriaModel(_track: string) { return "gpt-6-luna"; }

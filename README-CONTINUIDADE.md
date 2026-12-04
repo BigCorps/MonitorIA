@@ -35,7 +35,7 @@ O MonitorIA Standard e o MonitorIA VIP estão em produção no mesmo repositóri
 - Trial VIP autoritativo de 60 minutos e até 6 câmeras.
 - Evidência em vídeo preservada no modo Intensive e reproduzível/baixável no detalhe do acontecimento.
 - Pesquisa IA determinística com fallback generativo.
-- Piloto de `gpt-6-luna` isolado no VIP; Standard permanece `gpt-5-nano`.
+- `gpt-6-luna` em Standard e VIP OpenAI; `gpt-5-nano` apenas histórico.
 
 ## Próxima etapa
 
@@ -54,7 +54,7 @@ O MonitorIA Standard e o MonitorIA VIP estão em produção no mesmo repositóri
 11. cenários de recovery;
 12. não regressão do Standard.
 
-Se Luna passar em qualidade, estabilidade e custo no VIP, a promoção ao Standard será uma decisão separada.
+Migração Luna autorizada em 04/12/2026; não reprocessar histórico por causa da troca.
 
 ## Agent
 
@@ -69,10 +69,10 @@ Fonte técnica: `src/ai/model-policy.ts`.
 
 | Track | Modelo atual |
 |---|---|
-| Standard | `gpt-5-nano` |
-| VIP | `gpt-6-luna` (piloto) |
+| Standard | `gpt-6-luna` |
+| VIP | `gpt-6-luna` (OpenAI) / Ling quando configurado |
 
-O plano `intensive` isoladamente não seleciona Luna. O vínculo da organização a um Projeto VIP é o discriminador.
+O plano `intensive` não seleciona VIP. O vínculo com Projeto VIP é o discriminador para Ling.
 
 ## Produção
 

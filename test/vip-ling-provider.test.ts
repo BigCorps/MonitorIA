@@ -59,13 +59,13 @@ test("Ling pilot changes VIP vision routes only; Standard and text policy stay o
   const previous = process.env.MONITORIA_VIP_VISION_MODEL;
   process.env.MONITORIA_VIP_VISION_MODEL = VIP_LING_MODEL;
   try {
-    assert.equal(configuredMonitoriaVisionModel("standard"), "gpt-5-nano");
+    assert.equal(configuredMonitoriaVisionModel("standard"), "gpt-6-luna");
     assert.equal(configuredMonitoriaModel("vip"), "gpt-6-luna");
     for (const route of ["economic", "balanced", "strong"] as const) {
       const execution = resolveVisionRouteExecution("intensive", route, "vip");
       assert.equal(execution.model, VIP_LING_MODEL);
       assert.equal(execution.verifierModel, VIP_LING_MODEL);
-      assert.equal(resolveVisionRouteExecution("intensive", route, "standard").model, "gpt-5-nano");
+      assert.equal(resolveVisionRouteExecution("intensive", route, "standard").model, "gpt-6-luna");
     }
     assert.equal(resolveVisionRouteExecution("intensive", "deterministic", "vip").model, null);
   } finally {
@@ -265,7 +265,7 @@ test("durable fallback uses Luna once on VIP and never changes Standard", async 
         calls++;
         assert.equal(String(url), "https://api.openai.com/v1/responses");
         const body = JSON.parse(String(init?.body));
-        assert.equal(body.model, vip ? "gpt-6-luna" : "gpt-5-nano");
+        assert.equal(body.model, vip ? "gpt-6-luna" : "gpt-6-luna");
         if (vip) assert.ok(body.max_output_tokens >= 8192);
         return new Response(JSON.stringify({ id: "resp_fallback", object: "response", created_at: 1, status: "completed",
           output: [{ id: "msg_test", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", annotations: [], text: JSON.stringify(event) }] }],
@@ -273,7 +273,7 @@ test("durable fallback uses Luna once on VIP and never changes Standard", async 
       };
       const outcome = await analyzeEventThroughGateway(input(), "intensive", { recoverDeepInfraFailure: true });
       assert.equal(calls, 1);
-      assert.equal(outcome.final.model, vip ? "gpt-6-luna" : "gpt-5-nano");
+      assert.equal(outcome.final.model, vip ? "gpt-6-luna" : "gpt-6-luna");
       assert.equal(outcome.recoveryFallback, vip);
       assert.equal(outcome.final.usage.inputTokens, 1000);
     }
@@ -451,7 +451,7 @@ for (const scenario of ["cooldown", "probe_inflight", "probe_success", "probe_fa
         } else if (scenario === "standard" || scenario === "deterministic") {
           assert.equal(acquires, 0);
           assert.equal(lingCalls, 0);
-          assert.equal(result.final.model, scenario === "standard" ? "gpt-5-nano" : "deterministic-v1");
+          assert.equal(result.final.model, scenario === "standard" ? "gpt-6-luna" : "deterministic-v1");
         } else {
           assert.equal(lingCalls, 1);
           assert.equal(openaiCalls, 0);

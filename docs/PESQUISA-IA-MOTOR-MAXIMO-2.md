@@ -14,7 +14,7 @@ pergunta
 → resposta determinística
 ```
 
-Somente quando o parser local não consegue resolver a pergunta existe fallback de planejamento para `gpt-5-nano`. A resposta final não chama LLM.
+Somente quando o parser local não consegue resolver a pergunta existe fallback de planejamento para `gpt-6-luna`. A resposta final não chama LLM.
 
 ## O que mudou
 
@@ -44,9 +44,9 @@ Não é necessário mandar a pergunta inteira para um modelo.
 
 ## Nano-only
 
-- Pesquisa IA fallback: `gpt-5-nano`.
+- Pesquisa IA fallback: `gpt-6-luna`.
 - Resposta: zero chamadas.
-- Visão econômica/balanceada/detailed/strong/verifier/perfil: runtime força `gpt-5-nano`.
+- Visão econômica/balanceada/detailed/strong/verifier/perfil: runtime força `gpt-6-luna`.
 - `.env.example` foi limpo para apontar todos os modelos ativos para nano.
 - `VISION_MINI_*` permanece apenas como tabela histórica de preços para eventos antigos já gravados com mini.
 

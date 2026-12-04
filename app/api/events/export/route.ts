@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
+import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/src/lib/auth";
 import {
@@ -32,6 +34,7 @@ export const maxDuration = 60;
 const QuerySchema = z.object({
   format: z.enum(["md", "json"]),
   download: z.enum(["0", "1"]).default("0"),
+  include_fiscal:z.enum(["0","1"]).default("0"),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   site: z.string().uuid().or(z.literal("")).default(""),
@@ -166,6 +169,7 @@ export async function GET(request: Request) {
     getOrganizationCameras(organization.id),
   ]);
 
+  if(query.site&&!sites.some(site=>site.id===query.site)||query.camera&&!cameras.some(camera=>camera.id===query.camera&&(!query.site||camera.siteId===query.site)))return NextResponse.json({ok:false,error:"invalid_scope"},{status:400});
   const siteId = sites.some((site) => site.id === query.site)
     ? query.site
     : "";
@@ -267,9 +271,49 @@ export async function GET(request: Request) {
   };
 
   const isMarkdown = query.format === "md";
-  const content = isMarkdown
-    ? buildEventsMarkdown(input)
-    : buildEventsJson(input);
+  let content = isMarkdown ? buildEventsMarkdown(input) : buildEventsJson(input);
+  if(!isMarkdown&&query.include_fiscal==="1"){
+    const selected=cameras.filter(camera=>(!siteId||camera.siteId===siteId)&&(!cameraId||camera.id===cameraId));
+    // Never use an empty scope as all cameras. Fiscal read uses exactly the
+    // same verified terminal and visibility gates as the customer dashboard.
+    const scope=selected.map(c=>c.id);
+    if(scope.length&&scope.length<=32&&Date.parse(toIso)-Date.parse(fromIso)<=31*86400_000){
+      const fiscal=await loadPdvMonitoringSales({organizationId:organization.id,selectedCameraIds:scope,fromIso,toIso,
+        countDayFromIso:fromIso,completeReportRange:true,exportRange:true});
+      if(fiscal.connected){
+        const sales=fiscal.sales.slice(0,5000);
+        const siteByCamera=new Map(selected.map(c=>[c.id,c.siteName]));
+        const stored=await (async()=>{
+          const result=new Map<string,Awaited<ReturnType<typeof loadPdvSaleVisualEvidence>> extends Map<string,infer V>?V:never>();
+          // Bounded concurrency; no new AI call and no signed URLs or temporary frame JSON.
+          for(let offset=0;offset<Math.min(sales.length,600);offset+=120){
+            const batches=await Promise.all([0,60].map(i=>loadPdvSaleVisualEvidence({organizationId:organization.id,sales:sales.slice(offset+i,Math.min(offset+i+60,600)),summaryOnly:true})));
+            for(const batch of batches)for(const [key,value] of batch)result.set(key,value);
+          }
+          return result;
+        })();
+        const data=JSON.parse(content);
+        data.fiscal={
+          totalFound:fiscal.totalSalesCount??null,exported:sales.length,
+          complete:fiscal.reportSourceComplete===true&&fiscal.sales.length<=5000,
+          note:"Vendas fiscais separadas dos acontecimentos de câmera; não somar as duas listas como ocorrências únicas. Análises salvas incluídas nas primeiras 600 vendas, quando disponíveis.",
+          sales:sales.map(sale=>{
+            const v=stored.get(sale.key);
+            return {saleId:decodeURIComponent(sale.key.split(":")[3]??""),siteName:siteByCamera.get(sale.cameraId)??null,cameraName:sale.cameraName,terminalId:sale.terminalId,
+              openedAt:sale.openedAt,receivedAt:sale.receivedAt,registeredUnits:sale.registeredUnits,cancelledUnits:sale.cancelledUnits,totalAmount:sale.totalAmount,
+              hasItemCancellation:sale.hasItemCancellation,hasPaymentRecord:sale.hasPaymentRecord,isReversed:sale.isReversed,
+              analysis:v?{status:v.status,videoStatus:v.videoStatus,description:v.description,comparison:v.comparison,supplementary:v.supplementary,
+                counterReviewDescription:v.counterReviewDescription}:null};
+          }),
+        };
+        content=JSON.stringify(data,null,2);
+      }
+    }else if(scope.length){
+      const data=JSON.parse(content);
+      data.fiscal={complete:false,note:"Para exportar vendas, selecione um período de até 31 dias e até 32 câmeras.",sales:[]};
+      content=JSON.stringify(data,null,2);
+    }
+  }
   const extension = isMarkdown ? "md" : "json";
   const filename = `monitoria-eventos-${query.from}-${query.to}.${extension}`;
 

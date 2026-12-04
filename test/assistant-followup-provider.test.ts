@@ -29,7 +29,7 @@ test("Standard/VIP provider interprets only ambiguous follow-ups; facts never le
     assert.equal(interpreted.source,"openai_followup_v3");assert.equal(state.requests.length,1);assert.ok(interpreted.plan.plannerNotes.includes("conversation:detail"));
     assert.equal(state.requests[0].store,false);assert.ok(state.requests[0].max_output_tokens<=500);
     assert.doesNotMatch(JSON.stringify(state.requests),/PRIVATE_EVENT_TEXT|teste@example|rtsp:|10\.0\.0\.1/);
-    assert.equal(interpreted.model,organizationId==="vip"?"gpt-6-luna":"gpt-5-nano");
+    assert.equal(interpreted.model,"gpt-6-luna");
     const answer=await api.answerAssistantQuery({organizationId,message:"detalhe",plan:interpreted.plan,retrievedData:{},allowedEvidenceIds:[camera],history,evidence:[{id:camera,cameraName:"Entrada",headline:"Fato sintético",summary:"Evidência autorizada",startedAt:"13/10/2026 11:44"},{id:id,cameraName:"FORBIDDEN",headline:"FORBIDDEN",summary:"FORBIDDEN",startedAt:""}]});
     assert.match(answer.answer.answer,/Fato sintético/);assert.doesNotMatch(answer.answer.answer,/FORBIDDEN/);assert.equal(state.requests.length,1);
     const beforeQualified = state.requests.length;

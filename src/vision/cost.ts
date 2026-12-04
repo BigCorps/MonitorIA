@@ -98,8 +98,13 @@ export function estimateVisionCostBreakdown(
     usage.inputTokens - cachedInputTokens,
   );
 
+  // Luna cache writes are part of uncached input; add only the premium.
+  // Historical rows and other providers retain their original pricing.
+  const isLuna = model === "gpt-6-luna" || model.startsWith("gpt-6-luna-");
+  const writes = isLuna ? Math.min(billableInputTokens, Math.max(0, usage.cacheWriteTokens ?? 0)) : 0;
+  const longWrites = Math.min(writes, Math.max(0, usage.cacheWrite12hTokens ?? 0));
   const inputCostUsd =
-    (billableInputTokens * rates.inputUsdPer1M) / 1_000_000;
+    ((billableInputTokens + (writes - longWrites) * 0.25 + longWrites * 1.5) * rates.inputUsdPer1M) / 1_000_000;
   const cachedInputCostUsd =
     (cachedInputTokens * rates.cachedInputUsdPer1M) / 1_000_000;
   const outputCostUsd =

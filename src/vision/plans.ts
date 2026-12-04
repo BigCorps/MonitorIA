@@ -6,7 +6,6 @@ import type {
 import type { VisionRouteCode } from "./complexity-router";
 import {
   configuredMonitoriaVisionModel,
-  monitoriaTrackForModel,
   type MonitoriaAiTrack,
 } from "@/src/ai/model-policy";
 
@@ -190,9 +189,7 @@ export function resolveVisionRouteExecution(
 }
 
 export function otherValidationModel(model: string) {
-  // O A/B legado não cruza tracks; respeita o modelo de visão VIP selecionado.
-  return configuredMonitoriaVisionModel(
-    monitoriaTrackForModel(model),
-    process.env.VISION_MODEL_ECONOMIC,
-  );
+  // Standard e VIP usam Luna. A/B legado não deve repetir a mesma chamada,
+  // sair da rota determinística ou voltar ao Ling após recuperação OpenAI.
+  return model;
 }

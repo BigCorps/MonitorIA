@@ -18,6 +18,8 @@ export type TimelineSearchInput = {
   apparentAgeGroup?: "child" | "adult" | null;
   limit?: number;
   offset?: number;
+  /** Rank probes should never fetch thumbnails for records not displayed. */
+  skipThumbnails?: boolean;
 };
 
 export type TimelineSearchResult = {
@@ -93,7 +95,7 @@ function thumbnailPriority(label: string | null) {
   return 4;
 }
 
-async function normalizeCompletedThumbnails(
+export async function normalizeCompletedThumbnails(
   supabase: Awaited<ReturnType<typeof createClient>>,
   rows: TimelineSearchRow[],
 ) {
@@ -180,7 +182,7 @@ export async function searchEventTimeline(
   }
 
   const mapped = (data ?? []).map(mapRow);
-  const rows = await normalizeCompletedThumbnails(supabase, mapped);
+  const rows = input.skipThumbnails ? mapped : await normalizeCompletedThumbnails(supabase, mapped);
 
   return {
     rows,

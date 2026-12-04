@@ -41,6 +41,8 @@ function usageFromResponse(usage: any): AssistantUsage {
   return {
     inputTokens: usage?.input_tokens ?? 0,
     cachedInputTokens: usage?.input_tokens_details?.cached_tokens ?? 0,
+    cacheWriteTokens: usage?.input_tokens_details?.cache_write_tokens ?? ((usage?.input_tokens_details?.cache_write_tokens_details?.ttl_30m_tokens ?? 0) + (usage?.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0)),
+    cacheWrite12hTokens: usage?.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0,
     outputTokens: usage?.output_tokens ?? 0,
     reasoningTokens: usage?.output_tokens_details?.reasoning_tokens ?? 0,
     totalTokens: usage?.total_tokens ?? 0,
@@ -51,6 +53,8 @@ export function addAssistantUsage(left: AssistantUsage, right: AssistantUsage): 
   return {
     inputTokens: left.inputTokens + right.inputTokens,
     cachedInputTokens: left.cachedInputTokens + right.cachedInputTokens,
+    cacheWriteTokens: (left.cacheWriteTokens ?? 0) + (right.cacheWriteTokens ?? 0),
+    cacheWrite12hTokens: (left.cacheWrite12hTokens ?? 0) + (right.cacheWrite12hTokens ?? 0),
     outputTokens: left.outputTokens + right.outputTokens,
     reasoningTokens: left.reasoningTokens + right.reasoningTokens,
     totalTokens: left.totalTokens + right.totalTokens,
@@ -101,7 +105,7 @@ export async function planAssistantQuery(input: {
       .filter(({ camera }) => contextIds.has(camera.id) || normalName(input.message).includes(normalName(camera.name)))
       .slice(0, 12).map(({ camera, index }) => ({ index, name: scrub(camera.name).slice(0, 120) }));
     const response = await getClient().responses.parse({ model, store: false, max_output_tokens: 500,
-      reasoning: { effort: model === "gpt-5-nano" ? "minimal" : "low" },
+      reasoning: { effort: "none" },
       instructions: "Interprete somente o complemento da conversa. Não responda, não gere fatos, períodos, filtros ou SQL. Escolha detail, explain, camera ou clarify. Use cameraIndex somente se o nome for explícito na pergunta. Se a referência for ambígua, escolha clarify. sections define só a ordem dos blocos fundamentados que o servidor escreverá, sem prosa livre.",
       input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify({
         message: scrub(input.message), operations: prior.plan.operations.map(op => op.kind),
@@ -146,7 +150,7 @@ export async function planAssistantQuery(input: {
     store: false,
     max_output_tokens: 2200,
     prompt_cache_key: `monitoria-assistant-v2-plan-${input.organizationId}`,
-    reasoning: { effort: "medium" },
+    reasoning: { effort: "low" },
     instructions: [
       "Você é somente o fallback de planejamento da Pesquisa IA MonitorIA 2.0.",
       "Nunca responda ao usuário; devolva apenas o plano estruturado.",
@@ -324,7 +328,7 @@ export async function answerAssistantQuery(input: {
       }).slice(0, 10000);
       const response = await getClient().responses.parse({
         model, store: false, max_output_tokens: 1500,
-        reasoning: { effort: model === "gpt-5-nano" ? "minimal" : "low" },
+        reasoning: { effort: "low" },
         instructions: [
           "Você é a MonitorIA, uma assistente de análise de acontecimentos de câmeras, conversando em português brasileiro claro e natural.",
           "Você não é um formulário. Entenda a pergunta e a conversa; responda com clareza, sem frases robóticas, terminologia RAG, busca lexical, embedding ou avisos jurídicos repetitivos.",
@@ -394,7 +398,7 @@ export async function suggestEmptySearchTerms(input: {
     model,
     store: false,
     max_output_tokens: 850,
-    reasoning: { effort: model === "gpt-5-nano" ? "minimal" : "low" },
+    reasoning: { effort: "low" },
     prompt_cache_key: "monitoria-assistant-zero-results",
     instructions: [
       "Você interpreta uma pesquisa de eventos que retornou zero registros.",

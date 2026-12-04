@@ -276,11 +276,11 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
 
 /** Same authorization, retention and fiscal visibility as the daily report.
  * No historical report generation, media, analysis, or push dispatch. */
-export async function loadRollingActivity(expectedOrganizationId:string){
+export async function loadRollingActivity(expectedOrganizationId:string,siteId?:string){
  const actor=await requirePushActor();
  const organization=await getCurrentOrganization(actor.userId);
  if(!organization||organization.id!==actor.organizationId||organization.id!==expectedOrganizationId)return null;
- const window=await loadReportWindow(organization,{},await createClient(),true);
+ const window=await loadReportWindow(organization,siteId?{site:siteId}:{},await createClient(),true);
  if(!window||window.empty)return null;
  const {from,to,timezone,events,eventComplete,conventional,configuredIds,fiscalIds,fiscalCameraIds,pdv,rights,selected}=window;
  const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
