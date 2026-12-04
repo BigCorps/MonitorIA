@@ -6,6 +6,8 @@ import { encodeInstallationProofHeader, signInstallationHttpRequest, type Instal
 
 import { VIP_MOSAIC_SETUP_PATH, type SetupPreview, type SetupReport } from "./setup-contract.js";
 
+import { VIP_MOSAIC_MAP_PATH, type VipMosaicSetupMapAck } from "./setup-map-contract.js";
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;
 const PATHS = {
@@ -17,6 +19,7 @@ const PATHS = {
   publication: "/api/agent/vip-mosaic/publication",
   diagnostics: "/api/agent/vip-mosaic/diagnostics",
   setup: VIP_MOSAIC_SETUP_PATH,
+  setupMap: VIP_MOSAIC_MAP_PATH,
 } as const;
 
 export type VipMosaicConfiguration = {
@@ -210,6 +213,16 @@ export class VipMosaicInstallation {
     return { id: preview.id, receivedAt: reply.receivedAt };
   }
 
+  async readSetupMap(source: string, signal: AbortSignal) {
+    const reply = await this.request("setupMap", { action: "read", source }, signal);
+    return reply.map;
+  }
+
+  async confirmSetupMap(source: string, ack: VipMosaicSetupMapAck, signal: AbortSignal) {
+    const reply = await this.request("setupMap", { action: "ack", source, ...ack }, signal);
+    if (reply.confirmed !== true) throw new Error("vip_setup_map_superseded");
+  }
+
   private async request(operation: keyof typeof PATHS, value?: object, cancel?: AbortSignal) {
     const target = new URL(PATHS[operation], this.origin).href;
     const body = value ? JSON.stringify(value) : null;
@@ -238,7 +251,7 @@ export class VipMosaicInstallation {
         const chunk = await reader.read();
         if (chunk.done) break;
         bytes += chunk.value.length;
-        if (bytes > (operation === "configuration" ? 65536 : 4096)) {
+        if (bytes > (operation === "setupMap" ? 98304 : operation === "configuration" ? 65536 : 4096)) {
           await reader.cancel();
           throw new Error("invalid_vip_backend_response");
         }

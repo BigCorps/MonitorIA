@@ -29,7 +29,7 @@ export function createMosaicLocalCapture(
   environment: NodeJS.ProcessEnv,
   launch?: typeof import("node:child_process").spawn,
 ): {
-  state(): { selecting: boolean; gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number;
+  state(): { selecting: boolean; gpu: "unknown" | "hardware" | "warp"; ready: boolean; generation: number; epoch: number;
     capturedAtMs: number | null; received: number; sequence: number | null;
     lastInterruptionAtMs: number | null; interruption: import("../../agent/src/vip-mosaic/setup-contract.js").SetupReport["captureIssue"] };
   start(reply: { writeHead(status: number, headers?: Record<string,string>): { end(): unknown } }, showSelector?: boolean): Promise<void>;

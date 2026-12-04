@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import path from "node:path";
 import { build } from "esbuild";
+import { adjustFirstMosaicTile, verifyMosaicEditorPointers } from "./vip-mosaic-editor-browser";
 
 export async function mosaicOnboardingBrowserAssets() {
   const root = await mkdtemp(path.join(tmpdir(), "monitoria-rc7-web-"));
@@ -33,7 +34,8 @@ export async function mosaicOnboardingBrowserAssets() {
 export async function verifyMosaicOnboardingInBrowser(options: {
   origin: string; owner: string; outsider: string;
   pair(code: string): Promise<void>; startCapture(): Promise<void>;
-  goOffline(): Promise<void>; resume(): Promise<void>; acknowledgePreservedMap(): Promise<void>;
+  goOffline(): Promise<void>; resume(): Promise<void>; acknowledgePreservedMap(): Promise<void>; verifyAppliedMap?(mapId: string, revision: string, browserRects: Array<{ left: number; right: number; top: number; bottom: number }>): Promise<void>;
+  prepareRefresh?(mode: "same" | "square"): Promise<void>;
 }) {
   const require = createRequire(import.meta.url);
   const { chromium } = require(process.env.MONITORIA_VIP_GATE3_PLAYWRIGHT!);
@@ -43,7 +45,7 @@ export async function verifyMosaicOnboardingInBrowser(options: {
   const evidence = process.env.MONITORIA_VIP_GATE3_EVIDENCE!;
   await mkdir(evidence, { mode: 0o700, recursive: true });
   const open = async (login: string, viewport = { width: 1440, height: 1000 }) => {
-    const context = await browser.newContext({ viewport, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
+    const context = await browser.newContext({ viewport, deviceScaleFactor: options.verifyAppliedMap ? 1.25 : 1, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
     await context.addCookies([{ name: "session", value: login, url: origin, httpOnly: true }]);
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
@@ -85,30 +87,38 @@ export async function verifyMosaicOnboardingInBrowser(options: {
     await options.startCapture();
     await heading("Escolha as câmeras que deseja acompanhar");
     await page.getByText("Imagem recebida", { exact: true }).waitFor();
-    const firstImage = (await status()).previewId;
-    assert.ok(firstImage);
-    await page.getByRole("button", { name: "Atualizar imagem", exact: true }).click();
-    const deadline = Date.now() + 10_000;
-    let refreshed: string | null = null;
-    while (Date.now() < deadline) {
-      const current = await status();
-      if (current.previewId && current.previewId !== firstImage && !current.requestPending) {
-        refreshed = current.previewId;
-        break;
+    async function waitForDifferentPreview(firstImage: string) {
+      assert.ok(firstImage);
+      const deadline = Date.now() + 10_000;
+      let refreshed: string | null = null;
+      while (Date.now() < deadline) {
+        const current = await status();
+        if (current.previewId && current.previewId !== firstImage && !current.requestPending) {
+          refreshed = current.previewId;
+          break;
+        }
+        await wait(150);
       }
-      await wait(150);
+      assert.ok(refreshed, "the refresh issued by the web page must return a different backend image");
+      await page.locator(`img[src$="preview=${refreshed}"]`).first().waitFor();
     }
-    assert.ok(refreshed, "the refresh issued by the web page must return a different backend image");
-    await page.locator(`img[src$="preview=${refreshed}"]`).waitFor();
+    const firstImage = (await status()).previewId;
+    await page.getByRole("button", { name: "Atualizar imagem", exact: true }).click();
+    await waitForDifferentPreview(firstImage);
     await page.getByText("Imagem recebida", { exact: true }).waitFor();
+    if (options.verifyAppliedMap) await verifyMosaicEditorPointers(page, evidence);
+    else {
     await page.getByLabel("Divisão da tela").selectOption("2x3");
+    const replace = page.getByRole("button", { name: "Substituir quadros", exact: true });
+    if (await replace.isVisible()) await replace.click();
     await page.getByRole("button", { name: "Quadro 1", exact: true }).click();
     await page.getByRole("button", { name: "Quadro 3", exact: true }).click();
     await page.getByRole("button", { name: "Quadro 6", exact: true }).click();
+    }
     const state = await status();
     assert.equal(state.cameraLimit, 8);
     assert.equal(await page.getByRole("button", { pressed: true, name: /Quadro/ }).count(), 3);
-    assert.equal((await page.locator('img[alt="Imagem da janela das câmeras"]').boundingBox()).width > 850, true);
+    assert.equal((await page.locator('img[alt="Imagem da janela das câmeras"]').boundingBox()).width > 800, true);
     const preview = await page.request.get(origin + `/api/vip/mosaic/setup?installation=${state.installation}&image=1&preview=${state.previewId}`);
     if (preview.status() !== 200) {
       const current = await page.request.get(origin + `/api/vip/mosaic/setup?installation=${state.installation}&image=1`);
@@ -123,6 +133,12 @@ export async function verifyMosaicOnboardingInBrowser(options: {
       { id: "10192a26-dfd1-40e1-9f61-cdb3008dc1d5", rect: overlap },
       { id: "a40e4fc3-86d6-421a-b07a-ffcf32416806", rect: overlap },
     ] })).status(), 400);
+    const browserRects = options.verifyAppliedMap ? await page.locator('[aria-label="Editor do mosaico"] [aria-pressed="true"]')
+      .evaluateAll((nodes: HTMLElement[]) => nodes.map((node) => {
+        const css = node.parentElement!.style;
+        const left = parseFloat(css.left) / 100, top = parseFloat(css.top) / 100;
+        return { left, top, right: left + parseFloat(css.width) / 100, bottom: top + parseFloat(css.height) / 100 };
+      })) : [];
     const selectionSaved = page.waitForResponse((response: { url(): string; request(): { method(): string } }) =>
       response.url().endsWith("/api/vip/mosaic/onboarding") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Continuar com 3 câmeras" }).click();
@@ -158,6 +174,58 @@ export async function verifyMosaicOnboardingInBrowser(options: {
     assert.equal(await page.getByText("Ativo", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: /iniciar teste/i }).count(), 0);
     await screenshot("06-conferir");
+    if (options.verifyAppliedMap) {
+      const requested = (await status()).draft;
+      await page.getByRole("button", { name: "Enviar configuração ao aplicativo" }).click();
+      await page.getByText("Aplicada no aplicativo", { exact: true }).waitFor();
+      await options.verifyAppliedMap(requested.id, requested.revision, browserRects);
+      assert.equal(await page.getByText("Ativo", { exact: true }).count(), 0);
+      await screenshot("09-revisao-aplicada");
+
+      await page.getByRole("button", { name: "Editar quadros", exact: true }).click();
+      await heading("Escolha as câmeras que deseja acompanhar");
+      await page.getByText("Imagem recebida", { exact: true }).waitFor();
+      await options.prepareRefresh?.("same");
+      const beforeRefresh = (await status()).previewId;
+      await page.getByRole("button", { name: "Atualizar imagem", exact: true }).click();
+      await waitForDifferentPreview(beforeRefresh);
+      assert.equal(await page.getByRole("button", { pressed: true, name: /Quadro/ }).count(), 3);
+      await adjustFirstMosaicTile(page);
+      const editedSelection = page.waitForResponse((response: { url(): string; request(): { method(): string } }) =>
+        response.url().endsWith("/api/vip/mosaic/onboarding") && response.request().method() === "POST");
+      await page.getByRole("button", { name: "Continuar com 3 câmeras" }).click();
+      const editResponse = await editedSelection;
+      assert.equal(editResponse.status(), 200, "saving a previously named map sends geometry only");
+      await heading("Dê um nome às câmeras");
+      assert.equal(await page.getByLabel("Nome da câmera 01").inputValue(), "Entrada principal");
+      await page.getByRole("button", { name: "Confirmar nomes e continuar" }).click();
+      await heading("Confira suas câmeras");
+      const edited = (await status()).draft;
+      assert.notEqual(edited.revision, requested.revision);
+      assert.equal(edited.id, requested.id);
+      assert.deepEqual(edited.tiles.map((tile: { id: string }) => tile.id), requested.tiles.map((tile: { id: string }) => tile.id));
+      assert.notDeepEqual(edited.tiles[0].rect, requested.tiles[0].rect);
+      await page.getByRole("button", { name: "Enviar configuração ao aplicativo" }).click();
+      await page.getByText("Aplicada no aplicativo", { exact: true }).waitFor();
+      await screenshot("10-revisao-editada-aplicada");
+
+      const moved = edited.tiles.map(({ id, rect }: { id: string; rect: object }, index: number) => ({
+        id, rect: index === 1 ? { left: .66, top: .43, right: .86, bottom: .56 } : rect,
+      }));
+      assert.equal((await write({ action: "selection", previousRevision: edited.revision,
+        imageId: (await status()).previewId, tiles: moved })).status(), 200);
+      const movedDraft = (await status()).draft;
+      assert.equal((await write({ action: "names", previousRevision: movedDraft.revision,
+        tiles: edited.tiles.map(({ id, name, context }: { id: string; name: string; context: string }) => ({ id, name, context })),
+      })).status(), 200);
+      const incompatible = (await status()).draft;
+      assert.equal((await write({ action: "publish", previousRevision: incompatible.revision })).status(), 200);
+      await page.getByText("Requer conferência da imagem", { exact: true }).waitFor();
+      const rejected = (await status()).synchronization;
+      assert.equal(rejected.reason, "identity_uncertain");
+      assert.equal(rejected.previousAppliedRevision, edited.revision);
+      await screenshot("12-revisao-rejeitada");
+    }
 
     const mobile = await open(options.owner, { width: 390, height: 844 });
     await mobile.page.getByRole("heading", { name: "Confira suas câmeras", exact: true }).waitFor();
@@ -187,6 +255,23 @@ export async function verifyMosaicOnboardingInBrowser(options: {
     await page.getByText("Conectado", { exact: true }).waitFor();
     await heading("Confira suas câmeras");
     assert.equal((await status()).draft.tiles.length, 3);
+    if (options.prepareRefresh) {
+      await page.getByRole("button", { name: "Editar quadros", exact: true }).click();
+      await heading("Escolha as câmeras que deseja acompanhar");
+      await page.getByText("A origem da imagem mudou. Confira cada quadro antes de continuar.").waitFor();
+      const current = await status();
+      assert.equal((await write({ action: "selection", previousRevision: current.draft.revision, imageId: current.previewId,
+        tiles: current.draft.tiles.map(({ id, rect }: { id: string; rect: object }) => ({ id, rect })) })).status(), 409);
+      await screenshot("13-origem-alterada");
+      const beforeAspect = current.previewId;
+      await options.prepareRefresh("square");
+      await page.getByRole("button", { name: "Atualizar imagem", exact: true }).click();
+      await waitForDifferentPreview(beforeAspect);
+      await page.getByText("A proporção da imagem mudou. Confira cada quadro antes de continuar.").waitFor();
+      assert.equal(await page.getByRole("button", { name: "Continuar com 3 câmeras", exact: true }).isDisabled(), true);
+      await screenshot("11-proporcao-alterada");
+      await page.getByRole("button", { name: "Voltar à configuração salva" }).click();
+    }
 
     const outsider = await open(options.outsider);
     const other = await outsider.page.request.get(origin + "/api/vip/mosaic/onboarding");

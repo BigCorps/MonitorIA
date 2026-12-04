@@ -4,9 +4,14 @@ import { isVipMosaicOperationalReady } from "./vip-mosaic-operational-settings";
 import type { MosaicOnboardingStatus } from "./vip-mosaic-onboarding-contract";
 
 export async function readVipMosaicOnboardingState(organizationId: string) {
-  const { data, error } = await createAdminClient().rpc("read_vip_mosaic_onboarding", { p_org: organizationId });
-  if (error || !data) return { data: null, error };
-  const state: MosaicOnboardingStatus = data;
+  const db = createAdminClient();
+  const args = { p_org: organizationId };
+  const [{ data, error }, synchronization] = await Promise.all([
+    db.rpc("read_vip_mosaic_onboarding", args),
+    db.rpc("read_vip_mosaic_setup_map_status", args),
+  ]);
+  if (error || synchronization.error || !data) return { data: null, error: error ?? synchronization.error };
+  const state: MosaicOnboardingStatus = { ...data, synchronization: synchronization.data };
   if (!state.installation || !isVipMosaicOperationalReady(state.installation)) {
     return { data: { ...state, operationalAllowed: false, monitoring: false }, error: null };
   }

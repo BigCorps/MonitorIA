@@ -22,6 +22,7 @@ export type SetupReport = {
   startupIssue: StartupIssue | null;
   requestedRevision: string | null;
   appliedRevision: string | null;
+  configurationRevision?: string | null;
   framesReceived: number;
   framesProcessed: number;
   framesDropped: number;

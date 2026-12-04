@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { MosaicDraftChange, MosaicOnboardingStatus, MosaicSetupCode } from "@/src/lib/vip-mosaic-onboarding-contract";
 import { OnboardingSteps } from "@/src/components/onboarding-steps";
-import { MosaicCameraNames, MosaicTileSelection, setupImageUrl } from "./mosaic-setup-images";
+import { MosaicFrameEditor } from "./mosaic-frame-editor";
+import { MosaicCameraNames, setupImageUrl } from "./mosaic-setup-images";
 import styles from "./mosaic-onboarding.module.css";
 
 const statusUrl = "/api/vip/mosaic/onboarding";
@@ -31,6 +32,8 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
   const installation = state?.installation;
   const hasCameras = !!state?.cameras.length;
   const image = installation && state.previewId ? setupImageUrl(installation, state.previewId) : null;
+  const synchronized = state?.synchronization;
+  const mapCurrent = synchronized?.revision === draft?.revision ? synchronized : null;
   const sameImage = image && draft?.imageId === state?.previewId ? image : null;
   const online = connection === "ok" && !!state?.connected;
   const live = online && state?.capture === "available";
@@ -177,11 +180,12 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
           </>)}
 
           {step === 2 && <>
-            <p>Confira a divisão da tela e selecione apenas os quadros que quer monitorar.</p>
+            <p>Clique em um quadro para ajustar. Para criar um quadro, arraste sobre uma área livre da imagem.</p>
             {!live && image && <p className={styles.notice} role="status">A última imagem continua aqui. Confira se a janela das câmeras está aberta e autorizada para continuar.</p>}
-            {image ? <MosaicTileSelection key={state.previewId} image={image} limit={state.cameraLimit}
-              draft={draft ?? null} disabled={buttonsDisabled || !live || state.requestPending} onSave={(tiles) => void save({
-                action: "selection", previousRevision: draft?.revision ?? null, imageId: state.previewId!, tiles,
+            {image || draft ? <MosaicFrameEditor image={image ?? ""} limit={state.cameraLimit}
+              draft={draft ?? null} disabled={buttonsDisabled || !live || state.requestPending}
+              needsOriginReview={synchronized?.previewNeedsConfirmation} onSave={(tiles, confirmedSource) => void save({
+                action: "selection", previousRevision: draft?.revision ?? null, imageId: state.previewId!, tiles, ...(confirmedSource ? { confirmedSource: true } : {}),
               })} /> : <div className={styles.waiting} role="status">Abra a janela das câmeras no computador para recuperar a imagem.</div>}
             {online && live && state.previewAllowed && <button type="button" className={styles.secondary} onClick={() => void refreshImage()}
               disabled={buttonsDisabled || state.requestPending}>{state.requestPending ? "Aguardando nova imagem…" : "Atualizar imagem"}</button>}
@@ -202,13 +206,26 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
             <dl className={styles.checklist}>
               <div><dt>Aplicativo</dt><dd data-ok={online}>{online ? "Conectado" : "Aguardando conexão"}</dd></div>
               <div><dt>Imagem das câmeras</dt><dd data-ok={live}>{live ? "Disponível" : "Aguardando imagem"}</dd></div>
-              <div><dt>Configuração</dt><dd data-ok={state.mapApplied}>{state.mapApplied ? "Aplicada no aplicativo" :
+              <div><dt>Configuração</dt><dd data-ok={state.mapApplied || mapCurrent?.state === "applied" && live}>{state.mapApplied || mapCurrent?.state === "applied" && live ? "Aplicada no aplicativo" :
+                mapCurrent?.state === "applied" ? "Aplicada, aguardando imagem" :
+                mapCurrent?.state === "pending" ? "Enviada, aguardando o aplicativo" :
+                mapCurrent?.state === "rejected" || mapCurrent?.state === "source_changed" ? "Requer conferência da imagem" :
                 hasCameras ? "Aguardando confirmação do aplicativo" : "Salva, aguardando aplicação"}</dd></div>
               <div><dt>Monitoramento</dt><dd data-ok={online && state.monitoring}>{online && state.monitoring ? "Ativo" :
                 online && state.operationalAllowed ? "Autorizado, aguardando o aplicativo" : "Aguardando autorização"}</dd></div>
             </dl>
-            {!hasCameras && draft && <button className={styles.secondary} type="button" disabled={buttonsDisabled}
-              onClick={() => setEditing("names")}>Editar nomes</button>}
+            {mapCurrent?.state === "source_changed" && <p role="status">A imagem das câmeras mudou. Abra os quadros salvos e confira a nova imagem para enviar a configuração.</p>}
+            {mapCurrent?.state === "rejected" && <p role="status">Confira os quadros com uma nova imagem. Se já havia uma configuração válida, ela continua disponível.</p>}
+            {!hasCameras && draft && <>
+              {!mapCurrent && <button className={styles.primary} type="button" disabled={buttonsDisabled || !live}
+                onClick={() => void save({ action: "publish", previousRevision: draft.revision })}>Enviar configuração ao aplicativo</button>}
+              <div className={styles.editorTools}>
+                <button className={styles.secondary} type="button" disabled={buttonsDisabled}
+                  onClick={() => setEditing("selection")}>Editar quadros</button>
+                <button className={styles.secondary} type="button" disabled={buttonsDisabled}
+                  onClick={() => setEditing("names")}>Editar nomes</button>
+              </div>
+            </>}
           </>}
         </>}
       </>}

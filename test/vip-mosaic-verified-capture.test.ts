@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
@@ -7,7 +9,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 
 import { createVerifiedMosaicCapture, type MosaicCapturePacket } from "../agent/src/vip-mosaic/verified-capture";
-import { createMosaicLocalCapture } from "../tools/vip-mosaic-simulator/local-capture.mjs";
+import { createMosaicLocalCapture, encodeMosaicBgraJpeg, encodeMosaicSetupJpeg } from "../tools/vip-mosaic-simulator/local-capture.mjs";
 
 function record(magic: string, sequence = 0) {
   const hasImage = magic === "MVP3" || sequence > 0;
@@ -174,4 +176,14 @@ test("a frame revoked during encoding never reaches monitoring", async () => {
   assert.deepEqual(await capture.drain(), []);
   assert.equal(closed, 1);
   assert.equal(capture.state().revoked, true);
+});
+
+test("setup previews keep the native pixel grid when the default JPEG exceeds the upload limit", async () => {
+  const width = 960, height = 540;
+  const frame = { width, height, data: randomBytes(width * height * 4) };
+  assert.ok((await encodeMosaicBgraJpeg(frame)).length > 256 * 1024);
+  const compressed = await encodeMosaicSetupJpeg(frame);
+  assert.ok(compressed.length <= 256 * 1024);
+  const dimensions = await sharp(compressed).metadata();
+  assert.deepEqual([dimensions.width, dimensions.height], [width, height]);
 });

@@ -86,9 +86,13 @@ export function encodeMosaicBgraJpeg(frame) {
 
 export async function encodeMosaicSetupJpeg(frame) {
   const image = mosaicRgb(frame);
-  const jpeg = await image.clone().jpeg({ quality: 86 }).toBuffer();
-  return jpeg.length > 256 * 1024
-    ? image.resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer() : jpeg;
+  // Keep the native raster dimensions. The web editor and 4:2:0 crops
+  // use this exact pixel grid even when the JPEG needs more compression.
+  for (const quality of [86, 64, 42, 24]) {
+    const jpeg = await image.clone().jpeg({ quality }).toBuffer();
+    if (jpeg.length <= 256 * 1024 || quality === 24) return jpeg;
+  }
+  throw new Error("mosaic_preview_encoding_failed");
 }
 
 export function createMosaicLocalCapture(executable, environment, launch = spawn) {
@@ -167,7 +171,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
 
   return {
     stop,
-    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, received, interruption, lastInterruptionAtMs, sequence: frame?.identity?.sequence ?? null, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
+    state: () => ({ gpu, selecting: !!capture && !ready() && performance.now() < selectorUntil, ready: ready(), generation: consent, epoch: fence, width: frame?.width ?? null, height: frame?.height ?? null, received, interruption, lastInterruptionAtMs, sequence: frame?.identity?.sequence ?? null, capturedAtMs: frame?.identity?.capturedAtMs ?? null }),
     attach(generation, approvedReceiver) {
       const stamp = frame?.identity?.capturedAtMs;
       if (!controlReady || !ready() || !stamp || stamp > Date.now() || Date.now() - stamp > 5_000 || generation !== consent || receiver) return false;

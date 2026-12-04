@@ -1,4 +1,4 @@
-import { pixelRect, validateMosaicWindows, type MosaicWindow } from "./layout.js";
+import { MAX_TILES_PER_ORGANIZATION, pixelRect, validateMosaicWindows, type MosaicWindow } from "./layout.js";
 
 type Pixels = { width: number; height: number; data: Buffer };
 type Labels = (frame: Pixels, signal: AbortSignal) => Promise<{
@@ -76,10 +76,11 @@ export function openAuthorizedFixedMosaic(options: {
   approval: { owner: true; pilot: true; fixedLayout: true };
   originalNames?: Readonly<Record<string, string>>;
   readLabels?: Labels;
+  setupPreview?: true;
 }) {
   const { reference, approval } = options;
   const layout = structuredClone(options.layout);
-  validateMosaicWindows([layout]);
+  validateMosaicWindows([layout], MAX_TILES_PER_ORGANIZATION, options.setupPreview ? MAX_TILES_PER_ORGANIZATION : undefined);
   if (approval?.owner !== true || approval.pilot !== true || approval.fixedLayout !== true) {
     throw new Error("mosaic_fixed_approval_required");
   }

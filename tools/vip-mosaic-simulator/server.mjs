@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createMosaicLocalCapture, encodeMosaicBgraJpeg, encodeMosaicSetupJpeg } from "./local-capture.mjs";
 import { createDesktopSession } from "./desktop-session.mjs";
+import { createMosaicMapSync } from "./setup-map-sync.mjs";
 import { createMosaicSetupRuntime } from "./setup-runtime.mjs";
 import { createLocalOcr, createMosaicScreenLabels } from "./local-ocr.mjs";
 
@@ -72,6 +73,7 @@ const rootSession = sessions.get(editorKey);
 const sum = (statuses, field) => statuses.reduce((total, status) => total + (Number(status[field]) || 0), 0);
 const setup = installation && rootSession && createMosaicSetupRuntime({
   open: installation, capture: rootSession.capture, encode: encodeMosaicSetupJpeg,
+  mapSync: rootSession.capture && createMosaicMapSync(rootSession.capture),
   operational() {
     const active = [...sessions.values()];
     const statuses = active.flatMap((session) => session.liveMonitor ? [session.liveMonitor.status()] : []);

@@ -15,6 +15,7 @@ export function createMosaicSetupRuntime(options: {
   capture?: Pick<ReturnType<typeof createMosaicLocalCapture>, "state" | "authorizedSnapshot" | "confirmSnapshot">;
   operational: () => Metrics;
   encode: (frame: AuthorizedCaptureSnapshot) => Promise<Buffer>;
+  mapSync?: ReturnType<typeof import("./setup-map-sync.mjs").createMosaicMapSync>;
   intervalMs?: number;
 }): {
   wake(): void;

@@ -8,7 +8,7 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 tools_dir=$(mktemp -d)
-trap 'docker rm -f "$prefix-rest" "$prefix-db" >/dev/null 2>&1 || true
+trap 'docker rm -fv "$prefix-rest" "$prefix-db" >/dev/null 2>&1 || true
       docker network rm "$prefix" >/dev/null 2>&1 || true
       rm -rf "$tools_dir"' EXIT
 npm install --prefix "$tools_dir" --no-audit --no-fund --loglevel error pg@8.16.3 >/dev/null
@@ -16,6 +16,7 @@ docker network create "$prefix" >/dev/null
 password=$(openssl rand -hex 20)
 secret=$(openssl rand -hex 32)
 docker run -d --name "$prefix-db" --network "$prefix" --network-alias db -p 127.0.0.1::5432 \
+  --tmpfs /var/lib/postgresql/data:rw,size=160m \
   -e "POSTGRES_PASSWORD=$password" postgres:17.6-alpine >/dev/null
 for i in {1..40}; do
   if docker exec "$prefix-db" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi

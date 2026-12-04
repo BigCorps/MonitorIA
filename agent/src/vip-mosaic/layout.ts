@@ -30,15 +30,26 @@ export function gridRects(rows: number, columns: number): MosaicRect[] {
 }
 
 export function pixelRect(rect: MosaicRect, width: number, height: number) {
-  return {
-    x: Math.ceil(rect.left * width),
-    y: Math.ceil(rect.top * height),
-    width: Math.floor(rect.right * width) - Math.ceil(rect.left * width),
-    height: Math.floor(rect.bottom * height) - Math.ceil(rect.top * height),
-  };
+  const left = Math.ceil(rect.left * width - 1e-7);
+  const top = Math.ceil(rect.top * height - 1e-7);
+  return { x: left, y: top, width: Math.floor(rect.right * width + 1e-7) - left,
+    height: Math.floor(rect.bottom * height + 1e-7) - top };
 }
 
-export function validateMosaicWindows(windows: readonly MosaicWindow[], limit = MAX_TILES_PER_ORGANIZATION) {
+export function mosaicCropBounds(tile: MosaicRect, width: number, height: number) {
+  const rect = pixelRect(tile, width, height);
+  const x = Math.ceil(rect.x / 2) * 2;
+  const y = Math.ceil(rect.y / 2) * 2;
+  return { x, y, width: Math.floor((rect.x + rect.width - x) / 2) * 2,
+    height: Math.floor((rect.y + rect.height - y) / 2) * 2 };
+}
+
+export function rectsOverlap(a: MosaicRect, b: MosaicRect) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+export function validateMosaicWindows(windows: readonly MosaicWindow[], limit = MAX_TILES_PER_ORGANIZATION,
+  perWindow = MAX_TILES_PER_WINDOW) {
   const ids = new Set<string>();
   const windowIds = new Set<string>();
   const groupIds = new Set<string>();
@@ -50,7 +61,7 @@ export function validateMosaicWindows(windows: readonly MosaicWindow[], limit = 
     if (!window.windowId || !window.groupId || !window.revision || windowIds.has(window.windowId) || groupIds.has(window.groupId) ||
         !Number.isInteger(window.width) || !Number.isInteger(window.height) ||
         window.width < 1 || window.height < 1 || window.width * window.height > 16_777_216 ||
-        !window.tiles.length || window.tiles.length > MAX_TILES_PER_WINDOW) throw new Error("invalid_mosaic_window");
+        !window.tiles.length || window.tiles.length > perWindow) throw new Error("invalid_mosaic_window");
 
     windowIds.add(window.windowId);
     groupIds.add(window.groupId);

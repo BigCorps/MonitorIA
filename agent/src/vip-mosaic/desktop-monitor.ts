@@ -4,7 +4,8 @@ import path from "node:path";
 import sharp from "sharp";
 import { MosaicAnalysisQueue, type VipMosaicQueuedBatch } from "./analysis-queue.js";
 import { encodeMosaicRecording } from "./recording-encoder.js";
-import { MosaicEvidenceRenderer, mosaicEvidenceCrop } from "./evidence.js";
+import { cropMosaicEvidenceImage } from "./frame-crop.js";
+import { MosaicEvidenceRenderer } from "./evidence.js";
 import { openAuthorizedFixedMosaic } from "./fixed-mosaic.js";
 import type { VipMosaicInstallation } from "./installation.js";
 import { deliverVipMosaicMedia } from "./media-delivery.js";
@@ -200,11 +201,10 @@ export async function startFixedMosaicDesktop(options: {
             await mkdir(directory, { recursive: true, mode: 0o700 });
             await copyFile(evidence.clip, path.join(directory, "clip.mp4"));
             const tile = layout.tiles.find((entry) => entry.cameraId === cameraId)!;
-            const { x, y, width, height } = mosaicEvidenceCrop(tile.rect, layout.width, layout.height);
             const frames = [];
             for (const [index, snapshot] of snapshots.entries()) {
               const destination = path.join(directory, ["start.jpg", "peak.jpg", "end.jpg"][index]!);
-              await sharp(snapshot.jpeg).extract({ left: x, top: y, width, height })
+              await cropMosaicEvidenceImage(snapshot.jpeg, tile.rect, layout.width, layout.height)
                 .resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toFile(destination);
               frames.push({ capturedAtMs: snapshot.capturedAtMs, path: destination });
             }

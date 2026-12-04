@@ -24,12 +24,16 @@ export type MosaicOnboardingStatus = {
   draft: MosaicDraft | null;
   cameras: { id: string; name: string }[];
   mapApplied: boolean;
+  synchronization?: { revision: string | null; state: "pending" | "applied" | "rejected" | "source_changed" | null;
+    previewNeedsConfirmation: boolean;
+    reason: string | null; previousAppliedRevision: string | null; confirmedAt: string | null } | null;
   operationalAllowed: boolean;
   monitoring: boolean;
 };
 
 export type MosaicDraftChange =
-  | { action: "selection"; previousRevision: string | null; imageId: string; tiles: { id: string; rect: MosaicRect }[] }
+  | { action: "selection"; previousRevision: string | null; imageId: string; confirmedSource?: true; tiles: { id: string; rect: MosaicRect }[] }
+  | { action: "publish"; previousRevision: string }
   | { action: "names"; previousRevision: string; tiles: { id: string; name: string; context: string }[] };
 
 export type MosaicSetupCode = { code?: string; expiresAt?: string; message: string } | null;

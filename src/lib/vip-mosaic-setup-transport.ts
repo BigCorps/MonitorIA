@@ -17,7 +17,7 @@ const report = z.object({
   lastImageAtMs: n.nullable(), lastInterruptionAtMs: n.nullable(), recovery: z.boolean(),
   operationalAuthorization: z.enum(["unknown", "allowed", "unavailable"]),
   startupIssue: z.enum(startupIssues).nullable(),
-  requestedRevision: id.nullable(), appliedRevision: id.nullable(),
+  requestedRevision: id.nullable(), appliedRevision: id.nullable(), configurationRevision: id.nullable().optional(),
   framesReceived: n, framesProcessed: n, framesDropped: n, segmentsStarted: n, segmentsCompleted: n,
   clipsRendered: n, pendingBatches: n, eventsDelivered: n, lastDeliveryAtMs: n.nullable(),
   errors: n, cpuMicroseconds: n, residentBytes: n, freeDiskBytes: n.nullable(),

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { statfs } from "node:fs/promises";
 
-export function createMosaicSetupRuntime({ open, capture, operational, encode, intervalMs = 10_000 }) {
+export function createMosaicSetupRuntime({ open, capture, operational, encode, mapSync, intervalMs = 10_000 }) {
   const controller = new AbortController();
   let timer;
   let inFlight = false;
@@ -14,6 +14,12 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, i
   let sent = false;
   let pending;
   let receipt;
+  const anchors = new Map();
+  function retainAnchor(item) {
+    if (!mapSync) return;
+    anchors.set(item.preview.id, item.snapshot);
+    if (anchors.size > 2) anchors.delete(anchors.keys().next().value);
+  }
   let refresh;
   let paired = false;
   let connectivity = "checking";
@@ -47,6 +53,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, i
         refresh = undefined;
         receipt = undefined;
         sent = false;
+        anchors.clear();
         delivery = "idle";
       }
       const op = operational();
@@ -59,6 +66,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, i
         recovery: failures > 0 || available && (hadInterruption || !!native?.lastInterruptionAtMs && native.lastInterruptionAtMs !== acknowledgedInterruption), delivery,
         operationalAuthorization: op.authorization, startupIssue: op.issue,
         requestedRevision: op.requestedRevision, appliedRevision: op.appliedRevision,
+        ...(mapSync ? { configurationRevision: mapSync.current()?.revision ?? null } : {}),
         framesReceived: native?.received ?? 0, framesProcessed: op.processed, framesDropped: op.dropped,
         segmentsStarted: op.segmentsStarted, segmentsCompleted: op.segmentsCompleted, clipsRendered: op.clipsRendered,
         pendingBatches: op.pendingBatches, eventsDelivered: op.eventsDelivered, lastDeliveryAtMs: op.lastDeliveryAtMs,
@@ -74,6 +82,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, i
       if (!reply.previewAllowed) { pending = undefined; receipt = undefined; delivery = "not_authorized"; return; }
       if (delivery === "not_authorized") delivery = "idle";
       if (pending && reply.previewId === pending.preview.id) {
+        retainAnchor(pending);
         receipt = { id: reply.previewId };
         sent = true;
         pending = undefined;
@@ -83,7 +92,12 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, i
       else if (!refresh || refresh.id !== reply.requestId) {
         refresh = { id: reply.requestId, afterSequence: capture?.state().sequence ?? 0 };
       }
-      if (!available || (sent && !refresh)) return;
+      if (!available) return;
+      if (mapSync && !refresh && sent) {
+        // Setup synchronization is independent from heartbeat availability.
+        await mapSync.exchange(client, source.id, anchors, signal).catch(() => undefined);
+      }
+      if (sent && !refresh) return;
       if (pending && (pending.preview.requestId !== reply.requestId ||
           !await capture.confirmSnapshot(pending.snapshot, signal))) pending = undefined;
       if (!pending) {
@@ -100,6 +114,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, i
       }
       delivery = "sending";
       receipt = await client.installation.sendSetupPreview(pending.preview, signal);
+      retainAnchor(pending);
       sent = true;
       pending = undefined;
       delivery = "received";

@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { VIDEO_MAX_CLIP_BYTES, VIDEO_TARGET_KBPS } from "../v102/video-policy.js";
 import { assessClipIntegrityV103 } from "../v103/clip-integrity.js";
-import { pixelRect, validateMosaicWindows, type MosaicWindow, type MosaicRect } from "./layout.js";
+import { mosaicCropBounds, validateMosaicWindows, type MosaicWindow, type MosaicRect } from "./layout.js";
 
 const run = promisify(execFile);
 
@@ -30,14 +30,9 @@ async function probe(ffprobe: string, file: string, env?: NodeJS.ProcessEnv) {
 }
 
 export function mosaicEvidenceCrop(tile: MosaicRect, mosaicWidth: number, mosaicHeight: number) {
-  const rect = pixelRect(tile, mosaicWidth, mosaicHeight);
-  // Chroma subsampling must not round a crop into a neighboring tile.
-  const x = Math.ceil(rect.x / 2) * 2;
-  const y = Math.ceil(rect.y / 2) * 2;
-  const width = Math.floor((rect.x + rect.width - x) / 2) * 2;
-  const height = Math.floor((rect.y + rect.height - y) / 2) * 2;
-  if (width < 16 || height < 16) throw new Error("mosaic_evidence_empty_crop");
-  return { x, y, width, height };
+  const crop = mosaicCropBounds(tile, mosaicWidth, mosaicHeight);
+  if (crop.width < 16 || crop.height < 16) throw new Error("mosaic_evidence_empty_crop");
+  return crop;
 }
 
 export class MosaicEvidenceRenderer {

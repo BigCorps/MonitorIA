@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { z } from "zod";
 import { minimumTileHeight, minimumTileWidth } from "../../agent/src/vip-mosaic/tile-detection";
-import { pixelRect } from "../../agent/src/vip-mosaic/layout";
+import { mosaicCropBounds } from "../../agent/src/vip-mosaic/layout";
 import type { MosaicDraftChange, MosaicOnboardingStatus } from "./vip-mosaic-onboarding-contract";
 import { readVipMosaicBody } from "./vip-mosaic-pairing";
 
@@ -11,7 +11,7 @@ const rect = z.object({ left: edge, top: edge, right: edge, bottom: edge }).stri
   .refine((r) => r.right > r.left && r.bottom > r.top);
 const cleanText = (limit: number) => z.string().trim().max(limit).refine((s) => !/[\u0000-\u001f\u007f]/u.test(s));
 const selection = z.object({
-  action: z.literal("selection"), previousRevision: uuid.nullable(), imageId: uuid,
+  action: z.literal("selection"), previousRevision: uuid.nullable(), imageId: uuid, confirmedSource: z.literal(true).optional(),
   tiles: z.array(z.object({ id: uuid, rect }).strict()).min(1).max(64),
 }).strict();
 const names = z.object({
@@ -25,7 +25,8 @@ export type MosaicOnboardingBackend = {
   session(): Promise<{ organizationId: string; role: string } | null>;
   read(organizationId: string): Result<MosaicOnboardingStatus>;
   image(organizationId: string, installation: string): Result<{ jpeg: string; previewId: string }>;
-  save(organizationId: string, mutation: MosaicDraftChange, dimensions: { width: number; height: number } | null): Result<boolean>;
+  publish?(organizationId: string, revision: string): Result<boolean>;
+  save(organizationId: string, mutation: Exclude<MosaicDraftChange, { action: "publish" }>, dimensions: { width: number; height: number } | null): Result<boolean>;
 };
 
 export async function serveVipMosaicOnboarding(request: Request, backend: MosaicOnboardingBackend) {
@@ -48,9 +49,19 @@ export async function serveVipMosaicOnboarding(request: Request, backend: Mosaic
     if (!bytes) return respond(400);
     let raw: unknown;
     try { raw = JSON.parse(bytes.toString("utf8")); } catch { return respond(400); }
-    const parsed = z.discriminatedUnion("action", [selection, names]).safeParse(raw);
+    const parsed = z.discriminatedUnion("action", [selection, names, z.object({ action: z.literal("publish"), previousRevision: uuid }).strict()]).safeParse(raw);
     if (!parsed.success) return respond(400);
     const change = parsed.data;
+    if (change.action === "publish") {
+      if (!backend.publish || change.previousRevision !== state.data.draft?.revision || state.data.draft.stage !== "review") {
+        return respond(409, "revision_changed");
+      }
+      const result = await backend.publish(session.organizationId, change.previousRevision);
+      if (result.error) return respond(503);
+      if (!result.data) return respond(409, "capture_unavailable");
+      const updated = await backend.read(session.organizationId);
+      return updated.data && !updated.error ? Response.json(updated.data, { headers }) : respond(503);
+    }
     if (new Set(change.tiles.map((tile) => tile.id)).size !== change.tiles.length) return respond(400);
     if (change.action === "selection" && change.tiles.some(({ rect: tile }, index) =>
       change.tiles.slice(0, index).some(({ rect: other }) =>
@@ -62,6 +73,7 @@ export async function serveVipMosaicOnboarding(request: Request, backend: Mosaic
     if (change.previousRevision !== previousRevision) return respond(409, "revision_changed");
     let dimensions = null;
     if (change.action === "selection") {
+      if (state.data.synchronization?.previewNeedsConfirmation && !change.confirmedSource) return respond(409, "source_confirmation_required");
       if (state.data.capture !== "available") return respond(409, "capture_unavailable");
       if (state.data.previewId !== change.imageId) return respond(409, "image_changed");
       const asset = await backend.image(session.organizationId, state.data.installation);
@@ -71,7 +83,7 @@ export async function serveVipMosaicOnboarding(request: Request, backend: Mosaic
       if (!width || !height || format !== "jpeg") return respond(409, "invalid_image");
       dimensions = { width, height };
       for (const tile of change.tiles) {
-        const bounds = pixelRect(tile.rect, width, height);
+        const bounds = mosaicCropBounds(tile.rect, width, height);
         if (bounds.width < minimumTileWidth || bounds.height < minimumTileHeight) return respond(400);
       }
     } else {
