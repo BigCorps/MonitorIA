@@ -23,8 +23,10 @@ $root=[IO.Path]::GetFullPath($BuildDirectory)
 $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
 if(-not $root.StartsWith($temp,[StringComparison]::OrdinalIgnoreCase)){throw 'Isolated TEMP required.'}
 if($Mode -eq 'reserve'){
-    $existing=@(Invoke-Gh @('api',"repos/$repo/releases",'--paginate','--jq',".[] | select(.tag_name == ""$tag"") | .id"))
-    if($existing.Count -gt 0){throw 'Private candidate draft already exists. Recover it; do not sign twice.'}
+    # List every release tag, including drafts, then match exactly in PowerShell.
+    # No nested quotation marks in arguments passed to gh.exe on Windows PS 5.1.
+    $tags=@(Invoke-Gh @('api',"repos/$repo/releases",'--paginate','--jq','.[].tag_name'))
+    if($tags -contains $tag){throw 'Private candidate draft already exists. Recover it; do not sign twice.'}
     $null=Invoke-Gh @('release','create',$tag,'--repo',$repo,'--draft','--prerelease','--target',$env:GITHUB_SHA,'--title','Protect 1.1.0 - HOMOLOGACAO PRIVADA - NAO PUBLICAR','--notes',"Internal signed test candidate. Source $env:GITHUB_SHA. Never publish this draft. Package approval and field testing pending.")
     $draft=Read-Draft
     if(@($draft.assets).Count -ne 0){throw 'Draft is not empty.'}

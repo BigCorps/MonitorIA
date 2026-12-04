@@ -134,8 +134,10 @@ jobs:
           foreach ($name in @('ESIGNER_USERNAME','ESIGNER_PASSWORD','ESIGNER_CREDENTIAL_ID','ESIGNER_TOTP_SECRET')) {
             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Signing setting unavailable: $name" }
           }
-          $existing = @(gh api repos/BigCorps/MonitorIA/releases --paginate --jq '.[] | select(.tag_name == "protect-native-1.1.0-private-qa") | .id')
-          if ($LASTEXITCODE -ne 0 -or $existing.Count -gt 0) { throw 'Check existing private draft; do not re-sign.' }
+          # Avoid nested jq quotes: Windows PowerShell strips them for native executables.
+          $tags = @(gh api repos/BigCorps/MonitorIA/releases --paginate --jq '.[].tag_name')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list releases; no signing allowed.' }
+          if ($tags -contains 'protect-native-1.1.0-private-qa') { throw 'Check existing private draft; do not re-sign.' }
           Write-Host 'PASS: private environment and required signing settings present.'
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
@@ -192,6 +194,6 @@ jobs:
       - name: Report signed candidate scope
         if: always()
         run: |
-          Add-Content $env:GITHUB_STEP_SUMMARY "### Protect 1.1.0 — private candidate"
+          Add-Content $env:GITHUB_STEP_SUMMARY "### Protect 1.1.0 - private candidate"
           Add-Content $env:GITHUB_STEP_SUMMARY "Source: $env:GITHUB_SHA"
           Add-Content $env:GITHUB_STEP_SUMMARY "Private draft tag: protect-native-1.1.0-private-qa. Do not publish. Only successful signed QA is eligible for internal field testing. No customer release, Blob upload or Store submission."
