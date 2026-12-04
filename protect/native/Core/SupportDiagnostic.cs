@@ -9,7 +9,7 @@ public static class SupportDiagnostic
     private static readonly HashSet<string> Kinds=new(StringComparer.Ordinal){"checking","absent","returned","presence_reconfirmed",
         "interrupted","resumed","monitor_gap","monitor_started","paused","reactivated","removed","test",
         "push_accepted","push_failed","push_backend_accepted","address_updated","pairing_failed","internal_error"};
-    public static byte[] Create(string status,IEnumerable<DiagnosticDevice> devices,IEnumerable<DiagnosticEvent> events,long now)
+    public static byte[] Create(string status,IEnumerable<DiagnosticDevice> devices,IEnumerable<DiagnosticEvent> events,long now,string? failureStage=null,int? failureCode=null)
     {
         // Fixed vocabulary only; never include raw logs, customer names,
         // identifiers, photos, API response, MAC/IP, paths or credentials.
@@ -24,7 +24,10 @@ public static class SupportDiagnostic
             .OrderByDescending(e=>e.At).Take(500).Select(e=>new{at=e.At,kind=e.Kind}).ToArray();
         return JsonSerializer.SerializeToUtf8Bytes(new{
             version="1.1.0",schema=1,collectedAt=now,windows=Environment.OSVersion.Version.ToString(),
-            status=allowedStatus,parameters=new{intervalSeconds=5,checkingSeconds=15,monitoringConcurrency=2,discoveryConcurrency=8},
+            status=allowedStatus,
+            lastFailure=failureCode.HasValue && failureStage is "identify_automatic" or "identify_disconnect" or "start" or "stop" or "pair" or "other"
+                ? new {stage=failureStage,code="0x"+unchecked((uint)failureCode.Value).ToString("X8")} : null,
+            parameters=new{intervalSeconds=5,checkingSeconds=15,monitoringConcurrency=2,discoveryConcurrency=8},
             devices=safeDevices,events=safeEvents
         },new JsonSerializerOptions{WriteIndented=true});
     }
