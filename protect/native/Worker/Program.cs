@@ -6,7 +6,7 @@ using MonitorIA.Protect.Worker;
 
 // Development entry point. No service, scheduled task or installer. Login is explicit opt-in.
 // Never accept a credential, arbitrary root or API URL via command line.
-if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise" or "--logon")) return 2;
+if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise" or "--logon" or "--rollback-check")) return 2;
 if (!OperatingSystem.IsWindows()) return 2;
 
 var initialize = args[0] == "--initialize";
@@ -49,6 +49,23 @@ if(initialize)
     }
     catch(Exception){return 6;}
 }
+// Support-only, read-only preflight. It never performs a downgrade.
+if(args[0]=="--rollback-check")
+{
+    try
+    {
+        LegacyCutoverGuard.Verify(localAppData);
+        using var owner=MonitorOwnership.AcquireMaintenance(root);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var mutation=await InventoryMutationGate.AcquireAsync(root,deadline.Token);
+        var binding=LocalBinding.Read(owner);
+        new LegacyMigration(owner).VerifyPreActivationRollback(binding);
+        if(LoginStartup.Registered())return 6;
+        Console.WriteLine("Dados originais intactos; nenhuma atividade nativa detectada. A reversão exige encerramento e desinstalação controlados.");
+        return 0;
+    }
+    catch(Exception){Console.Error.WriteLine("Reversão automática não autorizada. Preserve os dados atuais e solicite suporte.");return 6;}
+}
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 
@@ -82,6 +99,7 @@ try
 
         if (!migration.IsAdopted(binding))
             throw new InvalidDataException("explicit_initialization_required");
+        migration.MarkRuntimeUsed(binding);
 
         var inventory = new InventoryStore(root);
         var journal = new SyncJournal(root, binding.InstallationId);

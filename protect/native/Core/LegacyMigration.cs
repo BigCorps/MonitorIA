@@ -55,24 +55,7 @@ public sealed class LegacyMigration(MonitorOwnership owner)
                 seq < 0 || seq > SyncProtocol.MaxSequence)
                 throw new InvalidDataException("legacy_sequence_binding_mismatch");
         }
-        var inventory = new InventoryStore(owner.Root).Read();
-        if (!inventory.Complete) throw new InvalidDataException("legacy_inventory_incomplete");
-        var prior = ReadLegacyState(binding);
-        var devices = new List<MonitorDeviceCheckpoint>();
-        foreach (var node in inventory.Copy()["devices"]!.AsArray())
-        {
-            var row = (JsonObject)node!;
-            var id = InventoryDocument.DeviceId(row);
-            var network = new AuthorizedNetwork(checked((uint)row["index"]!.GetValue<int>()),
-                InventoryDocument.StringField(row, "ip"), row["prefix"]!.GetValue<int>(),
-                InventoryDocument.StringField(row, "gateway"), InventoryDocument.StringField(row, "gatewayMac"));
-            var mac = InventoryDocument.StringField(row, "mac");
-            var identity = MonitorEngine.DeviceIdentity(network, mac);
-            prior.TryGetValue(id, out var old);
-            // Only restore the last known alert/history, not status or lease.
-            devices.Add(new(id, identity, old?.Alerted ?? false, old?.LastDetection,
-                InventoryDocument.StringField(row, "lastIp")));
-        }
+        var devices = InitialDevices(binding);
         if (!hasBackup) Backup(sources);
         VerifyBackup(Sources());
         if (!binding.SameAs(LocalBinding.Read(owner, binding.Api)) ||
@@ -91,6 +74,62 @@ public sealed class LegacyMigration(MonitorOwnership owner)
         else checkpoint.Commit(expected);
         // Commit marker last. No monitoring until this file exists and matches.
         AtomicWrite(PathFor(MarkerName), Expected(binding));
+    }
+
+    // Read-only downgrade eligibility; never restores the old snapshot over
+    // current data. Caller must hold maintenance ownership and verify cutover.
+    public void VerifyPreActivationRollback(LocalBinding binding)
+    {
+        owner.EnsureHeld();
+        if (!binding.SameAs(LocalBinding.Read(owner)) || !IsAdopted(binding))
+            throw new InvalidDataException("rollback_binding_unverified");
+        foreach (var name in new[] { "native-status.json", "native-history.json",
+            StartupConsent.FileName, ConfigurationReset.PendingFile, "native-first-pair-pending.json",
+            "native-demo-pending.json", "native-runtime-used.json" })
+        {
+            if (File.Exists(PathFor(name)) || Directory.Exists(PathFor(name)))
+                throw new InvalidDataException("rollback_native_activity_or_pending");
+        }
+        if (Directory.EnumerateFiles(owner.Root, "commercial-event-*.json").Any())
+            throw new InvalidDataException("rollback_queue_pending");
+        VerifyBackup(Sources());
+        var current = new MonitorCheckpointStore(owner.Root,binding.InstallationId,binding.SiteId).Read();
+        if (current.Outbox.Count != 0 || !current.Devices.SequenceEqual(InitialDevices(binding)))
+            throw new InvalidDataException("rollback_checkpoint_changed");
+    }
+    // Record even an attempted operational start, before any tick or sync.
+    // This marker remains across stop/reinstall; no silent downgrade after use.
+    public void MarkRuntimeUsed(LocalBinding binding)
+    {
+        owner.EnsureHeld();
+        if (!binding.SameAs(LocalBinding.Read(owner)) || !IsAdopted(binding))
+            throw new InvalidDataException("runtime_binding_unverified");
+        var path=PathFor("native-runtime-used.json");
+        if (!File.Exists(path)) AtomicWrite(path,Expected(binding));
+        else if (JsonSerializer.Deserialize<MigrationMarker>(File.ReadAllText(path)) != Expected(binding))
+            throw new InvalidDataException("runtime_binding_changed");
+    }
+    private List<MonitorDeviceCheckpoint> InitialDevices(LocalBinding binding)
+    {
+        var inventory = new InventoryStore(owner.Root).Read();
+        if (!inventory.Complete) throw new InvalidDataException("legacy_inventory_incomplete");
+        var prior = ReadLegacyState(binding);
+        var devices = new List<MonitorDeviceCheckpoint>();
+        foreach (var node in inventory.Copy()["devices"]!.AsArray())
+        {
+            var row = (JsonObject)node!;
+            var id = InventoryDocument.DeviceId(row);
+            var network = new AuthorizedNetwork(checked((uint)row["index"]!.GetValue<int>()),
+                InventoryDocument.StringField(row, "ip"), row["prefix"]!.GetValue<int>(),
+                InventoryDocument.StringField(row, "gateway"), InventoryDocument.StringField(row, "gatewayMac"));
+            var mac = InventoryDocument.StringField(row, "mac");
+            var identity = MonitorEngine.DeviceIdentity(network, mac);
+            prior.TryGetValue(id, out var old);
+            // Only restore the last known alert/history, not status or lease.
+            devices.Add(new(id, identity, old?.Alerted ?? false, old?.LastDetection,
+                InventoryDocument.StringField(row, "lastIp")));
+        }
+        return devices;
     }
 
     private sealed record Prior(bool Alerted, long? LastDetection);

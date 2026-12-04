@@ -18,6 +18,8 @@ internal static class StartupTests
             Check(!StartupConsent.Matches(root,binding),"off by default");
             bool denied=false;try{StartupConsent.Enable(owner,binding);}catch(InvalidDataException){denied=true;}
             Check(denied,"unadopted cannot opt in");
+            // Synthetic installation has an explicitly complete, empty inventory.
+            File.WriteAllText(Path.Combine(root,"devices.json"),"{\"devices\":[]}");
             new LegacyMigration(owner).Adopt(binding,new CommercialLease(id,site,"Loja",0,0,false));
             StartupConsent.Enable(owner,binding);
             Check(StartupConsent.Matches(root,binding),"explicit consent");

@@ -18,6 +18,8 @@ internal static class ResetTests
             File.WriteAllText(Path.Combine(root,"commercial-pairing.json"),JsonSerializer.Serialize(new{api,installationId=installation,encrypted="abcd"}));
             File.WriteAllText(Path.Combine(root,"commercial-site.json"),JsonSerializer.Serialize(site));
             var binding=LocalBinding.Read(owner);
+            // Synthetic installation has an explicitly complete, empty inventory.
+            File.WriteAllText(Path.Combine(root,"devices.json"),"{\"devices\":[]}");
             new LegacyMigration(owner).Adopt(binding,new CommercialLease(installation,site,"Loja",0,0,false));
             var journal=new SyncJournal(root,installation);
             var ev=new SyncEvent(Guid.NewGuid(),Guid.NewGuid(),"absent",1000);

@@ -89,6 +89,25 @@ internal static class MigrationTests
             File.Delete(Path.Combine(root,"actions.jsonl"));
             migration.Adopt(binding,verified);
             Check(migration.IsAdopted(binding),"valid source restored permits resume");
+            migration.VerifyPreActivationRollback(binding);
+            Check(true,"preactivation rollback accepts unchanged source");
+            File.WriteAllText(Path.Combine(root,"native-status.json"),"{}");
+            Reject(()=>migration.VerifyPreActivationRollback(binding),"any worker status blocks downgrade");
+            File.Delete(Path.Combine(root,"native-status.json"));
+            journal.Enqueue(pending);
+            Reject(()=>migration.VerifyPreActivationRollback(binding),"pending queue blocks downgrade");
+            Check(journal.Pending().Single()==pending,"rollback check preserves queue");
+            journal.Acknowledge([pending.Id],[pending]);
+            // A newer sequence must never be replaced with the original backup.
+            var seqPath=Path.Combine(root,"commercial-sync.json");
+            var oldSequence=File.Exists(seqPath)?File.ReadAllBytes(seqPath):null;
+            journal.ReserveSequence();
+            Reject(()=>migration.VerifyPreActivationRollback(binding),"advanced sync sequence blocks downgrade");
+            if(oldSequence is null)File.Delete(seqPath);else File.WriteAllBytes(seqPath,oldSequence);
+            migration.MarkRuntimeUsed(binding);
+            migration.MarkRuntimeUsed(binding);
+            Reject(()=>migration.VerifyPreActivationRollback(binding),"durable activity blocks rollback even after stop");
+            Check(File.Exists(Path.Combine(root,"native-runtime-used.json")),"activity marker retained");
             SaveBinding("0103");
             Reject(() => migration.IsAdopted(LocalBinding.Read(owner, api)), "changed credential cannot reuse local state");
             return count;
