@@ -3,6 +3,12 @@ name: Protect Windows package qualification
 # Opt-in qualification tag or manual run. Do not build Windows on ordinary pushes or PRs.
 on:
   workflow_dispatch:
+    inputs:
+      sign_candidate:
+        description: 'Sign an independently approved candidate (private only)'
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'protect-windows-qa-0.4.3-*'
@@ -47,7 +53,7 @@ jobs:
 
   native-windows:
     name: Protect 1.1.0 - native and unsigned package qualification
-    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store' && github.event.repository.private == false
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store' && (github.event.repository.private == false || inputs.sign_candidate != true)
     runs-on: windows-2022
     timeout-minutes: 40
     defaults:
@@ -102,7 +108,7 @@ jobs:
 
   private-signed-qa:
     name: Protect 1.1.0 - private signed candidate qualification
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store'
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/protect-1.1.0-native-store' && inputs.sign_candidate == true
     runs-on: windows-2022
     timeout-minutes: 60
     permissions:
