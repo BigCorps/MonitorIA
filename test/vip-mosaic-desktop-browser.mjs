@@ -21,6 +21,11 @@ try {
   const url = new URL(line.toString().trim());
   const response = await fetch(url.origin);
   assert.match(response.headers.get("content-security-policy"), /style-src 'self';/);
+  for (const [asset, canonical] of [["favicon.svg", "public/favicon.svg"], ["monitoria.ico", "installer/monitoria.ico"]]) {
+    const icon = await fetch(new URL(asset, url));
+    assert.equal(icon.status, 200);
+    assert.deepEqual(Buffer.from(await icon.arrayBuffer()), await readFile(canonical));
+  }
   assert.equal((await fetch(url.origin + "/simulador")).status, 404);
   assert.equal((await fetch(url.origin + "/desktop-state", { method: "POST" })).status, 403);
   browser = spawn(process.env.MONITORIA_VIP_CHROMIUM ?? "chromium", [

@@ -9,7 +9,7 @@ export const startupIssues = [
 export type StartupIssue = typeof startupIssues[number];
 
 export type SetupReport = {
-  version: "1.0.0-rc.7";
+  version: "1.0.0-rc.7" | "1.0.0-rc.8";
   source: string;
   capture: "available" | "waiting" | "unavailable";
   captureIssue: "no_authorized_image" | "capture_interrupted" | "window_unavailable" | "window_minimized" | "session_locked" | "window_closed" | "geometry_changed" | "capture_timeout" | "capture_protocol" | null;

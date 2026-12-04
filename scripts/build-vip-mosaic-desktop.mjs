@@ -22,7 +22,7 @@ await Promise.all([
   cp("installer/monitoria.ico", path.join(runtime, "monitoria.ico")),
   cp(source + "/desktop.html", path.join(runtime, "index.html")),
   cp(source + "/desktop.css", path.join(runtime, "desktop.css")),
-  cp("public/vip-favicon.svg", path.join(runtime, "vip-favicon.svg")),
+  cp("public/favicon.svg", path.join(runtime, "favicon.svg")),
   cp("scripts/start-vip-mosaic-desktop.cjs", path.join(runtime, "start.cjs")),
   writeFile(path.join(runtime, "pilot.json"), JSON.stringify({ backend: endpoint.origin }) + "\n", { flag: "wx" }),
 ]);

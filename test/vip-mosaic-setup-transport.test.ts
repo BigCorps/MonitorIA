@@ -36,7 +36,6 @@ const gate4 = process.env.MONITORIA_VIP_GATE4 === "1";
 const width = gate4 ? 960 : 360;
 const height = gate4 ? 540 : 240;
 const frameBytes = width * height * 4;
-const version = "1.0.0-rc.7";
 const postgrest = process.env.MONITORIA_VIP_GATE2_POSTGREST;
 const postgres = process.env.MONITORIA_VIP_GATE2_POSTGRES;
 const gate3 = !!process.env.MONITORIA_VIP_GATE3_EVIDENCE;
@@ -453,7 +452,9 @@ test(gate4 ? "Gate 4 browser gestures, signed revision application and native-gr
       return state.connected && state.diagnostic.capture === "unavailable" && state;
     }, "heartbeat before capture");
     assert.equal(heartbeat.previewId, null);
-    assert.equal(heartbeat.diagnostic.version, version);
+    assert.equal(heartbeat.diagnostic.version, "1.0.0-rc.8");
+    assert.equal((await client.setupHeartbeat({ ...heartbeat.diagnostic, version: "1.0.0-rc.7" },
+      AbortSignal.timeout(3_000))).previewAllowed, true);
     assert.equal((await db.query("select id from vip_mosaic_groups where agent_id=$1", [client.agentId])).rows.length, 0);
     assert.equal((await view({ image: true, login: owner })).status, 404);
 

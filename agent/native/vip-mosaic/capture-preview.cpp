@@ -8,6 +8,7 @@
 #include "wgc-interop.h"
 #include "capture-policy.h"
 #include "editor-stream.h"
+#include "mosaic-resource.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -448,7 +449,7 @@ void PollCapture() {
 void CopyDiagnostics() {
     wchar_t report[950]{};
     swprintf_s(report, ARRAYSIZE(report),
-        L"MonitorIA VIP 1.0.0-rc.7\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
+        L"MonitorIA VIP " VIP_APP_VERSION_WIDE L"\r\nEtapa: %ls\r\nHRESULT: 0x%08lX\r\nMotivo do dispositivo: 0x%08lX\r\n"
         L"Esperado: %d x %d | Recebido: %d x %d\r\nGPU: %ls | fabricante 0x%04X | dispositivo 0x%04X | nível 0x%X\r\n"
         L"Monitores: %d | DPI da janela: %u | DPI da prévia: %u\r\nQuadros recebidos: %llu | exibidos: %llu | descartados: %llu | redimensionamentos: %llu | tentativas: %u\r\n",
         last_failure_stage, static_cast<unsigned long>(last_result), static_cast<unsigned long>(last_device_result),
@@ -706,14 +707,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     catch (...) { return 1; }
     wchar_t compact[2]{};
     compact_selector = GetEnvironmentVariableW(L"MONITORIA_VIP_COMPACT_CAPTURE", compact, 2) == 1 && compact[0] == L'1';
-    WNDCLASSW shape{};
+    WNDCLASSEXW shape{};
+    shape.cbSize = sizeof(shape);
     shape.lpfnWndProc = WindowProc;
     shape.hInstance = instance;
     shape.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    shape.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(VIP_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+    shape.hIconSm = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(VIP_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     shape.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     shape.lpszClassName = L"MonitorIAVIPMosaicPreview";
-    if (!RegisterClassW(&shape)) return 1;
-    const auto window = CreateWindowW(shape.lpszClassName, compact_selector ? L"Selecione a janela das câmeras — MonitorIA VIP" : L"MonitorIA VIP Mosaico 1.0.0-rc.7 — Prévia de janela",
+    if (!RegisterClassExW(&shape)) return 1;
+    const auto window = CreateWindowW(shape.lpszClassName, compact_selector ? L"Selecione a janela das câmeras — MonitorIA VIP" : L"MonitorIA VIP Mosaico " VIP_APP_VERSION_WIDE L" — Prévia de janela",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         MulDiv(compact_selector ? 490 : 800, GetDpiForSystem(), 96), MulDiv(compact_selector ? 283 : 650, GetDpiForSystem(), 96), nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
@@ -724,5 +730,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    UnregisterClassW(shape.lpszClassName, instance);
+    if (shape.hIconSm) DestroyIcon(shape.hIconSm);
+    if (shape.hIcon) DestroyIcon(shape.hIcon);
     return 0;
 }

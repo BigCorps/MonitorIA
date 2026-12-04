@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include <wchar.h>
+#include "mosaic-resource.h"
 
 #define SHOW_DESKTOP (WM_APP + 1)
 #define TRAY_EVENT (WM_APP + 2)
@@ -172,6 +173,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     startup.StartupInfo.cb = sizeof(startup);
     SIZE_T attributes_size = 0;
     BOOL attributes_ready = FALSE;
+    HICON tray_icon = NULL;
     DWORD result = 1;
 
     if (output == INVALID_HANDLE_VALUE || !job ||
@@ -220,7 +222,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     tray.uID = 1;
     tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tray.uCallbackMessage = TRAY_EVENT;
-    tray.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    tray_icon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(VIP_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    tray.hIcon = tray_icon ? tray_icon : LoadIconW(instance, MAKEINTRESOURCEW(VIP_APP_ICON));
     StringCchCopyW(tray.szTip, ARRAYSIZE(tray.szTip), L"MonitorIA VIP Mosaico");
     tray_added = Shell_NotifyIconW(NIM_ADD, &tray);
     if (!SetTimer(window, 1, 250, NULL) ||
@@ -238,6 +242,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     else if (!GetExitCodeProcess(process.hProcess, &result) || result == STILL_ACTIVE) result = 1;
 
 cleanup:
+    if (tray_icon) DestroyIcon(tray_icon);
     if (process.hProcess) {
         if (WaitForSingleObject(process.hProcess, 0) == WAIT_TIMEOUT) TerminateProcess(process.hProcess, 1);
         CloseHandle(process.hProcess);

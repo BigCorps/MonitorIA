@@ -12,10 +12,10 @@
 [Setup]
 AppId={{AC2F139F-C074-41DE-BB24-AD4214D979AF}
 AppName=MonitorIA VIP Mosaico
-AppVersion=1.0.0-rc.7
+AppVersion=1.0.0-rc.8
 AppPublisher=MonitorIA
-VersionInfoVersion=1.0.0.7
-VersionInfoProductVersion=1.0.0.7
+VersionInfoVersion=1.0.0.8
+VersionInfoProductVersion=1.0.0.8
 DefaultDirName={localappdata}\Programs\MonitorIA-VIP-Mosaico
 DefaultGroupName=MonitorIA VIP Mosaico
 PrivilegesRequired=lowest
@@ -48,8 +48,8 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; Flags: un
 Name: "backgroundstartup"; Description: "Iniciar a MonitorIA VIP Mosaico ao entrar no Windows"; Flags: unchecked
 
 [Icons]
-Name: "{userdesktop}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{group}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"
+Name: "{userdesktop}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\monitoria.ico"; Tasks: desktopicon
+Name: "{group}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\monitoria.ico"
 Name: "{group}\Desinstalar MonitorIA VIP Mosaico"; Filename: "{uninstallexe}"
 
 Name: "{userstartup}\MonitorIA VIP Mosaico"; Filename: "{app}\MonitorIA-VIP-Mosaico.exe"; Parameters: "--background"; WorkingDir: "{app}"; Tasks: backgroundstartup

@@ -306,7 +306,7 @@ const [editor, html] = await Promise.all([
 const files = new Map([["/", ["text/html; charset=utf-8", html]]]);
 if (packaged) {
   files.set("/desktop.js", ["text/javascript; charset=utf-8", editor]);
-  for (const [name, type] of [["monitoria.ico", "image/x-icon"], ["vip-favicon.svg", "image/svg+xml"], ["desktop.css", "text/css; charset=utf-8"]]) {
+  for (const [name, type] of [["monitoria.ico", "image/x-icon"], ["favicon.svg", "image/svg+xml"], ["desktop.css", "text/css; charset=utf-8"]]) {
     files.set(`/${name}`, [type, await readFile(new URL(`./${name}`, import.meta.url))]);
   }
 } else {

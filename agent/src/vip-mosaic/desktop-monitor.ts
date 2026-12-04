@@ -288,7 +288,7 @@ export async function startFixedMosaicDesktop(options: {
       const cpu = process.cpuUsage();
       const disk = await statfs(root).catch(() => null);
       await installation.reportDiagnostics({
-        ...recording, version: "1.0.0-rc.7", groupId: draft.groupId, revision: draft.revision,
+        ...recording, version: "1.0.0-rc.8", groupId: draft.groupId, revision: draft.revision,
         observing, revoked, reconfirm: fixed.state().reconfirm, suspensionReason: fixed.state().suspensionReason,
         resolutions: Object.fromEntries(layout.tiles.map(({ cameraId, rect }) => {
           const { width, height } = mosaicCropBounds(rect, layout.width, layout.height);

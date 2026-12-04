@@ -9,7 +9,7 @@ import { readVipMosaicBody } from "./vip-mosaic-pairing";
 const n = z.number().int().nonnegative().safe();
 const id = z.string().uuid();
 const report = z.object({
-  version: z.literal("1.0.0-rc.7"), source: id,
+  version: z.enum(["1.0.0-rc.7", "1.0.0-rc.8"]), source: id,
   capture: z.enum(["available", "waiting", "unavailable"]),
   captureIssue: z.enum(["no_authorized_image", "capture_interrupted", "window_unavailable", "window_minimized", "session_locked", "window_closed", "geometry_changed", "capture_timeout", "capture_protocol"]).nullable(),
   delivery: z.enum(["idle", "encoding", "capture_changed", "image_too_large", "sending", "received", "not_authorized", "encoding_failed", "rejected", "retrying"]),

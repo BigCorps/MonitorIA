@@ -93,13 +93,18 @@ if errorlevel 1 (
   echo VIP_NATIVE stage=compile exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
 )
-link.exe /nologo /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-CapturePreview.exe capture-preview.obj %VIP_WGC_LIBRARIES%
+rc.exe /nologo /I"%VIP_WGC_ICON_DIR%" /I"%VIP_WGC_NATIVE_DIR%" /fo capture-preview.res "%VIP_WGC_NATIVE_DIR%\capture-preview.rc"
+if errorlevel 1 (
+  echo VIP_NATIVE stage=capture_resource exit=%ERRORLEVEL%
+  exit /b %ERRORLEVEL%
+)
+link.exe /nologo /SUBSYSTEM:WINDOWS /OUT:MonitorIA-VIP-CapturePreview.exe capture-preview.obj capture-preview.res %VIP_WGC_LIBRARIES%
 if errorlevel 1 (
   echo VIP_NATIVE stage=link exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
 )
 if not defined VIP_WGC_LAUNCHER exit /b 0
-rc.exe /nologo /I"%VIP_WGC_ICON_DIR%" /fo desktop-launcher.res "%VIP_WGC_LAUNCHER%.rc"
+rc.exe /nologo /I"%VIP_WGC_ICON_DIR%" /I"%VIP_WGC_NATIVE_DIR%" /fo desktop-launcher.res "%VIP_WGC_LAUNCHER%.rc"
 if errorlevel 1 (
   echo VIP_NATIVE stage=launcher_resource exit=%ERRORLEVEL%
   exit /b %ERRORLEVEL%
@@ -123,6 +128,7 @@ exit /b 0
     VIP_WGC_DESTINATION = $destination
     VIP_WGC_SOURCE = $source
     VIP_WGC_PROBE = $probe
+    VIP_WGC_NATIVE_DIR = $native
     VIP_WGC_SCRATCH = $scratch
     VIP_WGC_LIBRARIES = $libraries -join " "
     VIP_WGC_LAUNCHER = if ($BuildLauncher) { Join-Path $native "desktop-launcher" } else { $null }

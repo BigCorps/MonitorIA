@@ -61,7 +61,7 @@ export function createMosaicSetupRuntime({ open, capture, operational, encode, m
       const cpu = process.cpuUsage();
       const disk = await statfs(client.root).catch(() => null);
       const report = {
-        version: "1.0.0-rc.7", source: source.id, capture: available ? "available" : native?.selecting ? "waiting" : "unavailable",
+        version: "1.0.0-rc.8", source: source.id, capture: available ? "available" : native?.selecting ? "waiting" : "unavailable",
         captureIssue: available ? null : native?.interruption ?? "no_authorized_image",
         gpu: native?.gpu ?? "unknown", lastImageAtMs: available ? stamp : null, lastInterruptionAtMs: native?.lastInterruptionAtMs ?? null,
         recovery: failures > 0 || available && (hadInterruption || !!native?.lastInterruptionAtMs && native.lastInterruptionAtMs !== acknowledgedInterruption), delivery,

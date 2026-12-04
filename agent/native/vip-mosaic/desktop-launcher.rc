@@ -1,10 +1,11 @@
 #include <windows.h>
+#include "mosaic-resource.h"
 
-1 ICON "monitoria.ico"
+VIP_APP_ICON ICON "monitoria.ico"
 
 1 VERSIONINFO
- FILEVERSION 1,0,0,7
- PRODUCTVERSION 1,0,0,7
+ FILEVERSION VIP_APP_VERSION_NUMBER
+ PRODUCTVERSION VIP_APP_VERSION_NUMBER
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS VS_FF_PRERELEASE
  FILEOS VOS_NT_WINDOWS32
@@ -16,10 +17,10 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "MonitorIA\0"
       VALUE "FileDescription", "MonitorIA VIP Mosaico\0"
-      VALUE "FileVersion", "1.0.0-rc.7\0"
+      VALUE "FileVersion", VIP_APP_VERSION_STRING
       VALUE "OriginalFilename", "MonitorIA-VIP-Mosaico.exe\0"
       VALUE "ProductName", "MonitorIA VIP Mosaico\0"
-      VALUE "ProductVersion", "1.0.0-rc.7\0"
+      VALUE "ProductVersion", VIP_APP_VERSION_STRING
     END
   END
   BLOCK "VarFileInfo"

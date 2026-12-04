@@ -38,6 +38,12 @@ try {
     throw 'Desinstalador inesperado na instalação interna.'
   }
   $launcher = Join-Path $install 'MonitorIA-VIP-Mosaico.exe'
+  $capture = Join-Path $install 'tools/MonitorIA-VIP-CapturePreview.exe'
+  foreach ($executable in @($launcher, $capture)) {
+    if ((Get-Item -LiteralPath $executable).VersionInfo.ProductVersion -cne $version) {
+      throw 'A versão de um componente nativo instalado difere do instalador.'
+    }
+  }
   foreach ($name in @('MonitorIA-VIP-Mosaico.exe','tools/MonitorIA-VIP-CapturePreview.exe','runtime/node.exe',
       'tools/ocr/tesseract.exe','tools/ocr/tessdata/por.traineddata','tools/ocr/tessdata/eng.traineddata','tools/ocr/tessdata/configs/tsv')) {
     $file = Join-Path $install $name
