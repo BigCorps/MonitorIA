@@ -11,17 +11,17 @@ async function read(path: string) {
   return readFile(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-test("piloto Luna é isolado do produto padrão", () => {
+test("Standard e VIP usam Luna sem alterar a seleção por organização", () => {
   const oldStandard = process.env.MONITORIA_STANDARD_OPENAI_MODEL;
   const oldVip = process.env.MONITORIA_VIP_OPENAI_MODEL;
   delete process.env.MONITORIA_STANDARD_OPENAI_MODEL;
   delete process.env.MONITORIA_VIP_OPENAI_MODEL;
   try {
-    assert.equal(configuredMonitoriaModel("standard"), "gpt-5-nano");
+    assert.equal(configuredMonitoriaModel("standard"), "gpt-6-luna");
     assert.equal(configuredMonitoriaModel("vip"), "gpt-6-luna");
     assert.equal(
       resolveVisionRouteExecution("intensive", "strong", "standard").model,
-      "gpt-5-nano",
+      "gpt-6-luna",
     );
     assert.equal(
       resolveVisionRouteExecution("intensive", "strong", "vip").model,
@@ -35,9 +35,8 @@ test("piloto Luna é isolado do produto padrão", () => {
   }
 });
 
-test("Luna usa reasoning low e nano mantém minimal", () => {
+test("Luna usa reasoning low por padrão", () => {
   assert.equal(visionReasoningEffortForModel("gpt-6-luna"), "low");
-  assert.equal(visionReasoningEffortForModel("gpt-5-nano"), "minimal");
 });
 
 test("visão, perfil e Pesquisa IA resolvem o track pelo Projeto VIP", async () => {

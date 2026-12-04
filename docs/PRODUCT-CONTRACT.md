@@ -48,7 +48,7 @@ A gravação contínua permanece local. O vídeo preservado é evidência do aco
   - **60 minutos com até 6 câmeras conectadas** (seleção simultânea, modo técnico `intensive`).
 - A modalidade de 60 minutos reutiliza internamente o motor `sales_assisted` validado no VIP,
   mas é identificada em `trial_runs.metadata.standardTrial=multicamera_60m`
-  e **não** cria convite ou Projeto VIP, nem habilita o modelo Luna.
+  e **não** cria convite ou Projeto VIP, nem habilita Ling.
 - A escolha pode ser modificada apenas antes do início; um único teste gratuito é permitido
   por organização. A duração e as câmeras são controladas no servidor.
 - qualquer plano técnico pode ser avaliado;
@@ -75,7 +75,7 @@ Desconto marginal por posição da câmera:
 - buscas/filtros/abertura de eventos não devem consumir pergunta;
 - falha não deve consumir pergunta;
 - planejamento e resposta são determinísticos quando possível;
-- fallback generativo Standard: `gpt-5-nano` durante o piloto Luna do VIP.
+- fallback generativo Standard: `gpt-6-luna`; `gpt-5-nano` permanece apenas histórico.
 
 ## 3.6 Instalação
 
@@ -125,10 +125,10 @@ Os três planos preservam o vídeo do acontecimento quando disponível em câmer
 Durante o piloto atual:
 
 - visão/perfil/fallback generativo VIP: `gpt-6-luna`;
-- reasoning do Vision Luna: `low`;
-- Standard permanece `gpt-5-nano`;
+- reasoning do Vision Luna: `low`, ou `none` na rota econômica Standard não crítica (exceto câmeras temporais específicas);
+- Standard usa `gpt-6-luna`;
 - o vínculo com Projeto VIP decide o track; `intensive` sozinho não decide;
-- promoção de Luna ao Standard depende dos testes VIP.
+- Migração definitiva autorizada em 04/12/2026; Ling continua exclusivo do VIP.
 
 # 5. Estado operacional e robustez
 

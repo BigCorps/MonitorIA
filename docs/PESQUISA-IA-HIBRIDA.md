@@ -29,11 +29,11 @@ A chamada de OpenAI nunca recebe permissão para criar SQL e não redige a respo
 ## Quantidade de chamadas
 
 - pergunta reconhecida localmente: **0 chamadas de LLM**;
-- pergunta não reconhecida: **até 1 chamada ao `gpt-5-nano`** para resolver o plano;
+- pergunta não reconhecida: **até 1 chamada ao `gpt-6-luna`** para resolver o plano;
 - resposta final: **0 chamadas de LLM**;
 - nova análise de imagem/vídeo: **0**.
 
-Não existe fallback para `mini` nesta camada. Além disso, as rotas de visão, verificação e criação de perfil foram normalizadas para `gpt-5-nano`; uma variável antiga apontando para `mini` não é aceita pelo runtime novo.
+Não existe fallback para `mini` nesta camada. Além disso, as rotas de visão, verificação e criação de perfil foram normalizadas para `gpt-6-luna`; uma variável antiga apontando para `mini` não é aceita pelo runtime novo.
 
 ## Componentes
 
@@ -173,7 +173,7 @@ Isso permite responder rankings sem carregar a tabela inteira de eventos no serv
 
 A V1 não adiciona cron e não adiciona nova análise visual. O custo incremental é leitura/RPC no Supabase e execução curta no backend. As perguntas reconhecidas localmente deixam de consumir tokens do Assistente.
 
-O fallback é deliberadamente raro e usa apenas `gpt-5-nano`.
+O fallback é deliberadamente raro e usa apenas `gpt-6-luna`.
 
 
 ## Política nano-only

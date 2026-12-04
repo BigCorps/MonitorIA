@@ -45,16 +45,14 @@ Atenção: `agent/package.json` ainda contém superfícies legadas 1.0.2. Não �
 - Ausência de acontecimentos não prova falha.
 - Continuidade entre câmeras/pessoas é correspondência provável e não biometria.
 
-## 5. Política de IA durante o piloto Luna
+## 5. Política de IA — migração definitiva Luna
 
 Fonte técnica: `src/ai/model-policy.ts`.
 
-- Standard: `gpt-5-nano`.
-- VIP: `gpt-6-luna` em piloto.
-- Um cliente Standard no plano Detalhado/`intensive` continua em nano.
-- O vínculo com Projeto VIP, e não o plano `intensive`, seleciona Luna.
-- Vision com Luna usa reasoning `low`; nano mantém `minimal`.
-- Não promover Luna ao Standard sem aprovação explícita após os testes VIP.
+- Standard e VIP OpenAI: `gpt-6-luna`.
+- `gpt-5-nano` é histórico financeiro, não modelo operacional (encerramento 11/12/2026).
+- O vínculo com Projeto VIP, não o plano `intensive` nem o nome do modelo, permite Ling.
+- Visão estruturada usa `low`; rota econômica Standard não crítica usa `none`, salvo câmeras temporais específicas. Não alterar PDV ou Ling.
 - Pesquisa IA continua determinística sempre que possível; OpenAI é fallback quando necessário.
 
 Piloto de imagens VIP autorizado em 26/10/2026: `MONITORIA_VIP_VISION_MODEL=inclusionAI/Ling-3.0-flash-VL`

@@ -56,6 +56,7 @@ export interface OpenAIVisionProviderOptions {
   client?: OpenAI;
   requestTimeoutMs?: number;
   retryIncomplete?: boolean;
+  reasoningEffort?: "none" | "low";
 }
 
 function envBoolean(value: string | undefined, fallback: boolean): boolean {
@@ -109,20 +110,21 @@ export class OpenAIVisionProvider implements VisionProvider {
   private readonly store: boolean;
   private readonly retryIncomplete: boolean;
   private readonly recoveryMode: boolean;
+  private readonly reasoningEffort: "none" | "low";
 
   constructor(options: OpenAIVisionProviderOptions = {}) {
     this.client = options.client ?? new OpenAI({
       apiKey: options.apiKey ?? process.env.OPENAI_API_KEY,
       ...(options.requestTimeoutMs ? { timeout: options.requestTimeoutMs, maxRetries: 0 } : {}),
     });
-    // O caller pode escolher Luna explicitamente para o track VIP.
-    // Configurações legadas mini continuam caindo no padrão nano.
+    // Modelos legados não são aceitos em novas chamadas OpenAI.
     this.retryIncomplete = options.retryIncomplete ?? true;
     this.recoveryMode = Boolean(options.requestTimeoutMs && options.retryIncomplete === false);
     this.model = normalizeMonitoriaModel(
       options.model ?? process.env.VISION_MODEL,
       STANDARD_OPENAI_MODEL,
     );
+    this.reasoningEffort = options.reasoningEffort ?? visionReasoningEffortForModel(this.model);
     this.detail = options.detail ??
       (process.env.VISION_DETAIL as VisionImageDetail | undefined) ?? "low";
     this.profileDetail = options.profileDetail ??
@@ -156,7 +158,7 @@ export class OpenAIVisionProvider implements VisionProvider {
         store: this.store,
         max_output_tokens: maxOutputTokens,
         prompt_cache_key: input.promptCacheKey,
-        reasoning: { effort: visionReasoningEffortForModel(this.model) },
+        reasoning: { effort: this.reasoningEffort },
         instructions: buildVisionInstructions(
           input.analysisMode ?? "balanced",
           Boolean(input.verificationCandidate),
@@ -168,11 +170,11 @@ export class OpenAIVisionProvider implements VisionProvider {
             content: [
               {
                 type: "input_text",
-                text: `Contexto estável da câmera:\n${buildVisionStableContext(input)}`,
+                text: `Contexto estável da câmera:\n${buildVisionStableContext({ ...input, routingDecision: undefined })}`,
               },
               {
                 type: "input_text",
-                text: `Contexto variável do evento:\n${buildVisionEventContext(input)}`,
+                text: `Contexto variável do evento:\n${buildVisionEventContext(input)}\nRoteamento deste evento:\n${JSON.stringify(input.routingDecision ?? null)}`,
               },
               ...input.frames.map((frame) => ({
                 type: "input_image" as const,

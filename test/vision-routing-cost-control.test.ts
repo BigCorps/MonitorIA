@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { resolveVisionRouteExecution } from "../src/vision/plans";
 
-test("padrão permanece em nano e VIP usa Luna mesmo no mesmo plano Intensive", () => {
+test("padrão e VIP OpenAI usam Luna no mesmo plano Intensive", () => {
   const previousBalanced = process.env.VISION_MODEL_BALANCED;
   const previousDetailed = process.env.VISION_MODEL_DETAILED;
 
@@ -20,10 +20,10 @@ test("padrão permanece em nano e VIP usa Luna mesmo no mesmo plano Intensive", 
       "strong",
     );
 
-    assert.equal(balanced.model, "gpt-5-nano");
-    assert.equal(strong.model, "gpt-5-nano");
-    assert.equal(balanced.verifierModel, "gpt-5-nano");
-    assert.equal(strong.verifierModel, "gpt-5-nano");
+    assert.equal(balanced.model, "gpt-6-luna");
+    assert.equal(strong.model, "gpt-6-luna");
+    assert.equal(balanced.verifierModel, "gpt-6-luna");
+    assert.equal(strong.verifierModel, "gpt-6-luna");
 
     const vipBalanced = resolveVisionRouteExecution(
       "intensive",

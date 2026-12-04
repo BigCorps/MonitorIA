@@ -100,11 +100,13 @@ export async function runVisionModel(
     role: VisionAnalysisAttempt["role"];
     route?: VisionRouteCode;
     recoveryFallback?: boolean;
+    reasoningEffort?: "none" | "low";
   },
 ): Promise<VisionAnalysisAttempt> {
   const provider = createVisionProvider({
     model: options.model,
     detail: options.detail,
+    reasoningEffort: options.reasoningEffort,
     maxOutputTokens: options.recoveryFallback ? Math.max(8192, options.maxOutputTokens) : options.maxOutputTokens,
     ...(options.recoveryFallback ? { requestTimeoutMs: 120_000, retryIncomplete: false } : {}),
   });
@@ -205,13 +207,15 @@ export async function analyzeEventThroughGateway(
   const viaNorteGesturePilot =
     input.organizationId === "85cae213-d3eb-4e91-abea-b6db7be4f866" &&
     input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f";
+  const postoEmerson = input.organizationId === "a9916a63-3476-42c9-b2a0-082e8ef87e63" &&
+    input.profile.cameraId === "c927eeda-ba4f-4ab7-9a60-d5a96f73227a";
   const routedInput: AnalyzeEventInput = {
     ...input,
     // The economic route normally sends one image. For this one camera,
     // analyze the existing start/peak/end frames in a single model call.
     // The temporal evidence gate will abstain when fewer frames exist.
     analysisMode: viaNorteGesturePilot ? "detailed" : execution.mode,
-    frames: viaNorteGesturePilot
+    frames: viaNorteGesturePilot || postoEmerson
       ? selectViaNorteTemporalFrames(input.frames)
       : markerFrames.length >= 2 ? markerFrames.filter((frame) =>
           frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
@@ -227,6 +231,7 @@ export async function analyzeEventThroughGateway(
     primary = await runVisionModel(routedInput, {
     model: execution.model,
     detail: execution.detail,
+    reasoningEffort: track === "standard" && execution.route === "economic" && !postoEmerson && !viaNorteGesturePilot && !preflight.critical ? "none" : "low",
     maxOutputTokens: execution.maxOutputTokens,
     role: "primary",
     route: execution.route,

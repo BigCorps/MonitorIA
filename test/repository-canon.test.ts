@@ -79,7 +79,7 @@ test("fontes atuais não apontam para o antigo plano de produção", () => {
   assert.match(landing, /docs\/PRODUCT-CONTRACT\.md/);
 });
 
-test("canonização preserva freeze 1.0.3 e piloto Luna isolado no VIP", () => {
+test("canonização preserva freeze 1.0.3 e migração Luna", () => {
   const agents = readFileSync("AGENTS.md", "utf8");
   const continuity = readFileSync("README-CONTINUIDADE.md", "utf8");
   const product = readFileSync("docs/PRODUCT-CONTRACT.md", "utf8");
