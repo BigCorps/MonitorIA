@@ -61,6 +61,34 @@ internal static class MigrationTests
                 File.ReadAllText(Path.Combine(root, "native-adoption-backup", "devices.json")) == inventory, "original inventory preserved and backed up");
             migration.Adopt(binding, verified);
             Check(migration.IsAdopted(binding), "repeat idempotent");
+            // Simulate interruption after the checkpoint but before commit marker.
+            var marker=Path.Combine(root,"native-adoption.json");
+            var checkpointPath=Path.Combine(root,"native-monitor-checkpoint.json");
+            var originalCheckpoint=File.ReadAllText(checkpointPath);
+            File.Delete(marker);
+            migration.Adopt(binding,verified);
+            Check(migration.IsAdopted(binding)&&File.ReadAllText(checkpointPath)==originalCheckpoint,"resume exact interrupted checkpoint");
+            File.Delete(marker);
+            var checkpointStore=new MonitorCheckpointStore(root,installation,site);
+            checkpointStore.Commit(saved with { Outbox=[pending] });
+            Reject(()=>migration.Adopt(binding,verified),"cannot overwrite nonempty native outbox");
+            Check(checkpointStore.Read().Outbox.Single()==pending,"native outbox preserved");
+            checkpointStore.Commit(saved);
+            // Simulate interruption just after backup, before checkpoint.
+            File.Delete(checkpointPath);
+            migration.Adopt(binding,verified);
+            Check(migration.IsAdopted(binding)&&checkpointStore.Read().Devices.SequenceEqual(saved.Devices),"resume exact backup only");
+            File.Delete(marker);
+            var backup=Path.Combine(root,"native-adoption-backup","devices.json");
+            File.AppendAllText(backup," ");
+            Reject(()=>migration.Adopt(binding,verified),"modified backup denied");
+            Check(!File.Exists(marker)&&File.ReadAllText(Path.Combine(root,"devices.json"))==inventory,"original preserved on mismatch");
+            File.WriteAllText(backup,inventory,new System.Text.UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(root,"actions.jsonl"),"new legacy data");
+            Reject(()=>migration.Adopt(binding,verified),"changed original file set denied");
+            File.Delete(Path.Combine(root,"actions.jsonl"));
+            migration.Adopt(binding,verified);
+            Check(migration.IsAdopted(binding),"valid source restored permits resume");
             SaveBinding("0103");
             Reject(() => migration.IsAdopted(LocalBinding.Read(owner, api)), "changed credential cannot reuse local state");
             return count;

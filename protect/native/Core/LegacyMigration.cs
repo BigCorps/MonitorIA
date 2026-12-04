@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -36,8 +37,13 @@ public sealed class LegacyMigration(MonitorOwnership owner)
         if (IsAdopted(binding)) return;
         if (Directory.EnumerateFiles(owner.Root, "commercial-event-*.json").Any())
             throw new InvalidDataException("legacy_pending_events_require_drain");
-        if (File.Exists(PathFor(CheckpointName)))
+        var hasCheckpoint = File.Exists(PathFor(CheckpointName));
+        var hasBackup = Directory.Exists(PathFor("native-adoption-backup"));
+        if (hasCheckpoint && !hasBackup)
             throw new InvalidDataException("incomplete_native_adoption_requires_review");
+        // Validate the original source set before reading any migration state.
+        var sources = Sources();
+        if (hasBackup) VerifyBackup(sources);
         var sequencePath = PathFor("commercial-sync.json");
         if (File.Exists(sequencePath))
         {
@@ -66,10 +72,23 @@ public sealed class LegacyMigration(MonitorOwnership owner)
             devices.Add(new(id, identity, old?.Alerted ?? false, old?.LastDetection,
                 InventoryDocument.StringField(row, "lastIp")));
         }
-        Backup();
+        if (!hasBackup) Backup(sources);
+        VerifyBackup(Sources());
+        if (!binding.SameAs(LocalBinding.Read(owner, binding.Api)) ||
+            Directory.EnumerateFiles(owner.Root, "commercial-event-*.json").Any())
+            throw new InvalidDataException("migration_source_changed");
         var checkpoint = new MonitorCheckpointStore(owner.Root, binding.InstallationId, binding.SiteId);
-        checkpoint.Commit(new(binding.InstallationId, binding.SiteId, devices, []));
-        // If interrupted before the marker, the worker refuses automatic retry.
+        var expected = new MonitorCheckpoint(binding.InstallationId, binding.SiteId, devices, []);
+        if (hasCheckpoint)
+        {
+            var previous = checkpoint.Read();
+            // Only an exact initial checkpoint may be resumed. Never reset
+            // later activity or overwrite an unacknowledged native outbox.
+            if (previous.Outbox.Count != 0 || !previous.Devices.SequenceEqual(expected.Devices))
+                throw new InvalidDataException("migration_checkpoint_changed");
+        }
+        else checkpoint.Commit(expected);
+        // Commit marker last. No monitoring until this file exists and matches.
         AtomicWrite(PathFor(MarkerName), Expected(binding));
     }
 
@@ -105,7 +124,44 @@ public sealed class LegacyMigration(MonitorOwnership owner)
         return result;
     }
 
-    private void Backup()
+    private string[] Sources()
+    {
+        var names = new[] { "devices.json", "config.json", "commercial-pairing.json", "commercial-site.json",
+            "commercial-sync.json", "status.json", "events.jsonl", "actions.jsonl", "tests.jsonl" };
+        var paths = names.Select(PathFor).Concat(Directory.EnumerateFiles(owner.Root, "photo-*.png"))
+            .Where(p => File.Exists(p) || Directory.Exists(p)).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        foreach(var p in paths) RequireRegularFile(p);
+        return paths;
+    }
+    private static void RequireRegularFile(string path)
+    {
+        if ((File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw new InvalidDataException("invalid_migration_source");
+    }
+    private static byte[] Hash(string path)
+    {
+        RequireRegularFile(path);
+        using var stream = File.OpenRead(path);
+        return SHA256.HashData(stream);
+    }
+    private void VerifyBackup(string[] sources)
+    {
+        var destination = PathFor("native-adoption-backup");
+        if ((File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("invalid_migration_backup");
+        var backed = Directory.EnumerateFileSystemEntries(destination).Select(p => Path.GetFileName(p))
+            .OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        var expected = sources.Select(p => Path.GetFileName(p)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        if (!expected.SequenceEqual(backed, StringComparer.Ordinal))
+            throw new InvalidDataException("migration_backup_file_set_changed");
+        foreach(var source in sources)
+        {
+            var archived = Path.Combine(destination, Path.GetFileName(source));
+            if (!Hash(source).SequenceEqual(Hash(archived)))
+                throw new InvalidDataException("migration_backup_content_changed");
+        }
+    }
+    private void Backup(string[] sources)
     {
         // Existing files remain intact. Same-user backup is local, not uploaded.
         var destination = PathFor("native-adoption-backup");
@@ -114,14 +170,8 @@ public sealed class LegacyMigration(MonitorOwnership owner)
         Directory.CreateDirectory(staged);
         try
         {
-            foreach (var name in new[] { "devices.json", "config.json", "commercial-pairing.json", "commercial-site.json",
-                         "commercial-sync.json", "status.json", "events.jsonl", "actions.jsonl", "tests.jsonl" })
-            {
-                var source = PathFor(name);
-                if (File.Exists(source)) Copy(source, Path.Combine(staged, name));
-            }
-            foreach (var photo in Directory.EnumerateFiles(owner.Root, "photo-*.png"))
-                Copy(photo, Path.Combine(staged, Path.GetFileName(photo)));
+            foreach(var source in sources)
+                Copy(source, Path.Combine(staged, Path.GetFileName(source)));
             Directory.Move(staged, destination);
         }
         finally { if (Directory.Exists(staged)) Directory.Delete(staged, true); }
