@@ -22,17 +22,28 @@ Assert-Private
 $root=[IO.Path]::GetFullPath($BuildDirectory)
 $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
 if(-not $root.StartsWith($temp,[StringComparison]::OrdinalIgnoreCase)){throw 'Isolated TEMP required.'}
+$reservationName='R3-RESERVATION.json'
+function Assert-Reservation {
+    $verify=Join-Path $root ('verify-reservation-'+[Guid]::NewGuid().ToString('N'))
+    $null=New-Item -ItemType Directory -Path $verify
+    try {
+        $null=Invoke-Gh @('release','download',$tag,'--repo',$repo,'--pattern',$reservationName,'--dir',$verify)
+        $reservation=Get-Content -LiteralPath (Join-Path $verify $reservationName) -Raw | ConvertFrom-Json
+        if($reservation.sourceCommit -ne $ApprovedSourceSha -or [string]$reservation.run -ne $env:GITHUB_RUN_ID){throw 'The draft is reserved by a different run. Do not sign again.'}
+    } finally { Remove-Item -LiteralPath $verify -Recurse -Force }
+}
 if($Mode -eq 'reserve'){
-    # List every release tag, including drafts, then match exactly in PowerShell.
-    # No nested quotation marks in arguments passed to gh.exe on Windows PS 5.1.
-    $tags=@(Invoke-Gh @('api',"repos/$repo/releases",'--paginate','--jq','.[].tag_name'))
-    if($tags -contains $tag){throw 'Private candidate draft already exists. Recover it; do not sign twice.'}
-    $null=Invoke-Gh @('release','create',$tag,'--repo',$repo,'--draft','--prerelease','--target',$ApprovedSourceSha,'--title','Protect 1.1.0 R3 - HOMOLOGACAO PRIVADA - NAO PUBLICAR','--notes',"Internal signed test candidate. Source $ApprovedSourceSha. Never publish this draft. Package approval and field testing pending.")
     $draft=Read-Draft
-    if(@($draft.assets).Count -ne 0){throw 'Draft is not empty.'}
-    Write-Host "PASS: private draft reserved: $($draft.url)"
+    if(@($draft.assets).Count -ne 0){throw 'Draft already reserved. Inspect it before attempting signing again.'}
+    $reservationPath=Join-Path $root $reservationName
+    @{sourceCommit=$ApprovedSourceSha;run=$env:GITHUB_RUN_ID} | ConvertTo-Json -Compress | Set-Content -LiteralPath $reservationPath -Encoding UTF8
+    Assert-Private
+    $null=Invoke-Gh @('release','upload',$tag,$reservationPath,'--repo',$repo)
+    Assert-Reservation
+    Write-Host "PASS: private draft upload and download verified before signing: $($draft.url)"
     return
 }
+Assert-Reservation
 $signed=Join-Path $root 'signed-qa'
 $manifestFile=Join-Path $signed 'signed-payload-manifest.json'
 $reportFile=Join-Path $signed 'SIGNED-CANDIDATE.json'
@@ -52,7 +63,7 @@ $paths['signed-payload-manifest.json']=$manifestFile
 $paths['SIGNED-CANDIDATE.json']=$reportFile
 $draft=Read-Draft
 if($Mode -eq 'preserve'){
-    if(@($draft.assets).Count -ne 0){throw 'Draft already contains assets. Never overwrite.'}
+    if(@($draft.assets).Count -ne 1){throw 'Draft already contains candidate assets. Never overwrite.'}
     foreach($name in @($paths.Keys|Sort-Object)){
         Assert-Private
         $null=Invoke-Gh @('release','upload',$tag,$paths[$name],'--repo',$repo)
@@ -60,7 +71,7 @@ if($Mode -eq 'preserve'){
 }
 # Verify exact remote bytes after preservation, and again before approving.
 $draft=Read-Draft
-if(@($draft.assets).Count -ne $paths.Count){throw 'Draft asset count mismatch.'}
+if(@($draft.assets).Count -ne ($paths.Count + 1)){throw 'Draft asset count mismatch.'}
 $verify=Join-Path $root ('verify-private-'+[Guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $verify
 try{
@@ -79,7 +90,7 @@ if($Mode -eq 'approve'){
     Assert-Private
     $null=Invoke-Gh @('release','upload',$tag,$approved,'--repo',$repo)
     $final=Read-Draft
-    if(@($final.assets).Count -ne 5 -or -not($final.assets|Where-Object{$_.name -eq 'SIGNED-QA.json'})){throw 'QA record missing from draft.'}
+    if(@($final.assets).Count -ne 6 -or -not($final.assets|Where-Object{$_.name -eq 'SIGNED-QA.json'})){throw 'QA record missing from draft.'}
     Write-Host "PASS: signed synthetic QA approved, private draft only: $($final.url)"
 }else{
     Write-Host "PASS: all candidate assets downloaded and hashes verified in private draft: $($draft.url)"

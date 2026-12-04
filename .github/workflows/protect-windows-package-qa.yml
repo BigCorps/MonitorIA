@@ -152,7 +152,7 @@ jobs:
           # Avoid nested jq quotes: Windows PowerShell strips them for native executables.
           $tags = @(gh api repos/BigCorps/MonitorIA/releases --paginate --jq '.[].tag_name')
           if ($LASTEXITCODE -ne 0) { throw 'Could not list releases; no signing allowed.' }
-          if ($tags -contains 'protect-native-1.1.0-private-qa-r3') { throw 'Check existing private draft; do not re-sign.' }
+          if ($tags -notcontains 'protect-native-1.1.0-private-qa-r3') { throw 'The private R3 draft must be reserved before signing.' }
           Write-Host 'PASS: private environment and required signing settings present.'
       - name: Check out exactly the source qualified on Windows
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
@@ -179,7 +179,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Unsigned installer build failed.' }
           & powershell.exe -NoProfile -NonInteractive -File ./protect/native/Test-UnsignedInstallers.ps1 -BuildDirectory $path
           if ($LASTEXITCODE -ne 0) { throw 'Unsigned QA failed; no signing allowed.' }
-      - name: Reserve private draft before consuming signing credits
+      - name: Verify recovery in the preallocated private draft before signing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
