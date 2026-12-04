@@ -32,5 +32,9 @@ public static class StartupConsent
         }
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
-    public static void Disable(string root)=>File.Delete(Path.Combine(root,FileName));
+    public static void Disable(string root)
+    {
+        try { File.Delete(Path.Combine(root,FileName)); }
+        catch(DirectoryNotFoundException) { /* Fresh install has no data root yet. */ }
+    }
 }
