@@ -36,8 +36,29 @@ var fakeWorker=Path.Combine(fakeDesktop,"worker");
 if(WorkerLocation.FromDesktop(fakeDesktop)!=WorkerLocation.FromWorker(fakeWorker))
     throw new InvalidDataException("worker_layout_inconsistent");
 Console.WriteLine("PASS: desktop and worker resolve the same isolated executable path.");
+RunCleanCutoverTest();
 await RunControlTestAsync();
 await RunLifetimeTestAsync();
+
+static void RunCleanCutoverTest()
+{
+    // The qualification runner must have no legacy MonitorIA task.
+    // Exercise the real COM call on Windows; do not create or remove any task.
+    var root=Path.Combine(Path.GetTempPath(),"Protect-cutover-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    try
+    {
+        LegacyCutoverGuard.Verify(root);
+        var legacy=Path.Combine(root,"MonitorIAProtectApp");
+        Directory.CreateDirectory(legacy);
+        var rejected=false;
+        try { LegacyCutoverGuard.Verify(root); }
+        catch(InvalidDataException ex) when(ex.Message=="legacy_application_present") { rejected=true; }
+        if(!rejected)throw new InvalidDataException("legacy_directory_not_blocked");
+        Console.WriteLine("PASS: real Windows clean cutover accepts missing legacy task and rejects legacy directory.");
+    }
+    finally { Directory.Delete(root,true); }
+}
 static async Task RunControlTestAsync()
 {
     // Random isolated pipe, no worker, production connection or customer root.
