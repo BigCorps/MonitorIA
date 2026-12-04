@@ -18,6 +18,13 @@ internal static class DiagnosticTests
         Check(devices[0].GetProperty("number").GetInt32()==1&&devices[0].GetProperty("state").GetString()=="unknown","ordinal and state");
         Check(devices[0].GetProperty("lastDetection").ValueKind==JsonValueKind.Null,"future observation discarded");
         Check(d.RootElement.GetProperty("events").GetArrayLength()==1,"unknown and future events discarded");
+        using var failure=JsonDocument.Parse(SupportDiagnostic.Create("unavailable",[],[],1000,"identify_automatic",unchecked((int)0x80070020)));
+        var last=failure.RootElement.GetProperty("lastFailure");
+        Check(last.GetProperty("stage").GetString()=="identify_automatic"&&last.GetProperty("code").GetString()=="0x80070020","safe operation and HRESULT");
+        var unsafeReport=Encoding.UTF8.GetString(SupportDiagnostic.Create("unavailable",[],[],1000,secret,1));
+        Check(!unsafeReport.Contains(secret),"arbitrary failure stage excluded");
+        using var unsafeDoc=JsonDocument.Parse(unsafeReport);
+        Check(unsafeDoc.RootElement.GetProperty("lastFailure").ValueKind==JsonValueKind.Null,"unknown operation omitted");
         return n;
     }
 }
