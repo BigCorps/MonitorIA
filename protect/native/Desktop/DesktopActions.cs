@@ -6,7 +6,7 @@ namespace MonitorIA.Protect.Desktop;
 internal static class DesktopActions
 {
     private static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    private static string Root => Path.Combine(Local, "MonitorIAProtect");
+    internal static string Root => Path.Combine(Local, "MonitorIAProtect");
     private static string Worker => WorkerLocation.FromDesktop(AppContext.BaseDirectory);
     private const string Api = "https://monitoria.cam/api/protect/installation";
 
@@ -58,7 +58,18 @@ internal static class DesktopActions
             WindowsCredentialCodec.Unprotect,()=>LegacyCutoverGuard.Verify(Local),deadline.Token).ConfigureAwait(false);
         return verified.SiteName;
     }
-    public static void Start()
+    public static bool HasRunningProcess() =>
+        MonitorOwnership.Probe(Root, MonitorOwnership.SupervisorLock) == MonitorOwnership.LockState.Held ||
+        MonitorOwnership.Probe(Root, "monitor.lock") == MonitorOwnership.LockState.Held;
+
+    public static bool HasVerifiedBinding()
+    {
+        if (!HasAdoption()) return false;
+        try { _ = ReadAdopted(); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { return false; }
+    }
+
+    public static async Task StartAsync()
     {
         LegacyCutoverGuard.Verify(Local);
         if (!File.Exists(Worker)) throw new InvalidDataException("worker_missing");
@@ -69,17 +80,25 @@ internal static class DesktopActions
             var binding = LocalBinding.Read(owner);
             if (!new LegacyMigration(owner).IsAdopted(binding))
                 throw new InvalidDataException("migration_required");
+            if (new InventoryStore(Root).Read().Copy()["devices"]!.AsArray().Count == 0)
+                throw new InvalidDataException("enroll_devices_first");
         }
         // The worker re-acquires monitor.lock and validates the binding itself.
         using var launched = Process.Start(new ProcessStartInfo(Worker, "--supervise")
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Worker)!
         }) ?? throw new InvalidOperationException("worker_start_failed");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        while (MonitorOwnership.Probe(Root, MonitorOwnership.SupervisorLock) != MonitorOwnership.LockState.Held)
+        {
+            if (launched.HasExited) throw new InvalidOperationException("worker_start_failed");
+            await Task.Delay(150, deadline.Token).ConfigureAwait(false);
+        }
     }
-    public static async Task StopAsync()
+    public static async Task StopAsync(bool temporary = false)
     {
         if (!File.Exists(Worker)) throw new InvalidDataException("worker_missing");
-        using var stop = Process.Start(new ProcessStartInfo(Worker, "--stop")
+        using var stop = Process.Start(new ProcessStartInfo(Worker, temporary ? "--pause-for-enrollment" : "--stop")
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Worker)!
         }) ?? throw new InvalidOperationException("worker_stop_failed");

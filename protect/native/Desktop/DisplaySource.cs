@@ -7,7 +7,7 @@ using MonitorIA.Protect.Core;
 namespace MonitorIA.Protect.Desktop;
 internal sealed record DisplayDevice(Guid Id, string Name, string Operator, string State, long? LastDetection, string? Photo);
 internal sealed record DisplayEvent(long At, Guid? Device, string Kind);
-internal sealed record DisplayData(string Summary, IReadOnlyList<DisplayDevice> Devices, IReadOnlyList<DisplayEvent> Events);
+internal sealed record DisplayData(string Summary, IReadOnlyList<DisplayDevice> Devices, IReadOnlyList<DisplayEvent> Events, string Network = "unknown", long? LastSuccessfulSync = null);
 
 internal sealed class DisplaySource(bool preview)
 {
@@ -55,10 +55,15 @@ internal sealed class DisplaySource(bool preview)
             _ => "Proteção ativa · Verificando rede"
         } : fresh && snapshot!.Access == "setup" ? "Aguardando ativação da assinatura"
             : fresh && snapshot!.Access == "pairing_required" ? "Vincule este computador à sua conta"
-            : "Monitoramento indisponível · Aguardando confirmação";
+            : fresh ? "O computador perdeu comunicação com a Central Protect"
+            : MonitorOwnership.Probe(root, MonitorOwnership.SupervisorLock) == MonitorOwnership.LockState.Held
+                ? "A proteção está sendo iniciada ou está tentando reconectar"
+                : "Proteção parada";
         var native = new NativeHistory(root, marker.Installation, marker.Site).Read()
             .Select(e => new DisplayEvent(e.At, e.Device, e.Kind));
-        return new(text, devices, ReadHistory().Concat(native).OrderByDescending(e=>e.At).Take(500).ToArray());
+        return new(text, devices, ReadHistory().Concat(native).OrderByDescending(e=>e.At).Take(500).ToArray(),
+            fresh ? snapshot!.Network : "unknown", snapshot?.Installation == marker.Installation && snapshot.Site == marker.Site &&
+                snapshot.LastSuccessfulSync is long last && last > 0 && last <= now ? last : null);
     }
 
     private bool ProcessMatches(WorkerViewSnapshot s)

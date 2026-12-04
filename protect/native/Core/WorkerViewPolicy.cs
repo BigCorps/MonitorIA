@@ -3,7 +3,7 @@ namespace MonitorIA.Protect.Core;
 
 // Display-only contract; never grants authorization or starts the worker.
 public sealed record WorkerViewSnapshot(int SchemaVersion, Guid? Installation, Guid? Site, long At,
-    int ProcessId, long ProcessStartedTicks, string Access, long ValidUntil, string Network, IReadOnlyList<SyncObservation> Devices, long TickSequence = 0);
+    int ProcessId, long ProcessStartedTicks, string Access, long ValidUntil, string Network, IReadOnlyList<SyncObservation> Devices, long TickSequence = 0, long? LastSuccessfulSync = null);
 public static class WorkerViewPolicy
 {
     public static WorkerViewSnapshot Parse(string json) =>

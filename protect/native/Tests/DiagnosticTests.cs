@@ -25,6 +25,25 @@ internal static class DiagnosticTests
         Check(!unsafeReport.Contains(secret),"arbitrary failure stage excluded");
         using var unsafeDoc=JsonDocument.Parse(unsafeReport);
         Check(unsafeDoc.RootElement.GetProperty("lastFailure").ValueKind==JsonValueKind.Null,"unknown operation omitted");
+        var root = Path.Combine(Path.GetTempPath(), "protect-diag-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var journal = SupportJournal.ForRoot(root);
+            for (var i = 0; i < 33; i++)
+                journal.Record("identify_automatic", "confirm_router", new IOException(secret), eligibleNetworks: i);
+            journal.Record(secret, "requested", new IOException(secret));
+            var events = SupportJournal.ForRoot(root).Read();
+            Check(events.Count == 24 && events.Min(x => x.EligibleNetworks) == 9, "bounded journal persists across instances");
+            Check(!JsonSerializer.Serialize(events).Contains(secret), "journal excludes exception or operation text");
+            using var maintenance = MonitorOwnership.AcquireMaintenance(root);
+            Check(FirstPairing.IsPristine(maintenance), "collecting a diagnostic cannot prevent first pairing");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+            Directory.Delete(root + "Diagnostics", true);
+        }
         return n;
     }
 }

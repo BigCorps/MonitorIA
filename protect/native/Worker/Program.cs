@@ -6,23 +6,24 @@ using MonitorIA.Protect.Worker;
 
 // Development entry point. No service, scheduled task or installer. Login is explicit opt-in.
 // Never accept a credential, arbitrary root or API URL via command line.
-if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--supervise" or "--logon" or "--rollback-check")) return 2;
+if (args.Length != 1 || args[0] is not ("--initialize" or "--run" or "--stop" or "--pause-for-enrollment" or "--supervise" or "--logon" or "--rollback-check")) return 2;
 if (!OperatingSystem.IsWindows()) return 2;
 
 var initialize = args[0] == "--initialize";
 var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 if (string.IsNullOrWhiteSpace(localAppData)) return 2;
 var root = Path.Combine(localAppData, "MonitorIAProtect");
+var support = SupportJournal.ForRoot(root);
 if(args[0] is "--supervise" or "--logon")
 {
     try{return await WorkerSupervisor.RunAsync(root,localAppData,args[0]=="--logon");}
-    catch(Exception){Console.Error.WriteLine("Não foi possível supervisionar a proteção. Confira a configuração.");return 6;}
+    catch(Exception ex){support.Record("supervisor","worker_loop",ex);Console.Error.WriteLine("Não foi possível supervisionar a proteção. Confira a configuração.");return 6;}
 }
-if(args[0]=="--stop")
+if(args[0] is "--stop" or "--pause-for-enrollment")
 {
     using var stopDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(40));
     var startupDisabled=true;
-    try{LoginStartup.Disable(root);}
+    try{if (args[0] == "--stop") LoginStartup.Disable(root);}
     catch(Exception){startupDisabled=false;}
     // A registry failure must never prevent the user's stop request.
     try
@@ -124,7 +125,7 @@ try
             var remaining = session.CanMonitor && session.CurrentLease is CommercialLease lease
                 ? Math.Max(0, (long)Math.Floor(lease.End - Clock())) : 0;
             status.Write(binding.InstallationId, binding.SiteId, access,
-                remaining > 0 ? Epoch() + remaining : 0, reading);
+                remaining > 0 ? Epoch() + remaining : 0, reading, session.LastSuccessfulSync);
             if (session.Revoked) { exitAccess = "pairing_required"; return 4; }
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(0.25, 5 - (Clock() - iteration))), cancellation.Token);
         }
@@ -138,11 +139,13 @@ try
     }
     catch (Exception ex) when(ex is InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
     {
+        support.Record("worker", "worker_loop", ex, exitCode: 6);
         exitAccess="unconfirmed";
         return 6; // permanent local/binding error; do not retry automatically
     }
-    catch (Exception)
+    catch (Exception ex)
     {
+        support.Record("worker", "worker_loop", ex, exitCode: 3);
         // Fail closed; do not log raw server/credential/local-network details.
         exitAccess = "unconfirmed";
         Console.Error.WriteLine("Não foi possível iniciar ou manter o monitoramento. Confira a instalação e o vínculo na Central Protect.");
@@ -157,8 +160,9 @@ try
         catch (UnauthorizedAccessException) { }
     }
 }
-catch (Exception)
+catch (Exception ex)
 {
+    support.Record("worker", "maintenance_lock", ex, exitCode: 3);
     Console.Error.WriteLine("Feche a versão anterior do Protect ou confira a preparação da atualização antes de iniciar.");
     return 3;
 }

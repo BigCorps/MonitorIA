@@ -39,6 +39,7 @@ Console.WriteLine("PASS: desktop and worker resolve the same isolated executable
 RunCleanCutoverTest();
 await RunControlTestAsync();
 await RunLifetimeTestAsync();
+await DesktopFlowTests.RunAsync();
 
 static void RunCleanCutoverTest()
 {

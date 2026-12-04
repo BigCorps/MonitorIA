@@ -9,7 +9,7 @@ internal sealed class WorkerStatus(string root)
 {
     private readonly string path = Path.Combine(root, "native-status.json");
     private long sequence;
-    public void Write(Guid? installation, Guid? site, string access, long validUntil, SyncReading? reading)
+    public void Write(Guid? installation, Guid? site, string access, long validUntil, SyncReading? reading, long? lastSuccessfulSync = null)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var isFresh = access == "monitoring" && validUntil > now &&
@@ -18,7 +18,7 @@ internal sealed class WorkerStatus(string root)
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         var snapshot = new WorkerViewSnapshot(2, installation, site, now, Environment.ProcessId, process.StartTime.ToUniversalTime().Ticks,
             access, isFresh ? validUntil : 0, isFresh ? reading!.Network : "unknown",
-            isFresh ? reading!.Devices : Array.Empty<SyncObservation>(), checked(++sequence));
+            isFresh ? reading!.Devices : Array.Empty<SyncObservation>(), checked(++sequence), lastSuccessfulSync);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

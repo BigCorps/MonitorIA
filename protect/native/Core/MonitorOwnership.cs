@@ -18,6 +18,22 @@ public sealed class MonitorOwnership : IDisposable
         return new(full, new FileStream(Path.Combine(full, "monitor.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
     }
+    public enum LockState { Free, Held, Unavailable }
+    public static LockState Probe(string root, string file)
+    {
+        try
+        {
+            using var test = new FileStream(Path.Combine(root, file), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return LockState.Free;
+        }
+        catch (FileNotFoundException) { return LockState.Free; }
+        catch (DirectoryNotFoundException) { return LockState.Free; }
+        catch (IOException exception) when (IsContention(exception)) { return LockState.Held; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return LockState.Unavailable; }
+    }
+    public static bool IsContention(IOException exception) =>
+        exception.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021) ||
+        (!OperatingSystem.IsWindows() && (exception.HResult & 0xffff) == 11);
     public const string SupervisorLock = "native-supervisor.lock";
     public static FileStream AcquireSupervisor(string root)
     {

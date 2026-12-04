@@ -29,6 +29,7 @@ public sealed class CommercialSession
 
     public Guid InstallationId => installation;
     public Guid SiteId => site;
+    public long? LastSuccessfulSync { get; private set; }
     public CommercialLease? CurrentLease => Volatile.Read(ref lease);
     public bool Revoked => Volatile.Read(ref revoked);
     public bool CanMonitor => !Revoked && CurrentLease?.IsActive(monotonic()) == true;
@@ -63,6 +64,7 @@ public sealed class CommercialSession
                 Volatile.Write(ref lease, null);
                 throw;
             }
+            LastSuccessfulSync = utcEpoch();
             Volatile.Write(ref lease, validated.Lease);
             return validated;
         }

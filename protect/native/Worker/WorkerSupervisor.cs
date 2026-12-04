@@ -37,10 +37,24 @@ internal static class WorkerSupervisor
                 }
                 stop.Token.ThrowIfCancellationRequested();
                 var executable=Path.Combine(AppContext.BaseDirectory,"ProtectWorker.exe");
-                using var child=Process.Start(new ProcessStartInfo(executable,"--run")
+                Process childProcess;
+                try
                 {
-                    UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=AppContext.BaseDirectory
-                })??throw new InvalidOperationException("child_start_failed");
+                    childProcess = Process.Start(new ProcessStartInfo(executable,"--run")
+                    {
+                        UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=AppContext.BaseDirectory
+                    }) ?? throw new InvalidOperationException("child_start_failed");
+                }
+                catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 5 or 32 or 33)
+                {
+                    SupportJournal.ForRoot(root).Record("supervisor", "launch_worker", ex);
+                    var delay = policy.Next(3, TimeSpan.Zero, stop.IsCancellationRequested);
+                    if (delay is null) return 3;
+                    SupportJournal.ForRoot(root).Record("supervisor", "recovery_scheduled", exitCode: 3);
+                    await Task.Delay(delay.Value, stop.Token);
+                    continue;
+                }
+                using var child = childProcess;
                 // Keep a handle to the exact child we created, never open a
                 // process for termination using a PID from the status file.
                 _=child.SafeHandle;
@@ -79,7 +93,9 @@ internal static class WorkerSupervisor
                 var code=child.ExitCode;
                 if(hung&&code is not (4 or 6))code=3;
                 var wait=policy.Next(code,started.Elapsed,stop.IsCancellationRequested);
+                if (code != 0 || hung) SupportJournal.ForRoot(root).Record("supervisor", "worker_exit", exitCode: code);
                 if(wait is null)return code;
+                SupportJournal.ForRoot(root).Record("supervisor", "recovery_scheduled", exitCode: code);
                 await Task.Delay(wait.Value,stop.Token);
             }
             return 0;
@@ -140,34 +156,36 @@ internal static class WorkerSupervisor
 
     public static async Task<int> StopAsync(string root,CancellationToken cancellation)
     {
-        FileStream? exclusive=null;
-        try
+        using var exclusive = await DrainAsync(root, MonitorOwnership.SupervisorLock, Pipe, cancellation);
+        using var worker = await DrainAsync(root, "monitor.lock", WorkerControl.CurrentUserPipeName(), cancellation);
+        return 0;
+    }
+
+    private static async Task<IDisposable> DrainAsync(string root, string name, string pipe, CancellationToken cancellation)
+    {
+        var acknowledged = false;
+        while (true)
         {
-            try{exclusive=MonitorOwnership.AcquireSupervisor(root);}
-            catch(IOException)
+            cancellation.ThrowIfCancellationRequested();
+            try
             {
-                // Supervisor may be in its backoff interval without a child.
-                // Request stop on the supervisor, not merely the current child.
-                await WorkerControl.RequestStopAsync(Pipe,cancellation);
-                while(exclusive is null)
+                if (name == MonitorOwnership.SupervisorLock) return MonitorOwnership.AcquireSupervisor(root);
+                return MonitorOwnership.Acquire(root);
+            }
+            catch (IOException ex) when (MonitorOwnership.IsContention(ex)) { }
+
+            if (!acknowledged)
+            {
+                try
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    try{exclusive=MonitorOwnership.AcquireSupervisor(root);}
-                    catch(IOException){await Task.Delay(200,cancellation);}
+                    // The lock may be acquired before the pipe starts, or may
+                    // be released while the request is in flight. Recheck it.
+                    await WorkerControl.RequestStopAsync(pipe, cancellation);
+                    acknowledged = true;
                 }
+                catch (Exception ex) when (ex is IOException or OperationCanceledException && !cancellation.IsCancellationRequested) { }
             }
-            // Holding supervisor lock prevents a restart while checking or
-            // stopping a standalone worker (including --initialize).
-            try{using var owner=MonitorOwnership.Acquire(root);return 0;}
-            catch(IOException){}
-            await WorkerControl.RequestStopAsync(WorkerControl.CurrentUserPipeName(),cancellation);
-            while(true)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                try{using var owner=MonitorOwnership.Acquire(root);return 0;}
-                catch(IOException){await Task.Delay(200,cancellation);}
-            }
+            await Task.Delay(150, cancellation);
         }
-        finally{exclusive?.Dispose();}
     }
 }
