@@ -13,12 +13,23 @@ internal static class DesktopActions
     public static async Task<string> PairAsync(string code)
     {
         // This is an explicit user action, never invoked by startup or preview.
-        LegacyCutoverGuard.Verify(Local);
-        using var owner = MonitorOwnership.AcquireMaintenance(Root);
-        using var client = new CommercialClient(Api);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var verified = await FirstPairing.PairAsync(owner, client, Api, code, WindowsCredentialCodec.Protect, cancellation.Token);
-        return verified.SiteName;
+        var stage = "Verificação da instalação anterior";
+        try
+        {
+            LegacyCutoverGuard.Verify(Local);
+            stage = "Acesso à configuração local";
+            using var owner = MonitorOwnership.AcquireMaintenance(Root);
+            stage = "Vinculação e confirmação na Central Protect";
+            using var client = new CommercialClient(Api);
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var verified = await FirstPairing.PairAsync(owner, client, Api, code, WindowsCredentialCodec.Protect, cancellation.Token);
+            return verified.SiteName;
+        }
+        catch (Exception ex)
+        {
+            // No code, credential, raw response, local path or exception text in UI.
+            throw new PairingStageFailure(stage, ex);
+        }
     }
     public static bool CanOfferAdoption()
     {
@@ -191,4 +202,11 @@ internal static class DesktopActions
             !File.Exists(Path.Combine(Root, ConfigurationReset.PendingFile)); }
         catch (Exception) { return false; }
     }
+}
+
+internal sealed class PairingStageFailure(string stage, Exception inner) : Exception("pairing_failed", inner)
+{
+    public string Stage { get; } = stage;
+    public string SafeCode { get; } = inner is CommercialHttpException http
+        ? $"HTTP {(int)http.Status}" : $"0x{unchecked((uint)inner.HResult):X8}";
 }
