@@ -20,6 +20,8 @@ internal static class WorkerSupervisor
             Verify(root,expected,owner);
             if(logon&&(!LoginStartup.Registered()||!StartupConsent.Matches(root,expected)))return 0;
         }
+        // Must join before starting any worker. No unmanaged orphan window.
+        SupervisorLifetime.AttachCurrentProcess();
         using var stop=new CancellationTokenSource();
         var listen=Listen(stop);
         var policy=new RecoveryPolicy();

@@ -1,4 +1,23 @@
 using MonitorIA.Protect.Windows;
+using System.Diagnostics;
+using System.Reflection;
+
+// Isolated helper processes used only by the Windows test executable.
+if(args.Length==2&&args[0]=="--job-parent")
+{
+    SupervisorLifetime.AttachCurrentProcess();
+    using var child=LaunchHelper("--job-child",args[1]);
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+    await child.WaitForExitAsync(timeout.Token);
+    return;
+}
+if(args.Length==2&&args[0]=="--job-child")
+{
+    using var current=Process.GetCurrentProcess();
+    File.WriteAllText(args[1],$"{current.Id}:{current.StartTime.ToUniversalTime().Ticks}");
+    await Task.Delay(TimeSpan.FromSeconds(45));
+    return;
+}
 
 if (args.Length != 2) throw new ArgumentException("Provide synthetic fixture paths only.");
 // Never use a real installation token. The fixture is fixed and synthetic.
@@ -13,6 +32,7 @@ File.WriteAllText(args[1], encrypted);
 Console.WriteLine("PASS: synthetic DPAPI legacy read and native roundtrip.");
 
 await RunControlTestAsync();
+await RunLifetimeTestAsync();
 static async Task RunControlTestAsync()
 {
     // Random isolated pipe, no worker, production connection or customer root.
@@ -41,4 +61,48 @@ static async Task RunControlTestAsync()
         Console.WriteLine("PASS: current-user pipe rejects invalid opcode and accepts stop.");
     }
     finally { timeout.Cancel(); await listening; }
+}
+
+static Process LaunchHelper(string mode,string path)
+{
+    var host=Environment.ProcessPath??throw new InvalidOperationException("test_host_missing");
+    var info=new ProcessStartInfo(host){UseShellExecute=false,CreateNoWindow=true};
+    if(string.Equals(Path.GetFileNameWithoutExtension(host),"dotnet",StringComparison.OrdinalIgnoreCase))
+        info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+    info.ArgumentList.Add(mode);info.ArgumentList.Add(path);
+    return Process.Start(info)??throw new InvalidOperationException("test_helper_start_failed");
+}
+static async Task RunLifetimeTestAsync()
+{
+    var root=Path.Combine(Path.GetTempPath(),"protect-lifetime-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    var marker=Path.Combine(root,"child.txt");
+    using var parent=LaunchHelper("--job-parent",marker);
+    Process? child=null;
+    try
+    {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while(!File.Exists(marker)||new FileInfo(marker).Length==0)
+        {
+            if(parent.HasExited)throw new InvalidDataException("job_parent_exited_before_probe");
+            await Task.Delay(100,deadline.Token);
+        }
+        // Marker is synthetic; validate exact child identity before retaining handle.
+        var parts=File.ReadAllText(marker).Split(':');
+        if(parts.Length!=2||!int.TryParse(parts[0],out var pid)||!long.TryParse(parts[1],out var started))
+            throw new InvalidDataException("invalid_job_probe");
+        child=Process.GetProcessById(pid);
+        if(child.StartTime.ToUniversalTime().Ticks!=started)throw new InvalidDataException("job_probe_pid_reused");
+        _=child.SafeHandle;
+        parent.Kill(entireProcessTree:false);
+        await parent.WaitForExitAsync(deadline.Token);
+        await child.WaitForExitAsync(deadline.Token);
+        Console.WriteLine("PASS: Windows job closes orphaned synthetic child when supervisor is terminated.");
+    }
+    finally
+    {
+        if(!parent.HasExited){parent.Kill(entireProcessTree:false);await parent.WaitForExitAsync();}
+        child?.Dispose();
+        Directory.Delete(root,true);
+    }
 }
