@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getAvisosWorkspace, type AvisoRuleRow } from "@/src/avisos/rules-data";
 import { createClient } from "@/src/lib/supabase/server";
+import { useVipMosaicRc7Onboarding } from "@/src/lib/vip-mosaic-onboarding-settings";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import { AVISO_KINDS, channelLabel, getAvisoKind } from "@/src/avisos/rule-catalog";
 import { DashboardSidebar } from "../dashboard-sidebar";
@@ -20,9 +21,9 @@ function localDate(value: string) {
   return new Intl.DateTimeFormat("pt-BR", { dateStyle:"short", timeStyle:"short", timeZone:"America/Sao_Paulo" }).format(new Date(value));
 }
 function ruleEditor(input: {
-  id?:string; rule?:AvisoRuleRow; cameras:{id:string;name:string}[]; disabled:boolean;
+  id?:string; rule?:AvisoRuleRow; cameras:{id:string;name:string}[]; disabled:boolean; mosaic?:boolean;
 }) {
-  const {id,rule,cameras,disabled}=input;
+  const {id,rule,cameras,disabled,mosaic}=input;
   return <AvisosActionForm kind="rule" className={styles.ruleForm}>
     {id?<input type="hidden" name="id" value={id}/>:null}
     <fieldset disabled={disabled} className={styles.formFieldset}>
@@ -32,7 +33,7 @@ function ruleEditor(input: {
         </label>
         <label className={styles.field}><span>Quero saber quando...</span>
           <select name="alertCode" defaultValue={rule?.alert_code??"restricted_access"} required>
-            {AVISO_KINDS.map(kind=><option key={kind.code} value={kind.code}>{kind.label}</option>)}
+            {AVISO_KINDS.filter(kind=>kind.code!=="vip_mosaic_recovered"||mosaic||rule?.alert_code===kind.code).map(kind=><option key={kind.code} value={kind.code}>{kind.label}</option>)}
           </select>
         </label>
         <label className={styles.field}><span>Câmera</span>
@@ -137,7 +138,7 @@ export default async function AvisosPage() {
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PERSONALIZE</span><h2>Crie seu aviso</h2><p>Escolha o acontecimento e como deseja receber. Ao salvar, configuramos automaticamente seu recebimento quando o canal já estiver autorizado.</p></div></div>
         {!canManage?<p className={styles.hint}>Somente o proprietário ou administradores podem modificar regras; você pode acompanhar os registros.</p>:null}
-        {ruleEditor({cameras:workspace.cameras,disabled:!canConfigure})}
+        {ruleEditor({mosaic:useVipMosaicRc7Onboarding(organization.id),cameras:workspace.cameras,disabled:!canConfigure})}
       </section>
       <section className={styles.card}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SUAS REGRAS</span><h2>Meus avisos</h2></div><span>{workspace.rules.length} cadastrados</span></div>
@@ -158,7 +159,7 @@ export default async function AvisosPage() {
                   :rule.channel==="push"?"Receber este aviso nos aparelhos":rule.channel==="sms"?"Receber este aviso por SMS":"Receber este aviso por WhatsApp"}
               </button>
             </AvisosActionForm>:null}
-            <details><summary>Editar configuração</summary>{ruleEditor({id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
+            <details><summary>Editar configuração</summary>{ruleEditor({mosaic:useVipMosaicRc7Onboarding(organization.id),id:rule.id,rule,cameras:workspace.cameras,disabled:!canConfigure})}</details>
             {canConfigure?<AvisosActionForm kind="manage" confirmDelete>
               <input type="hidden" name="id" value={rule.id}/>
               {workspace.pilotReady && rule.status!=="active"?<button type="submit" name="operation" value="activate" className={styles.secondary}>Concluir ativação</button>:null}

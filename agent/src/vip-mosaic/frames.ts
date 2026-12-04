@@ -42,6 +42,8 @@ export class MosaicFrameMonitor {
     this.masks = new Map([...ignored].map(([id, polygons]) => [id, buildMotionMask(polygons, "none")]));
   }
 
+  resetCoverage() { this.history.clear(); }
+
   accept(frame: MosaicCaptureFrame, now = Date.now()): MosaicTileSample[] {
     const layout = this.layout;
     const unavailable = (status: MosaicTileStatus): MosaicTileSample[] =>
@@ -107,7 +109,10 @@ export class MosaicFrameMonitor {
       const changed = !previous || image.some((value, index) => !mask?.[index] && value !== previous.image[index]);
       const changedAt = changed ? frame.capturedAtMs : previous!.changedAt;
       this.history.set(cameraId, { image, changedAt });
-      const frozen = frame.capturedAtMs - changedAt >= this.freezeMs;
+      // WGC publishes fresh, consented frames even for a genuinely still scene.
+      // Without an independent source health signal, identical pixels in fixed mode
+      // do not establish that an individual camera stopped updating.
+      const frozen = this.mode !== "fixed" && frame.capturedAtMs - changedAt >= this.freezeMs;
       const changedPercent = motion && !frozen && !isLikelyCameraNoise(motion) ? motion.changedPixelPercent : 0;
       return { cameraId, status: frozen ? "stale" : "available", changedPercent, observedAtMs };
     });

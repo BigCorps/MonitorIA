@@ -1,13 +1,13 @@
 "use server";
 
-import { createHash, randomBytes } from "node:crypto";
+import { createVipMosaicPairingCode } from "@/src/lib/vip-mosaic-pairing-code";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { getVipMosaicSetup } from "@/src/lib/vip-mosaic-setup";
 
-export type MosaicSetupCode = { code?: string; message: string } | null;
+import type { MosaicSetupCode } from "@/src/lib/vip-mosaic-onboarding-contract";
 
 export async function issueMosaicSetupCode(_previous: MosaicSetupCode): Promise<MosaicSetupCode> {
   const user = await requireAuthenticatedUser();
@@ -18,7 +18,7 @@ export async function issueMosaicSetupCode(_previous: MosaicSetupCode): Promise<
   }
   const project = await getVipProjectForOrganization(organization.id);
   const setup = project && await getVipMosaicSetup(organization.id, project.id);
-  if (!setup || !project || !["installing", "trial_running", "active"].includes(project.status)) {
+  if (!setup || !project || !(setup.managed ? ["installing", "calibrating", "ready_for_trial", "trial_running", "active"] : ["installing", "trial_running", "active"]).includes(project.status)) {
     return { message: "A implantação do Mosaico não está autorizada." };
   }
   const db = createAdminClient();
@@ -27,13 +27,8 @@ export async function issueMosaicSetupCode(_previous: MosaicSetupCode): Promise<
     .neq("status", "disabled").limit(1).maybeSingle();
   if (lookupError) return { message: "Não foi possível verificar a instalação." };
   if (installed) return { message: "O local já tem uma instalação. Continue a configuração no aplicativo." };
-  const code = randomBytes(32).toString("base64url");
-  const { error } = await db.from("vip_mosaic_pairing_codes").insert({
-    code_hash: createHash("sha256").update(code).digest("hex"),
-    organization_id: organization.id,
-    site_id: setup.siteId,
-    expires_at: new Date(Math.min(Date.now() + 15 * 60_000, Date.parse(setup.endsAt))).toISOString(),
-  });
-  return error ? { message: "Não foi possível gerar o código." }
-    : { code, message: "Cole este código de uso único no aplicativo em até 15 minutos." };
+  return createVipMosaicPairingCode(setup.endsAt, (codeHash, expiresAt) =>
+    db.from("vip_mosaic_pairing_codes").insert({
+      code_hash: codeHash, organization_id: organization.id, site_id: setup.siteId, expires_at: expiresAt,
+    }));
 }

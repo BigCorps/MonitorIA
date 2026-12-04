@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
@@ -7,7 +9,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 
 import { createVerifiedMosaicCapture, type MosaicCapturePacket } from "../agent/src/vip-mosaic/verified-capture";
-import { createMosaicLocalCapture } from "../tools/vip-mosaic-simulator/local-capture.mjs";
+import { createMosaicLocalCapture, encodeMosaicBgraJpeg, encodeMosaicSetupJpeg } from "../tools/vip-mosaic-simulator/local-capture.mjs";
 
 function record(magic: string, sequence = 0) {
   const hasImage = magic === "MVP3" || sequence > 0;
@@ -42,9 +44,11 @@ test("monitor receives only fresh capture records and reattaches under new conse
   const capture = createMosaicLocalCapture(path.resolve("preview.exe"), { NODE_ENV: "test" }, launch);
   const received: MosaicCapturePacket[] = [];
   let revocations = 0;
+  let interrupts = 0;
   const receiver = {
     offer(packet: MosaicCapturePacket) { received.push(packet); },
     revoke() { revocations++; },
+    interrupt() { interrupts++; },
   };
 
   try {
@@ -67,28 +71,55 @@ test("monitor receives only fresh capture records and reattaches under new conse
     assert.equal(capture.attach(initialGeneration, receiver), false);
     assert.equal(capture.attach(generation, receiver), true);
 
+    const displayed = async () => {
+      let sequence: string | undefined;
+      await capture.preview({ writeHead(status, headers) {
+        assert.equal(status, 200);
+        sequence = headers?.["X-MonitorIA-Capture-Sequence"];
+        return { end() {} };
+      } });
+      return Number(sequence);
+    };
+    const firstDisplayed = await displayed();
     stdout.write(record("MVP3", 2));
     await setImmediate();
     assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
     const signal = AbortSignal.timeout(1_000);
     assert.equal(await received[0]?.authorize?.(2, signal), true);
-    // The reset in the image pipe is deliberately still in transit.
+    assert.equal((await capture.authorizedSnapshot(signal))?.identity?.sequence, 2);
+    assert.equal(await displayed(), 2);
+    assert.equal((await capture.reference(generation, firstDisplayed))?.identity?.sequence, 1);
     nativeRevokedThrough = 2;
+    stdout.write(record("MVP4")); // Temporary interruption of the same authorized window.
+    await setImmediate();
+    assert.equal(capture.state().ready, false);
+    assert.equal(capture.state().generation, generation);
+    assert.equal(interrupts, 1);
+    assert.equal(await capture.authorizedSnapshot(signal), null);
+    assert.equal(await capture.reference(generation, firstDisplayed), null);
+    assert.equal(revocations, 0);
     assert.equal(await received[0]?.authorize?.(2, signal), false);
+    stdout.write(record("MVP3", 3));
+    await setImmediate();
+    assert.equal(capture.state().ready, true);
+    assert.deepEqual(received.map(({ sequence }) => sequence), [2, 3]);
+
+    nativeRevokedThrough = 3;
+    assert.equal(await received[1]?.authorize?.(3, signal), false);
     stdout.write(record("MVP1"));
     await setImmediate();
     assert.equal(revocations, 1);
     assert.equal(capture.state().ready, false);
 
-    stdout.write(record("MVP3", 3));
+    stdout.write(record("MVP3", 4));
     await setImmediate();
     assert.equal(capture.attach(generation, receiver), false);
     assert.equal(capture.attach(capture.state().generation, receiver), true);
-    stdout.write(record("MVP3", 3)); // Replayed packet closes the stream.
+    stdout.write(record("MVP3", 4)); // Replayed packet closes the stream.
     await setImmediate();
     assert.equal(revocations, 2);
-    assert.deepEqual(received.map(({ sequence }) => sequence), [2]);
-    stdout.write(record("MVP3", 4)); // Bytes from the stopped child must not refill preview.
+    assert.deepEqual(received.map(({ sequence }) => sequence), [2, 3]);
+    stdout.write(record("MVP3", 5)); // Bytes from the stopped child must not refill preview.
     await setImmediate();
     assert.equal(capture.state().ready, false);
   } finally {
@@ -145,4 +176,14 @@ test("a frame revoked during encoding never reaches monitoring", async () => {
   assert.deepEqual(await capture.drain(), []);
   assert.equal(closed, 1);
   assert.equal(capture.state().revoked, true);
+});
+
+test("setup previews keep the native pixel grid when the default JPEG exceeds the upload limit", async () => {
+  const width = 960, height = 540;
+  const frame = { width, height, data: randomBytes(width * height * 4) };
+  assert.ok((await encodeMosaicBgraJpeg(frame)).length > 256 * 1024);
+  const compressed = await encodeMosaicSetupJpeg(frame);
+  assert.ok(compressed.length <= 256 * 1024);
+  const dimensions = await sharp(compressed).metadata();
+  assert.deepEqual([dimensions.width, dimensions.height], [width, height]);
 });

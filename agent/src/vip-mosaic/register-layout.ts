@@ -19,7 +19,7 @@ function parseDraft(data: unknown): VipMosaicLayoutDraft {
   try {
     const { groupId, revision, previousRevision, width, height, tiles } = data as VipMosaicLayoutDraft;
     if (![groupId, revision, ...(previousRevision === null ? [] : [previousRevision])].every(
-      (id) => typeof id === "string" && UUID.test(id)) || !Array.isArray(tiles) || tiles.length < 1 || tiles.length > 24) {
+      (id) => typeof id === "string" && UUID.test(id)) || !Array.isArray(tiles) || tiles.length < 1 || tiles.length > 64) {
       throw new Error("invalid");
     }
     const clean = tiles.map(({ cameraId, name, originalName, rect }) => {

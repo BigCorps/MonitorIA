@@ -67,17 +67,30 @@ public:
         writer_.join();
     }
 
-    void Clear() {
+    void Clear(bool temporary = false) {
         if (!writer_.joinable()) return;
         {
             std::lock_guard lock(mutex_);
             pending_ = {};
-            reset_ = true;
+            if (reset_ != 1) reset_ = temporary ? 2 : 1;
         }
         last_frame_ = 0;
         revoked_through_ = sequence_;
-        revoke_notice_ = true;
+        if (!temporary) revoke_notice_ = true;
         changed_.notify_one();
+    }
+
+    // The zero request ID is reserved for native notices.
+    void ReportGpu(bool warp) {
+        if (!control_) return;
+        const std::uint32_t notice[]{0, warp ? 2u : 1u};
+        if (!WriteAll(control_, notice, sizeof(notice))) control_ = nullptr;
+    }
+
+    void ReportInterruption(std::uint32_t reason) {
+        if (!control_ || reason < 3 || reason > 6) return;
+        const std::uint32_t notice[]{0, reason};
+        if (!WriteAll(control_, notice, sizeof(notice))) control_ = nullptr;
     }
 
     // Called from the window thread after processing pending capture state.
@@ -107,7 +120,12 @@ public:
 
     void Offer(std::vector<std::uint8_t> const& bgra, int width, int height, std::uint64_t now, std::uint64_t captured_at_ms) {
         if (!writer_.joinable() || (last_frame_ && now - last_frame_ < 500)) return;
-        const double ratio = std::min({1.0, 960.0 / width, 540.0 / height});
+        wchar_t advanced[2]{};
+        const bool high_resolution = GetEnvironmentVariableW(L"MONITORIA_VIP_CAPTURE_4K",advanced,2)==1 && advanced[0]==L'1';
+        const double max_width = high_resolution ? 3840.0 : 1920.0;
+        const double max_height = high_resolution ? 2160.0 : 1080.0;
+        const double ratio = captured_at_ms ? std::min({1.0, max_width / width, max_height / height})
+            : std::min({1.0, 960.0 / width, 540.0 / height});
         Packet packet;
         packet.width = static_cast<std::uint32_t>(std::max(1, int(width * ratio)));
         packet.height = static_cast<std::uint32_t>(std::max(1, int(height * ratio)));
@@ -159,21 +177,22 @@ private:
         for (;;) {
             Packet packet;
             bool heartbeat;
+            unsigned reset{};
             {
                 std::unique_lock lock(mutex_);
                 heartbeat = !changed_.wait_for(lock, std::chrono::seconds(1),
                     [&] { return stopped_ || reset_ || pending_.width; });
                 if (stopped_) return;
-                if (reset_) reset_ = false;
+                if (reset_) { reset = reset_; reset_ = 0; }
                 else {
                     packet = std::move(pending_);
                     pending_ = {};
                 }
             }
             // MVP1 clears the authorized frame, MVP2 checks the parent on
-            // static windows, MVP3 includes sequence and capture time.
+            // static windows, MVP6 includes sequence and an evidence-sized raster.
             const std::uint32_t header[] = {
-                heartbeat ? 0x3250564du : packet.captured_at_ms ? 0x3350564du : 0x3150564du,
+                heartbeat ? 0x3250564du : reset == 2 ? 0x3450564du : packet.captured_at_ms ? 0x3650564du : 0x3150564du,
                 packet.width, packet.height
             };
             const bool written = WriteAll(pipe, header, static_cast<DWORD>(sizeof(header))) &&
@@ -196,7 +215,8 @@ private:
     std::condition_variable changed_;
     std::thread writer_;
     Packet pending_;
-    bool stopped_{}, reset_{};
+    bool stopped_{};
+    unsigned reset_{}; // 1: consent revoked, 2: temporary coverage gap
     std::uint64_t last_frame_{};
     std::uint32_t sequence_{}, revoked_through_{};
     HANDLE input_{}, control_{};

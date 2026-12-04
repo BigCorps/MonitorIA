@@ -138,6 +138,8 @@ function recordHref(alert: OperationalAlert) {
     return "/dashboard/processes";
   }
 
+  if (alert.condition.source === "vip_mosaic") return "/vip/onboarding";
+
   if (["agent_offline", "outdated_agent"].includes(alert.code)) {
     return "/dashboard/installer";
   }
@@ -158,6 +160,12 @@ function recordHref(alert: OperationalAlert) {
 }
 
 function basePresentation(alert: OperationalAlert) {
+  if (alert.condition.source === "vip_mosaic") return {
+    title: alert.title,
+    summary: alert.summary,
+    categoryLabel: "MonitorIA VIP Mosaico",
+    recommendation: "Abra o painel VIP para conferir a imagem e o estado da instalação.",
+  };
   switch (alert.code) {
     case "agent_offline":
       return {

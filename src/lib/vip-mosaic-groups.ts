@@ -8,7 +8,7 @@ const groupSchema = z.object({
   groupId: z.string().uuid(),
   revision: z.string().uuid(),
   previousRevision: z.string().uuid().nullable(),
-  cameraIds: z.array(z.string().uuid()).min(1).max(24),
+  cameraIds: z.array(z.string().uuid()).min(1).max(64),
 }).strict();
 
 export async function registerVipMosaicGroup(request: Request, backend: {

@@ -151,9 +151,10 @@ export async function startVipMosaicTrialAction(formData: FormData) {
   }
   const setup = await getVipMosaicSetup(organization.id, project.id);
   if (!setup) vipRedirect("error", "A autorização deste piloto expirou.");
-  const { data: group } = await createAdminClient().from("vip_mosaic_groups").select("agent_id")
+  const db = createAdminClient();
+  const { data: group } = await db.from("vip_mosaic_groups").select("agent_id")
     .eq("id", groupId).eq("organization_id", organization.id).eq("active", true).maybeSingle();
-  if (!group || !isVipMosaicOperationalReady(String(group.agent_id))) {
+  if (!group || !await isVipMosaicOperationalReady(db, String(group.agent_id), { legacyTrial: true })) {
     vipRedirect("error", "A análise e a publicação de evidências ainda não estão disponíveis para esta instalação.");
   }
   const supabase = await createClient();

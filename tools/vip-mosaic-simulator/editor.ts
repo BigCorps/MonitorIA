@@ -1,6 +1,5 @@
 import { mountGroupEditor } from "./group-editor.js";
-import { gridRects, MAX_TILES_PER_WINDOW, mosaicPresets, pixelRect, type MosaicPreset, type MosaicRect } from "../../agent/src/vip-mosaic/layout.js";
-import { isDarkMosaicTile, minimumTileHeight, minimumTileWidth, suggestMosaicTiles } from "../../agent/src/vip-mosaic/tile-detection.js";
+import { gridRects, isDarkMosaicTile, MAX_TILES_PER_WINDOW, minimumTileHeight, minimumTileWidth, mosaicPresets, pixelRect, suggestMosaicTiles, type MosaicPreset, type MosaicRect } from "../../agent/src/vip-mosaic/layout.js";
 
 type Draft = { id: string; name: string; originalName: string | null; rect: MosaicRect };
 type Point = { x: number; y: number };
@@ -10,7 +9,10 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (part) 
 const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(v, high));
 const label = (index: number) => `Câmera ${String(index + 1).padStart(2, "0")}`;
 
-export function mountMosaicEditor(simulator: HTMLCanvasElement) {
+export function mountMosaicEditor(simulator?: HTMLCanvasElement) {
+  const advance = (step: number) => {
+    if (document.body.hasAttribute("data-vip-desktop")) document.body.dataset.desktopStep = String(step);
+  };
   const get = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const localOrigin = location.protocol === "http:" && location.hostname === "127.0.0.1";
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -24,6 +26,50 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     const button = form.querySelector("button")!;
     const message = get("installation-pairing-status");
     pairing.hidden = false;
+    const needsPairing = document.body.hasAttribute("data-vip-desktop");
+    const setup = get("editor");
+    function showEditor() {
+      form.hidden = true;
+      setup.hidden = false;
+      advance(1);
+      message.textContent = "Instalação pareada. Autorize a janela do DVR para configurar o mosaico.";
+      if (needsPairing) pairing.hidden = true;
+    }
+    if (needsPairing) {
+      setup.hidden = true;
+      form.hidden = true;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Verificar disponibilidade";
+      retry.hidden = true;
+      message.after(retry);
+      async function verifyPairing() {
+        retry.disabled = true;
+        message.textContent = "Verificando a instalação…";
+        try {
+          const response = await fetch("/pairing-status", {
+            method: "POST", headers: { "X-MonitorIA-Editor-Key": key! },
+            signal: AbortSignal.timeout(35_000),
+          });
+          if (!response.ok) throw new Error();
+          const state = await response.json();
+          if (state.configurationAvailable === true) { showEditor(); return; }
+          if (state.paired === false) {
+            form.hidden = false;
+            message.textContent = "";
+            retry.hidden = true;
+            input.focus();
+            return;
+          }
+          message.textContent = "Esta instalação já está pareada. O período de teste pode ter terminado ou a autorização está temporariamente indisponível. Confira o painel VIP e tente novamente.";
+        } catch {
+          message.textContent = "Não foi possível verificar a instalação. Confira a conexão e tente novamente.";
+        } finally { retry.disabled = false; }
+        retry.hidden = false;
+      }
+      retry.addEventListener("click", () => { void verifyPairing(); });
+      void verifyPairing();
+    }
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (button.disabled) return;
@@ -37,8 +83,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
           signal: AbortSignal.timeout(40000),
         });
         if (response.status === 204) {
-          form.hidden = true;
-          message.textContent = "Instalação pareada. Configure os quadros do mosaico.";
+          showEditor();
         } else if (response.status === 403) {
           message.textContent = "O código foi recusado. Confira o código ou solicite outro.";
         } else {
@@ -226,7 +271,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       return false;
     }
     liveGeneration = liveSequence = null;
-    groupEditor?.clearLinks();
+    groupEditor?.invalidateCapture();
     const keep = frame && Math.abs((width / height) / (frame.width / frame.height) - 1) < .01;
     canvas.width = width;
     canvas.height = height;
@@ -237,7 +282,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     frame = { width, height, luma };
     lossMessages.clear();
     get("editor-surface").hidden = false;
-    if (!keep) { tiles = []; selected = undefined; }
+    if (!keep) { groupEditor?.clearLinks(); tiles = []; selected = undefined; }
     rebuild();
     if (tiles.length) message.textContent = "Imagem atualizada. Confira se os quadros continuam nas mesmas posições.";
     else replace(suggestMosaicTiles(frame), true);
@@ -255,24 +300,21 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       if (!liveGeneration || checking) return;
       checking = true;
       const generation = liveGeneration;
-      let current = false;
+      let consentLost = false;
       try {
         const response = await requestCapture("/capture-state");
-        current = response.status === 200 && response.headers.get("X-MonitorIA-Capture-Generation") === generation;
+        const activeGeneration = response.headers.get("X-MonitorIA-Capture-Generation");
+        consentLost = (response.status === 200 || response.status === 204) && activeGeneration !== generation;
       } catch {
         // A failed local request cannot vouch for the capture generation.
       } finally {
         checking = false;
-        if (!current && liveGeneration === generation) {
+        if (consentLost && liveGeneration === generation) {
           liveGeneration = liveSequence = null;
           pendingImage++;
-          frame = undefined;
-          tiles = [];
-          selected = undefined;
           canvas.width = canvas.height = 1;
           get("editor-surface").hidden = true;
-          groupEditor?.clearLinks();
-          rebuild();
+          groupEditor?.invalidateCapture();
           message.textContent = "A prévia da janela terminou. Autorize a captura e carregue uma nova imagem.";
         }
       }
@@ -282,6 +324,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
       launch.disabled = true;
       try {
         if (!(await requestCapture("/start-capture")).ok) throw new Error();
+        advance(2);
         message.textContent = "Selecione e autorize a janela no aplicativo de captura. Depois, use a imagem da janela aqui.";
       } catch {
         message.textContent = "Não foi possível abrir a captura de janela.";
@@ -301,6 +344,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
         const image = await createImageBitmap(await response.blob());
         try {
           if (pending === pendingImage && takeImage(image, image.width, image.height)) {
+            advance(3);
             liveGeneration = generation;
             liveSequence = response.headers.get("X-MonitorIA-Capture-Sequence");
             groupEditor?.sync();
@@ -312,11 +356,11 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     });
   }
 
-  get("editor-use-simulator").addEventListener("click", () => {
+  if (simulator) get("editor-use-simulator").addEventListener("click", () => {
     pendingImage++;
     takeImage(simulator, simulator.width, simulator.height);
   });
-  get<HTMLInputElement>("editor-open-image").addEventListener("change", async (event) => {
+  get<HTMLInputElement>("editor-open-image")?.addEventListener("change", async (event) => {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
@@ -409,7 +453,7 @@ export function mountMosaicEditor(simulator: HTMLCanvasElement) {
     const tile = mode === "draw" ? undefined : hit;
     if (!tile && mode !== "draw") return;
     if (!tile && tiles.length >= MAX_TILES_PER_WINDOW) {
-      message.textContent = "Uma janela pode ter até 24 quadros.";
+      message.textContent = "Uma janela pode ter até 64 quadros.";
       return;
     }
     if (tile) select(tile.id);

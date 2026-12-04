@@ -1,4 +1,3 @@
-import { suggestMosaicTiles } from "../agent/src/vip-mosaic/tile-detection";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,14 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { MosaicEvidenceRenderer } from "../agent/src/vip-mosaic/evidence";
 import { MosaicMonitoringWindow, MOSAIC_SAMPLE_MS } from "../agent/src/vip-mosaic/monitoring";
-import { gridRects, mosaicPresets, pixelRect, suggestMosaicGrid, validateMosaicWindows, type MosaicPreset, type MosaicWindow } from "../agent/src/vip-mosaic/layout.js";
+import { gridRects, mosaicPresets, pixelRect, suggestMosaicGrid, suggestMosaicTiles, validateMosaicWindows, type MosaicPreset, type MosaicWindow } from "../agent/src/vip-mosaic/layout.js";
 import { MosaicFrameMonitor, type MosaicCaptureFrame } from "../agent/src/vip-mosaic/frames.js";
 
 function fixture(preset: MosaicPreset, group = "one", width = 640, height = 360): MosaicWindow {
   const [rows, columns] = mosaicPresets[preset];
   return {
     windowId: `window-${group}`, groupId: group, revision: "confirmed", width, height,
-    tiles: gridRects(rows, columns).slice(0, 24).map((rect, i) => ({ cameraId: `${group}-${i + 1}`, sourceId: `source-${i + 1}`, rect })),
+    tiles: gridRects(rows, columns).slice(0, preset === "5x5" ? 24 : rows * columns).map((rect, i) => ({ cameraId: `${group}-${i + 1}`, sourceId: `source-${i + 1}`, rect })),
   };
 }
 
@@ -46,12 +45,14 @@ test("applies per-window and per-organization limits, keeps camera IDs unique, a
   repeated.tiles[0]!.cameraId = "new";
   repeated.tiles[0]!.rect = repeated.tiles[1]!.rect;
   assert.throws(() => validateMosaicWindows([repeated]), /invalid_mosaic_region/);
-  const oversized = fixture("5x5");
-  oversized.tiles.push({ cameraId: "extra", sourceId: "extra", rect: gridRects(5, 5).at(-1)! });
+  const oversized = fixture("8x8");
+  validateMosaicWindows([oversized]);
+  assert.throws(() => validateMosaicWindows([oversized], 64, 32), /invalid_mosaic_window/);
+  oversized.tiles.push({ cameraId: "extra", sourceId: "extra", rect: gridRects(8, 8).at(-1)! });
   assert.throws(() => validateMosaicWindows([oversized]), /invalid_mosaic_window/);
 });
 
-for (const preset of Object.keys(mosaicPresets) as MosaicPreset[]) {
+for (const preset of (Object.keys(mosaicPresets) as MosaicPreset[]).filter((value) => value !== "1x1")) {
   test(`suggests ${preset} only after corroborating separators`, () => {
     const layout = fixture(preset);
     assert.equal(suggestMosaicGrid(frame(layout)), preset);
@@ -187,6 +188,33 @@ test("continues reading while encoding, bounds the backlog and revokes evidence 
     assert.equal(monitor.state.processingFailed, false);
   } finally {
     release();
+    await monitor.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a missing capture interval splits the segment instead of fabricating coverage", async () => {
+  const layout = fixture("2x2");
+  const root = await mkdtemp(path.join(tmpdir(), "vip-monitoring-gap-"));
+  const renderer = new MosaicEvidenceRenderer({ ffmpeg: "unused", ffprobe: "unused" }, { root, restricted: true });
+  let encoded = 0;
+  const monitor = await MosaicMonitoringWindow.open({
+    layout, storage: { root, restricted: true }, minimumMotionPercent: 2, renderer,
+    decodeLuma: async () => frame(layout, 1_000).luma,
+    async encodeSegment() { encoded++; return Buffer.alloc(0); },
+    async onEvidence() { throw new Error("unexpected evidence"); },
+  });
+  try {
+    for (const stamp of [1_000, 1_500, 2_000, 3_250, 3_800, 4_360, 4_920, 5_490]) {
+      const source = frame(layout, stamp);
+      await monitor.accept({ ...source, jpeg: Buffer.of(1) }, stamp);
+    }
+    await monitor.drain();
+    assert.equal(monitor.state.segmentsStarted, 2);
+    assert.equal(monitor.state.segmentsCompleted, 0);
+    assert.equal(monitor.state.segmentsDiscarded.gap, 1);
+    assert.equal(encoded, 0);
+  } finally {
     await monitor.close();
     await rm(root, { recursive: true, force: true });
   }

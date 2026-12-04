@@ -13,7 +13,7 @@ const rawGroup = Number(input.get("group") ?? 1);
 const group = [1, 2, 3].includes(rawGroup) ? rawGroup : 1;
 const preset = input.get("layout");
 layout.value = preset && (preset === "main" || Object.hasOwn(mosaicPresets, preset)) ? preset : "4x6";
-if (input.get("resolution") === "2160") resolution.value = "2160";
+if ([...resolution.options].some((option) => option.value === input.get("resolution"))) resolution.value = input.get("resolution")!;
 if ([...scenario.options].some((option) => option.value === input.get("scenario"))) scenario.value = input.get("scenario")!;
 document.title = `MonitorIA VIP · Simulador · Grupo ${group}`;
 
@@ -28,7 +28,7 @@ function configure() {
       ...gridRects(3, 1).map((rect) => ({ ...rect, left: 2 / 3 }))];
   } else {
     const [rows, columns] = mosaicPresets[layout.value as MosaicPreset];
-    regions = gridRects(rows, columns).slice(0, MAX_TILES_PER_WINDOW);
+    regions = gridRects(rows, columns).slice(0, layout.value === "5x5" ? 24 : MAX_TILES_PER_WINDOW);
   }
   canvas.height = Number(resolution.value);
   canvas.width = canvas.height * 16 / 9;

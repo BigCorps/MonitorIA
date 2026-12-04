@@ -37,13 +37,14 @@ async function readAddress(stream: NodeJS.ReadableStream, pattern: RegExp) {
 }
 
 export async function withSimulatorBrowser<T>(run: (capture: {
-  open: (group: number, layout: string) => Promise<void>;
+  open: (group: number, layout: string, dense?: boolean, resolution?: number) => Promise<void>;
   take: (time: number) => Promise<SimulatorFrame>;
   swap: () => Promise<void>;
+  loseSignal: (lost: boolean, dense?: boolean) => Promise<void>;
 }) => Promise<T>): Promise<T> {
   const profile = await mkdtemp(path.join(tmpdir(), "vip-mosaic-chromium-"));
   const env = simulatorChildEnvironment();
-  const server = spawn(process.execPath, ["tools/vip-mosaic-simulator/server.mjs"], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["--import", "tsx", "tools/vip-mosaic-simulator/server.mjs"], { env, stdio: ["ignore", "pipe", "inherit"] });
   const browser = spawn(process.env.MONITORIA_VIP_CHROMIUM ?? "chromium", [
     "--headless", "--disable-dev-shm-usage", "--disable-background-networking", "--no-proxy-server",
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank",
@@ -94,8 +95,9 @@ export async function withSimulatorBrowser<T>(run: (capture: {
       return (await execute<{ result: { value: T } }>("Runtime.evaluate", { expression, returnByValue: true })).result.value;
     }
     return await run({
-      open: async (group, layout) => {
-        const query = new URLSearchParams({ validation: "1", group: String(group), layout, scenario: "barrier" });
+      open: async (group, layout, dense, resolution) => {
+        const query = new URLSearchParams({ validation: "1", group: String(group), layout, scenario: dense ? "busy" : "barrier" });
+        if (resolution) query.set("resolution",String(resolution));
         await execute("Page.navigate", { url: origin + "/?" + query });
         for (let attempt = 0; attempt < 40; attempt++) {
           if (await evaluate<boolean>(`location.search === ${JSON.stringify("?" + query)} && !!window.takeMosaicValidationFrame`)) return;
@@ -104,6 +106,7 @@ export async function withSimulatorBrowser<T>(run: (capture: {
         throw new Error("mosaic_simulator_canvas_unavailable");
       },
       take: (time) => evaluate<SimulatorFrame>(`window.takeMosaicValidationFrame(${JSON.stringify(time)})`),
+      loseSignal: async (lost, dense) => { await evaluate(`document.querySelector('#scenario').value = ${JSON.stringify(lost ? "black" : dense ? "busy" : "barrier")}`); },
       swap: async () => { await evaluate("document.querySelector('#swap').click()"); },
     });
   } finally {

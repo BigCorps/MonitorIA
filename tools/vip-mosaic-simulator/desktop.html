@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MonitorIA VIP Mosaico</title>
+  <link rel="icon" href="/monitoria.ico">
+  <link rel="stylesheet" href="/desktop.css">
+  <script defer src="/desktop.js"></script>
+</head>
+<body>
+  <header class="desktop-header">
+    <img src="/vip-favicon.svg" alt="" width="38" height="38">
+    <strong>MonitorIA</strong><span>VIP Mosaico</span>
+  </header>
+  <main>
+    <ol id="steps" aria-label="Progresso da instalação">
+      <li>Janela das câmeras</li><li>Pareamento</li><li>Painel VIP</li>
+    </ol>
+    <section class="desktop-card" aria-labelledby="heading">
+      <h1 id="heading">Selecione a janela das câmeras</h1>
+      <p id="detail" role="status">Abra a MonitorIA pelo menu Iniciar para conectar esta instalação.</p>
+      <button id="select-window" type="button" hidden>Selecionar janela</button>
+      <form id="pairing" hidden>
+        <label for="pairing-code">Código de pareamento</label>
+        <input id="pairing-code" type="password" required minlength="43" maxlength="43" autocomplete="off">
+        <button type="submit">Parear</button>
+      </form>
+      <a id="dashboard" href="https://vip.monitoria.cam/vip/onboarding" target="_blank" rel="noopener noreferrer" hidden>Abrir painel VIP</a>
+    </section>
+  </main>
+</body>
+</html>

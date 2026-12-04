@@ -51,11 +51,12 @@
   <h1>MonitorIA VIP · Simulador de DVR/VMS</h1>
   <form aria-label="Controles do mosaico">
     <label>Distribuição <select id="layout">
-      <option value="2x2">2 × 2</option><option value="3x3">3 × 3</option>
+      <option value="2x2">2 × 2</option><option value="2x3">2 × 3</option><option value="3x3">3 × 3</option>
       <option value="3x4">3 × 4</option><option value="main">1 principal + 3</option><option value="4x4">4 × 4</option>
       <option value="4x6">4 × 6</option><option value="5x5">5 × 5 · 24 fontes</option>
+      <option value="1x1">1 × 1</option><option value="4x8">4 × 8</option><option value="8x8">8 × 8</option>
     </select></label>
-    <label>Resolução <select id="resolution"><option value="1080">Full HD</option><option value="2160">4K</option></select></label>
+    <label>Resolução <select id="resolution"><option value="1080">Full HD</option><option value="1440">2560 × 1440</option><option value="2160">4K</option></select></label>
     <label>Cenário <select id="scenario">
       <option value="steady">Ambiente sem atividade</option><option value="entrance">Entrada e saída</option>
       <option value="barrier">Abertura e fechamento</option><option value="queue">Fila e atendimento</option>
@@ -97,7 +98,7 @@
       <button id="editor-ocr" type="button" data-requires-image>Ler nomes na imagem</button>
       <button id="editor-detect" type="button" data-requires-image>Detectar novamente</button>
       <label>Layout <select id="editor-preset" data-requires-image>
-        <option value="2x2">2 × 2</option><option value="3x3">3 × 3</option><option value="3x4">3 × 4</option>
+        <option value="2x2">2 × 2</option><option value="2x3">2 × 3</option><option value="3x3">3 × 3</option><option value="3x4">3 × 4</option>
         <option value="4x4">4 × 4</option><option value="4x6">4 × 6</option><option value="5x5">5 × 5 · 24 quadros</option>
       </select></label>
       <button id="editor-apply" type="button" data-requires-image>Aplicar layout</button>

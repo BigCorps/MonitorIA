@@ -28,6 +28,10 @@ import { VipLiveRefresh } from "@/src/components/vip-live-refresh";
 import { getVipTrialLiveSnapshotByProject } from "@/src/vip/live";
 import { VipAssistantPanel } from "./vip-assistant-panel";
 import { getVipMosaicSetup } from "@/src/lib/vip-mosaic-setup";
+import { MosaicOnboarding } from "./mosaic-onboarding";
+import { readVipMosaicOnboardingState } from "@/src/lib/vip-mosaic-onboarding-server";
+import { useVipMosaicRc7Onboarding } from "@/src/lib/vip-mosaic-onboarding-settings";
+import { issueMosaicSetupCode } from "./mosaic-actions";
 import { MosaicInstallation } from "./mosaic-installation";
 import { VipTrialEvents } from "./vip-trial-events";
 import { getVipPlanCatalog, getVipProjectForOrganization } from "@/src/vip/server";
@@ -71,8 +75,13 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
   const project = await getVipProjectForOrganization(organization.id);
   if (!project) redirect("/vip/access");
 
-  const mosaic = await getVipMosaicSetup(organization.id, project.id);
+  const rc7Onboarding = useVipMosaicRc7Onboarding(organization.id);
+  const mosaic = await getVipMosaicSetup(organization.id, project.id, rc7Onboarding);
   if (mosaic && ["owner", "admin"].includes(organization.role)) {
+    if (rc7Onboarding) {
+      const { data } = await readVipMosaicOnboardingState(organization.id);
+      return <MosaicOnboarding organization={organization.name} initial={data} issueCodeAction={issueMosaicSetupCode} />;
+    }
     const db = createAdminClient();
     const { data: agent } = await db.from("agents").select("id")
       .eq("organization_id", organization.id).eq("site_id", mosaic.siteId)
@@ -89,7 +98,7 @@ export default async function VipOnboardingPage({ searchParams }: Props) {
         .gte("received_at", new Date(Date.now() - 5 * 60_000).toISOString()).maybeSingle() : { data: null },
     ]);
     const deadline = trial?.capture_ends_at ?? null;
-    const canStart = !!group && !!agent && isVipMosaicOperationalReady(String(agent.id)) &&
+    const canStart = !!group && !!agent && await isVipMosaicOperationalReady(db, String(agent.id), { legacyTrial: true }) &&
       (trial?.status === "draft" || trial?.status === "ready") &&
       Date.parse(mosaic.endsAt) >= Date.now() + 60 * 60_000;
     return <MosaicInstallation organization={organization.name} paired={!!agent} groupId={group?.id ?? null}

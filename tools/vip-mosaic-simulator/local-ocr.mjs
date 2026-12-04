@@ -66,11 +66,12 @@ export function createLocalOcr({ executable, language = "eng", env }) {
 /** Sample text from the captured mosaic in memory, never from a browser request. */
 export function createMosaicScreenLabels({ executable, language = "por+eng", env, tiles }) {
   if (!/^[a-z]{3}(?:\+[a-z]{3})?$/.test(language)) throw new Error("invalid_ocr_language");
-  let cached = { screenText: "", tiles: {} };
+  const empty = { screenText: "", tiles: {} };
+  let completed;
+  let running = false;
   let next = 0;
-  return async ({ data, width, height }, signal) => {
-    if (Date.now() < next) return cached;
-    next = Date.now() + 10_000;
+
+  async function scan({ data, width, height }, signal) {
     const jpeg = await sharp(data, { raw: { width, height, channels: 4 } })
       .removeAlpha().grayscale().png().toBuffer();
     signal.throwIfAborted();
@@ -93,7 +94,7 @@ export function createMosaicScreenLabels({ executable, language = "por+eng", env
     // OCR is additional context. If its process exceeds the caller deadline,
     // honor cancellation and discard the sample.
     signal.throwIfAborted();
-    if (!report) return cached;
+    if (!report) return empty;
     const words = report.split(/\r?\n/).slice(1).flatMap((line) => {
       const fields = line.split("\t");
       const [left, top, w, h, confidence] = fields.slice(6, 11).map(Number);
@@ -101,7 +102,7 @@ export function createMosaicScreenLabels({ executable, language = "por+eng", env
       return fields[0] === "5" && confidence >= 70 && value
         ? [{ x: (left + w / 2) / width, y: (top + h / 2) / height, value: value.slice(0, 120) }] : [];
     });
-    cached = {
+    return {
       screenText: words.map(({ value }) => value).join(" "),
       tiles: Object.fromEntries(tiles.flatMap(({ cameraId, rect, originalName }) => {
         if (!originalName) return [];
@@ -110,6 +111,23 @@ export function createMosaicScreenLabels({ executable, language = "por+eng", env
         return label && label.length <= 120 ? [[cameraId, label]] : [];
       })),
     };
-    return cached;
+  }
+
+  return async (frame, consent) => {
+    consent.throwIfAborted();
+    const now = performance.now();
+    const result = completed?.validUntil > now ? completed.labels : empty;
+    completed = undefined;
+    if (!running && now >= next) {
+      running = true;
+      next = now + 10_000;
+      // Optional OCR only vetoes an otherwise visual match. Keep its
+      // lifetime bounded and do not stall the 500 ms capture cadence.
+      const signal = AbortSignal.any([consent, AbortSignal.timeout(1_500)]);
+      void scan(frame, signal).then((labels) => {
+        if (!signal.aborted) completed = { labels, validUntil: now + 2_000 };
+      }).catch(() => undefined).finally(() => { running = false; });
+    }
+    return result;
   };
 }

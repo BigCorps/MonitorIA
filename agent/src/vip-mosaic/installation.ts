@@ -4,17 +4,50 @@ import path from "node:path";
 import { validateLocalInstallationKey } from "../v104/identity-verify.js";
 import { encodeInstallationProofHeader, signInstallationHttpRequest, type InstallationSigner } from "../v104/request-proof.js";
 
+import { VIP_MOSAIC_SETUP_PATH, type SetupPreview, type SetupReport } from "./setup-contract.js";
+
+import { VIP_MOSAIC_MAP_PATH, type VipMosaicSetupMapAck, type VipMosaicSetupMap } from "./setup-map-contract.js";
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;
 const PATHS = {
   pair: "/api/agent/vip-mosaic/pair",
   groups: "/api/agent/vip-mosaic/groups",
+  pairingStatus: "/api/agent/vip-mosaic/pairing-status",
   configuration: "/api/agent/vip-mosaic/configuration",
   evidence: "/api/agent/vip-mosaic/evidence",
   publication: "/api/agent/vip-mosaic/publication",
+  diagnostics: "/api/agent/vip-mosaic/diagnostics",
+  setup: VIP_MOSAIC_SETUP_PATH,
+  setupMap: VIP_MOSAIC_MAP_PATH,
 } as const;
 
+type MosaicCapacity = {
+  revision: string;
+  mode: "homologation" | "contract";
+  state: "draft" | "active" | "paused" | "ended";
+  cameraLimit: number;
+  groupCameraLimit: number;
+  groupLimit: number;
+  durationMinutes: number;
+  activeUntil: string | null;
+  allowed: boolean;
+};
+
+function validCapacity(value: unknown): value is MosaicCapacity {
+  const policy = value as MosaicCapacity | undefined;
+  return !!policy && typeof policy.revision === "string" && UUID.test(policy.revision) &&
+    ["homologation", "contract"].includes(policy.mode) && ["draft", "active", "paused", "ended"].includes(policy.state) &&
+    Number.isInteger(policy.cameraLimit) && policy.cameraLimit >= 1 && policy.cameraLimit <= 64 &&
+    Number.isInteger(policy.groupCameraLimit) && policy.groupCameraLimit >= 1 && policy.groupCameraLimit <= policy.cameraLimit &&
+    Number.isInteger(policy.groupLimit) && policy.groupLimit >= 1 && policy.groupLimit <= 3 &&
+    Number.isInteger(policy.durationMinutes) && policy.durationMinutes >= 1 && policy.durationMinutes <= 10080 &&
+    (policy.activeUntil === null || typeof policy.activeUntil === "string" && Number.isFinite(Date.parse(policy.activeUntil))) &&
+    typeof policy.allowed === "boolean";
+}
+
 export type VipMosaicConfiguration = {
+  policy?: MosaicCapacity | null;
   fixedPilotApproved?: boolean;
   cameraLimit: number;
   cameras: { id: string; name: string }[];
@@ -122,26 +155,50 @@ export class VipMosaicInstallation {
   async registerGroup(request: { groupId: string; revision: string; previousRevision: string | null; cameraIds: readonly string[] }) {
     const { groupId, revision, previousRevision, cameraIds } = request;
     if (![groupId, revision, ...(previousRevision === null ? [] : [previousRevision]), ...cameraIds].every((id) => UUID.test(id)) ||
-        cameraIds.length < 1 || cameraIds.length > 24 || new Set(cameraIds).size !== cameraIds.length) {
+        cameraIds.length < 1 || cameraIds.length > 64 || new Set(cameraIds).size !== cameraIds.length) {
       throw new Error("invalid_vip_group");
     }
     const reply = await this.request("groups", { groupId, revision, previousRevision, cameraIds });
     if (reply.groupId !== groupId || reply.revision !== revision) throw new Error("invalid_vip_group_response");
   }
 
-  async configuration(): Promise<VipMosaicConfiguration> {
-    const reply = await this.request("configuration");
+  async pairingStatus(signal?: AbortSignal) {
+    const result = await this.request("pairingStatus", undefined, signal);
+    if (typeof result.paired !== "boolean") throw new Error("invalid_vip_pairing_status");
+    return result.paired;
+  }
+
+  async configuration(signal?: AbortSignal): Promise<VipMosaicConfiguration> {
+    const reply = await this.request("configuration", undefined, signal);
     const value = reply.configuration as VipMosaicConfiguration | null;
     if (!value || (value.fixedPilotApproved !== undefined && typeof value.fixedPilotApproved !== "boolean") ||
-        ![12, 24, 64].includes(value.cameraLimit) ||
+        (value.policy != null && !validCapacity(value.policy)) ||
+        (!Number.isInteger(value.cameraLimit) || value.cameraLimit < 1 || value.cameraLimit > 64) ||
         !Array.isArray(value.cameras) || value.cameras.length > 64 ||
         !value.cameras.every((camera) => camera && UUID.test(camera.id) && typeof camera.name === "string" && camera.name.length <= 240) ||
         !Array.isArray(value.groups) || value.groups.length > 64 ||
         !value.groups.every((group) => group && UUID.test(group.id) && UUID.test(group.revision) &&
-          Array.isArray(group.cameraIds) && group.cameraIds.length <= 24 && group.cameraIds.every((id) => UUID.test(id)))) {
+          Array.isArray(group.cameraIds) && group.cameraIds.length > 0 && group.cameraIds.length <= 64 &&
+          new Set(group.cameraIds).size === group.cameraIds.length && group.cameraIds.every((id) => UUID.test(id)))) {
       throw new Error("invalid_vip_configuration");
     }
     return value;
+  }
+
+  async checkOperationalStartup(groupId: string, revision: string, signal?: AbortSignal) {
+    try {
+      const current = await this.configuration(signal);
+      if (!current.fixedPilotApproved) return { authorization: "unavailable", issue: "authorization_denied" } as const;
+      if (!current.groups.some(({ id, revision: active }) => id === groupId && active === revision)) {
+        return { authorization: "allowed", issue: "revision_changed" } as const;
+      }
+      return { authorization: "allowed", issue: null,
+        authorizationDeadline: current.policy?.activeUntil ?? null } as const;
+    } catch (error) {
+      return error instanceof Error && error.message === "vip_request_denied"
+        ? { authorization: "unavailable", issue: "authorization_denied" } as const
+        : { authorization: "unknown", issue: "configuration_unavailable" } as const;
+    }
   }
 
   /** Analysis acknowledgment. A media-upload acknowledgment is distinct. */
@@ -160,6 +217,50 @@ export class VipMosaicInstallation {
 
   async confirmMedia(batchId: string, eventId: string, signal?: AbortSignal) {
     return this.request("publication", { action: "confirm", batchId, eventId }, signal);
+  }
+
+  async reportDiagnostics(report: object, signal: AbortSignal) {
+    await this.request("diagnostics", report, signal);
+  }
+
+  async setupHeartbeat(report: SetupReport, signal: AbortSignal) {
+    const reply = await this.request("setup", { report }, signal);
+    const { paired, previewAllowed, requestId, previewId } = reply;
+    if (paired !== true || typeof previewAllowed !== "boolean" ||
+        !(requestId === null || typeof requestId === "string" && UUID.test(requestId)) ||
+        !(previewId === null || typeof previewId === "string" && UUID.test(previewId))) {
+      throw new Error("invalid_vip_setup_response");
+    }
+    return { previewAllowed, requestId, previewId, policy: validCapacity(reply.policy) ? reply.policy : null };
+  }
+
+  async sendSetupPreview(preview: SetupPreview, signal: AbortSignal) {
+    const reply = await this.request("setup", { preview }, signal);
+    if (reply.previewId !== preview.id || typeof reply.receivedAt !== "string" ||
+        !Number.isFinite(Date.parse(reply.receivedAt))) throw new Error("invalid_vip_setup_receipt");
+    return { id: preview.id, receivedAt: reply.receivedAt };
+  }
+
+  async readSetupMap(source: string, signal: AbortSignal) {
+    return (await this.readSetupState(source, signal)).map;
+  }
+
+  async readSetupState(source: string, signal: AbortSignal) {
+    return this.request("setupMap", { action: "read", source }, signal);
+  }
+
+  async offerLegacyLayout(source: string, layout: Pick<VipMosaicSetupMap,"groupId"|"revision"|"width"|"height"|"tiles">, signal: AbortSignal) {
+    await this.request("setupMap",{ action: "legacy", source, ...layout },signal);
+  }
+
+  async bindSetupMap(source: string, revision: string, signal: AbortSignal) {
+    const reply = await this.request("setupMap", { action: "bind", source, revision }, signal);
+    return reply.bound === true;
+  }
+
+  async confirmSetupMap(source: string, ack: VipMosaicSetupMapAck, signal: AbortSignal) {
+    const reply = await this.request("setupMap", { action: "ack", source, ...ack }, signal);
+    if (reply.confirmed !== true) throw new Error("vip_setup_map_superseded");
   }
 
   private async request(operation: keyof typeof PATHS, value?: object, cancel?: AbortSignal) {
@@ -190,7 +291,7 @@ export class VipMosaicInstallation {
         const chunk = await reader.read();
         if (chunk.done) break;
         bytes += chunk.value.length;
-        if (bytes > (operation === "configuration" ? 65536 : 4096)) {
+        if (bytes > (operation === "setupMap" ? 320 * 1024 : operation === "configuration" ? 65536 : 4096)) {
           await reader.cancel();
           throw new Error("invalid_vip_backend_response");
         }

@@ -6,7 +6,8 @@ const root=process.cwd();
 const read=(p:string)=>readFileSync(root+"/"+p,"utf8");
 
 test("catalog uses real alert codes and source kinds, without invented event interpretation",()=>{
-  assert.equal(AVISO_KINDS.length,16);
+  assert.equal(AVISO_KINDS.length,17);
+  assert.equal(AVISO_KINDS.find(a=>a.code==="vip_mosaic_recovered")?.source,"operational");
   assert.equal(AVISO_KINDS.find(a=>a.code==="pdv_item_difference")?.source,"intelligent");
   assert.equal(AVISO_KINDS.find(a=>a.code==="establishment_closed")?.source,"intelligent");
   assert.equal(AVISO_KINDS.find(a=>a.code==="probable_child")?.source,"intelligent");
@@ -20,6 +21,11 @@ test("one channel only, push free, paid sends use purchased credits and allow no
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",monthlyCreditLimit:10}).success);
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"whatsapp",monthlyCreditLimit:10}).success);
   assert.ok(AvisoRuleInput.safeParse({...valid,channel:"sms",dailyLimit:0,cooldownMinutes:0,monthlyCreditLimit:0}).success);
+  const recovery={...valid,alertCode:"vip_mosaic_recovered"};
+  assert.ok(AvisoRuleInput.safeParse(recovery).success);
+  for (const channel of ["whatsapp","sms"])
+    assert.ok(!AvisoRuleInput.safeParse({...recovery,channel}).success);
+  assert.ok(!AvisoRuleInput.safeParse({...recovery,cameraId:"60e6e2e9-c8b5-429e-8b5f-2f1b517989cc"}).success);
   for (const bad of [{...valid,channel:["sms","whatsapp"]},{...valid,monthlyCreditLimit:12},{...valid,dailyLimit:-1},{...valid,alertCode:"face_identification"}])
     assert.ok(!AvisoRuleInput.safeParse(bad).success);
 });

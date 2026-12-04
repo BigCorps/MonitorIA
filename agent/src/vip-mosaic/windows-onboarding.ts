@@ -47,10 +47,11 @@ export async function openWindowsVipMosaicInstallation(backendOrigin: string) {
   return {
     root, installation,
     pair: (code: string) => installation.pair(code),
+    pairingStatus: () => installation.pairingStatus(),
     configuration: () => installation.configuration(),
     readLayout: (groupId: string) => readVipMosaicLayout(root, installation, groupId),
     registerLayout: (draft: unknown) => registerVipMosaicLayout(root, installation, draft),
   };
 }
 
-export { startFixedMosaicDesktop } from "./desktop-monitor.js";
+export { startFixedMosaicDesktop, verifyStartReference } from "./desktop-monitor.js";

@@ -1,5 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
-
 const receipt = [
   "p_provider", "p_model", "p_response", "p_input", "p_cached", "p_output", "p_reasoning", "p_latency_ms", "p_actual_usd",
 ];
@@ -17,7 +15,7 @@ const argsByFunction = new Map([
 ]);
 
 // The local checks use the real migrations. This adapter stands in for PostgREST.
-export function mosaicFixtureRpc(db: PGlite) {
+export function mosaicFixtureRpc(db: { query<T>(sql: string, values: unknown[]): Promise<{ rows: T[] }> }) {
   return {
     async rpc(name: string, params: Record<string, unknown>) {
       try {

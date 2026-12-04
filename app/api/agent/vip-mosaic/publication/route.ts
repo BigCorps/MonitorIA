@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const db = createAdminClient();
   return publishVipMosaicMedia(request, {
     async key(agentId) {
-      if (!isVipMosaicOperationalReady(agentId)) return null;
+      if (!await isVipMosaicOperationalReady(db, agentId)) return null;
       const { data, error } = await db.from("agent_installation_keys").select("key_id,public_key_pem").eq("agent_id", agentId).maybeSingle();
       return error || !data ? null : { agentId, keyId: String(data.key_id), publicKeyPem: String(data.public_key_pem) };
     },

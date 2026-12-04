@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   const reply = (status: number, paired?: boolean) =>
-    Response.json(paired === undefined ? { ok: false } : { paired }, { status, headers: { "Cache-Control": "no-store" } });
+    Response.json(paired === undefined ? { ok: false } : { ok: true, paired }, { status, headers: { "Cache-Control": "no-store" } });
   if (process.env.MONITORIA_VIP_MOSAIC_PAIRING_ENABLED !== "true") return reply(503);
   const proof = decodeInstallationProofHeader(request.headers.get(INSTALLATION_PROOF_HEADER));
   if (!proof || new URL(request.url).search || !z.string().uuid().safeParse(proof.agentId).success) return reply(401);

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { link, mkdir, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VipMosaicEvidenceBatch, VipMosaicInstallation } from "./installation.js";
 
@@ -44,6 +44,14 @@ export class MosaicAnalysisQueue {
     const entries = await readdir(this.directory, { withFileTypes: true });
     return entries.filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
       .map(({ name }) => name.slice(0, -5)).filter((id) => idPattern.test(id)).sort();
+  }
+
+  async newestFirst() {
+    const batches = await Promise.all((await this.list()).map(async (id) => {
+      const file = await lstat(this.file(id)).catch(() => null);
+      return { id, at: file?.isFile() ? file.mtimeMs : 0 };
+    }));
+    return batches.sort((a, b) => b.at - a.at).map(({ id }) => id);
   }
 
   private file(id: string) {

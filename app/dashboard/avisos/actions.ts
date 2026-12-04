@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/src/lib/supabase/server";
+import { useVipMosaicRc7Onboarding } from "@/src/lib/vip-mosaic-onboarding-settings";
 import { requirePushActor } from "@/src/avisos/push-auth";
 import { AvisoRuleInput, getAvisoKind } from "@/src/avisos/rule-catalog";
 
@@ -35,7 +36,8 @@ export async function saveAvisoRuleAction(formData:FormData) {
     throw Error("Confira o nome, o tipo de aviso e os limites definidos.");
   }
   const data = parsed.data, kind = getAvisoKind(data.alertCode);
-  if (!kind) throw Error("Tipo de aviso indisponível.");
+  if (!kind || data.alertCode === "vip_mosaic_recovered" && !useVipMosaicRc7Onboarding(actor.organizationId))
+    throw Error("Tipo de aviso indisponível.");
   const supabase=await createClient();
   if (data.cameraId !== "all") {
     const { data:camera,error }=await supabase.from("cameras").select("id").eq("id",data.cameraId)
