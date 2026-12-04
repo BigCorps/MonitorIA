@@ -232,9 +232,9 @@ export function buildVisionStableContext(
           type: zone.type,
           personRoleHint: zone.personRoleHint,
           description: zone.description,
-          // Only this ongoing Via Norte pilot transmits geometry to the AI.
+          // Only the scoped Via Norte and Posto Emerson pilots transmit geometry.
           // Coordinates are normalized (0..1) to the original camera frame.
-          ...(input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f"
+          ...(["9237b444-7901-47ba-bbce-05b519cec44f", "c927eeda-ba4f-4ab7-9a60-d5a96f73227a"].includes(input.profile.cameraId)
             ? { polygon: zone.polygon }
             : {}),
         })),
@@ -250,6 +250,19 @@ export function buildVisionStableContext(
                 "Associe localTrackId consistente para pessoa e produto visíveis. Preencha entityRelations somente quando sujeito e objeto forem reconhecíveis e a ação realmente visível; use relationType=places para colocar em recipiente ou opens para abrir embalagem.",
                 "Para múltiplas pessoas ou objetos, não atribua ação sem ligação temporal clara entre a MESMA pessoa e o MESMO produto. Sem identificação visual da ação, use observations=[], entityRelations=[] e no_relevant_change.",
                 "Não afirme furto, falta de pagamento ou intenção criminosa. Um gesto visualmente suportado é indício para revisão humana, não conclusão sobre pagamento.",
+              ],
+            }
+          : {}),
+        ...(input.profile.cameraId === "c927eeda-ba4f-4ab7-9a60-d5a96f73227a" &&
+        input.organizationId === "a9916a63-3476-42c9-b2a0-082e8ef87e63"
+          ? {
+              streetMotionInstructions: [
+                "As zonas de circulação e acesso não são áreas restritas. Use zone_intrusion somente quando houver limite efetivamente restrito e cruzamento observado.",
+                "Compare a posição do MESMO veículo nos quadros em ordem cronológica. Carro estacionado, inclusive o de cor de vinho, é cenário se não houver deslocamento ou outra ação observável; não atribua a ele o movimento de outros veículos ou pedestres.",
+                "Para afirmar passagem, entrada, saída ou manobra, descreva pelo menos dois momentos reais da ação, com offsetSeconds coerentes e posições diferentes. Um único quadro ou a presença na zona não comprova movimento.",
+                "Priorize pedestres que efetivamente mudam de posição; descreva roupas e acessórios visíveis em português simples, sem inventar idade, identidade ou direção. Se a ação não for clara, descreva presença sem afirmar passagem.",
+                "Se a sequência mostrar apenas cenário estático e nenhuma alteração operacionalmente relevante, retorne no_relevant_change. Não suprima risco concreto, travessia, movimento novo ou interação observável.",
+                "Não repita a hipótese dos acontecimentos anteriores como fato. Use títulos em português e cor de vinho em vez de burgundy."
               ],
             }
           : {}),
@@ -295,7 +308,12 @@ export function buildVisionEventContext(
         localMetrics: input.localMetrics,
       },
       recentOperationalContext:
-        input.recentOperationalContext ?? [],
+        (input.recentOperationalContext ?? []).filter((event) =>
+          !(input.profile.cameraId === "c927eeda-ba4f-4ab7-9a60-d5a96f73227a" &&
+            input.organizationId === "a9916a63-3476-42c9-b2a0-082e8ef87e63" &&
+            event.primaryEventType === "zone_intrusion" &&
+            /\b(?:burgundy|cor de vinho)\b/i.test(event.headline + " " + event.summary))
+        ),
       recentVisualStates: input.recentVisualStates ?? [],
       contextNotice:
         "O contexto recente é uma hipótese operacional não biométrica. Use-o para continuidade de ações e estados, nunca para identificar uma pessoa.",
