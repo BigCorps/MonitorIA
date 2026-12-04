@@ -219,6 +219,13 @@ internal sealed class MainWindow : Form
         if(preview||actionRunning)return;
         actionRunning=true;UpdateActions();
         try { await action(); }
+        catch(PairingStageFailure ex)
+        {
+            MessageBox.Show(this, "Não foi possível vincular a conta.\n\nEtapa: " + ex.Stage +
+                "\nCódigo de diagnóstico: " + ex.SafeCode +
+                "\n\nConfira o estado na Central Protect antes de tentar novamente.",
+                "MonitorIA Protect", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         catch(OperationCanceledException) { MessageBox.Show(this,"A proteção está processando uma atualização. Tente novamente em instantes.","MonitorIA Protect"); }
         catch(Exception) { MessageBox.Show(this,"Não foi possível concluir a operação. Confira o vínculo e o estado da proteção na Central Protect. Se o código já foi utilizado, verifique a instalação antes de vincular novamente.","MonitorIA Protect"); }
         finally { actionRunning=false; if(!IsDisposed)RefreshView(); }
