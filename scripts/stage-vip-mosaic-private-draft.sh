@@ -21,46 +21,23 @@ assert_anonymous_denied() {
    ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_ACTOR:-} == BigCorps &&
    ${GITHUB_TRIGGERING_ACTOR:-} == BigCorps && ${GITHUB_ACTIONS:-} == true &&
    ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]*$ &&
-   ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]*$ && -n ${GH_TOKEN:-} ]] ||
+   ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]*$ && ${GH_TOKEN:-} =~ ^[a-zA-Z0-9_]+$ ]] ||
   fail 'The protected workflow in the private repository is required.'
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || fail 'Unexpected source revision.'
 metadata=$(gh api "repos/$repo")
 jq -e --arg repo "$repo" '.private and .full_name == $repo and .default_branch == "main"' <<< "$metadata" >/dev/null
 assert_anonymous_denied "$api" application/vnd.github+json
 
-case ${1:-} in
-  preflight) exit 0 ;;
-  stage) [[ $# == 2 ]] || fail 'Pass the qualified release directory.' ;;
-  *) fail 'Unknown mode.' ;;
-esac
-
-phase=local_integrity
-cd -- "$2"
-for name in "$installer" "$manifest" "$checksums"; do
-  [[ -f $name && ! -L $name && -s $name ]] || fail 'A required release file is missing.'
-done
-jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg file "$installer" '
-  .sourceCommit == $sha and .runId == $run and .runAttempt == $attempt and .file == $file and .authenticode == "NotSigned" and
-  (.version | test("^[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}(-[0-9A-Za-z]+(\\.[0-9A-Za-z]+)*)?$")) and
-  (.sha256 | test("^[0-9a-f]{64}$")) and (.dependenciesManifestSha256 | test("^[0-9a-f]{64}$"))
-' "$manifest" >/dev/null
-version=$(jq -r '.version' "$manifest")
-installer_hash=$(jq -r '.sha256' "$manifest")
-[[ $(tr -d '\r' < "$checksums") == "$installer_hash  $installer" ]] || fail 'SHA-256 manifest differs.'
-printf '%s  %s\n' "$installer_hash" "$installer" | sha256sum --check --strict
-
+version=$(sed -n 's/^AppVersion=//p' installer/monitoria-vip-mosaic.iss | tr -d '\r')
+[[ $version =~ ^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]] || fail 'Invalid source installer version.'
 tag="vip-mosaic-windows-internal-$version-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 marker="<!-- vip-mosaic-internal source=$GITHUB_SHA run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT -->"
-read_draft() {
-  gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[]' |
-    jq -sc --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | if length <= 1 then first // {} else error("duplicate tag") end'
-}
 verify_draft() {
-  jq -e --arg sha "$GITHUB_SHA" --arg marker "$marker" --arg tag "$tag" '
+  jq -e --arg sha "$GITHUB_SHA" --arg marker "$marker" --arg tag "$tag" --arg id "$id" '
     .draft == true and .prerelease == true and .published_at == null and .target_commitish == $sha and
-    .tag_name == $tag and (.body | contains($marker)) and (.id | type == "number") and
+    .tag_name == $tag and (.body | contains($marker)) and (.id | tostring) == $id and
     all(.assets[]; .name == "MonitorIA-VIP-Setup.exe" or .name == "RELEASE-MANIFEST.json" or .name == "SHA256SUMS.txt")
-  ' >/dev/null
+  ' >/dev/null || fail 'Draft identity, source or state differs.'
 }
 asset_for() {
   jq -ce --arg name "$1" '[.assets[] | select(.name == $name)] |
@@ -74,17 +51,43 @@ verify_asset() {
   assert_anonymous_denied "$api/releases/assets/$id" application/octet-stream
 }
 
+case ${1:-} in
+  preflight)
+    phase=draft_reserve
+    notes=$(printf '%s\n\nHomologação interna. O instalador está sem assinatura digital.\n\nFonte `%s`. Run `%s`.' "$marker" "$GITHUB_SHA" "$GITHUB_RUN_ID")
+    draft=$(gh api --method POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+      -F draft=true -F prerelease=true -f name="MonitorIA VIP Mosaico $version · homologação Windows" -f body="$notes")
+    id=$(jq -er '.id | numbers' <<< "$draft")
+    verify_draft <<< "$draft"
+    phase=draft_preflight
+    draft=$(gh api "repos/$repo/releases/$id")
+    verify_draft <<< "$draft"
+    assert_anonymous_denied "$api/releases/$id" application/vnd.github+json
+    printf 'VIP_PRIVATE_DRAFT_ID=%s\n' "$id" >> "$GITHUB_ENV"
+    exit 0
+    ;;
+  stage) [[ $# == 2 ]] || fail 'Pass the qualified release directory.' ;;
+  *) fail 'Unknown mode.' ;;
+esac
+
+phase=local_integrity
+cd -- "$2"
+for name in "$installer" "$manifest" "$checksums"; do
+  [[ -f $name && ! -L $name && -s $name ]] || fail 'A required release file is missing.'
+done
+jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg file "$installer" --arg version "$version" '
+  .sourceCommit == $sha and .runId == $run and .runAttempt == $attempt and .file == $file and .authenticode == "NotSigned" and
+  .version == $version and (.sha256 | test("^[0-9a-f]{64}$")) and (.dependenciesManifestSha256 | test("^[0-9a-f]{64}$"))
+' "$manifest" >/dev/null
+installer_hash=$(jq -r '.sha256' "$manifest")
+[[ $(tr -d '\r' < "$checksums") == "$installer_hash  $installer" ]] || fail 'SHA-256 manifest differs.'
+printf '%s  %s\n' "$installer_hash" "$installer" | sha256sum --check --strict
+
 phase=draft_identity
-draft=$(read_draft)
-if [[ $draft == '{}' ]]; then
-  notes=$(printf '%s\n\nHomologação interna. O instalador está sem assinatura digital.\n\nFonte `%s`. Run `%s`.' "$marker" "$GITHUB_SHA" "$GITHUB_RUN_ID")
-  gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --prerelease \
-    --title "MonitorIA VIP Mosaico $version · homologação Windows" --notes "$notes" >/dev/null ||
-    printf 'Draft creation result was uncertain. Checking the GitHub API.\n'
-  draft=$(read_draft)
-fi
+id=${VIP_PRIVATE_DRAFT_ID:-}
+[[ $id =~ ^[1-9][0-9]*$ ]] || fail 'The private Draft was not reserved.'
+draft=$(gh api "repos/$repo/releases/$id")
 verify_draft <<< "$draft"
-id=$(jq -r '.id' <<< "$draft")
 assert_anonymous_denied "$api/releases/$id" application/vnd.github+json
 
 phase=upload_and_digests
@@ -107,7 +110,10 @@ for name in "$manifest" "$checksums" "$installer"; do
       fi
     fi
     (( attempt < 3 )) || fail "GitHub did not retain $name."
-    gh release upload "$tag" "$name" --repo "$repo" >/dev/null ||
+    printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+      curl --disable --config - --silent --show-error --fail --max-time 180 \
+        --header 'Accept: application/vnd.github+json' --header 'Content-Type: application/octet-stream' \
+        --data-binary "@$name" "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$name" >/dev/null ||
       printf 'Upload acknowledgement unavailable. Checking for the existing asset before retrying.\n'
   done
 done

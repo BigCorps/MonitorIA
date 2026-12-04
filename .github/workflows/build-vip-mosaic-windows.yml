@@ -29,7 +29,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify private source and release access
+      - name: Verify source and reserve the private Draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

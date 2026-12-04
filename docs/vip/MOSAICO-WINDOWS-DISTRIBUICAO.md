@@ -10,7 +10,7 @@ O workflow **VIP Mosaico Windows · homologação interna** usa um runner Window
 
 ## Verificações automáticas
 
-- Checkout do SHA exato, confirmação de que o repositório é privado e rejeição de acesso anônimo. `workflow_dispatch` é o único gatilho.
+- Checkout do SHA exato, reserva do Draft privado pela API e rejeição de acesso anônimo antes da compilação. A reserva começa vazia e seu ID é reutilizado após os testes. `workflow_dispatch` é o único gatilho.
 - Node fixado, dependências verificadas de `agent-deps-v1`, modelos OCR validados por hash e build C++/WinRT e Inno Setup já usados pelo Mosaico. Testes de imagem, FFmpeg, identidade, diagnóstico, avisos locais e parada exclusiva dos processos VIP durante atualização.
 - Instalação e desinstalação descartáveis, hash dos componentes instalados, origem VIP e abertura da interface inicial de seleção de janela sem console Node visível.
 - Draft privado identificado pelo SHA, pela execução e pela tentativa. Apenas `MonitorIA-VIP-Setup.exe`, `RELEASE-MANIFEST.json` e `SHA256SUMS.txt` são enviados. O workflow confirma o estado de rascunho, os digests do GitHub, a recusa anônima e o SHA-256 do EXE recuperado pela API autenticada antes de exibir o link. Cada tentativa de upload confere se o arquivo já chegou antes de solicitar novo envio. Se o GitHub deixar um registro vazio em estado `starter`, só esse registro é recuperado. O EXE é o último arquivo enviado. Um novo runner do GitHub usa um Draft separado, preservando as saídas de tentativas anteriores.
