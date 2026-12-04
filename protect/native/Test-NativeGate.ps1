@@ -27,17 +27,32 @@ try {
     $dirty = @(& git -C $PSScriptRoot status --porcelain --untracked-files=no)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -gt 0) { throw 'Validate a clean tracked checkout.' }
     Write-Host "Protect native gate | commit $commit | SDK $sdk"
+    # Independent stages: report every failed compile/test in one run.
+    # A failure still makes the entire qualification fail.
+    $failures = New-Object 'System.Collections.Generic.List[string]'
     foreach ($test in @('Test-CoreParity.ps1', 'Test-WindowsCredentialParity.ps1')) {
         Write-Host "Running $test"
-        & powershell.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot $test)
-        if ($LASTEXITCODE -ne 0) { throw "Gate failed: $test" }
+        try {
+            & powershell.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot $test)
+            if ($LASTEXITCODE -ne 0) { throw "Exit code $LASTEXITCODE" }
+            Write-Host "PASS: $test"
+        } catch {
+            $failures.Add($test)
+            Write-Host "FAIL: $test | $_"
+        }
     }
-    $project = Join-Path $PSScriptRoot 'Worker/MonitorIA.Protect.Worker.csproj'
-    & $dotnet build $project -c Release --nologo
-    if ($LASTEXITCODE -ne 0) { throw 'Worker compile failed.' }
-    $desktop = Join-Path $PSScriptRoot 'Desktop/MonitorIA.Protect.Desktop.csproj'
-    & $dotnet build $desktop -c Release --nologo
-    if ($LASTEXITCODE -ne 0) { throw 'Desktop compile failed.' }
+    foreach ($relative in @('Worker/MonitorIA.Protect.Worker.csproj', 'Desktop/MonitorIA.Protect.Desktop.csproj')) {
+        Write-Host "Building $relative"
+        try {
+            & $dotnet build (Join-Path $PSScriptRoot $relative) -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw "Exit code $LASTEXITCODE" }
+            Write-Host "PASS: $relative"
+        } catch {
+            $failures.Add($relative)
+            Write-Host "FAIL: $relative | $_"
+        }
+    }
+    if ($failures.Count -gt 0) { throw ("Native gate failed: " + ($failures -join ', ')) }
     Write-Host "PASS: core/legacy parity, synthetic Windows credentials and local IPC, worker and desktop compilation ($commit)."
     Write-Host 'Not covered: real LAN, installer, live migration, rollback, consent, lifecycle/restart, field QA.'
 } finally { Pop-Location }
