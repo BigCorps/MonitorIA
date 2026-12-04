@@ -32,7 +32,9 @@ public static class LegacyCutoverGuard
             {
                 task = ((dynamic)folder!).GetTask("MonitorIA Protect");
             }
-            catch (COMException ex) when (ex.HResult == unchecked((int)0x80070002))
+            // .NET can project ERROR_FILE_NOT_FOUND as FileNotFoundException,
+            // not just COMException. Only this exact GetTask call may accept it.
+            catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002))
             {
                 return; // ERROR_FILE_NOT_FOUND for the exact task only.
             }
