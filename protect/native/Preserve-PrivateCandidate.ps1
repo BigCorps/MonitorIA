@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][ValidateSet('reserve','preserve','approve')][
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -ne 'BigCorps/MonitorIA' -or $env:GITHUB_REF -ne 'refs/heads/feature/protect-1.1.0-native-store' -or $env:GITHUB_SHA -notmatch '^[a-f0-9]{40}$' -or -not $env:GH_TOKEN){throw 'Private manual candidate gate required.'}
 $repo=$env:GITHUB_REPOSITORY
-$tag='protect-native-1.1.0-private-qa'
+$tag='protect-native-1.1.0-private-qa-r2'
 function Invoke-Gh([string[]]$Arguments){
     $result=& gh @Arguments
     if($LASTEXITCODE -ne 0){throw 'GitHub draft operation failed; inspect private draft before retrying.'}
@@ -27,7 +27,7 @@ if($Mode -eq 'reserve'){
     # No nested quotation marks in arguments passed to gh.exe on Windows PS 5.1.
     $tags=@(Invoke-Gh @('api',"repos/$repo/releases",'--paginate','--jq','.[].tag_name'))
     if($tags -contains $tag){throw 'Private candidate draft already exists. Recover it; do not sign twice.'}
-    $null=Invoke-Gh @('release','create',$tag,'--repo',$repo,'--draft','--prerelease','--target',$env:GITHUB_SHA,'--title','Protect 1.1.0 - HOMOLOGACAO PRIVADA - NAO PUBLICAR','--notes',"Internal signed test candidate. Source $env:GITHUB_SHA. Never publish this draft. Package approval and field testing pending.")
+    $null=Invoke-Gh @('release','create',$tag,'--repo',$repo,'--draft','--prerelease','--target',$env:GITHUB_SHA,'--title','Protect 1.1.0 R2 - HOMOLOGACAO PRIVADA - NAO PUBLICAR','--notes',"Internal signed test candidate. Source $env:GITHUB_SHA. Never publish this draft. Package approval and field testing pending.")
     $draft=Read-Draft
     if(@($draft.assets).Count -ne 0){throw 'Draft is not empty.'}
     Write-Host "PASS: private draft reserved: $($draft.url)"
