@@ -56,6 +56,8 @@ Os testes de Avisos cobrem o registro de indisponibilidade e a retomada sem envi
 
 ## Compilação e teste Windows após aprovação
 
+O [fluxo privado direto](MOSAICO-WINDOWS-DISTRIBUICAO.md) é a referência para as próximas gerações. O fluxo cifrado abaixo documenta a preparação original do Gate 7.
+
 O workflow manual do Downloads deve fixar o SHA privado. Ele reutiliza o checkout com token de leitura, as dependências verificadas e a transferência da RC.6. Usar o certificado público DER do operador e confirmar seu SHA-256. O artefato cifrado contém somente o EXE não assinado e o manifesto. `scripts/receive-vip-rc7-homologation.ps1` confere SHA-256 do CMS, SHAs da fonte e do workflow, ID da execução e integridade e estado da assinatura do EXE. Pode-se extrair em outra unidade. O instalador confere espaço antes de interromper processos do VIP Mosaico.
 
 | Fase | Critério a confirmar em Windows |

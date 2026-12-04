@@ -1,0 +1,63 @@
+name: VIP Mosaico Windows · homologação interna
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vip-mosaic-windows-internal
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: >-
+      github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true &&
+      github.ref == 'refs/heads/main' && github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VIP_ORIGIN: https://vip.monitoria.cam
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify private source and release access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/stage-vip-mosaic-private-draft.sh preflight
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.21.1'
+      - name: Retrieve pinned dependencies and validate the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/get-vip-mosaic-rc1-dependencies.ps1 (Join-Path $env:RUNNER_TEMP 'vip-work/dependencies')
+      - name: Compile Windows and exercise the approved components
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $work = Join-Path $env:RUNNER_TEMP vip-work
+          npm ci --include=optional --ignore-scripts --no-audit --no-fund
+          node -e "if(process.platform!=='win32'||process.arch!=='x64') process.exit(2); require.resolve('@esbuild/win32-x64/package.json'); require.resolve('@img/sharp-win32-x64/package')"
+          ./test/vip-rc1-dependency-manifest.test.ps1 $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA
+          ./scripts/build-vip-mosaic-rc1.ps1 compile $work $env:VIP_DEPENDENCIES $env:VIP_DEPENDENCIES_SHA $env:VIP_ORIGIN
+          $env:MONITORIA_VIP_TEST_FFMPEG = Join-Path $work 'payload/tools/ffmpeg.exe'
+          $env:MONITORIA_VIP_TEST_FFPROBE = Join-Path $work 'payload/tools/ffprobe.exe'
+          node --import tsx --test test/agent-vip-mosaic.test.ts test/agent-vip-mosaic-evidence.test.ts test/vip-mosaic-fixed-capture.test.ts test/vip-mosaic-verified-capture.test.ts test/vip-mosaic-diagnostics.test.ts test/vip-mosaic-operation-notices.test.mjs
+          ./test/vip-rc6-upgrade-processes.test.ps1 (Join-Path $work 'payload/runtime/node.exe')
+      - name: Package and qualify the installed desktop
+        run: ./scripts/package-vip-mosaic-windows-homologation.ps1 (Join-Path $env:RUNNER_TEMP vip-work) $env:VIP_ORIGIN
+      - name: Stage the verified installer in a private Draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/stage-vip-mosaic-private-draft.sh stage "$RUNNER_TEMP/vip-work/release"
