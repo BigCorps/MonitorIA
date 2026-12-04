@@ -24,7 +24,7 @@ if pathlib.Path(sys.argv[0]).name == 'curl':
     url = args[-1]
     if url.startswith('https://uploads.github.com/'):
         assert args[1:3] == ['--config', '-'] and '--location' not in args
-        assert sys.stdin.read().strip() == 'header = "Authorization: Bearer fixture"'
+        assert sys.stdin.read().strip() == 'header = "Authorization: Bearer ghs_fixture.head_tail-signature"'
         name = url.split('?name=')[1]
         assert url == f'https://uploads.github.com/{api}/releases/5/assets?name={name}'
         assert draft['draft'] and not any(item['name'] == name for item in draft['assets'])
@@ -103,7 +103,7 @@ class PrivateDraftTest(unittest.TestCase):
             GITHUB_REPOSITORY='BigCorps/MonitorIA', GITHUB_EVENT_NAME='workflow_dispatch',
             GITHUB_REF='refs/heads/main', GITHUB_ACTOR='BigCorps', GITHUB_TRIGGERING_ACTOR='BigCorps',
             GITHUB_ACTIONS='true', GITHUB_SHA=sha, GITHUB_RUN_ID='5', GITHUB_RUN_ATTEMPT='1', GITHUB_STEP_SUMMARY=str(self.summary),
-            GH_TOKEN='fixture', QA_STATE=str(self.state), GITHUB_ENV=str(self.root / 'github.env'))
+            GH_TOKEN='ghs_fixture.head_tail-signature', QA_STATE=str(self.state), GITHUB_ENV=str(self.root / 'github.env'))
 
     def stage(self, case='', mode='stage', **env):
         environment = self.env | dict(QA_CASE=case) | env
@@ -127,6 +127,7 @@ class PrivateDraftTest(unittest.TestCase):
     def test_preflight_rejects_public_repo_and_reserves_an_empty_private_draft(self):
         self.assertNotEqual(self.stage('public').returncode, 0)
         self.assertNotEqual(self.stage(GITHUB_REF='refs/heads/untrusted').returncode, 0)
+        self.assertNotEqual(self.stage(GH_TOKEN='fixture\nheader = "Injected: value"').returncode, 0)
         self.assertFalse(self.state.exists())
         self.assertEqual(self.stage(mode='preflight').returncode, 0)
         self.assertEqual(json.loads(self.state.read_text())['assets'], [])

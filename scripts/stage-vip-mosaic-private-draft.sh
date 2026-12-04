@@ -21,8 +21,9 @@ assert_anonymous_denied() {
    ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_ACTOR:-} == BigCorps &&
    ${GITHUB_TRIGGERING_ACTOR:-} == BigCorps && ${GITHUB_ACTIONS:-} == true &&
    ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]*$ &&
-   ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]*$ && ${GH_TOKEN:-} =~ ^[a-zA-Z0-9_]+$ ]] ||
+   ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]*$ ]] ||
   fail 'The protected workflow in the private repository is required.'
+[[ ${GH_TOKEN:-} =~ ^[a-zA-Z0-9._~+/-]+=*$ ]] || fail 'The GitHub Actions bearer token is unavailable or malformed.'
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || fail 'Unexpected source revision.'
 metadata=$(gh api "repos/$repo")
 jq -e --arg repo "$repo" '.private and .full_name == $repo and .default_branch == "main"' <<< "$metadata" >/dev/null
