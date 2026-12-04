@@ -95,11 +95,10 @@ foreach($channel in @('site','store')){
     if(-not($rows|Where-Object{$_.fileName -eq $name})){throw "Missing setup signing record: $name"}
     foreach($row in $rows){if($row.status -ne 'Valid' -or -not $row.hasTimestamp){throw 'Invalid Inno signing record.'}}
 }
-# Do not run child test with SSL.com credentials in its environment.
+# The manual workflow preserves these verified bytes privately before runtime QA.
+# No distribution or successful runtime QA is implied by this report.
 foreach($name in $required){Remove-Item "Env:$name" -ErrorAction SilentlyContinue}
-& powershell.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-UnsignedInstallers.ps1') -BuildDirectory $signed -SignedSignerThumbprint $env:EXPECTED_SIGNER_THUMBPRINT
-if($LASTEXITCODE -ne 0){throw 'Signed candidate QA failed.'}
-$report=[ordered]@{schema=1;version='1.1.0';sourceCommit=$head;signerThumbprint=$env:EXPECTED_SIGNER_THUMBPRINT;distributionApproved=$false;syntheticQA='passed';files=@(Get-ChildItem -LiteralPath $out -File -Filter '*.exe'|Sort-Object Name|ForEach-Object{[ordered]@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})}
+$report=[ordered]@{schema=1;version='1.1.0';sourceCommit=$head;signerThumbprint=$env:EXPECTED_SIGNER_THUMBPRINT;distributionApproved=$false;syntheticQA='pending';files=@(Get-ChildItem -LiteralPath $out -File -Filter '*.exe'|Sort-Object Name|ForEach-Object{[ordered]@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})}
 if($report.files.Count -ne 2){throw 'Unexpected signed output count.'}
-$report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $signed 'SIGNED-QA.json') -Encoding UTF8
-Write-Host 'PASS: private signed candidate qualification. No distribution authorized.'
+$report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $signed 'SIGNED-CANDIDATE.json') -Encoding UTF8
+Write-Host 'PASS: signed bytes verified; preserve privately before runtime QA. No distribution authorized.'
