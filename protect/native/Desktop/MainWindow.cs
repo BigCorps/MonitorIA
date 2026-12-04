@@ -17,6 +17,8 @@ internal sealed class MainWindow : Form
     private readonly Button autoButton, disconnectButton, diagnosticButton, resetButton, demoButton, startupButton;
     private readonly ContextMenuStrip deviceMenu = new();
     private bool actionRunning;
+    private string? lastFailureStage;
+    private int? lastFailureCode;
     private readonly Label summary = new() { BackColor = Color.White, Padding = new Padding(10) };
     private readonly ListBox devices = new() { BackColor = Color.White, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 41 };
     private readonly ListBox history = new() { BackColor = Color.White, BorderStyle = BorderStyle.None };
@@ -64,8 +66,8 @@ internal sealed class MainWindow : Form
         Add(content,devices);
 
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
-        autoButton=ActionButton("Identificar automaticamente",true);autoButton.Click+=async(_,_)=>await RunActionAsync(()=>Enroll(false));
-        disconnectButton=ActionButton("Identificar por desconexão");disconnectButton.Click+=async(_,_)=>await RunActionAsync(()=>Enroll(true));
+        autoButton=ActionButton("Identificar automaticamente",true);autoButton.Click+=async(_,_)=>await RunActionAsync(()=>Enroll(false), "identify_automatic");
+        disconnectButton=ActionButton("Identificar por desconexão");disconnectButton.Click+=async(_,_)=>await RunActionAsync(()=>Enroll(true), "identify_disconnect");
         actions.Controls.Add(autoButton);actions.Controls.Add(disconnectButton);
         foreach(var entry in new[]{("Editar aparelho","edit"),("Escolher foto…","photo"),("Pausar por 1 hora","pause"),("Reativar proteção","resume"),("Remover aparelho","remove")})
         {
@@ -77,12 +79,12 @@ internal sealed class MainWindow : Form
         startButton=ActionButton("Iniciar"); startButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
             await Task.Run(DesktopActions.Start);
             MessageBox.Show(this,"Inicialização solicitada. Aguarde a confirmação do monitoramento na janela.","MonitorIA Protect");
-        });
+        }, "start");
         stopButton=ActionButton("Parar"); stopButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
             if(MessageBox.Show(this,"Ao parar, a proteção ficará indisponível e a inicialização automática será desativada. Deseja continuar?","MonitorIA Protect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             await DesktopActions.StopAsync();
             MessageBox.Show(this,"Monitoramento encerrado.","MonitorIA Protect");
-        });
+        }, "stop");
         pairButton=ActionButton("Vincular conta"); pairButton.Click+=async (_,_)=>await RunActionAsync(async()=> {
             if(DesktopActions.CanOfferAdoption())
             {
@@ -94,8 +96,8 @@ internal sealed class MainWindow : Form
             using var dialog=new PairDialog();
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             var site=await DesktopActions.PairAsync(dialog.Code);
-            MessageBox.Show(this,"Conta vinculada ao estabelecimento: "+site+". Agora você pode iniciar o monitoramento.","MonitorIA Protect");
-        });
+            MessageBox.Show(this,"Conta vinculada ao estabelecimento: "+site+". Identifique seus aparelhos antes de iniciar a proteção.","MonitorIA Protect");
+        }, "pair");
         actions.Controls.Add(startButton); actions.Controls.Add(stopButton); actions.Controls.Add(pairButton);
         diagnosticButton=ActionButton("▤",accessible:"Salvar diagnóstico para suporte");
         diagnosticButton.Click+=async(_,_)=>await RunActionAsync(SaveDiagnostic);
@@ -182,9 +184,13 @@ internal sealed class MainWindow : Form
         var canAdopt=DesktopActions.CanOfferAdoption();
         pairButton.Enabled=canAdopt||DesktopActions.CanOfferFirstPair();
         pairButton.Text=canAdopt?"Atualizar vínculo existente":"Vincular conta";
-        startButton.Enabled=stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=resetButton.Enabled=DesktopActions.HasAdoption();
+        var adopted=DesktopActions.HasAdoption();
+        var active=data.Summary.StartsWith("Proteção ativa",StringComparison.Ordinal);
+        if(adopted)pairButton.Text="Conta vinculada";
+        startButton.Enabled=adopted&&!active&&data.Devices.Count>0;
+        stopButton.Enabled=autoButton.Enabled=disconnectButton.Enabled=resetButton.Enabled=adopted;
         tooltips.SetToolTip(pairButton,canAdopt?"Preservar vínculo e aparelhos da versão anterior":pairButton.Enabled?"Vincular uma instalação nova":"Vínculo existente ou atualização pendente");
-        tooltips.SetToolTip(startButton,"Iniciar monitoramento nesta sessão do Windows");
+        tooltips.SetToolTip(startButton,data.Devices.Count==0?"Identifique os aparelhos antes de iniciar":active?"Proteção já ativa":"Iniciar monitoramento nesta sessão do Windows");
         tooltips.SetToolTip(stopButton,"Parar o monitoramento");
         UpdateDemo();
         startupButton.Enabled=DesktopActions.HasAdoption();
@@ -214,24 +220,42 @@ internal sealed class MainWindow : Form
         dialog.ShowDialog(this);
         return Task.CompletedTask;
     }
-    private async Task RunActionAsync(Func<Task> action)
+    private async Task RunActionAsync(Func<Task> action,string operation="other")
     {
         if(preview||actionRunning)return;
         actionRunning=true;UpdateActions();
         try { await action(); }
         catch(PairingStageFailure ex)
         {
+            lastFailureStage="pair";lastFailureCode=ex.InnerException?.HResult??ex.HResult;
             MessageBox.Show(this, "Não foi possível vincular a conta.\n\nEtapa: " + ex.Stage +
                 "\nCódigo de diagnóstico: " + ex.SafeCode +
                 "\n\nConfira o estado na Central Protect antes de tentar novamente.",
                 "MonitorIA Protect", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-        catch(OperationCanceledException) { MessageBox.Show(this,"A proteção está processando uma atualização. Tente novamente em instantes.","MonitorIA Protect"); }
-        catch(Exception) { MessageBox.Show(this,"Não foi possível concluir a operação. Confira o vínculo e o estado da proteção na Central Protect. Se o código já foi utilizado, verifique a instalação antes de vincular novamente.","MonitorIA Protect"); }
+        catch(OperationCanceledException ex)
+        {
+            lastFailureStage=operation;lastFailureCode=ex.HResult;
+            MessageBox.Show(this,"A operação foi cancelada ou excedeu o tempo de resposta. Tente novamente.","MonitorIA Protect");
+        }
+        catch(Exception ex)
+        {
+            lastFailureStage=operation;lastFailureCode=ex.HResult;
+            var label=operation switch{"identify_automatic" or "identify_disconnect"=>"Identificação de aparelhos","start"=>"Iniciar proteção","stop"=>"Parar proteção",_=>"Configuração do Protect"};
+            var hint=ex is IOException&&ex.HResult==unchecked((int)0x80070020)
+                ?"O monitoramento ou outra operação ainda está usando os arquivos. Pare a proteção antes de continuar."
+                :"Salve o diagnóstico para o suporte. Não é necessário vincular a conta novamente.";
+            MessageBox.Show(this,label+" não concluída.\n"+hint+"\nCódigo: 0x"+unchecked((uint)ex.HResult).ToString("X8"),"MonitorIA Protect");
+        }
         finally { actionRunning=false; if(!IsDisposed)RefreshView(); }
     }
     private Task Enroll(bool disconnect)
     {
+        if(data.Summary.StartsWith("Proteção ativa",StringComparison.Ordinal))
+        {
+            MessageBox.Show(this,"Para identificar novos aparelhos, clique em Parar e aguarde a confirmação. Depois volte a Identificar.","Identificar aparelhos");
+            return Task.CompletedTask;
+        }
         using var owner=DesktopActions.OpenMaintenance();
         using var dialog=new EnrollmentDialog(owner,disconnect);
         if(dialog.ShowDialog(this)==DialogResult.OK)
@@ -296,7 +320,7 @@ internal sealed class MainWindow : Form
             current.Summary.StartsWith("Aguardando ativação",StringComparison.Ordinal)?"setup":"unavailable";
         var report=MonitorIA.Protect.Core.SupportDiagnostic.Create(status,
             current.Devices.Select((d,i)=>new MonitorIA.Protect.Core.DiagnosticDevice(i+1,d.State,d.LastDetection)),
-            current.Events.Select(e=>new MonitorIA.Protect.Core.DiagnosticEvent(e.At,e.Kind)),DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            current.Events.Select(e=>new MonitorIA.Protect.Core.DiagnosticEvent(e.At,e.Kind)),DateTimeOffset.UtcNow.ToUnixTimeSeconds(),lastFailureStage,lastFailureCode);
         await File.WriteAllBytesAsync(dialog.FileName,report);
         MessageBox.Show(this,"Diagnóstico salvo.","MonitorIA Protect");
     }
