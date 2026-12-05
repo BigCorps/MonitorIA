@@ -25,6 +25,9 @@ if(!bytes||hash(bytes)!==expected){
  if(hash(bytes)!==expected)throw Error("PDV decoder SHA-256 mismatch");
  await writeFile(target+".tmp",bytes);await rename(target+".tmp",target);
 }
+const runtime=resolve("runtime-assets/pdv");
+await mkdir(runtime,{recursive:true});
+await writeFile(resolve(runtime,"ffmpeg.gz"),bytes);
 const raw=gunzipSync(bytes,{maxOutputLength:85*1024*1024});
 if(hash(raw)!==decoded)throw Error("PDV decoder executable SHA-256 mismatch");
 const check=resolve(root,"ffmpeg-check");
