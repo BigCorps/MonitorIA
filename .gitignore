@@ -36,3 +36,6 @@ twa/*.keystore.md5
 *.tsbuildinfo
 __pycache__/
 *.py[cod]
+
+# Generated private server decoder (never committed or published as public assets)
+/runtime-assets/pdv/

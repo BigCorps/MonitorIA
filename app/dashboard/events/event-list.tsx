@@ -135,7 +135,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
     <Link href={href} prefetch={false} className={styles.card}
       aria-label={`Ver detalhes da venda no PDV de ${formatMonitoringDateTime(sale.receivedAt,timezone)}`}
       data-source="pdv-legal">
-      <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null}/>
+      <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null} videoReady={visual?.videoStatus==="ready"}/>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
@@ -159,7 +159,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
             <span>{countLabel(sale.cancelledUnits,"unidade cancelada","unidades canceladas")} no caixa</span>
           ):null}
           <span data-state={visual?.image?"processing":"pending"}>
-            {visual?.image?"Imagens da câmera disponíveis":"Aguardando imagens da câmera"}
+            {visual?.image?"Imagens da câmera disponíveis":visual?.videoStatus==="ready"?"Vídeo recebido · preparando imagens":"Aguardando imagens da câmera"}
           </span>
           {visual?.videoStatus==="ready"?<span>Vídeo da venda disponível</span>:
             visual?.videoStatus==="incomplete"?<span data-state="pending">Vídeo incompleto</span>:

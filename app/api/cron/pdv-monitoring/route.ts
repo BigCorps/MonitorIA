@@ -31,6 +31,9 @@ export async function GET(request:NextRequest) {
     return NextResponse.json({status:"off"},{headers:{"Cache-Control":"no-store"}});
   try{
     const result=await runPdvMonitoringCycle();
+    // Reconcile media before running the visual worker so newly restored sequences
+    // are admitted to the existing fiscal analysis queue immediately.
+    const clips=await reconcilePdvSaleClipRequests();
     // Android temporal pilot is OFF independently of the production fiscal flow.
     let temporalStatus="off", reconciliationStatus="off";
     if(process.env.PDV_TEMPORAL_API_ENABLED==='true'){
@@ -39,7 +42,6 @@ export async function GET(request:NextRequest) {
       temporalStatus=temporal.status;
       reconciliationStatus=reconciliation.status;
     }
-    const clips=await reconcilePdvSaleClipRequests();
     const receipts=await snapshotPdvSaleAnalysis();
     const counterReview=await runPdvCounterReviewCycle().catch(()=>({status:"unavailable"}));
     return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,counterReviewStatus:counterReview.status,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted},
