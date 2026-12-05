@@ -46,8 +46,6 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
   .eq("status","ready").eq("content_sha256",row.content_sha256).eq("next_attempt_at",row.next_attempt_at)
   .lte("next_attempt_at",new Date(now).toISOString()).gt("expires_at",new Date(now).toISOString()).select("id").maybeSingle();
  if(claimed.error||!claimed.data)return false;
- const scoped=()=>db.from("pdv_sale_clips").update({updated_at:new Date().toISOString()})
-  .eq("organization_id",row.organization_id).eq("id",row.id).eq("agent_id",row.agent_id).eq("status","ready").eq("content_sha256",row.content_sha256).eq("next_attempt_at",lockUntil);
  const base=row.organization_id+"/"+row.camera_id+"/"+row.id;
  try{
   // Reuse a session already durably accepted even when the Agent missed ACK.
