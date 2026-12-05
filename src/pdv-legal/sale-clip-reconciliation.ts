@@ -120,7 +120,7 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
     .in("agent_id",[...new Set(androidBindings.map(b=>b.agentId))]).in("camera_id",[...new Set(androidBindings.map(b=>b.cameraId))])
     .gte("requested_start_at",new Date(now-24*3600_000).toISOString()).gt("expires_at",nowIso).lte("next_attempt_at",new Date().toISOString())
     .or("preview_sha256.is.null,visual_submitted.eq.false")
-    .order("requested_start_at",{ascending:true}).limit(12);
+    .order("requested_start_at",{ascending:false}).limit(12);
    for(const row of ready.error?[]:ready.data??[]){
     if(!androidBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
     await completeRecoveredPdvEvidence(admin,row as ReadyRecoveryRow);
