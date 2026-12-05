@@ -125,15 +125,22 @@ internal class PdvSaleVideoWorker(private val root:File,
             stage="sale_upload_preview"
             onStage(stage)
             if(!keepWorking())return "paused"
-            val thumbnail=client.uploadSigned(job.getString("previewSignedUrl"),preview,"image/jpeg",
-                FiscalMediaWorkPolicy.mandatoryUploadTimeoutMs(claimedAt,nowMs(),true),keepWorking)
+            // Keep the original MP4 and continue the exact fiscal visual
+            // sequence even if the separate small JPEG transport fails.
+            // Cancellation and authorization still stop the worker.
+            val thumbnail=try {
+                client.uploadSigned(job.getString("previewSignedUrl"),preview,"image/jpeg",
+                    FiscalMediaWorkPolicy.mandatoryUploadTimeoutMs(claimedAt,nowMs(),true).coerceAtMost(22_000L),keepWorking)
+            } catch(e:SecurityException){throw e}
+              catch(e:VideoWorkPaused){throw e}
+              catch(_:Exception){if(!keepWorking())return "paused";null}
             val ackBy=claimedAt+FiscalMediaWorkPolicy.CLAIM_LEASE_MS-FiscalMediaWorkPolicy.ACK_RESERVE_MS
             val ack=FiscalAckDeadline(ackBy-nowMs()) { visualSubmitted->
                 client.completeVideo(
                     "/api/agent/pdv/sale-clips/$requestId/complete",
                     JSONObject().put("claimToken",token).put("status","ready")
                         .put("byteSize",uploaded.first).put("contentSha256",uploaded.second)
-                        .put("previewByteSize",thumbnail.first).put("previewSha256",thumbnail.second)
+                        .put("previewByteSize",thumbnail?.first?:0L).put("previewSha256",thumbnail?.second?:JSONObject.NULL)
                         .put("actualDurationSeconds",actual).put("visualSubmitted",visualSubmitted)
                         .put("errorCode",JSONObject.NULL)
                 )
