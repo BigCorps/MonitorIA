@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  outputFileTracingIncludes: {
+    "/api/cron/pdv-monitoring": ["./node_modules/.cache/monitoria-pdv-decoder/ffmpeg.gz"],
+  },
   reactStrictMode: true,
   async headers() {
     return [
