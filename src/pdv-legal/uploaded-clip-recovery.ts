@@ -12,7 +12,7 @@ const videoBucket="pdv-sale-clips",previewBucket="pdv-sale-frames";
 
 /** Read private bytes through a short-lived signed URL. The URL is never
  * returned, logged or accepted from an Agent. Bound reads and reject redirects. */
-async function readObject(db:SupabaseClient,bucket:string,path:string,max:number,expectedMime:string){
+export async function readObject(db:SupabaseClient,bucket:string,path:string,max:number,expectedMime:string){
  const store=db.storage.from(bucket);
  const info=await store.info(path);
  if(info.error||!info.data)return null;
