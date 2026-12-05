@@ -32,7 +32,7 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
   const count=Math.max(4,Math.min(24,Math.ceil(requestedMs/1500)));
   const interval=(actualSeconds/(count+1)).toFixed(6);
   const filter="select=if(isnan(prev_selected_t)\\,gte(t\\,"+interval+")\\,gte(t-prev_selected_t\\,"+interval+")),scale=w='min(960,iw)':h=-2,showinfo";
-  const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C"},cwd:root});
+  const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"utf8",cwd:root});
   const files=(await readdir(root)).filter(x=>/^frame-\d{3}\.jpg$/.test(x)).sort();
   const times=[...stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Number(m[1]));
   if(files.length<2||files.length>count||times.length!==files.length)throw Error("pdv_recovery_frame_count");
