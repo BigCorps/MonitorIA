@@ -1,6 +1,7 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {validAndroidAuthorization} from "@/src/lib/android-agent-policy";
+import {completeRecoveredPdvEvidence,type ReadyRecoveryRow} from "./recovered-sale-evidence";
 import {recoverPdvUploadedClip,type UploadedClipRow} from "./uploaded-clip-recovery";
 import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS,type PdvClipBinding} from "./sale-clip-plan";
@@ -110,6 +111,20 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
     if(recovered>=2)break;
     if(!androidBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
     if(await recoverPdvUploadedClip(admin,row as UploadedClipRow))recovered++;
+   }
+   // Recover missing evidence even when the MP4 was previously marked ready.
+   // Keep work bounded: one decode per minute, independent of device capture.
+   const ready=await admin.from("pdv_sale_clips")
+    .select("id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at")
+    .eq("organization_id",org).eq("status","ready")
+    .in("agent_id",[...new Set(androidBindings.map(b=>b.agentId))]).in("camera_id",[...new Set(androidBindings.map(b=>b.cameraId))])
+    .gte("requested_start_at",new Date(now-24*3600_000).toISOString()).gt("expires_at",nowIso).lte("next_attempt_at",new Date().toISOString())
+    .or("preview_sha256.is.null,visual_submitted.eq.false")
+    .order("requested_start_at",{ascending:true}).limit(12);
+   for(const row of ready.error?[]:ready.data??[]){
+    if(!androidBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
+    await completeRecoveredPdvEvidence(admin,row as ReadyRecoveryRow);
+    break;
    }
   }
   return {status:"ok",planned:rows.length,inserted};
