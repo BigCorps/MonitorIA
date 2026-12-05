@@ -1,0 +1,62 @@
+import {createHash} from "node:crypto";
+import {execFile} from "node:child_process";
+import {mkdtemp,readFile,writeFile,readdir,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {promisify} from "node:util";
+import {gunzipSync} from "node:zlib";
+import sharp from "sharp";
+
+const exec=promisify(execFile);
+const sha=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
+const compressedSha="bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa";
+const executableSha="e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99";
+export type RecoveredVideoFrame=Readonly<{offsetMs:number;bytes:Buffer}>;
+
+/** Use actual decoded frames, not a synthetic cover or frames borrowed from
+ * another sale. Source timing is explicitly unverified, as on Android.
+ * All input and output stays in private temporary storage; no shell/network. */
+export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number):Promise<RecoveredVideoFrame[]>{
+ if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<=0||actualSeconds>200||!Number.isInteger(requestedMs)||requestedMs<1000||requestedMs>180000)throw Error("pdv_recovery_video_bounds");
+ const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-"));
+ try{
+  const compressed=await readFile(resolve("node_modules/.cache/monitoria-pdv-decoder/ffmpeg.gz"));
+  if(compressed.length>40*1024*1024||sha(compressed)!==compressedSha)throw Error("pdv_recovery_decoder_integrity");
+  const binary=gunzipSync(compressed,{maxOutputLength:85*1024*1024});
+  if(sha(binary)!==executableSha)throw Error("pdv_recovery_decoder_integrity");
+  const exe=join(root,"ffmpeg"),input=join(root,"input.mp4");
+  await writeFile(exe,binary,{mode:0o700});await writeFile(input,video,{mode:0o600});
+  // Keep the same effective AI ceiling (24 frames) and 3 higher-quality
+  // representative images. Use actual source frames and record their PTS,
+  // rather than asking fps filters to duplicate missing frames.
+  const count=Math.max(4,Math.min(24,Math.ceil(requestedMs/1500)));
+  const interval=(actualSeconds/(count+1)).toFixed(6);
+  const filter="select=if(isnan(prev_selected_t)\\,gte(t\\,"+interval+")\\,gte(t-prev_selected_t\\,"+interval+")),scale=w='min(960,iw)':h=-2,showinfo";
+  const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C"},cwd:root});
+  const files=(await readdir(root)).filter(x=>/^frame-\d{3}\.jpg$/.test(x)).sort();
+  const times=[...stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Number(m[1]));
+  if(files.length<2||files.length>count||times.length!==files.length)throw Error("pdv_recovery_frame_count");
+  const result:RecoveredVideoFrame[]=[];
+  for(let i=0;i<files.length;i++){
+   const t=times[i]!;
+   if(!Number.isFinite(t)||t<0||t>actualSeconds+0.2)throw Error("pdv_recovery_frame_time");
+   const offsetMs=Math.min(requestedMs,Math.max(0,Math.round(t/actualSeconds*requestedMs)));
+   if(result.length&&offsetMs<=result[result.length-1]!.offsetMs)throw Error("pdv_recovery_frame_order");
+   const raw=await readFile(join(root,files[i]!));
+   if(raw.length>2*1024*1024)throw Error("pdv_recovery_frame_size");
+   const gallery=i===0||i===Math.floor((files.length-1)/2)||i===files.length-1;
+   const cap=(gallery?80:36)*1024;
+   let jpeg:Buffer|null=null;
+   for(const width of gallery?[960,768,640,480]:[640,512,384,256]){
+    for(const quality of [82,68,54,40]){
+     const bytes=await sharp(raw,{limitInputPixels:4194304,failOn:"warning"}).resize({width,withoutEnlargement:true}).jpeg({quality}).toBuffer();
+     if(bytes.length>=1024&&bytes.length<=cap){jpeg=bytes;break;}
+    }
+    if(jpeg)break;
+   }
+   if(!jpeg)throw Error("pdv_recovery_frame_budget");
+   result.push({offsetMs,bytes:jpeg});
+  }
+  return result;
+ }finally{await rm(root,{recursive:true,force:true});}
+}
