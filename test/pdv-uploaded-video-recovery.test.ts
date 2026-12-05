@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {inspectPdvUploadedVideo} from "../src/pdv-legal/uploaded-video-integrity";
+import {readFileSync} from "node:fs";
+const word=(...values:number[])=>{const b=Buffer.alloc(values.length*4);values.forEach((v,i)=>b.writeUInt32BE(v,i*4));return b;};
+const box=(type:string,...parts:Buffer[])=>{const b=Buffer.concat(parts);return Buffer.concat([word(b.length+8),Buffer.from(type),b]);};
+function fixture({duration=90,offset=0,sampleBytes=12000,codec="avc1",timedSamples=2}={}){
+ const ftyp=box("ftyp",Buffer.from("isom"),word(0)),payload=Buffer.alloc(24000,3);
+ const mdat=box("mdat",payload);
+ const timing=word(0,0,0,1000,duration*1000);
+ const stbl=box("stbl",box("stsd",word(0,1,16),Buffer.from(codec),word(0,0)),
+  box("stsz",word(0,sampleBytes,2)),box("stts",word(0,1,timedSamples,duration*500)),
+  box("stco",word(0,1,ftyp.length+8+offset)),box("stsc",word(0,1,1,2,1)));
+ return Buffer.concat([ftyp,mdat,box("moov",box("mvhd",timing),box("trak",box("mdia",box("mdhd",timing),box("hdlr",word(0,0),Buffer.from("vide")),box("minf",stbl))))]);
+}
+test("independently validates uploaded MP4 length, video samples, timing and hash",()=>{
+ const file=fixture();const verified=inspectPdvUploadedVideo(file,90);
+ assert.equal(verified?.actualDurationSeconds,90);assert.equal(verified?.byteSize,file.length);assert.match(verified?.contentSha256??"",/^[a-f0-9]{64}$/);
+});
+test("rejects incomplete, wrong duration or out-of-media sample data",()=>{
+ for(const bad of [fixture({duration:70}),fixture({duration:120}),fixture({offset:1}),fixture({sampleBytes:12001}),fixture({codec:"mp4a"}),fixture({timedSamples:1}),fixture().subarray(0,-1)])assert.equal(inspectPdvUploadedVideo(bad,90),null);
+});
+test("recovery is scoped, uses actual bytes and does not require a thumbnail or fabricate analysis",()=>{
+ const recovery=readFileSync("src/pdv-legal/uploaded-clip-recovery.ts","utf8");
+ assert.match(recovery,/inspectPdvUploadedVideo\(data,expected\)/);
+ assert.match(recovery,/preview_byte_size:null,preview_sha256:null/);
+ assert.match(recovery,/\.eq\("attempts",row.attempts\)\.eq\("updated_at",row.updated_at\)/);
+ assert.match(recovery,/row.status==="claimed"&&Date.parse\(row.lease_expires_at/);
+ const cron=readFileSync("src/pdv-legal/sale-clip-reconciliation.ts","utf8");
+ assert.match(cron,/b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id/);
+ assert.match(cron,/recoverPdvUploadedClip\(admin,row as UploadedClipRow\)/);
+});

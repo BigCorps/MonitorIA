@@ -3,6 +3,7 @@ import {z} from "zod";
 import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {PDV_NORMAL_CLIP_ATTEMPTS,pdvClipRetryDelayMs} from "@/src/pdv-legal/sale-clip-recovery";
+import {recoverPdvUploadedClip,type UploadedClipRow} from "@/src/pdv-legal/uploaded-clip-recovery";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 
 export const runtime="nodejs";
@@ -31,7 +32,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
  const v=parsed.data,admin=createAdminClient();
  try{
   const found=await admin.from("pdv_sale_clips")
-    .select("id,status,organization_id,camera_id,zone_id,branch_code,terminal_id,agent_id,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at")
+    .select("id,status,organization_id,camera_id,zone_id,branch_code,terminal_id,agent_id,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at,updated_at,expires_at")
     .eq("id",requestId).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).maybeSingle();
   if(found.error||!found.data)return response({ok:false,error:"not_found"},404);
   const row=found.data;
@@ -78,6 +79,11 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
     if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
     return response({ok:true,status:"ready"});
   }
+  // Android has already uploaded the MP4 when preview delivery fails.
+  // Validate actual bytes and acknowledge the video independently; never
+  // bypass the live claim or accept a guessed duration or checksum.
+  if(agent.androidMode==="pdv"&&v.errorCode==="video_preview_upload_failed"&&await recoverPdvUploadedClip(admin,row as UploadedClipRow,v.claimToken))
+    return response({ok:true,status:"ready"});
   const attempts=Number(row.attempts),unavailable=attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
   const errorCode=v.errorCode??"agent_capture_failed";
   const completed=await admin.from("pdv_sale_clips").update({
