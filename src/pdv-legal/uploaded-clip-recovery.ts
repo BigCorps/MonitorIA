@@ -18,7 +18,7 @@ async function readObject(db:SupabaseClient,bucket:string,path:string,max:number
  if(info.error||!info.data)return null;
  const size=Number(info.data.size);
  if(!Number.isSafeInteger(size)||size<=0||size>max||String(info.data.contentType??"").split(";")[0]!==expectedMime)return null;
- const fingerprint=(v:unknown)=>JSON.stringify(v);
+ const fingerprint=(v:unknown)=>JSON.stringify(v, (key,value)=>["lastAccessedAt","last_accessed_at","lastAccessed","last_accessed"].includes(key)?undefined:value);
  const before=fingerprint(info.data);
  const signed=await store.createSignedUrl(path,60);
  if(signed.error||!signed.data?.signedUrl)return null;
