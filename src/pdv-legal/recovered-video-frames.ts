@@ -20,7 +20,7 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
  if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<=0||actualSeconds>200||!Number.isInteger(requestedMs)||requestedMs<1000||requestedMs>180000)throw Error("pdv_recovery_video_bounds");
  const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-"));
  try{
-  const compressed=await readFile(resolve("node_modules/.cache/monitoria-pdv-decoder/ffmpeg.gz"));
+  const compressed=await readFile(resolve("runtime-assets/pdv/ffmpeg.gz"));
   if(compressed.length>40*1024*1024||sha(compressed)!==compressedSha)throw Error("pdv_recovery_decoder_integrity");
   const binary=gunzipSync(compressed,{maxOutputLength:85*1024*1024});
   if(sha(binary)!==executableSha)throw Error("pdv_recovery_decoder_integrity");
