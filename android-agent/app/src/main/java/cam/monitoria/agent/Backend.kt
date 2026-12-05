@@ -180,9 +180,38 @@ class Backend(private val identity:JSONObject):AgentTransport {
         val request=Request.Builder().url(url).put(form).header("x-upsert","true").build()
         checkUploadAllowed()
         val remainingMs=(deadline-SystemClock.elapsedRealtime()).coerceAtLeast(1)
-        val videoClient=client.newBuilder().callTimeout(remainingMs,TimeUnit.MILLISECONDS)
-            .writeTimeout(remainingMs,TimeUnit.MILLISECONDS).readTimeout(40,TimeUnit.SECONDS).build()
-        execute(videoClient.newCall(request)) {require(it.isSuccessful){"signed_upload_failed"}}
+        // JPEG follows a successful MP4 PUT. Never reuse that connection
+        // for the thumbnail: a stale pooled HTTP/2 stream must not stall
+        // the next sale or consume the remaining fiscal claim.
+        if(mime=="image/jpeg" && BuildConfig.PDV_CHANNEL){
+            var sent=false
+            for(attempt in 0..1){
+                checkUploadAllowed()
+                val budget=(deadline-SystemClock.elapsedRealtime()).coerceAtMost(10_000L)
+                if(budget<=0L)break
+                val isolated=client.newBuilder()
+                    .connectionPool(okhttp3.ConnectionPool(0,1,TimeUnit.SECONDS))
+                    .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+                    .connectTimeout(budget,TimeUnit.MILLISECONDS)
+                    .callTimeout(budget,TimeUnit.MILLISECONDS)
+                    .writeTimeout(budget,TimeUnit.MILLISECONDS)
+                    .readTimeout(budget,TimeUnit.MILLISECONDS).build()
+                try{
+                    val status=execute(isolated.newCall(request)){it.code}
+                    if(status in 200..299){sent=true;break}
+                    if(status!=429 && status !in 500..599)break
+                }catch(e:java.io.IOException){
+                    // An offline/generation change is not a retry permission.
+                    checkUploadAllowed()
+                    if(attempt==1)throw e
+                }finally{isolated.connectionPool.evictAll()}
+            }
+            check(sent){"signed_preview_upload_failed"}
+        }else{
+            val videoClient=client.newBuilder().callTimeout(remainingMs,TimeUnit.MILLISECONDS)
+                .writeTimeout(remainingMs,TimeUnit.MILLISECONDS).readTimeout(40,TimeUnit.SECONDS).build()
+            execute(videoClient.newCall(request)) {require(it.isSuccessful){"signed_upload_failed"}}
+        }
         require(file.length()==length){"video_file_changed_during_upload"}
         return length to sha
     }
