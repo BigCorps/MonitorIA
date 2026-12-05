@@ -4,9 +4,22 @@
 #define NOMINMAX
 #include <windows.h>
 #include "wgc-interop.h"
+#include "capture-policy.h"
 #include <coroutine>
 
 static_assert(__cplusplus >= 202002L, "The VIP preview requires standard C++20 coroutines");
+static_assert([] {
+    vip_wgc::FrameStreamProbe stream;
+    constexpr auto gap = vip_wgc::frame_stream_gap_ms;
+    if (stream.due(gap)) return false;
+    stream.observe(gap);
+    if (stream.due(2 * gap - 1) || !stream.due(2 * gap)) return false;
+    stream.observe(2 * gap + 1); // A single frame does not rearm the probe.
+    if (stream.due(4 * gap)) return false;
+    stream.observe(4 * gap);
+    stream.observe(4 * gap + 1); // Normal frame flow resumes.
+    return stream.due(5 * gap + 1);
+}());
 
 ::winrt::Windows::Foundation::IAsyncAction probe_coroutine() {
     co_return;

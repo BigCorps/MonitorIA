@@ -97,8 +97,13 @@ function source() {
       header.writeBigUInt64LE(BigInt(Date.now()), 16);
       child.stdout.write(Buffer.concat([header, data]));
     },
-    interrupt(temporary: boolean) {
+    interrupt(temporary: boolean, reason?: number) {
       revoked = sequence;
+      if (reason) {
+        const notice = Buffer.alloc(8);
+        notice.writeUInt32LE(reason, 4);
+        child.stderr.write(notice);
+      }
       child.stdout.write(Buffer.concat([Buffer.from(temporary ? "MVP4" : "MVP1"), Buffer.alloc(8)]));
     },
   };
@@ -515,11 +520,13 @@ test(gate4 ? "Gate 4 browser gestures, signed revision application and native-gr
       assert.equal((await attempt({ ...template, id: randomUUID(), source: randomUUID(), capturedAtMs: Date.now() })).status, 403);
 
       clearInterval(feeder);
-      capture.interrupt(true);
+      const authorizedGeneration = capture.capture.state().generation;
+      capture.interrupt(true, 7);
       const gap = await eventually(async () => {
         const state = await status();
-        return state.connected && state.diagnostic.captureIssue === "capture_interrupted" && state;
+        return state.connected && state.diagnostic.captureIssue === "capture_frame_gap" && state;
       }, "heartbeat diagnoses interruption with no fresh image");
+      assert.equal(capture.capture.state().generation, authorizedGeneration);
       approvals.requestedRevision = randomUUID();
       const denied = await client.checkOperationalStartup(randomUUID(), approvals.requestedRevision);
       assert.deepEqual(denied, { authorization: "unavailable", issue: "authorization_denied" });
@@ -542,6 +549,7 @@ test(gate4 ? "Gate 4 browser gestures, signed revision application and native-gr
         return state.diagnostic.capture === "available" && state.diagnostic.recovery && state;
       }, "automatic HTTP and capture recovery");
       assert.equal(runtime.state().paired, true);
+      assert.equal(capture.capture.state().generation, authorizedGeneration);
       assert.ok(recovered.diagnostic.framesReceived > gap.diagnostic.framesReceived);
       assert.ok(recovered.diagnostic.lastInterruptionAtMs);
       assert.ok(recovered.lastRecoveryAt);

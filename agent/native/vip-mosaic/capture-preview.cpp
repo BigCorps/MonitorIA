@@ -52,6 +52,7 @@ UINT vendor_id{}, device_id{};
 std::uint64_t pending_since{}, pending_frame_timestamp{}, restart_at{}, capture_started{};
 std::uint64_t frames_seen{}, frames_shown{}, frames_skipped{}, resizes{};
 vip_wgc::RetryPolicy recovery;
+vip_wgc::FrameStreamProbe frame_stream;
 vip_wgc::EditorStream editor_stream;
 wchar_t const* last_failure_stage = L"nenhuma";
 HRESULT last_result = S_OK, last_device_result = S_OK;
@@ -219,6 +220,7 @@ void StartCapture(HWND hwnd) {
     StopCapture(L"Selecione uma janela e autorize a prévia local.");
     if (!session_available || !IsCandidate(hwnd)) return;
     recovery = {};
+    frame_stream = {};
     transient_surface_errors = 0;
     expected = received = {};
     frames_seen = frames_shown = frames_skipped = resizes = 0;
@@ -381,6 +383,7 @@ void PollCapture() {
             pixel_width = expected.Width;
             pixel_height = expected.Height;
             ++frames_shown;
+            if (pending_frame_timestamp) frame_stream.observe(now);
             // The editor pipe is optional. Its allocation must not affect
             // the existing approved preview or trigger graphics recovery.
             try { editor_stream.Offer(pixels, pixel_width, pixel_height, now, pending_frame_timestamp); } catch (...) {}
@@ -428,6 +431,16 @@ void PollCapture() {
             Recover(L"first_frame.timeout", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         } else if (FAILED(device->GetDeviceRemovedReason())) {
             Recover(L"device.removed", device->GetDeviceRemovedReason());
+        } else if (first_frame && frame_stream.due(now)) {
+            // Keep the capture item and its consent. Only fresh, authorized
+            // frames from the recreated pool may resume the preview.
+            stage = L"frame_stream.Recreate";
+            RecordFailure(L"frame_stream.waiting", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+            editor_stream.ReportInterruption(7);
+            staging = nullptr;
+            ClearPreview(true);
+            pool.Recreate(projected_device, ProjectedPixelFormat::B8G8R8A8UIntNormalized, 2, expected);
+            SetWindowTextW(status_label, L"Aguardando uma imagem atual da janela autorizada…");
         }
     } catch (const ::winrt::hresult_error& error) {
         // A single incomplete surface can arrive during DWM or DPI changes.

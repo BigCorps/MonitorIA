@@ -47,6 +47,7 @@ export function MosaicOnboarding({ organization, initial, issueCodeAction }: {
   const captureHelp = !online ? "Aguardando o aplicativo se conectar novamente. O pareamento já está salvo."
     : captureIssue === "window_minimized" ? "Restaure a janela das câmeras. Ela pode ficar atrás de outros aplicativos."
     : captureIssue === "session_locked" ? "Desbloqueie o Windows e autorize novamente a janela das câmeras."
+    : captureIssue === "capture_frame_gap" ? "A captura está interrompida. Estamos aguardando uma imagem atual da janela autorizada."
     : "Abra a janela das câmeras e confira se ela continua autorizada no aplicativo.";
   const validCode = !installation && code?.code && code.expiresAt && Date.parse(code.expiresAt) > Date.now() ? code.code : "";
   const step = editing === "selection" ? 2 : editing === "names" && draft ? 3 :

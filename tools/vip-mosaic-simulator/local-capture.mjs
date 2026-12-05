@@ -263,8 +263,8 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
               revoke();
             } else if (id === 0 && (sequence === 1 || sequence === 2)) {
               gpu = sequence === 1 ? "hardware" : "warp";
-            } else if (id === 0 && sequence >= 3 && sequence <= 6) {
-              nativeReason = ["window_minimized","session_locked","window_closed","geometry_changed"][sequence-3];
+            } else if (id === 0 && sequence >= 3 && sequence <= 7) {
+              nativeReason = ["window_minimized","session_locked","window_closed","geometry_changed","capture_frame_gap"][sequence-3];
               interrupted(nativeReason);
             } else {
               const checkpoint = checkpoints.get(id);
@@ -277,7 +277,7 @@ export function createMosaicLocalCapture(executable, environment, launch = spawn
         watchdog = setInterval(() => {
           if (capture !== process) return;
           if (performance.now() - lastPacketAt > 30_000) stop("capture_timeout");
-          else if (frame && !ready()) pause();
+          else if (frame && !ready()) pause("capture_frame_gap");
         }, 1_000);
         watchdog.unref();
         process.once("close", () => {

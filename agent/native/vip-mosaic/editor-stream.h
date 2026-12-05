@@ -88,7 +88,7 @@ public:
     }
 
     void ReportInterruption(std::uint32_t reason) {
-        if (!control_ || reason < 3 || reason > 6) return;
+        if (!control_ || reason < 3 || reason > 7) return;
         const std::uint32_t notice[]{0, reason};
         if (!WriteAll(control_, notice, sizeof(notice))) control_ = nullptr;
     }
