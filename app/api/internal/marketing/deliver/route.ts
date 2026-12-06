@@ -18,10 +18,11 @@ function authorized(request: Request) {
 async function deliver(request: Request, protectOnly: boolean) {
   if (!authorized(request)) return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
   // Não permite que um Preview escreva na fila de produção.
-  if (process.env.VERCEL_ENV !== "production" ||
-      process.env.MONITORIA_META_CAPI_ENABLED !== "true" ||
-      !process.env.META_CAPI_ACCESS_TOKEN) {
-    console.info("meta_capi_runtime", {enabled: process.env.MONITORIA_META_CAPI_ENABLED === "true", token_configured: Boolean(process.env.META_CAPI_ACCESS_TOKEN?.trim()), production: process.env.VERCEL_ENV === "production"});
+  const enabled = process.env.MONITORIA_META_CAPI_ENABLED === "true";
+  const tokenConfigured = Boolean(process.env.META_CAPI_ACCESS_TOKEN?.trim());
+  const production = process.env.VERCEL_ENV === "production";
+  if (protectOnly) console.info("meta_capi_runtime", {product:"monitoria_protect",enabled,token_configured:tokenConfigured,production,pixel_id:(process.env.META_CAPI_PIXEL_ID?.trim() || process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || "2531880573994524") === "2531880573994524" ? "2531880573994524" : "different_pixel",test_mode:Boolean(process.env.META_CAPI_TEST_EVENT_CODE?.trim())});
+  if (!production || !enabled || !tokenConfigured) {
     return NextResponse.json({ enabled: false, delivered: 0 });
   }
 
