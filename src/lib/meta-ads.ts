@@ -211,3 +211,11 @@ export function measureMetaAdsProtectConversionOnce(event: 'CompleteRegistration
     ...(event === 'CompleteRegistration' ? { status: true } : { currency: 'BRL', value: cents! / 100 }),
   }, eventId);
 }
+
+/** Only after the backend has recorded the actual download request. */
+export function measureMetaAdsProtectDownloadOnce(id: string) {
+  if (!['monitoria.cam','www.monitoria.cam'].includes(window.location.hostname.toLowerCase())) return false;
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return false;
+  const eventId = 'protect:download:' + id + ':Lead';
+  return measureOnce(eventId, 'Lead', {content_category:'monitoria_protect',content_name:'download_protect'},eventId);
+}
