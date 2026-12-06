@@ -24,7 +24,8 @@ alter table public.trial_runs
         and (
           (capture_started_at is null and capture_ends_at is null and status in ('draft', 'ready'))
           or (
-            capture_started_at is not null
+            status not in ('draft', 'ready')
+            and capture_started_at is not null
             and capture_ends_at is not null
             and capture_ends_at = capture_started_at + interval '168 hours'
             and (status <> 'running' or camera_id is not null)

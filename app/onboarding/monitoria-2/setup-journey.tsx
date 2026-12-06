@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { TrialCameraPreview } from "@/app/dashboard/trial/trial-camera-preview";
 import { catalogPlanCode, quoteCandidate, type CandidateCatalog } from "@/src/billing/catalog-v2";
@@ -33,6 +34,7 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
   signedIn: boolean; verified: boolean; canConfigure: boolean; hasSite: boolean; cameras: SetupCamera[]; cloudAssistant: ReactNode;
   whatsappUrl: string;
 }) {
+  const router = useRouter();
   const [draft, setDraft] = useState<CandidateDraft>({
     version: 1, savedAt: 0, stage: incomingQuantity !== undefined || incomingPlan !== undefined ? "platform" : "quantity",
     quantity: incomingQuantity ?? 1, plan: incomingPlan, company: "", method: "automatic",
@@ -47,11 +49,20 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
     try {
       const raw = localStorage.getItem(draftKey);
       const saved = raw ? resumableDraft(JSON.parse(raw), Date.now()) : null;
+      const { incomingPlan, incomingQuantity, resume } = initialSelection;
       if (saved) {
-        const { incomingPlan, incomingQuantity, resume } = initialSelection;
-        setDraft(resume || (incomingQuantity === undefined && incomingPlan === undefined) ? saved : {
+        const changedSelection = (incomingQuantity !== undefined && incomingQuantity !== saved.quantity) ||
+          (incomingPlan !== undefined && incomingPlan !== saved.plan);
+        setDraft(resume || !changedSelection ? saved : {
           ...saved, stage: "platform", quantity: incomingQuantity ?? saved.quantity, plan: incomingPlan ?? saved.plan,
         });
+      }
+      if (incomingPlan !== undefined || incomingQuantity !== undefined) {
+        // Consume the landing selection once so a reload restores the user's latest choices.
+        const url = new URL(window.location.href);
+        url.searchParams.delete("plan");
+        url.searchParams.delete("quantidade");
+        window.history.replaceState(window.history.state, "", url);
       }
     } catch {
       setStorageUnavailable(true);
@@ -161,7 +172,7 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
         </article>)}
         <div className={styles.actions}>
           <button type="button" onClick={() => next("connect")}>Adicionar outras câmeras</button>
-          {hasSite && <Link href={candidateResume}>Atualizar lista</Link>}
+          {hasSite && <button type="button" onClick={() => router.refresh()}>Atualizar lista</button>}
           {canConfigure && connected.length > 0 && <button type="button" onClick={() => next("choose")}>Continuar</button>}
         </div>
       </>}

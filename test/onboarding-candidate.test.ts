@@ -64,6 +64,8 @@ test("staged trial contract accepts legacy rows and protects the seven-day windo
     await insert("'self_service', 3, 10080, 1, 'intensive', null, null, 'draft', 1, null, null");
     await assert.rejects(db.exec(`update trial_runs set status='running', capture_started_at=now(),
       capture_ends_at=now()+interval '24 hours' where trial_version=3`), /trial_runs_mode_contract_check/);
+    await assert.rejects(db.exec(`update trial_runs set capture_started_at=now(),
+      capture_ends_at=now()+interval '168 hours' where trial_version=3`), /trial_runs_mode_contract_check/);
     await db.exec(`update trial_runs set status='running', capture_started_at=now(),
       capture_ends_at=now()+interval '168 hours' where trial_version=3`);
     await db.exec("update trial_runs set status='expired' where trial_version=3; delete from cameras where id=1");
