@@ -136,13 +136,14 @@ export async function readHistoryClipChunk(clip: {
   if (error || !data) throw new Error("historical_clip_sign");
   const url = new URL(data.signedUrl);
   if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").origin ||
-      !url.pathname.startsWith("/storage/v1/object/sign/")) throw new Error("historical_clip_origin");
+      url.pathname !== `/storage/v1/object/sign/${clip.bucket}/${clip.storage_path}`) throw new Error("historical_clip_origin");
   const result = await fetch(url, {
     headers: { Range: `bytes=${from}-${through}` }, redirect: "error", cache: "no-store",
     signal: AbortSignal.timeout(18_000),
   });
   const ranged = result.status === 206 && result.headers.get("content-range") === `bytes ${from}-${through}/${clip.byte_size}`;
-  const full = result.status === 200 && Number(result.headers.get("content-length")) === clip.byte_size;
+  const full = result.status === 200 && clip.byte_size <= 3_000_000 &&
+    Number(result.headers.get("content-length")) === clip.byte_size;
   if ((!ranged && !full) || !result.body) {
     await result.body?.cancel();
     throw new Error("historical_clip_range");
