@@ -80,6 +80,10 @@
     {
       "path": "/api/cron/daily-reports",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/internal/marketing/deliver",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
