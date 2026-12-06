@@ -22,15 +22,21 @@ type MetaPayload = {
   event_time: number;
   event_id: string;
   event_source_url: string;
-  action_source: "website";
+  action_source: "website" | "other";
   user_data: Record<string, string>;
   custom_data?: Record<string, string | number>;
 };
 
+function isProtectFunnelEvent(event: CommercialEvent) {
+  return (event.source_type === "protect_downloads" && event.event_name === "Lead") ||
+    (event.source_type === "protect_site_demonstrations" && event.event_name === "StartTrial") ||
+    (event.source_type === "protect_onboarding_profiles" && event.event_name === "CompleteRegistration");
+}
+
 /** Retorna somente IDs com consentimento de medição explícito. */
 async function getMatchingData(event: CommercialEvent): Promise<Record<string, string>> {
   if (!event.measurement_consent) return {};
-  if (event.source_type === "protect_onboarding_profiles" && event.event_name === "CompleteRegistration") {
+  if (isProtectFunnelEvent(event)) {
     const a = event.attributes ?? {};
     const matching: Record<string,string> = {};
     if (typeof a.em === "string" && /^[a-f0-9]{64}$/.test(a.em)) matching.em = a.em;
@@ -38,6 +44,7 @@ async function getMatchingData(event: CommercialEvent): Promise<Record<string, s
       const value = a[key];
       if (typeof value === "string" && /^fb\.[0-9]+\.[0-9]+\.[A-Za-z0-9_-]+$/.test(value) && value.length <= 550) matching[key] = value;
     }
+    if (event.source_type === "protect_downloads" && typeof a.client_user_agent === "string" && a.client_user_agent.length <= 512 && a.client_user_agent.length > 0) matching.client_user_agent = a.client_user_agent;
     return matching;
   }
   const admin = createAdminClient();
@@ -84,20 +91,20 @@ export async function buildMetaCapiEvent(event: CommercialEvent): Promise<MetaPa
   const user_data = await getMatchingData(event);
   if (Object.keys(user_data).length === 0) return null;
   const urls: Record<string, string> = {
-    Lead: event.source_type === "vip_lead_requests"
+    Lead: event.source_type === "protect_downloads" ? "https://monitoria.cam/protect" : event.source_type === "vip_lead_requests"
       ? "https://vip.monitoria.cam/" : "https://monitoria.cam/teste",
     CompleteRegistration: event.source_type === "protect_onboarding_profiles" ? "https://monitoria.cam/protect/start" : "https://monitoria.cam/onboarding",
-    StartTrial: "https://monitoria.cam/dashboard/trial",
+    StartTrial: event.source_type === "protect_site_demonstrations" ? "https://monitoria.cam/protect" : "https://monitoria.cam/dashboard/trial",
     Purchase: "https://monitoria.cam/dashboard/billing",
   };
   return {
     event_name: event.event_name,
     event_time: seconds,
     event_id: event.event_key,
-    action_source: "website",
+    action_source: event.source_type === "protect_site_demonstrations" ? "other" : "website",
     event_source_url: urls[event.event_name],
     user_data,
-    ...(event.source_type === "protect_onboarding_profiles" && event.event_name === "CompleteRegistration" ? { custom_data: { content_name: "MonitorIA Protect", content_category: "monitoria_protect" } } : {}),
+    ...(isProtectFunnelEvent(event) ? { custom_data: { content_name: event.source_type === "protect_downloads" ? "download_protect" : event.source_type === "protect_site_demonstrations" ? "trial_protect" : "MonitorIA Protect", content_category: "monitoria_protect" } } : {}),
     ...(event.event_name === "Purchase" && event.value_cents != null
       ? { custom_data: {
           currency: event.currency || "BRL",
@@ -118,7 +125,7 @@ export async function sendMetaCapiEvent(event: CommercialEvent) {
   if (process.env.MONITORIA_META_CAPI_ENABLED !== "true" || !pixelId || !token) {
     return { ok: false as const, reason: "meta_not_configured", httpStatus: 0 };
   }
-  if (!/^\d{8,25}$/.test(pixelId)) {
+  if (!/^\d{8,25}$/.test(pixelId) || (isProtectFunnelEvent(event) && pixelId !== "2531880573994524")) {
     return { ok: false as const, reason: "meta_bad_pixel_id", httpStatus: 0 };
   }
   const graphVersion = process.env.META_CAPI_GRAPH_VERSION || "v25.0";
