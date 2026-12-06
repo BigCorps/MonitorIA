@@ -9,21 +9,40 @@ const MAX_FRAMES = 4;
 const MAX_EVENT_BYTES = 4_000_000;
 const IMAGE_BUCKETS = new Set(["event-keyframes", "analysis-frames"]);
 
+// Amostra inicial do inventário da ConviteIA, selecionada por modelo e categoria.
+const CONVITEIA_ID = "acb1f441-24f7-4abb-93ba-54eaa062fb74";
+const INITIAL_SAMPLE = [
+  "48fdd856-a421-4dea-acb9-b675ff1830e9", // Luna, entrada
+  "159d5591-3127-431b-abe4-93122051c545", // Ling, saída
+  "0b736202-c7b3-4ffc-aa58-815e5c7fbbff", // Luna, presença
+  "750ea622-0ee1-4500-af60-714ea6f93eb5", // Ling, movimentação de objeto
+  "0c376198-896e-45fd-8344-9038e877d931", // Luna, mudança na cena
+  "5d796044-1b7f-473c-872c-2dfe9388159c", // Ling, aparecimento de objeto
+  "b68065e4-99c4-4474-8c7c-12ed9e13c6db", // Luna, saída de veículo
+  "512ab343-a82d-4f82-8bf3-80bba26c0220", // Ling, entrada de veículo
+];
+
 export async function historicalIndex(organizationId: string) {
   const db = createAdminClient();
   const now = new Date().toISOString();
-  // A separate, small read for each historical engine keeps rare Luna results visible.
-  const results = await Promise.all([["openai", "gpt-6-luna"], ["deepinfra", VIP_LING_MODEL]].map(([provider, model]) =>
-    db.from("events")
-      .select("id,started_at,primary_event_type,headline,analysis_jobs!events_analysis_job_id_fkey!inner(provider,model)")
-      .eq("organization_id", organizationId).eq("analysis_jobs.provider", provider).eq("analysis_jobs.model", model)
-      .is("deleted_at", null).gt("expires_at", now).order("started_at", { ascending: false }).limit(24),
-  ));
-  if (results.some((result) => result.error)) throw new Error("historical_index");
-  return results.flatMap((result, index) => (result.data ?? []).map((row) => ({
-    eventId: String(row.id), startedAt: String(row.started_at), kind: String(row.primary_event_type),
-    headline: typeof row.headline === "string" ? row.headline : null, engine: index === 0 ? "Luna" : "Ling",
-  })));
+  const query = (provider: string, model: string) => db.from("events")
+    .select("id,started_at,primary_event_type,headline,analysis_jobs!events_analysis_job_id_fkey!inner(provider,model)")
+    .eq("organization_id", organizationId).eq("analysis_jobs.provider", provider).eq("analysis_jobs.model", model)
+    .is("deleted_at", null).gt("expires_at", now);
+  const engines = [["openai", "gpt-6-luna"], ["deepinfra", VIP_LING_MODEL]];
+  const reads = await Promise.all(engines.map(async ([provider, model]) => {
+    const latest = query(provider, model).order("started_at", { ascending: false }).limit(24);
+    if (organizationId !== CONVITEIA_ID) return [await latest];
+    return Promise.all([query(provider, model).in("id", INITIAL_SAMPLE), latest]);
+  }));
+  if (reads.flat().some((result) => result.error)) throw new Error("historical_index");
+  const unique = new Map(reads.flatMap((results, index) => results.flatMap((result) =>
+    (result.data ?? []).map((row) => [String(row.id), {
+      eventId: String(row.id), startedAt: String(row.started_at), kind: String(row.primary_event_type),
+      headline: typeof row.headline === "string" ? row.headline : null, engine: index === 0 ? "Luna" : "Ling",
+      recommended: organizationId === CONVITEIA_ID && INITIAL_SAMPLE.includes(String(row.id)),
+    }] as const))));
+  return Array.from(unique.values()).sort((a, b) => Number(b.recommended) - Number(a.recommended));
 }
 
 export async function historicalCase(organizationId: string, eventId: string): Promise<HistoryCase | null> {

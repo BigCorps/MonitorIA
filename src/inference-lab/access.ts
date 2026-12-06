@@ -7,8 +7,14 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 
 export async function getInferenceLabScope() {
   if (process.env.MONITORIA_INFERENCE_HISTORY_ENABLED !== "1") return null;
-  const expectedOrigin = process.env.MONITORIA_INFERENCE_HISTORY_ORIGIN || `https://${vipConfig.domain}`;
-  if ((await headers()).get("x-monitoria-origin") !== expectedOrigin) return null;
+  const configuredOrigin = process.env.MONITORIA_INFERENCE_HISTORY_ORIGIN;
+  const previewHosts = [process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL]
+    .filter((host): host is string => !!host && /^[a-z0-9-]+\.vercel\.app$/i.test(host));
+  const allowedOrigins = configuredOrigin ? [configuredOrigin] : process.env.VERCEL_ENV === "preview"
+    ? previewHosts.map((host) => `https://${host}`)
+    : [`https://${vipConfig.domain}`];
+  const origin = (await headers()).get("x-monitoria-origin");
+  if (!origin || !allowedOrigins.includes(origin)) return null;
   const org = z.string().uuid().safeParse(process.env.MONITORIA_INFERENCE_HISTORY_ORG_ID);
   const operator = z.string().uuid().safeParse(process.env.MONITORIA_INFERENCE_HISTORY_USER_ID);
   if (!org.success || !operator.success) return null;

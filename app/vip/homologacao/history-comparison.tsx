@@ -5,7 +5,7 @@ import { z } from "zod";
 import { historyExport, historyVersion, replayMatches, replayReport, reviewModes, verdicts, type HistoryCase } from "@/src/inference-lab/contract";
 import styles from "./history.module.css";
 
-type EventCard = { eventId: string; startedAt: string; kind: string; engine: string; headline: string | null };
+type EventCard = { eventId: string; startedAt: string; kind: string; engine: string; headline: string | null; recommended: boolean };
 type Review = { verdict: string; omitted: string; incorrect: string };
 const label = { reference: "Histórico", deterministic: "Inference", qwen: "Qwen" };
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -20,7 +20,7 @@ function download(text: string, filename: string) {
 }
 
 export function HistoryComparison({ organizationId, events }: { organizationId: string; events: EventCard[] }) {
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => events.filter((event) => event.recommended).map((event) => event.eventId));
   const [cases, setCases] = useState<HistoryCase[]>([]);
   const [sha, setSha] = useState("");
   const [report, setReport] = useState<z.infer<typeof replayReport> | null>(null);
@@ -98,7 +98,7 @@ export function HistoryComparison({ organizationId, events }: { organizationId: 
             <input type="checkbox" checked={selected.includes(event.eventId)}
               disabled={busy || selected.length === 8 && !selected.includes(event.eventId)}
               onChange={({ currentTarget }) => setSelected((current) => currentTarget.checked ? [...current, event.eventId] : current.filter((id) => id !== event.eventId))} />
-            <span><strong>{event.headline || event.kind}</strong><small>{dateFormat.format(new Date(event.startedAt))} · {event.engine}</small></span>
+            <span><strong>{event.headline || event.kind}</strong><small>{dateFormat.format(new Date(event.startedAt))} · {event.engine}{event.recommended ? " · amostra inicial" : ""}</small></span>
           </label>)}
         </div>
         {events.length === 0 && <p>Não há acontecimentos históricos elegíveis disponíveis.</p>}
