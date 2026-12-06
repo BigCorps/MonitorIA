@@ -77,6 +77,8 @@ export const replayReport = z.object({
     cpuSeconds: z.number().nonnegative().optional(),
     peakProcessRssBytes: z.number().nonnegative().optional(),
     evidenceMode: z.enum(["original_frames", "sampled_preserved_clip"]).optional(),
+    duplicateEvidenceFrames: z.number().int().nonnegative().optional(),
+    evidenceError: z.string().max(64).optional(),
     inference: z.object({
       resultRevision: z.number().optional(),
       observedPeople: z.number().nullable().optional(),

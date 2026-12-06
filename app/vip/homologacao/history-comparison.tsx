@@ -150,6 +150,8 @@ export function HistoryComparison({ organizationId, events }: { organizationId: 
             </div>
             <div><h3>Inference · determinístico</h3>
               {local && <p>{local.status} · {local.firstObservedMs ?? "—"} ms até o primeiro resultado observado</p>}
+              {local?.duplicateEvidenceFrames ? <p>{local.duplicateEvidenceFrames} registro(s) idêntico(s) da mesma captura removido(s) do replay.</p> : null}
+              {local?.evidenceError === "historical_capture_timestamp_conflict" && <p>Imagens diferentes com o mesmo horário de captura. Continuidade inconclusiva.</p>}
               {result ? <pre>{JSON.stringify({ acontecimentos: result.operationEvents, pessoas: result.observedPeople, veículos: result.observedVehicles, cobertura: result.coverage, limitações: result.limitations }, null, 2)}</pre> : <p>Resultado experimental pendente.</p>}
             </div>
             <div><h3>Qwen · complemento</h3>
