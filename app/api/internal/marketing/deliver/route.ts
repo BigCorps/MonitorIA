@@ -33,7 +33,7 @@ async function deliver(request: Request, protectOnly: boolean) {
   let stale = admin.from("marketing_delivery_outbox")
     .select("id,marketing_commercial_events!inner(source_type)")
     .eq("destination","meta").eq("status","processing").lt("claimed_at",cutoff);
-  if (protectOnly) stale = stale.eq("marketing_commercial_events.source_type","protect_onboarding_profiles");
+  if (protectOnly) stale = stale.in("marketing_commercial_events.source_type",["protect_onboarding_profiles","protect_downloads","protect_site_demonstrations"]);
   const {data: staleJobs} = await stale.limit(100);
   if (staleJobs?.length) await admin.from("marketing_delivery_outbox")
     .update({status:"pending",claimed_at:null,updated_at:now})
@@ -43,7 +43,7 @@ async function deliver(request: Request, protectOnly: boolean) {
     .eq("destination", "meta")
     .eq("status", "pending")
     .lte("next_attempt_at", now);
-  if (protectOnly) dueQuery = dueQuery.eq("marketing_commercial_events.source_type","protect_onboarding_profiles");
+  if (protectOnly) dueQuery = dueQuery.in("marketing_commercial_events.source_type",["protect_onboarding_profiles","protect_downloads","protect_site_demonstrations"]);
   const {data: due,error} = await dueQuery.order("next_attempt_at", { ascending: true })
     .limit(4);
   if (error) {
