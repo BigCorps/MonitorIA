@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPausedHistoryPilot, historyDeploymentAllowed } from "@/src/inference-lab/access";
 import { sealHistoricalPart, verifyHistoryProof } from "@/src/inference-lab/automation";
-import { readHistoricalEvidence } from "@/src/inference-lab/history";
+import { HISTORY_CLIP_CHUNK_BYTES, readHistoricalEvidence, readHistoryClipChunk } from "@/src/inference-lab/history";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,11 +18,20 @@ export async function GET(request: Request) {
   try {
     const scope = await getPausedHistoryPilot();
     if (!scope) return denied();
-    const evidence = await readHistoricalEvidence(scope.id, proof.eventId, proof.part);
+    const video = proof.part.startsWith("clip-");
+    const evidence = await readHistoricalEvidence(scope.id, proof.eventId, video ? "0" : proof.part);
     if (!evidence) return denied();
-    const { item, expectedFrames, readErrors, integrityErrors } = evidence;
+    const { item, expectedFrames, readErrors, integrityErrors, clipSource } = evidence;
+    if (video) {
+      if (!clipSource) return denied();
+      const chunk = await readHistoryClipChunk(clipSource, Number(proof.part.slice(5)));
+      if (!chunk) return denied();
+      const packet = { organizationId: scope.id, part: proof.part, item: { eventId: item.eventId }, chunk };
+      return new NextResponse(sealHistoricalPart(packet, proof), { headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+    }
     const content = proof.part === "all" || proof.part === "0" ? item : { eventId: item.eventId, frames: item.frames };
-    const packet = { organizationId: scope.id, part: proof.part, expectedFrames, readErrors, integrityErrors, item: content };
+    const clipTransfer = clipSource ? { bytes: clipSource.byte_size, chunkBytes: HISTORY_CLIP_CHUNK_BYTES } : null;
+    const packet = { organizationId: scope.id, part: proof.part, expectedFrames, readErrors, integrityErrors, item: content, clipTransfer };
     return new NextResponse(sealHistoricalPart(packet, proof), { headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
   } catch {
     return NextResponse.json({ error: "recovery_unavailable" }, { status: 503, headers });

@@ -8,6 +8,8 @@ import { historyPilotOrganization } from "./scope";
 const MAX_IMAGE = 650_000;
 const MAX_FRAMES = 4;
 const MAX_EVENT_BYTES = 4_000_000;
+export const HISTORY_CLIP_CHUNK_BYTES = 480_000;
+const MAX_CLIP_BYTES = 18_000_000;
 const IMAGE_BUCKETS = new Set(["event-keyframes", "analysis-frames"]);
 
 // Amostra inicial do inventário da ConviteIA, selecionada por modelo e categoria.
@@ -50,7 +52,7 @@ export async function historicalCase(organizationId: string, eventId: string, in
   return packet?.item ?? null;
 }
 
-export async function readHistoricalEvidence(organizationId: string, eventId: string, part: "all" | "0" | "1" | "2" | "3" | "4") {
+export async function readHistoricalEvidence(organizationId: string, eventId: string, part: string) {
   const db = createAdminClient();
   const now = new Date().toISOString();
   const eventResponse = await db.from("events")
@@ -117,5 +119,57 @@ export async function readHistoricalEvidence(organizationId: string, eventId: st
       analysis: event.analyzed_payload },
     frames, clip: clip ? { assetId: clip.id, capturedAt: clip.captured_at, sha256: clip.content_sha256 } : null, missingAssets,
   };
-  return { item, expectedFrames: spaced.length, readErrors, integrityErrors };
+  const clipSource = clip && clip.captured_at && /^[a-f0-9]{64}$/.test(clip.content_sha256 ?? "") &&
+    Number.isSafeInteger(clip.byte_size) && clip.byte_size > 0 && clip.byte_size <= MAX_CLIP_BYTES ? clip : null;
+  return { item, expectedFrames: spaced.length, readErrors, integrityErrors, clipSource };
+}
+
+export async function readHistoryClipChunk(clip: {
+  id: string; bucket: string; storage_path: string; byte_size: number; content_sha256: string;
+}, index: number) {
+  const from = index * HISTORY_CLIP_CHUNK_BYTES;
+  if (!Number.isSafeInteger(index) || index < 0 || from >= clip.byte_size) return null;
+  const through = Math.min(clip.byte_size, from + HISTORY_CLIP_CHUNK_BYTES) - 1;
+  const count = through - from + 1;
+  const db = createAdminClient();
+  const { data, error } = await db.storage.from(clip.bucket).createSignedUrl(clip.storage_path, 30);
+  if (error || !data) throw new Error("historical_clip_sign");
+  const url = new URL(data.signedUrl);
+  if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").origin ||
+      !url.pathname.startsWith("/storage/v1/object/sign/")) throw new Error("historical_clip_origin");
+  const result = await fetch(url, {
+    headers: { Range: `bytes=${from}-${through}` }, redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(18_000),
+  });
+  const ranged = result.status === 206 && result.headers.get("content-range") === `bytes ${from}-${through}/${clip.byte_size}`;
+  const full = result.status === 200 && Number(result.headers.get("content-length")) === clip.byte_size;
+  if ((!ranged && !full) || !result.body) {
+    await result.body?.cancel();
+    throw new Error("historical_clip_range");
+  }
+
+  // Read only as far as the requested slice, including when the server omits Range support.
+  const reader = result.body.getReader();
+  const bytes = Buffer.allocUnsafe(count);
+  const offset = ranged ? 0 : from;
+  let position = 0;
+  let copied = 0;
+  try {
+    while (copied < count) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const start = Math.max(0, offset - position);
+      const end = Math.min(value.length, offset + count - position);
+      if (start < end) {
+        bytes.set(value.subarray(start, end), copied);
+        copied += end - start;
+      }
+      position += value.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (copied !== count) throw new Error("historical_clip_length");
+  return { assetId: clip.id, index, from, byteSize: clip.byte_size, sha256: clip.content_sha256,
+    base64: bytes.toString("base64") };
 }
