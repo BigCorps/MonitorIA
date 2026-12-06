@@ -1,6 +1,6 @@
 'use client';
 
-import { ANALYTICS_CONSENT_STORAGE_KEY } from '@/src/lib/analytics';
+import { measurementChoice } from '@/src/lib/measurement-consent';
 
 const DEFAULT_META_PIXEL_ID = '2531880573994524';
 const META_PIXEL_SCRIPT_ID = 'monitoria-meta-pixel';
@@ -31,11 +31,7 @@ function configuredPixelId() {
 
 function analyticsConsentGranted() {
   if (typeof window === 'undefined') return false;
-  try {
-    return localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) === 'granted';
-  } catch {
-    return false;
-  }
+  return measurementChoice() === 'granted';
 }
 
 function ensureFbq() {

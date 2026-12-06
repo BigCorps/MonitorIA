@@ -1,3 +1,4 @@
+import { ProtectStartLink } from "@/src/components/analytics/protect-attribution";
 import { ClarityScript } from "@/src/components/analytics/clarity";
 import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import type { Metadata } from "next";
@@ -31,7 +32,7 @@ const faq = [
 ] as const;
 
 function StartLink({ label = "Experimentar gratuitamente" }: { label?: string }) {
-  return <Link className={landing.btn+" "+landing.btnPrimary} href="/protect/start">{label}</Link>;
+  return <ProtectStartLink className={landing.btn+" "+landing.btnPrimary} label={label}/>;
 }
 
 export default function ProtectLanding() {

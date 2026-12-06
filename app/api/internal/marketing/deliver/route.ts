@@ -15,28 +15,36 @@ function authorized(request: Request) {
   return timingSafeEqual(a, b);
 }
 
-export async function POST(request: Request) {
+async function deliver(request: Request, protectOnly: boolean) {
   if (!authorized(request)) return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
   // Não permite que um Preview escreva na fila de produção.
-  if (process.env.VERCEL_ENV !== "production" ||
-      process.env.MONITORIA_META_CAPI_ENABLED !== "true" ||
-      !process.env.META_CAPI_ACCESS_TOKEN) {
+  const enabled = process.env.MONITORIA_META_CAPI_ENABLED === "true";
+  const tokenConfigured = Boolean(process.env.META_CAPI_ACCESS_TOKEN?.trim());
+  const production = process.env.VERCEL_ENV === "production";
+  if (protectOnly) console.info("meta_capi_runtime", {product:"monitoria_protect",enabled,token_configured:tokenConfigured,production,pixel_id:(process.env.META_CAPI_PIXEL_ID?.trim() || process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || "2531880573994524") === "2531880573994524" ? "2531880573994524" : "different_pixel",test_mode:Boolean(process.env.META_CAPI_TEST_EVENT_CODE?.trim())});
+  if (!production || !enabled || !tokenConfigured) {
     return NextResponse.json({ enabled: false, delivered: 0 });
   }
 
   const admin = createAdminClient();
   const now = new Date().toISOString();
   // Recuperação de execuções interrompidas após dez minutos, sem fila infinita.
-  await admin.from("marketing_delivery_outbox")
-    .update({ status: "pending", claimed_at: null, updated_at: now })
-    .eq("destination", "meta").eq("status", "processing")
-    .lt("claimed_at", new Date(Date.now() - 10 * 60000).toISOString());
-  const { data: due, error } = await admin.from("marketing_delivery_outbox")
-    .select("id,commercial_event_id,attempts")
+  const cutoff = new Date(Date.now() - 10 * 60000).toISOString();
+  let stale = admin.from("marketing_delivery_outbox")
+    .select("id,marketing_commercial_events!inner(source_type)")
+    .eq("destination","meta").eq("status","processing").lt("claimed_at",cutoff);
+  if (protectOnly) stale = stale.eq("marketing_commercial_events.source_type","protect_onboarding_profiles");
+  const {data: staleJobs} = await stale.limit(100);
+  if (staleJobs?.length) await admin.from("marketing_delivery_outbox")
+    .update({status:"pending",claimed_at:null,updated_at:now})
+    .in("id",staleJobs.map(j=>j.id)).eq("status","processing").lt("claimed_at",cutoff);
+  let dueQuery = admin.from("marketing_delivery_outbox")
+    .select("id,commercial_event_id,attempts,marketing_commercial_events!inner(source_type)")
     .eq("destination", "meta")
     .eq("status", "pending")
-    .lte("next_attempt_at", now)
-    .order("next_attempt_at", { ascending: true })
+    .lte("next_attempt_at", now);
+  if (protectOnly) dueQuery = dueQuery.eq("marketing_commercial_events.source_type","protect_onboarding_profiles");
+  const {data: due,error} = await dueQuery.order("next_attempt_at", { ascending: true })
     .limit(4);
   if (error) {
     console.error("marketing_delivery_list", error.code);
@@ -96,3 +104,5 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ enabled: true, delivered, deferred, disabled });
 }
+export async function POST(request: Request) { return deliver(request,false); }
+export async function GET(request: Request) { return deliver(request,true); }
