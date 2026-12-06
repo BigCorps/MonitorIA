@@ -39,14 +39,14 @@ export function verifyHistoryProof(url: URL, rawGrant: string | undefined, now: 
     const grant = grantSchema.safeParse(JSON.parse(rawGrant));
     if (!grant.success || expires > grant.data.expiresAt || grant.data.expiresAt > now + MAX_GRANT_SECONDS ||
       !grant.data.events.includes(eventId) || (part.startsWith("clip-") && grant.data.allowClips !== true) ||
-      (part === "station" && grant.data.allowStation !== true)) return null;
+      ((part === "station") !== (grant.data.allowStation === true))) return null;
     const signingKey = createPublicKey(grant.data.signingKey);
     const recipientKey = createPublicKey(grant.data.recipientKey);
     if (signingKey.asymmetricKeyType !== "ed25519" || recipientKey.asymmetricKeyType !== "rsa" ||
       (recipientKey.asymmetricKeyDetails?.modulusLength ?? 0) < 3072) return null;
     const context = Buffer.from(["monitoria-history-automation/1", url.origin, historyPilotOrganization, eventId, part, expires].join("\n"));
     if (!verify(null, context, signingKey, Buffer.from(signature, "base64url"))) return null;
-    return { eventId, part, context, recipientKey };
+    return { eventId, part, context, recipientKey, grantExpiresAt: grant.data.expiresAt };
   } catch {
     return null;
   }

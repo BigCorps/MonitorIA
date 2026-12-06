@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     if (!evidence) return denied();
     const { item, expectedFrames, readErrors, integrityErrors, clipSource } = evidence;
     if (proof.part === "station") {
-      const station = await signHistoryStationAssets(evidence);
+      const station = await signHistoryStationAssets(evidence, proof.grantExpiresAt);
       if (!station) return denied();
       const packet = { organizationId: scope.id, part: proof.part, ...station };
       return new NextResponse(sealHistoricalPart(packet, proof), { headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });

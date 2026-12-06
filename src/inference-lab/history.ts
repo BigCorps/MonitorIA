@@ -126,14 +126,16 @@ export async function readHistoricalEvidence(organizationId: string, eventId: st
     stationFrames: spaced, eventExpiresAt: event.expires_at };
 }
 
-export async function signHistoryStationAssets(evidence: NonNullable<Awaited<ReturnType<typeof readHistoricalEvidence>>>) {
+export async function signHistoryStationAssets(evidence: NonNullable<Awaited<ReturnType<typeof readHistoricalEvidence>>>,
+  grantExpiresAt: number) {
   const { clipSource, item, eventExpiresAt, stationFrames } = evidence;
   if (!clipSource || !stationFrames.length) return null;
   const db = createAdminClient();
+  const remainingGrant = grantExpiresAt - Math.ceil(Date.now() / 1000);
   const sign = async (asset: typeof clipSource) => {
     const ttl = signedEvidenceLifetimeSeconds(asset.expires_at, eventExpiresAt);
-    if (!ttl || !asset.content_sha256 || !/^[a-f0-9]{64}$/.test(asset.content_sha256)) return null;
-    const { data, error } = await db.storage.from(asset.bucket).createSignedUrl(asset.storage_path, Math.min(ttl, 180));
+    if (!ttl || remainingGrant <= 0 || !asset.content_sha256 || !/^[a-f0-9]{64}$/.test(asset.content_sha256)) return null;
+    const { data, error } = await db.storage.from(asset.bucket).createSignedUrl(asset.storage_path, Math.min(ttl, remainingGrant, 180));
     if (error || !data?.signedUrl) return null;
     const url = new URL(data.signedUrl);
     if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").origin ||
