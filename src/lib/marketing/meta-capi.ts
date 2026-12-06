@@ -30,6 +30,16 @@ type MetaPayload = {
 /** Retorna somente IDs com consentimento de medição explícito. */
 async function getMatchingData(event: CommercialEvent): Promise<Record<string, string>> {
   if (!event.measurement_consent) return {};
+  if (event.source_type === "protect_onboarding_profiles" && event.event_name === "CompleteRegistration") {
+    const a = event.attributes ?? {};
+    const matching: Record<string,string> = {};
+    if (typeof a.em === "string" && /^[a-f0-9]{64}$/.test(a.em)) matching.em = a.em;
+    for (const key of ["fbp","fbc"]) {
+      const value = a[key];
+      if (typeof value === "string" && /^fb\.[0-9]+\.[0-9]+\.[A-Za-z0-9_-]+$/.test(value) && value.length <= 550) matching[key] = value;
+    }
+    return matching;
+  }
   const admin = createAdminClient();
   let sourceId = event.source_type === "marketing_lead_qualifications"
     ? event.source_id : null;
@@ -76,7 +86,7 @@ export async function buildMetaCapiEvent(event: CommercialEvent): Promise<MetaPa
   const urls: Record<string, string> = {
     Lead: event.source_type === "vip_lead_requests"
       ? "https://vip.monitoria.cam/" : "https://monitoria.cam/teste",
-    CompleteRegistration: "https://monitoria.cam/onboarding",
+    CompleteRegistration: event.source_type === "protect_onboarding_profiles" ? "https://monitoria.cam/protect/start" : "https://monitoria.cam/onboarding",
     StartTrial: "https://monitoria.cam/dashboard/trial",
     Purchase: "https://monitoria.cam/dashboard/billing",
   };
@@ -87,6 +97,7 @@ export async function buildMetaCapiEvent(event: CommercialEvent): Promise<MetaPa
     action_source: "website",
     event_source_url: urls[event.event_name],
     user_data,
+    ...(event.source_type === "protect_onboarding_profiles" && event.event_name === "CompleteRegistration" ? { custom_data: { content_name: "MonitorIA Protect", content_category: "monitoria_protect" } } : {}),
     ...(event.event_name === "Purchase" && event.value_cents != null
       ? { custom_data: {
           currency: event.currency || "BRL",
@@ -102,7 +113,7 @@ export async function buildMetaCapiEvent(event: CommercialEvent): Promise<MetaPa
  */
 export async function sendMetaCapiEvent(event: CommercialEvent) {
   const pixelId = process.env.META_CAPI_PIXEL_ID?.trim()
-    || process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
+    || process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || "2531880573994524";
   const token = process.env.META_CAPI_ACCESS_TOKEN?.trim();
   if (process.env.MONITORIA_META_CAPI_ENABLED !== "true" || !pixelId || !token) {
     return { ok: false as const, reason: "meta_not_configured", httpStatus: 0 };
@@ -133,11 +144,21 @@ export async function sendMetaCapiEvent(event: CommercialEvent) {
         signal: AbortSignal.timeout(12000),
       },
     );
-    if (!response.ok) return {
-      ok: false as const, reason: `meta_http_${response.status}`, httpStatus: response.status,
+    const body = await response.json().catch(() => null);
+    const received = typeof body?.events_received === "number" ? body.events_received : null;
+    const errorCode = typeof body?.error?.code === "number" ? body.error.code : null;
+    const trace = body?.fbtrace_id ?? body?.error?.fbtrace_id;
+    console.info("meta_capi_result", {
+      event_id: payload.event_id, event_name: payload.event_name, pixel_id: pixelId,
+      http_status: response.status, events_received: received, graph_error_code: errorCode,
+      fbtrace_id: typeof trace === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(trace) ? trace : null,
+    });
+    if (!response.ok || received !== 1) return {
+      ok: false as const, reason: !response.ok ? `meta_http_${response.status}` : "meta_not_accepted", httpStatus: response.status,
     };
     return { ok: true as const, reason: "accepted", httpStatus: response.status };
   } catch {
+    console.warn("meta_capi_transport_failed", {event_id: event.event_key});
     return { ok: false as const, reason: "meta_transport_failed", httpStatus: 0 };
   }
 }
