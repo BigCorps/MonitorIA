@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPausedHistoryPilot, historyDeploymentAllowed } from "@/src/inference-lab/access";
 import { sealHistoricalPart, verifyHistoryProof } from "@/src/inference-lab/automation";
-import { HISTORY_CLIP_CHUNK_BYTES, readHistoricalEvidence, readHistoryClipChunk } from "@/src/inference-lab/history";
+import { HISTORY_CLIP_CHUNK_BYTES, readHistoricalEvidence, readHistoryClipChunk, signHistoryStationAssets } from "@/src/inference-lab/history";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,9 +19,15 @@ export async function GET(request: Request) {
     const scope = await getPausedHistoryPilot();
     if (!scope) return denied();
     const video = proof.part.startsWith("clip-");
-    const evidence = await readHistoricalEvidence(scope.id, proof.eventId, video ? "0" : proof.part);
+    const evidence = await readHistoricalEvidence(scope.id, proof.eventId, video || proof.part === "station" ? "0" : proof.part);
     if (!evidence) return denied();
     const { item, expectedFrames, readErrors, integrityErrors, clipSource } = evidence;
+    if (proof.part === "station") {
+      const station = await signHistoryStationAssets(evidence);
+      if (!station) return denied();
+      const packet = { organizationId: scope.id, part: proof.part, ...station };
+      return new NextResponse(sealHistoricalPart(packet, proof), { headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+    }
     if (video) {
       if (!clipSource) return denied();
       const chunk = await readHistoryClipChunk(clipSource, Number(proof.part.slice(5)));

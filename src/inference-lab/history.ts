@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { signedEvidenceLifetimeSeconds } from "@/src/lib/storage-asset-retention";
 import { VIP_LING_MODEL } from "@/src/ai/model-policy";
 import { historicalAssetPath, historicalEngine, type HistoryCase } from "./contract";
 import { historyPilotOrganization } from "./scope";
@@ -56,7 +57,7 @@ export async function readHistoricalEvidence(organizationId: string, eventId: st
   const db = createAdminClient();
   const now = new Date().toISOString();
   const eventResponse = await db.from("events")
-    .select("id,camera_id,analysis_job_id,started_at,ended_at,primary_event_type,analyzed_payload")
+    .select("id,camera_id,analysis_job_id,started_at,ended_at,primary_event_type,analyzed_payload,expires_at")
     .eq("organization_id", organizationId).eq("id", eventId).is("deleted_at", null).gt("expires_at", now).maybeSingle();
   if (eventResponse.error) throw new Error("historical_event_query");
   const event = eventResponse.data;
@@ -65,7 +66,7 @@ export async function readHistoricalEvidence(organizationId: string, eventId: st
   const [jobResult, assetsResult, costsResult] = await Promise.all([
     db.from("analysis_jobs").select("provider,model,latency_ms").eq("organization_id", organizationId)
       .eq("camera_id", event.camera_id).eq("id", event.analysis_job_id).maybeSingle(),
-    db.from("storage_assets").select("id,kind,bucket,storage_path,mime_type,byte_size,captured_at,content_sha256")
+    db.from("storage_assets").select("id,kind,bucket,storage_path,mime_type,byte_size,captured_at,content_sha256,expires_at")
       .eq("organization_id", organizationId).eq("event_id", eventId).eq("camera_id", event.camera_id)
       .eq("status", "ready").is("deleted_at", null).gt("expires_at", now)
       .order("captured_at", { ascending: true }).limit(24),
@@ -121,7 +122,29 @@ export async function readHistoricalEvidence(organizationId: string, eventId: st
   };
   const clipSource = clip && clip.captured_at && /^[a-f0-9]{64}$/.test(clip.content_sha256 ?? "") &&
     Number.isSafeInteger(clip.byte_size) && clip.byte_size > 0 && clip.byte_size <= MAX_CLIP_BYTES ? clip : null;
-  return { item, expectedFrames: spaced.length, readErrors, integrityErrors, clipSource };
+  return { item, expectedFrames: spaced.length, readErrors, integrityErrors, clipSource,
+    stationFrames: spaced, eventExpiresAt: event.expires_at };
+}
+
+export async function signHistoryStationAssets(evidence: NonNullable<Awaited<ReturnType<typeof readHistoricalEvidence>>>) {
+  const { clipSource, item, eventExpiresAt, stationFrames } = evidence;
+  if (!clipSource || !stationFrames.length) return null;
+  const db = createAdminClient();
+  const sign = async (asset: typeof clipSource) => {
+    const ttl = signedEvidenceLifetimeSeconds(asset.expires_at, eventExpiresAt);
+    if (!ttl || !asset.content_sha256 || !/^[a-f0-9]{64}$/.test(asset.content_sha256)) return null;
+    const { data, error } = await db.storage.from(asset.bucket).createSignedUrl(asset.storage_path, Math.min(ttl, 180));
+    if (error || !data?.signedUrl) return null;
+    const url = new URL(data.signedUrl);
+    if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").origin ||
+        url.pathname !== `/storage/v1/object/sign/${asset.bucket}/${asset.storage_path}`) return null;
+    return { assetId: asset.id, url: data.signedUrl, byteSize: asset.byte_size, sha256: asset.content_sha256,
+      capturedAt: asset.captured_at, mimeType: asset.mime_type };
+  };
+  const [clip, ...frames] = await Promise.all([sign(clipSource), ...stationFrames.map(sign)]);
+  if (!clip || frames.some((asset) => !asset)) return null;
+  // Conclusions and prose from the historical interpretation stay out of the machine handoff.
+  return { item: { ...item, reference: { ...item.reference, analysis: { primaryEventType: item.kind } } }, clip, frames };
 }
 
 export async function readHistoryClipChunk(clip: {

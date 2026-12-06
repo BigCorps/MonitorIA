@@ -13,7 +13,7 @@ const grantSchema = z.object({
 }).strict();
 const proofSchema = z.object({
   eventId: uuid,
-  part: z.union([z.enum(["all", "0", "1", "2", "3", "4"]), z.string().regex(/^clip-(?:0|[1-9][0-9]?)$/)]),
+  part: z.union([z.enum(["all", "0", "1", "2", "3", "4", "station"]), z.string().regex(/^clip-(?:0|[1-9][0-9]?)$/)]),
   expires: z.coerce.number().int(),
   signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
 });
@@ -37,7 +37,7 @@ export function verifyHistoryProof(url: URL, rawGrant: string | undefined, now: 
   try {
     const grant = grantSchema.safeParse(JSON.parse(rawGrant));
     if (!grant.success || expires > grant.data.expiresAt || grant.data.expiresAt > now + MAX_GRANT_SECONDS ||
-      !grant.data.events.includes(eventId) || (part.startsWith("clip-") && grant.data.allowClips !== true)) return null;
+      !grant.data.events.includes(eventId) || ((part.startsWith("clip-") || part === "station") && grant.data.allowClips !== true)) return null;
     const signingKey = createPublicKey(grant.data.signingKey);
     const recipientKey = createPublicKey(grant.data.recipientKey);
     if (signingKey.asymmetricKeyType !== "ed25519" || recipientKey.asymmetricKeyType !== "rsa" ||
