@@ -1,3 +1,4 @@
+import { ProtectAttributionFields } from "@/src/components/analytics/protect-attribution";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
@@ -82,12 +83,14 @@ export default async function ProtectStart({ searchParams }: { searchParams: Pro
             </div>
           ) : user ? (
             <form action={createProtectWorkspace} className="auth-form">
+              <ProtectAttributionFields/>
               <label><span>Primeiro estabelecimento</span><input name="site_name" required minLength={2} maxLength={160} autoComplete="organization" placeholder="Ex.: Minha loja" /></label>
               <button className="auth-submit" type="submit">Continuar</button>
             </form>
           ) : (
             <>
               <form action={signUpForProtect} className="auth-form">
+                <ProtectAttributionFields/>
                 <label><span>E-mail</span><input type="email" name="email" required maxLength={254} autoComplete="email" placeholder="voce@empresa.com.br" /></label>
                 <label><span>Senha</span><input type="password" name="password" required minLength={8} maxLength={128} autoComplete="new-password" placeholder="Mínimo de 8 caracteres" /></label>
                 <button className="auth-submit" type="submit">Criar minha conta</button>
