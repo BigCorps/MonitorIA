@@ -46,6 +46,11 @@ export async function historicalIndex(organizationId: string) {
 }
 
 export async function historicalCase(organizationId: string, eventId: string, includeFrames = true): Promise<HistoryCase | null> {
+  const packet = await readHistoricalEvidence(organizationId, eventId, includeFrames ? "all" : "0");
+  return packet?.item ?? null;
+}
+
+export async function readHistoricalEvidence(organizationId: string, eventId: string, part: "all" | "0" | "1" | "2" | "3" | "4") {
   const db = createAdminClient();
   const now = new Date().toISOString();
   const eventResponse = await db.from("events")
@@ -79,14 +84,24 @@ export async function historicalCase(organizationId: string, eventId: string, in
   const frames: HistoryCase["frames"] = [];
   let missingAssets = candidateFrames.length === 0 && !clip ? 1 : 0;
   let size = 0;
-  for (const asset of includeFrames ? spaced : []) {
+  let readErrors = 0;
+  let integrityErrors = 0;
+  const selectedFrames = part === "all" ? spaced : part === "0" ? [] : spaced.slice(Number(part) - 1, Number(part));
+  for (const asset of selectedFrames) {
     const { data, error } = await db.storage.from(asset.bucket).download(asset.storage_path);
-    if (error || !data || data.size > MAX_IMAGE || size + data.size > MAX_EVENT_BYTES || data.size !== asset.byte_size) {
+    if (error || !data) {
+      readErrors++;
+      missingAssets++;
+      continue;
+    }
+    if (data.size > MAX_IMAGE || size + data.size > MAX_EVENT_BYTES || data.size !== asset.byte_size) {
+      integrityErrors++;
       missingAssets++;
       continue;
     }
     const buffer = Buffer.from(await data.arrayBuffer());
     if (asset.content_sha256 && createHash("sha256").update(buffer).digest("hex") !== asset.content_sha256) {
+      integrityErrors++;
       missingAssets++;
       continue;
     }
@@ -95,11 +110,12 @@ export async function historicalCase(organizationId: string, eventId: string, in
   }
   const costs = costsResult.data ?? [];
   const amounts = costs.map((row) => row.estimated_cost_usd === null ? NaN : Number(row.estimated_cost_usd));
-  return {
+  const item: HistoryCase = {
     eventId, cameraId: event.camera_id, startedAt: event.started_at, endedAt: event.ended_at, kind: event.primary_event_type,
     reference: { engine, provider: job.provider, model: job.model, latencyMs: job.latency_ms,
       estimatedCostUsd: amounts.length && amounts.every(Number.isFinite) ? amounts.reduce((sum, amount) => sum + amount, 0) : null,
       analysis: event.analyzed_payload },
     frames, clip: clip ? { assetId: clip.id, capturedAt: clip.captured_at, sha256: clip.content_sha256 } : null, missingAssets,
   };
+  return { item, expectedFrames: spaced.length, readErrors, integrityErrors };
 }
