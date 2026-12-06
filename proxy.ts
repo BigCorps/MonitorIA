@@ -98,6 +98,17 @@ export async function proxy(request: NextRequest) {
   // Cabeçalho interno substituído pelo proxy: nunca aceitar caminho declarado pelo cliente.
   request.headers.set("x-monitoria-path", pathname);
   request.headers.set("x-monitoria-origin", request.nextUrl.origin);
+  if (pathname === "/vip/homologacao" || pathname === "/api/vip/inference-history") {
+    const response = await updateSession(request);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("Content-Security-Policy", [
+      "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'",
+      "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
+    ].join("; "));
+    return response;
+  }
   return updateSession(request);
 }
 

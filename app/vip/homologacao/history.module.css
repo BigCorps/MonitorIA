@@ -1,0 +1,14 @@
+.page { max-width: 76rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); display: grid; gap: 1rem; }
+.page h1, .page h2, .page h3 { margin: 0 0 .55rem; }
+.panel { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: .9rem; padding: clamp(1rem, 3vw, 1.75rem); min-width: 0; }
+.selection { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .5rem; margin: 1rem 0; max-height: 22rem; overflow: auto; }
+.selection label { padding: .55rem; display: flex; gap: .65rem; align-items: flex-start; }
+.selection small, .upload, .comparison label { display: block; margin-top: .3rem; }
+.upload { margin-top: 1rem; }
+.frames, .comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 1rem 0; }
+.frames figure { margin: 0; }
+.frames img { object-fit: contain; background: #121317; border-radius: .45rem; width: 100%; max-height: 15rem; }
+.comparison div, .comparison fieldset { min-width: 0; }
+.comparison pre { overflow: auto; max-height: 20rem; font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, currentColor 5%, transparent); padding: .65rem; }
+.comparison textarea, .comparison select { display: block; width: 100%; }
+.page button { justify-self: start; padding: .55rem .85rem; cursor: pointer; }

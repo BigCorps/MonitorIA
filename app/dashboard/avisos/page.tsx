@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
+import { candidateNotices } from "@/src/billing/preview-entitlements";
+import { formatBrl } from "@/src/billing/pricing";
 import { getAvisosWorkspace, type AvisoRuleRow } from "@/src/avisos/rules-data";
 import { createClient } from "@/src/lib/supabase/server";
 import { useVipMosaicRc7Onboarding } from "@/src/lib/vip-mosaic-onboarding-settings";
@@ -101,6 +103,22 @@ export default async function AvisosPage() {
       </section></section>
     </main>;
   }
+  const offer = candidateNotices(organization.id, user.email);
+  if (offer && !offer.included) {
+    return <main className="dashboard-shell">
+      <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos" />
+      <section className={`dashboard-content ${styles.avisosScope}`}>
+        <header className="dashboard-header"><div><h1>Avisos inteligentes</h1>
+          <p>Escolha os acontecimentos que merecem sua atenção e receba um aviso.</p></div></header>
+        <section className={styles.card}>
+          <h2>{formatBrl(offer.recurringCents)} por mês</h2>
+          <p>Prévia do adicional para Econômico e Equilibrado. O plano Detalhado inclui Avisos.</p>
+          <Link href="/contato" className="panel-secondary-action">Solicitar contratação</Link>{" "}
+          <Link href="/dashboard/relatorios" className="panel-secondary-action">Abrir relatórios</Link>
+        </section>
+      </section>
+    </main>;
+  }
   const [workspace,onboarding]=await Promise.all([
     getAvisosWorkspace(organization.id),getStandardOnboardingState(organization.id),
   ]);
@@ -123,7 +141,7 @@ export default async function AvisosPage() {
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
-      <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" aria-current="page" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">Relatórios</Link></nav>
+      <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" aria-current="page" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/relatorios" className="panel-secondary-action">Relatórios</Link></nav>
       <AvisosPushPanel pilotReady={workspace.pilotReady}/>
       <AvisosPhonePanel/>
 

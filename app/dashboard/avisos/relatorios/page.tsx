@@ -30,10 +30,10 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
  const maxEvents=Math.max(1,...(report?.operational.hours.map(h=>h.events)??[]));
  const maxSales=Math.max(1,...(report?.fiscal?.hours.map(h=>h.records)??[]));
  return <main className="dashboard-shell">
-  <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos"/>
+  <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="reports"/>
   <section className={`dashboard-content ${styles.avisosScope}`}>
    <header className="dashboard-header"><div><span className="dashboard-eyebrow">AVISOS · {organization.name}</span><h1>Relatórios diários</h1><p>Resumo dos registros disponíveis no dia {dateLabel(day.date)}.</p></div></header>
-   <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/avisos/relatorios" aria-current="page" className="panel-secondary-action">Relatórios</Link></nav>
+   <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/relatorios" aria-current="page" className="panel-secondary-action">Relatórios</Link></nav>
    <section className={styles.card}><form className={styles.formGrid} method="get">
     <input type="hidden" name="org" value={organization.id}/>
     <label className={styles.field}>Data<input type="date" name="date" defaultValue={day.date} required/></label>

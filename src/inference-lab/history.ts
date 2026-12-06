@@ -1,0 +1,86 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { VIP_LING_MODEL } from "@/src/ai/model-policy";
+import { historicalAssetPath, historicalEngine, type HistoryCase } from "./contract";
+
+const MAX_IMAGE = 650_000;
+const MAX_FRAMES = 4;
+const MAX_EVENT_BYTES = 4_000_000;
+const IMAGE_BUCKETS = new Set(["event-keyframes", "analysis-frames"]);
+
+export async function historicalIndex(organizationId: string) {
+  const db = createAdminClient();
+  const now = new Date().toISOString();
+  // A separate, small read for each historical engine keeps rare Luna results visible.
+  const results = await Promise.all([["openai", "gpt-6-luna"], ["deepinfra", VIP_LING_MODEL]].map(([provider, model]) =>
+    db.from("events")
+      .select("id,started_at,primary_event_type,headline,analysis_jobs!events_analysis_job_id_fkey!inner(provider,model)")
+      .eq("organization_id", organizationId).eq("analysis_jobs.provider", provider).eq("analysis_jobs.model", model)
+      .is("deleted_at", null).gt("expires_at", now).order("started_at", { ascending: false }).limit(24),
+  ));
+  if (results.some((result) => result.error)) throw new Error("historical_index");
+  return results.flatMap((result, index) => (result.data ?? []).map((row) => ({
+    eventId: String(row.id), startedAt: String(row.started_at), kind: String(row.primary_event_type),
+    headline: typeof row.headline === "string" ? row.headline : null, engine: index === 0 ? "Luna" : "Ling",
+  })));
+}
+
+export async function historicalCase(organizationId: string, eventId: string): Promise<HistoryCase | null> {
+  const db = createAdminClient();
+  const now = new Date().toISOString();
+  const eventResponse = await db.from("events")
+    .select("id,camera_id,analysis_job_id,started_at,ended_at,primary_event_type,analyzed_payload")
+    .eq("organization_id", organizationId).eq("id", eventId).is("deleted_at", null).gt("expires_at", now).maybeSingle();
+  if (eventResponse.error) throw new Error("historical_event_query");
+  const event = eventResponse.data;
+  if (!event?.analysis_job_id || !event.camera_id || !event.analyzed_payload || !event.ended_at) return null;
+
+  const [jobResult, assetsResult, costsResult] = await Promise.all([
+    db.from("analysis_jobs").select("provider,model,latency_ms").eq("organization_id", organizationId)
+      .eq("camera_id", event.camera_id).eq("id", event.analysis_job_id).maybeSingle(),
+    db.from("storage_assets").select("id,kind,bucket,storage_path,mime_type,byte_size,captured_at,content_sha256")
+      .eq("organization_id", organizationId).eq("event_id", eventId).eq("camera_id", event.camera_id)
+      .eq("status", "ready").is("deleted_at", null).gt("expires_at", now)
+      .order("captured_at", { ascending: true }).limit(24),
+    db.from("usage_events").select("estimated_cost_usd").eq("organization_id", organizationId)
+      .eq("analysis_job_id", event.analysis_job_id).limit(50),
+  ]);
+  if (jobResult.error || assetsResult.error) throw new Error("historical_dependencies");
+  const job = jobResult.data;
+  const engine = job && historicalEngine(job.provider, job.model);
+  if (!engine) return null;
+
+  const safeAssets = (assetsResult.data ?? []).filter((entry) => historicalAssetPath(entry.storage_path, organizationId, event.camera_id));
+  const candidateFrames = safeAssets.filter((entry) => IMAGE_BUCKETS.has(entry.bucket) && entry.captured_at &&
+    ["image/jpeg", "image/png"].includes(entry.mime_type) && entry.byte_size > 0 && entry.byte_size <= MAX_IMAGE);
+  const spaced = candidateFrames.length <= MAX_FRAMES ? candidateFrames :
+    Array.from({ length: MAX_FRAMES }, (_, index) => candidateFrames[Math.round(index * (candidateFrames.length - 1) / (MAX_FRAMES - 1))]);
+  const clip = safeAssets.find((entry) => entry.kind === "preserved_clip" && entry.mime_type === "video/mp4" && ["event-clips", "preserved-clips"].includes(entry.bucket));
+  const frames: HistoryCase["frames"] = [];
+  let missingAssets = candidateFrames.length === 0 && !clip ? 1 : 0;
+  let size = 0;
+  for (const asset of spaced) {
+    const { data, error } = await db.storage.from(asset.bucket).download(asset.storage_path);
+    if (error || !data || data.size > MAX_IMAGE || size + data.size > MAX_EVENT_BYTES || data.size !== asset.byte_size) {
+      missingAssets++;
+      continue;
+    }
+    const buffer = Buffer.from(await data.arrayBuffer());
+    if (asset.content_sha256 && createHash("sha256").update(buffer).digest("hex") !== asset.content_sha256) {
+      missingAssets++;
+      continue;
+    }
+    frames.push({ assetId: asset.id, capturedAt: asset.captured_at, mimeType: asset.mime_type, base64: buffer.toString("base64") });
+    size += buffer.length;
+  }
+  const costs = costsResult.data ?? [];
+  const amounts = costs.map((row) => row.estimated_cost_usd === null ? NaN : Number(row.estimated_cost_usd));
+  return {
+    eventId, cameraId: event.camera_id, startedAt: event.started_at, endedAt: event.ended_at, kind: event.primary_event_type,
+    reference: { engine, provider: job.provider, model: job.model, latencyMs: job.latency_ms,
+      estimatedCostUsd: amounts.length && amounts.every(Number.isFinite) ? amounts.reduce((sum, amount) => sum + amount, 0) : null,
+      analysis: event.analyzed_payload },
+    frames, clip: clip ? { assetId: clip.id, capturedAt: clip.captured_at, sha256: clip.content_sha256 } : null, missingAssets,
+  };
+}
