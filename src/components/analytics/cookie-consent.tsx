@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import {
-  ANALYTICS_CONSENT_STORAGE_KEY,
   applyGoogleConsent,
 } from "@/src/lib/analytics";
 import { applyOpenAiAdsConsent } from "@/src/lib/openai-ads";
 import { applyMetaAdsConsent } from "@/src/lib/meta-ads";
+import { measurementChoice, saveMeasurementChoice } from "@/src/lib/measurement-consent";
 
 export function CookieConsent() {
   const [visible, setVisible] = useState(false);
@@ -29,7 +29,7 @@ export function CookieConsent() {
   }, []);
 
   useEffect(() => {
-    const stored = localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY);
+    const stored = measurementChoice();
     if (stored === "granted") {
       applyGoogleConsent(true);
       applyOpenAiAdsConsent(true);
@@ -46,10 +46,7 @@ export function CookieConsent() {
   }, []);
 
   function choose(granted: boolean) {
-    localStorage.setItem(
-      ANALYTICS_CONSENT_STORAGE_KEY,
-      granted ? "granted" : "denied",
-    );
+    saveMeasurementChoice(granted);
     applyGoogleConsent(granted);
     applyOpenAiAdsConsent(granted);
     applyMetaAdsConsent(granted);
