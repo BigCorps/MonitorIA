@@ -12,6 +12,22 @@ import { protectGeneralEnabled, protectProductionEnabled, protectReleaseEmailAll
 import { requireProtectCommercial } from "../commercial";
 
 const startPath = "/protect/start";
+const attributionSchema = z.object({
+  consent: z.enum(["granted","denied","unset"]),
+  utm_source: z.string().max(160).optional(), utm_medium: z.string().max(160).optional(),
+  utm_campaign: z.string().max(160).optional(), utm_content: z.string().max(160).optional(),
+  utm_term: z.string().max(160).optional(), fbclid: z.string().max(512).optional(),
+  fbp: z.string().max(250).optional(), fbc: z.string().max(550).optional(),
+});
+function readAttribution(formData: FormData) {
+  try {
+    const raw = formData.get("protect_attribution");
+    if (typeof raw !== "string" || raw.length > 4096) return {};
+    const parsed = attributionSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return {};
+    return parsed.data.consent === "granted" ? parsed.data : {consent:parsed.data.consent};
+  } catch { return {}; }
+}
 
 async function requireAuthorizedOrigin() {
   requireProtectCommercial();
@@ -28,8 +44,8 @@ export async function signUpForProtect(formData: FormData) {
   if (!credentials.success) redirect(startPath + "?status=credentials");
   if (protectProductionEnabled() && !protectReleaseEmailAllowed(credentials.data.email)) redirect(startPath + "?status=restricted");
   const nonce = randomUUID();
-  const intent = await createAdminClient().rpc("protect_reserve_signup", {
-    p_email: credentials.data.email, p_nonce: nonce,
+  const intent = await createAdminClient().rpc("protect_reserve_signup_attribution", {
+    p_email: credentials.data.email, p_nonce: nonce, p_attribution: readAttribution(formData),
   });
   if (intent.error) redirect(startPath + "?status=unavailable");
   const callback = new URL("/auth/callback", origin);
@@ -70,8 +86,8 @@ export async function createProtectWorkspace(formData: FormData) {
     const controlledRelease = protectProductionEnabled() && !protectGeneralEnabled();
     const expectedOrganization = controlledRelease ? protectReleaseOrg() : null;
     if (controlledRelease && !expectedOrganization) throw new Error("protect_workspace_unavailable");
-    const result = await db.rpc("protect_begin_workspace", {
-      p_actor: data.user.id, p_site_name: site.data, p_expected_org: expectedOrganization,
+    const result = await db.rpc("protect_begin_workspace_attributed", {
+      p_actor: data.user.id, p_site_name: site.data, p_expected_org: expectedOrganization, p_attribution: readAttribution(formData),
     });
     if (result.error) throw new Error("protect_workspace_unavailable");
   } catch {
