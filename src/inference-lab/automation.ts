@@ -9,6 +9,7 @@ const grantSchema = z.object({
   recipientKey: z.string().max(1200),
   expiresAt: z.number().int(),
   allowClips: z.boolean().optional(),
+  allowStation: z.boolean().optional(),
   events: z.array(uuid).min(1).max(32),
 }).strict();
 const proofSchema = z.object({
@@ -37,7 +38,8 @@ export function verifyHistoryProof(url: URL, rawGrant: string | undefined, now: 
   try {
     const grant = grantSchema.safeParse(JSON.parse(rawGrant));
     if (!grant.success || expires > grant.data.expiresAt || grant.data.expiresAt > now + MAX_GRANT_SECONDS ||
-      !grant.data.events.includes(eventId) || ((part.startsWith("clip-") || part === "station") && grant.data.allowClips !== true)) return null;
+      !grant.data.events.includes(eventId) || (part.startsWith("clip-") && grant.data.allowClips !== true) ||
+      (part === "station" && grant.data.allowStation !== true)) return null;
     const signingKey = createPublicKey(grant.data.signingKey);
     const recipientKey = createPublicKey(grant.data.recipientKey);
     if (signingKey.asymmetricKeyType !== "ed25519" || recipientKey.asymmetricKeyType !== "rsa" ||
