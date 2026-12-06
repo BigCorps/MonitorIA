@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/src/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -38,9 +39,9 @@ export default async function VipLayout({
     const aal = typeof claims.aal === "string" ? claims.aal : "aal1";
 
     if (mfaRequired && aal !== "aal2") {
-      redirect(
-        `/auth/mfa?next=${encodeURIComponent("/vip/onboarding")}`,
-      );
+      const path = (await headers()).get("x-monitoria-path");
+      const next = path === "/vip/homologacao" ? path : "/vip/onboarding";
+      redirect(`/auth/mfa?next=${encodeURIComponent(next)}`);
     }
   }
 

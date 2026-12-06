@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { VIP_LING_MODEL } from "@/src/ai/model-policy";
 import { historicalAssetPath, historicalEngine, type HistoryCase } from "./contract";
+import { historyPilotOrganization } from "./scope";
 
 const MAX_IMAGE = 650_000;
 const MAX_FRAMES = 4;
@@ -10,7 +11,6 @@ const MAX_EVENT_BYTES = 4_000_000;
 const IMAGE_BUCKETS = new Set(["event-keyframes", "analysis-frames"]);
 
 // Amostra inicial do inventário da ConviteIA, selecionada por modelo e categoria.
-const CONVITEIA_ID = "acb1f441-24f7-4abb-93ba-54eaa062fb74";
 const INITIAL_SAMPLE = [
   "48fdd856-a421-4dea-acb9-b675ff1830e9", // Luna, entrada
   "159d5591-3127-431b-abe4-93122051c545", // Ling, saída
@@ -32,7 +32,7 @@ export async function historicalIndex(organizationId: string) {
   const engines = [["openai", "gpt-6-luna"], ["deepinfra", VIP_LING_MODEL]];
   const reads = await Promise.all(engines.map(async ([provider, model]) => {
     const latest = query(provider, model).order("started_at", { ascending: false }).limit(24);
-    if (organizationId !== CONVITEIA_ID) return [await latest];
+    if (organizationId !== historyPilotOrganization) return [await latest];
     return Promise.all([query(provider, model).in("id", INITIAL_SAMPLE), latest]);
   }));
   if (reads.flat().some((result) => result.error)) throw new Error("historical_index");
@@ -40,12 +40,12 @@ export async function historicalIndex(organizationId: string) {
     (result.data ?? []).map((row) => [String(row.id), {
       eventId: String(row.id), startedAt: String(row.started_at), kind: String(row.primary_event_type),
       headline: typeof row.headline === "string" ? row.headline : null, engine: index === 0 ? "Luna" : "Ling",
-      recommended: organizationId === CONVITEIA_ID && INITIAL_SAMPLE.includes(String(row.id)),
+      recommended: organizationId === historyPilotOrganization && INITIAL_SAMPLE.includes(String(row.id)),
     }] as const))));
   return Array.from(unique.values()).sort((a, b) => Number(b.recommended) - Number(a.recommended));
 }
 
-export async function historicalCase(organizationId: string, eventId: string): Promise<HistoryCase | null> {
+export async function historicalCase(organizationId: string, eventId: string, includeFrames = true): Promise<HistoryCase | null> {
   const db = createAdminClient();
   const now = new Date().toISOString();
   const eventResponse = await db.from("events")
@@ -79,7 +79,7 @@ export async function historicalCase(organizationId: string, eventId: string): P
   const frames: HistoryCase["frames"] = [];
   let missingAssets = candidateFrames.length === 0 && !clip ? 1 : 0;
   let size = 0;
-  for (const asset of spaced) {
+  for (const asset of includeFrames ? spaced : []) {
     const { data, error } = await db.storage.from(asset.bucket).download(asset.storage_path);
     if (error || !data || data.size > MAX_IMAGE || size + data.size > MAX_EVENT_BYTES || data.size !== asset.byte_size) {
       missingAssets++;

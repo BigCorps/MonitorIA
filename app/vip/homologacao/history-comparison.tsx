@@ -54,15 +54,26 @@ export function HistoryComparison({ organizationId, events }: { organizationId: 
     setBusy(true);
     try {
       const batch: HistoryCase[] = [];
+      let unavailable = 0;
       for (const eventId of selected) {
         const response = await fetch(`/api/vip/inference-history?event=${encodeURIComponent(eventId)}`, { cache: "no-store" });
+        if (response.status === 404 || response.status === 413) {
+          unavailable++;
+          continue;
+        }
         if (!response.ok) throw new Error("export_unavailable");
-        batch.push(await response.json());
+        const item: HistoryCase = await response.json();
+        if (item.frames.length || item.clip) batch.push(item);
+        else unavailable++;
+      }
+      if (!batch.length) {
+        setMessage("Nenhum dos acontecimentos selecionados tem evidência disponível para exportar.");
+        return;
       }
       const text = JSON.stringify({ schemaVersion: historyVersion, organizationId, cases: batch });
       await openManifest(text);
       download(text, "monitoria-evidencias-historicas.json");
-      setMessage("Lote exportado. Trate o arquivo como evidência privada.");
+      setMessage(`Lote privado exportado com ${batch.length} acontecimento(s).${unavailable ? ` ${unavailable} sem evidência disponível.` : ""}`);
     } catch {
       setMessage("A exportação ficou indisponível. Confira o acesso e tente com menos acontecimentos.");
     } finally {
@@ -97,7 +108,10 @@ export function HistoryComparison({ organizationId, events }: { organizationId: 
           {events.map((event) => <label key={event.eventId}>
             <input type="checkbox" checked={selected.includes(event.eventId)}
               disabled={busy || selected.length === 8 && !selected.includes(event.eventId)}
-              onChange={({ currentTarget }) => setSelected((current) => currentTarget.checked ? [...current, event.eventId] : current.filter((id) => id !== event.eventId))} />
+              onChange={({ currentTarget }) => {
+                const checked = currentTarget.checked;
+                setSelected((current) => checked ? [...current, event.eventId] : current.filter((id) => id !== event.eventId));
+              }} />
             <span><strong>{event.headline || event.kind}</strong><small>{dateFormat.format(new Date(event.startedAt))} · {event.engine}{event.recommended ? " · amostra inicial" : ""}</small></span>
           </label>)}
         </div>
@@ -125,7 +139,7 @@ export function HistoryComparison({ organizationId, events }: { organizationId: 
               <figcaption>{dateFormat.format(new Date(frame.capturedAt))}</figcaption>
             </figure>)}
           </div>
-          {item.clip && <a href={`/api/storage-assets/${item.clip.assetId}?download=1`} download={`${item.eventId}.mp4`}>Abrir clipe preservado</a>}
+          {item.clip && <a href={`/api/vip/inference-history?event=${item.eventId}&clip=${item.clip.assetId}`} download={`${item.eventId}.mp4`}>Abrir clipe preservado</a>}
           {!item.frames.length && !item.clip && <p>Evidência disponível insuficiente para reprocessamento.</p>}
           {item.missingAssets > 0 && <p>Algumas evidências registradas ficaram indisponíveis.</p>}
           <div className={styles.comparison}>
