@@ -28,4 +28,3 @@ export const candidateCatalog = catalogSchema.parse({
 export function parseCandidateCatalog(value: string | undefined) {
   return value ? catalogSchema.parse(JSON.parse(value)) : candidateCatalog;
 }
-
