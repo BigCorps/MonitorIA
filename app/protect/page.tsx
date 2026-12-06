@@ -1,4 +1,4 @@
-import { ProtectStartLink } from "@/src/components/analytics/protect-attribution";
+import { ProtectDownloadButton } from "@/src/components/analytics/protect-download";
 import { ClarityScript } from "@/src/components/analytics/clarity";
 import { TutorialVideo } from "@/src/components/tutorial/tutorial-video";
 import type { Metadata } from "next";
@@ -31,8 +31,8 @@ const faq = [
   ["Como posso experimentar?", "Crie sua conta, cadastre o estabelecimento, instale o aplicativo, identifique os aparelhos e configure os avisos antes de contratar. O monitoramento contínuo começa após a confirmação do pagamento via Pix."],
 ] as const;
 
-function StartLink({ label = "Experimentar gratuitamente" }: { label?: string }) {
-  return <ProtectStartLink className={landing.btn+" "+landing.btnPrimary} label={label}/>;
+function StartLink({ label = "Baixar grátis" }: { label?: string }) {
+  return <ProtectDownloadButton className={landing.btn+" "+landing.btnPrimary} label={label}/>;
 }
 
 export default function ProtectLanding() {
@@ -98,7 +98,7 @@ export default function ProtectLanding() {
       <section id="planos" className={landing.section+" "+landing.sectionDeep}>
         <div className={landing.container}>
           <div className={landing.sectionHead}><p className={landing.eyebrow}>PLANOS TRANSPARENTES</p><h2 className={landing.h2}>Uma assinatura por estabelecimento.</h2><p className={landing.lede}>Sem contratar câmeras. Escolha o período de proteção que faz sentido para sua loja.</p></div>
-          <div className={styles.planGrid}>{Object.entries(protectPlans).map(([key, plan])=><article className={styles.planCard} key={key}><h3 className={landing.h3}>{plan.title}</h3><p className={styles.price}><strong>{protectMoney(plan.cents)}</strong> {plan.unit}</p><ul><li>Monitoramento contínuo dos aparelhos compatíveis</li><li>Avisos Push ilimitados em todos os dispositivos autorizados</li><li>90 créditos mensais compartilhados entre SMS e WhatsApp</li><li>Histórico de acontecimentos na Central Protect</li></ul><StartLink label="Começar a configuração"/></article>)}</div>
+          <div className={styles.planGrid}>{Object.entries(protectPlans).map(([key, plan])=><article className={styles.planCard} key={key}><h3 className={landing.h3}>{plan.title}</h3><p className={styles.price}><strong>{protectMoney(plan.cents)}</strong> {plan.unit}</p><ul><li>Monitoramento contínuo dos aparelhos compatíveis</li><li>Avisos Push ilimitados em todos os dispositivos autorizados</li><li>90 créditos mensais compartilhados entre SMS e WhatsApp</li><li>Histórico de acontecimentos na Central Protect</li></ul><StartLink/></article>)}</div>
           <p className={styles.smallNote}>A franquia é renovada no início de cada mês com a assinatura ativa. A capacidade depende da instalação. Pagamento via Pix.</p>
         </div>
       </section>
