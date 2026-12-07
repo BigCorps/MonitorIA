@@ -75,7 +75,7 @@ def write_message(k,h,data):
     if not k.WriteFile(h,b,len(data),C.byref(n),None) or n.value!=len(data):
         raise OSError("pipe_write_failed")
 
-def send(data):
+def send(data, *, response_timeout=70):
     if not isinstance(data,bytes) or not 0<len(data)<=MAX_HANDOFF:raise ValueError("invalid_handoff")
     k,a=apis()
     deadline=monotonic()+5
@@ -93,7 +93,7 @@ def send(data):
         mode=W.DWORD(2|1)
         if not k.SetNamedPipeHandleState(h,C.byref(mode),None,None):raise OSError("pipe_mode_failed")
         write_message(k,h,data)
-        if read_message(k,h,monotonic()+5)!=b"OK":raise OSError("handoff_rejected")
+        if read_message(k,h,monotonic()+response_timeout)!=b"OK":raise OSError("handoff_rejected")
     finally:k.CloseHandle(h)
 
 def serve(stop,handler,service_sid):
