@@ -1,0 +1,41 @@
+name: PDV pilot native Windows qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pdv-native-qualification
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/pdv-connector-syndata'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.17"
+          architecture: x64
+      - name: Install timezone data for synthetic tests
+        run: python -m pip install --disable-pip-version-check tzdata==2026.6
+      - name: Native and portable connector tests
+        working-directory: pdv-connector
+        run: |
+          python -m compileall -q .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked web toolchain
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Bundle pilot Node fallback
+        run: |
+          New-Item -ItemType Directory -Force agent/dist | Out-Null
+          & node_modules/.bin/esbuild.cmd agent/src/index-v109-pdv-module.ts --bundle --platform=node --format=esm --target=node22 --outfile=agent/dist/monitoria-agent-node.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node agent/dist/monitoria-agent-node.mjs self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

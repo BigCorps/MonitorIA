@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { Configuration, Provision } from "../src/lib/pdv-module-config";
+
+const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const binding={terminalId:"1",cameraId:id(5),zoneId:id(7)};
+const settings={host:"127.0.0.1",port:3041,database:"ERP",driver:"modern",charset:"UTF8",pollSeconds:30};
+test("PDV config rejects public targets, credentials, duplicate zones and invalid stores",()=>{
+  const base={moduleId:id(10),revision:1,...settings,bindings:[binding]};
+  assert.equal(Configuration.safeParse(base).success,true);
+  for(const v of [{host:"8.8.8.8"},{database:"external:db"},{password:"secret"},{bindings:[binding,binding]},
+    {bindings:[binding,{...binding,terminalId:"2",zoneId:id(8),cameraId:id(15)}]}]){
+    assert.equal(Configuration.safeParse({...base,...v}).success,false);
+  }
+  assert.equal(Provision.safeParse({agentId:id(4),branch:"2147483648"}).success,false);
+});
+test("PDV draft: scoped provisioning, activation, exact idempotency and audit",async()=>{
+  const db=new PGlite();
+  try{
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create table organizations(id uuid primary key);
+      create table sites(id uuid primary key,organization_id uuid);
+      create table agents(id uuid primary key,organization_id uuid,site_id uuid,status text,platform text);
+      create table agent_installation_keys(agent_id uuid primary key);
+      create table cameras(id uuid primary key,organization_id uuid,site_id uuid);
+      create table camera_profiles(id uuid primary key,camera_id uuid,organization_id uuid,is_active boolean);
+      create table camera_zones(id uuid primary key,camera_profile_id uuid,organization_id uuid,zone_type text);
+      insert into organizations values ('${id(1)}'),('${id(11)}');
+      insert into sites values ('${id(2)}','${id(1)}'),('${id(12)}','${id(11)}');
+      insert into agents values ('${id(4)}','${id(1)}','${id(2)}','online','win32');
+      insert into agent_installation_keys values ('${id(4)}');
+      insert into cameras values ('${id(5)}','${id(1)}','${id(2)}'),('${id(15)}','${id(11)}','${id(12)}');
+      insert into camera_profiles values ('${id(6)}','${id(5)}','${id(1)}',true),('${id(16)}','${id(15)}','${id(11)}',true);
+      insert into camera_zones values ('${id(7)}','${id(6)}','${id(1)}','service'),('${id(8)}','${id(6)}','${id(1)}','service'),('${id(17)}','${id(16)}','${id(11)}','service');
+    `);
+    await db.exec(await readFile(new URL("../pdv-connector/backend-schema-draft.sql",import.meta.url),"utf8"));
+    const q=async(sql:string,params:unknown[]=[]) => (await db.query<{value:unknown}>(sql,params)).rows[0]?.value;
+    const module=await q("select agent_pdv_provision($1,$2,$3) as value",[id(4),"1",id(3)]);
+    assert.equal(typeof module,"string");
+    const hash="a".repeat(64);
+    const enroll=(h:string,m:unknown=module)=>q("select agent_pdv_enroll($1,$2,$3,$4,$5) as value",[id(4),id(1),id(2),h,m]);
+    assert.equal(await enroll(hash),module);
+    assert.equal(await enroll(hash),module);
+    assert.equal(await enroll("b".repeat(64)),null);
+    assert.equal(await enroll(hash,id(999)),null);
+    const cfg=JSON.stringify({...settings,adapterRevision:"pilot-1"});
+    const configure=(bindings:unknown[],rev=1)=>q("select agent_pdv_configure($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7) as value",
+      [module,id(1),id(2),rev,cfg,JSON.stringify(bindings),id(3)]);
+    await assert.rejects(configure([{...binding,cameraId:id(15),zoneId:id(17)}]));
+    assert.equal(Number(await configure([binding,{...binding,terminalId:"2",zoneId:id(8)}])),2);
+    const state=await q("select agent_pdv_control($1) as value",[hash]) as {paused:boolean,pilot:{activatedAt:string|null}};
+    assert.equal(state.paused,true);
+    assert.equal(state.pilot.activatedAt,null);
+    const resume=()=>q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),2,false,id(3)]);
+    await assert.rejects(resume());
+    assert.equal(await q("select agent_pdv_ready($1,$2) as value",[hash,1]),false);
+    assert.equal(await q("select agent_pdv_ready($1,$2) as value",["b".repeat(64),2]),false);
+    assert.equal(await q("select agent_pdv_ready($1,$2) as value",[hash,2]),true);
+    assert.equal(Number(await resume()),3);
+    const active=await q("select agent_pdv_control($1) as value",[hash]) as {pilot:{activatedAt:string}};
+    const receipt={source:"syndata",branchCode:"1",terminalId:"1",saleId:"TEST",receivedAt:active.pilot.activatedAt,
+      openedAt:active.pilot.activatedAt,reversedAt:null,hasPaymentRecord:true,isReversed:false,hasItemCancellation:false,
+      registeredUnits:"1.000",cancelledUnits:"0.000",totalAmount:"10.00"};
+    const ingest=(r:object,rev=1)=>q("select agent_pdv_ingest($1,3,$2,$3::jsonb) as value",[hash,rev,JSON.stringify(r)]);
+    assert.equal(await ingest({...receipt,receivedAt:"2000-01-01T00:00:00Z"}),"outside_pilot");
+    assert.equal(await ingest({...receipt,branchCode:"2"}),"scope_mismatch");
+    assert.equal(await ingest(receipt),"accepted");
+    assert.equal(await ingest(receipt),"accepted");
+    assert.equal(await ingest({...receipt,totalAmount:"11.00"}),"revision_conflict");
+    assert.equal(await ingest({...receipt,totalAmount:"11.00"},2),"accepted");
+    assert.equal(await ingest({...receipt,terminalId:"2"},3),"scope_mismatch");
+    assert.equal(Number(await q("select count(*) as value from agent_pdv_receipts")),1);
+    const recent=(org:string,camera:string,from="2000-01-01T00:00:00Z",to="2100-01-01T00:00:00Z")=>
+      q("select agent_pdv_recent_sales($1,$2::uuid[],$3,$4) as value",[org,[camera],from,to]);
+    const visible=await recent(id(1),id(5)) as {row:{revision:number};binding:{zone_id:string}}[];
+    assert.equal(visible.length,1);
+    assert.equal(visible[0].row.revision,2);
+    assert.equal(visible[0].binding.zone_id,id(7));
+    assert.deepEqual(await recent(id(11),id(5)),[]);
+    assert.deepEqual(await recent(id(1),id(15)),[]);
+    assert.deepEqual(await recent(id(1),id(5),"2000-01-01T00:00:00Z","2001-01-01T00:00:00Z"),[]);
+    assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_recent_sales(uuid,uuid[],timestamptz,timestamptz)','EXECUTE') as value"),false);
+    assert.equal(Number(await q("select count(*) as value from agent_pdv_admin_audit")),3);
+    assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_ingest(text,bigint,bigint,jsonb)','EXECUTE') as value"),false);
+    assert.equal(Number(await q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),3,true,id(3)])),4);
+    assert.equal(await ingest(receipt),"unauthorized");
+  }finally{await db.close();}
+});

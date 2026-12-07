@@ -1,0 +1,77 @@
+"""Parameterized read-only queries; production caller owns a read-only transaction.
+No unrestricted SQL from the dashboard. No raw personal/payment identifier fields.
+These queries are candidate Firebird 3 SQL, not yet executed on the customer's DB.
+"""
+from datetime import date
+
+# Fixed size, composite keyset, store-scoped date window. No SELECT *.
+ORDERS = """
+SELECT FIRST 100 p.CODIGO, p.LOJA, p.DATA, p.HORA,
+    p.DATA_VENDA, p.HORA_VENDA, p.SITUACAO, p.CUPOM_CANCELADO,
+    p.DATA_CANCEL, p.HORA_CANCEL, p.VALOR_FINAL, p.TROCO
+FROM PEDIDOS p
+WHERE p.LOJA = ? AND p.DATA_VENDA >= ? AND p.DATA_VENDA <= ?
+    AND (p.DATA_VENDA > ? OR (p.DATA_VENDA = ? AND p.CODIGO > ?))
+ORDER BY p.DATA_VENDA, p.CODIGO
+"""
+REVERSED = """
+SELECT FIRST 100 p.CODIGO, p.LOJA, p.DATA, p.HORA,
+    p.DATA_VENDA, p.HORA_VENDA, p.SITUACAO, p.CUPOM_CANCELADO,
+    p.DATA_CANCEL, p.HORA_CANCEL, p.VALOR_FINAL, p.TROCO
+FROM PEDIDOS p
+WHERE p.LOJA = ? AND p.DATA_CANCEL >= ? AND p.DATA_CANCEL <= ?
+    AND (p.DATA_CANCEL > ? OR (p.DATA_CANCEL = ? AND p.CODIGO > ?))
+ORDER BY p.DATA_CANCEL, p.CODIGO
+"""
+ITEMS = """
+SELECT ITEM, CODIGO, QUANTIDADE, CANCELADO, DATA_CANC, HORA_CANC
+FROM PEDITEM WHERE NUMERO_PEDIDO = ? ORDER BY ITEM
+"""
+PAYMENTS = """
+SELECT ORDEM, VALOR, IND_PGTO_REALIZADO, PAGTO_AUTORIZADO
+FROM PEDPAGTO WHERE NUM_PEDIDO = ? ORDER BY ORDEM
+"""
+MOVEMENTS = """
+SELECT NR_LANCAMENTO, SESSAO, TIPO_LANCAMENTO, VALOR, EXCLUIDO
+FROM MOVCAIXA WHERE LOJA = ? AND PEDIDO_VENDA = ?
+ORDER BY NR_LANCAMENTO
+"""
+TERMINALS = "SELECT CODIGO, SESSAO_CAIXA FROM CONFIG_TERMINAL ORDER BY CODIGO"
+
+def rows(cursor, query, params=(), maximum=10000):
+    cursor.execute(query, params)
+    names = [c[0].upper() for c in cursor.description]
+    result = cursor.fetchmany(maximum+1)
+    if len(result) > maximum:
+        raise ValueError("diagnostic_read_limit")
+    return [dict(zip(names, row)) for row in result]
+
+def page(cursor, store, start, end, after_day, after_id, *, cancellations=False):
+    if not all(type(x) is date for x in (start, end, after_day)):
+        raise ValueError("date required")
+    if not start <= after_day <= end or (end-start).days > 31:
+        raise ValueError("invalid bounded window")
+    if type(store) is not int or store <= 0 or type(after_id) is not int or after_id < 0:
+        raise ValueError("invalid source key")
+    return rows(cursor, REVERSED if cancellations else ORDERS,
+                (store, start, end, after_day, after_day, after_id), maximum=100)
+
+def details(cursor, store, order_id):
+    # IDs originate from a store-scoped order page, never from remote SQL.
+    if type(store) is not int or store <= 0 or type(order_id) is not int or order_id <= 0:
+        raise ValueError("invalid source key")
+    return (rows(cursor, ITEMS, (order_id,)), rows(cursor, PAYMENTS, (order_id,)),
+            rows(cursor, MOVEMENTS, (store, order_id)))
+
+def terminal_inventory(cursor):
+    inventory = {}
+    for row in rows(cursor, TERMINALS, maximum=100):
+        if row["SESSAO_CAIXA"] is not None and row["CODIGO"] is not None:
+            inventory.setdefault(str(row["SESSAO_CAIXA"]), set()).add(str(row["CODIGO"]))
+    return inventory
+
+# Caller must use a stable per-window checkpoint, periodic overlap and a separate
+# cancellation scan. Re-evaluate already known orders for partial changes.
+# DATA_CANCEL plan/index and late changes without date remain unverified.
+# Do not run this loop in production until plans, permissions, partial cancellation,
+# store/session stability, and a durable unresolved-record queue are homologated.
