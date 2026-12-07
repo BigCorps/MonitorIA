@@ -38,3 +38,17 @@ test("paired proof is used for enrollment, only PDV identity is delivered",async
     assert.equal(delivered,undefined);
   }finally{setInstallationSigner(null);}
 });
+
+test("automatic enrollment accepts server-derived site only for exact signed installation",async()=>{
+  const {privateKey}=generateKeyPairSync("ed25519");
+  setInstallationSigner({agentId:scope.connectorId,keyId:"a".repeat(64),privateKeyPem:privateKey.export({type:"pkcs8",format:"pem"}).toString()});
+  try{
+    let delivered=0;
+    const input={baseUrl:"https://monitoria.cam",agentToken:"camera-test",expectedAgentId:scope.connectorId,
+      deliverToService:async()=>{delivered++;}};
+    await assert.rejects(enrollPdvForPairedInstallation(input,async()=>Response.json({scope,credential,agentId:scope.siteId})));
+    assert.equal(delivered,0);
+    await enrollPdvForPairedInstallation(input,async()=>Response.json({scope,credential,agentId:scope.connectorId}));
+    assert.equal(delivered,1);
+  }finally{setInstallationSigner(null);}
+});
