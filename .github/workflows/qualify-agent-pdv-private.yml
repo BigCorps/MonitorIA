@@ -1,0 +1,134 @@
+name: MonitorIA Agent PDV Windows — homologação sem assinatura
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['build-requests/pdv-winsw-12a96b9d6848.txt']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoria-windows-pdv-private
+  cancel-in-progress: false
+
+env:
+  MONITORIA_SOURCE_SHA: 12a96b9d684887709d3eacc3537525b1765e4e24
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-12a96b9d6848.txt
+
+jobs:
+  windows-247:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout private workflow tools
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          show-progress: false
+
+      - name: Verify one-time owner build request
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = gh api "repos/BigCorps/MonitorIA/commits/$env:GITHUB_SHA" --jq '.files' | ConvertFrom-Json
+          if (@($files | Where-Object { $_.filename -ceq $env:MONITORIA_PDV_REQUEST -and $_.status -eq 'added' }).Count -ne 1) { throw "Not a new versioned build request" }
+          if ((Get-Content -LiteralPath $env:MONITORIA_PDV_REQUEST -Raw).Trim() -cne ("build-signed-pdv "+$env:MONITORIA_SOURCE_SHA)) { throw "Build request SHA mismatch" }
+
+      - name: Verify the source repository is private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $visible = gh api repos/BigCorps/MonitorIA --jq '.private' 2>$null
+          if ($LASTEXITCODE -ne 0 -or $visible -cne 'true') { throw "Private source access failed" }
+
+      - name: Checkout reviewed private source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          repository: BigCorps/MonitorIA
+          ref: ${{ env.MONITORIA_SOURCE_SHA }}
+          path: private-src
+          persist-credentials: false
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Parse release orchestration before execution
+        run: |
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/windows-pdv-private-build.ps1').Path,[ref]$tokens,[ref]$errors)
+          if ($errors.Count) {
+            $errors | ForEach-Object { Write-Host "Orchestration line $($_.Extent.StartLineNumber): $($_.ErrorId)" }
+            throw "Release orchestration syntax invalid"
+          }
+          bash -n scripts/windows-pdv-private-draft.sh
+          if ($LASTEXITCODE -ne 0) { throw "Draft orchestration syntax invalid" }
+
+      - name: Verify the private revision and required files
+        run: ./scripts/windows-pdv-private-build.ps1 verify
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+
+      - name: Install pinned Bun baseline
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "monitoria-bun.zip"
+          $bunDir = Join-Path $env:RUNNER_TEMP "monitoria-bun"
+          Invoke-WebRequest 'https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip' -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '538f9c846355d9e847b2671bc00c47da4229a0befb24df3282b739770f3b475f') {
+            throw "Bun archive SHA-256 mismatch"
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $bunDir
+          $bun = Get-ChildItem -LiteralPath $bunDir -Recurse -File -Filter bun.exe | Select-Object -First 1
+          if (!$bun -or (& $bun.FullName --version) -ne '1.3.14') { throw "Bun 1.3.14 is unavailable" }
+          $bun.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Parse PDV packaging scripts before execution
+        working-directory: private-src
+        run: |
+          foreach ($file in @("scripts/assemble-pdv-runtime.ps1","scripts/stage-pdv-pilot.ps1","scripts/release-agent-v107-windows.ps1","scripts/test-pdv-pilot-installed.ps1","scripts/test-pdv-winsw-pre-sign.ps1","installer/pdv-pilot-service.ps1")) {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) {
+              $errors | ForEach-Object { Write-Host "$file line $($_.Extent.StartLineNumber): $($_.Message)" }
+              throw "PowerShell syntax error"
+            }
+          }
+
+      - name: Run Windows Agent and DVR regressions
+        run: ./scripts/windows-pdv-private-build.ps1 test
+
+      - name: Assemble and verify pinned PDV runtime
+        working-directory: private-src
+        run: |
+          # No signing or repository access secrets are supplied to this step.
+          ./scripts/assemble-pdv-runtime.ps1
+
+      - name: Compile private source with verified runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOWNLOADS_READ_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+        run: ./scripts/windows-pdv-private-build.ps1 prepare
+
+      - name: Verify WinSW service with previously signed baseline before signing
+        working-directory: private-src
+        run: ./scripts/test-pdv-winsw-pre-sign.ps1
+
+      - name: Qualify complete local setup and preserved camera pairing without commercial signing
+        working-directory: private-src
+        env:
+          MONITORIA_PDV_QUALIFY_ONLY: 'true'
+        run: ./scripts/release-agent-v107-windows.ps1 qualify -Windows247Only -ReleaseVersion 1.0.9 -PdvPilot
