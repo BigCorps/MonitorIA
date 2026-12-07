@@ -41,7 +41,11 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     const module=await q("select agent_pdv_provision($1,$2,$3) as value",[id(4),"1",id(3)]);
     assert.equal(typeof module,"string");
     const hash="a".repeat(64);
-    assert.equal(await q("select agent_pdv_enroll($1,$2,$3,$4) as value",[id(4),id(1),id(2),hash]),module);
+    const enroll=(h:string,m:unknown=module)=>q("select agent_pdv_enroll($1,$2,$3,$4,$5) as value",[id(4),id(1),id(2),h,m]);
+    assert.equal(await enroll(hash),module);
+    assert.equal(await enroll(hash),module);
+    assert.equal(await enroll("b".repeat(64)),null);
+    assert.equal(await enroll(hash,id(999)),null);
     const cfg=JSON.stringify({...settings,adapterRevision:"pilot-1"});
     const configure=(bindings:unknown[],rev=1)=>q("select agent_pdv_configure($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7) as value",
       [module,id(1),id(2),rev,cfg,JSON.stringify(bindings),id(3)]);
