@@ -11,6 +11,7 @@ import { InstallationKeyRecovery } from "./installation-key-recovery";
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { SmartScreenNotice } from "@/src/components/installer/smartscreen-notice";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
+import { SyndataPilotInstallerCard } from "../syndata-pilot-installer-card";
 
 export const metadata = { title: "Instalação" };
 export const dynamic = "force-dynamic";
@@ -88,6 +89,7 @@ export default async function InstallerPage() {
 
         <DashboardSectionTabs group="cameras" />
 
+        <SyndataPilotInstallerCard organizationId={organization.id} role={organization.role} />
         <IntegrationInstallerBanner />
 
         <section className={styles.pairingGuide} aria-label="Gerar código de conexão">
