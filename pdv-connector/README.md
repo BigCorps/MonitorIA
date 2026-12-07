@@ -38,6 +38,16 @@ transport.py implementa HTTPS exclusivamente para domínios autorizados da Monit
 
 test_transport.py contém testes sintéticos de rejeição de domínio/token, preservação de fila e confirmação exata. Nenhuma chamada real ao backend, nenhum teste Windows, nenhuma publicação ou migration foi realizada.
 
+## Execução local Windows (experimental)
+
+windows_vault.py implementa DPAPI no escopo do usuário de serviço, gravação atômica do estado, credencial separada e vínculo da senha Firebird ao destino específico. O diretório privado, ACL, conta de serviço e provisionamento sob a mesma identidade ainda são requisitos do instalador; a biblioteca não garante ACL ou proteção contra reparse points sozinha. Não persistir a autorização temporária: todo reinício exige nova autorização do backend. Os segredos não devem entrar em argumentos, variáveis de ambiente ou logs.
+
+firebird_connection.py prepara fábrica de transações snapshot somente leitura com rollback/fechamento; a conta deve possuir somente SELECT. Driver e fbclient precisam ser selecionados, fixados e testados no Firebird 3.0 real, inclusive timeout de conexão, consulta e cancelamento. Não modificar autenticação do servidor. Os campos das consultas existentes foram conferidos contra o catálogo exportado, mas a execução via driver ainda não foi validada.
+
+supervisor.py implementa repetição com espera interrompível e backoff limitado, sem imprimir exceções cruas. windows_worker.py compõe controle, cofre, entrega ordenada, leitura e janela de rechecagem, com arquivo de fila vinculado ao ID do módulo, fornecedor e loja. Não inicia automaticamente, não registra serviço e não cria processo ou Job Object; necessita host Windows, limites de CPU/memória e watchdog que finalize apenas o subprocesso PDV caso uma consulta trave. O intervalo experimental é fixo em 30s; ajustar conforme configuração, latência e capacidade do equipamento. A data inicial de piloto e código de loja são parâmetros locais confiáveis, não configuração validada pelo servidor; antes de operar, persistir política de início com horário exato e vínculo estável de destino, validar propriedade e impedir importação de vendas anteriores ao início. Janela de sobreposição ainda não cobre revisões antigas, mudança de sessão histórica, nem rechecagem dedicada de todos os reviews. Não habilitar em cliente antes dessas correções.
+
+test_windows_runtime.py acrescenta testes sintéticos de persistência (criptografia simulada), escopo, reinício e backoff. A chamada DPAPI real, Firebird e execução Windows ainda não foram testadas. Não há binário/instalador; não alterar Agent atual ou serviço Firebird para experimentar.
+
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta configurada do Firebird à internet nem copiar o FDB em produção.
 - Credenciais ficam no computador do estabelecimento. Não enviar senha por chat, logs, argumentos de linha de comando ou GitHub.
@@ -90,6 +100,6 @@ O código atual src/pdv-legal/monitoring-sales.ts e shared-counter-policy.ts dep
 
 ## Testes de fundação
 cd pdv-connector
-python -m unittest -v test_connector test_control test_pairing test_syndata test_module test_transport
+python -m unittest -v test_connector test_control test_pairing test_syndata test_module test_transport test_windows_runtime
 
 Testes sintéticos não comprovam conexão real ao Firebird. Sem migrations, sem release, sem mudanças de produção.
