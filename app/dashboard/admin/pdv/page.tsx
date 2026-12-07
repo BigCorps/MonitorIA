@@ -19,7 +19,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
   const enabled=process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true";
   const admin=enabled?createAdminClient():null;
   const result=admin?await admin.from("agent_pdv_modules")
-    .select("id,organization_id,site_id,provider,branch_code,enabled,paused,revision,updated_at")
+    .select("id,organization_id,site_id,provider,branch_code,enabled,paused,revision,updated_at,activated_at,ready_revision,ready_at")
     .order("updated_at",{ascending:false}).limit(100):null;
   const selected=result?.data?.find(m=>m.id===query.module&&m.provider==="syndata"&&m.paused);
   const detail=selected&&admin?await admin.from("agent_pdv_modules").select("config,activated_at,revision")
@@ -56,13 +56,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
          <tbody>{result.data.map(m=><tr key={m.id}>
            <td><strong>{m.id}</strong><small>Local: {m.site_id}</small></td>
            <td>{m.provider==="syndata"?"Syndata":m.provider}<small>Loja: {m.branch_code}</small></td>
-           <td>{!m.enabled?"Desabilitada":m.paused?"Pausada":"Autorizada"}<small>Revisão {m.revision}</small></td>
+           <td>{!m.enabled?"Desabilitada":m.paused?"Pausada":"Autorizada"}<small>Revisão {m.revision}</small>{m.paused&&!m.activated_at&&<small>{m.ready_revision===m.revision&&m.ready_at&&Date.now()-Date.parse(m.ready_at)<900000?"Leitura local verificada":"Aguardando verificação local"}</small>}</td>
            <td><RelativeTime value={m.updated_at}/></td>
            <td>{m.enabled&&m.paused&&<Link href={"/dashboard/admin/pdv?module="+m.id}>Configurar</Link>}{m.enabled&&<form action={setPdvPaused}>
              <input type="hidden" name="moduleId" value={m.id}/>
              <input type="hidden" name="revision" value={m.revision}/>
              <input type="hidden" name="operation" value={m.paused?"resume":"pause"}/>
-             <button type="submit">{m.paused?"Retomar":"Pausar"}</button>
+             <button type="submit" disabled={m.paused&&!m.activated_at&&!(m.ready_revision===m.revision&&m.ready_at&&Date.now()-Date.parse(m.ready_at)<900000)}>{m.paused?(m.activated_at?"Retomar":"Ativar"):"Pausar"}</button>
            </form>}</td>
          </tr>)}</tbody>
        </table></div>}
