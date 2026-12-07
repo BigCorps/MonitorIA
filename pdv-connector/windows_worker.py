@@ -13,16 +13,17 @@ from transport import ModuleTransport
 from supervisor import supervise, drain
 from provider import builtins
 from firebird_connection import readonly_transaction,target_key
+from pilot_policy import activation, scan_window
 
 class Worker:
     def __init__(self, directory, branch, pilot_start, base_url):
-        if type(branch) is not int or branch<=0 or type(pilot_start) is not date:
+        if type(branch) is not int or branch<=0:
             raise ValueError("invalid_local_pilot_policy")
         self.vault=Vault(directory)
         self.control=self.vault.restore_control()
         scope,credential=self.vault.identity()
         self.transport=ModuleTransport(base_url,credential)
-        self.branch,self.pilot_start=branch,pilot_start
+        self.branch,self.pilot_start=branch,activation(pilot_start)
         self.directory=Path(directory)
         self.store=None
         self.scope=scope
@@ -53,11 +54,11 @@ class Worker:
         if self.store.pending() is not None:
             return {"state":"delivering","sent":sent}
         today=now().astimezone(ZoneInfo("America/Sao_Paulo")).date()
-        if today<self.pilot_start:
+        if now()<self.pilot_start:
             return {"state":"waiting_pilot_start"}
         cursor=self.store.cursor()
         if cursor is None:
-            start,end=self.pilot_start,min(today,self.pilot_start+timedelta(days=1))
+            start,end=scan_window(self.pilot_start,today)
         else:
             state=json.loads(cursor)
             start,end=date.fromisoformat(state["start"]),date.fromisoformat(state["end"])
@@ -65,8 +66,7 @@ class Worker:
                 # Recheck recent orders and cancellations; catch up in bounded
                 # windows after offline periods. Older partial changes remain
                 # an explicit homologation limitation.
-                start=max(self.pilot_start,min(end,today)-timedelta(days=1))
-                end=min(today,end+timedelta(days=1))
+                start,end=scan_window(self.pilot_start,today,end)
                 next_cursor=json.dumps(dict(store=self.branch,start=start.isoformat(),end=end.isoformat(),
                     phase="sales",day=start.isoformat(),id=0),sort_keys=True)
                 # Persist the new window atomically, including on restart.
@@ -76,7 +76,7 @@ class Worker:
                         raise ValueError("stale_checkpoint")
                     self.store.db.execute("UPDATE module_scope SET cursor=? WHERE id=1",(next_cursor,))
                 cursor=next_cursor
-        reader=provider.reader_factory(lambda:readonly_transaction(cfg,self.vault,self.scope),self.branch,start,end,allowed)
+        reader=provider.reader_factory(lambda:readonly_transaction(cfg,self.vault,self.scope),self.branch,start,end,allowed,activated_at=self.pilot_start)
         read=sync_once(self.store,reader,allowed,authorized=authorized())
         return {"state":"cycle_complete","sent":sent,"read":read}
 
