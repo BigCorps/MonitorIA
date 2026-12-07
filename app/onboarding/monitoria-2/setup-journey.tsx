@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { TrialCameraPreview } from "@/app/dashboard/trial/trial-camera-preview";
 import { catalogPlanCode, type CandidatePlanFeatures } from "@/src/billing/catalog-v2";
 import type { CommercialPlanCode } from "@/src/billing/types";
-import { candidateResume, candidateStage, resumableDraft, type CandidateDraft } from "@/src/onboarding/candidate/contract";
+import { candidateResume, candidateStage, resumableDraft, candidateCommercialChoice, type CandidateDraft } from "@/src/onboarding/candidate/contract";
 import type { CameraProductStatus } from "@/src/camera/product-state";
 import styles from "./setup-journey.module.css";
 
@@ -80,13 +80,13 @@ export function SetupJourney({ plans, incomingPlan, incomingQuantity, resume, si
   }, [draft, loaded]);
 
   const change = (values: Partial<CandidateDraft>) => setDraft((current) => ({ ...current, ...values }));
-  const activeStage = draft.stage;
+  const activeStage = !verified && (draft.stage === "cameras" || draft.stage === "choose") ? "connect" : draft.stage;
   const stepIndex = candidateStage.options.indexOf(activeStage);
   const local = draft.platform !== "cloud";
   const connected = cameras.filter((camera) => camera.connected || camera.status === "monitoring");
   const selected = connected.flatMap((camera) => {
-    const plan = connectionChoices[camera.id];
-    return plan && plan !== "off" ? [{ cameraId: camera.id, cameraName: camera.name, planCode: plan }] : [];
+    const plan = candidateCommercialChoice(connectionChoices[camera.id], draft.plan, local);
+    return plan !== "off" ? [{ cameraId: camera.id, cameraName: camera.name, planCode: plan }] : [];
   });
   const eligiblePlans = local ? plans : plans.filter((plan) => plan.cloudEvidenceDays !== null);
   const next = (stage: CandidateDraft["stage"]) => change({ stage });
@@ -157,7 +157,7 @@ export function SetupJourney({ plans, incomingPlan, incomingQuantity, resume, si
         </Link> : !hasSite ? <Link href="/onboarding" className={styles.primary}>Vincular empresa</Link> : local
           ? <Link href="/dashboard/installer/pair" className={styles.primary}>Abrir conexão no computador</Link>
           : cloudAssistant}
-        {hasSite && <button type="button" onClick={() => next("cameras")}>Conferir minhas câmeras</button>}
+        {verified && hasSite && <button type="button" onClick={() => next("cameras")}>Conferir minhas câmeras</button>}
       </>}
 
       {activeStage === "cameras" && <>
@@ -181,9 +181,9 @@ export function SetupJourney({ plans, incomingPlan, incomingQuantity, resume, si
             <p>Escolha uma câmera no teste disponível. Você pode continuar no painel durante o teste.</p>
             <Link href="/dashboard/trial" className={styles.primary}>Escolher a câmera para testar</Link></section>
           <section><h2>Planejar 30 dias de monitoramento</h2>
-            <p>Escolha os planos por câmera. As condições comerciais serão apresentadas pela equipe antes da contratação.</p>
+            <p>Escolha os planos por câmera. Esta seleção é uma prévia; não altera o contrato nem ativa cobranças. As condições serão apresentadas pela equipe.</p>
             {connected.map((camera) => {
-              const plan = eligiblePlans.find((entry) => entry.code === connectionChoices[camera.id]);
+              const plan = eligiblePlans.find((entry) => entry.code === candidateCommercialChoice(connectionChoices[camera.id], draft.plan, local));
               return <div key={camera.id} className={styles.cameraChoice}>
                 <label>{camera.name}<select value={plan?.code ?? "off"} onChange={(event) => {
                   const choice = catalogPlanCode.safeParse(event.target.value);
