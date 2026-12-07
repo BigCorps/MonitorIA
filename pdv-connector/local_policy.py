@@ -12,7 +12,7 @@ def save_policy(vault, scope, branch, activated_at, base_url):
         raise ValueError("policy_scope_mismatch")
     integer(branch,1,2147483647)
     start=activation(activated_at)
-    if base_url not in ("https://monitoria.cam","https://vip.monitoria.cam"):
+    if base_url not in ("https://monitoria.cam","https://www.monitoria.cam","https://vip.monitoria.cam"):
         raise ValueError("invalid_backend")
     vault._write("pilot.bin",dict(scope=scope_dict(scope),branch=branch,
         activatedAt=start.isoformat(),baseUrl=base_url),new=True)
@@ -24,6 +24,6 @@ def load_policy(vault):
         raise ValueError("policy_scope_mismatch")
     branch=integer(data["branch"],1,2147483647)
     start=activation(datetime.fromisoformat(data["activatedAt"]))
-    if data["baseUrl"] not in ("https://monitoria.cam","https://vip.monitoria.cam"):
+    if data["baseUrl"] not in ("https://monitoria.cam","https://www.monitoria.cam","https://vip.monitoria.cam"):
         raise ValueError("invalid_backend")
     return branch,start,data["baseUrl"]
