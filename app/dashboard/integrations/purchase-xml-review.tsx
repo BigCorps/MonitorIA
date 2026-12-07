@@ -62,7 +62,7 @@ export default function PurchaseXmlReview(){
    fetch("/api/pdv/purchases/drafts",{cache:"no-store"}).then(async res=>{
      if(!res.ok)throw new Error("Histórico indisponível. As notas podem ser conferidas, mas não serão salvas até a liberação do armazenamento.");
      const data=await res.json() as {drafts:PurchaseDraft[]};
-     if(active){setNotes(data.drafts.map(restore));setStorageStatus("Histórico carregado: até 20 notas recentes, com sugestões das conferências salvas.");}
+     if(active){setNotes(data.drafts.map(restore));setStorageStatus("Histórico carregado: até 20 notas recentes. As sugestões consultam também as notas anteriores do fornecedor.");}
    }).catch(e=>{if(active)setStorageStatus(e instanceof Error?e.message:"Histórico indisponível.");}).finally(()=>{if(active)setLoading(false);});
    return ()=>{active=false;};
  },[]);
@@ -80,7 +80,13 @@ export default function PurchaseXmlReview(){
    setBusy(true);setErrors([]);
    const errors:string[]=[],newNotes:Note[]=[];
    const seen=new Set(notes.map(n=>n.purchase.key));
-   const history:LearnedDecision[]=notes.filter(n=>n.revision>0&&!n.dirty).flatMap(n=>n.rows.filter(r=>r.approved).map(r=>({supplierTaxId:n.purchase.supplierTaxId,line:r.line,productCode:r.productCode,factor:r.factor})));
+   const histories=new Map<string,Promise<LearnedDecision[]>>();
+   const unavailable=new Set<string>();
+   function readHistory(supplier:string){
+     const existing=histories.get(supplier);if(existing)return existing;
+     const pending=fetch("/api/pdv/purchases/history?supplier="+encodeURIComponent(supplier),{cache:"no-store"}).then(async res=>{if(!res.ok)throw new Error("history_unavailable");const data=await res.json() as {history:LearnedDecision[]};return data.history;}).catch(()=>{unavailable.add(supplier);return [];});
+     histories.set(supplier,pending);return pending;
+   }
    try{
      for(const file of Array.from(files).slice(0,20)){
        setProgress("Lendo "+file.name);
@@ -90,10 +96,12 @@ export default function PurchaseXmlReview(){
          if(purchase.recipientTaxId!=="46865793000102")throw new Error("Destinatário ainda não autorizado no piloto.");
          if(seen.has(purchase.key))throw new Error("Nota já presente na conferência.");
          seen.add(purchase.key);
+         setProgress("Consultando histórico de "+purchase.supplier);
+         const history=await readHistory(purchase.supplierTaxId);
          newNotes.push({purchase,branchCode:"",revision:0,dirty:true,rows:purchase.lines.map(line=>{const known=suggestFromHistory(purchase,line,history);return {line,factor:known?.factor??String(suggestedFactor(line)??""),productCode:known?.productCode??"",approved:false,learned:!!known};})});
        }catch(e){errors.push(file.name+": "+(e instanceof Error?e.message:"Falha na leitura."));}
      }
-     setNotes(old=>[...old,...newNotes]);setErrors(errors);setProgress(newNotes.length+" nota(s) lida(s). Confira os itens.");
+     setNotes(old=>[...old,...newNotes]);setErrors(errors);setProgress(newNotes.length+" nota(s) lida(s). Confira os itens."+(unavailable.size?" Histórico de alguns fornecedores indisponível; confira as associações manualmente.":""));
    }finally{setBusy(false);}
  }
  function change(key:string,position:string,patch:Partial<Row>){
