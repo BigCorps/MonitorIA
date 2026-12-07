@@ -2,7 +2,14 @@
 set -euo pipefail
 
 [[ "${GITHUB_REPOSITORY:-}" == BigCorps/MonitorIA ]]
-[[ "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]
+[[ "$GITHUB_REF" == refs/heads/main ]]
+if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+  [[ "$GITHUB_ACTOR" == BigCorps && "$GITHUB_TRIGGERING_ACTOR" == BigCorps ]]
+  [[ "$MONITORIA_PDV_REQUEST" =~ ^build-requests/pdv-winsw-[a-f0-9]{12}\.txt$ ]]
+  grep -Fxq "build-signed-pdv $MONITORIA_SOURCE_SHA" "$MONITORIA_PDV_REQUEST"
+else
+  [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+fi
 [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
 [[ "$MONITORIA_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
 repo=BigCorps/MonitorIA-Downloads
