@@ -69,7 +69,9 @@ begin
  if p_receipt->>'source' is distinct from m.provider or p_receipt->>'branchCode' is distinct from m.branch_code then return 'scope_mismatch'; end if;
  if not exists(select 1 from public.agent_pdv_terminals t
  join public.cameras c on c.id=t.camera_id and c.organization_id=m.organization_id and c.site_id=m.site_id
- join public.camera_zones z on z.id=t.zone_id and z.camera_id=c.id and z.organization_id=m.organization_id
+ join public.camera_zones z on z.id=t.zone_id and z.organization_id=m.organization_id
+ join public.camera_profiles cp on cp.id=z.camera_profile_id and cp.camera_id=c.id
+   and cp.organization_id=m.organization_id and cp.is_active
  where t.module_id=m.id and t.terminal_id=tid) then return 'scope_mismatch'; end if;
  select * into old from public.agent_pdv_receipts where module_id=m.id and sale_id=sid;
  if found then
@@ -89,4 +91,61 @@ revoke all on function public.agent_pdv_enroll(uuid,uuid,uuid,text) from public,
 revoke all on function public.agent_pdv_ingest(text,bigint,bigint,jsonb) from public,anon,authenticated;
 grant execute on function public.agent_pdv_enroll(uuid,uuid,uuid,text) to service_role;
 grant execute on function public.agent_pdv_ingest(text,bigint,bigint,jsonb) to service_role;
+-- Administrative configuration transaction. Service role only; the future
+-- operator endpoint must authenticate an authorized administrator, derive
+-- organization/site and audit the actor before calling this function.
+create function public.agent_pdv_configure(p_module uuid,p_org uuid,p_site uuid,
+ p_expected_revision bigint,p_config jsonb,p_bindings jsonb,p_paused boolean)
+returns bigint language plpgsql security invoker set search_path='' as $
+declare m public.agent_pdv_modules%rowtype;
+ b jsonb;
+ n integer;
+ current_bindings jsonb;
+ requested_bindings jsonb;
+begin
+ select * into m from public.agent_pdv_modules
+ where id=p_module and organization_id=p_org and site_id=p_site for update;
+ if not found or m.revision<>p_expected_revision then raise exception 'module_revision_conflict'; end if;
+ if p_paused is null or jsonb_typeof(p_config) is distinct from 'object'
+   or jsonb_typeof(p_bindings) is distinct from 'array' then raise exception 'invalid_configuration'; end if;
+ if (select count(*) from jsonb_object_keys(p_config))<>7
+   or not (p_config ?& array['host','port','database','driver','charset','pollSeconds','adapterRevision'])
+   or exists(select 1 from jsonb_each(p_config) k where jsonb_typeof(k.value) not in ('string','number')) then
+   raise exception 'invalid_configuration';
+ end if;
+ n:=jsonb_array_length(p_bindings);
+ if n not between 1 and 2 or (select count(distinct x->>'cameraId') from jsonb_array_elements(p_bindings) x)<>1
+  or (select count(distinct x->>'terminalId') from jsonb_array_elements(p_bindings) x)<>n
+  or (select count(distinct x->>'zoneId') from jsonb_array_elements(p_bindings) x)<>n
+ then raise exception 'invalid_bindings'; end if;
+ for b in select value from jsonb_array_elements(p_bindings) loop
+   if jsonb_typeof(b) is distinct from 'object' or (select count(*) from jsonb_object_keys(b))<>3
+     or not (b ?& array['terminalId','cameraId','zoneId'])
+     or coalesce(length(b->>'terminalId'),0) not between 1 and 60
+     or not exists(select 1 from public.cameras c
+       join public.camera_profiles cp on cp.camera_id=c.id and cp.organization_id=p_org and cp.is_active
+       join public.camera_zones z on z.camera_profile_id=cp.id and z.organization_id=p_org and z.zone_type='service'
+       where c.id=(b->>'cameraId')::uuid and z.id=(b->>'zoneId')::uuid
+       and c.organization_id=p_org and c.site_id=p_site)
+   then raise exception 'invalid_binding_scope'; end if;
+ end loop;
+ select coalesce(jsonb_agg(jsonb_build_object('terminalId',terminal_id,'cameraId',camera_id,'zoneId',zone_id)
+   order by terminal_id),'[]'::jsonb) into current_bindings from public.agent_pdv_terminals where module_id=m.id;
+ select jsonb_agg(x order by x->>'terminalId') into requested_bindings from jsonb_array_elements(p_bindings) x;
+ if exists(select 1 from public.agent_pdv_receipts where module_id=m.id)
+   and (current_bindings<>requested_bindings or m.config is distinct from p_config)
+ then raise exception 'configuration_locked_after_receipts'; end if;
+ if current_bindings<>requested_bindings then
+   delete from public.agent_pdv_terminals where module_id=m.id;
+   for b in select value from jsonb_array_elements(requested_bindings) loop
+     insert into public.agent_pdv_terminals(module_id,terminal_id,camera_id,zone_id)
+     values(m.id,b->>'terminalId',(b->>'cameraId')::uuid,(b->>'zoneId')::uuid);
+   end loop;
+ end if;
+ update public.agent_pdv_modules set config=p_config,paused=p_paused,revision=revision+1,updated_at=now()
+ where id=m.id returning revision into m.revision;
+ return m.revision;
+end $;
+revoke all on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) from public,anon,authenticated;
+grant execute on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) to service_role;
 commit;
