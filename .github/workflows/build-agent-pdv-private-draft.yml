@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 3a20d5bcb5661644e441f4770af272cceb100eb9
+  MONITORIA_SOURCE_SHA: 88667b4593fba7a0a393a28ea9775f94cf6957a0
 
 jobs:
   windows-247:
@@ -103,10 +103,28 @@ jobs:
           if (!$bun -or (& $bun.FullName --version) -ne '1.3.14') { throw "Bun 1.3.14 is unavailable" }
           $bun.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      - name: Parse PDV packaging scripts before execution
+        working-directory: private-src
+        run: |
+          foreach ($file in @("scripts/assemble-pdv-runtime.ps1","scripts/stage-pdv-pilot.ps1","scripts/release-agent-v107-windows.ps1","scripts/test-pdv-pilot-installed.ps1","installer/pdv-pilot-service.ps1")) {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) {
+              $errors | ForEach-Object { Write-Host "$file line $($_.Extent.StartLineNumber): $($_.Message)" }
+              throw "PowerShell syntax error"
+            }
+          }
+
       - name: Run Windows Agent and DVR regressions
         run: ./scripts/windows-pdv-private-build.ps1 test
 
-      - name: Assemble pinned PDV runtime and compile private source
+      - name: Assemble and verify pinned PDV runtime
+        working-directory: private-src
+        run: |
+          # No signing or repository access secrets are supplied to this step.
+          ./scripts/assemble-pdv-runtime.ps1
+
+      - name: Compile private source with verified runtime
         env:
           GH_TOKEN: ${{ github.token }}
           DOWNLOADS_READ_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
