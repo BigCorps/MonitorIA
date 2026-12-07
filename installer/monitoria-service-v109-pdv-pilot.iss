@@ -28,22 +28,3 @@ begin
       Result := 'Pause e pare o módulo de vendas antes de atualizar este piloto.';
   end;
 end;
-
-<event('CurStepChanged')>
-procedure PdvPilotRegister(CurStep: TSetupStep);
-var
-  Code: Integer;
-begin
-  if CurStep = ssPostInstall then
-  begin
-    { The enclosing Authenticode-signed installer supplies this local script.
-      Fail the setup explicitly if registration or directory ACL setup fails. }
-    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-      ExpandConstant('{app}\pdv\pdv-pilot-service.ps1') + '" -Action Register',
-      '', SW_HIDE, ewWaitUntilTerminated, Code) then
-      RaiseException('Não foi possível preparar o serviço de integração de vendas.');
-    if Code <> 0 then
-      RaiseException('Falha ao preparar o serviço de integração de vendas (código ' + IntToStr(Code) + ').');
-  end;
-end;
