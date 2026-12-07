@@ -11,6 +11,7 @@ $fb=Join-Path $work 'firebird'
 $wheel=Join-Path $work 'wheels'
 New-Item -ItemType Directory -Path $runtime,$fb,$wheel | Out-Null
 function Fetch([string]$url,[string]$path,[string]$sha){
+  Write-Host ('PDV download: '+[IO.Path]::GetFileName($path))
   Invoke-WebRequest -Uri $url -OutFile $path
   if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $sha){throw 'Upstream archive hash mismatch'}
 }
@@ -22,8 +23,8 @@ if((Get-AuthenticodeSignature -LiteralPath $python).Status -ne 'Valid'){throw 'P
 $fbZip=Join-Path $work 'firebird.zip'
 Fetch 'https://github.com/FirebirdSQL/firebird/releases/download/v3.0.14/Firebird-3.0.14.33856-0-x64.zip' $fbZip 'a070bc5633f9fb5ad261d87d19276324679e8ec77afb03a2bec056ba7e2d2dad'
 Expand-Archive -LiteralPath $fbZip -DestinationPath $fb
-$client=@(Get-ChildItem -LiteralPath $fb -Recurse -File -Filter 'fbclient.dll')
-if($client.Count -ne 1){throw 'Unexpected client library layout'}
+$client=@(Get-ChildItem -LiteralPath $fb -Recurse -File -Filter 'fbclient.dll' | Where-Object { $_.FullName -notmatch '[\\/](?:WOW64|win32|x86)[\\/]' })
+if($client.Count -ne 1){throw 'Unexpected x64 client library layout'}
 $clientRoot=$client[0].DirectoryName
 $dest=Join-Path $runtime 'firebird-client'
 New-Item -ItemType Directory -Path $dest | Out-Null
@@ -53,8 +54,10 @@ protobuf==5.29.6 --hash=sha256:7e6ad413275be172f67fdee0f43484b6de5a904cc1c3ea980
 '@
 $req=Join-Path $work 'requirements.txt'
 $lock|Set-Content -LiteralPath $req -Encoding ascii
+Write-Host 'PDV stage: wheel resolution'
 python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --require-hashes --platform win_amd64 --python-version 3.13 --implementation cp --abi cp313 --dest $wheel -r $req
 $site=Join-Path $runtime 'Lib\site-packages'
+Write-Host 'PDV stage: offline wheel installation'
 python -m pip --isolated install --no-index --find-links $wheel --only-binary=:all: --require-hashes --no-compile --target $site -r $req
 # No user site, PYTHONPATH or arbitrary site initialization.
 @('python313.zip','.','Lib\site-packages','..\app') | Set-Content -LiteralPath (Join-Path $runtime 'python313._pth') -Encoding ascii
@@ -64,12 +67,13 @@ $entries=@(Get-ChildItem -LiteralPath $runtime -Recurse -File -Force | ForEach-O
 })
 $manifest=Join-Path $work 'manifest.json'
 @{pythonVersion='3.13.17';files=$entries}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath $manifest -Encoding utf8
+Write-Host 'PDV stage: file manifest and embedded runtime'
 & (Join-Path $repo 'scripts\stage-pdv-pilot.ps1') -RuntimeDirectory $runtime -RuntimeManifest $manifest -ManifestSha256 (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
 $staged=Join-Path $repo 'build\pdv-pilot\runtime\python.exe'
 & $staged -E -s -c "import ctypes,sys,os; from pathlib import Path; d=Path(sys.executable).parent/'firebird-client'; h=os.add_dll_directory(str(d)); ctypes.WinDLL(str(d/'fbclient.dll')); import fdb,firebird.driver,google.protobuf"
 if($LASTEXITCODE -ne 0){throw 'Native client import failed'}
 Push-Location (Join-Path $repo 'pdv-connector')
 try {
-  & $staged -E -s -m unittest discover -v
+  & $staged -E -s -m unittest discover -s (Join-Path $repo 'pdv-connector') -v
   if($LASTEXITCODE -ne 0){throw 'PDV Windows tests failed'}
 }finally{Pop-Location}
