@@ -90,6 +90,14 @@ agent/src/v104/pdv-windows-bridge.ts chama o adaptador de autenticação já tes
 
 A suíte Linux foi estendida com dois testes de handoff e compilação sintática de todos os Python. Resultado da nova execução: consultar commit 96cd6179047d192858539da42ce981c5d01c0bb3 no Actions. A execução anterior 47868632080 passou 37 testes e TypeScript. Nenhuma migration, deploy, mudança de billing ou instalação foi realizada.
 
+## Readiness de ativação e visualização das vendas recebidas
+
+A execução 47870751921 terminou com sucesso (35 testes Python, 4 testes TypeScript de contrato/integração, compilação Python e check TypeScript). O draft backend e a rota agora exigem preflight local recente, autenticado e vinculado à revisão vigente antes da primeira ativação. Mudança de configuração invalida readiness; o worker renova a confirmação enquanto aguarda ativação, com consulta de metadados, sem importar vendas. O painel distingue configuração, verificação local e autorização. Isso é uma declaração do módulo e ainda não comprova a instalação real, o privilégio exclusivamente SELECT nem a saúde continuada do banco. A retomada após primeira ativação mantém o instante original e não representa cobrança ou trial comercial.
+
+src/lib/pdv-module-sales.ts projeta recibos normalizados em registros mínimos com identidade de fornecedor/módulo, caixa e zona explícitos, sem inventar comparação visual. O painel interno mostra até 50 recebimentos/revisões da instalação selecionada, incluindo cancelamentos, com evidência não verificada. O matcher atual src/pdv-legal/monitoring-match.ts proíbe associação baseada apenas em câmera/horário se dois caixas compartilham a câmera; preservar essa regra. Ainda é necessário comprovar associação por zona com evidências reais e integrar as vendas ao dashboard de acontecimentos, sem inserir recibos Syndata em tabelas PDV Legal. A tela interna não representa a experiência comercial final.
+
+A nova execução de contrato foi solicitada no SHA 7f0dc1ed075208ef810dda02326af882d066f821. Permanecem pendentes a ligação automática do bridge ao runtime piloto, recuperação de enrollment, distribuição de dependências fixadas, compilação e homologação nativa Windows, migração autorizada e teste real no cliente. Não houve alteração de produção.
+
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta configurada do Firebird à internet nem copiar o FDB em produção.
 - Credenciais ficam no computador do estabelecimento. Não enviar senha por chat, logs, argumentos de linha de comando ou GitHub.
