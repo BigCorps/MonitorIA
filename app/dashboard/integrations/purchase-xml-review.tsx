@@ -21,6 +21,21 @@ function restore(d:PurchaseDraft):Note{
    return {line,factor:decision?.factor??"",productCode:decision?.productCode??"",approved:decision?.approved??false,newProduct:decision?.newProduct,allocations:decision?.allocations};
  })};
 }
+function draftPayload(n:Note):PurchaseDraft{
+ return {purchase:n.purchase,branchCode:n.branchCode,revision:n.revision,decisions:n.rows.map(r=>({position:r.line.position,factor:r.factor,productCode:r.productCode,approved:r.approved,newProduct:r.newProduct,allocations:r.allocations}))};
+}
+async function readSavedNote(key:string):Promise<Note|null>{
+ const res=await fetch("/api/pdv/purchases/drafts?key="+encodeURIComponent(key),{cache:"no-store"});
+ if(!res.ok)throw new Error("Histórico da nota indisponível.");
+ const data=await res.json() as {drafts:PurchaseDraft[]};
+ return data.drafts[0]?restore(data.drafts[0]):null;
+}
+async function persistNote(n:Note):Promise<number>{
+ const res=await fetch("/api/pdv/purchases/drafts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(draftPayload(n))});
+ const data=await res.json() as {revision?:number;error?:string};
+ if(!res.ok||!data.revision)throw new Error(data.error==="duplicate_note"?"Nota já salva. Reabra a conferência existente.":data.error==="revision_conflict"?"Outro usuário alterou a nota. Reabra a versão salva antes de continuar.":data.error==="invalid_draft"?"Revise fatores e distribuições.":"Não foi possível salvar a conferência.");
+ return data.revision;
+}
 function ProductPicker({products,selected,onSelect,disabled,line}:{products:Product[];selected:string;onSelect:(code:string)=>void;disabled:boolean;line:PurchaseLine}){
  const [query,setQuery]=useState("");
  const [open,setOpen]=useState(false);
@@ -80,6 +95,8 @@ export default function PurchaseXmlReview(){
    if(!files||busy||loading)return;
    setBusy(true);setErrors([]);
    const errors:string[]=[],newNotes:Note[]=[];
+   if(files.length>20)errors.push("Foram selecionados mais de 20 arquivos. Apenas os primeiros 20 serão processados.");
+   let resumed=0;
    const seen=new Set(notes.map(n=>n.purchase.key));
    const histories=new Map<string,Promise<LearnedDecision[]>>();
    const unavailable=new Set<string>();
@@ -97,12 +114,21 @@ export default function PurchaseXmlReview(){
          if(purchase.recipientTaxId!=="46865793000102")throw new Error("Destinatário ainda não autorizado no piloto.");
          if(seen.has(purchase.key))throw new Error("Nota já presente na conferência.");
          seen.add(purchase.key);
+         setProgress("Verificando nota "+purchase.number);
+         let existing:Note|null=null;
+         let storageAvailable=true;
+         try{existing=await readSavedNote(purchase.key);}catch{storageAvailable=false;}
+         if(existing){newNotes.push({...existing,message:"Conferência anterior recuperada."});resumed++;continue;}
          setProgress("Consultando histórico de "+purchase.supplier);
          const history=await readHistory(purchase.supplierTaxId);
-         newNotes.push({purchase,branchCode:"",revision:0,dirty:true,rows:purchase.lines.map(line=>{const known=suggestFromHistory(purchase,line,history);return {line,factor:known?.factor??String(suggestedFactor(line)??""),productCode:known?.productCode??"",approved:false,learned:!!known};})});
+         const note:Note={purchase,branchCode:"",revision:0,dirty:true,rows:purchase.lines.map(line=>{const known=suggestFromHistory(purchase,line,history);const matches=candidates(line,catalog);return {line,factor:known?.factor??String(suggestedFactor(line)??""),productCode:known?.productCode??(matches.length===1?matches[0]!.code:""),approved:false,learned:!!known};})};
+         if(storageAvailable){
+           try{const revision=await persistNote(note);newNotes.push({...note,revision,dirty:false,message:"Rascunho salvo. Nenhuma alteração enviada ao PDV Legal."});}
+           catch{let recovered:Note|null=null;try{recovered=await readSavedNote(purchase.key);}catch{}if(recovered){newNotes.push({...recovered,message:"Conferência anterior recuperada."});resumed++;}else newNotes.push({...note,message:"Rascunho ainda não salvo. Use Salvar conferência antes de sair."});}
+         }else newNotes.push({...note,message:"Histórico indisponível. Rascunho ainda não salvo."});
        }catch(e){errors.push(file.name+": "+(e instanceof Error?e.message:"Falha na leitura."));}
      }
-     setNotes(old=>[...old,...newNotes]);setErrors(errors);setProgress(newNotes.length+" nota(s) lida(s). Confira os itens."+(unavailable.size?" Histórico de alguns fornecedores indisponível; confira as associações manualmente.":""));
+     setNotes(old=>[...old,...newNotes]);setErrors(errors);setProgress(newNotes.length+" nota(s) carregada(s), "+resumed+" recuperada(s) do histórico. Confira os itens."+(unavailable.size?" Histórico de alguns fornecedores indisponível; confira as associações manualmente.":""));
    }finally{setBusy(false);}
  }
  function change(key:string,position:string,patch:Partial<Row>){
@@ -115,16 +141,31 @@ export default function PurchaseXmlReview(){
  function chooseBranch(key:string,branchCode:string){
    setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,branchCode,dirty:true,message:undefined,rows:n.rows.map(r=>({...r,approved:false}))}));
  }
+ async function saveOne(n:Note){
+   try{
+     const revision=await persistNote(n);
+     setNotes(old=>old.map(x=>x.purchase.key!==n.purchase.key?x:{...x,revision,dirty:false,message:"Conferência salva. Nada enviado ao PDV Legal."}));
+     return true;
+   }catch(e){setNotes(old=>old.map(x=>x.purchase.key!==n.purchase.key?x:{...x,message:e instanceof Error?e.message:"Falha ao salvar."}));return false;}
+ }
  async function save(n:Note){
    if(busy||loading)return;
-   setBusy(true);
-   try{
-     const payload:PurchaseDraft={purchase:n.purchase,branchCode:n.branchCode,revision:n.revision,decisions:n.rows.map(r=>({position:r.line.position,factor:r.factor,productCode:r.productCode,approved:r.approved,newProduct:r.newProduct,allocations:r.allocations}))};
-     const res=await fetch("/api/pdv/purchases/drafts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-     const data=await res.json() as {revision?:number;error?:string};
-     if(!res.ok||!data.revision)throw new Error(data.error==="duplicate_note"?"Nota já salva. Reabra o histórico antes de editar.":data.error==="revision_conflict"?"Outro usuário alterou a nota. Reabra o histórico antes de salvar novamente.":data.error==="invalid_draft"?"Revise fatores e associações.":"Não foi possível salvar a conferência.");
-     setNotes(old=>old.map(x=>x.purchase.key!==n.purchase.key?x:{...x,revision:data.revision!,dirty:false,message:"Conferência salva. Nada enviado ao PDV Legal."}));
-   }catch(e){setNotes(old=>old.map(x=>x.purchase.key!==n.purchase.key?x:{...x,message:e instanceof Error?e.message:"Falha ao salvar."}));}finally{setBusy(false);}
+   setBusy(true);try{await saveOne(n);}finally{setBusy(false);}
+ }
+ async function saveAll(){
+   if(busy||loading)return;
+   const pending=notes.filter(n=>n.dirty);
+   if(!pending.length)return;
+   setBusy(true);let saved=0;
+   try{for(const [i,n] of pending.entries()){setProgress("Salvando "+(i+1)+" de "+pending.length+" notas...");if(await saveOne(n))saved++;}
+   setProgress(saved+" de "+pending.length+" notas salvas. "+(saved<pending.length?"Confira as mensagens nas notas pendentes.":"Nenhum envio ao PDV Legal."));}
+   finally{setBusy(false);}
+ }
+ async function reopen(n:Note){
+   if(busy||loading)return;
+   if(n.dirty&&!window.confirm("Descartar as alterações ainda não salvas desta nota e abrir a versão salva?"))return;
+   setBusy(true);try{const saved=await readSavedNote(n.purchase.key);if(!saved)throw new Error("Nenhuma versão salva foi localizada.");setNotes(old=>old.map(x=>x.purchase.key===n.purchase.key?{...saved,message:"Versão salva recuperada."}:x));}
+   catch(e){setNotes(old=>old.map(x=>x.purchase.key===n.purchase.key?{...x,message:e instanceof Error?e.message:"Falha ao recuperar nota."}:x));}finally{setBusy(false);}
  }
  const total=notes.reduce((a,n)=>a+n.rows.length,0),approved=notes.reduce((a,n)=>a+n.rows.filter(r=>r.approved).length,0);
  const validFactor=(r:Row)=>r.factor!==""&&Number.isFinite(Number(r.factor))&&Number(r.factor)>0&&Number(r.factor)<=10000;
@@ -139,7 +180,8 @@ export default function PurchaseXmlReview(){
  <div className={styles.actions}><button type="button" onClick={loadCatalog} disabled={busy||catalogStatus.startsWith("Consultando")}>{catalog?"Atualizar catálogo":"Consultar filiais e catálogo"}</button>
  <label className={styles.upload} aria-disabled={busy||loading}>Importar XMLs<input type="file" accept=".xml,text/xml,application/xml" multiple disabled={busy||loading} onChange={e=>{void upload(e.target.files);e.target.value="";}}/></label></div>
  {catalogStatus&&<p className={styles.status} role="status">{catalogStatus}</p>}
- <small>Até 20 arquivos por envio, de até 2 MB cada.</small>
+ <small>Até 20 arquivos por envio, de até 2 MB cada. Os rascunhos são salvos automaticamente quando o armazenamento está disponível.</small>
+ {notes.some(n=>n.dirty)&&<button className={styles.primary} type="button" disabled={busy||loading} onClick={()=>void saveAll()}>Salvar todas as conferências pendentes ({notes.filter(n=>n.dirty).length})</button>}
  <small role="status">{loading?"Carregando histórico...":storageStatus}</small>
  {progress&&<p className={styles.status} role="status">{progress}</p>}
  {errors.map((e,i)=><p key={i} className={styles.error} role="alert">{e}</p>)}
@@ -177,7 +219,7 @@ export default function PurchaseXmlReview(){
    </tr>;
  })}
  </tbody></table>{!n.rows.some(visible)&&<p className={styles.empty}>Nenhum item corresponde ao filtro nesta nota.</p>}</div>
- <button className={styles.primary} type="button" disabled={busy||loading||!n.dirty} onClick={()=>void save(n)}>Salvar conferência</button>
+ <div className={styles.actions}><button className={styles.primary} type="button" disabled={busy||loading||!n.dirty} onClick={()=>void save(n)}>Salvar conferência</button>{(n.revision>0||n.message?.includes("já salva"))&&<button type="button" disabled={busy||loading} onClick={()=>void reopen(n)}>Reabrir versão salva</button>}</div>
  {n.message&&<p role="status">{n.message}</p>}
  </article>)}
  <details className={styles.notice}><summary>Sobre a conferência e o cálculo de custos</summary><p>Nenhuma alteração é enviada ao PDV Legal. Os dados interpretados são salvos, não o XML original. Confirme todos os fatores. O custo básico inclui desconto, frete, seguro e outras despesas informadas no item; não é o custo fiscal definitivo. O protocolo é conferido estruturalmente, sem validação de assinatura ou cancelamento na SEFAZ.</p></details>
