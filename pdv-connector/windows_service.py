@@ -6,7 +6,7 @@ No service installation, privilege escalation, or camera service changes here.
 import ctypes as C
 from ctypes import wintypes as W
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Thread, Lock
 import sys
 import os
 
@@ -53,16 +53,20 @@ def dispatch(directory):
             from windows_pipe import serve,resolve_service_sid
             from windows_job import run_bounded
             helper=Path(__file__).with_name("windows_provision_child.py").resolve(strict=True)
+            cycle_lock=Lock()
             def handle(payload):
-                result=run_bounded([sys.executable,"-E","-s",str(helper),str(private)],timeout=60,stop=STOP,payload=payload)
-                return b"OK" if result==0 else b"NO"
+                if not cycle_lock.acquire(timeout=2):return b"NO"
+                try:
+                    result=run_bounded([sys.executable,"-E","-s",str(helper),str(private)],timeout=60,stop=STOP,payload=payload)
+                    return b"OK" if result==0 else b"NO"
+                finally:cycle_lock.release()
             def provision():
                 try: serve(STOP,handle,resolve_service_sid())
                 except Exception: STOP.set()
             pipe=Thread(target=provision,daemon=True)
             pipe.start()
             status(4,accepted=0x1|0x4)
-            run(private,STOP,lambda _:None)
+            run(private,STOP,lambda _:None,cycle_lock)
             STOP.set()
             pipe.join(timeout=6)
             status(1,exit_code=1064 if pipe.is_alive() else 0)
