@@ -1,0 +1,1144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.]+)?$",
+      "maxLength": 32
+    },
+    "hostId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "organizationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "installationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "vmId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "profile": {
+      "enum": [
+        "economic-cpu",
+        "visual-cpu",
+        "visual-gpu",
+        "server",
+        null
+      ]
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "windowSeconds": {
+      "type": "number",
+      "minimum": 60,
+      "maximum": 120
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "effectiveCpuPercent": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "otherCpuPercent": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memoryTotalBytes": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memoryAvailableBytes": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diskFreeBytes": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diskTotalBytes": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diskFreeFraction": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxTemperatureC": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -100,
+              "maximum": 250
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gpus": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "vramBytes": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "vramUsedBytes": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "utilizationPercent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "vramBytes",
+              "vramUsedBytes",
+              "utilizationPercent"
+            ]
+          }
+        },
+        "hostCpuPercent": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "effectiveCpuPercent",
+        "otherCpuPercent",
+        "memoryTotalBytes",
+        "memoryAvailableBytes",
+        "diskFreeBytes",
+        "diskTotalBytes",
+        "diskFreeFraction",
+        "maxTemperatureC",
+        "gpus",
+        "hostCpuPercent"
+      ]
+    },
+    "capacity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recommended": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extended": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operationalLimit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "configured": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "connected": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "analyzed": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coverageFraction": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "recommended",
+        "extended",
+        "operationalLimit",
+        "configured",
+        "connected",
+        "analyzed",
+        "coverageFraction"
+      ]
+    },
+    "cameras": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/camera"
+      }
+    },
+    "jobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "admitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deterministicCompleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "multimodalCompleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expired": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "admitted",
+        "deterministicCompleted",
+        "multimodalCompleted",
+        "events",
+        "expired"
+      ]
+    },
+    "engines": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deterministic": {
+          "$ref": "#/$defs/engine"
+        },
+        "multimodal": {
+          "$ref": "#/$defs/engine"
+        }
+      },
+      "required": [
+        "deterministic",
+        "multimodal"
+      ]
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "decode": {
+          "$ref": "#/$defs/latency"
+        },
+        "motion": {
+          "$ref": "#/$defs/latency"
+        },
+        "detection": {
+          "$ref": "#/$defs/latency"
+        },
+        "tracking": {
+          "$ref": "#/$defs/latency"
+        },
+        "operational": {
+          "$ref": "#/$defs/latency"
+        },
+        "embedding": {
+          "$ref": "#/$defs/latency"
+        },
+        "semanticEmbedding": {
+          "$ref": "#/$defs/latency"
+        },
+        "jsonValidation": {
+          "$ref": "#/$defs/latency"
+        },
+        "semanticCrop": {
+          "$ref": "#/$defs/latency"
+        }
+      }
+    },
+    "routeReasons": {
+      "$ref": "#/$defs/routeReasons"
+    },
+    "failures": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "corrupt_payload": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deadline_exceeded_before_start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deadline_exceeded_during_detection": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engine_or_evidence_unavailable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generative_queue_saturated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hardware_pressure": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "invalid_response": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "model_unavailable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "persistence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "readiness_unavailable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_auth_failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_error": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_saturated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_unavailable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "storage_saturated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stream_decoder_overflow": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stream_decoder_terminated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stream_decoder_timeout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stream_discontinuity": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stream_restart_required": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sync": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expired": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "oldestMs": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "confirmed": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "pending",
+            "expired",
+            "oldestMs",
+            "confirmed"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cost": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "const": "BRL"
+            },
+            "estimatedMinorUnits": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "measuredMinorUnits": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "currency",
+            "estimatedMinorUnits",
+            "measuredMinorUnits"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "modelUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cameraId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "engine": {
+                "enum": [
+                  "deterministic",
+                  "multimodal"
+                ]
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "jobs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "outputs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "latency": {
+                "$ref": "#/$defs/latency"
+              },
+              "queue": {
+                "$ref": "#/$defs/latency"
+              },
+              "cpuSamples": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cpuSeconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "maxObservedRssBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "tokenAttemptsMeasured": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "inputTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "cachedInputTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "outputTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "cameraId",
+              "engine",
+              "model",
+              "jobs",
+              "outputs",
+              "latency",
+              "queue",
+              "cpuSamples",
+              "cpuSeconds",
+              "maxObservedRssBytes",
+              "tokenAttemptsMeasured",
+              "inputTokens",
+              "cachedInputTokens",
+              "outputTokens"
+            ]
+          }
+        },
+        "lunaCandidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cameraId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "reason": {
+                "enum": [
+                  "unavailable",
+                  "overload",
+                  "capacity_insufficient",
+                  "timeout",
+                  "invalid_response",
+                  "category_unqualified"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimatedMicroBrl": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "cameraId",
+              "reason",
+              "count",
+              "estimatedMicroBrl"
+            ]
+          }
+        },
+        "externalCalls": {
+          "const": 0
+        },
+        "externalApiCostMinorUnits": {
+          "const": 0
+        }
+      },
+      "required": [
+        "local",
+        "lunaCandidates",
+        "externalCalls",
+        "externalApiCostMinorUnits"
+      ]
+    },
+    "consolidation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "cameraId",
+          "events",
+          "windows"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cameraId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "events": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "windows": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "version",
+    "hostId",
+    "organizationId",
+    "installationId",
+    "vmId",
+    "profile",
+    "observedAt",
+    "windowSeconds",
+    "resources",
+    "capacity",
+    "cameras",
+    "jobs",
+    "engines",
+    "stages",
+    "routeReasons",
+    "failures",
+    "sync",
+    "cost"
+  ],
+  "$defs": {
+    "latency": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "meanMs": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p50Ms": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p95Ms": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p99Ms": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "meanMs",
+        "p50Ms",
+        "p95Ms",
+        "p99Ms"
+      ]
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pending": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oldestMs": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "perWorkerPerSecond": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drainMs": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "endToEnd": {
+          "$ref": "#/$defs/latency"
+        },
+        "execution": {
+          "$ref": "#/$defs/latency"
+        },
+        "queue": {
+          "$ref": "#/$defs/latency"
+        }
+      },
+      "required": [
+        "pending",
+        "completed",
+        "workers",
+        "oldestMs",
+        "perWorkerPerSecond",
+        "drainMs",
+        "endToEnd",
+        "execution",
+        "queue"
+      ]
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cameraId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "gap": {
+          "type": "boolean"
+        },
+        "configuredFps": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "analyzedFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pendingWindows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "decoded": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "selected": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "admitted": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sampledOut": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reconnections": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rejected": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "backpressure": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "decoded",
+            "selected",
+            "admitted",
+            "sampledOut",
+            "reconnections",
+            "rejected",
+            "backpressure"
+          ]
+        },
+        "multimodalSelected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deterministicCompleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "routeReasons": {
+          "$ref": "#/$defs/routeReasons"
+        }
+      },
+      "required": [
+        "cameraId",
+        "enabled",
+        "connected",
+        "gap",
+        "configuredFps",
+        "coverage",
+        "analyzedFrames",
+        "pendingWindows",
+        "counters",
+        "multimodalSelected",
+        "deterministicCompleted",
+        "routeReasons"
+      ]
+    },
+    "routeReasons": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "activity_uncertain": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "configured_region_visual_change": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deterministic_requested": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deterministic_sufficient": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evidence_unavailable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "group_in_zone": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "multimodal_requested": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "multiple_entities": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "person_and_object": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "simple_or_static_observation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "temporal_evidence_degraded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "crop_supported_presence_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "event_window_deferred": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

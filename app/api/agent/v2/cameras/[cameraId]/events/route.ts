@@ -12,6 +12,7 @@ import {
 import { sanitizePostgresText } from "@/src/lib/postgres-safe-json";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
 import { hybridAdmissionEnabled } from "@/src/vision/inference-hybrid";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -184,6 +185,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (!authenticated) {
     return NextResponse.json({ ok: false, error: "invalid_agent_camera" }, { status: authRejection.status });
   }
+
+  if (isolatedInferencePreview() &&
+      (!hybridAdmissionEnabled(authenticated) || authenticated.camera.status==="disabled"))
+    return NextResponse.json({ok:false,error:"pilot_capture_paused"}, {status:403,headers:{"Cache-Control":"no-store"}});
 
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
   if (declaredLength > MAX_REQUEST_BYTES) {

@@ -2,12 +2,23 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/src/lib/supabase/proxy";
 import { appConfig } from "@/src/lib/app-config";
 import { vipConfig } from "@/src/vip/config";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
 
 const protectPilotHost = "monitoria-protect-casa-verde.vercel.app";
 
 export async function proxy(request: NextRequest) {
   const hostname = request.nextUrl.hostname.toLowerCase();
   const pathname = request.nextUrl.pathname;
+  if (process.env.MONITORIA_INFERENCE_HOMOLOG_ONLY === "1") {
+    if (!isolatedInferencePreview()) return new NextResponse(null,{status:503});
+    const staticPilot = ["/api/agent/pair","/api/agent/installation/enroll","/api/agent/config","/api/agent/heartbeat",
+      "/api/internal/inference-pilot","/api/internal/inference-health","/internal/inference/telemetry"];
+    if (staticPilot.includes(pathname) ||
+        /^\/api\/agent\/cameras\/[0-9a-f-]{36}\/(session|status)$/.test(pathname) ||
+        /^\/api\/agent\/v2\/cameras\/[0-9a-f-]{36}\/events$/.test(pathname)) return NextResponse.next();
+    return new NextResponse(null,{status:404,headers:{"Cache-Control":"no-store"}});
+  }
+
   if (hostname === protectPilotHost) {
     const pair = pathname === "/api/protect/pilot/pair" && ["GET", "POST"].includes(request.method);
     const push = pathname === "/api/protect/pilot/push" && request.method === "POST";

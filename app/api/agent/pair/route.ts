@@ -7,6 +7,7 @@ import {
   hashPairingCode,
 } from "@/src/lib/agent-security";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,7 +39,11 @@ export async function POST(request: NextRequest) {
     const tokenHash = hashAgentToken(agentToken);
     const supabase = createAdminClient();
 
-    const { data, error } = await supabase.rpc("consume_agent_pairing_code", {
+    const lab=isolatedInferencePreview();
+    const { data, error } = lab ? await supabase.rpc("inference_homolog_pair",{
+      p_code_hash:pairingHash,p_token_hash:tokenHash,p_platform:body.platform??"",
+      p_version:body.version??"",
+    }) : await supabase.rpc("consume_agent_pairing_code", {
       p_code_hash: pairingHash,
       p_agent_name: body.agentName,
       p_agent_token_hash: tokenHash,
@@ -63,7 +68,7 @@ export async function POST(request: NextRequest) {
     // Agent-supplied version is not authorization by itself: the pairing RPC
     // already checked and consumed the one-time code above.
     if (
-      body.version === "1.0.4" &&
+      !lab && body.version === "1.0.4" &&
       process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" &&
       isAgentAllowedV104Enrollment(String(result.agent_id))
     ) {
