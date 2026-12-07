@@ -89,7 +89,15 @@ try {
     'signature' = 'Missing trusted Authenticode|signature invalid|signature failed|timestamp validation'
     'inno' = 'Compile aborted|Error on line|Compiler Error'
     'upgrade' = 'Protected pairing, camera, entropy or queue state changed|Silent install failed|preserved pairing over IPC'
-    'pdv-service' = 'PDV installation not safely disabled|Native SCM/pipe/DPAPI handoff failed|Module identity not persisted'
+    'pdv-service-absent' = 'PDV service absent'
+    'pdv-service-account' = 'PDV service account mismatch'
+    'pdv-service-disabled' = 'PDV installation not safely disabled'
+    'pdv-service-start' = 'PDV service start failed'
+    'pdv-service-restart' = 'PDV service restart failed'
+    'pdv-service-handoff' = 'Native SCM/pipe/DPAPI handoff failed'
+    'pdv-service-identity' = 'Module identity not persisted'
+    'pdv-private-directory' = 'Private service directory missing'
+    'pdv-registration' = 'Falha ao preparar o serviço de integração de vendas|Could not register isolated PDV service'
   }
   $matched = @($categories.Keys | Where-Object { $raw -match $categories[$_] })
   if ($matched.Count) { Write-Host "Categories: $($matched -join ', ')" }
