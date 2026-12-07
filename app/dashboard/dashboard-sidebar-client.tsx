@@ -52,6 +52,7 @@ type Props = {
   organizationRole: string;
   isInternalOperator: boolean;
   referralsEnabled?: boolean;
+  separateReports?: boolean;
   variant?: "standard" | "vip";
   preview?: boolean;
   protectLink?: { href: string; label: string } | null;
@@ -412,6 +413,7 @@ export function DashboardSidebarClient({
   active,
   isInternalOperator,
   referralsEnabled = false,
+  separateReports = false,
   variant = "standard",
   preview = false,
   protectLink,
@@ -419,11 +421,12 @@ export function DashboardSidebarClient({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const drawerId = useId();
-  const current = resolvedActive(pathname, active);
+  const resolved = resolvedActive(pathname, active);
+  const current = resolved === "reports" && !separateReports ? "avisos" : resolved;
 
   const items = useMemo(
-    () => [...baseItems.filter((item) => item.id !== "referrals" || referralsEnabled), ...(protectLink?.href.startsWith("/dashboard/protect") ? [{ id: "protect" as const, href: protectLink.href, label: "Protect", icon: <Icon><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/></Icon> }] : []), ...(isInternalOperator && !preview ? [adminItem] : [])],
-    [isInternalOperator, preview, protectLink, referralsEnabled],
+    () => [...baseItems.filter((item) => (item.id !== "referrals" || referralsEnabled) && (item.id !== "reports" || separateReports)), ...(protectLink?.href.startsWith("/dashboard/protect") ? [{ id: "protect" as const, href: protectLink.href, label: "Protect", icon: <Icon><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/></Icon> }] : []), ...(isInternalOperator && !preview ? [adminItem] : [])],
+    [isInternalOperator, preview, protectLink, referralsEnabled, separateReports],
   );
 
   const navigationItems = items.map((item) => ({
