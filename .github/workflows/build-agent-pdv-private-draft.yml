@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 54f263a0c7fa71e63768e9ba16b0e03a31145c62
+  MONITORIA_SOURCE_SHA: 3a20d5bcb5661644e441f4770af272cceb100eb9
 
 jobs:
   windows-247:
