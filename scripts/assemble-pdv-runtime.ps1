@@ -70,6 +70,6 @@ $staged=Join-Path $repo 'build\pdv-pilot\runtime\python.exe'
 if($LASTEXITCODE -ne 0){throw 'Native client import failed'}
 Push-Location (Join-Path $repo 'pdv-connector')
 try {
-  # Runner Python is used for source tests with dependencies installed separately.
-  python -m unittest discover -v
+  & $staged -E -s -m unittest discover -v
+  if($LASTEXITCODE -ne 0){throw 'PDV Windows tests failed'}
 }finally{Pop-Location}
