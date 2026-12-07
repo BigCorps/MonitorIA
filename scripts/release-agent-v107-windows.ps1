@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory)][ValidateSet("prepare","package")] [string] $Phase,
+  [Parameter(Mandatory)][ValidateSet("prepare","package","qualify")] [string] $Phase,
   [switch] $Windows247Only,
   [switch] $StoreOnly,
   [switch] $PdvPilot,
@@ -19,6 +19,9 @@ function Fetch-Pinned([string]$Url,[string]$Destination,[string]$Sha256) {
   if ((Get-FileHash -LiteralPath $Destination).Hash -ne $Sha256) { throw "Unexpected SHA256 for $Destination" }
 }
 
+$qualify = $Phase -eq "qualify"
+if ($qualify -and (!$PdvPilot -or !$Windows247Only -or $StoreOnly -or $env:MONITORIA_PDV_QUALIFY_ONLY -ne "true")) { throw "Qualification only in dedicated isolated PDV workflow" }
+if ($qualify -and ($env:ESIGNER_USERNAME -or $env:ESIGNER_PASSWORD -or $env:MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64)) { throw "No signing credentials permitted in unsigned qualification" }
 $is108 = $ReleaseVersion -eq "1.0.8"
 $is109 = $ReleaseVersion -eq "1.0.9"
 if ($PdvPilot -and (!$is109 -or !$Windows247Only -or $StoreOnly)) { throw "PDV pilot requires v109 Windows 24/7 only" }
@@ -118,12 +121,19 @@ $storeNative
   exit
 }
 
+if ($qualify) {
+  $wrapper = Join-Path $env:RUNNER_TEMP "pdv-qualified-baseline-winsw.exe"
+  Assert-Signed $wrapper
+  Copy-Item -LiteralPath $wrapper -Destination build/monitoria-service.exe -Force
+  Write-Host "PDV qualification only: no release artifact or commercial signature"
+} else {
 foreach ($name in $hosts) {
   Assert-Signed "sign-stage-signed/$name"
   Copy-Item "sign-stage-signed/$name" "build/$name" -Force
 }
 Assert-Signed sign-stage-signed/monitoria-agent.exe
 Copy-Item sign-stage-signed/monitoria-agent.exe agent/dist/monitoria-agent.exe -Force
+}
 & agent/dist/monitoria-agent.exe self-test
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe","$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
@@ -144,11 +154,13 @@ if (!$StoreOnly) {
   $env:MONITORIA_SIGN_CONTEXT = "windows-247"
   if ($PdvPilot -and !(Test-Path "build/pdv-pilot/runtime/firebird-client/fbclient.dll")) { throw "Verified PDV runtime not staged" }
   $serviceInstaller = if ($PdvPilot) { "installer/monitoria-service-v109-pdv-pilot.iss" } else { "installer/monitoria-service-v$releaseDigits.iss" }
-  & $iscc "/DSignCommand=1" "/S$signTool" $serviceInstaller
+  if ($qualify) { & $iscc $serviceInstaller }
+  else { & $iscc "/DSignCommand=1" "/S$signTool" $serviceInstaller }
 }
 
 function Install-Test([string]$Installer) {
-  Assert-Signed $Installer
+  if (!$qualify -or $Installer -ne $candidateSetup) { Assert-Signed $Installer }
+  elseif ((Get-AuthenticodeSignature -LiteralPath $Installer).Status -ne "NotSigned") { throw "Expected disposable unsigned candidate" }
   $setupPath=(Resolve-Path $Installer).Path
   if ($PdvPilot) {
     $setupName=[IO.Path]::GetFileName($setupPath)
@@ -172,6 +184,8 @@ function Install-Test([string]$Installer) {
   }
 }
 function Assert-SamePublisher([string]$Previous, [string]$Candidate) {
+  Assert-Signed $Previous
+  if ($qualify -and $Candidate -eq $candidateSetup) { return }
   Assert-Signed $Candidate
   $priorPublisher = (Get-AuthenticodeSignature $Previous).SignerCertificate.Subject
   $newPublisher = (Get-AuthenticodeSignature $Candidate).SignerCertificate.Subject
@@ -261,6 +275,19 @@ function Assert-RunningFixture([string]$Version, [switch]$Node) {
     $running=(Get-Service MonitorIAAgent -ErrorAction SilentlyContinue).Status
     Write-Host "PDV-UPGRADE: status-failed-$Version-node-$([bool]$Node)"
     Write-Host "PDV-UPGRADE: camera-$running"
+    if($qualify){
+      $svc=Get-CimInstance Win32_Service -Filter "Name='MonitorIAAgent'"
+      if($svc){Write-Host ("Camera SCM state={0}; exit={1}; serviceExit={2}; start={3}" -f $svc.State,$svc.ExitCode,$svc.ServiceSpecificExitCode,$svc.StartMode)}
+      $logRoot=Join-Path $serviceData "logs"
+      if(Test-Path $logRoot){
+        Get-ChildItem -LiteralPath $logRoot -File | Sort-Object LastWriteTime -Descending | Select-Object -First 6 | ForEach-Object {
+          Write-Host ("Synthetic camera log: "+$_.Name)
+          Get-Content -LiteralPath $_.FullName -Tail 35
+        }
+      }
+      $setupLog=Join-Path $env:RUNNER_TEMP "pdv-upgrade-MonitorIA-Agent-PDV-Pilot-Setup.exe.log"
+      if(Test-Path $setupLog){Select-String -LiteralPath $setupLog -Pattern 'Camera service start success|PDV service registration success|monitoria-service.exe|Exit code|Exception message' | Select-Object -Last 25}
+    }
     Write-Host "PDV-UPGRADE: version-match-$([bool]($status -match "MonitorIA Agent v$versionPattern"))"
     Write-Host "PDV-UPGRADE: pairing-match-$([bool]($status -match 'Pareado: sim'))"
   }
@@ -314,7 +341,7 @@ if ($is109) {
 }
 Install-Test $candidateSetup
 foreach ($name in @("monitoria-agent.exe","monitoria-dpapi.exe","monitoria-tray.exe","monitoria-service.exe","mediamtx.exe","unins000.exe")) {
-  Assert-Signed "$serviceRoot/$name"
+  if (!$qualify -or $name -eq "monitoria-service.exe") { Assert-Signed "$serviceRoot/$name" }
 }
 Assert-Signed "$serviceRoot/monitoria-agent-node.exe" -Vendor
 Assert-RunningFixture $ReleaseVersion
@@ -361,6 +388,12 @@ if ($is108) {
 }
 
 if ($PdvPilot) { Write-Host "PDV-UPGRADE: final-pdv-gate"; & scripts/test-pdv-pilot-installed.ps1 }
+if ($qualify) {
+  if (Test-Path release-windows) { throw "Unexpected release output in qualification" }
+  Remove-Item -LiteralPath $candidateSetup -Force
+  Write-Host "Unsigned PDV installer qualified; no distribution artifact created."
+  exit 0
+}
 New-Item -Force -ItemType Directory release-windows | Out-Null
 Copy-Item $candidateSetup release-windows/
 if (!$Windows247Only) { Copy-Item dist-store-v103/MonitorIA-Store-Setup.exe release-windows/ }
