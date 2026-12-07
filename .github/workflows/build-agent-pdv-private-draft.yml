@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-winsw-95dd2185ad0e.txt']
+    paths: ['build-requests/pdv-winsw-9b4fe5e5f311.txt']
 
 permissions:
   contents: read
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 95dd2185ad0e0d72f8e62a7746853e2ecd03f974
-  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-95dd2185ad0e.txt
+  MONITORIA_SOURCE_SHA: 9b4fe5e5f311d6a23ea399f3e4706eab37e1d31f
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-9b4fe5e5f311.txt
 
 jobs:
   windows-247:
@@ -90,6 +90,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
           show-progress: false
+
+      - name: Parse release orchestration before execution
+        run: |
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/windows-pdv-private-build.ps1').Path,[ref]$tokens,[ref]$errors)
+          if ($errors.Count) {
+            $errors | ForEach-Object { Write-Host "Orchestration line $($_.Extent.StartLineNumber): $($_.ErrorId)" }
+            throw "Release orchestration syntax invalid"
+          }
+          bash -n scripts/windows-pdv-private-draft.sh
+          if ($LASTEXITCODE -ne 0) { throw "Draft orchestration syntax invalid" }
 
       - name: Verify the private revision and required files
         run: ./scripts/windows-pdv-private-build.ps1 verify
