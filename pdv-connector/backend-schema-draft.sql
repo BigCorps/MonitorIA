@@ -11,6 +11,7 @@ create table public.agent_pdv_modules (
  token_hash text unique check(token_hash ~ '^[0-9a-f]{64}$'),
  enabled boolean not null default false,
  paused boolean not null default true,
+ activated_at timestamptz,
  revision bigint not null default 1 check(revision between 1 and 9007199254740991),
  config jsonb,
  updated_at timestamptz not null default now()
@@ -66,6 +67,8 @@ begin
  where x.token_hash=p_hash and x.enabled and not x.paused and a.status<>'disabled' for update of x;
  if not found then return 'unauthorized'; end if;
  if m.revision<>p_config_revision or m.config is null then return 'stale_configuration'; end if;
+ if m.activated_at is null or p_receipt->>'receivedAt' is null or
+    (p_receipt->>'receivedAt')::timestamptz<m.activated_at then return 'outside_pilot'; end if;
  if p_receipt->>'source' is distinct from m.provider or p_receipt->>'branchCode' is distinct from m.branch_code then return 'scope_mismatch'; end if;
  if not exists(select 1 from public.agent_pdv_terminals t
  join public.cameras c on c.id=t.camera_id and c.organization_id=m.organization_id and c.site_id=m.site_id
@@ -95,7 +98,7 @@ grant execute on function public.agent_pdv_ingest(text,bigint,bigint,jsonb) to s
 -- operator endpoint must authenticate an authorized administrator, derive
 -- organization/site and audit the actor before calling this function.
 create function public.agent_pdv_configure(p_module uuid,p_org uuid,p_site uuid,
- p_expected_revision bigint,p_config jsonb,p_bindings jsonb,p_paused boolean)
+ p_expected_revision bigint,p_config jsonb,p_bindings jsonb,p_actor uuid)
 returns bigint language plpgsql security invoker set search_path='' as $$
 declare m public.agent_pdv_modules%rowtype;
  b jsonb;
@@ -106,7 +109,7 @@ begin
  select * into m from public.agent_pdv_modules
  where id=p_module and organization_id=p_org and site_id=p_site for update;
  if not found or m.revision<>p_expected_revision then raise exception 'module_revision_conflict'; end if;
- if p_paused is null or jsonb_typeof(p_config) is distinct from 'object'
+ if p_actor is null or not m.paused or jsonb_typeof(p_config) is distinct from 'object'
    or jsonb_typeof(p_bindings) is distinct from 'array' then raise exception 'invalid_configuration'; end if;
  if (select count(*) from jsonb_object_keys(p_config))<>7
    or not (p_config ?& array['host','port','database','driver','charset','pollSeconds','adapterRevision'])
@@ -132,7 +135,7 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('terminalId',terminal_id,'cameraId',camera_id,'zoneId',zone_id)
    order by terminal_id),'[]'::jsonb) into current_bindings from public.agent_pdv_terminals where module_id=m.id;
  select jsonb_agg(x order by x->>'terminalId') into requested_bindings from jsonb_array_elements(p_bindings) x;
- if exists(select 1 from public.agent_pdv_receipts where module_id=m.id)
+ if (m.activated_at is not null or exists(select 1 from public.agent_pdv_receipts where module_id=m.id))
    and (current_bindings<>requested_bindings or m.config is distinct from p_config)
  then raise exception 'configuration_locked_after_receipts'; end if;
  if current_bindings<>requested_bindings then
@@ -142,12 +145,14 @@ begin
      values(m.id,b->>'terminalId',(b->>'cameraId')::uuid,(b->>'zoneId')::uuid);
    end loop;
  end if;
- update public.agent_pdv_modules set config=p_config,paused=p_paused,revision=revision+1,updated_at=now()
+ update public.agent_pdv_modules set config=p_config,paused=true,revision=revision+1,updated_at=now()
  where id=m.id returning revision into m.revision;
+ insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
+ values(m.id,p_actor,'configure',m.revision);
  return m.revision;
-end $$;
-revoke all on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) from public,anon,authenticated;
-grant execute on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) to service_role;
+end $;
+revoke all on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,uuid) from public,anon,authenticated;
+grant execute on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,uuid) to service_role;
 -- Read one consistent configuration snapshot; reject stale/inactive zones.
 create function public.agent_pdv_control(p_hash text)
 returns jsonb language sql stable security invoker set search_path='' as $$
@@ -182,7 +187,7 @@ create table public.agent_pdv_admin_audit (
  id uuid primary key default gen_random_uuid(),
  module_id uuid not null references public.agent_pdv_modules(id) on delete restrict,
  actor_id uuid not null,
- action text not null check(action in ('pause','resume')),
+ action text not null check(action in ('pause','resume','configure','provision')),
  revision bigint not null,
  created_at timestamptz not null default now()
 );
@@ -204,7 +209,7 @@ begin
    raise exception 'module_not_ready';
  end if;
  if m.paused=p_paused then return m.revision; end if;
- update public.agent_pdv_modules set paused=p_paused,revision=revision+1,updated_at=now()
+ update public.agent_pdv_modules set paused=p_paused,activated_at=case when not p_paused then coalesce(activated_at,now()) else activated_at end,revision=revision+1,updated_at=now()
  where id=m.id returning revision into m.revision;
  insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
  values(m.id,p_actor,case when p_paused then 'pause' else 'resume' end,m.revision);
@@ -212,4 +217,23 @@ begin
 end $$;
 revoke all on function public.agent_pdv_set_paused(uuid,uuid,uuid,bigint,boolean,uuid) from public,anon,authenticated;
 grant execute on function public.agent_pdv_set_paused(uuid,uuid,uuid,bigint,boolean,uuid) to service_role;
+-- Only a proven Windows installation may be provisioned. Remains paused.
+create function public.agent_pdv_provision(p_agent uuid,p_branch text,p_actor uuid)
+returns uuid language plpgsql security invoker set search_path='' as $pdv$
+declare a public.agents%rowtype; mid uuid;
+begin
+ if p_actor is null or p_branch is null or p_branch !~ '^[1-9][0-9]{0,9}$' then
+   raise exception 'invalid_provision';
+ end if;
+ select * into a from public.agents where id=p_agent and status<>'disabled'
+   and platform='win32' and exists(select 1 from public.agent_installation_keys k where k.agent_id=p_agent);
+ if not found or a.organization_id is null or a.site_id is null then raise exception 'installation_not_eligible'; end if;
+ insert into public.agent_pdv_modules(agent_id,organization_id,site_id,provider,branch_code,enabled,paused)
+ values(a.id,a.organization_id,a.site_id,'syndata',p_branch,true,true) returning id into mid;
+ insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
+ values(mid,p_actor,'provision',1);
+ return mid;
+end $pdv$;
+revoke all on function public.agent_pdv_provision(uuid,text,uuid) from public,anon,authenticated;
+grant execute on function public.agent_pdv_provision(uuid,text,uuid) to service_role;
 commit;
