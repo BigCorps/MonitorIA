@@ -46,6 +46,11 @@ class ModuleTransport:
     def control(self):
         return self._post({"action":"control"})
 
+    def ready(self, config_revision):
+        reply=self._post({"action":"ready","configRevision":config_revision})
+        if reply.get("ok") is not True:
+            raise RuntimeError("preflight_not_accepted")
+
     def ingest(self, config_revision, revision, receipt):
         return self._post({"action":"ingest","configRevision":config_revision,
                            "revision":revision,"receipt":receipt})
