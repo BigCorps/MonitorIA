@@ -30,6 +30,41 @@ if(!(Test-Path -LiteralPath $python -PathType Leaf) -or !(Test-Path -LiteralPath
 }
 if((Get-AuthenticodeSignature -LiteralPath $python).Status -ne 'Valid'){throw 'Untrusted Python runtime'}
 if(!(Test-Path -LiteralPath $xml -PathType Leaf) -or (Get-AuthenticodeSignature -LiteralPath $wrapper).Status -ne 'Valid'){throw 'Untrusted PDV service wrapper'}
+# WinSW initializes wrapper logging during install, so secure the data
+# directory before invoking it. SC computes the stable SID from the name.
+$sidText=(& "$env:SystemRoot\System32\sc.exe" showsid $service | Out-String)
+if($LASTEXITCODE -ne 0){throw 'Could not determine PDV service SID'}
+$match=[regex]::Match($sidText,'S-1-5-80-(?:\d+-){4}\d+')
+if(!$match.Success){throw 'PDV service SID not found'}
+$sid=New-Object System.Security.Principal.SecurityIdentifier($match.Value)
+$admins=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+$system=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+$security=New-Object System.Security.AccessControl.DirectorySecurity
+$security.SetAccessRuleProtection($true,$false)
+$security.SetOwner($admins)
+foreach($id in @($admins,$system,$sid)){
+  $rights=if($id -eq $sid){'Modify'}else{'FullControl'}
+  $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($id,$rights,'ContainerInherit,ObjectInherit','None','Allow')
+  $security.AddAccessRule($rule)
+}
+if(!(Test-Path -LiteralPath $data)){
+  [void][System.IO.Directory]::CreateDirectory($data,$security)
+}
+$dir=Get-Item -LiteralPath $data -Force
+if(!$dir.PSIsContainer -or ($dir.Attributes -band [System.IO.FileAttributes]::ReparsePoint)){
+  throw 'Invalid private PDV directory'
+}
+$acl=Get-Acl -LiteralPath $data
+$allowed=@($admins.Value,$system.Value,$sid.Value)
+if(!$acl.AreAccessRulesProtected -or $allowed -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value){
+  throw ("PDV directory ACL must be reviewed; no automatic takeover (protected="+$acl.AreAccessRulesProtected+", ownerAllowed="+($allowed -contains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value)+")")
+}
+foreach($rule in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])){
+  if($allowed -notcontains $rule.IdentityReference.Value){throw 'Unexpected PDV directory principal'}
+}
+# Keep existing protected data untouched. Only a fresh directory is created.
+Write-Output 'PDV private directory permissions verified before WinSW registration'
+
 if($existing){
   if($existing.State -ne 'Stopped'){throw 'Stop the PDV pilot before updating its files'}
   $r=Invoke-CimMethod -InputObject $existing -MethodName ChangeStartMode -Arguments @{StartMode='Disabled'}
@@ -90,31 +125,10 @@ public static class MonitorIAPdvServiceConfig {
 }
 & "$env:SystemRoot\System32\sc.exe" sidtype $service unrestricted | Out-Null
 if($LASTEXITCODE -ne 0){throw 'Could not configure PDV service SID'}
-$sid=(New-Object System.Security.Principal.NTAccount($account)).Translate([System.Security.Principal.SecurityIdentifier])
-$admins=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
-$system=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
-$security=New-Object System.Security.AccessControl.DirectorySecurity
-$security.SetAccessRuleProtection($true,$false)
-$security.SetOwner($admins)
-foreach($id in @($admins,$system,$sid)){
-  $rights=if($id -eq $sid){'Modify'}else{'FullControl'}
-  $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($id,$rights,'ContainerInherit,ObjectInherit','None','Allow')
-  $security.AddAccessRule($rule)
-}
-if(!(Test-Path -LiteralPath $data)){
-  [void][System.IO.Directory]::CreateDirectory($data,$security)
-}
-$dir=Get-Item -LiteralPath $data -Force
-if(!$dir.PSIsContainer -or ($dir.Attributes -band [System.IO.FileAttributes]::ReparsePoint)){
-  throw 'Invalid private PDV directory'
-}
-$acl=Get-Acl -LiteralPath $data
-$allowed=@($admins.Value,$system.Value,$sid.Value)
-if(!$acl.AreAccessRulesProtected -or $allowed -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value){
-  throw 'PDV directory ACL must be reviewed; no automatic takeover'
-}
-foreach($rule in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])){
-  if($allowed -notcontains $rule.IdentityReference.Value){throw 'Unexpected PDV directory principal'}
-}
+$actualSid=(New-Object System.Security.Principal.NTAccount($account)).Translate([System.Security.Principal.SecurityIdentifier])
+if($actualSid.Value -ne $sid.Value){throw 'PDV service SID differs from pre-registration identity'}
+$finalAcl=Get-Acl -LiteralPath $data
+if(!$finalAcl.AreAccessRulesProtected -or $allowed -notcontains $finalAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value){throw 'PDV directory protection changed during registration'}
+Write-Output 'PDV service account and protected directory verified'
 # Never activate automatically. Support enables this isolated service only after
 # validating backend authorization and the package on the pilot machine.
