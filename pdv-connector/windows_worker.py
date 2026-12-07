@@ -48,7 +48,21 @@ class Worker:
         self.control.accept(envelope,now())
         self.vault.persist_control(self.control)
         cfg=self.control.config
-        if not cfg or self.control.paused:
+        if not cfg:
+            return {"state":"waiting_configuration"}
+        if self.control.paused:
+            # Renew readiness while waiting for first activation. Repeat only
+            # the small metadata preflight; no sales are read while paused.
+            if server_start is None:
+                from syndata_queries import terminal_inventory
+                expected={b["terminalId"] for b in cfg["bindings"]}
+                with readonly_transaction(cfg,self.vault,self.scope) as cur:
+                    inventory=terminal_inventory(cur)
+                    if not expected.issubset({t for ts in inventory.values() if len(ts)==1 for t in ts}):
+                        raise ValueError("terminal_not_verified")
+                    for table,column in (("PEDIDOS","CODIGO"),("PEDITEM","ITEM"),("PEDPAGTO","ORDEM"),("MOVCAIXA","NR_LANCAMENTO")):
+                        cur.execute("SELECT "+column+" FROM "+table+" WHERE 1=0")
+                self.transport.ready(self.control.revision)
             return {"state":"paused"}
         if start is None or now()<start:
             return {"state":"waiting_pilot_start"}
