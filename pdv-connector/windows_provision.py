@@ -48,5 +48,6 @@ def handler(directory):
         if not (vault.directory/"pilot.bin").exists():
             save_policy(vault,scope,branch,now,base)
         vault.persist_control(control)
+        transport.ready(control.revision)
         return b"OK"
     return handle
