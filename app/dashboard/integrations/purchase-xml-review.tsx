@@ -24,7 +24,7 @@ function restore(d:PurchaseDraft):Note{
 function ProductPicker({products,selected,onSelect,disabled,line}:{products:Product[];selected:string;onSelect:(code:string)=>void;disabled:boolean;line:PurchaseLine}){
  const [query,setQuery]=useState("");
  const [open,setOpen]=useState(false);
- const found=useMemo(()=>{const q=normalize(query);if(!q)return namePurchaseSuggestions(line,products);return products.filter(p=>normalize(p.name).includes(q)||p.ean.includes(q)||p.code===q).slice(0,12);},[products,query,line]);
+ const found=useMemo(()=>{if(!open)return [];const q=normalize(query);if(!q)return namePurchaseSuggestions(line,products);return products.filter(p=>normalize(p.name).includes(q)||p.ean.includes(q)||p.code===q).slice(0,12);},[products,query,line,open]);
  return <div className={styles.picker}><button type="button" disabled={disabled} onClick={()=>setOpen(!open)}>{selected?"Alterar associação":"Associar produto"}</button>
  {open&&<div className={styles.picker}>
  <input aria-label="Buscar produto por nome ou código" placeholder="Nome, EAN ou código" value={query} onChange={e=>setQuery(e.target.value)}/>
