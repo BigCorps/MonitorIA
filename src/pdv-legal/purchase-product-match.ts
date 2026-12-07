@@ -8,7 +8,7 @@ export function exactPurchaseMatches(line:PurchaseLine,products:CatalogProduct[]
 const norm=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/(\d)\s*(ML|KG|MG|G|L)\b/g,"$1$2").replace(/[^A-Z0-9]+/g," ").trim();
 const stop=new Set(["DE","DA","DO","COM","SEM","UN","CX","CR","DZ","FD","PCT"]);
 function tokens(s:string){return [...new Set(norm(s).split(" ").filter(x=>x.length>1&&!stop.has(x)))];}
-const sizes=(s:string)=>norm(s).match(/\b\d+(?:ML|KG|MG|G|L)\b/g)??[];
+const sizes=(s:string):string[]=>norm(s).match(/\b\d+(?:ML|KG|MG|G|L)\b/g)??[];
 export function namePurchaseSuggestions(line:PurchaseLine,products:CatalogProduct[],limit=5){
  const query=tokens(line.description),qSizes=sizes(line.description);
  if(query.length<2)return [];
