@@ -41,6 +41,7 @@ export default function PurchaseXmlReview(){
  const [busy,setBusy]=useState(false);
  const [loading,setLoading]=useState(true);
  const [storageStatus,setStorageStatus]=useState("");
+ const [filter,setFilter]=useState<"all"|"pending"|"factor"|"unmatched"|"new"|"approved">("all");
  const [catalog,setCatalog]=useState<Catalog|null>(null);
  const [catalogStatus,setCatalogStatus]=useState("");
  const [priceTables,setPriceTables]=useState<Record<string,{prices:Record<string,{cost:number|null;price:number|null}>;readAt:string}>>({});
@@ -126,6 +127,11 @@ export default function PurchaseXmlReview(){
    }catch(e){setNotes(old=>old.map(x=>x.purchase.key!==n.purchase.key?x:{...x,message:e instanceof Error?e.message:"Falha ao salvar."}));}finally{setBusy(false);}
  }
  const total=notes.reduce((a,n)=>a+n.rows.length,0),approved=notes.reduce((a,n)=>a+n.rows.filter(r=>r.approved).length,0);
+ const validFactor=(r:Row)=>r.factor!==""&&Number.isFinite(Number(r.factor))&&Number(r.factor)>0&&Number(r.factor)<=10000;
+ const missingFactor=notes.reduce((s,n)=>s+n.rows.filter(r=>!validFactor(r)).length,0);
+ const unmatched=notes.reduce((s,n)=>s+n.rows.filter(r=>!r.productCode&&!r.newProduct).length,0);
+ const newProducts=notes.reduce((s,n)=>s+n.rows.filter(r=>r.newProduct).length,0);
+ const visible=(r:Row)=>filter==="all"||(filter==="pending"&&!r.approved)||(filter==="factor"&&!validFactor(r))||(filter==="unmatched"&&!r.productCode&&!r.newProduct)||(filter==="new"&&r.newProduct)||(filter==="approved"&&r.approved);
  return <section className={styles.panel} aria-label="Importações de notas de compra">
  <div className={styles.card}>
  <div className={styles.heading}><div><h2>Notas de compra (XML)</h2><p>Importe, confira e salve os produtos de suas notas fiscais.</p></div><span className={styles.badge}>Somente conferência</span></div>
@@ -139,15 +145,17 @@ export default function PurchaseXmlReview(){
  {errors.map((e,i)=><p key={i} className={styles.error} role="alert">{e}</p>)}
  </div>
  {!notes.length&&!loading&&<div className={styles.empty}>Nenhuma nota importada. Selecione seus XMLs para começar.</div>}
+ {notes.length>0&&<div className={styles.card}><div className={styles.heading}><h3>Conferência dos itens</h3><small>{approved} de {total} conferidos</small></div><progress aria-label="Progresso da conferência" value={approved} max={total||1} style={{width:"100%",accentColor:"#159278"}}/><label className={styles.field}>Mostrar itens<select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="all">Todos ({total})</option><option value="pending">Pendentes ({total-approved})</option><option value="factor">Sem fator de conversão ({missingFactor})</option><option value="unmatched">Sem associação ({unmatched})</option><option value="new">Novos produtos ({newProducts})</option><option value="approved">Conferidos ({approved})</option></select></label></div>}
  {notes.map(n=><article key={n.purchase.key} className={styles.note}>
  <div className={styles.heading}><h3>{n.purchase.supplier} — NF-e {n.purchase.number}</h3><span className={styles.badge}>{n.dirty?"Em revisão":"Salva"}</span></div>
  <small>Destinatário: {n.purchase.recipientTaxId} · Chave: {n.purchase.key}</small>
  <p>{n.dirty?"Alterações não salvas":"Conferência salva"} · revisão {n.revision||"nova"}</p>
+ <div className={styles.stats}>{[{n:"Itens",v:n.rows.length},{n:"Conferidos",v:n.rows.filter(r=>r.approved).length},{n:"Valor básico",v:money(n.rows.reduce((s,r)=>s+r.line.gross-r.line.discount+r.line.freight+r.line.insurance+r.line.other,0))}].map(x=><div className={styles.stat} key={x.n}><span>{x.n}</span><strong style={{fontSize:typeof x.v==="string"?14:undefined}}>{x.v}</strong></div>)}</div>
  <label className={styles.field}>Filial de conferência (não movimenta estoque)<select disabled={busy||!catalog} value={n.branchCode} onChange={e=>chooseBranch(n.purchase.key,e.target.value)}><option value="">Selecione</option>{n.branchCode&&!catalog?.branches.some(b=>b.code===n.branchCode)&&<option value={n.branchCode}>{n.branchCode} (a validar)</option>}{catalog?.branches.map(b=><option key={b.code} value={b.code}>{b.name} ({b.code})</option>)}</select></label>
  {n.branchCode&&<div><button type="button" disabled={busy||!catalog?.branches.some(b=>b.code===n.branchCode)||priceStatus[n.branchCode]==="Consultando..."} onClick={()=>void loadPrices(n.branchCode)}>Consultar custos e preços da filial</button> <small role="status">{priceStatus[n.branchCode]} {priceTables[n.branchCode]&&" · "+new Date(priceTables[n.branchCode]!.readAt).toLocaleString("pt-BR")}</small></div>}
  <div className={styles.actions}><button type="button" disabled={busy||!catalog} onClick={()=>associateExact(n.purchase.key)}>Associar códigos de barras únicos</button><small>As associações sugeridas ainda precisam de conferência.</small></div>
  <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Produto / EAN","Compra","Associação PDV","Fator sugerido/editável","Quantidade","Custo PDV","Custo XML básico","Venda atual","Conferido"].map(h=><th key={h} style={{textAlign:"left",padding:8}}>{h}</th>)}</tr></thead><tbody>
- {n.rows.map(r=>{
+ {n.rows.filter(visible).map(r=>{
    const l=r.line,factor=Number(r.factor),valid=r.factor!==""&&Number.isFinite(factor)&&factor>0&&factor<=10000;
    const matches=candidates(l,catalog),selected=productIndex.get(r.productCode);
    const current=priceTables[n.branchCode]?.prices[r.productCode];
@@ -168,7 +176,7 @@ export default function PurchaseXmlReview(){
    <td data-label="Conferido"><input aria-label={"Conferir "+l.description} type="checkbox" checked={r.approved} disabled={busy||(!canApprove&&!r.approved)} onChange={e=>change(n.purchase.key,l.position,{approved:e.target.checked&&canApprove})}/></td>
    </tr>;
  })}
- </tbody></table></div>
+ </tbody></table>{!n.rows.some(visible)&&<p className={styles.empty}>Nenhum item corresponde ao filtro nesta nota.</p>}</div>
  <button className={styles.primary} type="button" disabled={busy||loading||!n.dirty} onClick={()=>void save(n)}>Salvar conferência</button>
  {n.message&&<p role="status">{n.message}</p>}
  </article>)}
