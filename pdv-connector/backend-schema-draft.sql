@@ -69,7 +69,7 @@ begin
  if p_receipt->>'source' is distinct from m.provider or p_receipt->>'branchCode' is distinct from m.branch_code then return 'scope_mismatch'; end if;
  if not exists(select 1 from public.agent_pdv_terminals t
  join public.cameras c on c.id=t.camera_id and c.organization_id=m.organization_id and c.site_id=m.site_id
- join public.camera_zones z on z.id=t.zone_id and z.organization_id=m.organization_id
+ join public.camera_zones z on z.id=t.zone_id and z.organization_id=m.organization_id and z.zone_type='service'
  join public.camera_profiles cp on cp.id=z.camera_profile_id and cp.camera_id=c.id
    and cp.organization_id=m.organization_id and cp.is_active
  where t.module_id=m.id and t.terminal_id=tid) then return 'scope_mismatch'; end if;
@@ -96,7 +96,7 @@ grant execute on function public.agent_pdv_ingest(text,bigint,bigint,jsonb) to s
 -- organization/site and audit the actor before calling this function.
 create function public.agent_pdv_configure(p_module uuid,p_org uuid,p_site uuid,
  p_expected_revision bigint,p_config jsonb,p_bindings jsonb,p_paused boolean)
-returns bigint language plpgsql security invoker set search_path='' as $
+returns bigint language plpgsql security invoker set search_path='' as $$
 declare m public.agent_pdv_modules%rowtype;
  b jsonb;
  n integer;
@@ -145,12 +145,12 @@ begin
  update public.agent_pdv_modules set config=p_config,paused=p_paused,revision=revision+1,updated_at=now()
  where id=m.id returning revision into m.revision;
  return m.revision;
-end $;
+end $$;
 revoke all on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) from public,anon,authenticated;
 grant execute on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) to service_role;
 -- Read one consistent configuration snapshot; reject stale/inactive zones.
 create function public.agent_pdv_control(p_hash text)
-returns jsonb language sql stable security invoker set search_path='' as $
+returns jsonb language sql stable security invoker set search_path='' as $$
  select jsonb_build_object(
    'scope',jsonb_build_object('connectorId',m.id,'organizationId',m.organization_id,'siteId',m.site_id),
    'revision',m.revision,'paused',m.paused or m.config is null,
@@ -175,7 +175,7 @@ returns jsonb language sql stable security invoker set search_path='' as $
  ) b
  where m.token_hash=p_hash and m.enabled
  and (m.config is null or (b.n between 1 and 2 and b.valid=b.n))
-$;
+$$;
 revoke all on function public.agent_pdv_control(text) from public,anon,authenticated;
 grant execute on function public.agent_pdv_control(text) to service_role;
 commit;
