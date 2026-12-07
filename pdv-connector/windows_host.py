@@ -14,7 +14,9 @@ def run(directory,stop:Event,report):
     executable=Path(sys.executable).resolve(strict=True)
     def cycle():
         result=run_bounded([str(executable),"-E",str(script),str(private)],
-            timeout=60,memory_mb=256,cpu_percent=10)
+            timeout=60,memory_mb=256,cpu_percent=10,stop=stop)
+        if stop.is_set():
+            return {"state":"stopped"}
         if result!=0:
             raise RuntimeError("child_cycle_failed")
         return {"state":"worker_cycle_finished"}
