@@ -148,4 +148,34 @@ begin
 end $;
 revoke all on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) from public,anon,authenticated;
 grant execute on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,boolean) to service_role;
+-- Read one consistent configuration snapshot; reject stale/inactive zones.
+create function public.agent_pdv_control(p_hash text)
+returns jsonb language sql stable security invoker set search_path='' as $
+ select jsonb_build_object(
+   'scope',jsonb_build_object('connectorId',m.id,'organizationId',m.organization_id,'siteId',m.site_id),
+   'revision',m.revision,'paused',m.paused or m.config is null,
+   'config',case when m.config is null then null else jsonb_build_object(
+     'provider',m.provider,'host',m.config->'host','port',m.config->'port',
+     'database',m.config->'database','driver',m.config->'driver','charset',m.config->'charset',
+     'pollSeconds',m.config->'pollSeconds','adapterRevision',m.config->'adapterRevision',
+     'bindings',b.bindings) end,
+   'leaseUntil',now()+interval '5 minutes')
+ from public.agent_pdv_modules m
+ join public.agents a on a.id=m.agent_id and a.organization_id=m.organization_id and a.site_id=m.site_id and a.status<>'disabled'
+ cross join lateral (
+   select count(*) as n,count(c.id) filter(where cp.id is not null) as valid,
+     coalesce(jsonb_agg(jsonb_build_object('terminalId',t.terminal_id,'cameraId',t.camera_id,'zoneId',t.zone_id)
+        order by t.terminal_id),'[]'::jsonb) as bindings
+   from public.agent_pdv_terminals t
+   left join public.cameras c on c.id=t.camera_id and c.organization_id=m.organization_id and c.site_id=m.site_id
+   left join public.camera_zones z on z.id=t.zone_id and z.organization_id=m.organization_id and z.zone_type='service'
+   left join public.camera_profiles cp on cp.id=z.camera_profile_id and cp.camera_id=c.id
+     and cp.organization_id=m.organization_id and cp.is_active
+   where t.module_id=m.id
+ ) b
+ where m.token_hash=p_hash and m.enabled
+ and (m.config is null or (b.n between 1 and 2 and b.valid=b.n))
+$;
+revoke all on function public.agent_pdv_control(text) from public,anon,authenticated;
+grant execute on function public.agent_pdv_control(text) to service_role;
 commit;
