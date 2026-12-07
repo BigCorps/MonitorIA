@@ -169,6 +169,13 @@ function Install-Test([string]$Installer) {
     $process=Start-Process -FilePath $setupPath -ArgumentList ($installArgs + ('/LOG="'+$setupLog+'"')) -Wait -PassThru
     if ($process.ExitCode -ne 0) {
       Write-Host "PDV-UPGRADE: exit-$($process.ExitCode)"
+      if($qualify -and (Test-Path -LiteralPath $setupLog)){
+        # Only a disposable synthetic Windows test, no signing or customer data.
+        Write-Host "Synthetic setup log (registration and post-install tail):"
+        Get-Content -LiteralPath $setupLog -Tail 100
+        $svc=Get-CimInstance Win32_Service -Filter "Name='MonitorIAAgent'"
+        if($svc){Write-Host ("Camera SCM state={0}; exit={1}; serviceExit={2}; start={3}" -f $svc.State,$svc.ExitCode,$svc.ServiceSpecificExitCode,$svc.StartMode)}
+      }
       if(Test-Path -LiteralPath $setupLog){
         $safePatterns=@('Failed to install','Failed to stop','Error code:','DeleteFile failed','Exception message','Falha ao preparar o serviço de integração de vendas','Access is denied','Restart Manager')
         foreach($pattern in $safePatterns){
