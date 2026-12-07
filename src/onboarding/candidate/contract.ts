@@ -30,3 +30,14 @@ export function resumableDraft(value: unknown, now: number) {
   if (stage > 2 && draft.company.trim().length < 2) return { ...draft, stage: "company" as const };
   return draft;
 }
+
+
+/** A landing selection is a suggestion, not a subscription. Explicit off always wins. */
+export function candidateCommercialChoice(
+  explicit: z.infer<typeof catalogPlanCode> | "off" | undefined,
+  suggested: z.infer<typeof catalogPlanCode> | undefined,
+  local: boolean,
+) {
+  const selected = explicit ?? suggested ?? "off";
+  return !local && selected === "basic" ? "off" : selected;
+}
