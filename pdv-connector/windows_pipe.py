@@ -132,3 +132,25 @@ def serve(stop,handler,service_sid):
                 except Exception:pass
             finally:k.DisconnectNamedPipe(h)
     finally:k.CloseHandle(h)
+
+def resolve_service_sid():
+    k,a=apis()
+    lookup=a.LookupAccountNameW
+    lookup.argtypes=[W.LPCWSTR,W.LPCWSTR,C.c_void_p,C.POINTER(W.DWORD),W.LPWSTR,C.POINTER(W.DWORD),C.POINTER(W.DWORD)]
+    lookup.restype=W.BOOL
+    convert=a.ConvertSidToStringSidW
+    convert.argtypes=[C.c_void_p,C.POINTER(W.LPWSTR)]
+    convert.restype=W.BOOL
+    sid_len=W.DWORD();domain_len=W.DWORD();kind=W.DWORD()
+    name="NT SERVICE\\"+SERVICE
+    lookup(None,name,None,C.byref(sid_len),None,C.byref(domain_len),C.byref(kind))
+    if not sid_len.value or sid_len.value>1024 or domain_len.value>1024:
+        raise OSError("service_sid_lookup_failed")
+    sid=C.create_string_buffer(sid_len.value)
+    domain=C.create_unicode_buffer(max(1,domain_len.value))
+    if not lookup(None,name,sid,C.byref(sid_len),domain,C.byref(domain_len),C.byref(kind)):
+        raise OSError("service_sid_lookup_failed")
+    text=W.LPWSTR()
+    if not convert(sid,C.byref(text)):raise OSError("service_sid_convert_failed")
+    try:return text.value
+    finally:k.LocalFree(C.cast(text,C.c_void_p))
