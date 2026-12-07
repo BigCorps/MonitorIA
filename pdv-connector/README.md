@@ -48,6 +48,14 @@ supervisor.py implementa repetição com espera interrompível e backoff limitad
 
 test_windows_runtime.py acrescenta testes sintéticos de persistência (criptografia simulada), escopo, reinício e backoff. A chamada DPAPI real, Firebird e execução Windows ainda não foram testadas. Não há binário/instalador; não alterar Agent atual ou serviço Firebird para experimentar.
 
+## Isolamento de processo e configuração administrativa
+
+pilot_policy.py limita a primeira importação ao horário exato de ativação, preservando revisões de vendas já reconhecidas; test_pilot_policy.py: quatro testes sintéticos executados em Python 3.13 no ambiente Linux, todos passaram. Blobs dos dois arquivos testados: ba56435a9fb1b5d4e759fc03b07e52993b5b3091 e 3ac47249318ccbead9dae104d1e605251e3da2b3, confirmados por leitura no GitHub. A conexão dessa política ao reader/worker ainda requer testes integrados. local_policy.py protege o horário, loja e escopo no cofre; o provisionamento real deve derivar esses dados da autorização do servidor.
+
+windows_job.py, windows_child.py e windows_host.py implementam protótipo de subprocesso por ciclo com permissão antes de acesso ao ERP, Job Object com limite de memória de processo 256 MB, teto de CPU 10% e prioridade abaixo do normal, timeout de 60s, encerramento do filho e backoff. Valores iniciais a medir; nenhum teste nativo executado. Ainda faltam serviço SCM, singleton, ACL/identidade do instalador, assinatura, parada imediata controlada, provisionamento seguro, diagnóstico e homologação da captura simultânea. Não usar o host experimental como instalador comercial.
+
+O draft backend-schema-draft.sql corrige associação de zona via camera_profiles ativo (conforme migrations existentes), adiciona RPC de configuração por organização/local/revisão, protege remapeamento após recebimento de vendas e lê a configuração/zonas em um único snapshot. A rota de controle usa essa RPC. SQL e rota ainda não executados/testados; não aplicar migration. A configuração exige validação completa no servidor antes de conectar, autenticação/autorizações de administrador, auditoria, provisionamento, validação de contrato e testes de concorrência. Ainda não há tela de dashboard nem projeção de vendas no fluxo PDV existente.
+
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta configurada do Firebird à internet nem copiar o FDB em produção.
 - Credenciais ficam no computador do estabelecimento. Não enviar senha por chat, logs, argumentos de linha de comando ou GitHub.
@@ -100,6 +108,6 @@ O código atual src/pdv-legal/monitoring-sales.ts e shared-counter-policy.ts dep
 
 ## Testes de fundação
 cd pdv-connector
-python -m unittest -v test_connector test_control test_pairing test_syndata test_module test_transport test_windows_runtime
+python -m unittest -v test_connector test_control test_pairing test_syndata test_module test_transport test_windows_runtime test_pilot_policy
 
 Testes sintéticos não comprovam conexão real ao Firebird. Sem migrations, sem release, sem mudanças de produção.
