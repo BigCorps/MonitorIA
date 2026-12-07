@@ -50,7 +50,8 @@ export function suggestedFactor(line: PurchaseLine): number | null {
     const explicit = line.description.match(/(?:C\/|CX[- ]|CARTELA COM\s+)(\d{1,3})(?:\s*UN\b|\b)/i);
     if (explicit && Number(explicit[1]) > 0) return Number(explicit[1]);
     if (line.taxUnit === "KG") {
-      const grams = line.description.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*G\b/i);
+      const weights = [...line.description.matchAll(/(?:^|[\s-])(\d+(?:[.,]\d+)?)\s*G\b/gi)];
+      const grams = weights.length === 1 ? weights[0] : undefined;
       if (grams) {
         const factor = line.taxQuantity * 1000 / Number(grams[1].replace(",",".")) / line.quantity;
         if (factor > 0 && Math.abs(factor-Math.round(factor)) < 0.00001) return Math.round(factor);
