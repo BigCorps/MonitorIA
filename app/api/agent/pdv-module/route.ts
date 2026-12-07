@@ -81,29 +81,9 @@ export async function POST(request: NextRequest) {
       if (data !== "accepted") return response({ ok: false, error: "receipt_not_accepted" }, 409);
       return response({ ok: true, saleId: input.receipt.saleId, revision: input.revision });
     }
-    const { data: m, error } = await admin.from("agent_pdv_modules")
-      .select("id,agent_id,organization_id,site_id,provider,branch_code,enabled,paused,revision,config")
-      .eq("token_hash", tokenHash).maybeSingle();
-    if (error || !m?.enabled) return response({ ok: false }, 403);
-    const { data: a } = await admin.from("agents").select("id")
-      .eq("id", m.agent_id).eq("organization_id",m.organization_id).eq("site_id",m.site_id)
-      .neq("status","disabled").maybeSingle();
-    if (!a) return response({ ok: false }, 403);
-    // Operator config is not trusted to contain only public fields; explicit allowlist.
-    const c = m.config as Record<string, unknown> | null;
-    const { data: bindings, error: bindingError } = await admin.from("agent_pdv_terminals")
-      .select("terminal_id,camera_id,zone_id").eq("module_id",m.id);
-    if (bindingError) return response({ ok: false }, 503);
-    const config = c && bindings?.length ? {
-      provider: m.provider, host: c.host, port: c.port, database: c.database,
-      driver: c.driver, charset: c.charset, pollSeconds: c.pollSeconds,
-      adapterRevision: c.adapterRevision,
-      bindings: bindings.map(b => ({ terminalId:b.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id })),
-    } : null;
-    return response({
-      scope:{connectorId:m.id,organizationId:m.organization_id,siteId:m.site_id},
-      revision:m.revision, config, paused:m.paused || !config,
-      leaseUntil:new Date(Date.now()+5*60_000).toISOString(),
-    });
+    const { data: control, error } = await admin.rpc("agent_pdv_control", { p_hash: tokenHash });
+    if (error) return response({ ok: false }, 503);
+    if (!control) return response({ ok: false }, 403);
+    return response(control);
   } catch { return response({ ok: false }, 503); }
 }
