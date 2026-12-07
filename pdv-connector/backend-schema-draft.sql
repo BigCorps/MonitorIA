@@ -32,6 +32,7 @@ create table public.agent_pdv_receipts (
  terminal_id text not null,
  revision bigint not null check(revision between 1 and 9007199254740991),
  receipt jsonb not null,
+ sale_received_at timestamptz not null,
  received_at timestamptz not null default now(),
  primary key(module_id,sale_id),
  foreign key(module_id,terminal_id) references public.agent_pdv_terminals(module_id,terminal_id) on delete restrict
@@ -83,12 +84,12 @@ begin
    if old.terminal_id<>tid then return 'scope_mismatch'; end if;
    if old.revision=p_revision and old.receipt=p_receipt then return 'accepted'; end if;
    if p_revision<>old.revision+1 then return 'revision_conflict'; end if;
-   update public.agent_pdv_receipts set revision=p_revision,receipt=p_receipt,received_at=now()
+   update public.agent_pdv_receipts set revision=p_revision,receipt=p_receipt,sale_received_at=(p_receipt->>'receivedAt')::timestamptz,received_at=now()
     where module_id=m.id and sale_id=sid;
  else
    if p_revision<>1 then return 'revision_conflict'; end if;
-   insert into public.agent_pdv_receipts(module_id,sale_id,terminal_id,revision,receipt)
-     values(m.id,sid,tid,p_revision,p_receipt);
+   insert into public.agent_pdv_receipts(module_id,sale_id,terminal_id,revision,receipt,sale_received_at)
+     values(m.id,sid,tid,p_revision,p_receipt,(p_receipt->>'receivedAt')::timestamptz);
  end if;
  return 'accepted';
 end $$;
@@ -254,4 +255,27 @@ begin
 end $ready$;
 revoke all on function public.agent_pdv_ready(text,bigint) from public,anon,authenticated;
 grant execute on function public.agent_pdv_ready(text,bigint) to service_role;
+-- Scoped read model: no access to token, credentials, raw ERP rows or PDV Legal.
+create index agent_pdv_receipts_sale_time_idx on public.agent_pdv_receipts(module_id,sale_received_at desc,sale_id);
+create function public.agent_pdv_recent_sales(p_org uuid,p_cameras uuid[],p_from timestamptz,p_to timestamptz)
+returns jsonb language sql stable security invoker set search_path='' as $recent$
+ select coalesce(jsonb_agg(q.payload order by q.sale_received_at desc,q.module_id,q.sale_id),'[]'::jsonb)
+ from (
+   select r.sale_received_at,r.module_id,r.sale_id,
+     jsonb_build_object('scope',jsonb_build_object('id',m.id,'provider',m.provider,'branch_code',m.branch_code),
+       'row',jsonb_build_object('module_id',r.module_id,'sale_id',r.sale_id,'terminal_id',r.terminal_id,
+         'revision',r.revision,'receipt',r.receipt),
+       'binding',jsonb_build_object('module_id',t.module_id,'terminal_id',t.terminal_id,'camera_id',t.camera_id,'zone_id',t.zone_id)) as payload
+   from public.agent_pdv_modules m
+   join public.agent_pdv_receipts r on r.module_id=m.id
+   join public.agent_pdv_terminals t on t.module_id=m.id and t.terminal_id=r.terminal_id
+   join public.cameras c on c.id=t.camera_id and c.organization_id=m.organization_id and c.site_id=m.site_id
+   where m.organization_id=p_org and m.enabled and m.activated_at is not null
+     and cardinality(p_cameras) between 1 and 500 and c.id=any(p_cameras)
+     and p_from<p_to and r.sale_received_at>=p_from and r.sale_received_at<p_to
+   order by r.sale_received_at desc,r.module_id,r.sale_id limit 51
+ ) q
+$recent$;
+revoke all on function public.agent_pdv_recent_sales(uuid,uuid[],timestamptz,timestamptz) from public,anon,authenticated;
+grant execute on function public.agent_pdv_recent_sales(uuid,uuid[],timestamptz,timestamptz) to service_role;
 commit;
