@@ -75,12 +75,14 @@ test("authenticated pilot admission owns dispatch and appends a single revision"
     assert.equal(await query("select count(*)::int as result from inference_hybrid.revisions"),1);
     assert.equal((await db.query("select * from public.claim_monitoria_event_ingestion($1,420)",[ids.intake])).rows.length,0);
     for (const bytes of [1_000_001, 900_000]) {
+      await db.exec("reset role");
       const intake = randomUUID(), job = randomUUID(), event = randomUUID();
       await db.query("insert into event_ingestions (id,analysis_job_id,organization_id,camera_id,agent_event_id,source_agent_id,started_at,expected_frame_count,status) values ($1,$2,$3,$4,$5,$6,now(),1,'receiving')",
         [intake,job,ids.org,ids.camera,event,ids.agent]);
       await db.query("insert into event_ingestion_frames values ($1,$2)",[intake,bytes]);
       await db.query("insert into analysis_jobs (id,organization_id,camera_id,agent_event_id,ingestion_id) values ($1,$2,$3,$4,$5)",
         [job,ids.org,ids.camera,event,intake]);
+      await db.exec("set role service_role");
       assert.equal(await query("select public.inference_hybrid_admit($1) as result",[intake]),true);
       if (bytes<=1_000_000) {
         await db.exec("reset role");
