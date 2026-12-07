@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-winsw-12a96b9d6848.txt']
+    paths: ['build-requests/pdv-winsw-4420b75084bc.txt']
 
 permissions:
   contents: read
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 12a96b9d684887709d3eacc3537525b1765e4e24
-  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-12a96b9d6848.txt
+  MONITORIA_SOURCE_SHA: 4420b75084bccbe0097ca977ff862132c889b21d
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-4420b75084bc.txt
 
 jobs:
   windows-247:
