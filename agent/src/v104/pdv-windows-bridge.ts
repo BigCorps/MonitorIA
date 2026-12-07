@@ -6,7 +6,7 @@ import { enrollPdvForPairedInstallation } from "./pdv-enrollment.js";
 
 async function serviceCommand(args:string[], accepted:number[]=[0]){
   const systemRoot=process.env.SystemRoot;
-  if(!systemRoot||!/^[A-Za-z]:\\\\[^\\r\\n]+$/.test(systemRoot))throw new Error("pdv_system_root_missing");
+  if(!systemRoot||!/^[A-Za-z]:\\[^\r\n]+$/.test(systemRoot))throw new Error("pdv_system_root_missing");
   const exe=join(systemRoot,"System32","sc.exe");
   await new Promise<void>((resolve,reject)=>{
     const p=spawn(exe,args,{windowsHide:true,shell:false,stdio:"ignore",timeout:20000});
