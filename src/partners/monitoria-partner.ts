@@ -4,6 +4,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { getAuthenticatedUser, type AuthenticatedUser } from "@/src/lib/auth";
 import { createClient as sessionClient } from "@/src/lib/supabase/server";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 
 export const negotiatedRate = z.number().int().min(500).max(4000);
 const paymentStage = z.enum(["pending", "available", "paid", "reversed"]);
@@ -38,7 +39,7 @@ export function partnerHub() {
 
 export async function partnerDashboard(account: AuthenticatedUser) {
   const hub = partnerHub();
-  if (!hub) return null;
+  if (!hub) throw new Error("partner_hub_unconfigured");
   const { data, error } = await hub.rpc("monitoria_partner_dashboard", { p_monitoria_user: account.id });
   if (error) throw new Error("partner_dashboard_unavailable");
   return data === null ? null : partnerSnapshot.parse(data);
@@ -71,4 +72,30 @@ export async function captureNewWorkspaceReferral(organizationId: string, ownerI
   } catch {
     console.info(JSON.stringify({ code: "partner_workspace_attribution_unavailable" }));
   }
+}
+
+
+/** Initial rollout: shared dashboard, VIP project only; no organization allowlist. */
+export async function partnerPreviewForOrganization(organizationId: string | undefined) {
+  if (process.env.MONITORIA_PARTNER_PREVIEW_ENABLED !== "1" || !organizationId) return false;
+  const { count, error } = await createAdminClient().from("vip_projects")
+    .select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "active");
+  return !error && (count ?? 0) > 0;
+}
+
+const adminMembership = z.object({
+  membershipId: z.string().uuid(),
+  companyName: z.string().min(1),
+  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,63}$/),
+  linkedUser: z.string().uuid().nullable(),
+  currentRate: negotiatedRate.nullable(),
+});
+
+export async function listPartnerMemberships() {
+  if (!await getPartnerOwner()) throw new Error("partner_admin_forbidden");
+  const hub = partnerHub();
+  if (!hub) throw new Error("partner_hub_unconfigured");
+  const { data, error } = await hub.rpc("monitoria_partner_admin_list");
+  if (error) throw new Error("partner_admin_unavailable");
+  return z.array(adminMembership).max(200).parse(data);
 }
