@@ -92,6 +92,13 @@ try {
     Write-Host "Python test: $($m.Groups[1].Value) ($($m.Groups[2].Value))"
   }
   foreach ($m in [regex]::Matches($raw,'(?im)\b(?:npm error code|npm ERR! code)\s+([A-Z0-9_]+)\b')) { Write-Host "npm code: $($m.Groups[1].Value)" }
+  # Report only fixed milestone syntax and allowlisted installer messages.
+  foreach ($m in [regex]::Matches($raw,'(?im)PDV-UPGRADE: (?:install(?:ed)?-[a-zA-Z0-9_.-]+\.exe|exit-\d+|status-(?:ok-|failed-)?1\.0\.[6789]-node-(?:True|False)|camera-(?:Running|Stopped|StartPending|StopPending|Paused)|(?:version|pairing)-match-(?:True|False)|preservation-(?:ok|failed)|final-pdv-gate)(?=\s|$)')) {
+    Write-Host $m.Value
+  }
+  foreach ($m in [regex]::Matches($raw,'(?im)PDV-INSTALL-DIAG: (?:Failed to install|Failed to stop|Error code:|DeleteFile failed|Exception message|Falha ao preparar o serviço de integração de vendas|Access is denied|Restart Manager)')) {
+    Write-Host $m.Value
+  }
   $categories = [ordered]@{
     'hash-mismatch' = 'hash mismatch|HASHES FROM THE REQUIREMENTS FILE'
     'dependency-resolution' = 'ResolutionImpossible|No matching distribution found|Could not find a version'
