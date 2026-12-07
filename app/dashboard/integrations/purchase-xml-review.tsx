@@ -61,15 +61,18 @@ export default function PurchaseXmlReview(){
  const [catalogStatus,setCatalogStatus]=useState("");
  const [priceTables,setPriceTables]=useState<Record<string,{prices:Record<string,{cost:number|null;price:number|null}>;readAt:string}>>({});
  const [priceStatus,setPriceStatus]=useState<Record<string,string>>({});
+ const [checkBranch,setCheckBranch]=useState("");
  async function loadPrices(branch:string){
    setPriceStatus(old=>({...old,[branch]:"Consultando..."}));
    try{
      const res=await fetch("/api/pdv/purchases/catalog?branch="+encodeURIComponent(branch),{cache:"no-store"});
-     if(!res.ok)throw new Error("Tabela de preços indisponível.");
+     if(!res.ok){const detail=await res.json().catch(()=>({})) as {reason?:string};throw new Error(detail.reason==="provider_access_denied"?"O PDV Legal recusou o acesso à tabela de preços.":detail.reason==="duplicate_price"?"A tabela retornou produtos duplicados.":detail.reason==="branch_mismatch"?"O PDV retornou dados de outra filial.":detail.reason==="budget_unavailable"?"Limite de consultas ocupado. Tente novamente.":"Tabela de preços indisponível.");}
      const data=await res.json() as {branch:string;prices:{code:string;cost:number|null;price:number|null}[];readAt:string};
      if(data.branch!==branch)throw new Error("Filial incompatível.");
      setPriceTables(old=>({...old,[branch]:{prices:Object.fromEntries(data.prices.map(p=>[p.code,{cost:p.cost,price:p.price}])),readAt:data.readAt}}));
-     setPriceStatus(old=>({...old,[branch]:data.prices.length+" preços consultados."}));
+     const costs=data.prices.filter(p=>p.cost!==null).length;
+     const prices=data.prices.filter(p=>p.price!==null).length;
+     setPriceStatus(old=>({...old,[branch]:data.prices.length+" registros · "+costs+" com custo · "+prices+" com preço de venda."}));
    }catch(e){setPriceTables(old=>{const next={...old};delete next[branch];return next;});setPriceStatus(old=>({...old,[branch]:e instanceof Error?e.message:"Falha na consulta."}));}
  }
  const productIndex=useMemo(()=>new Map(catalog?.products.map(p=>[p.code,p])??[]),[catalog]);
@@ -180,6 +183,7 @@ export default function PurchaseXmlReview(){
  <div className={styles.actions}><button type="button" onClick={loadCatalog} disabled={busy||catalogStatus.startsWith("Consultando")}>{catalog?"Atualizar catálogo":"Consultar filiais e catálogo"}</button>
  <label className={styles.upload} aria-disabled={busy||loading}>Importar XMLs<input type="file" accept=".xml,text/xml,application/xml" multiple disabled={busy||loading} onChange={e=>{void upload(e.target.files);e.target.value="";}}/></label></div>
  {catalogStatus&&<p className={styles.status} role="status">{catalogStatus}</p>}
+ {catalog&&<details className={styles.notice}><summary>Verificar custos e preços por filial</summary><div className={styles.picker}><label className={styles.field}>Filial<select value={checkBranch} onChange={e=>setCheckBranch(e.target.value)}><option value="">Selecione</option>{catalog.branches.map(b=><option key={b.code} value={b.code}>{b.name}</option>)}</select></label><button type="button" disabled={busy||!checkBranch||priceStatus[checkBranch]==="Consultando..."} onClick={()=>void loadPrices(checkBranch)}>Consultar tabela da filial</button>{checkBranch&&priceStatus[checkBranch]&&<p role="status">{priceStatus[checkBranch]}</p>}<small>Consulta de leitura; não modifica preços ou estoque.</small></div></details>}
  <small>Até 20 arquivos por envio, de até 2 MB cada. Os rascunhos são salvos automaticamente quando o armazenamento está disponível.</small>
  {notes.some(n=>n.dirty)&&<button className={styles.primary} type="button" disabled={busy||loading} onClick={()=>void saveAll()}>Salvar todas as conferências pendentes ({notes.filter(n=>n.dirty).length})</button>}
  <small role="status">{loading?"Carregando histórico...":storageStatus}</small>
