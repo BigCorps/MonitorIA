@@ -4,15 +4,15 @@ import styles from "./purchase-import.module.css";
 import {parsePurchaseXml,suggestedFactor,basicCost,type Purchase,type PurchaseLine} from "@/src/pdv-legal/purchase-xml";
 import {suggestFromHistory,type LearnedDecision} from "@/src/pdv-legal/purchase-mappings";
 import type {PurchaseDraft} from "@/src/pdv-legal/purchase-draft";
-type Product={code:string;name:string;ean:string;unit:string};
+import {exactPurchaseMatches,namePurchaseSuggestions,type CatalogProduct} from "@/src/pdv-legal/purchase-product-match";
+type Product=CatalogProduct;
 type Catalog={branches:{code:string;name:string}[];products:Product[]};
 type Row={line:PurchaseLine;factor:string;productCode:string;approved:boolean;learned?:boolean};
 type Note={purchase:Purchase;rows:Row[];branchCode:string;revision:number;dirty:boolean;message?:string};
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 function candidates(line:PurchaseLine,catalog:Catalog|null){
-  const eans=[line.ean,line.taxEan].filter(x=>/^(?:\d{8}|\d{12,14})$/.test(x));
-  return catalog?.products.filter(p=>eans.includes(p.ean))??[];
+  return catalog?exactPurchaseMatches(line,catalog.products):[];
 }
 function restore(d:PurchaseDraft):Note{
  return {purchase:d.purchase,branchCode:d.branchCode,revision:d.revision,dirty:false,rows:d.purchase.lines.map(line=>{
@@ -20,13 +20,14 @@ function restore(d:PurchaseDraft):Note{
    return {line,factor:decision?.factor??"",productCode:decision?.productCode??"",approved:decision?.approved??false};
  })};
 }
-function ProductPicker({products,selected,onSelect,disabled}:{products:Product[];selected:string;onSelect:(code:string)=>void;disabled:boolean}){
+function ProductPicker({products,selected,onSelect,disabled,line}:{products:Product[];selected:string;onSelect:(code:string)=>void;disabled:boolean;line:PurchaseLine}){
  const [query,setQuery]=useState("");
  const [open,setOpen]=useState(false);
- const found=useMemo(()=>{const q=normalize(query);if(!q)return [];return products.filter(p=>normalize(p.name).includes(q)||p.ean.includes(q)||p.code===q).slice(0,12);},[products,query]);
+ const found=useMemo(()=>{const q=normalize(query);if(!q)return namePurchaseSuggestions(line,products);return products.filter(p=>normalize(p.name).includes(q)||p.ean.includes(q)||p.code===q).slice(0,12);},[products,query,line]);
  return <div className={styles.picker}><button type="button" disabled={disabled} onClick={()=>setOpen(!open)}>{selected?"Alterar associação":"Associar produto"}</button>
  {open&&<div className={styles.picker}>
  <input aria-label="Buscar produto por nome ou código" placeholder="Nome, EAN ou código" value={query} onChange={e=>setQuery(e.target.value)}/>
+ {!query&&found.length>0&&<small>Sugestões por descrição — confirme marca, tamanho e embalagem.</small>}
  {found.map(p=><button type="button" key={p.code} disabled={disabled} onClick={()=>{onSelect(p.code);setOpen(false);setQuery("");}}>{p.name} · {p.code} · {p.unit}</button>)}
  {query&&!found.length&&<small>Nenhum produto encontrado.</small>}
  {selected&&<button type="button" disabled={disabled} onClick={()=>{onSelect("");setOpen(false);}}>Remover associação</button>}
@@ -97,6 +98,10 @@ export default function PurchaseXmlReview(){
  function change(key:string,position:string,patch:Partial<Row>){
    setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,dirty:true,message:undefined,rows:n.rows.map(r=>r.line.position===position?{...r,...patch}:r)}));
  }
+ function associateExact(key:string){
+   if(!catalog)return;
+   setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,dirty:true,message:undefined,rows:n.rows.map(r=>{if(r.productCode)return r;const m=candidates(r.line,catalog);return m.length===1?{...r,productCode:m[0]!.code,approved:false}:r;})}));
+ }
  function chooseBranch(key:string,branchCode:string){
    setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,branchCode,dirty:true,message:undefined,rows:n.rows.map(r=>({...r,approved:false}))}));
  }
@@ -131,20 +136,23 @@ export default function PurchaseXmlReview(){
  <p>{n.dirty?"Alterações não salvas":"Conferência salva"} · revisão {n.revision||"nova"}</p>
  <label className={styles.field}>Filial de conferência (não movimenta estoque)<select disabled={busy||!catalog} value={n.branchCode} onChange={e=>chooseBranch(n.purchase.key,e.target.value)}><option value="">Selecione</option>{n.branchCode&&!catalog?.branches.some(b=>b.code===n.branchCode)&&<option value={n.branchCode}>{n.branchCode} (a validar)</option>}{catalog?.branches.map(b=><option key={b.code} value={b.code}>{b.name} ({b.code})</option>)}</select></label>
  {n.branchCode&&<div><button type="button" disabled={busy||!catalog?.branches.some(b=>b.code===n.branchCode)||priceStatus[n.branchCode]==="Consultando..."} onClick={()=>void loadPrices(n.branchCode)}>Consultar custos e preços da filial</button> <small role="status">{priceStatus[n.branchCode]} {priceTables[n.branchCode]&&" · "+new Date(priceTables[n.branchCode]!.readAt).toLocaleString("pt-BR")}</small></div>}
+ <div className={styles.actions}><button type="button" disabled={busy||!catalog} onClick={()=>associateExact(n.purchase.key)}>Associar códigos de barras únicos</button><small>As associações sugeridas ainda precisam de conferência.</small></div>
  <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Produto / EAN","Compra","Associação PDV","Fator sugerido/editável","Quantidade","Custo PDV","Custo XML básico","Venda atual","Conferido"].map(h=><th key={h} style={{textAlign:"left",padding:8}}>{h}</th>)}</tr></thead><tbody>
  {n.rows.map(r=>{
    const l=r.line,factor=Number(r.factor),valid=r.factor!==""&&Number.isFinite(factor)&&factor>0&&factor<=10000;
    const matches=candidates(l,catalog),selected=productIndex.get(r.productCode);
    const current=priceTables[n.branchCode]?.prices[r.productCode];
+   const nextCost=valid?basicCost(l,factor):null;
+   const delta=nextCost!==null&&current?.cost!=null&&current.cost>0?(nextCost/current.cost-1)*100:null;
    const canApprove=valid&&!!selected&&!!catalog?.branches.some(b=>b.code===n.branchCode);
    return <tr key={l.position}>
    <td data-label="Produto">{l.description}<br/><small>{l.ean||"Sem GTIN"} / {l.taxEan||"—"} · ref. {l.supplierCode}</small></td>
    <td data-label="Compra">{l.quantity} {l.unit}<br/>{money(l.gross-l.discount)}</td>
    <td data-label="Associação PDV"><div>{r.learned&&<div><small>Associação sugerida pelo histórico — reconfirmar</small></div>}{selected?selected.name+" (#"+selected.code+")":r.productCode?"Código "+r.productCode+" — a validar":matches.length===1?"Candidato: "+matches[0]!.name:matches.length>1?"Múltiplos candidatos":catalog?"Sem correspondência por EAN":"Catálogo não consultado"}
    {!r.productCode&&matches.length===1&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{productCode:matches[0]!.code,approved:false})}>Usar candidato</button>}
-   {catalog&&<ProductPicker products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</div></td>
+   {catalog&&<ProductPicker line={l} products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</div></td>
    <td data-label="Fator"><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false})}/></td>
-   <td data-label="Quantidade">{valid?l.quantity*factor:"Pendente"}</td><td data-label="Custo PDV">{money(current?.cost??null)}</td><td data-label="Custo XML">{money(valid?basicCost(l,factor):null)}</td><td data-label="Venda atual">{money(current?.price??null)}</td>
+   <td data-label="Quantidade">{valid?l.quantity*factor:"Pendente"}</td><td data-label="Custo PDV">{money(current?.cost??null)}</td><td data-label="Custo XML"><div>{money(nextCost)}{delta!==null&&<small style={{display:"block"}}>{delta>0?"+":""}{delta.toFixed(1).replace(".",",")}% vs. custo atual</small>}</div></td><td data-label="Venda atual">{money(current?.price??null)}</td>
    <td data-label="Conferido"><input aria-label={"Conferir "+l.description} type="checkbox" checked={r.approved} disabled={busy||(!canApprove&&!r.approved)} onChange={e=>change(n.purchase.key,l.position,{approved:e.target.checked&&canApprove})}/></td>
    </tr>;
  })}
