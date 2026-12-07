@@ -27,8 +27,23 @@ Copy-Item -LiteralPath installer/monitoria-pdv-service.xml,installer/pdv-pilot-s
 $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $register=Join-Path $pdv 'pdv-pilot-service.ps1'
 try{
-  & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $register -Action Register
-  if($LASTEXITCODE -ne 0){throw 'Pre-sign PDV registration failed'}
+  # Match Inno's intermediate-process environment instead of pwsh's direct
+  # launch behavior, which silently removes its incompatible module paths.
+  $launch=[System.Diagnostics.ProcessStartInfo]::new()
+  $launch.FileName=$ps
+  $launch.Arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$register+'" -Action Register'
+  $launch.WorkingDirectory=$pdv
+  $launch.UseShellExecute=$false
+  $launch.EnvironmentVariables['PSModulePath']=([IO.Path]::Combine($PSHOME,'Modules')+';'+$env:PSModulePath)
+  $child=[System.Diagnostics.Process]::Start($launch)
+  try{
+    if(!$child.WaitForExit(60000)){
+      $child.Kill()
+      throw 'Pre-sign registration timed out with inherited PS7 module path'
+    }
+    if($child.ExitCode -ne 0){throw ('Pre-sign registration failed with inherited PS7 module path: '+$child.ExitCode)}
+  }finally{$child.Dispose()}
+  Write-Output 'PDV registration passed with inherited PowerShell 7 module path'
   & scripts/test-pdv-pilot-installed.ps1
 }finally{
   # Inspect only the fixed diagnostic codes from the private synthetic service.
