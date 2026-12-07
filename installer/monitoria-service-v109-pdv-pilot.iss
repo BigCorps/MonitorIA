@@ -5,6 +5,8 @@
 #include "monitoria-service-v109.iss"
 
 [Files]
+Source: "..\build\monitoria-service.exe"; DestDir: "{app}\pdv"; DestName: "monitoria-pdv-service.exe"; Flags: ignoreversion
+Source: "monitoria-pdv-service.xml"; DestDir: "{app}\pdv"; Flags: ignoreversion
 Source: "..\build\pdv-pilot\runtime\*"; DestDir: "{app}\pdv\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\pdv-pilot\app\*"; DestDir: "{app}\pdv\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "pdv-pilot-service.ps1"; DestDir: "{app}\pdv"; Flags: ignoreversion
