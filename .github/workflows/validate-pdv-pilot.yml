@@ -20,7 +20,9 @@ jobs:
           python-version: "3.12"
       - name: Local connector tests
         working-directory: pdv-connector
-        run: python -m unittest discover -v
+        run: |
+          python -m compileall -q .
+          python -m unittest discover -v
       - uses: actions/setup-node@v4
         with:
           node-version: 22
