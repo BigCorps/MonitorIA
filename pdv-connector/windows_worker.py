@@ -30,11 +30,29 @@ class Worker:
 
     def cycle(self):
         now=lambda:datetime.now(timezone.utc)
-        self.control.accept(self.transport.control(),now())
+        envelope=self.transport.control()
+        pilot=envelope.pop("pilot",None)
+        if not isinstance(pilot,dict) or set(pilot)!={"branchCode","activatedAt"} or pilot["branchCode"]!=str(self.branch):
+            raise ValueError("pilot_store_mismatch")
+        # The server owns the actual activation instant; local policy only
+        # supplies the earliest permitted instant. Never send historical sales.
+        server_start=pilot["activatedAt"]
+        if server_start is not None:
+            start=activation(datetime.fromisoformat(server_start.replace("Z","+00:00")))
+            if start<self.pilot_start:
+                raise ValueError("pilot_activation_before_local_policy")
+        elif not envelope.get("paused"):
+            raise ValueError("missing_pilot_activation")
+        else:
+            start=None
+        self.control.accept(envelope,now())
         self.vault.persist_control(self.control)
         cfg=self.control.config
         if not cfg or self.control.paused:
             return {"state":"paused"}
+        if start is None or now()<start:
+            return {"state":"waiting_pilot_start"}
+        self.pilot_start=start
         provider=builtins().resolve(cfg["provider"],cfg["adapterRevision"])
         # Local provisioning pins credential to the exact target. Never follow
         # a changed database with an old password.
