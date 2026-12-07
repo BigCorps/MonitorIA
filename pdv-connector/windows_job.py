@@ -85,13 +85,15 @@ class Job:
     def __exit__(self,*args):
         self.close()
 
-def run_bounded(command, *, timeout=60, memory_mb=256,cpu_percent=10,stop=None):
+def run_bounded(command, *, timeout=60, memory_mb=256,cpu_percent=10,stop=None,payload=b""):
     """Called only with a trusted, fixed local command from the service host.
     If the job cannot be applied, the child never receives the start permit.
     Timeout or host exit affects only this PDV child, not camera/ERP processes.
     """
     if os.name!="nt":
         raise OSError("windows_required")
+    if not isinstance(payload,bytes) or len(payload)>4096:
+        raise ValueError("invalid_child_payload")
     if not 10<=timeout<=120:
         raise ValueError("invalid_timeout")
     with Job(memory_mb=memory_mb,cpu_percent=cpu_percent) as job:
@@ -100,7 +102,7 @@ def run_bounded(command, *, timeout=60, memory_mb=256,cpu_percent=10,stop=None):
             creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS|subprocess.CREATE_NO_WINDOW)
         try:
             job.assign(child.pid)
-            child.stdin.write(b"1")
+            child.stdin.write(b"1"+payload)
             child.stdin.close()
             deadline=monotonic()+timeout
             while child.poll() is None:
