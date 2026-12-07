@@ -28,6 +28,16 @@ control.py e pairing.py são a fundação local executável do contrato (transpo
 
 Pendências: API de delegação do Agent, API dedicada de pareamento independente e controle, persistência segura, transporte autenticado, UI Windows, painel interno, heartbeat/diagnóstico, ingestão e adaptador Syndata. Não expor nem ativar rotas em produção nesta fase. Não iniciar as 24h até validar câmera e vendas dos dois caixas.
 
+## Backend experimental e ciclo de comunicação
+
+A rota app/api/agent/pdv-module/route.ts está desativada por padrão (MONITORIA_AGENT_PDV_PILOT_ENABLED). O Agent host usa a autenticação existente e prova de instalação Windows para solicitar credencial exclusiva PDV. Somente uma instalação previamente provisionada e habilitada pode receber a credencial; a posse do token de câmera por si só não concede autorização. A emissão inicial é única; ainda falta recuperação segura de resposta perdida e rotação/revogação operacional.
+
+backend-schema-draft.sql é proposta isolada, NÃO migration aplicada ou pronta para aplicação. Tabelas com RLS, acesso service_role, vínculo a organização/local/Agent, terminais e zonas. Ingestão transacional valida estado ativo, escopo, versão da configuração, terminal e câmera/zona vinculadas; revisões são sequenciais, e repetição exata recebe o mesmo aceite. O contrato exige administração segura de configuração com revisão atômica, validação de bindings também na entrega de configuração, auditoria e retenção; esses controles ainda precisam ser implementados. O esquema e a rota não foram testados contra Postgres/Next nem revisados independentemente. Não ativar flag, criar instalação real ou aplicar o SQL antes de homologação. O draft não é uma migration versionada; gerar a migration com CLI no ambiente apropriado após validação. Não confundir os recibos experimentais com vendas visíveis no dashboard existente.
+
+transport.py implementa HTTPS exclusivamente para domínios autorizados da MonitorIA, sem redirecionamentos, sem credencial de câmera, com limite de resposta e validação exata do aceite antes de remover item da fila. service_cycle.py compõe renovação de autorização, persistência de estado (injetada), entrega pendente e uma leitura limitada. Não é um serviço Windows funcional: ainda faltam vault DPAPI, bootstrap/IPC seguro do Agent host, fábrica Firebird de transação somente leitura, configuração explícita do código de loja, scheduler de janelas e revisão, limites de processo, diagnóstico e testes de execução. O serviço precisa vincular identidade da instalação ao arquivo de fila e não reusar revisões após reinstalação sem reconciliação. A interface de gerenciamento remoto e projeção de vendas na experiência PDV continuam pendentes.
+
+test_transport.py contém testes sintéticos de rejeição de domínio/token, preservação de fila e confirmação exata. Nenhuma chamada real ao backend, nenhum teste Windows, nenhuma publicação ou migration foi realizada.
+
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta configurada do Firebird à internet nem copiar o FDB em produção.
 - Credenciais ficam no computador do estabelecimento. Não enviar senha por chat, logs, argumentos de linha de comando ou GitHub.
@@ -80,6 +90,6 @@ O código atual src/pdv-legal/monitoring-sales.ts e shared-counter-policy.ts dep
 
 ## Testes de fundação
 cd pdv-connector
-python -m unittest -v test_connector test_control test_pairing test_syndata test_module
+python -m unittest -v test_connector test_control test_pairing test_syndata test_module test_transport
 
 Testes sintéticos não comprovam conexão real ao Firebird. Sem migrations, sem release, sem mudanças de produção.
