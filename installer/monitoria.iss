@@ -507,14 +507,29 @@ begin
 end;
 
 #ifdef PdvPilotBuild
+var
+  PdvSetupExitCode: Integer;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := PdvSetupExitCode;
+end;
+
 function PdvPilotRegister(): Boolean;
 var
   Code: Integer;
+  Launched: Boolean;
 begin
-  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+  { Inno 6.7 supports captured console output. Match the working native
+    gate: explicit native PowerShell and a trusted installed working directory. }
+  Code := -1;
+  Launched := ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
     ExpandConstant('{app}\pdv\pdv-pilot-service.ps1') + '" -Action Register',
-    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+    ExpandConstant('{app}\pdv'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code, nil);
+  Result := Launched and (Code = 0);
+  Log('PDV service registration launched: ' + IntToStr(Ord(Launched)));
+  Log('PDV service registration exit: ' + IntToStr(Code));
   Log('PDV service registration success: ' + IntToStr(Ord(Result)));
 end;
 #endif
@@ -538,19 +553,30 @@ begin
 #endif
 #endif
 
-#ifdef PdvPilotBuild
-  { Register the separate sales service in the same existing post-install
-    sequence, before starting the camera service. No independent event
-    handler or ambiguous event ordering. }
-  if not PdvPilotRegister() then
-    RaiseException('Falha ao preparar o serviço de integração de vendas.');
-#endif
-
   ServicoPronto := IniciarServico();
 #ifdef PdvPilotBuild
+  { Camera operation is independent of the optional connector. Never leave
+    a previously working camera service stopped because registration failed. }
   Log('Camera service start success: ' + IntToStr(Ord(ServicoPronto)));
   if not ServicoPronto then
-    RaiseException('Falha ao iniciar o serviço de câmeras da MonitorIA.');
+    PdvSetupExitCode := 21
+  else
+  begin
+    try
+      if not PdvPilotRegister() then
+        PdvSetupExitCode := 22;
+    except
+      Log('PDV registration execution exception: ' + GetExceptionMessage);
+      PdvSetupExitCode := 22;
+    end;
+  end;
+  if PdvSetupExitCode <> 0 then
+  begin
+    Log('PDV custom setup failure code: ' + IntToStr(PdvSetupExitCode));
+    if not WizardSilent then
+      MsgBox('Não foi possível concluir a instalação. Os dados existentes foram preservados. Contate o suporte da MonitorIA.', mbError, MB_OK);
+    Exit;
+  end;
 #endif
 
   if ServicoPronto then
