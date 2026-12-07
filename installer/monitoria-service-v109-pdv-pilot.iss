@@ -1,6 +1,7 @@
 ; PRIVATE PILOT ONLY. Reuses the 1.0.9 Windows 24/7 setup and AppId.
 ; No changes to the official installer entry point or Microsoft Store.
 ; Build only with reviewed staged runtime, native validation and signature.
+#define PdvPilotBuild "1"
 #include "monitoria-service-v109.iss"
 
 [Files]
