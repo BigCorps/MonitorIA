@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   native:
-    if: github.ref == 'refs/heads/feature/pdv-connector-syndata'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/pdv-connector-syndata'
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
