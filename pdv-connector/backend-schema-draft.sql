@@ -150,7 +150,7 @@ begin
  insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
  values(m.id,p_actor,'configure',m.revision);
  return m.revision;
-end $;
+end $$;
 revoke all on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,uuid) from public,anon,authenticated;
 grant execute on function public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,uuid) to service_role;
 -- Read one consistent configuration snapshot; reject stale/inactive zones.
