@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { hasSyndataAssistedSetup } from "@/src/lib/syndata-pilot-setup";
 
 export type StandardOnboardingState = {
   required: boolean;
@@ -42,6 +43,7 @@ export async function getStandardOnboardingState(
     console.error("standard_onboarding_state_unavailable");
     return fallback;
   }
+  if (await hasSyndataAssistedSetup(organizationId)) return fallback;
   if (!account.data || account.data.entitlement_enforcement_enabled === false ||
       (vip.data?.length ?? 0) > 0) return fallback;
 
