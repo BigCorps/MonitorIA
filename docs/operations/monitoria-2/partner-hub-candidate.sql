@@ -84,7 +84,7 @@ $$;
 
 -- Only the trusted MonitorIA owner endpoint may call these administrative functions.
 CREATE FUNCTION public.monitoria_partner_admin_list() RETURNS jsonb
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 SELECT coalesce(jsonb_agg(jsonb_build_object('membershipId',q.id,'companyName',q.company_name,'slug',q.slug,
  'linkedUser',q.monitoria_user,'currentRate',q.current_rate) ORDER BY q.company_name,q.id),'[]'::jsonb)
 FROM (
@@ -98,10 +98,10 @@ FROM (
  WHERE p.product='monitoria_vip' AND p.status='active' AND m.status='active'
  ORDER BY partner.company_name,m.id LIMIT 200
 ) q;
-$;
+$$;
 
 CREATE FUNCTION public.monitoria_approve_partner_principal(p_membership uuid,p_monitoria_user uuid,p_actor uuid)
-RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
  IF p_monitoria_user IS NULL OR p_actor IS NULL OR NOT EXISTS (
     SELECT 1 FROM public.partner_memberships m JOIN public.partner_programs p ON p.id=m.program_id
@@ -114,7 +114,7 @@ BEGIN
  RETURN EXISTS(SELECT 1 FROM public.monitoria_partner_principals
   WHERE monitoria_user=p_monitoria_user AND membership_id=p_membership AND revoked_at IS NULL);
 END;
-$;
+$$;
 
 CREATE FUNCTION public.monitoria_set_partner_agreement(p_membership uuid,p_actor uuid,p_basis_points integer,p_starts_at date,p_reason text)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$

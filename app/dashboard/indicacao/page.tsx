@@ -5,7 +5,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { formatBrl } from "@/src/billing/pricing";
 import { getPartnerOwner, partnerDashboard, partnerPreviewForOrganization } from "@/src/partners/monitoria-partner";
 import { DashboardSidebar } from "../dashboard-sidebar";
-import styles from "@/app/vip/homologacao/history.module.css";
+import styles from "./indicacao.module.css";
 import { PartnerLinkCopy } from "./partner-link-copy";
 
 export const dynamic = "force-dynamic";
