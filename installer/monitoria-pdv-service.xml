@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Same pinned WinSW 2.12 executable as the camera Agent, separate service.
+     Never start on installation before ACL and account verification. -->
+<service>
+  <id>MonitorIAPdvPilot</id>
+  <name>MonitorIA - Integracao de vendas</name>
+  <description>Conector independente de vendas autorizado pela MonitorIA.</description>
+  <executable>%BASE%\runtime\python.exe</executable>
+  <arguments>-E -s "%BASE%\app\windows_winsw_host.py" "%ProgramData%\MonitorIA-PDV"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Manual</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="restart" delay="300 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <logpath>%ProgramData%\MonitorIA-PDV\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>1024</sizeThreshold><keepFiles>2</keepFiles></log>
+  <stoptimeout>30 sec</stoptimeout>
+  <stopparentprocessfirst>true</stopparentprocessfirst>
+</service>
