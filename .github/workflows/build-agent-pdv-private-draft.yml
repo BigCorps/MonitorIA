@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-winsw-8544de49e13d.txt']
+    paths: ['build-requests/pdv-winsw-475a0fb0a0d2.txt']
 
 permissions:
   contents: read
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 8544de49e13deb4b455affd9613ce99e3ae94c31
-  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-8544de49e13d.txt
+  MONITORIA_SOURCE_SHA: c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-475a0fb0a0d2.txt
 
 jobs:
   windows-247:
@@ -59,6 +59,16 @@ jobs:
           $files = gh api "repos/BigCorps/MonitorIA/commits/$env:GITHUB_SHA" --jq '.files' | ConvertFrom-Json
           if (@($files | Where-Object { $_.filename -ceq $env:MONITORIA_PDV_REQUEST -and $_.status -eq 'added' }).Count -ne 1) { throw "Not a new versioned build request" }
           if ((Get-Content -LiteralPath $env:MONITORIA_PDV_REQUEST -Raw).Trim() -cne ("build-signed-pdv "+$env:MONITORIA_SOURCE_SHA)) { throw "Build request SHA mismatch" }
+
+      - name: Confirm successful unsigned qualification of the exact release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api repos/BigCorps/MonitorIA/actions/runs/47921162690 | ConvertFrom-Json
+          if ($run.conclusion -ne 'success' -or $run.head_sha -ne '3baa4b7b1f816ff066750e0fb1351c6843d748f2' -or $env:MONITORIA_SOURCE_SHA -cne 'c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2') {
+            throw "Exact release source has not passed full unsigned qualification"
+          }
+          Write-Host "Qualified release source confirmed."
 
       - name: Check fixed draft tag availability
         shell: bash
