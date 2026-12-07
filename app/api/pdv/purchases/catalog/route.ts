@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server";
-import {getPdvPilotAdminScope} from "@/src/pdv-legal/pilot-access";
+import {getPdvPurchaseScope} from "@/src/pdv-legal/pilot-access";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {decryptPdvCredentials} from "@/src/pdv-legal/credentials";
 import {requestTabletCloudToken,readTabletCloudAccessSummary,TABLETCLOUD_ORIGIN} from "@/src/pdv-legal/tabletcloud-api";
@@ -16,7 +16,7 @@ function rows(x:unknown,max:number):Record<string,unknown>[] {
 export async function GET(req:Request){
   const branch=new URL(req.url).searchParams.get('branch');
   if(branch!==null&&!/^[1-9]\d{0,9}$/.test(branch))return reply({error:'invalid_branch'},400);
-  const scope=await getPdvPilotAdminScope();
+  const scope=await getPdvPurchaseScope();
   const e=process.env;
   if(!scope||scope.organizationId!==DREAMS||e.PDV_LEGAL_PILOT_ORGANIZATION_ID!==DREAMS)return reply({error:"forbidden"},403);
   // Separate gate: existing sales authorization does not imply authorization to read the full catalog.
