@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -62,13 +62,21 @@ export async function POST(request: NextRequest) {
     if (input.action === "enroll") {
       const agent = await authenticateAgent(request);
       if (!agent?.installationProved || agent.androidMode || agent.platform !== "win32") return response({ ok: false }, 401);
-      const credential = "mtp_" + randomBytes(32).toString("base64url");
+      const {data:module,error:lookupError}=await admin.from("agent_pdv_modules").select("id")
+        .eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("site_id",agent.siteId).eq("enabled",true).maybeSingle();
+      if(lookupError)return response({ok:false},503);
+      if(!module)return response({ok:false},403);
+      // Deterministic only within this provisioned module. A retry after a lost
+      // response must deliver the same credential, not invalidate local state.
+      const secret=process.env.MONITORIA_AGENT_SECRET;
+      if(!secret||secret.length<32)throw new Error("missing_secret");
+      const credential="mtp_"+createHmac("sha256",secret).update(JSON.stringify(["pdv-enroll-v1",module.id,agent.id,agent.organizationId,agent.siteId])).digest("base64url");
       const { data, error } = await admin.rpc("agent_pdv_enroll", {
-        p_agent: agent.id, p_org: agent.organizationId, p_site: agent.siteId, p_hash: hash(credential),
+        p_agent: agent.id, p_org: agent.organizationId, p_site: agent.siteId, p_hash: hash(credential),p_module:module.id,
       });
       if (error) return response({ ok: false }, 503);
       if (!data) return response({ ok: false }, 403);
-      return response({ scope: { connectorId: data, organizationId: agent.organizationId, siteId: agent.siteId }, credential });
+      return response({ agentId:agent.id,scope: { connectorId: data, organizationId: agent.organizationId, siteId: agent.siteId }, credential });
     }
     const auth = request.headers.get("authorization") ?? "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
