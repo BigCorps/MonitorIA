@@ -8,7 +8,8 @@ if((Get-FileHash -LiteralPath $baseline).Hash -ne '6cd19ac020c4978b397b5dd8b2842
 $root=Join-Path $env:ProgramFiles 'MonitorIA'
 $pdv=Join-Path $root 'pdv'
 $data=Join-Path $env:ProgramData 'MonitorIA-PDV'
-if((Test-Path $pdv) -or (Test-Path $data) -or (Get-Service MonitorIAPdvPilot -ErrorAction SilentlyContinue)){throw 'Pre-sign gate requires clean PDV state'}
+$cameraData=Join-Path $env:ProgramData 'MonitorIA'
+if((Test-Path $root) -or (Test-Path $cameraData) -or (Test-Path $data) -or (Get-Service MonitorIAAgent,MonitorIAPdvPilot -ErrorAction SilentlyContinue)){throw 'Pre-sign gate requires a fresh disposable runner'}
 $p=Start-Process -FilePath $baseline -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
 if($p.ExitCode -ne 0){throw 'Baseline installer failed'}
 Stop-Service MonitorIAAgent
@@ -43,5 +44,22 @@ try{
   # Only these new synthetic directories were created by this gate.
   if(Test-Path $pdv){Remove-Item -LiteralPath $pdv -Recurse -Force}
   if(Test-Path $data){Remove-Item -LiteralPath $data -Recurse -Force}
+  # The signed baseline was installed only for this isolated synthetic gate.
+  # Restore the fresh runner before the independent 1.0.6 -> 1.0.8 -> 1.0.9
+  # upgrade campaign. Never run this cleanup on a customer machine.
+  $uninstall=Join-Path $root 'unins000.exe'
+  if((Get-AuthenticodeSignature -LiteralPath $uninstall).Status -ne 'Valid'){throw 'Pre-sign baseline uninstaller signature invalid'}
+  $u=Start-Process -FilePath $uninstall -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+  if($u.ExitCode -ne 0){throw ('Pre-sign baseline uninstall failed: '+$u.ExitCode)}
+  $deadline=(Get-Date).AddSeconds(30)
+  do{
+    $remaining=Get-Service MonitorIAAgent,MonitorIAPdvPilot -ErrorAction SilentlyContinue
+    if(!$remaining -and !(Test-Path $root) -and !(Test-Path $cameraData)){break}
+    Start-Sleep -Milliseconds 500
+  }while((Get-Date) -lt $deadline)
+  if($remaining -or (Test-Path $root) -or (Test-Path $cameraData) -or (Test-Path $data)){
+    throw 'Pre-sign baseline cleanup incomplete; refuse to start upgrade campaign'
+  }
+  Write-Output 'Pre-sign test removed its baseline; upgrade campaign will use a clean runner'
 }
 Write-Output 'PDV WinSW native registration, handoff and restart qualified before signing.'
