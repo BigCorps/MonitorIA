@@ -149,8 +149,27 @@ if (!$StoreOnly) {
 
 function Install-Test([string]$Installer) {
   Assert-Signed $Installer
-  $process = Start-Process -FilePath (Resolve-Path $Installer).Path -ArgumentList $installArgs -Wait -PassThru
-  if ($process.ExitCode -ne 0) { throw "Silent install failed for $Installer" }
+  $setupPath=(Resolve-Path $Installer).Path
+  if ($PdvPilot) {
+    $setupName=[IO.Path]::GetFileName($setupPath)
+    Write-Host "PDV-UPGRADE: install-$setupName"
+    $setupLog=Join-Path $env:RUNNER_TEMP ("pdv-upgrade-"+$setupName+".log")
+    $process=Start-Process -FilePath $setupPath -ArgumentList ($installArgs + ('/LOG="'+$setupLog+'"')) -Wait -PassThru
+    if ($process.ExitCode -ne 0) {
+      Write-Host "PDV-UPGRADE: exit-$($process.ExitCode)"
+      if(Test-Path -LiteralPath $setupLog){
+        $safePatterns=@('Failed to install','Failed to stop','Error code:','DeleteFile failed','Exception message','Falha ao preparar o serviço de integração de vendas','Access is denied','Restart Manager')
+        foreach($pattern in $safePatterns){
+          if(Select-String -LiteralPath $setupLog -SimpleMatch $pattern -Quiet){Write-Host ("PDV-INSTALL-DIAG: "+$pattern)}
+        }
+      }
+      throw "Silent install failed for $Installer"
+    }
+    Write-Host "PDV-UPGRADE: installed-$setupName"
+  } else {
+    $process = Start-Process -FilePath $setupPath -ArgumentList $installArgs -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Silent install failed for $Installer" }
+  }
 }
 function Assert-SamePublisher([string]$Previous, [string]$Candidate) {
   Assert-Signed $Candidate
@@ -221,6 +240,7 @@ function Protect-Fixture([string]$Value, [string]$Entropy) {
 }
 
 function Assert-RunningFixture([string]$Version, [switch]$Node) {
+  if($PdvPilot){Write-Host "PDV-UPGRADE: status-$Version-node-$([bool]$Node)"}
   $deadline = (Get-Date).AddSeconds(40)
   $versionPattern = [regex]::Escape($Version)
   do {
@@ -231,9 +251,19 @@ function Assert-RunningFixture([string]$Version, [switch]$Node) {
         $status = (& "$serviceRoot/monitoria-agent.exe" status 2>&1 | Out-String)
       }
     } catch { $status = "" }
-    if ($status -match "MonitorIA Agent v$versionPattern" -and $status -match "Pareado: sim") { return }
+    if ($status -match "MonitorIA Agent v$versionPattern" -and $status -match "Pareado: sim") {
+      if($PdvPilot){Write-Host "PDV-UPGRADE: status-ok-$Version-node-$([bool]$Node)"}
+      return
+    }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
+  if($PdvPilot){
+    $running=(Get-Service MonitorIAAgent -ErrorAction SilentlyContinue).Status
+    Write-Host "PDV-UPGRADE: status-failed-$Version-node-$([bool]$Node)"
+    Write-Host "PDV-UPGRADE: camera-$running"
+    Write-Host "PDV-UPGRADE: version-match-$([bool]($status -match "MonitorIA Agent v$versionPattern"))"
+    Write-Host "PDV-UPGRADE: pairing-match-$([bool]($status -match 'Pareado: sim'))"
+  }
   throw "Agent $Version did not report preserved pairing over IPC"
 }
 
@@ -295,8 +325,11 @@ if ($preserved.protectedAgentToken -ne $protectedToken -or
     (Get-Content $entropyFile -Raw).Trim() -ne $entropy -or
     (Get-Content $queueFile -Raw | ConvertFrom-Json).completed -ne 7 -or
     (Get-FileHash -LiteralPath $eventFile).Hash -ne $pendingDigest) {
+  if($PdvPilot){Write-Host "PDV-UPGRADE: preservation-failed"}
   throw "Protected pairing, camera, entropy or queue state changed during upgrade"
 }
+
+if($PdvPilot){Write-Host "PDV-UPGRADE: preservation-ok"}
 
 # Exercise both signed execution paths using the exact same candidate setup.
 # Only the disposable runner's service XML is switched between paths.
@@ -327,7 +360,7 @@ if ($is108) {
   }
 }
 
-if ($PdvPilot) { & scripts/test-pdv-pilot-installed.ps1 }
+if ($PdvPilot) { Write-Host "PDV-UPGRADE: final-pdv-gate"; & scripts/test-pdv-pilot-installed.ps1 }
 New-Item -Force -ItemType Directory release-windows | Out-Null
 Copy-Item $candidateSetup release-windows/
 if (!$Windows247Only) { Copy-Item dist-store-v103/MonitorIA-Store-Setup.exe release-windows/ }
