@@ -1,0 +1,18 @@
+# Complemento Luna · integração candidata
+
+O [contrato de handoff](../../../../src/vision/inference-luna-handoff.ts) recebe fatos, contagens observadas, intervalos e referências aos quadros do mesmo acontecimento do Agent. A revisão deve coincidir com a que o worker interno publicou. O [adaptador](../../../../src/vision/inference-luna-runtime.ts) resolve os quadros pelo manifesto persistido de ingestão, limita a leitura às mídias privadas daquele trabalho e valida câmera, organização, prazo e SHA-256. A chave idempotente é única por organização, câmera e acontecimento. O worker deve aplicar a revisão pelo mesmo ID, com compare-and-set da revisão publicada. Nunca substitua a mídia original pelo subconjunto enviado.
+
+A extensão fica desligada por padrão. A ativação experimental exige a flag `MONITORIA_INFERENCE_LUNA_ENABLED=1`, o identificador da organização autorizada em `MONITORIA_INFERENCE_LUNA_ORGANIZATION_ID`, origem comprovada do Agent, permissão vigente para transmissão de mídia e ativação do worker por câmera. Não há endpoint de acesso externo. Ensaios históricos usam o JSON já armazenado. Qwen pode permanecer desligado. Use alertas administrativos de custo. Uma lacuna na evidência ou uma identidade de origem duvidosa exige revisão. Em sobrecarga ou ausência do Inference, o encaminhamento depende de quadros íntegros já disponíveis no caminho do Agent.
+
+O [SQL isolado](inference-luna-handoff.sql) reserva uma tentativa antes do envio e protege a transição para o recibo. Timeout após possível envio fica ambíguo, sem nova cobrança automática. O adaptador dedicado usa `store:false` e desliga novas tentativas no SDK. Um corpo fora do schema mantém o recibo e o consumo do provedor. O complemento incompleto ou ambíguo preserva o acontecimento já publicado e deve ser exibido como pendente de revisão. A política de retenção e de reconciliação manual de recibos ambíguos faz parte da ativação.
+
+A [consulta operacional](inference-luna-audit.sql) agrega por câmera, instalação, host, VM e motivo. Uma resposta confirmada pelo provedor é contabilizada separadamente de reserva, ambiguidade, resposta inconclusiva ou envio cancelado. Tokens são reportados pelo provedor nas respostas disponíveis. O custo é estimado com a tabela já usada no backend. Contabilize cada recibo uma só vez na conciliação com `usage_events`. CPU, memória, cobertura e filas vêm da série periódica do Inference, correlacionável por câmera, instalação e horário. O SQL permanece fora das migrations automáticas.
+
+## Antes do piloto
+
+1. Vincule o executor ao consumidor autenticado do Agent e à associação do manifesto de quadros existente. Registre a revisão local e o resultado da verificação da autorização antes de chamar o executor.
+2. Estabeleça um único responsável pela decisão de enviar ao provedor por acontecimento. Os executores legados e o novo worker não devem despachar em paralelo para o mesmo trabalho. Prove isso com reinício entre a reserva, o envio e a confirmação.
+3. Valide persistência, telemetria, expiração, conciliação de recibo e reversão por câmera com provedor de teste sem custo. Use a rota atual para as câmeras que permanecerem no fluxo legado.
+4. Observe a primeira publicação determinística local e valide que a revisão posterior mantém a identidade e as evidências. Habilite a transmissão externa somente mediante autorização operacional.
+
+Este PR entrega o contrato, o executor opt-in, a resolução verificada, o ledger de tentativa e a consulta candidata. O acionamento pelo consumidor real, a política de seleção e o recebimento centralizado dependem da ligação com o backend da instalação. As alterações de catálogo seguem em branches próprias.
