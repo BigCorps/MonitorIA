@@ -2,6 +2,20 @@
 
 Escopo: Bom Preço, uma câmera, dois caixas, 24h de teste somente após validação ponta a ponta. Não é um instalador comercial nem uma integração ativa.
 
+## Experiência obrigatória da versão 1.0.0: somente código
+
+O cliente instala o conector, abre a tela de vinculação e informa somente um código descartável gerado no painel da MonitorIA. Após vincular, exibir "Conta vinculada — aguardando configuração pela equipe da MonitorIA". A instalação não começa a ler vendas automaticamente. Não pedir IP, porta, usuário Firebird, senha, tabelas ou caixas na experiência normal.
+
+A equipe autorizada configura a integração pelo painel interno: estabelecimento, fornecedor, endereço local, alias, versão/driver, frequência, dois terminais e respectivas zonas de uma câmera. O cliente vê estados simples, não informações técnicas. Internamente: diagnóstico de conexão e última venda/último envio, fila pendente, pausa/retomada, reinício controlado e atualização assinada. Não oferecer terminal remoto, SQL arbitrário nem execução genérica de comandos. Reinício e atualização precisam de ações específicas autenticadas, auditadas e idempotentes; ainda não implementados.
+
+O código de pareamento PDV deve ser separado do código Agent de câmera, de uso único, validade curta, escopo organização/local e limite de tentativas; emissão exclusiva por administrador autorizado. O backend deriva escopo do código consumido atomicamente, não de dados enviados pelo cliente. Token específico do conector, revogável, hash no servidor; vault Windows protegido (DPAPI/Credential Manager e ACL de serviço), sem token ou senha em logs. Implementar recuperação idempotente caso a resposta de pareamento seja perdida. Não reutilizar diretamente consume_agent_pairing_code.
+
+As credenciais Firebird entram uma única vez por técnico autorizado, no próprio computador (por exemplo, AnyDesk), em interface restrita. Não inserir senha em chat, dashboard, tabela de configuração ou comandos. Para eliminar o acesso remoto inicial em uma versão posterior, implementar provisionamento cifrado ponta a ponta para a chave da instalação, com auditoria, expiração, rotação e sem capacidade de recuperar o segredo do painel. Até homologar esse mecanismo, a configuração inicial da senha permanece local; o cliente não precisa digitá-la se o técnico realizar o procedimento.
+
+control.py e pairing.py são a fundação local executável do contrato (transporte e vault injetados, ainda sem implementação real). Configuração com revisão monotônica e escopo fixo, autorização de curta duração, pausa e falha fechada; lista estrita de campos, host local, um máximo de dois terminais e uma câmera no piloto. Não aceita SQL, senhas ou comandos livres. A configuração precisa ser persistida atomicamente antes dos efeitos, e o servidor deve validar propriedade da câmera/zona/terminal. Na falta de autorização renovada, suspender novas leituras; manter fila pendente local e retomar após reconexão autorizada. Status "ready" não equivale a conexão testada nem vendas sincronizadas.
+
+Pendências: API dedicada de pareamento e controle, persistência segura, transporte autenticado, UI Windows, painel interno, heartbeat/diagnóstico, ingestão e adaptador Syndata. Não expor nem ativar rotas em produção nesta fase. Não iniciar as 24h até validar câmera e vendas dos dois caixas.
+
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta 3050 à internet nem copiar o FDB em produção.
 - Credenciais ficam no computador do estabelecimento. Não enviar senha por chat, logs, argumentos de linha de comando ou GitHub.
@@ -27,6 +41,6 @@ O código atual src/pdv-legal/monitoring-sales.ts e shared-counter-policy.ts dep
 
 ## Testes de fundação
 cd pdv-connector
-python -m unittest -v test_connector
+python -m unittest -v test_connector test_control test_pairing
 
 Testes sintéticos não comprovam conexão real ao Firebird. Sem migrations, sem release, sem mudanças de produção.
