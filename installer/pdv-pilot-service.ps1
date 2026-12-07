@@ -2,6 +2,20 @@
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][ValidateSet('Register','Remove')][string]$Action)
 $ErrorActionPreference='Stop'
+# Inno Setup can inherit PowerShell 7's PSModulePath from its parent.
+# The native Windows PowerShell 5.1 child must never autoload PS7 modules.
+# Restrict module discovery to the built-in, OS-owned module directory
+# for this process only (no machine/user environment changes).
+if($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or -not [Environment]::Is64BitProcess){
+  throw 'PDV registration requires native Windows PowerShell 5.1 x64'
+}
+$moduleRoot=[IO.Path]::Combine($PSHOME,'Modules')
+$env:PSModulePath=$moduleRoot
+foreach($module in @('Microsoft.PowerShell.Management','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Security','CimCmdlets')){
+  $manifest=[IO.Path]::Combine($moduleRoot,$module,($module+'.psd1'))
+  Import-Module -Name $manifest -ErrorAction Stop
+}
+Write-Output 'PDV native Windows PowerShell modules verified'
 $service='MonitorIAPdvPilot'
 $account='NT SERVICE\MonitorIAPdvPilot'
 $root=$PSScriptRoot
