@@ -40,6 +40,19 @@ export default function PurchaseXmlReview(){
  const [storageStatus,setStorageStatus]=useState("");
  const [catalog,setCatalog]=useState<Catalog|null>(null);
  const [catalogStatus,setCatalogStatus]=useState("");
+ const [priceTables,setPriceTables]=useState<Record<string,{prices:Record<string,{cost:number|null;price:number|null}>;readAt:string}>>({});
+ const [priceStatus,setPriceStatus]=useState<Record<string,string>>({});
+ async function loadPrices(branch:string){
+   setPriceStatus(old=>({...old,[branch]:"Consultando..."}));
+   try{
+     const res=await fetch("/api/pdv/purchases/catalog?branch="+encodeURIComponent(branch),{cache:"no-store"});
+     if(!res.ok)throw new Error("Tabela de preços indisponível.");
+     const data=await res.json() as {branch:string;prices:{code:string;cost:number|null;price:number|null}[];readAt:string};
+     if(data.branch!==branch)throw new Error("Filial incompatível.");
+     setPriceTables(old=>({...old,[branch]:{prices:Object.fromEntries(data.prices.map(p=>[p.code,{cost:p.cost,price:p.price}])),readAt:data.readAt}}));
+     setPriceStatus(old=>({...old,[branch]:data.prices.length+" preços consultados."}));
+   }catch(e){setPriceTables(old=>{const next={...old};delete next[branch];return next;});setPriceStatus(old=>({...old,[branch]:e instanceof Error?e.message:"Falha na consulta."}));}
+ }
  const productIndex=useMemo(()=>new Map(catalog?.products.map(p=>[p.code,p])??[]),[catalog]);
  useEffect(()=>{
    let active=true;
@@ -112,10 +125,12 @@ export default function PurchaseXmlReview(){
  <p>Destinatário: {n.purchase.recipientTaxId} · Chave: {n.purchase.key}</p>
  <p>{n.dirty?"Alterações não salvas":"Conferência salva"} · revisão {n.revision||"nova"}</p>
  <label>Filial de conferência (não movimenta estoque)<select disabled={busy||!catalog} value={n.branchCode} onChange={e=>chooseBranch(n.purchase.key,e.target.value)}><option value="">Selecione</option>{n.branchCode&&!catalog?.branches.some(b=>b.code===n.branchCode)&&<option value={n.branchCode}>{n.branchCode} (a validar)</option>}{catalog?.branches.map(b=><option key={b.code} value={b.code}>{b.name} ({b.code})</option>)}</select></label>
- <table style={{width:"100%",borderCollapse:"collapse",minWidth:950}}><thead><tr>{["Produto / EAN","Compra","Associação PDV","Fator sugerido/editável","Quantidade","Custo básico","Conferido"].map(h=><th key={h} style={{textAlign:"left",padding:8}}>{h}</th>)}</tr></thead><tbody>
+ {n.branchCode&&<div><button type="button" disabled={busy||!catalog?.branches.some(b=>b.code===n.branchCode)||priceStatus[n.branchCode]==="Consultando..."} onClick={()=>void loadPrices(n.branchCode)}>Consultar custos e preços da filial</button> <small role="status">{priceStatus[n.branchCode]} {priceTables[n.branchCode]&&" · "+new Date(priceTables[n.branchCode]!.readAt).toLocaleString("pt-BR")}</small></div>}
+ <table style={{width:"100%",borderCollapse:"collapse",minWidth:1100}}><thead><tr>{["Produto / EAN","Compra","Associação PDV","Fator sugerido/editável","Quantidade","Custo PDV","Custo XML básico","Venda atual","Conferido"].map(h=><th key={h} style={{textAlign:"left",padding:8}}>{h}</th>)}</tr></thead><tbody>
  {n.rows.map(r=>{
    const l=r.line,factor=Number(r.factor),valid=r.factor!==""&&Number.isFinite(factor)&&factor>0&&factor<=10000;
    const matches=candidates(l,catalog),selected=productIndex.get(r.productCode);
+   const current=priceTables[n.branchCode]?.prices[r.productCode];
    const canApprove=valid&&!!selected&&!!catalog?.branches.some(b=>b.code===n.branchCode);
    return <tr key={l.position} style={{borderTop:"1px solid #dce3e6"}}>
    <td style={{padding:8}}>{l.description}<br/><small>{l.ean||"Sem GTIN"} / {l.taxEan||"—"} · ref. {l.supplierCode}</small></td>
@@ -124,7 +139,7 @@ export default function PurchaseXmlReview(){
    {!r.productCode&&matches.length===1&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{productCode:matches[0]!.code,approved:false})}>Usar candidato</button>}
    {catalog&&<ProductPicker products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</td>
    <td><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false})} style={{width:85}}/></td>
-   <td>{valid?l.quantity*factor:"Pendente"}</td><td>{money(valid?basicCost(l,factor):null)}</td>
+   <td>{valid?l.quantity*factor:"Pendente"}</td><td>{money(current?.cost??null)}</td><td>{money(valid?basicCost(l,factor):null)}</td><td>{money(current?.price??null)}</td>
    <td><input aria-label={"Conferir "+l.description} type="checkbox" checked={r.approved} disabled={busy||(!canApprove&&!r.approved)} onChange={e=>change(n.purchase.key,l.position,{approved:e.target.checked&&canApprove})}/></td>
    </tr>;
  })}
