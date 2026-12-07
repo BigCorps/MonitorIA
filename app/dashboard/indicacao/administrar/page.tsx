@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPartnerOwner, listPartnerMemberships } from "@/src/partners/monitoria-partner";
-import styles from "@/app/vip/homologacao/history.module.css";
+import styles from "../indicacao.module.css";
 import { linkPartnerAccount, saveCommissionAgreement } from "./actions";
 
 export const dynamic = "force-dynamic";
