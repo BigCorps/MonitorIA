@@ -12,6 +12,8 @@ create table public.agent_pdv_modules (
  enabled boolean not null default false,
  paused boolean not null default true,
  activated_at timestamptz,
+ ready_revision bigint,
+ ready_at timestamptz,
  revision bigint not null default 1 check(revision between 1 and 9007199254740991),
  config jsonb,
  updated_at timestamptz not null default now()
@@ -145,7 +147,7 @@ begin
      values(m.id,b->>'terminalId',(b->>'cameraId')::uuid,(b->>'zoneId')::uuid);
    end loop;
  end if;
- update public.agent_pdv_modules set config=p_config,paused=true,revision=revision+1,updated_at=now()
+ update public.agent_pdv_modules set config=p_config,paused=true,ready_revision=null,ready_at=null,revision=revision+1,updated_at=now()
  where id=m.id returning revision into m.revision;
  insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
  values(m.id,p_actor,'configure',m.revision);
@@ -206,7 +208,8 @@ begin
    raise exception 'invalid_module_action';
  end if;
  if not p_paused and (not m.enabled or m.config is null or m.token_hash is null or
-    public.agent_pdv_control(m.token_hash) is null) then
+    public.agent_pdv_control(m.token_hash) is null or
+    (m.activated_at is null and (m.ready_revision is distinct from m.revision or m.ready_at is null or m.ready_at<now()-interval '15 minutes'))) then
    raise exception 'module_not_ready';
  end if;
  if m.paused=p_paused then return m.revision; end if;
@@ -237,4 +240,18 @@ begin
 end $pdv$;
 revoke all on function public.agent_pdv_provision(uuid,text,uuid) from public,anon,authenticated;
 grant execute on function public.agent_pdv_provision(uuid,text,uuid) to service_role;
+-- A preflight acknowledgement is scoped to the exact configuration revision.
+-- It is a report from the authenticated module, not independent proof of ERP health.
+create function public.agent_pdv_ready(p_hash text,p_revision bigint)
+returns boolean language plpgsql security invoker set search_path='' as $ready$
+declare m public.agent_pdv_modules%rowtype;
+begin
+ select * into m from public.agent_pdv_modules where token_hash=p_hash
+   and enabled and paused and activated_at is null and revision=p_revision for update;
+ if not found or m.config is null or public.agent_pdv_control(p_hash) is null then return false; end if;
+ update public.agent_pdv_modules set ready_revision=revision,ready_at=now() where id=m.id;
+ return true;
+end $ready$;
+revoke all on function public.agent_pdv_ready(text,bigint) from public,anon,authenticated;
+grant execute on function public.agent_pdv_ready(text,bigint) to service_role;
 commit;
