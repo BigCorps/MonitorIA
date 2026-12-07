@@ -2,6 +2,9 @@ name: MonitorIA Agent PDV Windows — assinatura privada
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['build-requests/pdv-winsw-95dd2185ad0e.txt']
 
 permissions:
   contents: read
@@ -11,11 +14,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 59eea3335abf388879acff9f38e589657d1f88d7
+  MONITORIA_SOURCE_SHA: 95dd2185ad0e0d72f8e62a7746853e2ecd03f974
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-95dd2185ad0e.txt
 
 jobs:
   windows-247:
-    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps'
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.added, 'build-requests/pdv-winsw-95dd2185ad0e.txt'))
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
@@ -106,7 +110,7 @@ jobs:
       - name: Parse PDV packaging scripts before execution
         working-directory: private-src
         run: |
-          foreach ($file in @("scripts/assemble-pdv-runtime.ps1","scripts/stage-pdv-pilot.ps1","scripts/release-agent-v107-windows.ps1","scripts/test-pdv-pilot-installed.ps1","installer/pdv-pilot-service.ps1")) {
+          foreach ($file in @("scripts/assemble-pdv-runtime.ps1","scripts/stage-pdv-pilot.ps1","scripts/release-agent-v107-windows.ps1","scripts/test-pdv-pilot-installed.ps1","scripts/test-pdv-winsw-pre-sign.ps1","installer/pdv-pilot-service.ps1")) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)
             if ($errors.Count) {
@@ -129,6 +133,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DOWNLOADS_READ_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
         run: ./scripts/windows-pdv-private-build.ps1 prepare
+
+      - name: Verify WinSW service with previously signed baseline before signing
+        working-directory: private-src
+        run: ./scripts/test-pdv-winsw-pre-sign.ps1
 
       # The vendor action logs the command line. Initialize it without secrets.
       - name: Initialize SSL.com CodeSignTool
