@@ -1,0 +1,33 @@
+name: PDV pilot contract validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/pdv-connector-syndata]
+    paths: [".github/workflows/validate-pdv-pilot.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: pdv-pilot-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Local connector tests
+        working-directory: pdv-connector
+        run: python -m unittest discover -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: PostgreSQL and configuration contract
+        run: node --import tsx --test test/agent-pdv-module-contract.test.ts
+      - name: Web TypeScript
+        run: npm run check
