@@ -30,7 +30,6 @@ export function candidateNotices(organizationId: string, userEmail: string | nul
   if (preview.data.catalogVersion !== catalog.version) return null;
   const assignments = preview.data.cameras;
   return {
-    monthlyPerCameraCents: catalog.addOns.noticesMonthlyCents,
     cameras: cameras.flatMap(({ id, name }) => {
       const assignment = assignments[id];
       if (!assignment) return [];

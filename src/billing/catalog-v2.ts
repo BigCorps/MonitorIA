@@ -43,6 +43,16 @@ export const catalogSchema = z.object({
 
 export type CandidateCatalog = z.infer<typeof catalogSchema>;
 
+// Expose features only, never candidate prices, to the commercial preview.
+export type CandidatePlanFeatures = Pick<CandidateCatalog["plans"][number],
+  "code" | "displayName" | "metadataRetentionDays" | "localEvidenceDays" | "cloudEvidenceDays" | "features">;
+
+export function candidatePlanFeatures(catalog: CandidateCatalog): CandidatePlanFeatures[] {
+  return catalog.plans.map(({ code, displayName, metadataRetentionDays, localEvidenceDays, cloudEvidenceDays, features }) => ({
+    code, displayName, metadataRetentionDays, localEvidenceDays, cloudEvidenceDays, features,
+  }));
+}
+
 export const candidateCameraQuantity = z.number().int().min(1).max(999);
 
 export function quoteCandidate(catalog: CandidateCatalog, cameras: CameraPlanSelection[]) {

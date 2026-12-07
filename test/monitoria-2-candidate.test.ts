@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quoteCandidate, quoteCandidateCount } from "../src/billing/catalog-v2";
+import { candidatePlanFeatures, quoteCandidate, quoteCandidateCount } from "../src/billing/catalog-v2";
 import { candidateCatalog, parseCandidateCatalog } from "../src/billing/catalog-v2-default";
 import { historicalAssetPath, historicalEngine, historySelection, replayMatches, replayReport, type HistoryCase } from "../src/inference-lab/contract";
 
@@ -48,4 +48,14 @@ test("historical storage paths stay inside the event camera namespace", () => {
   assert.equal(historicalAssetPath("org/camera/../other/clip.mp4", "org", "camera"), false);
   assert.equal(historicalAssetPath("org/camera/%2e%2e/clip.mp4", "org", "camera"), false);
   assert.equal(historicalAssetPath("org/other/day/clip.mp4", "org", "camera"), false);
+});
+
+
+test("commercial feature preview never serializes candidate monetary values", () => {
+  const plans = candidatePlanFeatures(candidateCatalog);
+  assert.equal(plans.length, 3);
+  for (const plan of plans) {
+    assert.deepEqual(Object.keys(plan).sort(), ["cloudEvidenceDays", "code", "displayName", "features", "localEvidenceDays", "metadataRetentionDays"]);
+  }
+  assert.equal(plans[2].features.includes("avisos"), true);
 });

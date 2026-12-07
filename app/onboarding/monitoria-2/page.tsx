@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { CloudAssistant } from "@/app/dashboard/onboarding-dual-route/cloud-assistant";
-import { candidateCameraQuantity, catalogPlanCode } from "@/src/billing/catalog-v2";
+import { candidateCameraQuantity, catalogPlanCode, candidatePlanFeatures } from "@/src/billing/catalog-v2";
 import { parseCandidateCatalog } from "@/src/billing/catalog-v2-default";
 import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
 import { appConfig } from "@/src/lib/app-config";
@@ -57,7 +57,7 @@ export default async function OnboardingCandidate({ searchParams }: {
   const catalog = parseCandidateCatalog(process.env.MONITORIA_CATALOG_V2_JSON);
   const plan = catalogPlanCode.safeParse(params.plan);
   const quantity = candidateCameraQuantity.safeParse(Number(params.quantidade));
-  return <SetupJourney catalog={catalog} incomingPlan={plan.data} incomingQuantity={quantity.data}
+  return <SetupJourney plans={candidatePlanFeatures(catalog)} incomingPlan={plan.data} incomingQuantity={quantity.data}
     resume={params.retomar === "1"} signedIn={!!user} verified={verified} canConfigure={canConfigure} hasSite={!!site}
     cameras={cameras} whatsappUrl={appConfig.whatsappUrl}
     cloudAssistant={site && verified ? <CloudAssistant siteId={site.id} siteName={site.name}
