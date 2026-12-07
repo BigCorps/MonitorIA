@@ -1,3 +1,4 @@
+import { commercialPreviewEnabled } from "@/src/billing/commercial-preview-gates";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireInternalOperator } from "@/src/lib/internal-operator";
@@ -14,7 +15,7 @@ const brl = (value: number | null) => value === null ? "Indisponível" : new Int
 const integer = (value: number) => value.toLocaleString("pt-BR");
 
 export default async function CommercialReadiness({ searchParams }: { searchParams: Promise<Record<string,string|string[]|undefined>> }) {
-  if (process.env.MONITORIA_COMMERCIAL_PREVIEW_ENABLED !== "1") notFound();
+  if (!commercialPreviewEnabled()) notFound();
   const user = await requireInternalOperator();
   const raw = (await searchParams).month;
   const month = commercialCostMonth(typeof raw === "string" && /^\d{4}-\d{2}$/.test(raw) ? raw + "-01" : raw);

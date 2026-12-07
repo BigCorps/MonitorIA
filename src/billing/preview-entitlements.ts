@@ -1,4 +1,6 @@
 import "server-only";
+import { commercialPreviewEnabled } from "@/src/billing/commercial-preview-gates";
+
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { candidateAssignment, candidateCameraRights } from "./camera-rights-candidate";
@@ -14,7 +16,7 @@ const previewEntitlement = z.object({
 
 /** Feature flag + active VIP project, not an organization allowlist. */
 export async function commercialPreviewForOrganization(organizationId: string | undefined) {
-  if (process.env.MONITORIA_COMMERCIAL_PREVIEW_ENABLED !== "1" || !organizationId) return false;
+  if (!commercialPreviewEnabled() || !organizationId) return false;
   const { count, error } = await createAdminClient().from("vip_projects")
     .select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "active");
   return !error && (count ?? 0) > 0;

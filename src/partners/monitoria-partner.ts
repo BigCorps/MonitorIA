@@ -1,4 +1,6 @@
 import "server-only";
+import { partnerPreviewEnabled, partnerPreviewWritesEnabled } from "@/src/billing/commercial-preview-gates";
+
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { cookies } from "next/headers";
@@ -47,7 +49,7 @@ export async function partnerDashboard(account: AuthenticatedUser) {
 
 export async function getPartnerOwner() {
   const id = z.string().uuid().safeParse(process.env.MONITORIA_PARTNER_OWNER_ID);
-  if (process.env.MONITORIA_PARTNER_PREVIEW_ENABLED !== "1" || !id.success) return null;
+  if (!partnerPreviewEnabled() || !id.success) return null;
   const user = await getAuthenticatedUser();
   if (user?.id !== id.data) return null;
   const db = await sessionClient();
@@ -57,7 +59,7 @@ export async function getPartnerOwner() {
 
 /** Consume first-touch only on creation of a new MonitorIA workspace. */
 export async function captureNewWorkspaceReferral(organizationId: string, ownerId: string) {
-  if (process.env.MONITORIA_PARTNER_PREVIEW_ENABLED !== "1") return;
+  if (!partnerPreviewWritesEnabled()) return;
   const jar = await cookies();
   const code = jar.get("monitoria_partner")?.value;
   if (!code || !/^[a-f0-9]{24}$/.test(code)) return;
@@ -77,7 +79,7 @@ export async function captureNewWorkspaceReferral(organizationId: string, ownerI
 
 /** Initial rollout: shared dashboard, VIP project only; no organization allowlist. */
 export async function partnerPreviewForOrganization(organizationId: string | undefined) {
-  if (process.env.MONITORIA_PARTNER_PREVIEW_ENABLED !== "1" || !organizationId) return false;
+  if (!partnerPreviewEnabled() || !organizationId) return false;
   const { count, error } = await createAdminClient().from("vip_projects")
     .select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "active");
   return !error && (count ?? 0) > 0;

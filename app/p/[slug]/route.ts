@@ -1,3 +1,4 @@
+import { partnerPreviewEnabled } from "@/src/billing/commercial-preview-gates";
 import { NextResponse } from "next/server";
 import { partnerHub } from "@/src/partners/monitoria-partner";
 
@@ -7,7 +8,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const target = new URL("/", request.url);
   const result = NextResponse.redirect(target, 307);
   result.headers.set("Cache-Control", "no-store");
-  if (process.env.MONITORIA_PARTNER_PREVIEW_ENABLED !== "1") return result;
+  if (!partnerPreviewEnabled()) return result;
   const { slug } = await params;
   if (!/^[a-z0-9][a-z0-9-]{2,63}$/.test(slug)) return result;
   const hub = partnerHub();

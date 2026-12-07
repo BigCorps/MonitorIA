@@ -1,11 +1,15 @@
 "use server";
 
+import { partnerPreviewWritesEnabled } from "@/src/billing/commercial-preview-gates";
+
+
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getPartnerOwner, negotiatedRate, partnerHub } from "@/src/partners/monitoria-partner";
 
 export async function saveCommissionAgreement(form: FormData) {
+  if (!partnerPreviewWritesEnabled()) notFound();
   const owner = await getPartnerOwner();
   const hub = partnerHub();
   if (!owner || !hub) notFound();
@@ -24,6 +28,7 @@ export async function saveCommissionAgreement(form: FormData) {
 }
 
 export async function linkPartnerAccount(form: FormData) {
+  if (!partnerPreviewWritesEnabled()) notFound();
   const owner = await getPartnerOwner();
   const hub = partnerHub();
   if (!owner || !hub) notFound();

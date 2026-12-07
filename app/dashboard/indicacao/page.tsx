@@ -1,3 +1,4 @@
+import { partnerPreviewEnabled } from "@/src/billing/commercial-preview-gates";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
@@ -14,7 +15,7 @@ const time = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "A
 const labels = { pending: "Pendente", available: "Disponível", paid: "Paga", reversed: "Estornada" };
 
 export default async function PartnerPage() {
-  if (process.env.MONITORIA_PARTNER_PREVIEW_ENABLED !== "1") notFound();
+  if (!partnerPreviewEnabled()) notFound();
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
   if (!await partnerPreviewForOrganization(organization?.id)) notFound();
