@@ -54,6 +54,12 @@ BEGIN
       AND u.provider IN ('openai','deepinfra')
   ) THEN RETURN NULL; END IF;
 
+  -- One active provider reservation per installation. Capacity is deferred
+  -- until the existing receipt settles. This is not a daily call quota.
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_installation,1439));
+  IF EXISTS (SELECT 1 FROM inference_luna.attempts a
+      WHERE a.installation_id=p_installation AND a.state='reserved') THEN RETURN NULL; END IF;
+
   INSERT INTO inference_luna.attempts (
     organization_id,camera_id,event_id,analysis_job_id,revision,idempotency_key,
     reason,classification,installation_id,host_id,vm_id

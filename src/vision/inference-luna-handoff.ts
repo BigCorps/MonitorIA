@@ -16,7 +16,7 @@ const factCodes = z.enum([
   "possible_queue", "visual_change",
 ]);
 const evidenceRef = z.object({ requestId: smallId, frameId: smallId }).strict();
-const packetSchema = z.object({
+export const packetSchema = z.object({
   schemaVersion: z.literal("monitoria-luna-review/1"),
   organizationId: uuid, cameraId: uuid, eventId: uuid, eventRevision: z.number().int().min(1).max(2_147_483_647),
   idempotencyKey: checksum, reason: inferenceLunaReason, evidenceAnchors: z.array(evidenceRef).min(1).max(16),
