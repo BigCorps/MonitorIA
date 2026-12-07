@@ -50,7 +50,12 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     const state=await q("select agent_pdv_control($1) as value",[hash]) as {paused:boolean,pilot:{activatedAt:string|null}};
     assert.equal(state.paused,true);
     assert.equal(state.pilot.activatedAt,null);
-    assert.equal(Number(await q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),2,false,id(3)])),3);
+    const resume=()=>q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),2,false,id(3)]);
+    await assert.rejects(resume());
+    assert.equal(await q("select agent_pdv_ready($1,$2) as value",[hash,1]),false);
+    assert.equal(await q("select agent_pdv_ready($1,$2) as value",["b".repeat(64),2]),false);
+    assert.equal(await q("select agent_pdv_ready($1,$2) as value",[hash,2]),true);
+    assert.equal(Number(await resume()),3);
     const active=await q("select agent_pdv_control($1) as value",[hash]) as {pilot:{activatedAt:string}};
     const receipt={source:"syndata",branchCode:"1",terminalId:"1",saleId:"TEST",receivedAt:active.pilot.activatedAt,
       openedAt:active.pilot.activatedAt,reversedAt:null,hasPaymentRecord:true,isReversed:false,hasItemCancellation:false,
