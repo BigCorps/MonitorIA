@@ -16,9 +16,12 @@ async function boundedJson(req:Request){
  let bytes=0,body="";const decoder=new TextDecoder();
  try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>2_000_000)throw new Error("limit");body+=decoder.decode(value,{stream:true});}body+=decoder.decode();return JSON.parse(body) as unknown;}finally{await reader.cancel().catch(()=>{});}
 }
-export async function GET(){
+export async function GET(req:Request){
  const s=await scope();if(!s)return reply({error:"forbidden"},403);
- const {data,error}=await createAdminClient().from(TABLE).select("payload,revision,updated_at").eq("organization_id",s.organizationId).order("updated_at",{ascending:false}).limit(20);
+ const key=new URL(req.url).searchParams.get("key");
+ if(key!==null&&!/^\d{44}$/.test(key))return reply({error:"invalid_key"},400);
+ const query=createAdminClient().from(TABLE).select("payload,revision,updated_at").eq("organization_id",s.organizationId);
+ const {data,error}=await (key===null?query.order("updated_at",{ascending:false}).limit(20):query.eq("nfe_key",key).limit(1));
  if(error)return reply({error:"drafts_unavailable"},503);
  return reply({drafts:(data??[]).map(r=>({...r.payload,revision:r.revision,updatedAt:r.updated_at}))});
 }
