@@ -1,0 +1,66 @@
+name: Disponibilizar instalador piloto Bom Preço
+on:
+  push:
+    branches: [main]
+    paths: ['build-requests/pdv-bom-preco-download-c1d9ba63ffa5.txt']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-bom-preco-pdv-pilot-c1d9ba63ffa5
+  cancel-in-progress: false
+jobs:
+  distribute:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private == true && github.actor == 'BigCorps' && github.triggering_actor == 'BigCorps'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Verify explicit one-time request and successful signed qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          request=build-requests/pdv-bom-preco-download-c1d9ba63ffa5.txt
+          gh api "repos/BigCorps/MonitorIA/commits/$GITHUB_SHA" | jq -e --arg p "$request" '[.files[] | select(.filename==$p and .status=="added")] | length==1' >/dev/null
+          grep -Fxq 'publish-bom-preco-pilot c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2 47931000443' "$request"
+          gh api repos/BigCorps/MonitorIA/actions/runs/47931000443 | jq -e '.conclusion=="success" and .head_sha=="548b03b4cbea78cdf8e3719ad98411237113b21e"' >/dev/null
+      - name: Verify existing signed draft and make only the pilot prerelease available
+        env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          EXPECTED_FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          repo=BigCorps/MonitorIA-Downloads
+          tag=windows-pdv-v1.0.9-rc-c1d9ba63ffa5
+          source=c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2
+          installer=MonitorIA-Agent-PDV-Pilot-Setup.exe
+          [[ "$EXPECTED_FINGERPRINT" == 2e0c9b2eb9fce9cdc29e278f7f519d48d517fff7140d80c9a8cb649226574eff ]]
+          draft=$(gh api --method GET "repos/$repo/releases" -f per_page=100 --paginate --jq ".[] | select(.tag_name == \"$tag\")")
+          jq -e --arg tag "$tag" '.tag_name==$tag and .draft==true and .prerelease==true and .published_at==null and (.assets|length)==5' <<< "$draft" >/dev/null
+          id=$(jq -er '.id|numbers' <<< "$draft")
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cd "$dir"
+          for file in "$installer" RELEASE-MANIFEST.json SHA256SUMS.txt SHA256SUMS.sig RELEASE-PUBLIC-KEY.pem; do
+            asset=$(jq -ce --arg name "$file" '[.assets[]|select(.name==$name and .state=="uploaded")]|if length==1 then first else error("invalid asset") end' <<< "$draft")
+            aid=$(jq -er '.id|numbers' <<< "$asset")
+            digest=$(jq -er '.digest|select(test("^sha256:[0-9a-f]{64}$"))' <<< "$asset")
+            gh api "repos/$repo/releases/assets/$aid" -H 'Accept: application/octet-stream' > "$file"
+            [[ "sha256:$(sha256sum "$file"|cut -d' ' -f1)" == "$digest" ]]
+          done
+          [[ "$(openssl pkey -pubin -in RELEASE-PUBLIC-KEY.pem -outform DER | sha256sum | cut -d' ' -f1)" == "$EXPECTED_FINGERPRINT" ]]
+          openssl pkeyutl -verify -rawin -pubin -inkey RELEASE-PUBLIC-KEY.pem -in SHA256SUMS.txt -sigfile SHA256SUMS.sig
+          hash=$(sha256sum "$installer" | cut -d' ' -f1)
+          mhash=$(sha256sum RELEASE-MANIFEST.json | cut -d' ' -f1)
+          [[ "$(tr -d '\r' < SHA256SUMS.txt)" == "$(printf '%s  %s\n%s  RELEASE-MANIFEST.json' "$hash" "$installer" "$mhash")" ]]
+          jq -e --arg source "$source" --arg hash "$hash" --arg key "$EXPECTED_FINGERPRINT" '.sourceCommit==$source and .sha256==$hash and .channel=="windows-247-pdv" and .version=="1.0.9" and .manifestSigningKeySha256==$key and .physicalValidation=="pending"' RELEASE-MANIFEST.json >/dev/null
+          # Separate prerelease; never mark latest or change any existing default installer.
+          gh api --method PATCH "repos/$repo/releases/$id" -F draft=false -F prerelease=true -f make_latest=false >/dev/null
+          gh api "repos/$repo/releases/$id" | jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .prerelease==true and .published_at!=null' >/dev/null
+          url="https://github.com/$repo/releases/download/$tag/$installer"
+          curl --disable -fsSL --retry 3 --max-time 120 "$url" -o public-check.exe
+          [[ "$(sha256sum public-check.exe|cut -d' ' -f1)" == "$hash" ]]
+          printf 'Pilot download verified: %s\nSHA256: %s\n' "$url" "$hash"
