@@ -2,7 +2,7 @@ name: Disponibilizar instalador piloto Bom Preço
 on:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-bom-preco-download-c1d9ba63ffa5.txt']
+    paths: ['build-requests/pdv-bom-preco-download-c1d9ba63ffa5-retry1.txt']
 permissions:
   contents: read
   actions: read
@@ -23,7 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          request=build-requests/pdv-bom-preco-download-c1d9ba63ffa5.txt
+          request=build-requests/pdv-bom-preco-download-c1d9ba63ffa5-retry1.txt
           gh api "repos/BigCorps/MonitorIA/commits/$GITHUB_SHA" | jq -e --arg p "$request" '[.files[] | select(.filename==$p and .status=="added")] | length==1' >/dev/null
           grep -Fxq 'publish-bom-preco-pilot c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2 47931000443' "$request"
           gh api repos/BigCorps/MonitorIA/actions/runs/47931000443 | jq -e '.conclusion=="success" and .head_sha=="548b03b4cbea78cdf8e3719ad98411237113b21e"' >/dev/null
@@ -55,8 +55,19 @@ jobs:
           openssl pkeyutl -verify -rawin -pubin -inkey RELEASE-PUBLIC-KEY.pem -in SHA256SUMS.txt -sigfile SHA256SUMS.sig
           hash=$(sha256sum "$installer" | cut -d' ' -f1)
           mhash=$(sha256sum RELEASE-MANIFEST.json | cut -d' ' -f1)
-          [[ "$(tr -d '\r' < SHA256SUMS.txt)" == "$(printf '%s  %s\n%s  RELEASE-MANIFEST.json' "$hash" "$installer" "$mhash")" ]]
+          # GNU sha256sum on Windows can use "*" binary-mode markers instead
+          # of spaces. Validate names/hashes, not platform-specific formatting.
+          awk -v i="$installer" -v h="$hash" -v m="$mhash" '
+            {sub(/\r$/, ""); sub(/^\*/, "", $2)}
+            NF!=2 {bad=1}
+            $2==i && $1==h {a++}
+            $2=="RELEASE-MANIFEST.json" && $1==m {b++}
+            END {exit !(NR==2 && !bad && a==1 && b==1)}
+          ' SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          echo 'Signed checksum contents verified'
           jq -e --arg source "$source" --arg hash "$hash" --arg key "$EXPECTED_FINGERPRINT" '.sourceCommit==$source and .sha256==$hash and .channel=="windows-247-pdv" and .version=="1.0.9" and .manifestSigningKeySha256==$key and .physicalValidation=="pending"' RELEASE-MANIFEST.json >/dev/null
+          echo 'Manifest source and installer digest verified'
           # Separate prerelease; never mark latest or change any existing default installer.
           gh api --method PATCH "repos/$repo/releases/$id" -F draft=false -F prerelease=true -f make_latest=false >/dev/null
           gh api "repos/$repo/releases/$id" | jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .prerelease==true and .published_at!=null' >/dev/null
