@@ -41,7 +41,11 @@ OutputDir=..\dist
 #ifdef StoreBuild
 OutputBaseFilename=MonitorIA-Store-Setup
 #else
+  #ifdef PdvPilotBuild
+OutputBaseFilename=MonitorIA-Agent-PDV-Pilot-Setup
+  #else
 OutputBaseFilename=MonitorIA-Setup
+  #endif
 #endif
 
 #if AppVersion == "1.0.6" || AppVersion == "1.0.7" || AppVersion == "1.0.8" || AppVersion == "1.0.9"
