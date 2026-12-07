@@ -14,6 +14,7 @@ CREATE TABLE inference_hybrid.stations (
   allow_luna boolean NOT NULL DEFAULT false,
   starts_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL CHECK (expires_at > starts_at),
+  evidence_mode text NOT NULL DEFAULT 'shared_capture' CHECK (evidence_mode IN ('shared_capture','legacy_jpegs')),
   calibrations jsonb NOT NULL DEFAULT '{}'::jsonb
     CHECK (jsonb_typeof(calibrations)='object' AND pg_column_size(calibrations)<=32768),
   CHECK (installation_id ~ '^[A-Za-z0-9_-]{1,128}$')
@@ -24,6 +25,7 @@ CREATE TABLE inference_hybrid.jobs (
   admitted_at timestamptz NOT NULL,
   deadline_at timestamptz NOT NULL,
   approved_calibration jsonb,
+  evidence_mode text NOT NULL CHECK (evidence_mode IN ('shared_capture','legacy_jpegs')),
   leased_until timestamptz,
   lease_token uuid,
   first_published_at timestamptz,
@@ -103,9 +105,9 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'inference_hybrid_job_already_owned'; END IF;
   IF e.expected_frame_count<>(SELECT count(*) FROM public.event_ingestion_frames f WHERE f.ingestion_id=e.id)
   THEN RAISE EXCEPTION 'inference_hybrid_manifest_incomplete'; END IF;
-  INSERT INTO inference_hybrid.jobs(ingestion_id,installation_id,admitted_at,deadline_at,approved_calibration)
-  VALUES(e.id,station.installation_id,at,at+interval '5 minutes',station.calibrations->(e.camera_id::text));
-  IF EXISTS (SELECT 1 FROM public.event_ingestion_frames f WHERE f.ingestion_id=e.id
+  INSERT INTO inference_hybrid.jobs(ingestion_id,installation_id,admitted_at,deadline_at,approved_calibration,evidence_mode)
+  VALUES(e.id,station.installation_id,at,at+interval '5 minutes',station.calibrations->(e.camera_id::text),station.evidence_mode);
+  IF station.evidence_mode='legacy_jpegs' AND EXISTS (SELECT 1 FROM public.event_ingestion_frames f WHERE f.ingestion_id=e.id
       AND (f.byte_size IS NULL OR f.byte_size<4 OR f.byte_size>1000000)) THEN
     UPDATE inference_hybrid.jobs SET terminal_at=at WHERE ingestion_id=e.id;
     INSERT INTO inference_hybrid.revisions(ingestion_id,revision,engine,body)
@@ -148,7 +150,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ingestionId',job.ingestion_id,'lease',job.lease_token,'admittedAt',job.admitted_at,
     'deadlineAt',job.deadline_at,'organizationId',station.organization_id,'installationId',station.installation_id,
-    'approvedCalibration',job.approved_calibration);
+    'approvedCalibration',job.approved_calibration,'evidenceMode',job.evidence_mode);
 END;
 $$;
 
@@ -177,7 +179,8 @@ BEGIN
     JOIN public.agents g ON g.id=a.agent_id AND g.status::text<>'disabled'
     WHERE a.agent_id=e.source_agent_id AND a.camera_id=e.camera_id AND a.enabled
       AND c.status::text IN ('online','offline')) THEN RETURN NULL; END IF;
-  IF p_body->>'organizationId' IS DISTINCT FROM e.organization_id::text
+  IF COALESCE(p_body->>'evidenceMode','legacy_jpegs')<>job.evidence_mode
+     OR p_body->>'organizationId' IS DISTINCT FROM e.organization_id::text
      OR p_body->>'cameraId' IS DISTINCT FROM e.camera_id::text
      OR p_body->>'eventId' IS DISTINCT FROM e.agent_event_id::text THEN RETURN NULL; END IF;
   INSERT INTO inference_hybrid.revisions(ingestion_id,revision,engine,body) VALUES(p_ingestion,1,'inference',p_body);
@@ -250,7 +253,8 @@ RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
   WHERE s.token_hash=p_digest AND s.enabled AND s.allow_luna
     AND statement_timestamp() BETWEEN s.starts_at AND s.expires_at
     AND c.status::text IN ('online','offline') AND e.id=p_ingestion AND e.status='hybrid_complete'
-    AND j.first_published_at IS NOT NULL AND r.body->>'eventRevision'=p_revision::text
+    AND j.first_published_at IS NOT NULL AND j.evidence_mode='legacy_jpegs'
+    AND r.body->>'eventRevision'=p_revision::text
     AND r.body->>'fallbackReason' IS NOT NULL;
 $$;
 

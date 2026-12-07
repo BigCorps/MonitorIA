@@ -11,6 +11,7 @@ const instant = z.string().datetime({ offset: true });
 const plan = z.object({
   ingestionId: uuid, lease: uuid, organizationId: uuid, installationId: z.string(),
   deadlineAt: instant, admittedAt: instant, approvedCalibration: z.unknown(),
+  evidenceMode: z.enum(["legacy_jpegs","shared_capture"]),
 });
 const frameLabel = z.enum(["start", "peak", "end", "extra"]);
 const original = z.object({
@@ -32,6 +33,10 @@ export const hybridPublishSchema = z.object({
   // This excludes free text, media bytes and private URLs.
   view: packetSchema.omit({reason:true, idempotencyKey:true, schemaVersion:true}).extend({
     status: z.enum(["observed", "inconclusive"]),
+    evidenceMode: z.enum(["legacy_jpegs","shared_capture"]).optional(),
+    evidenceAnchors:packetSchema.shape.evidenceAnchors.min(0),
+    fallbackState:z.enum(["eligible_for_backend_review","local_only","local_pending"]).optional(),
+    selectedFrames:z.number().int().min(0).max(1536).optional(),
     fallbackReason: inferenceLunaReason.nullable(),
     calibration: z.array(z.enum(["profile_missing", "framing_review", "ignore_zone", "line_review",
       "polygon_review", "threshold_review"])).max(6),
@@ -122,17 +127,27 @@ export async function claimHybrid(admin: SupabaseClient, digest: string) {
   const claim = plan.parse(reply.data);
   const row = await ingestion(admin, claim.ingestionId, claim.organizationId);
   const manifest = await bindings(admin, row);
+  const {approvedCalibration,...publicClaim}=claim;
+  const envelope = { ...publicClaim, cameraId:row.camera_id,eventId:row.agent_event_id,
+    sessionId:row.capture_session_id, startedAt:row.started_at,endedAt:row.ended_at,requestId:localRequestId(row.id) };
+  if (claim.evidenceMode==="shared_capture") {
+    const framingConfirmed = manualOverrides.safeParse(approvedCalibration);
+    const sameAspect = manifest.every(frame => frame.width && frame.height && frame.width*9===frame.height*16);
+    const hasReference = sameAspect || (framingConfirmed.success && framingConfirmed.data.width===640 &&
+      framingConfirmed.data.height===360 &&
+      framingConfirmed.data.profileVersion===(row.analysis_context as {profileVersion?:number}|null)?.profileVersion);
+    const colorManifest = manifest.map(frame=>({...frame,width:hasReference ? 640 : null,height:hasReference ? 360 : null}));
+    return { ...envelope, calibration:profileCalibration(row.analysis_context,row.camera_id,colorManifest,approvedCalibration),
+      clock:"agent_receipt_time" };
+  }
+  const calibration = profileCalibration(row.analysis_context,row.camera_id,manifest,approvedCalibration);
   const anchors = manifest.map(frame => ({ requestId:localRequestId(row.id),
     frameId:frame.storage_asset_id, storageAssetId:frame.storage_asset_id }));
   const trusted = { ...trustedScope(row, claim.installationId), stillAuthorized:async () => false };
   const originals = await makeInferenceEvidenceResolver(admin, trusted, anchors)(anchors);
   if (originals.length !== manifest.length || originals.some((frame,i) => frame.sha256!==manifest[i].content_sha256 ||
       Date.parse(frame.capturedAt)!==Date.parse(manifest[i].captured_at))) throw Error("hybrid_original_evidence");
-  const {approvedCalibration,...envelope}=claim;
-  return { ...envelope, cameraId:row.camera_id,eventId:row.agent_event_id,
-    sessionId:row.capture_session_id ?? row.agent_event_id,
-    startedAt:row.started_at, endedAt:row.ended_at, requestId:localRequestId(row.id),
-    calibration:profileCalibration(row.analysis_context,row.camera_id,manifest,approvedCalibration),
+  return { ...envelope, sessionId:row.capture_session_id ?? row.agent_event_id, calibration,
     frames:originals.map(frame => ({ frameId:frame.frameId, capturedAt:frame.capturedAt, mimeType:"image/jpeg",
       base64:Buffer.from(frame.jpeg).toString("base64") })) };
 }
@@ -144,14 +159,27 @@ export async function publishHybrid(admin: SupabaseClient, digest: string, input
   const row = await ingestion(admin, input.ingestionId,org);
   const view = input.view;
   const from = Date.parse(view.context.firstAt), to = Date.parse(view.context.lastAt);
+  const shared = view.evidenceMode==="shared_capture";
+  const request = localRequestId(row.id);
   if (view.cameraId!==row.camera_id || view.eventId!==row.agent_event_id || to<from ||
-      view.evidenceAnchors.some(anchor => !Array.from({length:4},(_,index)=>localRequestId(row.id)+"-"+index)
-        .includes(anchor.requestId))) return null;
-  const manifest = await bindings(admin,row);
-  if (from<Date.parse(manifest[0].captured_at) || to>Date.parse(manifest.at(-1)!.captured_at) ||
+      view.evidenceAnchors.some(anchor => {
+        const index=anchor.requestId.startsWith(request+"-") ? anchor.requestId.slice(request.length+1) : "";
+        return !/^\d{1,3}$/.test(index) || Number(index)>=(shared ? 128 : 4) ||
+          !uuid.safeParse(anchor.frameId).success;
+      }) ||
       view.context.facts.some(fact => Date.parse(fact.firstObservedAt)<from || Date.parse(fact.lastObservedAt)>to ||
-        Date.parse(fact.firstObservedAt)>Date.parse(fact.lastObservedAt)) ||
-      view.evidenceAnchors.some(anchor => !manifest.some(frame => frame.storage_asset_id===anchor.frameId))) return null;
+        Date.parse(fact.firstObservedAt)>Date.parse(fact.lastObservedAt))) return null;
+  const manifest = shared ? [] : await bindings(admin,row);
+  if (shared ? (
+    from<Date.parse(row.started_at) || to>Date.parse(row.ended_at) ||
+    view.selectedFrames===undefined ||
+    (view.status==="observed" && (!row.capture_session_id || !view.evidenceAnchors.length || !view.selectedFrames)) ||
+    (view.selectedFrames===0 && (view.evidenceAnchors.length>0 || view.context.facts.length>0 ||
+      view.context.observedPeoplePeak!==null || view.context.observedVehiclesPeak!==null))
+  ) : (
+    !view.evidenceAnchors.length || from<Date.parse(manifest[0].captured_at) || to>Date.parse(manifest.at(-1)!.captured_at) ||
+      view.evidenceAnchors.some(anchor => !manifest.some(frame => frame.storage_asset_id===anchor.frameId))
+  )) return null;
   const {data,error} = await admin.rpc("inference_hybrid_publish", { p_digest:digest,p_ingestion:row.id,p_lease:input.lease,p_body:view });
   if (error) throw Error("hybrid_publish");
   return data ? { ack:data, row, manifest, view } : null;
@@ -160,7 +188,7 @@ export async function publishHybrid(admin: SupabaseClient, digest: string, input
 export async function complementHybrid(admin: SupabaseClient, digest: string,
   publication: NonNullable<Awaited<ReturnType<typeof publishHybrid>>>) {
   const { row, manifest, view } = publication;
-  if (process.env.MONITORIA_INFERENCE_LUNA_ENABLED!=="1" || !view.fallbackReason ||
+  if (view.evidenceMode==="shared_capture" || process.env.MONITORIA_INFERENCE_LUNA_ENABLED!=="1" || !view.fallbackReason ||
       row.organization_id!==process.env.MONITORIA_INFERENCE_LUNA_ORGANIZATION_ID) return;
   const allowed = async () => {
     const {data,error} = await admin.rpc("inference_hybrid_luna_authority", {

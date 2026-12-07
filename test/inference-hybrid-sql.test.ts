@@ -42,7 +42,7 @@ test("authenticated pilot admission owns dispatch and appends a single revision"
     `);
     await db.exec(await readFile(lab+"inference-luna-handoff.sql","utf8"));
     await db.exec(await readFile(lab+"inference-hybrid-pilot.sql","utf8"));
-    await db.query("insert into inference_hybrid.stations values ('qa',$1,$2,array[$3::uuid],$4,true,false,now()-interval '2 minutes',now()+interval '1 hour')",
+    await db.query("insert into inference_hybrid.stations values ('qa',$1,$2,array[$3::uuid],$4,true,false,now()-interval '2 minutes',now()+interval '1 hour','legacy_jpegs')",
       [ids.org,ids.agent,ids.camera,digest]);
     await db.query("insert into cameras values ($1,$2,'online')",[ids.camera,ids.org]);
     await db.query("insert into agent_cameras values ($1,$2,true)",[ids.agent,ids.camera]);
@@ -95,6 +95,27 @@ test("authenticated pilot admission owns dispatch and appends a single revision"
       const terminal = await query("select body->>'reason' as result from inference_hybrid.revisions where ingestion_id=$1",[intake]);
       assert.equal(terminal,bytes>1_000_000 ? "unsupported_frame_size" : "deadline");
     }
+    const colorIntake=randomUUID(), colorJob=randomUUID(), colorEvent=randomUUID();
+    await db.exec("reset role");
+    await db.exec("update inference_hybrid.stations set enabled=true,evidence_mode='shared_capture'");
+    await db.query("insert into event_ingestions (id,analysis_job_id,organization_id,camera_id,agent_event_id,source_agent_id,started_at,expected_frame_count,status) values ($1,$2,$3,$4,$5,$6,now(),1,'receiving')",
+      [colorIntake,colorJob,ids.org,ids.camera,colorEvent,ids.agent]);
+    await db.query("insert into event_ingestion_frames values ($1,1400000)",[colorIntake]);
+    await db.query("insert into analysis_jobs (id,organization_id,camera_id,agent_event_id,ingestion_id) values ($1,$2,$3,$4,$5)",
+      [colorJob,ids.org,ids.camera,colorEvent,colorIntake]);
+    await db.exec("set role service_role");
+    assert.equal(await query("select public.inference_hybrid_admit($1) as result",[colorIntake]),true);
+    const color=await query<{lease:string,evidenceMode:string}>("select public.inference_hybrid_claim($1) as result",[digest]);
+    assert.equal(color?.evidenceMode,"shared_capture");
+    const view = {organizationId:ids.org,cameraId:ids.camera,eventId:colorEvent,eventRevision:1,
+      fallbackReason:"category_unqualified",status:"inconclusive"};
+    assert.equal(await query(publication,[digest,colorIntake,color?.lease,JSON.stringify(view)]),null);
+    assert.deepEqual(await query(publication,[digest,colorIntake,color?.lease,JSON.stringify({...view,evidenceMode:"shared_capture"})]),
+      {accepted:true,duplicate:false});
+    await db.exec("reset role");
+    await db.exec("update inference_hybrid.stations set allow_luna=true");
+    await db.exec("set role service_role");
+    assert.equal(await query("select public.inference_hybrid_luna_authority($1,$2,1) as result",[digest,colorIntake]),null);
   } finally {
     await db.close();
   }
