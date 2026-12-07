@@ -4,18 +4,20 @@ param([Parameter(Mandatory=$true)][ValidateSet('Register','Remove')][string]$Act
 $ErrorActionPreference='Stop'
 $service='MonitorIAPdvPilot'
 $account='NT SERVICE\MonitorIAPdvPilot'
-$root=Join-Path $env:ProgramFiles 'MonitorIA\pdv'
+$root=$PSScriptRoot
 $data=Join-Path $env:ProgramData 'MonitorIA-PDV'
 $python=Join-Path $root 'runtime\python.exe'
-$entry=Join-Path $root 'app\windows_service.py'
-$binary='"'+$python+'" -E -s "'+$entry+'" "'+$data+'"'
+$entry=Join-Path $root 'app\windows_winsw_host.py'
+$wrapper=Join-Path $root 'monitoria-pdv-service.exe'
+$xml=Join-Path $root 'monitoria-pdv-service.xml'
+$binary='"'+$wrapper+'"'
 $existing=Get-CimInstance Win32_Service -Filter "Name='$service'"
-if($existing -and ($existing.StartName -ne $account -or $existing.PathName -ne $binary)){
+if($existing -and ($existing.StartName -ne $account -or ($existing.PathName.Trim('"') -ne $wrapper))){
   throw 'Unexpected existing PDV service; refuse to modify'
 }
 if($Action -eq 'Remove'){
   if($existing){
-    Stop-Service -Name $service -ErrorAction Stop
+    if($existing.State -ne 'Stopped'){Stop-Service -Name $service -ErrorAction Stop}
     (Get-Service $service).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(20))
     $r=Invoke-CimMethod -InputObject $existing -MethodName Delete
     if($r.ReturnValue -ne 0){throw 'PDV service removal failed'}
@@ -27,17 +29,35 @@ if(!(Test-Path -LiteralPath $python -PathType Leaf) -or !(Test-Path -LiteralPath
   throw 'PDV runtime not staged'
 }
 if((Get-AuthenticodeSignature -LiteralPath $python).Status -ne 'Valid'){throw 'Untrusted Python runtime'}
+if(!(Test-Path -LiteralPath $xml -PathType Leaf) -or (Get-AuthenticodeSignature -LiteralPath $wrapper).Status -ne 'Valid'){throw 'Untrusted PDV service wrapper'}
 if($existing){
   if($existing.State -ne 'Stopped'){throw 'Stop the PDV pilot before updating its files'}
   $r=Invoke-CimMethod -InputObject $existing -MethodName ChangeStartMode -Arguments @{StartMode='Disabled'}
   if($r.ReturnValue -ne 0){throw 'Could not disable PDV service'}
 }else{
-  $r=Invoke-CimMethod -ClassName Win32_Service -MethodName Create -Arguments @{
-    Name=$service;DisplayName='MonitorIA - Integracao de vendas (piloto)';
-    PathName=$binary;ServiceType=[uint32]16;ErrorControl=[uint32]1;
-    StartMode='Disabled';DesktopInteract=$false;StartName=$account;StartPassword=$null
+  # WinSW registers a manual service. Set the restricted virtual identity
+  # through SCM before the first start, avoiding WinSW v2 account syntax.
+  & $wrapper install
+  if($LASTEXITCODE -ne 0){throw ('PDV WinSW install failed: '+$LASTEXITCODE)}
+  try{
+    $info=New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName="$env:SystemRoot\System32\sc.exe"
+    $info.Arguments='config MonitorIAPdvPilot obj= "NT SERVICE\MonitorIAPdvPilot" password= "" start= disabled'
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $process=[System.Diagnostics.Process]::Start($info)
+    try{
+      $process.WaitForExit()
+      if($process.ExitCode -ne 0){throw ('PDV SCM account configuration failed: '+$process.ExitCode)}
+    }finally{$process.Dispose()}
+    $created=Get-CimInstance Win32_Service -Filter "Name='$service'"
+    if(!$created -or $created.StartName -ne $account -or $created.State -ne 'Stopped' -or $created.StartMode -ne 'Disabled'){
+      throw 'PDV service identity or initial state mismatch'
+    }
+  }catch{
+    & $wrapper uninstall
+    throw
   }
-  if($r.ReturnValue -ne 0){throw 'Could not register isolated PDV service'}
 }
 & "$env:SystemRoot\System32\sc.exe" sidtype $service unrestricted | Out-Null
 if($LASTEXITCODE -ne 0){throw 'Could not configure PDV service SID'}
