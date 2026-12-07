@@ -30,7 +30,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: PostgreSQL and configuration contract
-        run: node --import tsx --test test/agent-pdv-module-contract.test.ts test/agent-pdv-enrollment.test.ts
+        run: node --import tsx --test test/agent-pdv-module-contract.test.ts test/agent-pdv-enrollment.test.ts test/agent-pdv-sales-view.test.ts
       - name: Web TypeScript
         if: always()
         run: npm run check
