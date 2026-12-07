@@ -16,6 +16,10 @@ Stop-Service MonitorIAAgent
 (Get-Service MonitorIAAgent).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(30))
 $wrapper=Join-Path $root 'monitoria-service.exe'
 if((Get-AuthenticodeSignature -LiteralPath $wrapper).Status -ne 'Valid'){throw 'Baseline WinSW signature failed'}
+# Preserve the exact already signed wrapper only for local qualification.
+# It is never distributed as part of an unsigned release.
+$qualificationWrapper=Join-Path $env:RUNNER_TEMP 'pdv-qualified-baseline-winsw.exe'
+Copy-Item -LiteralPath $wrapper -Destination $qualificationWrapper -Force
 New-Item -ItemType Directory -Path $pdv | Out-Null
 Copy-Item -LiteralPath build/pdv-pilot/runtime,build/pdv-pilot/app -Destination $pdv -Recurse
 Copy-Item -LiteralPath $wrapper -Destination (Join-Path $pdv 'monitoria-pdv-service.exe')
