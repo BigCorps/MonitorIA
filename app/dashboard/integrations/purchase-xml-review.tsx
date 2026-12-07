@@ -7,7 +7,8 @@ import type {PurchaseDraft} from "@/src/pdv-legal/purchase-draft";
 import {exactPurchaseMatches,namePurchaseSuggestions,type CatalogProduct} from "@/src/pdv-legal/purchase-product-match";
 type Product=CatalogProduct;
 type Catalog={branches:{code:string;name:string}[];products:Product[]};
-type Row={line:PurchaseLine;factor:string;productCode:string;approved:boolean;learned?:boolean};
+type Allocation={branchCode:string;quantity:number};
+type Row={line:PurchaseLine;factor:string;productCode:string;approved:boolean;learned?:boolean;newProduct?:boolean;allocations?:Allocation[]};
 type Note={purchase:Purchase;rows:Row[];branchCode:string;revision:number;dirty:boolean;message?:string};
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
@@ -17,7 +18,7 @@ function candidates(line:PurchaseLine,catalog:Catalog|null){
 function restore(d:PurchaseDraft):Note{
  return {purchase:d.purchase,branchCode:d.branchCode,revision:d.revision,dirty:false,rows:d.purchase.lines.map(line=>{
    const decision=d.decisions.find(x=>x.position===line.position);
-   return {line,factor:decision?.factor??"",productCode:decision?.productCode??"",approved:decision?.approved??false};
+   return {line,factor:decision?.factor??"",productCode:decision?.productCode??"",approved:decision?.approved??false,newProduct:decision?.newProduct,allocations:decision?.allocations};
  })};
 }
 function ProductPicker({products,selected,onSelect,disabled,line}:{products:Product[];selected:string;onSelect:(code:string)=>void;disabled:boolean;line:PurchaseLine}){
@@ -100,7 +101,7 @@ export default function PurchaseXmlReview(){
  }
  function associateExact(key:string){
    if(!catalog)return;
-   setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,dirty:true,message:undefined,rows:n.rows.map(r=>{if(r.productCode)return r;const m=candidates(r.line,catalog);return m.length===1?{...r,productCode:m[0]!.code,approved:false}:r;})}));
+   setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,dirty:true,message:undefined,rows:n.rows.map(r=>{if(r.productCode||r.newProduct)return r;const m=candidates(r.line,catalog);return m.length===1?{...r,productCode:m[0]!.code,approved:false}:r;})}));
  }
  function chooseBranch(key:string,branchCode:string){
    setNotes(old=>old.map(n=>n.purchase.key!==key?n:{...n,branchCode,dirty:true,message:undefined,rows:n.rows.map(r=>({...r,approved:false}))}));
@@ -109,7 +110,7 @@ export default function PurchaseXmlReview(){
    if(busy||loading)return;
    setBusy(true);
    try{
-     const payload:PurchaseDraft={purchase:n.purchase,branchCode:n.branchCode,revision:n.revision,decisions:n.rows.map(r=>({position:r.line.position,factor:r.factor,productCode:r.productCode,approved:r.approved}))};
+     const payload:PurchaseDraft={purchase:n.purchase,branchCode:n.branchCode,revision:n.revision,decisions:n.rows.map(r=>({position:r.line.position,factor:r.factor,productCode:r.productCode,approved:r.approved,newProduct:r.newProduct,allocations:r.allocations}))};
      const res=await fetch("/api/pdv/purchases/drafts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
      const data=await res.json() as {revision?:number;error?:string};
      if(!res.ok||!data.revision)throw new Error(data.error==="duplicate_note"?"Nota já salva. Reabra o histórico antes de editar.":data.error==="revision_conflict"?"Outro usuário alterou a nota. Reabra o histórico antes de salvar novamente.":data.error==="invalid_draft"?"Revise fatores e associações.":"Não foi possível salvar a conferência.");
@@ -144,15 +145,18 @@ export default function PurchaseXmlReview(){
    const current=priceTables[n.branchCode]?.prices[r.productCode];
    const nextCost=valid?basicCost(l,factor):null;
    const delta=nextCost!==null&&current?.cost!=null&&current.cost>0?(nextCost/current.cost-1)*100:null;
-   const canApprove=valid&&!!selected&&!!catalog?.branches.some(b=>b.code===n.branchCode);
+   const allocated=(r.allocations??[]).reduce((s,a)=>s+a.quantity,0);
+   const allocationValid=!(r.allocations?.length)||(Math.abs(allocated-l.quantity*factor)<=1e-7&&r.allocations.every(a=>catalog?.branches.some(b=>b.code===a.branchCode)));
+   const canApprove=valid&&!!selected&&!r.newProduct&&allocationValid&&!!catalog?.branches.some(b=>b.code===n.branchCode);
    return <tr key={l.position}>
    <td data-label="Produto">{l.description}<br/><small>{l.ean||"Sem GTIN"} / {l.taxEan||"—"} · ref. {l.supplierCode}</small></td>
    <td data-label="Compra">{l.quantity} {l.unit}<br/>{money(l.gross-l.discount)}</td>
    <td data-label="Associação PDV"><div>{r.learned&&<div><small>Associação sugerida pelo histórico — reconfirmar</small></div>}{selected?selected.name+" (#"+selected.code+")":r.productCode?"Código "+r.productCode+" — a validar":matches.length===1?"Candidato: "+matches[0]!.name:matches.length>1?"Múltiplos candidatos":catalog?"Sem correspondência por EAN":"Catálogo não consultado"}
-   {!r.productCode&&matches.length===1&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{productCode:matches[0]!.code,approved:false})}>Usar candidato</button>}
-   {catalog&&<ProductPicker line={l} products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</div></td>
-   <td data-label="Fator"><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false})}/></td>
-   <td data-label="Quantidade">{valid?l.quantity*factor:"Pendente"}</td><td data-label="Custo PDV">{money(current?.cost??null)}</td><td data-label="Custo XML"><div>{money(nextCost)}{delta!==null&&<small style={{display:"block"}}>{delta>0?"+":""}{delta.toFixed(1).replace(".",",")}% vs. custo atual</small>}</div></td><td data-label="Venda atual">{money(current?.price??null)}</td>
+   {!r.newProduct&&!r.productCode&&matches.length===1&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{productCode:matches[0]!.code,approved:false})}>Usar candidato</button>}
+   {r.newProduct?<p className={styles.notice}>Novo produto — cadastro pendente de homologação.</p>:catalog&&<ProductPicker line={l} products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false,newProduct:false})}/>}
+   {!r.productCode&&catalog&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{newProduct:!r.newProduct,approved:false})}>{r.newProduct?"Voltar à associação":"Marcar como novo produto"}</button>}</div></td>
+   <td data-label="Fator"><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false,allocations:undefined})}/></td>
+   <td data-label="Quantidade"><div>{valid?l.quantity*factor:"Pendente"}{valid&&catalog&&<details className={styles.picker}><summary>Distribuir entre filiais</summary>{catalog.branches.map(b=><label key={b.code} className={styles.field}>{b.name}<input type="number" min="0" step="any" disabled={busy} value={r.allocations?.find(a=>a.branchCode===b.code)?.quantity??""} onChange={e=>{const q=Number(e.target.value);if(!Number.isFinite(q)||q<0)return;const rest=(r.allocations??[]).filter(a=>a.branchCode!==b.code);const next=q>0?[...rest,{branchCode:b.code,quantity:q}]:rest;change(n.purchase.key,l.position,{allocations:next,approved:false});}}/></label>)}<small>Distribuído: {allocated} de {l.quantity*factor}. {allocated>l.quantity*factor+1e-7?"Quantidade excedida":allocationValid?"":"Distribuição incompleta"}</small><button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{allocations:[],approved:false})}>Limpar distribuição</button></details>}</div></td><td data-label="Custo PDV">{money(current?.cost??null)}</td><td data-label="Custo XML"><div>{money(nextCost)}{delta!==null&&<small style={{display:"block"}}>{delta>0?"+":""}{delta.toFixed(1).replace(".",",")}% vs. custo atual</small>}</div></td><td data-label="Venda atual">{money(current?.price??null)}</td>
    <td data-label="Conferido"><input aria-label={"Conferir "+l.description} type="checkbox" checked={r.approved} disabled={busy||(!canApprove&&!r.approved)} onChange={e=>change(n.purchase.key,l.position,{approved:e.target.checked&&canApprove})}/></td>
    </tr>;
  })}
