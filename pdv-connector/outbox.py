@@ -1,5 +1,6 @@
 """Durable local outbox. No ERP credentials or raw source rows are stored."""
 import hashlib
+import re
 import json
 import sqlite3
 from datetime import datetime
@@ -37,10 +38,15 @@ def flag(value):
         raise ValueError("explicit boolean required")
     return value
 
-def normalize(sale):
+def normalize(sale, expected_source=None):
+    source = sale.get("source", "syndata")
+    if not isinstance(source, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", source):
+        raise ValueError("invalid source")
+    if expected_source is not None and source != expected_source:
+        raise ValueError("source mismatch")
     # Explicit allowlist. Never serialize customer, employee, card or raw ERP data.
     result = {
-        "source": "syndata",
+        "source": source,
         "branchCode": identifier(sale["branchCode"], 30),
         "terminalId": identifier(sale["terminalId"], 60),
         "saleId": identifier(sale["saleId"], 120),
@@ -90,7 +96,7 @@ class Outbox:
             for sale in sales:
                 canonical = normalize(sale)
                 payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
-                key = json.dumps([canonical[x] for x in ("branchCode","terminalId","saleId")])
+                key = json.dumps([canonical[x] for x in ("source","branchCode","terminalId","saleId")])
                 revision = hashlib.sha256(payload.encode()).hexdigest()
                 self.db.execute("INSERT OR IGNORE INTO pending(sale_key,revision,payload) VALUES(?,?,?)",
                                 (key, revision, payload))
