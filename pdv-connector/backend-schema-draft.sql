@@ -44,14 +44,14 @@ grant select,insert,update,delete on public.agent_pdv_modules,public.agent_pdv_t
 
 -- No module may enroll itself. An authorized operator must first provision
 -- the installation, provider, store and bindings. Agent proof is checked in API.
-create function public.agent_pdv_enroll(p_agent uuid,p_org uuid,p_site uuid,p_hash text)
+create function public.agent_pdv_enroll(p_agent uuid,p_org uuid,p_site uuid,p_hash text,p_module uuid)
 returns uuid language sql security invoker set search_path='' as $$
  update public.agent_pdv_modules m set token_hash=p_hash,updated_at=now()
  from public.agents a
  where m.agent_id=p_agent and a.id=m.agent_id and a.status<>'disabled'
  and a.organization_id=p_org and a.site_id=p_site
  and m.organization_id=p_org and m.site_id=p_site and m.enabled
- and m.token_hash is null
+ and m.id=p_module and (m.token_hash is null or m.token_hash=p_hash)
  returning m.id
 $$;
 
@@ -92,9 +92,9 @@ begin
  end if;
  return 'accepted';
 end $$;
-revoke all on function public.agent_pdv_enroll(uuid,uuid,uuid,text) from public,anon,authenticated;
+revoke all on function public.agent_pdv_enroll(uuid,uuid,uuid,text,uuid) from public,anon,authenticated;
 revoke all on function public.agent_pdv_ingest(text,bigint,bigint,jsonb) from public,anon,authenticated;
-grant execute on function public.agent_pdv_enroll(uuid,uuid,uuid,text) to service_role;
+grant execute on function public.agent_pdv_enroll(uuid,uuid,uuid,text,uuid) to service_role;
 grant execute on function public.agent_pdv_ingest(text,bigint,bigint,jsonb) to service_role;
 -- Administrative configuration transaction. Service role only; the future
 -- operator endpoint must authenticate an authorized administrator, derive
