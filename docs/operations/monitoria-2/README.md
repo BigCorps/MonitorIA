@@ -34,6 +34,8 @@ Centralize a telemetria operacional no Supabase da MonitorIA antes de liberar o 
 
 ## Catálogo futuro em reais
 
+**Os preços do novo catálogo estão pendentes de definição.** Os valores desta seção servem apenas para simulação interna e não autorizam exibição, checkout, faturamento ou renovação. Preserve os preços e contratos vigentes. A futura calculadora comercial ficará em página separada, de acesso exclusivo ao closer.
+
 | Plano | Preço base por câmera/mês | Processamento | Evidências local | Evidências nuvem | Dados |
 | --- | ---: | --- | ---: | ---: | ---: |
 | Econômico | 39,90 | Local | 3 dias | — | 365 dias |
@@ -53,7 +55,7 @@ Todos incluem Pesquisa IA sem cobrança por pergunta e aplicativo conforme sincr
 
 O desconto é marginal e pertence ao consumidor final. A cotação mista reaproveita a ordenação existente de maior para menor preço-base. O catálogo candidato é versionado, configurável no servidor, e usa um único motor de cálculo para landing, dashboard, onboarding, propostas, checkout e faturamento. A publicação e o checkout ativo exigem autorização comercial. Antes disso, simule contratos com integração em poucas câmeras e Cloud com alta carga. Compare receita líquida com custo de processamento, armazenamento, tráfego, PDV e comissões.
 
-Instalação guiada custa R$ 299,90 uma vez. Avisos custam R$ 19,90 mensais **por câmera** Econômica ou Equilibrada habilitada e estão incluídos na câmera Detalhada. A tela de Avisos deve listar as câmeras elegíveis e ativas, cotar a seleção e manter configurações, regras, histórico e créditos disponíveis conforme os direitos. Outros serviços de uma câmera Detalhada também ficam vinculados àquela câmera. Créditos WhatsApp/SMS seguem os pacotes vigentes. Armazenamento pode usar as mesmas faixas monetárias, com quantidade própria de GB e contabilização independente. Protect custa R$ 49,90 por estabelecimento/mês. Excedentes exigem consentimento. Os relatórios têm página própria e continuam acessíveis segundo os direitos vigentes, inclusive pelos links anteriores.
+Nas simulações, instalação guiada usa R$ 299,90 uma vez e Avisos usam R$ 19,90 mensais **por câmera** Econômica ou Equilibrada habilitada. Na estrutura candidata, a câmera Detalhada inclui Avisos. A tela de Avisos deve listar as câmeras elegíveis e ativas, cotar a seleção e manter configurações, regras, histórico e créditos disponíveis conforme os direitos. Outros serviços de uma câmera Detalhada também ficam vinculados àquela câmera. Créditos WhatsApp/SMS seguem os pacotes vigentes. Armazenamento pode usar as mesmas faixas monetárias, com quantidade própria de GB e contabilização independente. Preserve o contrato vigente do Protect. Excedentes exigem consentimento. Os relatórios têm página própria e continuam acessíveis segundo os direitos vigentes, inclusive pelos links anteriores.
 
 ## Indicação e continuidade
 
@@ -74,7 +76,7 @@ A integração usa funções candidatas apenas no hub e exige validação do ada
 6. Autentique para vincular a instalação ou provisionar a nuvem. Preserve a etapa e os dados não sensíveis após login, atualização e interrupções. Use operações idempotentes para empresas, locais e câmeras.
 7. Ofereça o teste disponível ou contratação. Para contratação, permita selecionar Econômico, Equilibrado, Detalhado ou sem monitoramento por câmera. Use o catálogo versionado, faixas marginais e validação da modalidade no backend. O período contratado cobre 30 dias, sem fidelidade. Renovação automática exige autorização expressa.
 
-Nas etapas de conexão dos dois caminhos, mantenha dúvidas, suporte e pedido de instalação guiada de R$ 299,90 acessíveis, com preservação do progresso ao sair para pedir ajuda. A landing terá três cards, quantidade inicial de uma câmera, mensalidade, média, desconto e economia atualizados, com encaminhamento ao onboarding. Preserve identidade, responsividade, Pixel e Clarity da landing. Telas privadas e evidências ficam fora do Clarity.
+Nas etapas de conexão dos dois caminhos, mantenha dúvidas, suporte e pedido de instalação guiada acessíveis, com preservação do progresso ao sair para pedir ajuda. A landing preserva a experiência comercial vigente até nova autorização. As simulações ficam restritas ao trabalho interno e a futura calculadora comercial será exclusiva do closer. Preserve identidade, responsividade, Pixel e Clarity da landing. Telas privadas e evidências ficam fora do Clarity.
 
 **O teste comercial continua com 24 horas.** Prepare um contrato versionado de 10.080 minutos, uma câmera e acesso ao dashboard. Preserve contratos de 24 horas e 60 minutos. A ativação do novo contrato exige aprovação da cobertura factual e do custo do Inference. Após a ativação, a conta não precisa de cartão e escolhe uma câmera conectada. A contagem começa com monitoramento efetivo confirmado. O acesso ao dashboard é imediato após iniciar, com demonstração dos direitos Detalhado e franquias controladas de WhatsApp/SMS. Ao terminar, encerre somente o monitoramento gratuito e preserve a configuração e os resultados pela retenção aplicável. A contratação posterior usa as câmeras já cadastradas. Aplique controles de abuso e mantenha as demais câmeras sem monitoramento automático.
 
