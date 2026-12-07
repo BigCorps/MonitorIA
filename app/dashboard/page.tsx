@@ -1,4 +1,6 @@
 import {getManagedBilling} from "@/src/lib/managed-billing";
+import { hasSyndataAssistedSetup } from "@/src/lib/syndata-pilot-setup";
+import { SyndataPilotInstallerCard } from "./syndata-pilot-installer-card";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -85,6 +87,7 @@ export default async function DashboardPage({ searchParams }: Props) {
 
   if (!organization) redirect("/onboarding");
   const managed=await getManagedBilling(organization.id);
+  const assistedSetup=await hasSyndataAssistedSetup(organization.id);
 
   const sites = await getOrganizationSites(organization.id);
   if (!sites.length) redirect("/onboarding");
@@ -109,7 +112,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     getVipProjectForOrganization(organization.id),
   ]);
 
-  if (firstRun.stage < 5) {
+  if (!assistedSetup && firstRun.stage < 5) {
     const intake = readOnboardingIntake(user.user_metadata);
 
     return (
@@ -203,6 +206,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           </Link>
         </header>
 
+        <SyndataPilotInstallerCard organizationId={organization.id} role={organization.role} />
         <ProtectDashboardCard organizationId={organization.id} />
 
         {message ? (
