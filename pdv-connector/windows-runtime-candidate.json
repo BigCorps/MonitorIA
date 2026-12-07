@@ -1,0 +1,47 @@
+{
+  "status": "candidate-not-approved",
+  "architecture": "win-amd64",
+  "python": {
+    "version": "3.13.17",
+    "source": "https://www.python.org/downloads/release/python-31317/",
+    "filename": "python-3.13.17-embed-amd64.zip",
+    "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
+  },
+  "firebird": {
+    "version": "3.0.14",
+    "source": "https://firebirdsql.org/en/firebird-3-0/",
+    "filename": "Firebird-3.0.14.33856-0-x64.zip",
+    "note": "Verify upstream published checksum and client-only dependency set before staging; no server binaries."
+  },
+  "directWheels": [
+    {
+      "name": "firebird-driver",
+      "version": "2.1.2",
+      "filename": "firebird_driver-2.1.2-py3-none-any.whl",
+      "sha256": "2d2a6b6d1e4f3e93d3c217bc37bd8886b510dc667d164c7f6fbac85826c50dfa",
+      "source": "https://pypi.org/project/firebird-driver/2.1.2/"
+    },
+    {
+      "name": "fdb",
+      "version": "2.0.4",
+      "filename": "fdb-2.0.4-py2.py3-none-any.whl",
+      "sha256": "f679e16bcf894dbeba5769542b29545b1967d4d802d6d3e23196629dc5b92bfa",
+      "source": "https://pypi.org/project/fdb/2.0.4/"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.6",
+      "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+      "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+      "source": "https://pypi.org/project/tzdata/2026.6/"
+    }
+  ],
+  "requiredBeforeApproval": [
+    "Resolve and hash all transitive wheels for CPython 3.13 win-amd64 (including firebird-base and python-dateutil).",
+    "Verify upstream Firebird archive digest, signatures and license notices; select only client DLLs and required client files.",
+    "Verify wheel provenance/security review; PyPI checksum alone does not establish provenance.",
+    "Assemble embedded runtime with explicit _pth, no user site and no environment imports; generate reviewed full file manifest.",
+    "Run both drivers against an isolated Firebird 3 test server with a restricted user and verify reads succeed and writes are denied.",
+    "Run native SCM, pipe, DPAPI, restart and Job Object gates; verify installer upgrade/rollback and signature."
+  ]
+}
