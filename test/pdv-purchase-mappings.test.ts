@@ -18,3 +18,19 @@ test("approval needs branch, association and valid factor",()=>{
  assert.equal(purchaseDraftSchema.safeParse({...d,branchCode:"37766",decisions:[{...d.decisions[0],productCode:"123"}]}).success,true);
  assert.equal(purchaseDraftSchema.safeParse({...d,decisions:[{...d.decisions[0],approved:false,factor:"-1"}]}).success,false);
 });
+
+test("allocation never exceeds converted purchase or repeats a branch",()=>{
+ const d={purchase,branchCode:"37766",revision:0,decisions:[{position:"1",productCode:"123",factor:"12",approved:true,allocations:[{branchCode:"37766",quantity:7},{branchCode:"37651",quantity:5}]}]};
+ assert.equal(purchaseDraftSchema.safeParse(d).success,true);
+ const changed=(allocations:{branchCode:string;quantity:number}[],approved=true)=>({...d,decisions:[{...d.decisions[0],approved,allocations}]});
+ assert.equal(purchaseDraftSchema.safeParse(changed([{branchCode:"37766",quantity:13}],false)).success,false);
+ assert.equal(purchaseDraftSchema.safeParse(changed([{branchCode:"37766",quantity:6},{branchCode:"37766",quantity:6}])).success,false);
+ assert.equal(purchaseDraftSchema.safeParse(changed([{branchCode:"37766",quantity:7}])).success,false);
+ assert.equal(purchaseDraftSchema.safeParse(changed([{branchCode:"37766",quantity:7}],false)).success,true);
+});
+test("new product stays pending and cannot be approved as existing",()=>{
+ const d={purchase,branchCode:"37766",revision:0,decisions:[{position:"1",productCode:"",factor:"12",approved:false,newProduct:true}]};
+ assert.equal(purchaseDraftSchema.safeParse(d).success,true);
+ assert.equal(purchaseDraftSchema.safeParse({...d,decisions:[{...d.decisions[0],approved:true}]}).success,false);
+ assert.equal(purchaseDraftSchema.safeParse({...d,decisions:[{...d.decisions[0],productCode:"123"}]}).success,false);
+});
