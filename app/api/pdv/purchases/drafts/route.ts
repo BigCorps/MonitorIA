@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server";
-import {getPdvPilotAdminScope} from "@/src/pdv-legal/pilot-access";
+import {getPdvPurchaseScope} from "@/src/pdv-legal/pilot-access";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {purchaseDraftSchema} from "@/src/pdv-legal/purchase-draft";
 export const dynamic="force-dynamic";
@@ -8,7 +8,7 @@ const DREAMS="551ce365-83ed-40b4-9b28-574e0adb228f";
 const TABLE="pdv_purchase_review_drafts";
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 async function scope(){
- const s=await getPdvPilotAdminScope();
+ const s=await getPdvPurchaseScope();
  return s&&s.organizationId===DREAMS&&process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID===DREAMS?s:null;
 }
 async function boundedJson(req:Request){
