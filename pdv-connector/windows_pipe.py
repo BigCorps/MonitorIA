@@ -1,13 +1,15 @@
 """Local Windows named pipe for handoff, no remote clients.
 
 Server restricts access to SYSTEM, elevated Administrators and its own service
-SID. Client independently checks the pipe server PID against SCM before sending
-secrets. Nonblocking server polling bounds abandoned clients. Requires native
+SID. Client checks the running SCM wrapper and pipe process executable paths
+and the exact dedicated service account before sending secrets. Nonblocking server polling bounds abandoned clients. Requires native
 Windows security, service identity and integration tests before use.
 """
 import ctypes as C
 from ctypes import wintypes as W
 import os
+import sys
+from pathlib import Path
 from time import monotonic,sleep
 from local_handoff import MAX_HANDOFF
 
@@ -58,6 +60,70 @@ def service_pid(a):
         if svc:a.CloseServiceHandle(svc)
         a.CloseServiceHandle(scm)
 
+def verify_service_process(k,a,pid,expected_image,expected_sid):
+    """Fail closed: only the signed-install path running as this virtual account."""
+    k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD]
+    k.OpenProcess.restype=W.HANDLE
+    k.QueryFullProcessImageNameW.argtypes=[W.HANDLE,W.DWORD,W.LPWSTR,C.POINTER(W.DWORD)]
+    k.QueryFullProcessImageNameW.restype=W.BOOL
+    a.OpenProcessToken.argtypes=[W.HANDLE,W.DWORD,C.POINTER(W.HANDLE)]
+    a.OpenProcessToken.restype=W.BOOL
+    a.GetTokenInformation.argtypes=[W.HANDLE,C.c_int,C.c_void_p,W.DWORD,C.POINTER(W.DWORD)]
+    a.GetTokenInformation.restype=W.BOOL
+    a.ConvertSidToStringSidW.argtypes=[C.c_void_p,C.POINTER(W.LPWSTR)]
+    a.ConvertSidToStringSidW.restype=W.BOOL
+    process=k.OpenProcess(0x1000,False,pid) # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        raise OSError("service_process_unavailable")
+    token=W.HANDLE()
+    try:
+        name=C.create_unicode_buffer(32768)
+        length=W.DWORD(len(name))
+        if not k.QueryFullProcessImageNameW(process,0,name,C.byref(length)):
+            raise OSError("service_image_unavailable")
+        if os.path.normcase(os.path.realpath(name.value)) != os.path.normcase(os.path.realpath(expected_image)):
+            raise OSError("service_image_mismatch")
+        if not a.OpenProcessToken(process,8,C.byref(token)): # TOKEN_QUERY
+            raise OSError("service_token_unavailable")
+        needed=W.DWORD()
+        a.GetTokenInformation(token,1,None,0,C.byref(needed)) # TokenUser
+        if not 0<needed.value<=65536:
+            raise OSError("service_token_size")
+        buf=C.create_string_buffer(needed.value)
+        if not a.GetTokenInformation(token,1,buf,len(buf),C.byref(needed)):
+            raise OSError("service_token_query_failed")
+        # TOKEN_USER starts with SID_AND_ATTRIBUTES, whose first field is PSID.
+        sid=C.cast(buf,C.POINTER(C.c_void_p))[0]
+        value=W.LPWSTR()
+        if not sid or not a.ConvertSidToStringSidW(sid,C.byref(value)):
+            raise OSError("service_token_sid_failed")
+        try:
+            if value.value!=expected_sid:
+                raise OSError("service_account_mismatch")
+        finally:
+            k.LocalFree(C.cast(value,C.c_void_p))
+    finally:
+        if token.value:
+            k.CloseHandle(token)
+        k.CloseHandle(process)
+
+def verify_pipe_server(k,a,h):
+    pid=W.ULONG()
+    if not k.GetNamedPipeServerProcessId(h,C.byref(pid)) or not pid.value:
+        raise OSError("pipe_server_identity_missing")
+    wrapper_pid=service_pid(a)
+    runtime=Path(sys.executable).resolve()
+    wrapper=runtime.parent.parent/"monitoria-pdv-service.exe"
+    sid=resolve_service_sid()
+    # WinSW is the SCM process; the pipe is served by its isolated Python host.
+    # Both must be running from the same protected install under the service SID.
+    verify_service_process(k,a,wrapper_pid,str(wrapper),sid)
+    verify_service_process(k,a,pid.value,str(runtime),sid)
+    confirmed=W.ULONG()
+    if (not k.GetNamedPipeServerProcessId(h,C.byref(confirmed)) or
+        confirmed.value!=pid.value or service_pid(a)!=wrapper_pid):
+        raise OSError("pipe_server_changed")
+
 def read_message(k,h,deadline):
     b=C.create_string_buffer(MAX_HANDOFF+1)
     n=W.DWORD()
@@ -87,9 +153,7 @@ def send(data, *, response_timeout=70):
         if monotonic()>=deadline:raise OSError("pipe_unavailable")
         sleep(.1)
     try:
-        pid=W.ULONG()
-        if not k.GetNamedPipeServerProcessId(h,C.byref(pid)) or pid.value!=service_pid(a):
-            raise OSError("pipe_server_identity_mismatch")
+        verify_pipe_server(k,a,h)
         mode=W.DWORD(2|1)
         if not k.SetNamedPipeHandleState(h,C.byref(mode),None,None):raise OSError("pipe_mode_failed")
         write_message(k,h,data)
