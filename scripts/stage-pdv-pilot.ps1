@@ -15,8 +15,8 @@ if(!$entries.files -or !$entries.pythonVersion -or $entries.pythonVersion -notma
 $expected=@{}
 foreach($e in $entries.files){
   $name=[string]$e.path
-  if($name -notmatch '^[A-Za-z0-9_. /\\-]+$' -or $name -match '(^|[\\/])\.\.?([\\/]|$)' -or [IO.Path]::IsPathRooted($name) -or $e.sha256 -notmatch '^[a-fA-F0-9]{64}$'){
-    throw 'Invalid runtime manifest file'
+  if($name -notmatch '^[A-Za-z0-9_.+ /\\-]+$' -or $name -match '(^|[\\/])\.\.?([\\/]|$)' -or [IO.Path]::IsPathRooted($name) -or $e.sha256 -notmatch '^[a-fA-F0-9]{64}$'){
+    throw ('Invalid runtime manifest file: '+$name)
   }
   $name=$name.Replace('/','\')
   if($expected.ContainsKey($name)){throw 'Duplicate runtime file'}
