@@ -56,6 +56,7 @@ jobs:
       - name: Validate trusted Ed25519 key before compiling
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
           MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           MONITORIA_AGENT_RELEASE_KEY_SHA256: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
         run: bash scripts/windows-pdv-private-draft.sh verify-key
