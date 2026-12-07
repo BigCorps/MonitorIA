@@ -3,7 +3,7 @@ import addFormats from "npm:ajv-formats@3.0.1";
 import schema from "./operations-telemetry.json" with { type: "json" };
 
 const ORIGIN = "https://mmbsduknxpryupaftssf.supabase.co";
-const BASE = "/functions/v1/inference-homolog-gateway";
+const BASE = "/inference-homolog-gateway";
 const GATEWAY_SHA256 = "__GATEWAY_SHA256__";
 const MAX_UPLOAD = 4_400_000;
 const MAX_SAMPLE = 262_144;
@@ -40,7 +40,7 @@ function reject(status: number, code: string) {
 }
 function allows(path: string, method: string) {
   const rest = /^\/rest\/v1\/([a-z_]+)$/.exec(path);
-  if (rest) return tables[rest[1]]?.includes(method);
+  if (rest) return Object.hasOwn(tables,rest[1]) && tables[rest[1]].includes(method);
   const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(path);
   if (rpc) return method==="POST" && functions.has(rpc[1]);
   return ["POST","DELETE"].includes(method) &&
@@ -72,9 +72,10 @@ Deno.serve(async (request: Request) => {
     return reject(401,"gateway_unauthorized");
   }
   const url=new URL(request.url);
-  const path=url.pathname.slice(BASE.length);
-  if (!url.pathname.startsWith(BASE+"/") || Number(request.headers.get("content-length")??0)>MAX_UPLOAD)
-    return reject(413,"payload_limit");
+  const pathname = url.pathname.replace(/^\/functions\/v1(?=\/)/, "");
+  if (!pathname.startsWith(BASE+"/")) return reject(404,"gateway_path");
+  const path=pathname.slice(BASE.length);
+  if (Number(request.headers.get("content-length")??0)>MAX_UPLOAD) return reject(413,"payload_limit");
   try {
     if(path==="/pilot-telemetry" && request.method==="POST") {
       const authorization=request.headers.get("x-monitoria-station-authorization")??"";

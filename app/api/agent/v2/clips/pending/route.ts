@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,13 @@ export async function GET(request: NextRequest) {
   const agent = await authenticateAgent(request);
   if (!agent) {
     return NextResponse.json({ ok: false, error: "invalid_agent_token" }, { status: 401 });
+  }
+
+  if (isolatedInferencePreview()) {
+    return NextResponse.json(agent.installationProved ? { ok: true, request: null } : { ok: false }, {
+      status: agent.installationProved ? 200 : 403,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 
   const supabase = createAdminClient();

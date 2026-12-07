@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgentCamera } from "@/src/lib/agent-camera";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
+import { hybridAdmissionEnabled } from "@/src/vision/inference-hybrid";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,6 +86,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   if (parsed.data.action === "start") {
+    if (isolatedInferencePreview() &&
+        (!hybridAdmissionEnabled(authenticated) || authenticated.camera.status === "disabled")) {
+      return NextResponse.json({ ok: false, error: "pilot_capture_paused" }, { status: 403 });
+    }
     const now = new Date().toISOString();
 
     const { error: closeError } = await authenticated.supabase
