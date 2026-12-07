@@ -1,7 +1,8 @@
 import { vipConfig } from "@/src/vip/config";
-import { vipFaq } from "@/src/lib/vip-landing-content";
+import { vipCommercialCopyEnabled, vipCommercialLandingCopy } from "@/src/lib/vip-landing-content";
 
 export function VipStructuredData() {
+  const copy = vipCommercialLandingCopy(vipCommercialCopyEnabled());
   const data = {
     "@context": "https://schema.org",
     "@graph": [
@@ -12,7 +13,7 @@ export function VipStructuredData() {
         name: vipConfig.productName,
         alternateName: "MonitorIA.cam VIP",
         description:
-          "Inteligência operacional para grandes empresas, empresas de segurança e projetos científicos com 10 ou mais câmeras.",
+          copy.websiteDescription,
         inLanguage: "pt-BR",
       },
       {
@@ -40,7 +41,7 @@ export function VipStructuredData() {
         "@type": "FAQPage",
         "@id": `${vipConfig.url}/#faq`,
         inLanguage: "pt-BR",
-        mainEntity: vipFaq.map((item) => ({
+        mainEntity: copy.faq.map((item) => ({
           "@type": "Question",
           name: item.q,
           acceptedAnswer: {

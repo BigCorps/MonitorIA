@@ -111,6 +111,8 @@ export async function DashboardSidebar(props: Props) {
       {...props}
       organizationRole={organization?.role ?? "viewer"}
       isInternalOperator={isInternalOperatorEmail(user.email)}
+      separateReports={vipActive && process.env.MONITORIA_COMMERCIAL_PREVIEW_ENABLED === "1"}
+      referralsEnabled={vipActive && process.env.MONITORIA_PARTNER_PREVIEW_ENABLED === "1"}
       variant={vipActive ? "vip" : "standard"}
       protectLink={organization ? await protectDashboardLink(organization.id) : null}
     />

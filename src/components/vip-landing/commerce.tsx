@@ -2,8 +2,8 @@ import {
   vipAssistantExamples,
   vipAssistantIncludes,
   vipBoundaries,
-  vipFaq,
-  vipSolutionProfiles,
+  vipCommercialCopyEnabled,
+  vipCommercialLandingCopy,
   vipQuoteUrl,
   vipTrialFacts,
 } from "@/src/lib/vip-landing-content";
@@ -78,6 +78,7 @@ export function VipAssistant() {
 }
 
 export function VipSolutions() {
+  const copy = vipCommercialLandingCopy(vipCommercialCopyEnabled());
   return (
     <section className={`${styles.section} ${vip.vipSection}`} id="planos">
       <div className={`${styles.container} ${styles.recede}`}>
@@ -88,13 +89,12 @@ export function VipSolutions() {
           </p>
           <h2 className={styles.h2}>Cada operação é única. Sua solução também.</h2>
           <p className={styles.lede}>
-            Desenvolvemos uma proposta de acordo com a estrutura, os objetivos e as necessidades da sua empresa.
-            Todas as câmeras VIP trabalham no modo Detalhado.
+            {copy.solutionIntro}
           </p>
         </div>
 
         <div className={`${styles.planGrid} ${styles.stagger}`}>
-          {vipSolutionProfiles.map((profile) => (
+          {copy.profiles.map((profile) => (
             <article className={`${styles.planCard} ${vip.planCard}`} key={profile.title}>
               <span className={`${styles.planCode} ${vip.planCode}`}>{profile.badge}</span>
               <h3 className={styles.planName}>{profile.title}</h3>
@@ -275,6 +275,7 @@ export function VipTrial() {
 }
 
 export function VipFaq() {
+  const { faq: vipFaq } = vipCommercialLandingCopy(vipCommercialCopyEnabled());
   return (
     <section
       className={`${styles.section} ${vip.vipSection}`}
@@ -312,6 +313,7 @@ export function VipClosing({
 }: {
   query: Record<string, string | string[] | undefined>;
 }) {
+  const copy = vipCommercialLandingCopy(vipCommercialCopyEnabled());
   const sent = first(query.contato) === "enviado";
   const failed = first(query.contato) === "erro";
   const errorMessage = first(query.mensagem);
@@ -355,7 +357,7 @@ export function VipClosing({
               </>
             ) : (
               <>
-                <span>A partir de 10 câmeras</span>
+                <span>{copy.contactProof}</span>
                 <span>Piloto real de 60 minutos</span>
                 <span>Até 6 câmeras no teste</span>
                 <span>Sem cartão no piloto</span>
@@ -486,7 +488,7 @@ export function VipClosing({
                   <input
                     name="expected_camera_count"
                     type="number"
-                    min={10}
+                    min={copy.minimumCameras}
                     max={100000}
                     defaultValue={10}
                     required

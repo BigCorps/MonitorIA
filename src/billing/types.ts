@@ -48,7 +48,7 @@ export type VolumePricingItem = {
 };
 
 export type VolumePricingResult = {
-  calculationVersion: "volume-marginal-v1";
+  calculationVersion: "volume-marginal-v1" | "volume-marginal-v2";
   currency: "BRL";
   cameraCount: number;
   subtotalCents: number;

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { notifyVipLeadRequest } from "@/src/lib/vip-lead-notification";
+import { vipCommercialCopyEnabled, vipCommercialLandingCopy } from "@/src/lib/vip-landing-content";
 import { VIP_PROJECT_KINDS } from "@/src/vip/types";
 
 const schema = z.object({
@@ -69,11 +70,12 @@ export async function requestVipContactAction(formData: FormData) {
     referrer: text(formData.get("referrer")) || undefined,
   });
 
+  const { minimumCameras } = vipCommercialLandingCopy(vipCommercialCopyEnabled());
   if (!parsed.success || (parsed.data.commercial_interest === "vip_project"
-    && parsed.data.expected_camera_count < 10)) {
-    errorRedirect(
-      "Revise seus dados. A MonitorIA VIP começa a partir de 10 câmeras.",
-    );
+    && parsed.data.expected_camera_count < minimumCameras)) {
+    errorRedirect(minimumCameras === 10
+      ? "Revise seus dados. A MonitorIA VIP começa a partir de 10 câmeras."
+      : "Revise seus dados e informe pelo menos uma câmera.");
   }
 
   const input = parsed.data;
