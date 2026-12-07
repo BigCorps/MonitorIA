@@ -42,6 +42,10 @@ export function pilotMotionPixels(color: Buffer) {
   return gray;
 }
 
+export function sharedCaptureEnabled(cameraId: string) {
+  return configuration?.cameras.has(cameraId) === true;
+}
+
 export function capturePilot(cameraId: string, sessionId: string | null | undefined) {
   const config = configuration;
   if (!sessionId || !uuid.test(sessionId) || !config?.cameras.has(cameraId)) return null;
