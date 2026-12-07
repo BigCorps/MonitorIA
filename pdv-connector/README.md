@@ -42,6 +42,11 @@ A amostra de pedidos reais confirmou MOVCAIXA.PEDIDO_VENDA = PEDIDOS.CODIGO e MO
 
 syndata_terminal_probe.sql lista terminais cadastrados e sessões de movimentos vinculados a pedidos em uma janela de sete dias, incluindo terminais sem atividade e sessões sem cadastro correspondente. Confirmar os dois caixas físicos com operações conhecidas e testar cancelamentos. Não armazenar o CSV de produção no repositório.
 
+### Validação de terminais e estados
+A consulta de sete dias confirmou dois registros de terminal com sessões distintas e movimentos associados a pedidos na mesma loja, sem sessão órfã no resultado. Identificação física de cada caixa/zona e estabilidade histórica permanecem pendentes. Não confundir quantidade de pedidos com vendas pagas nem agregar contagens entre sessões sem deduplicar pedidos. A chave candidata de terminal é o código registrado em CONFIG_TERMINAL, derivado de MOVCAIXA.SESSAO, com validação de unicidade e escopo da loja. Confirmar as zonas por observação de venda real em cada caixa, sem criar vendas fictícias no sistema comercial.
+
+syndata_status_probe.sql coleta até 20 pedidos recentes e 20 candidatos a cancelamento nos últimos 30 dias, deduplicados, para verificar flags de pedido, item, pagamento e movimentos. Min/max são apenas diagnóstico (ignoram nulos e não substituem leitura de cada item/pagamento no adaptador). Ausência de cancelamentos na amostra não comprova cobertura. Verificar com a Syndata os estados não observados, estornos, exclusões e atualização tardia; manter casos ambíguos fora de comparação automática. Nenhum CSV real foi versionado.
+
 ## Núcleo local
 outbox.py normaliza dados mínimos e mantém checkpoint e fila SQLite persistente na mesma transação. Reprocessamento e revisões são separados por hash; confirmação exige a revisão exata e respeita ordem. O serviço futuro deve usar diretório privado do Windows, ACL dedicada, proteção local de segredos (DPAPI/Credential Manager), limites de armazenamento e backoff. Não habilitar sincronização nem persistir dados reais sem implementar esses controles. Nenhum envio HTTP existe ainda.
 
