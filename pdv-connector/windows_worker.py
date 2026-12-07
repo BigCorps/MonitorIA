@@ -1,0 +1,88 @@
+"""Experimental Windows process entry point components.
+No service registration, no deployment, no automatic discovery of ERP credentials.
+The host must run under a dedicated service account with a private ACL directory.
+"""
+from datetime import datetime,date,timezone,timedelta
+from zoneinfo import ZoneInfo
+from pathlib import Path
+from threading import Event
+import json
+from windows_vault import Vault
+from module_runtime import ModuleStore, sync_once
+from transport import ModuleTransport
+from supervisor import supervise, drain
+from provider import builtins
+from firebird_connection import readonly_transaction,target_key
+
+class Worker:
+    def __init__(self, directory, branch, pilot_start, base_url):
+        if type(branch) is not int or branch<=0 or type(pilot_start) is not date:
+            raise ValueError("invalid_local_pilot_policy")
+        self.vault=Vault(directory)
+        self.control=self.vault.restore_control()
+        scope,credential=self.vault.identity()
+        self.transport=ModuleTransport(base_url,credential)
+        self.branch,self.pilot_start=branch,pilot_start
+        self.directory=Path(directory)
+        self.store=None
+        self.scope=scope
+
+    def cycle(self):
+        now=lambda:datetime.now(timezone.utc)
+        self.control.accept(self.transport.control(),now())
+        self.vault.persist_control(self.control)
+        cfg=self.control.config
+        if not cfg or self.control.paused:
+            return {"state":"paused"}
+        provider=builtins().resolve(cfg["provider"],cfg["adapterRevision"])
+        # Local provisioning pins credential to the exact target. Never follow
+        # a changed database with an old password.
+        self.vault.database_credentials(self.scope,target_key(cfg))
+        def authorized():
+            return self.control.can_sync(now(),credentials_present=True,adapter_ready=True)
+        if not authorized():
+            return {"state":"not_authorized"}
+        if self.store is None:
+            filename=f"{self.scope.connector_id}-{provider.key}-{self.branch}.db"
+            self.store=ModuleStore(self.directory/filename,provider.key,str(self.branch))
+        elif self.store.provider!=provider.key:
+            raise ValueError("provider_changed_requires_reprovision")
+        allowed={b["terminalId"] for b in cfg["bindings"]}
+        sent=drain(self.store,self.transport,self.control.revision,authorized,limit=20)
+        # Never increase backlog when a slow network leaves pending receipts.
+        if self.store.pending() is not None:
+            return {"state":"delivering","sent":sent}
+        today=now().astimezone(ZoneInfo("America/Sao_Paulo")).date()
+        if today<self.pilot_start:
+            return {"state":"waiting_pilot_start"}
+        cursor=self.store.cursor()
+        if cursor is None:
+            start,end=self.pilot_start,min(today,self.pilot_start+timedelta(days=1))
+        else:
+            state=json.loads(cursor)
+            start,end=date.fromisoformat(state["start"]),date.fromisoformat(state["end"])
+            if state["phase"]=="done":
+                # Recheck recent orders and cancellations; catch up in bounded
+                # windows after offline periods. Older partial changes remain
+                # an explicit homologation limitation.
+                start=max(self.pilot_start,min(end,today)-timedelta(days=1))
+                end=min(today,end+timedelta(days=1))
+                next_cursor=json.dumps(dict(store=self.branch,start=start.isoformat(),end=end.isoformat(),
+                    phase="sales",day=start.isoformat(),id=0),sort_keys=True)
+                # Persist the new window atomically, including on restart.
+                with self.store.db:
+                    self.store.db.execute("BEGIN IMMEDIATE")
+                    if self.store.cursor()!=cursor:
+                        raise ValueError("stale_checkpoint")
+                    self.store.db.execute("UPDATE module_scope SET cursor=? WHERE id=1",(next_cursor,))
+                cursor=next_cursor
+        reader=provider.reader_factory(lambda:readonly_transaction(cfg,self.vault,self.scope),self.branch,start,end,allowed)
+        read=sync_once(self.store,reader,allowed,authorized=authorized())
+        return {"state":"cycle_complete","sent":sent,"read":read}
+
+    def run(self,stop:Event,report):
+        try:
+            supervise(self.cycle,stop,report=report,poll=30)
+        finally:
+            if self.store is not None:
+                self.store.close()
