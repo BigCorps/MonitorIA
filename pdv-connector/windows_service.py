@@ -6,7 +6,7 @@ No service installation, privilege escalation, or camera service changes here.
 import ctypes as C
 from ctypes import wintypes as W
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 import sys
 import os
 
@@ -50,9 +50,18 @@ def dispatch(directory):
             return
         status(2,checkpoint=1,wait=10000)
         try:
+            from windows_pipe import serve,resolve_service_sid
+            from windows_provision import handler
+            def provision():
+                try: serve(STOP,handler(private),resolve_service_sid())
+                except Exception: STOP.set()
+            pipe=Thread(target=provision,daemon=True)
+            pipe.start()
             status(4,accepted=0x1|0x4)
             run(private,STOP,lambda _:None)
-            status(1)
+            STOP.set()
+            pipe.join(timeout=6)
+            status(1,exit_code=1064 if pipe.is_alive() else 0)
         except Exception:
             status(1,exit_code=1064)
     table=(Entry*2)(Entry(SERVICE_NAME,service_main),Entry(None,main_cb()))
