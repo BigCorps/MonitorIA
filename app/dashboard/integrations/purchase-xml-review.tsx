@@ -1,10 +1,11 @@
 "use client";
 import {useEffect,useMemo,useState} from "react";
 import {parsePurchaseXml,suggestedFactor,basicCost,type Purchase,type PurchaseLine} from "@/src/pdv-legal/purchase-xml";
+import {suggestFromHistory,type LearnedDecision} from "@/src/pdv-legal/purchase-mappings";
 import type {PurchaseDraft} from "@/src/pdv-legal/purchase-draft";
 type Product={code:string;name:string;ean:string;unit:string};
 type Catalog={branches:{code:string;name:string}[];products:Product[]};
-type Row={line:PurchaseLine;factor:string;productCode:string;approved:boolean};
+type Row={line:PurchaseLine;factor:string;productCode:string;approved:boolean;learned?:boolean};
 type Note={purchase:Purchase;rows:Row[];branchCode:string;revision:number;dirty:boolean;message?:string};
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
@@ -45,7 +46,7 @@ export default function PurchaseXmlReview(){
    fetch("/api/pdv/purchases/drafts",{cache:"no-store"}).then(async res=>{
      if(!res.ok)throw new Error("Histórico indisponível. As notas podem ser conferidas, mas não serão salvas até a liberação do armazenamento.");
      const data=await res.json() as {drafts:PurchaseDraft[]};
-     if(active){setNotes(data.drafts.map(restore));setStorageStatus("Histórico carregado: até 20 notas recentes.");}
+     if(active){setNotes(data.drafts.map(restore));setStorageStatus("Histórico carregado: até 20 notas recentes, com sugestões das conferências salvas.");}
    }).catch(e=>{if(active)setStorageStatus(e instanceof Error?e.message:"Histórico indisponível.");}).finally(()=>{if(active)setLoading(false);});
    return ()=>{active=false;};
  },[]);
@@ -63,6 +64,7 @@ export default function PurchaseXmlReview(){
    setBusy(true);setErrors([]);
    const errors:string[]=[],newNotes:Note[]=[];
    const seen=new Set(notes.map(n=>n.purchase.key));
+   const history:LearnedDecision[]=notes.filter(n=>n.revision>0&&!n.dirty).flatMap(n=>n.rows.filter(r=>r.approved).map(r=>({supplierTaxId:n.purchase.supplierTaxId,line:r.line,productCode:r.productCode,factor:r.factor})));
    try{
      for(const file of Array.from(files).slice(0,20)){
        setProgress("Lendo "+file.name);
@@ -72,7 +74,7 @@ export default function PurchaseXmlReview(){
          if(purchase.recipientTaxId!=="46865793000102")throw new Error("Destinatário ainda não autorizado no piloto.");
          if(seen.has(purchase.key))throw new Error("Nota já presente na conferência.");
          seen.add(purchase.key);
-         newNotes.push({purchase,branchCode:"",revision:0,dirty:true,rows:purchase.lines.map(line=>({line,factor:String(suggestedFactor(line)??""),productCode:"",approved:false}))});
+         newNotes.push({purchase,branchCode:"",revision:0,dirty:true,rows:purchase.lines.map(line=>{const known=suggestFromHistory(purchase,line,history);return {line,factor:known?.factor??String(suggestedFactor(line)??""),productCode:known?.productCode??"",approved:false,learned:!!known};})});
        }catch(e){errors.push(file.name+": "+(e instanceof Error?e.message:"Falha na leitura."));}
      }
      setNotes(old=>[...old,...newNotes]);setErrors(errors);setProgress(newNotes.length+" nota(s) lida(s). Confira os itens.");
@@ -118,7 +120,7 @@ export default function PurchaseXmlReview(){
    return <tr key={l.position} style={{borderTop:"1px solid #dce3e6"}}>
    <td style={{padding:8}}>{l.description}<br/><small>{l.ean||"Sem GTIN"} / {l.taxEan||"—"} · ref. {l.supplierCode}</small></td>
    <td>{l.quantity} {l.unit}<br/>{money(l.gross-l.discount)}</td>
-   <td>{selected?selected.name+" (#"+selected.code+")":r.productCode?"Código "+r.productCode+" — a validar":matches.length===1?"Candidato: "+matches[0]!.name:matches.length>1?"Múltiplos candidatos":catalog?"Sem correspondência por EAN":"Catálogo não consultado"}
+   <td>{r.learned&&<div><small>Associação sugerida pelo histórico — reconfirmar</small></div>}{selected?selected.name+" (#"+selected.code+")":r.productCode?"Código "+r.productCode+" — a validar":matches.length===1?"Candidato: "+matches[0]!.name:matches.length>1?"Múltiplos candidatos":catalog?"Sem correspondência por EAN":"Catálogo não consultado"}
    {!r.productCode&&matches.length===1&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{productCode:matches[0]!.code,approved:false})}>Usar candidato</button>}
    {catalog&&<ProductPicker products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</td>
    <td><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false})} style={{width:85}}/></td>
