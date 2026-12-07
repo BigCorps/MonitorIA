@@ -47,6 +47,12 @@ A consulta de sete dias confirmou dois registros de terminal com sessões distin
 
 syndata_status_probe.sql coleta até 20 pedidos recentes e 20 candidatos a cancelamento nos últimos 30 dias, deduplicados, para verificar flags de pedido, item, pagamento e movimentos. Min/max são apenas diagnóstico (ignoram nulos e não substituem leitura de cada item/pagamento no adaptador). Ausência de cancelamentos na amostra não comprova cobertura. Verificar com a Syndata os estados não observados, estornos, exclusões e atualização tardia; manter casos ambíguos fora de comparação automática. Nenhum CSV real foi versionado.
 
+### Adaptador experimental após validação das amostras
+Os estados VDA HOMOLOG e VENDA SEPD foram conciliados nas amostras com pagamentos realizados, valor recebido menos troco igual ao total e entradas de caixa consistentes. PRECO sem pagamentos ou movimentos é orçamento, não venda. HOMOLOG CANCEL possui data/hora de cancelamento mesmo quando CUPOM_CANCELADO = 0 e pagamentos continuam marcados S; as entradas de caixa desaparecem. Nunca inferir ausência de cancelamento apenas por esses flags. Não versionar amostras reais.
+syndata_adapter.py implementa normalização conservadora desses estados, valida valores com Decimal, horário local America/Sao_Paulo, associação inequívoca ao terminal autorizado e preserva a identidade previamente aceita em cancelamentos completos. Cancelamento sem terminal anterior, estados desconhecidos, divergências monetárias, cancelamento parcial não homologado e frações incompatíveis com o contrato ficam como review. Nenhuma dessas pendências deve ser tratada como perda, pagamento ou venda de outra zona. O serviço deverá persistir e reavaliar os resultados review antes de avançar o checkpoint; essa fila de revisão ainda não existe. As regras observadas não constituem validação oficial de todos os estados da Syndata.
+syndata_queries.py contém consultas parametrizadas de pedidos e cancelamentos por janela e cursor composto, detalhes mínimos de itens, pagamentos e movimentos, além do inventário de terminais. Devem ser executadas na mesma transação de leitura, com conta restrita e sem SQL remoto arbitrário. A estratégia de sobreposição de janelas, recuperação de alterações parciais/tardias, persistência de identidade prévia, validação de planos e índices e execução real ainda precisam ser implementadas/homologadas. Não há loop de sincronização nem envio ao backend. Instalar tzdata no pacote Windows caso necessário para ZoneInfo.
+test_syndata.py contém testes sintéticos de classificação, troco, cancelamento total, associação ambígua, precisão e paginação. Não enviar dados reais nem ativar cobrança ou monitoramento nesta etapa.
+
 ## Núcleo local
 outbox.py normaliza dados mínimos e mantém checkpoint e fila SQLite persistente na mesma transação. Reprocessamento e revisões são separados por hash; confirmação exige a revisão exata e respeita ordem. O serviço futuro deve usar diretório privado do Windows, ACL dedicada, proteção local de segredos (DPAPI/Credential Manager), limites de armazenamento e backoff. Não habilitar sincronização nem persistir dados reais sem implementar esses controles. Nenhum envio HTTP existe ainda.
 
@@ -55,13 +61,13 @@ O código atual src/pdv-legal/monitoring-sales.ts e shared-counter-policy.ts dep
 
 ## Próximas etapas
 1. Informações de conexão recebidas: Firebird 3.0 com porta personalizada. Não persistir endereço, caminho real, conta ou senha do cliente no repositório. Confirmar host, charset, fbclient e permissões no acesso local supervisionado.
-2. Metadados recebidos e mapeamento estrutural candidato registrado. Executar syndata_order_probe.sql com a conta autorizada, em transação somente leitura; validar dados reais, semântica dos estados, dois caixas e cursor de alterações.
-3. Implementar adaptador incremental com cursor composto estável e janela de rechecagem, transações curtas, idempotência e recuperação de revisões tardias; homologar com amostras reais anonimizadas.
+2. Metadados e amostras recebidos; estados principais conciliados e dois terminais identificados. Validação física dos caixas, cancelamentos parciais, índices e alterações tardias durante homologação; não pedir outra coleta manual nesta etapa.
+3. Adaptador de classificação e consultas parametrizadas criados. Integrar ao serviço, implementar checkpoint de janelas, fila durável de revisão, histórico de identidade por venda, idempotência e recuperação de revisões tardias; homologar.
 4. Implementar serviço Windows independente, pareamento, API de ingestão e vínculo de dois caixas/zonas; reaproveitar padrões do Protect sem modificar Agent congelado.
 5. Testar reinício, falhas de conexão, vendas simultâneas e estornos. Só depois compilar, assinar, distribuir e iniciar teste de 24h; não emitir cobrança nem modificar produção nesta fase.
 
 ## Testes de fundação
 cd pdv-connector
-python -m unittest -v test_connector test_control test_pairing
+python -m unittest -v test_connector test_control test_pairing test_syndata
 
 Testes sintéticos não comprovam conexão real ao Firebird. Sem migrations, sem release, sem mudanças de produção.
