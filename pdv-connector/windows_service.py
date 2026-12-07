@@ -51,9 +51,13 @@ def dispatch(directory):
         status(2,checkpoint=1,wait=10000)
         try:
             from windows_pipe import serve,resolve_service_sid
-            from windows_provision import handler
+            from windows_job import run_bounded
+            helper=Path(__file__).with_name("windows_provision_child.py").resolve(strict=True)
+            def handle(payload):
+                result=run_bounded([sys.executable,"-E","-s",str(helper),str(private)],timeout=60,stop=STOP,payload=payload)
+                return b"OK" if result==0 else b"NO"
             def provision():
-                try: serve(STOP,handler(private),resolve_service_sid())
+                try: serve(STOP,handle,resolve_service_sid())
                 except Exception: STOP.set()
             pipe=Thread(target=provision,daemon=True)
             pipe.start()
