@@ -13,7 +13,9 @@ function rows(x:unknown,max:number):Record<string,unknown>[] {
   if(!Array.isArray(x)||x.length>max||x.some(y=>!y||typeof y!=="object"||Array.isArray(y)))throw new Error("invalid_response");
   return x as Record<string,unknown>[];
 }
-export async function GET(){
+export async function GET(req:Request){
+  const branch=new URL(req.url).searchParams.get('branch');
+  if(branch!==null&&!/^[1-9]\d{0,9}$/.test(branch))return reply({error:'invalid_branch'},400);
   const scope=await getPdvPilotAdminScope();
   const e=process.env;
   if(!scope||scope.organizationId!==DREAMS||e.PDV_LEGAL_PILOT_ORGANIZATION_ID!==DREAMS)return reply({error:"forbidden"},403);
@@ -27,7 +29,7 @@ export async function GET(){
     const request:typeof fetch=async(input,init)=>{
       const url=new URL(input instanceof Request?input.url:String(input));
       const method=init?.method??"GET";
-      if(url.origin!==TABLETCLOUD_ORIGIN||!((method==="POST"&&url.pathname==="/token")||(method==="GET"&&["/dataaccess","/filial/get","/produtos/get"].includes(url.pathname))))throw new Error("route_not_allowed");
+      if(url.origin!==TABLETCLOUD_ORIGIN||!((method==="POST"&&url.pathname==="/token")||(method==="GET"&&(["/dataaccess","/filial/get","/produtos/get"].includes(url.pathname)||(branch!==null&&url.pathname==="/tabelapreco/get/"+branch)))))throw new Error("route_not_allowed");
       await new Promise(resolve=>setTimeout(resolve,1100));
       const {data,error}=await admin.rpc("pdv_legal_try_reserve_read_slot",{p_organization_id:DREAMS});
       if(error||data!==true)throw new Error("budget_unavailable");
@@ -46,6 +48,13 @@ export async function GET(){
       return rows(JSON.parse(body),max);
     }
     const branches=(await get("/filial/get",500)).map(r=>({code:code(r.codigo),name:str(r.nome)})).filter(r=>r.code&&r.name);
+    if(branch!==null){
+      if(!branches.some(b=>b.code===branch))return reply({error:"branch_not_authorized"},403);
+      const amount=(x:unknown)=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
+      const prices=(await get("/tabelapreco/get/"+branch,20000)).map(r=>{if(code(r.codFilial)!==branch)throw new Error("branch_mismatch");return {code:code(r.codProduto),cost:amount(r.valorCusto),price:amount(r.valor)};}).filter(r=>r.code);
+      if(new Set(prices.map(p=>p.code)).size!==prices.length)throw new Error("duplicate_price");
+      return reply({branch,prices,readAt:new Date().toISOString()});
+    }
     const products=(await get("/produtos/get",20000)).map(r=>({code:code(r.codigo),name:str(r.descricaoCupom),ean:str(r.codigoEAN,32),unit:str(r.unidade,20)})).filter(r=>r.code&&r.name);
     return reply({branches,products});
   }catch{return reply({error:"catalog_unavailable"},503);}
