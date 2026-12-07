@@ -140,6 +140,7 @@ export function startOperationalStructuralMonitorV103(options: {
     acquireTimeline({
       cameraId: options.camera.id,
       cameraName: options.camera.name,
+      captureSessionId: options.sessionId,
       ffmpegPath: options.ffmpegPath,
       rtspUrl: options.rtspUrl,
       captureIntervalSeconds:

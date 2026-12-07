@@ -172,6 +172,7 @@ export function startCameraEventMonitor(options: {
   const timelinePromise = acquireTimeline({
     cameraId: options.camera.id,
     cameraName: options.camera.name,
+    captureSessionId: options.sessionId,
     ffmpegPath: options.ffmpegPath,
     rtspUrl: options.rtspUrl,
     captureIntervalSeconds: options.camera.captureIntervalSeconds,

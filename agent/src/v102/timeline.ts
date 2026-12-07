@@ -8,6 +8,7 @@ import { sanitizeFfmpegError } from "../ffmpeg.js";
 import { ffmpegRtspTransportArgs } from "../v106/rtsp-transport.js";
 import { resolveFfprobe } from "../discovery/binaries.js";
 import { MOTION_HEIGHT, MOTION_WIDTH } from "../motion.js";
+import { capturePilot, pilotFilter, pilotMotionPixels, RGB_BYTES } from "../inference-pilot/shared-capture.js";
 import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTERVAL_MS } from "../v104/rtsp-continuity.js";
 const MOTION_FRAME_BYTES = MOTION_WIDTH * MOTION_HEIGHT;
 import type { CapturedFrame } from "../types.js";
@@ -156,6 +157,7 @@ export class CameraTimeline {
     ffmpegPath: string;
     rtspUrl: string;
     captureIntervalSeconds: number;
+    captureSessionId?: string | null;
     log: (message: string) => void;
   }) {}
 
@@ -276,6 +278,8 @@ export class CameraTimeline {
     const prefix = `${Date.now()}-%06d.ts`;
     this.integrationSegmentPrefix=prefix.split("%")[0]!;
     const output = path.join(this.directory, prefix);
+    const hybrid = capturePilot(this.options.cameraId, this.options.captureSessionId);
+    const frameSize = hybrid ? RGB_BYTES : MOTION_FRAME_BYTES;
 
     // Um único input RTSP produz dois outputs: raw gray para movimento e
     // segmentos H.264/H.265 originais para a timeline. Não existe filtro fps:
@@ -283,8 +287,8 @@ export class CameraTimeline {
     const args = [
       "-hide_banner", "-loglevel", "warning", ...ffmpegRtspTransportArgs(this.options.rtspUrl), "-i", this.options.rtspUrl,
       "-map", "0:v:0", "-an",
-      "-vf", `scale=${MOTION_WIDTH}:${MOTION_HEIGHT}:force_original_aspect_ratio=decrease,pad=${MOTION_WIDTH}:${MOTION_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,format=gray`,
-      "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
+      "-vf", hybrid ? pilotFilter() : `scale=${MOTION_WIDTH}:${MOTION_HEIGHT}:force_original_aspect_ratio=decrease,pad=${MOTION_WIDTH}:${MOTION_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,format=gray`,
+      "-pix_fmt", hybrid ? "rgb24" : "gray", ...(hybrid ? ["-fps_mode", "passthrough"] : []), "-f", "rawvideo", "pipe:1",
       "-map", "0:v:0", "-an", "-c:v", "copy",
       "-f", "segment", "-segment_time", String(SEGMENT_SECONDS), "-segment_format", "mpegts",
       "-reset_timestamps", "1", "-y", output,
@@ -303,16 +307,18 @@ export class CameraTimeline {
 
     child.stdout?.on("data", (chunk: Buffer) => {
       this.pending = Buffer.concat([this.pending, chunk]);
-      while (this.pending.length >= MOTION_FRAME_BYTES) {
+      while (this.pending.length >= frameSize) {
         if (v104RtspContinuityEnabled()) {
           this.lastFrameAtMs = Date.now();
           // Do not call a stalled decoder healthy merely because its PID
           // stayed alive for twenty seconds. Require actual decoded video.
           this.consecutiveFailures = 0;
         }
-        const frame = Buffer.from(this.pending.subarray(0, MOTION_FRAME_BYTES));
-        this.pending = this.pending.subarray(MOTION_FRAME_BYTES);
+        const original = this.pending.subarray(0, frameSize);
+        this.pending = this.pending.subarray(frameSize);
+        const frame = hybrid ? pilotMotionPixels(original) : Buffer.from(original);
         const sampleAt = Date.now();
+        if (hybrid) hybrid(original, frame, sampleAt, performance.now());
         if(this.integrationSubscribers.size){
           const monotonicMs=performance.now();
           for(const [subscriber,last] of this.integrationSubscribers){
