@@ -73,6 +73,16 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     assert.equal(await ingest({...receipt,totalAmount:"11.00"},2),"accepted");
     assert.equal(await ingest({...receipt,terminalId:"2"},3),"scope_mismatch");
     assert.equal(Number(await q("select count(*) as value from agent_pdv_receipts")),1);
+    const recent=(org:string,camera:string,from="2000-01-01T00:00:00Z",to="2100-01-01T00:00:00Z")=>
+      q("select agent_pdv_recent_sales($1,$2::uuid[],$3,$4) as value",[org,[camera],from,to]);
+    const visible=await recent(id(1),id(5)) as {row:{revision:number};binding:{zone_id:string}}[];
+    assert.equal(visible.length,1);
+    assert.equal(visible[0].row.revision,2);
+    assert.equal(visible[0].binding.zone_id,id(7));
+    assert.deepEqual(await recent(id(11),id(5)),[]);
+    assert.deepEqual(await recent(id(1),id(15)),[]);
+    assert.deepEqual(await recent(id(1),id(5),"2000-01-01T00:00:00Z","2001-01-01T00:00:00Z"),[]);
+    assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_recent_sales(uuid,uuid[],timestamptz,timestamptz)','EXECUTE') as value"),false);
     assert.equal(Number(await q("select count(*) as value from agent_pdv_admin_audit")),3);
     assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_ingest(text,bigint,bigint,jsonb)','EXECUTE') as value"),false);
     assert.equal(Number(await q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),3,true,id(3)])),4);
