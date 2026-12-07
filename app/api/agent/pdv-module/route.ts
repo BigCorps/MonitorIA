@@ -31,6 +31,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("enroll") }).strict(),
   z.object({ action: z.literal("ingest"), configRevision: revision, revision, receipt: Receipt }).strict(),
   z.object({ action: z.literal("control") }).strict(),
+  z.object({ action: z.literal("ready"), configRevision: revision }).strict(),
 ]);
 
 async function body(request: NextRequest) {
@@ -73,6 +74,11 @@ export async function POST(request: NextRequest) {
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!/^mtp_[A-Za-z0-9_-]{43}$/.test(token)) return response({ ok: false }, 401);
     const tokenHash = hash(token);
+    if (input.action === "ready") {
+      const {data,error}=await admin.rpc("agent_pdv_ready",{p_hash:tokenHash,p_revision:input.configRevision});
+      if(error)return response({ok:false},503);
+      return data===true?response({ok:true}):response({ok:false},409);
+    }
     if (input.action === "ingest") {
       const { data, error } = await admin.rpc("agent_pdv_ingest", {
         p_hash: tokenHash, p_config_revision: input.configRevision, p_revision: input.revision, p_receipt: input.receipt,
