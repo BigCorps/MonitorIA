@@ -11,6 +11,6 @@ create table public.pdv_purchase_review_drafts (
  primary key(organization_id,nfe_key)
 );
 alter table public.pdv_purchase_review_drafts enable row level security;
-revoke all on public.pdv_purchase_review_drafts from public, anon, authenticated;
+revoke all on public.pdv_purchase_review_drafts from public, anon, authenticated, service_role;
 grant select,insert,update on public.pdv_purchase_review_drafts to service_role;
 create index pdv_purchase_review_drafts_recent_idx on public.pdv_purchase_review_drafts(organization_id,updated_at desc);
