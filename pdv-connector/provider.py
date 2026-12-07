@@ -10,7 +10,7 @@ class Provider:
     key: str
     engine: str
     revision: str
-    classify: Callable
+    reader_factory: Callable
 
 class Registry:
     def __init__(self, providers):
@@ -32,8 +32,8 @@ class Registry:
         return tuple((p.key, p.engine, p.revision) for p in self._providers.values())
 
 def builtins():
-    from syndata_adapter import map_order
-    return Registry([Provider("syndata", "firebird", "pilot-1", map_order)])
+    from syndata_reader import SyndataReader
+    return Registry([Provider("syndata", "firebird", "pilot-1", SyndataReader)])
 
 @dataclass(frozen=True)
 class Record:
