@@ -15,11 +15,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class ModuleTransport:
     def __init__(self, base_url, credential, *, timeout=10):
         parsed=urlsplit(base_url)
-        if parsed.scheme!="https" or parsed.netloc not in ("monitoria.cam","vip.monitoria.cam") or parsed.path not in ("","/") or parsed.query or parsed.fragment:
+        if parsed.scheme!="https" or parsed.netloc not in ("monitoria.cam","www.monitoria.cam","vip.monitoria.cam") or parsed.path not in ("","/") or parsed.query or parsed.fragment:
             raise ValueError("invalid backend")
         if not isinstance(credential,str) or not re.fullmatch(r"mtp_[A-Za-z0-9_-]{43}",credential):
             raise ValueError("invalid module credential")
-        self.url=base_url.rstrip("/")+"/api/agent/pdv-module"
+        origin="https://www.monitoria.cam" if parsed.hostname=="monitoria.cam" else base_url.rstrip("/")
+        self.url=origin+"/api/agent/pdv-module"
         self.credential=credential
         self.timeout=timeout
         self.opener=urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
