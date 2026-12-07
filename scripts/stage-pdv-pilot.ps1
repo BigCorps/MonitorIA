@@ -44,7 +44,10 @@ $python=Join-Path $dest 'python.exe'
 if((Get-AuthenticodeSignature -LiteralPath $python).Status -ne 'Valid'){throw 'Python executable not signed'}
 # Embedded runtime must include its packaged dependencies and app path. A
 # signed runtime manifest pins the _pth file and all native dependencies.
-$probe="import sys, fdb, firebird.driver; from zoneinfo import ZoneInfo; import windows_service, windows_pipe; assert '.'.join(map(str,sys.version_info[:3])) == '$($entries.pythonVersion)'; ZoneInfo('America/Sao_Paulo')"
+$client=Join-Path $dest "firebird-client\fbclient.dll"
+if(!(Test-Path -LiteralPath $client -PathType Leaf)){throw "Private Firebird client missing"}
+if(Get-ChildItem -LiteralPath $dest -Recurse -File | Where-Object {$_.Name -in @("firebird.exe","fbserver.exe","fbguard.exe","gfix.exe","isql.exe")}){throw "Server/administration tools must not ship in the PDV client"}
+$probe="import sys, fdb, firebird.driver; from zoneinfo import ZoneInfo; import windows_service, windows_pipe; assert '.'.join(map(str,sys.version_info[:3])) == '$($entries.pythonVersion)'; ZoneInfo('America/Sao_Paulo'); from pathlib import Path; from firebird.driver import driver_config; driver_config.fb_client_library.value=str(Path(sys.executable).parent/'firebird-client'/'fbclient.dll')"
 & $python -E -s -c $probe
 if($LASTEXITCODE -ne 0){throw 'Offline runtime import preflight failed'}
 Write-Output 'PDV runtime staged; native service, driver, signing and setup gates remain required'
