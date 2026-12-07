@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { TrialCameraPreview } from "@/app/dashboard/trial/trial-camera-preview";
-import { catalogPlanCode, quoteCandidate, type CandidateCatalog } from "@/src/billing/catalog-v2";
-import { formatBrl } from "@/src/billing/pricing";
+import { catalogPlanCode, type CandidatePlanFeatures } from "@/src/billing/catalog-v2";
 import type { CommercialPlanCode } from "@/src/billing/types";
 import { candidateResume, candidateStage, resumableDraft, type CandidateDraft } from "@/src/onboarding/candidate/contract";
 import type { CameraProductStatus } from "@/src/camera/product-state";
@@ -28,9 +27,9 @@ export type SetupCamera = {
   previewId: string | null; capturedAt: string | null;
 };
 
-export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, signedIn, verified, canConfigure, hasSite, cameras,
+export function SetupJourney({ plans, incomingPlan, incomingQuantity, resume, signedIn, verified, canConfigure, hasSite, cameras,
   cloudAssistant, whatsappUrl }: {
-  catalog: CandidateCatalog; incomingPlan?: CommercialPlanCode; incomingQuantity?: number; resume: boolean;
+  plans: CandidatePlanFeatures[]; incomingPlan?: CommercialPlanCode; incomingQuantity?: number; resume: boolean;
   signedIn: boolean; verified: boolean; canConfigure: boolean; hasSite: boolean; cameras: SetupCamera[]; cloudAssistant: ReactNode;
   whatsappUrl: string;
 }) {
@@ -89,8 +88,7 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
     const plan = connectionChoices[camera.id];
     return plan && plan !== "off" ? [{ cameraId: camera.id, cameraName: camera.name, planCode: plan }] : [];
   });
-  const quote = selected.length > 0 && selected.length <= 999 ? quoteCandidate(catalog, selected) : null;
-  const eligiblePlans = local ? catalog.plans : catalog.plans.filter((plan) => plan.cloudEvidenceDays !== null);
+  const eligiblePlans = local ? plans : plans.filter((plan) => plan.cloudEvidenceDays !== null);
   const next = (stage: CandidateDraft["stage"]) => change({ stage });
 
   if (!loaded) return <main className={styles.page}><p role="status">Carregando sua configuração…</p></main>;
@@ -98,7 +96,7 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
   return <main className={styles.page}>
     <header className={styles.header}><Link href="/">MonitorIA</Link>
       <p>{draft.quantity} {draft.quantity === 1 ? "câmera" : "câmeras"}
-        {draft.plan ? ` · ${catalog.plans.find((plan) => plan.code === draft.plan)?.displayName ?? ""}` : ""}
+        {draft.plan ? ` · ${plans.find((plan) => plan.code === draft.plan)?.displayName ?? ""}` : ""}
         {activeStage !== "quantity" && <button type="button" onClick={() => next("quantity")}>Alterar seleção</button>}</p>
     </header>
     <section className={styles.card} aria-labelledby="setup-step">
@@ -182,8 +180,8 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
           <section><h2>Teste gratuito de 24 horas</h2>
             <p>Escolha uma câmera no teste disponível. Você pode continuar no painel durante o teste.</p>
             <Link href="/dashboard/trial" className={styles.primary}>Escolher a câmera para testar</Link></section>
-          <section><h2>Simular 30 dias de monitoramento</h2>
-            <p>Escolha os planos por câmera. Os valores abaixo são uma simulação do catálogo em preparação.</p>
+          <section><h2>Planejar 30 dias de monitoramento</h2>
+            <p>Escolha os planos por câmera. As condições comerciais serão apresentadas pela equipe antes da contratação.</p>
             {connected.map((camera) => {
               const plan = eligiblePlans.find((entry) => entry.code === connectionChoices[camera.id]);
               return <div key={camera.id} className={styles.cameraChoice}>
@@ -203,7 +201,7 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
                 </select></label>}
               </div>;
             })}
-            <p aria-live="polite">{quote ? `${formatBrl(quote.totalCents)} no período · economia de ${formatBrl(quote.discountCents)}` : "Selecione as câmeras da contratação."}</p>
+            <p aria-live="polite">{selected.length ? `${selected.length} câmera(s) selecionada(s) · valores sob consulta.` : "Selecione as câmeras da contratação."}</p>
             <Link href="/dashboard" className={styles.textButton}>Continuar no painel</Link>
           </section>
         </>}
@@ -217,7 +215,7 @@ export function SetupJourney({ catalog, incomingPlan, incomingQuantity, resume, 
     {stepIndex >= 3 && <aside className={styles.help} aria-label="Ajuda com a instalação">
       <Link href="/contato" target="_blank" rel="noopener noreferrer">Tirar dúvidas</Link>
       <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">Falar com suporte</a>
-      <Link href="/contato" target="_blank" rel="noopener noreferrer">Contratar instalação guiada · {formatBrl(catalog.addOns.guidedInstallationCents)}</Link>
+      <Link href="/contato" target="_blank" rel="noopener noreferrer">Consultar instalação guiada</Link>
     </aside>}
   </main>;
 }
