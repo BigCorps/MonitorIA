@@ -2,6 +2,7 @@ param(
   [Parameter(Mandatory)][ValidateSet("prepare","package")] [string] $Phase,
   [switch] $Windows247Only,
   [switch] $StoreOnly,
+  [switch] $PdvPilot,
   [ValidateSet("1.0.7","1.0.8","1.0.9")] [string] $ReleaseVersion = "1.0.7"
 )
 $ErrorActionPreference = "Stop"
@@ -20,6 +21,9 @@ function Fetch-Pinned([string]$Url,[string]$Destination,[string]$Sha256) {
 
 $is108 = $ReleaseVersion -eq "1.0.8"
 $is109 = $ReleaseVersion -eq "1.0.9"
+if ($PdvPilot -and (!$is109 -or !$Windows247Only -or $StoreOnly)) { throw "PDV pilot requires v109 Windows 24/7 only" }
+$entrypoint = if ($PdvPilot) { "agent/src/index-v109-pdv-module.ts" } else { "agent/src/index-v$($ReleaseVersion.Replace('.','')).ts" }
+$candidateSetup = if ($PdvPilot) { "dist/MonitorIA-Agent-PDV-Pilot-Setup.exe" } else { "dist/MonitorIA-Setup.exe" }
 if ($StoreOnly -and (!$is109 -or $Phase -ne "package" -or $Windows247Only)) { throw "StoreOnly requires the qualified v109 package stage" }
 if ($is108 -and !$Windows247Only) { throw "1.0.8 is Windows 24/7 only" }
 $releaseDigits = $ReleaseVersion.Replace(".", "")
@@ -78,9 +82,9 @@ if ($Phase -eq "prepare") {
   Copy-Item "$work/mediamtx/mediamtx.exe" build/mediamtx.exe
   Copy-Item "$work/mediamtx/LICENSE" build/MEDIAMTX-LICENSE.txt
 
-  bun build "agent/src/index-v$releaseDigits.ts" --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --windows-icon=installer/monitoria.ico --windows-title="MonitorIA Agent" --windows-publisher="BIGCORPS TECNOLOGIA LTA" "--windows-version=$ReleaseVersion" --outfile agent/dist/monitoria-agent.exe
+  bun build $entrypoint --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --windows-icon=installer/monitoria.ico --windows-title="MonitorIA Agent" --windows-publisher="BIGCORPS TECNOLOGIA LTA" "--windows-version=$ReleaseVersion" --outfile agent/dist/monitoria-agent.exe
   ./agent/dist/monitoria-agent.exe self-test
-  ./node_modules/.bin/esbuild.cmd "agent/src/index-v$releaseDigits.ts" --bundle --platform=node --format=esm --target=node22 --outfile=agent/dist/monitoria-agent-node.mjs
+  ./node_modules/.bin/esbuild.cmd $entrypoint --bundle --platform=node --format=esm --target=node22 --outfile=agent/dist/monitoria-agent-node.mjs
   $runtime = (Get-Command node.exe).Source
   Assert-Signed $runtime -Vendor
   Copy-Item $runtime build/monitoria-agent-node.exe
@@ -138,7 +142,9 @@ if (!$Windows247Only) {
 }
 if (!$StoreOnly) {
   $env:MONITORIA_SIGN_CONTEXT = "windows-247"
-  & $iscc "/DSignCommand=1" "/S$signTool" "installer/monitoria-service-v$releaseDigits.iss"
+  if ($PdvPilot -and !(Test-Path "build/pdv-pilot/runtime/firebird-client/fbclient.dll")) { throw "Verified PDV runtime not staged" }
+  $serviceInstaller = if ($PdvPilot) { "installer/monitoria-service-v109-pdv-pilot.iss" } else { "installer/monitoria-service-v$releaseDigits.iss" }
+  & $iscc "/DSignCommand=1" "/S$signTool" $serviceInstaller
 }
 
 function Install-Test([string]$Installer) {
@@ -152,7 +158,7 @@ function Assert-SamePublisher([string]$Previous, [string]$Candidate) {
   $newPublisher = (Get-AuthenticodeSignature $Candidate).SignerCertificate.Subject
   if (!$priorPublisher -or $priorPublisher -ne $newPublisher) { throw "Installer publisher changed from the signed baseline" }
 }
-if (!$StoreOnly) { Assert-SamePublisher $baselineWin "dist/MonitorIA-Setup.exe" }
+if (!$StoreOnly) { Assert-SamePublisher $baselineWin $candidateSetup }
 if (!$Windows247Only) {
   Assert-SamePublisher $baselineStore "dist-store-v103/MonitorIA-Store-Setup.exe"
   Install-Test $baselineStore
@@ -177,7 +183,7 @@ if ($StoreOnly) {
 }
 
 if ($is108) {
-  Install-Test "dist/MonitorIA-Setup.exe"
+  Install-Test $candidateSetup
   $cleanRoot = Join-Path $env:ProgramFiles "MonitorIA"
   $deadline = (Get-Date).AddSeconds(30)
   do {
@@ -272,11 +278,11 @@ Start-Service MonitorIAAgent
 Assert-RunningFixture "1.0.6"
 
 if ($is109) {
-  Assert-SamePublisher $previous108 "dist/MonitorIA-Setup.exe"
+  Assert-SamePublisher $previous108 $candidateSetup
   Install-Test $previous108
   Assert-RunningFixture "1.0.8"
 }
-Install-Test "dist/MonitorIA-Setup.exe"
+Install-Test $candidateSetup
 foreach ($name in @("monitoria-agent.exe","monitoria-dpapi.exe","monitoria-tray.exe","monitoria-service.exe","mediamtx.exe","unins000.exe")) {
   Assert-Signed "$serviceRoot/$name"
 }
@@ -308,10 +314,10 @@ try {
 }
 
 if ($is108) {
-  Assert-SamePublisher $previous107 "dist/MonitorIA-Setup.exe"
+  Assert-SamePublisher $previous107 $candidateSetup
   Install-Test $previous107
   Assert-RunningFixture "1.0.7"
-  Install-Test "dist/MonitorIA-Setup.exe"
+  Install-Test $candidateSetup
   Assert-RunningFixture $ReleaseVersion
   $preserved = Get-Content $config -Raw | ConvertFrom-Json -AsHashtable
   if ($preserved.protectedAgentToken -ne $protectedToken -or
@@ -321,6 +327,7 @@ if ($is108) {
   }
 }
 
+if ($PdvPilot) { & scripts/test-pdv-pilot-installed.ps1 }
 New-Item -Force -ItemType Directory release-windows | Out-Null
-Copy-Item dist/MonitorIA-Setup.exe release-windows/
+Copy-Item $candidateSetup release-windows/
 if (!$Windows247Only) { Copy-Item dist-store-v103/MonitorIA-Store-Setup.exe release-windows/ }
