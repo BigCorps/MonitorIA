@@ -35,7 +35,7 @@ export function parsePurchaseXml(xml: string): Purchase {
     const quantity = decimal(prod,"qCom"), taxQuantity = decimal(prod,"qTrib");
     const gross = decimal(prod,"vProd"), discount = decimal(prod,"vDesc",true);
     if (!(quantity > 0) || !(taxQuantity > 0) || discount > gross) throw new Error("Quantidade ou desconto inválido.");
-    return {position: det.getAttribute("nItem") ?? String(i+1),supplierCode:val(prod,"cProd"),description:val(prod,"xProd"),ean:val(prod,"cEAN"),taxEan:val(prod,"cEANTrib"),unit:val(prod,"uCom").toUpperCase(),taxUnit:val(prod,"uTrib").toUpperCase(),quantity,taxQuantity,gross,discount,freight:decimal(prod,"vFrete",true),insurance:decimal(prod,"vSeg",true),other:decimal(prod,"vOutro",true),ncm:val(prod,"NCM"),cfop:val(prod,"CFOP")};
+    return {position: det.getAttribute("nItem") ?? (val(det,"nItem") || String(i+1)),supplierCode:val(prod,"cProd"),description:val(prod,"xProd"),ean:val(prod,"cEAN"),taxEan:val(prod,"cEANTrib"),unit:val(prod,"uCom").toUpperCase(),taxUnit:val(prod,"uTrib").toUpperCase(),quantity,taxQuantity,gross,discount,freight:decimal(prod,"vFrete",true),insurance:decimal(prod,"vSeg",true),other:decimal(prod,"vOutro",true),ncm:val(prod,"NCM"),cfop:val(prod,"CFOP")};
   });
   if (!lines.length || lines.length > 990 || new Set(lines.map(x=>x.position)).size!==lines.length) throw new Error("Itens ausentes, excedentes ou duplicados.");
   const supplierTaxId = val(emit,"CNPJ"), recipientTaxId = val(dest,"CNPJ");
