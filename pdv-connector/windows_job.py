@@ -9,6 +9,7 @@ import ctypes as C
 from ctypes import wintypes as W
 import os
 import subprocess
+from time import monotonic
 
 class BasicLimits(C.Structure):
     _fields_=[("PerProcessUserTimeLimit",C.c_longlong),
@@ -84,7 +85,7 @@ class Job:
     def __exit__(self,*args):
         self.close()
 
-def run_bounded(command, *, timeout=60, memory_mb=256,cpu_percent=10):
+def run_bounded(command, *, timeout=60, memory_mb=256,cpu_percent=10,stop=None):
     """Called only with a trusted, fixed local command from the service host.
     If the job cannot be applied, the child never receives the start permit.
     Timeout or host exit affects only this PDV child, not camera/ERP processes.
@@ -101,7 +102,20 @@ def run_bounded(command, *, timeout=60, memory_mb=256,cpu_percent=10):
             job.assign(child.pid)
             child.stdin.write(b"1")
             child.stdin.close()
-            return child.wait(timeout=timeout)
+            deadline=monotonic()+timeout
+            while child.poll() is None:
+                if stop is not None and stop.is_set():
+                    job.close()
+                    child.wait(timeout=5)
+                    return 2
+                remaining=deadline-monotonic()
+                if remaining<=0:
+                    raise subprocess.TimeoutExpired(command,timeout)
+                try:
+                    return child.wait(timeout=min(0.5,remaining))
+                except subprocess.TimeoutExpired:
+                    continue
+            return child.returncode
         except BaseException:
             job.close()
             if child.poll() is None:
