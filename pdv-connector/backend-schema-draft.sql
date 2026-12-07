@@ -178,4 +178,38 @@ returns jsonb language sql stable security invoker set search_path='' as $$
 $$;
 revoke all on function public.agent_pdv_control(text) from public,anon,authenticated;
 grant execute on function public.agent_pdv_control(text) to service_role;
+create table public.agent_pdv_admin_audit (
+ id uuid primary key default gen_random_uuid(),
+ module_id uuid not null references public.agent_pdv_modules(id) on delete restrict,
+ actor_id uuid not null,
+ action text not null check(action in ('pause','resume')),
+ revision bigint not null,
+ created_at timestamptz not null default now()
+);
+alter table public.agent_pdv_admin_audit enable row level security;
+revoke all on public.agent_pdv_admin_audit from public,anon,authenticated;
+grant select,insert on public.agent_pdv_admin_audit to service_role;
+create function public.agent_pdv_set_paused(p_module uuid,p_org uuid,p_site uuid,
+ p_expected_revision bigint,p_paused boolean,p_actor uuid)
+returns bigint language plpgsql security invoker set search_path='' as $$
+declare m public.agent_pdv_modules%rowtype;
+begin
+ select * into m from public.agent_pdv_modules where id=p_module and organization_id=p_org
+   and site_id=p_site for update;
+ if not found or m.revision<>p_expected_revision or p_paused is null or p_actor is null then
+   raise exception 'invalid_module_action';
+ end if;
+ if not p_paused and (not m.enabled or m.config is null or m.token_hash is null or
+    public.agent_pdv_control(m.token_hash) is null) then
+   raise exception 'module_not_ready';
+ end if;
+ if m.paused=p_paused then return m.revision; end if;
+ update public.agent_pdv_modules set paused=p_paused,revision=revision+1,updated_at=now()
+ where id=m.id returning revision into m.revision;
+ insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
+ values(m.id,p_actor,case when p_paused then 'pause' else 'resume' end,m.revision);
+ return m.revision;
+end $$;
+revoke all on function public.agent_pdv_set_paused(uuid,uuid,uuid,bigint,boolean,uuid) from public,anon,authenticated;
+grant execute on function public.agent_pdv_set_paused(uuid,uuid,uuid,bigint,boolean,uuid) to service_role;
 commit;
