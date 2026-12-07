@@ -7,9 +7,10 @@ import json
 from provider import Page, Record
 from syndata_queries import page, details, terminal_inventory
 from syndata_adapter import map_order
+from pilot_policy import eligible_order, activation
 
 class SyndataReader:
-    def __init__(self, transaction, store, start, end, allowed_terminals):
+    def __init__(self, transaction, store, start, end, allowed_terminals, *, activated_at=None):
         if type(store) is not int or store<=0:
             raise ValueError("invalid store")
         if type(start) is not date or type(end) is not date or not 0<=(end-start).days<=31:
@@ -18,6 +19,7 @@ class SyndataReader:
         self.store=store
         self.start,self.end=start,end
         self.allowed=set(allowed_terminals)
+        self.activated_at=activation(activated_at) if activated_at is not None else None
 
     def read(self, cursor):
         # Cursor includes the window and store so it cannot silently be reused
@@ -55,5 +57,11 @@ class SyndataReader:
 
     def classify(self,record,previous):
         d=record.data
+        if self.activated_at is not None:
+            decision=eligible_order(d["order"],previous,self.activated_at)
+            if decision=="ignore":
+                return {"state":"ignored","reason":"before_pilot"}
+            if decision=="review":
+                return {"state":"review","reason":"sale_time_uncertain"}
         return map_order(d["order"],d["items"],d["payments"],d["movements"],
                          d["inventory"],self.allowed,previous)
