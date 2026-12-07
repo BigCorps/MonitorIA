@@ -83,8 +83,8 @@ export function profileCalibration(frozen: unknown, camera: string, frames: z.in
   const confirmed = manualOverrides.safeParse(manual);
   const lines = confirmed.success && confirmed.data.profileVersion===entry.data.profileVersion &&
     sizes.has(confirmed.data.width+"x"+confirmed.data.height) && sizes.size===1 ? confirmed.data.lines : [];
-  if ((!lines.length && zones.some(item => item.type === "entry" || item.type === "exit")) ||
-      (manual && !lines.length)) flags.add("line_review");
+  if (!lines.length && zones.some(item => item.type === "entry" || item.type === "exit"))
+    flags.add("line_review");
   if (zones.some(item => item.type === "service")) flags.add("threshold_review");
   const usable = zones.filter(item => item.type !== "ignore" && item.polygon.length <= 24 && item.polygon.length >= 3);
   if (usable.length > 16 || zones.some(item => item.type !== "ignore" && !usable.includes(item))) flags.add("polygon_review");
