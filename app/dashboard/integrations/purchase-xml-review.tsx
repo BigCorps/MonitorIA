@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useMemo,useState} from "react";
+import styles from "./purchase-import.module.css";
 import {parsePurchaseXml,suggestedFactor,basicCost,type Purchase,type PurchaseLine} from "@/src/pdv-legal/purchase-xml";
 import {suggestFromHistory,type LearnedDecision} from "@/src/pdv-legal/purchase-mappings";
 import type {PurchaseDraft} from "@/src/pdv-legal/purchase-draft";
@@ -23,8 +24,8 @@ function ProductPicker({products,selected,onSelect,disabled}:{products:Product[]
  const [query,setQuery]=useState("");
  const [open,setOpen]=useState(false);
  const found=useMemo(()=>{const q=normalize(query);if(!q)return [];return products.filter(p=>normalize(p.name).includes(q)||p.ean.includes(q)||p.code===q).slice(0,12);},[products,query]);
- return <div style={{minWidth:210}}><button type="button" disabled={disabled} onClick={()=>setOpen(!open)}>{selected?"Alterar associação":"Associar produto"}</button>
- {open&&<div style={{display:"grid",gap:4,paddingTop:6}}>
+ return <div className={styles.picker}><button type="button" disabled={disabled} onClick={()=>setOpen(!open)}>{selected?"Alterar associação":"Associar produto"}</button>
+ {open&&<div className={styles.picker}>
  <input aria-label="Buscar produto por nome ou código" placeholder="Nome, EAN ou código" value={query} onChange={e=>setQuery(e.target.value)}/>
  {found.map(p=><button type="button" key={p.code} disabled={disabled} onClick={()=>{onSelect(p.code);setOpen(false);setQuery("");}}>{p.name} · {p.code} · {p.unit}</button>)}
  {query&&!found.length&&<small>Nenhum produto encontrado.</small>}
@@ -111,42 +112,46 @@ export default function PurchaseXmlReview(){
    }catch(e){setNotes(old=>old.map(x=>x.purchase.key!==n.purchase.key?x:{...x,message:e instanceof Error?e.message:"Falha ao salvar."}));}finally{setBusy(false);}
  }
  const total=notes.reduce((a,n)=>a+n.rows.length,0),approved=notes.reduce((a,n)=>a+n.rows.filter(r=>r.approved).length,0);
- return <section style={{display:"grid",gap:16,maxWidth:"100%"}}>
- <h2>Notas de compra (XML) — revisão piloto</h2>
- <p>Envie suas notas, confira os produtos e salve as decisões. Este módulo não altera produtos, preços ou estoques do PDV Legal. São salvos os dados interpretados e as decisões, não o XML original.</p>
- <p role="status">{loading?"Carregando histórico...":storageStatus}</p>
- <button type="button" onClick={loadCatalog} disabled={busy||catalogStatus.startsWith("Consultando")}>Consultar filiais e catálogo</button>
- <p role="status">{catalogStatus}</p>
- <label>Selecione até 20 XMLs (2 MB por arquivo)<input type="file" accept=".xml,text/xml,application/xml" multiple disabled={busy||loading} onChange={e=>{void upload(e.target.files);e.target.value="";}}/></label>
- <p role="status">{progress} · {notes.length} notas · {total} itens · {approved} conferidos</p>
- {errors.map((e,i)=><p key={i} role="alert">{e}</p>)}
- {notes.map(n=><article key={n.purchase.key} style={{border:"1px solid #ccd5da",borderRadius:12,padding:16,overflowX:"auto"}}>
- <h3>{n.purchase.supplier} — NF-e {n.purchase.number}</h3>
- <p>Destinatário: {n.purchase.recipientTaxId} · Chave: {n.purchase.key}</p>
+ return <section className={styles.panel} aria-label="Importações de notas de compra">
+ <div className={styles.card}>
+ <div className={styles.heading}><div><h2>Notas de compra (XML)</h2><p>Importe, confira e salve os produtos de suas notas fiscais.</p></div><span className={styles.badge}>Somente conferência</span></div>
+ <div className={styles.stats}>{[{n:"Notas",v:notes.length},{n:"Itens",v:total},{n:"Conferidos",v:approved}].map(x=><div key={x.n} className={styles.stat}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+ <div className={styles.actions}><button type="button" onClick={loadCatalog} disabled={busy||catalogStatus.startsWith("Consultando")}>{catalog?"Atualizar catálogo":"Consultar filiais e catálogo"}</button>
+ <label className={styles.upload} aria-disabled={busy||loading}>Importar XMLs<input type="file" accept=".xml,text/xml,application/xml" multiple disabled={busy||loading} onChange={e=>{void upload(e.target.files);e.target.value="";}}/></label></div>
+ {catalogStatus&&<p className={styles.status} role="status">{catalogStatus}</p>}
+ <small>Até 20 arquivos por envio, de até 2 MB cada.</small>
+ <small role="status">{loading?"Carregando histórico...":storageStatus}</small>
+ {progress&&<p className={styles.status} role="status">{progress}</p>}
+ {errors.map((e,i)=><p key={i} className={styles.error} role="alert">{e}</p>)}
+ </div>
+ {!notes.length&&!loading&&<div className={styles.empty}>Nenhuma nota importada. Selecione seus XMLs para começar.</div>}
+ {notes.map(n=><article key={n.purchase.key} className={styles.note}>
+ <div className={styles.heading}><h3>{n.purchase.supplier} — NF-e {n.purchase.number}</h3><span className={styles.badge}>{n.dirty?"Em revisão":"Salva"}</span></div>
+ <small>Destinatário: {n.purchase.recipientTaxId} · Chave: {n.purchase.key}</small>
  <p>{n.dirty?"Alterações não salvas":"Conferência salva"} · revisão {n.revision||"nova"}</p>
- <label>Filial de conferência (não movimenta estoque)<select disabled={busy||!catalog} value={n.branchCode} onChange={e=>chooseBranch(n.purchase.key,e.target.value)}><option value="">Selecione</option>{n.branchCode&&!catalog?.branches.some(b=>b.code===n.branchCode)&&<option value={n.branchCode}>{n.branchCode} (a validar)</option>}{catalog?.branches.map(b=><option key={b.code} value={b.code}>{b.name} ({b.code})</option>)}</select></label>
+ <label className={styles.field}>Filial de conferência (não movimenta estoque)<select disabled={busy||!catalog} value={n.branchCode} onChange={e=>chooseBranch(n.purchase.key,e.target.value)}><option value="">Selecione</option>{n.branchCode&&!catalog?.branches.some(b=>b.code===n.branchCode)&&<option value={n.branchCode}>{n.branchCode} (a validar)</option>}{catalog?.branches.map(b=><option key={b.code} value={b.code}>{b.name} ({b.code})</option>)}</select></label>
  {n.branchCode&&<div><button type="button" disabled={busy||!catalog?.branches.some(b=>b.code===n.branchCode)||priceStatus[n.branchCode]==="Consultando..."} onClick={()=>void loadPrices(n.branchCode)}>Consultar custos e preços da filial</button> <small role="status">{priceStatus[n.branchCode]} {priceTables[n.branchCode]&&" · "+new Date(priceTables[n.branchCode]!.readAt).toLocaleString("pt-BR")}</small></div>}
- <table style={{width:"100%",borderCollapse:"collapse",minWidth:1100}}><thead><tr>{["Produto / EAN","Compra","Associação PDV","Fator sugerido/editável","Quantidade","Custo PDV","Custo XML básico","Venda atual","Conferido"].map(h=><th key={h} style={{textAlign:"left",padding:8}}>{h}</th>)}</tr></thead><tbody>
+ <div className={styles.tableWrap}><table className={styles.table}><thead><tr>{["Produto / EAN","Compra","Associação PDV","Fator sugerido/editável","Quantidade","Custo PDV","Custo XML básico","Venda atual","Conferido"].map(h=><th key={h} style={{textAlign:"left",padding:8}}>{h}</th>)}</tr></thead><tbody>
  {n.rows.map(r=>{
    const l=r.line,factor=Number(r.factor),valid=r.factor!==""&&Number.isFinite(factor)&&factor>0&&factor<=10000;
    const matches=candidates(l,catalog),selected=productIndex.get(r.productCode);
    const current=priceTables[n.branchCode]?.prices[r.productCode];
    const canApprove=valid&&!!selected&&!!catalog?.branches.some(b=>b.code===n.branchCode);
-   return <tr key={l.position} style={{borderTop:"1px solid #dce3e6"}}>
-   <td style={{padding:8}}>{l.description}<br/><small>{l.ean||"Sem GTIN"} / {l.taxEan||"—"} · ref. {l.supplierCode}</small></td>
-   <td>{l.quantity} {l.unit}<br/>{money(l.gross-l.discount)}</td>
-   <td>{r.learned&&<div><small>Associação sugerida pelo histórico — reconfirmar</small></div>}{selected?selected.name+" (#"+selected.code+")":r.productCode?"Código "+r.productCode+" — a validar":matches.length===1?"Candidato: "+matches[0]!.name:matches.length>1?"Múltiplos candidatos":catalog?"Sem correspondência por EAN":"Catálogo não consultado"}
+   return <tr key={l.position}>
+   <td data-label="Produto">{l.description}<br/><small>{l.ean||"Sem GTIN"} / {l.taxEan||"—"} · ref. {l.supplierCode}</small></td>
+   <td data-label="Compra">{l.quantity} {l.unit}<br/>{money(l.gross-l.discount)}</td>
+   <td data-label="Associação PDV"><div>{r.learned&&<div><small>Associação sugerida pelo histórico — reconfirmar</small></div>}{selected?selected.name+" (#"+selected.code+")":r.productCode?"Código "+r.productCode+" — a validar":matches.length===1?"Candidato: "+matches[0]!.name:matches.length>1?"Múltiplos candidatos":catalog?"Sem correspondência por EAN":"Catálogo não consultado"}
    {!r.productCode&&matches.length===1&&<button type="button" disabled={busy} onClick={()=>change(n.purchase.key,l.position,{productCode:matches[0]!.code,approved:false})}>Usar candidato</button>}
-   {catalog&&<ProductPicker products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</td>
-   <td><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false})} style={{width:85}}/></td>
-   <td>{valid?l.quantity*factor:"Pendente"}</td><td>{money(current?.cost??null)}</td><td>{money(valid?basicCost(l,factor):null)}</td><td>{money(current?.price??null)}</td>
-   <td><input aria-label={"Conferir "+l.description} type="checkbox" checked={r.approved} disabled={busy||(!canApprove&&!r.approved)} onChange={e=>change(n.purchase.key,l.position,{approved:e.target.checked&&canApprove})}/></td>
+   {catalog&&<ProductPicker products={catalog.products} selected={r.productCode} disabled={busy} onSelect={productCode=>change(n.purchase.key,l.position,{productCode,approved:false})}/>}</div></td>
+   <td data-label="Fator"><input aria-label={"Fator de "+l.description} type="number" min="0.0001" max="10000" step="any" value={r.factor} disabled={busy} onChange={e=>change(n.purchase.key,l.position,{factor:e.target.value,approved:false})}/></td>
+   <td data-label="Quantidade">{valid?l.quantity*factor:"Pendente"}</td><td data-label="Custo PDV">{money(current?.cost??null)}</td><td data-label="Custo XML">{money(valid?basicCost(l,factor):null)}</td><td data-label="Venda atual">{money(current?.price??null)}</td>
+   <td data-label="Conferido"><input aria-label={"Conferir "+l.description} type="checkbox" checked={r.approved} disabled={busy||(!canApprove&&!r.approved)} onChange={e=>change(n.purchase.key,l.position,{approved:e.target.checked&&canApprove})}/></td>
    </tr>;
  })}
- </tbody></table>
- <button type="button" disabled={busy||loading||!n.dirty} onClick={()=>void save(n)}>Salvar conferência</button>
+ </tbody></table></div>
+ <button className={styles.primary} type="button" disabled={busy||loading||!n.dirty} onClick={()=>void save(n)}>Salvar conferência</button>
  {n.message&&<p role="status">{n.message}</p>}
  </article>)}
- <p>Todos os fatores precisam de confirmação. Custo básico inclui desconto, frete, seguro e outras despesas informadas no item; não representa custo fiscal definitivo. O protocolo é conferido estruturalmente, sem validação de assinatura ou cancelamento na SEFAZ.</p>
+ <details className={styles.notice}><summary>Sobre a conferência e o cálculo de custos</summary><p>Nenhuma alteração é enviada ao PDV Legal. Os dados interpretados são salvos, não o XML original. Confirme todos os fatores. O custo básico inclui desconto, frete, seguro e outras despesas informadas no item; não é o custo fiscal definitivo. O protocolo é conferido estruturalmente, sem validação de assinatura ou cancelamento na SEFAZ.</p></details>
  </section>;
 }
