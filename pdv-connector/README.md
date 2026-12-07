@@ -1,20 +1,32 @@
-# MonitorIA PDV Connector — Syndata (fundação experimental)
+# MonitorIA Agent PDV — módulo multi-fornecedor (fundação experimental)
 
 Escopo: Bom Preço, uma câmera, dois caixas, 24h de teste somente após validação ponta a ponta. Não é um instalador comercial nem uma integração ativa.
 
+## Arquitetura aprovada: Agent modular, primeira integração Syndata
+
+Um instalador e um pareamento quando câmera e PDV estão no mesmo computador. O módulo PDV funciona em processo separado, desativado por padrão, com identidade de serviço, fila, limites de recursos e ciclo de atualização independentes. Habilitação remota só após autorização do estabelecimento. Quando o banco está em outro computador, manter distribuição independente e pareamento dedicado como alternativa. Não criar um Agent diferente para cada ERP. Não incorporar Protect nesta entrega.
+
+O Agent host já pareado deverá solicitar ao backend uma credencial específica para o módulo PDV, vinculada à instalação, organização e estabelecimento, sem repetir o código para o cliente. agent_enrollment.py define a fronteira local de delegação e rejeita retorno de outro estabelecimento. A API de delegação, autorização efetiva, vault Windows e integração ao instalador ainda não existem. Não copiar o token da câmera para o processo PDV; validar revogação, renovação e recuperação. Não alterar o Agent congelado nem distribuir atualização antes de homologação. O fluxo dedicado de pairing.py permanece apenas para instalação independente.
+
+provider.py oferece registro estático de leitores por fornecedor, motor e revisão; somente Syndata/Firebird está habilitada. Um futuro ERP exige adaptador próprio, esquema e regras de vendas homologados, além de configuração específica validada no control.py e backend. Não carregar código, SQL ou plugins arbitrários vindos do painel. A seleção de fornecedor deve ser explícita e autorizada. SQL Server, MySQL, PostgreSQL e SQLite são possibilidades, não suportes disponíveis.
+
+module_runtime.py implementa armazenamento comum por fornecedor/loja: checkpoint, histórico de última versão, fila de entrega ordenada e fila de revisão atômicos. Repetição idêntica não gera outra revisão; alterações A→B→A têm revisões distintas. O payload inclui origem explícita; o servidor deverá derivar o escopo e verificar a origem autorizada. O arquivo SQLite deve ser separado por identidade de instalação, fornecedor e loja, protegido por ACL; retenção e reconciliação após reinstalação ainda precisam ser implementadas. Não usar a fila experimental anterior na mesma instância. syndata_reader.py integra as consultas existentes ao contrato comum, com páginas limitadas e fases de vendas/cancelamentos. Um leitor exige uma fábrica de transações somente leitura e um agendador de janelas/revisões ainda não implementados. A sessão de caixa histórica não é comprovada por cadastro atual: restringir início ao piloto autorizado e manter associação histórica validada. Não avançar automaticamente de uma janela concluída sem persistir o plano de rechecagem; reviews devem ser reconsultados e não tratados como perdas.
+
+Para proteger o caixa: uma instância do módulo, uma transação curta por vez, limitar lotes/tempo/CPU/memória, backoff após falha, sem processamento de imagem, IA ou GPU no módulo. Medir uso do computador e latência do Firebird com o Agent em execução. A implementação atual não impõe limites de processo Windows nem valida desempenho real; são requisitos da homologação.
+
 ## Experiência obrigatória da versão 1.0.0: somente código
 
-O cliente instala o conector, abre a tela de vinculação e informa somente um código descartável gerado no painel da MonitorIA. Após vincular, exibir "Conta vinculada — aguardando configuração pela equipe da MonitorIA". A instalação não começa a ler vendas automaticamente. Não pedir IP, porta, usuário Firebird, senha, tabelas ou caixas na experiência normal.
+No modo integrado o cliente instala e pareia o Agent uma única vez; o módulo recebe sua vinculação autorizada do host. No modo independente, o cliente instala o conector, abre a tela de vinculação e informa somente um código descartável gerado no painel da MonitorIA. Após vincular, exibir "Conta vinculada — aguardando configuração pela equipe da MonitorIA". A instalação não começa a ler vendas automaticamente. Não pedir IP, porta, usuário Firebird, senha, tabelas ou caixas na experiência normal.
 
 A equipe autorizada configura a integração pelo painel interno: estabelecimento, fornecedor, endereço local, alias, versão/driver, frequência, dois terminais e respectivas zonas de uma câmera. O cliente vê estados simples, não informações técnicas. Internamente: diagnóstico de conexão e última venda/último envio, fila pendente, pausa/retomada, reinício controlado e atualização assinada. Não oferecer terminal remoto, SQL arbitrário nem execução genérica de comandos. Reinício e atualização precisam de ações específicas autenticadas, auditadas e idempotentes; ainda não implementados.
 
-O código de pareamento PDV deve ser separado do código Agent de câmera, de uso único, validade curta, escopo organização/local e limite de tentativas; emissão exclusiva por administrador autorizado. O backend deriva escopo do código consumido atomicamente, não de dados enviados pelo cliente. Token específico do conector, revogável, hash no servidor; vault Windows protegido (DPAPI/Credential Manager e ACL de serviço), sem token ou senha em logs. Implementar recuperação idempotente caso a resposta de pareamento seja perdida. Não reutilizar diretamente consume_agent_pairing_code.
+No modo independente, o código de pareamento PDV deve ser separado do código Agent de câmera, de uso único, validade curta, escopo organização/local e limite de tentativas; emissão exclusiva por administrador autorizado. O backend deriva escopo do código consumido atomicamente, não de dados enviados pelo cliente. Token específico do conector, revogável, hash no servidor; vault Windows protegido (DPAPI/Credential Manager e ACL de serviço), sem token ou senha em logs. Implementar recuperação idempotente caso a resposta de pareamento seja perdida. Não reutilizar diretamente consume_agent_pairing_code.
 
 As credenciais Firebird entram uma única vez por técnico autorizado, no próprio computador (por exemplo, AnyDesk), em interface restrita. Não inserir senha em chat, dashboard, tabela de configuração ou comandos. Para eliminar o acesso remoto inicial em uma versão posterior, implementar provisionamento cifrado ponta a ponta para a chave da instalação, com auditoria, expiração, rotação e sem capacidade de recuperar o segredo do painel. Até homologar esse mecanismo, a configuração inicial da senha permanece local; o cliente não precisa digitá-la se o técnico realizar o procedimento.
 
 control.py e pairing.py são a fundação local executável do contrato (transporte e vault injetados, ainda sem implementação real). Configuração com revisão monotônica e escopo fixo, autorização de curta duração, pausa e falha fechada; lista estrita de campos, host local, um máximo de dois terminais e uma câmera no piloto. Não aceita SQL, senhas ou comandos livres. A configuração precisa ser persistida atomicamente antes dos efeitos, e o servidor deve validar propriedade da câmera/zona/terminal. Na falta de autorização renovada, suspender novas leituras; manter fila pendente local e retomar após reconexão autorizada. Status "ready" não equivale a conexão testada nem vendas sincronizadas.
 
-Pendências: API dedicada de pareamento e controle, persistência segura, transporte autenticado, UI Windows, painel interno, heartbeat/diagnóstico, ingestão e adaptador Syndata. Não expor nem ativar rotas em produção nesta fase. Não iniciar as 24h até validar câmera e vendas dos dois caixas.
+Pendências: API de delegação do Agent, API dedicada de pareamento independente e controle, persistência segura, transporte autenticado, UI Windows, painel interno, heartbeat/diagnóstico, ingestão e adaptador Syndata. Não expor nem ativar rotas em produção nesta fase. Não iniciar as 24h até validar câmera e vendas dos dois caixas.
 
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta configurada do Firebird à internet nem copiar o FDB em produção.
@@ -63,11 +75,11 @@ O código atual src/pdv-legal/monitoring-sales.ts e shared-counter-policy.ts dep
 1. Informações de conexão recebidas: Firebird 3.0 com porta personalizada. Não persistir endereço, caminho real, conta ou senha do cliente no repositório. Confirmar host, charset, fbclient e permissões no acesso local supervisionado.
 2. Metadados e amostras recebidos; estados principais conciliados e dois terminais identificados. Validação física dos caixas, cancelamentos parciais, índices e alterações tardias durante homologação; não pedir outra coleta manual nesta etapa.
 3. Adaptador de classificação e consultas parametrizadas criados. Integrar ao serviço, implementar checkpoint de janelas, fila durável de revisão, histórico de identidade por venda, idempotência e recuperação de revisões tardias; homologar.
-4. Implementar serviço Windows independente, pareamento, API de ingestão e vínculo de dois caixas/zonas; reaproveitar padrões do Protect sem modificar Agent congelado.
+4. Implementar processo Windows opcional, delegação segura a partir do Agent pareado, API de ingestão, painel e vínculo de dois caixas/zonas; integrar a distribuição somente em build piloto controlado, preservando o Agent atual.
 5. Testar reinício, falhas de conexão, vendas simultâneas e estornos. Só depois compilar, assinar, distribuir e iniciar teste de 24h; não emitir cobrança nem modificar produção nesta fase.
 
 ## Testes de fundação
 cd pdv-connector
-python -m unittest -v test_connector test_control test_pairing test_syndata
+python -m unittest -v test_connector test_control test_pairing test_syndata test_module
 
 Testes sintéticos não comprovam conexão real ao Firebird. Sem migrations, sem release, sem mudanças de produção.
