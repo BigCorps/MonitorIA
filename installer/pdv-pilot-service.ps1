@@ -40,16 +40,45 @@ if($existing){
   & $wrapper install
   if($LASTEXITCODE -ne 0){throw ('PDV WinSW install failed: '+$LASTEXITCODE)}
   try{
-    $info=New-Object System.Diagnostics.ProcessStartInfo
-    $info.FileName="$env:SystemRoot\System32\sc.exe"
-    $info.Arguments='config MonitorIAPdvPilot obj= "NT SERVICE\MonitorIAPdvPilot" password= "" start= disabled'
-    $info.UseShellExecute=$false
-    $info.CreateNoWindow=$true
-    $process=[System.Diagnostics.Process]::Start($info)
-    try{
-      $process.WaitForExit()
-      if($process.ExitCode -ne 0){throw ('PDV SCM account configuration failed: '+$process.ExitCode)}
-    }finally{$process.Dispose()}
+    # A virtual account requires a NULL password pointer, not an empty
+    # password string. Keep the already installed WinSW image and all other
+    # configuration intact. Change only account and start type.
+    if(-not ('MonitorIAPdvServiceConfig' -as [type])){
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MonitorIAPdvServiceConfig {
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern IntPtr OpenSCManagerW(string machine, string database, uint access);
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern IntPtr OpenServiceW(IntPtr scm, string name, uint access);
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ChangeServiceConfigW(IntPtr service, uint type, uint start,
+        uint error, IntPtr image, IntPtr group, IntPtr tag, IntPtr dependencies,
+        string account, IntPtr password, IntPtr display);
+    [DllImport("advapi32.dll", SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+    public static int Configure() {
+        IntPtr scm = OpenSCManagerW(null, null, 1);
+        if (scm == IntPtr.Zero) return Marshal.GetLastWin32Error();
+        try {
+            IntPtr service = OpenServiceW(scm, "MonitorIAPdvPilot", 2);
+            if (service == IntPtr.Zero) return Marshal.GetLastWin32Error();
+            try {
+                bool ok = ChangeServiceConfigW(service, 0xffffffffU, 4, 0xffffffffU,
+                    IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+                    @"NT SERVICE\MonitorIAPdvPilot", IntPtr.Zero, IntPtr.Zero);
+                return ok ? 0 : Marshal.GetLastWin32Error();
+            } finally { CloseServiceHandle(service); }
+        } finally { CloseServiceHandle(scm); }
+    }
+}
+'@
+    }
+    $result=[MonitorIAPdvServiceConfig]::Configure()
+    if($result -ne 0){throw ('PDV SCM virtual account configuration failed: '+$result)}
     $created=Get-CimInstance Win32_Service -Filter "Name='$service'"
     if(!$created -or $created.StartName -ne $account -or $created.State -ne 'Stopped' -or $created.StartMode -ne 'Disabled'){
       throw 'PDV service identity or initial state mismatch'
