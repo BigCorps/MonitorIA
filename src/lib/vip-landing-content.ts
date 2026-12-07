@@ -237,3 +237,41 @@ export const vipFaq = [
 ] as const;
 
 // Pix e cartão são opções da proposta, que continua assistida.
+
+
+/** Candidate copy is preview-only; the production contract remains unchanged. */
+export function vipCommercialCopyEnabled(env: Record<string, string | undefined> = process.env) {
+  return env.VERCEL_ENV === "preview" && env.MONITORIA_COMMERCIAL_PREVIEW_ENABLED === "1";
+}
+
+export function vipCommercialLandingCopy(candidate: boolean) {
+  if (!candidate) return {
+    hero: vipHero, proof: vipProof, profiles: vipSolutionProfiles, faq: vipFaq,
+    solutionIntro: "Desenvolvemos uma proposta de acordo com a estrutura, os objetivos e as necessidades da sua empresa. Todas as câmeras VIP trabalham no modo Detalhado.",
+    minimumCameras: 10,
+    contactProof: "A partir de 10 câmeras",
+    websiteDescription: "Inteligência operacional para grandes empresas, empresas de segurança e projetos científicos com 10 ou mais câmeras.",
+  };
+  return {
+    hero: { ...vipHero, note: "Atendimento prioritário · Operações em escala, parceiros e projetos com integração" },
+    proof: [
+      { value: "Projetos especiais", label: "Avaliação individual de operações em escala e integrações." },
+      { value: "Por câmera", label: "Recursos dimensionados conforme a necessidade de cada ambiente." },
+      vipProof[2], vipProof[3],
+    ],
+    profiles: [
+      vipSolutionProfiles[0],
+      { ...vipSolutionProfiles[1], summary: "Inteligência centralizada para diferentes locais e avaliação de integrações com sistemas compatíveis." },
+      { ...vipSolutionProfiles[2], badge: "Alta escala e parcerias", summary: "Centrais de monitoramento, parceiros e projetos especiais com acompanhamento prioritário." },
+    ],
+    faq: vipFaq.map((item, index) => index === 0 ? {
+      ...item, a: "Para operações em escala, parceiros e projetos com integrações ou necessidades especiais. A equipe avalia cada cenário individualmente.",
+    } : index === 1 ? {
+      ...item, a: "O VIP oferece atendimento prioritário e avaliação especializada de projetos, integrações e implantação. Os recursos e as modalidades de cada câmera serão definidos na proposta, após a homologação comercial.",
+    } : item),
+    solutionIntro: "Avaliação individual para operações em escala, parceiros e projetos com integração. Os recursos de cada câmera serão definidos na proposta.",
+    minimumCameras: 1,
+    contactProof: "Projetos avaliados individualmente",
+    websiteDescription: "Inteligência operacional para operações em escala, parceiros e projetos com integração e acompanhamento prioritário.",
+  };
+}

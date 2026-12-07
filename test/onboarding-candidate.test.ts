@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftLifetimeMs, resumableDraft } from "../src/onboarding/candidate/contract";
+import { draftLifetimeMs, resumableDraft, candidateCommercialChoice } from "../src/onboarding/candidate/contract";
 import { candidateOnboardingEnabled } from "../src/onboarding/candidate/flag";
 
 const draft = {
@@ -74,4 +74,12 @@ test("staged trial contract accepts legacy rows and protects the seven-day windo
   } finally {
     await db.close();
   }
+});
+
+test("landing suggestion is respected but explicit camera choice wins", () => {
+  assert.equal(candidateCommercialChoice(undefined, "standard", true), "standard");
+  assert.equal(candidateCommercialChoice("off", "standard", true), "off");
+  assert.equal(candidateCommercialChoice(undefined, "basic", false), "off");
+  assert.equal(candidateCommercialChoice("intensive", "basic", false), "intensive");
+  assert.equal(candidateCommercialChoice(undefined, undefined, true), "off");
 });

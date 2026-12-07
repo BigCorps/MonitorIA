@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { vipConfig } from "@/src/vip/config";
-import { vipHero, vipProof, vipQuoteUrl } from "@/src/lib/vip-landing-content";
+import { vipCommercialCopyEnabled, vipCommercialLandingCopy, vipQuoteUrl } from "@/src/lib/vip-landing-content";
 import { SceneHero } from "@/src/components/landing/scenes";
 import styles from "@/src/components/landing/landing.module.css";
 import vip from "@/app/vip/landing/vip-landing.module.css";
@@ -27,7 +27,7 @@ export function VipLandingHeader() {
     <header className={`${styles.header} ${styles.container}`}>
       <VipBrand />
 
-      <nav className={styles.nav} aria-label="Navegaçãa MonitorIA VIP">
+      <nav className={styles.nav} aria-label="Navegação da MonitorIA VIP">
         <Link href="#como-funciona">Como funciona</Link>
         <Link href="#inteligencia">Inteligência</Link>
         <Link href="#planos">Soluções</Link>
@@ -76,6 +76,7 @@ function VipMedia({
 }
 
 export function VipHero() {
+  const { hero: vipHero, proof: vipProof } = vipCommercialLandingCopy(vipCommercialCopyEnabled());
   return (
     <section className={`${styles.hero} ${styles.container} ${vip.vipHero}`}>
       <div className={`${styles.heroGrid} ${styles.recede} ${styles.heroAlignedGrid} ${vip.vipHeroGrid}`}>
