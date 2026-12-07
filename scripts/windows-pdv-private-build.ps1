@@ -41,8 +41,8 @@ try {
         node --import tsx --test test/agent-windows-dvr-channels.test.ts test/agent-onvif-incomplete-dvr-channels.test.ts test/discovery-visual-dedupe.test.ts test/agent-0106-auto-discovery.test.ts test/agent-0106-jortan-discovery.test.ts test/agent-0106-windows-legacy-auto.test.ts test/robustness-gate2-discovery.test.ts
       }
       "prepare" {
-        $script:stage = "pdv-runtime"
-        & $pwsh -NoProfile -NonInteractive -File "./scripts/assemble-pdv-runtime.ps1"
+        $script:stage = "pdv-runtime-staged"
+        if (!(Test-Path -LiteralPath "build/pdv-pilot/runtime/firebird-client/fbclient.dll" -PathType Leaf)) { throw "Private Firebird client missing" }
         $script:stage = 'compile-agent'
         & $pwsh -NoProfile -NonInteractive -File $campaign prepare -Windows247Only -ReleaseVersion 1.0.9 -PdvPilot
       }
