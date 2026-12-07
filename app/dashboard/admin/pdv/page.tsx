@@ -4,6 +4,7 @@ import { AdminShell, RelativeTime } from "../admin-shell";
 import styles from "../admin.module.css";
 import { setPdvPaused, provisionPdv, configurePdv } from "./actions";
 import Link from "next/link";
+import {projectModuleSale} from "@/src/lib/pdv-module-sales";
 
 export const dynamic="force-dynamic";
 export const metadata={title:"Integrações de vendas | Admin MonitorIA"};
@@ -13,7 +14,7 @@ const messages:Record<string,string>={
   invalid:"Solicitação inválida.",disabled:"Piloto desativado.",unavailable:"Integração indisponível.",
 };
 
-export default async function Page({searchParams}:{searchParams:Promise<{result?:string; module?:string}>}) {
+export default async function Page({searchParams}:{searchParams:Promise<{result?:string; module?:string; sales?:string}>}) {
   const user=await requireInternalOperator();
   const query=await searchParams;
   const enabled=process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true";
@@ -21,6 +22,12 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
   const result=admin?await admin.from("agent_pdv_modules")
     .select("id,organization_id,site_id,provider,branch_code,enabled,paused,revision,updated_at,activated_at,ready_revision,ready_at")
     .order("updated_at",{ascending:false}).limit(100):null;
+  const salesModule=result?.data?.find(m=>m.id===query.sales);
+  const [receiptRows,saleBindings]=salesModule&&admin?await Promise.all([
+    admin.from("agent_pdv_receipts").select("module_id,sale_id,terminal_id,revision,receipt").eq("module_id",salesModule.id).order("received_at",{ascending:false}).limit(50),
+    admin.from("agent_pdv_terminals").select("module_id,terminal_id,camera_id,zone_id").eq("module_id",salesModule.id),
+  ]):[null,null];
+  const sales=salesModule&&!receiptRows?.error&&!saleBindings?.error?(receiptRows?.data??[]).flatMap(row=>{const sale=projectModuleSale(salesModule,row,saleBindings?.data??[]);return sale?[sale]:[]}):[];
   const selected=result?.data?.find(m=>m.id===query.module&&m.provider==="syndata"&&m.paused);
   const detail=selected&&admin?await admin.from("agent_pdv_modules").select("config,activated_at,revision")
     .eq("id",selected.id).maybeSingle():null;
@@ -58,7 +65,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
            <td>{m.provider==="syndata"?"Syndata":m.provider}<small>Loja: {m.branch_code}</small></td>
            <td>{!m.enabled?"Desabilitada":m.paused?"Pausada":"Autorizada"}<small>Revisão {m.revision}</small>{m.paused&&!m.activated_at&&<small>{m.ready_revision===m.revision&&m.ready_at&&Date.now()-Date.parse(m.ready_at)<900000?"Leitura local verificada":"Aguardando verificação local"}</small>}</td>
            <td><RelativeTime value={m.updated_at}/></td>
-           <td>{m.enabled&&m.paused&&<Link href={"/dashboard/admin/pdv?module="+m.id}>Configurar</Link>}{m.enabled&&<form action={setPdvPaused}>
+           <td><Link href={"/dashboard/admin/pdv?sales="+m.id}>Vendas recebidas</Link>{m.enabled&&m.paused&&<Link href={"/dashboard/admin/pdv?module="+m.id}>Configurar</Link>}{m.enabled&&<form action={setPdvPaused}>
              <input type="hidden" name="moduleId" value={m.id}/>
              <input type="hidden" name="revision" value={m.revision}/>
              <input type="hidden" name="operation" value={m.paused?"resume":"pause"}/>
@@ -67,6 +74,18 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
          </tr>)}</tbody>
        </table></div>}
     </section>
+    {salesModule&&<section className={styles.panel}>
+      <div className={styles.panelHeader}><div><h2>Últimos registros de vendas recebidos</h2>
+        <p>Até 50 registros por ordem de recebimento ou revisão. Dados do sistema de vendas; evidência visual ainda não verificada.</p></div></div>
+      {receiptRows?.error||saleBindings?.error?<p>Não foi possível consultar os registros.</p>:!sales.length?<p>Nenhum registro válido recebido.</p>:
+      <div className={styles.tableWrap}><table className={styles.table}>
+      <thead><tr><th>Horário da venda</th><th>Caixa</th><th>Itens registrados</th><th>Valor</th><th>Situação</th></tr></thead>
+      <tbody>{sales.map(s=><tr key={s.key}><td>{new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"}).format(new Date(s.receivedAt))}</td>
+        <td>{s.terminalId}</td><td>{s.registeredUnits}</td>
+        <td>{s.totalAmount===null?"Não informado":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(s.totalAmount))}</td>
+        <td>{s.isReversed?"Cancelada":"Recebida"}<small>Evidência não verificada</small></td></tr>)}</tbody>
+      </table></div>}
+    </section>}
     {enabled&&<section className={styles.panel}>
       <div className={styles.panelHeader}><div><h2>Autorizar nova instalação</h2>
         <p>Use uma instalação Windows previamente pareada e autorizada pelo cliente. O módulo começará pausado.</p></div></div>
