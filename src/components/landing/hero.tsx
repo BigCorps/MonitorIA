@@ -77,10 +77,9 @@ export function LandingHeader({ homeAnchors = false }: { homeAnchors?: boolean }
         <Link className={`${styles.btn} ${styles.btnPrimary} ${playStoreStyles.headerLogin}`} href="/dashboard">
           Entrar
         </Link>
-        <a className={playStoreStyles.vipShortcut} href={vipConfig.url}
-          aria-label="Conhecer a MonitorIA VIP" title="MonitorIA VIP">
-          VIP
-        </a>
+        {process.env.MONITORIA_SHOW_PUBLIC_VIP_SHORTCUT === "1" &&
+          <a className={playStoreStyles.vipShortcut} href={vipConfig.url}
+            aria-label="Conhecer a MonitorIA VIP" title="MonitorIA VIP">VIP</a>}
       </div>
     </header>
   );
