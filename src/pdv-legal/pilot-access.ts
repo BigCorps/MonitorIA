@@ -28,3 +28,20 @@ export async function getPdvPilotStatus(organizationId: string, userId: string) 
   if (error) return "schema_pending" as const;
   return data ? "configured" as const : "ready_for_configuration" as const;
 }
+
+/** Purchase pilot is independent of the camera binding; paused is the existing valid
+ * connection status used by the production TabletCloud worker. */
+export async function getPdvPurchaseScope(){
+  const scope=await getPdvPilotAdminScope();
+  const e=process.env;
+  if(!scope||scope.organizationId!=="551ce365-83ed-40b4-9b28-574e0adb228f"||
+    e.PDV_LEGAL_PILOT_ORGANIZATION_ID!==scope.organizationId||
+    e.PDV_PURCHASE_CATALOG_READ_ENABLED!=="true"||
+    e.PDV_LEGAL_API_PROVIDER!=="tabletcloud"||
+    e.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||
+    !e.PDV_LEGAL_CREDENTIALS_KEY_B64||!e.PDV_LEGAL_INTEGRATION_USERNAME||!e.PDV_LEGAL_INTEGRATION_PASSWORD)return null;
+  const {data,error}=await createAdminClient().from("pdv_legal_connections").select("id,status")
+    .eq("organization_id",scope.organizationId).not("credential_ciphertext","is",null).neq("credential_ciphertext","").maybeSingle();
+  if(error||!data?.id||data.status!=="paused")return null;
+  return scope;
+}
