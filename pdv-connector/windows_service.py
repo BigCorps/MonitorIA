@@ -54,14 +54,14 @@ def dispatch(directory):
             from windows_job import run_bounded
             helper=Path(__file__).with_name("windows_provision_child.py").resolve(strict=True)
             cycle_lock=Lock()
-            def handle(payload):
+            def handle_handoff(payload):
                 if not cycle_lock.acquire(timeout=2):return b"NO"
                 try:
                     result=run_bounded([sys.executable,"-E","-s",str(helper),str(private)],timeout=60,stop=STOP,payload=payload)
                     return b"OK" if result==0 else b"NO"
                 finally:cycle_lock.release()
             def provision():
-                try: serve(STOP,handle,resolve_service_sid())
+                try: serve(STOP,handle_handoff,resolve_service_sid())
                 except Exception: STOP.set()
             pipe=Thread(target=provision,daemon=True)
             pipe.start()
