@@ -7,6 +7,7 @@ CREATE TABLE public.monitoria_partner_principals (
     approved_at timestamptz NOT NULL DEFAULT now(),
     revoked_at timestamptz
 );
+CREATE UNIQUE INDEX monitoria_partner_principals_active_membership ON public.monitoria_partner_principals(membership_id) WHERE revoked_at IS NULL;
 CREATE TABLE public.monitoria_partner_agreements (
     membership_id uuid NOT NULL REFERENCES public.partner_memberships(id),
     starts_at date NOT NULL,
@@ -53,7 +54,7 @@ REVOKE ALL ON public.monitoria_partner_principals, public.monitoria_partner_agre
   public.monitoria_partner_refund_entries, public.monitoria_partner_business_rollups FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.monitoria_partner_principals, public.monitoria_partner_agreements, public.monitoria_partner_payment_entries,
   public.monitoria_partner_refund_entries, public.monitoria_partner_business_rollups TO service_role;
-GRANT INSERT ON public.monitoria_partner_agreements, public.monitoria_partner_payment_entries, public.monitoria_partner_refund_entries TO service_role;
+GRANT INSERT ON public.monitoria_partner_principals, public.monitoria_partner_agreements, public.monitoria_partner_payment_entries, public.monitoria_partner_refund_entries TO service_role;
 GRANT UPDATE (refunded_cents, state, payout_id, paid_cents) ON public.monitoria_partner_payment_entries TO service_role;
 
 CREATE FUNCTION public.monitoria_partner_link(p_slug text) RETURNS text
@@ -81,12 +82,47 @@ BEGIN
 END;
 $$;
 
+-- Only the trusted MonitorIA owner endpoint may call these administrative functions.
+CREATE FUNCTION public.monitoria_partner_admin_list() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $
+SELECT coalesce(jsonb_agg(jsonb_build_object('membershipId',q.id,'companyName',q.company_name,'slug',q.slug,
+ 'linkedUser',q.monitoria_user,'currentRate',q.current_rate) ORDER BY q.company_name,q.id),'[]'::jsonb)
+FROM (
+ SELECT m.id, partner.company_name,l.slug,principal.monitoria_user,
+   (SELECT a.basis_points FROM public.monitoria_partner_agreements a WHERE a.membership_id=m.id
+     AND a.starts_at<=(now() AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY a.starts_at DESC LIMIT 1) AS current_rate
+ FROM public.partner_memberships m JOIN public.partner_programs p ON p.id=m.program_id
+ JOIN public.partners partner ON partner.id=m.partner_id
+ JOIN public.partner_links l ON (l.membership_id,l.program_id)=(m.id,p.id) AND l.status='active'
+ LEFT JOIN public.monitoria_partner_principals principal ON principal.membership_id=m.id AND principal.revoked_at IS NULL
+ WHERE p.product='monitoria_vip' AND p.status='active' AND m.status='active'
+ ORDER BY partner.company_name,m.id LIMIT 200
+) q;
+$;
+
+CREATE FUNCTION public.monitoria_approve_partner_principal(p_membership uuid,p_monitoria_user uuid,p_actor uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+BEGIN
+ IF p_monitoria_user IS NULL OR p_actor IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.partner_memberships m JOIN public.partner_programs p ON p.id=m.program_id
+    JOIN public.partner_links l ON (l.membership_id,l.program_id)=(m.id,p.id)
+    WHERE m.id=p_membership AND m.status='active' AND p.product='monitoria_vip'
+      AND p.status='active' AND l.status='active'
+ ) THEN RETURN false; END IF;
+ INSERT INTO public.monitoria_partner_principals(monitoria_user,membership_id,approved_by)
+ VALUES(p_monitoria_user,p_membership,p_actor) ON CONFLICT DO NOTHING;
+ RETURN EXISTS(SELECT 1 FROM public.monitoria_partner_principals
+  WHERE monitoria_user=p_monitoria_user AND membership_id=p_membership AND revoked_at IS NULL);
+END;
+$;
+
 CREATE FUNCTION public.monitoria_set_partner_agreement(p_membership uuid,p_actor uuid,p_basis_points integer,p_starts_at date,p_reason text)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM public.partner_memberships m JOIN public.partner_programs p ON p.id=m.program_id
         WHERE m.id=p_membership AND m.status='active' AND p.product='monitoria_vip' AND p.status='active'
+        AND EXISTS(SELECT 1 FROM public.monitoria_partner_principals principal WHERE principal.membership_id=m.id AND principal.revoked_at IS NULL)
     ) OR p_starts_at < (now() AT TIME ZONE 'America/Sao_Paulo')::date THEN
         RAISE EXCEPTION 'partner_agreement_scope' USING ERRCODE='22023';
     END IF;
@@ -176,10 +212,13 @@ SELECT jsonb_build_object(
     'refundDebits',coalesce(sum(greatest(paid_cents-amount,0)) FILTER (WHERE state='paid'),0)) FROM payments),
   'payments',(SELECT coalesce(jsonb_agg(jsonb_build_object('type',kind,'amountCents',coalesce(paid_cents,amount),'refundDebitCents',greatest(coalesce(paid_cents,amount)-amount,0),'status',state,'receivedAt',received_at) ORDER BY received_at DESC),'[]')
     FROM (SELECT * FROM payments ORDER BY received_at DESC LIMIT 50) last),
-  'agreements',(SELECT coalesce(jsonb_agg(jsonb_build_object('agreedAt',agreed_at,'effectiveAt',starts_at::timestamptz,'basisPoints',basis_points) ORDER BY starts_at DESC),'[]') FROM agreements)
+  'agreements',(SELECT coalesce(jsonb_agg(jsonb_build_object('agreedAt',agreed_at,'effectiveAt',starts_at::timestamp AT TIME ZONE 'America/Sao_Paulo','basisPoints',basis_points) ORDER BY starts_at DESC),'[]') FROM agreements)
 )
 FROM member m LEFT JOIN public.monitoria_partner_business_rollups b ON b.membership_id=m.id;
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.monitoria_partner_admin_list(), public.monitoria_approve_partner_principal(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.monitoria_partner_admin_list(), public.monitoria_approve_partner_principal(uuid,uuid,uuid) TO service_role;
 
 REVOKE EXECUTE ON FUNCTION public.monitoria_partner_link(text), public.monitoria_partner_dashboard(uuid), public.monitoria_capture_partner_referral(text,uuid,uuid),
  public.monitoria_set_partner_agreement(uuid,uuid,integer,date,text),
