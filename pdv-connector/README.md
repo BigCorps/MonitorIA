@@ -98,6 +98,14 @@ src/lib/pdv-module-sales.ts projeta recibos normalizados em registros mínimos c
 
 A nova execução de contrato foi solicitada no SHA 7f0dc1ed075208ef810dda02326af882d066f821. Permanecem pendentes a ligação automática do bridge ao runtime piloto, recuperação de enrollment, distribuição de dependências fixadas, compilação e homologação nativa Windows, migração autorizada e teste real no cliente. Não houve alteração de produção.
 
+## Vinculação automática e vendas no painel de acontecimentos
+
+Execução 47872916742 concluída com sucesso (Python, PostgreSQL, projeção de vendas, TypeScript). A variante index-v109-pdv-module.ts preserva o runtime de câmera 1.0.9 e acrescenta hook de enrollment somente no serviço Windows 24/7. O hook aguarda prova de instalação, configuração e runtime local, não interrompe câmeras em falhas, repete em cinco minutos, e verifica que o pareamento não mudou antes do handoff. O instalador precisa iniciar o serviço PDV após autorização técnica; nenhum entrypoint oficial foi alterado. O módulo recebe apenas credencial própria, reproduzível para retry com HMAC separado por domínio e escopo/ID do módulo. RPC recusa tentativa de trocar hash ou módulo. Rotação do segredo, revogação, troca de organização/instalação e recuperação de identidade local divergente ainda exigem procedimento explícito; não reutilizar esta credencial como token de câmera.
+
+A página de acontecimentos usa loader exclusivamente servidor, sob flag piloto, com organização autenticada e câmeras selecionadas, período e máximo de 50 registros recentes (limite explícito). O SQL usa horário da venda tipado, separado do horário de ingestão. O painel não suprime eventos normais de câmera, não mistura recibos com PDV Legal, não gera links/contagens fiscais falsas e não afirma associação visual. A seção piloto aparece na primeira página sem filtros incompatíveis, em organização sem PDV Legal conectado. A integração com clipes, busca e paginação completa, evidência de zona e relatórios continuam pendentes; não prometer conciliação visual. A view interna de vendas por recebimento/revisão permanece disponível. Nova execução de contratos no commit 066a3f8fb0bb80f204693ee5b128152f820f5bad.
+
+Próximo marco: preparar runtime Windows com dependências verificadas, workflow manual de compilação do novo entrypoint e instalação do serviço, validar em runner Windows antes da assinatura, e habilitar apenas mediante autorização do backend e preflight. Nenhuma migration ou publicação realizada.
+
 ## Diagnóstico local assistido
 - Confirmar com a Syndata versão do servidor, arquitetura do cliente Firebird, charset, permissões SELECT exclusivas e autorização de acesso. Não usar SYSDBA. Não abrir a porta configurada do Firebird à internet nem copiar o FDB em produção.
 - Credenciais ficam no computador do estabelecimento. Não enviar senha por chat, logs, argumentos de linha de comando ou GitHub.
