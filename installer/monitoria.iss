@@ -506,6 +506,19 @@ begin
       'Verifique a internet e tente novamente.';
 end;
 
+#ifdef PdvPilotBuild
+function PdvPilotRegister(): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{app}\pdv\pdv-pilot-service.ps1') + '" -Action Register',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Log('PDV service registration success: ' + IntToStr(Ord(Result)));
+end;
+#endif
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
@@ -525,7 +538,20 @@ begin
 #endif
 #endif
 
+#ifdef PdvPilotBuild
+  { Register the separate sales service in the same existing post-install
+    sequence, before starting the camera service. No independent event
+    handler or ambiguous event ordering. }
+  if not PdvPilotRegister() then
+    RaiseException('Falha ao preparar o serviço de integração de vendas.');
+#endif
+
   ServicoPronto := IniciarServico();
+#ifdef PdvPilotBuild
+  Log('Camera service start success: ' + IntToStr(Ord(ServicoPronto)));
+  if not ServicoPronto then
+    RaiseException('Falha ao iniciar o serviço de câmeras da MonitorIA.');
+#endif
 
   if ServicoPronto then
     Exit;
