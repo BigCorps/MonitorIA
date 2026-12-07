@@ -132,10 +132,9 @@ export async function claimHybrid(admin: SupabaseClient, digest: string) {
     sessionId:row.capture_session_id, startedAt:row.started_at,endedAt:row.ended_at,requestId:localRequestId(row.id) };
   if (claim.evidenceMode==="shared_capture") {
     const framingConfirmed = manualOverrides.safeParse(approvedCalibration);
-    const sameAspect = manifest.every(frame => frame.width && frame.height && frame.width*9===frame.height*16);
-    const hasReference = sameAspect || (framingConfirmed.success && framingConfirmed.data.width===640 &&
+    const hasReference = framingConfirmed.success && framingConfirmed.data.width===640 &&
       framingConfirmed.data.height===360 &&
-      framingConfirmed.data.profileVersion===(row.analysis_context as {profileVersion?:number}|null)?.profileVersion);
+      framingConfirmed.data.profileVersion===(row.analysis_context as {profileVersion?:number}|null)?.profileVersion;
     const colorManifest = manifest.map(frame=>({...frame,width:hasReference ? 640 : null,height:hasReference ? 360 : null}));
     return { ...envelope, calibration:profileCalibration(row.analysis_context,row.camera_id,colorManifest,approvedCalibration),
       clock:"agent_receipt_time" };
