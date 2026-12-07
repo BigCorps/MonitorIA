@@ -45,13 +45,25 @@ export function pilotMotionPixels(color: Buffer) {
 export function capturePilot(cameraId: string, sessionId: string | null | undefined) {
   const config = configuration;
   if (!sessionId || !uuid.test(sessionId) || !config?.cameras.has(cameraId)) return null;
-  const generation = randomUUID();
+  let generation = randomUUID();
+  let previousWall: number | undefined;
+  let previousClock = 0;
   let lastGray: Buffer | undefined;
   let lastSample = -Infinity;
   let boostUntil = 0;
   let sequence = 0;
   let sending = false;
   return (bytes: Buffer, gray: Buffer, capturedAt: number, clock: number) => {
+    if (previousWall !== undefined && (capturedAt < previousWall ||
+        Math.abs((capturedAt - previousWall) - (clock - previousClock)) > 3000)) {
+      generation = randomUUID();
+      sequence = 0;
+      lastGray = undefined;
+      lastSample = -Infinity;
+      boostUntil = 0;
+    }
+    previousWall = capturedAt;
+    previousClock = clock;
     if (lastGray) {
       let changed = 0;
       for (let i = 0; i < gray.length; i += 4) {
