@@ -159,6 +159,7 @@ returns jsonb language sql stable security invoker set search_path='' as $$
  select jsonb_build_object(
    'scope',jsonb_build_object('connectorId',m.id,'organizationId',m.organization_id,'siteId',m.site_id),
    'revision',m.revision,'paused',m.paused or m.config is null,
+   'pilot',jsonb_build_object('branchCode',m.branch_code,'activatedAt',m.activated_at),
    'config',case when m.config is null then null else jsonb_build_object(
      'provider',m.provider,'host',m.config->'host','port',m.config->'port',
      'database',m.config->'database','driver',m.config->'driver','charset',m.config->'charset',
