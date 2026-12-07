@@ -27,7 +27,7 @@ jobs:
           node --import tsx --test test/inference-agent-shared-capture.test.ts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force pilot-artifact | Out-Null
-          bun build agent/src/index-inference-pilot.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-windows-x64-baseline --outfile pilot-artifact/monitoria-agent-inference-pilot.exe
+          bun build agent/src/index-inference-pilot.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile pilot-artifact/monitoria-agent-inference-pilot.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & pilot-artifact/monitoria-agent-inference-pilot.exe self-test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
