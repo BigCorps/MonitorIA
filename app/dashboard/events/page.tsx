@@ -32,6 +32,7 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
+import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
@@ -197,6 +198,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(pdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&(page===1||directJump)}:{
       countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
   }):{connected:false,sales:[]};
+  const localPdv=page===1&&!eventScopeOnly&&!pdv.connected&&pdvReview==="all"&&pdvFiscal==="all"&&!pdvTerminal
+    ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id),from:fromIso,to:toIso})
+    :{sales:[],limited:false};
   const pdvCameras=new Set(pdv.cameraIds??[]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
   const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
@@ -552,6 +556,19 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
+        {localPdv.sales.length>0&&<section className={styles.card} aria-label="Vendas recebidas do sistema de vendas">
+          <div className={styles.cardBody}>
+            <h2>Vendas recebidas do sistema de vendas</h2>
+            <p>{localPdv.limited?"Até 50 registros mais recentes no período. ":"Registros recebidos no período. "}As imagens e a contagem visual ainda não foram associadas a estas vendas.</p>
+            <div style={{display:"grid",gap:10}}>
+              {localPdv.sales.map(s=><div key={s.key} style={{borderTop:"1px solid var(--dashboard-border,#dbe5e9)",paddingTop:10}}>
+                <strong>{s.isReversed?"Venda cancelada":"Venda registrada"} · Caixa {s.terminalId}</strong>
+                <p>{eligibleCameras.find(c=>c.id===s.cameraId)?.name??"Câmera"} · {chartClock(s.receivedAt)} · {s.registeredUnits} itens registrados · {s.totalAmount===null?"Valor não informado":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(s.totalAmount))}</p>
+                <small>Evidência visual não verificada</small>
+              </div>)}
+            </div>
+          </div>
+        </section>}
         {rankUnavailable?<p role="status" className={styles.resultNote}>Não foi possível localizar esta página com segurança. Volte à primeira página ou tente novamente.</p>:null}
         {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
