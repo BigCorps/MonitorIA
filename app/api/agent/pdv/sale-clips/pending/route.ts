@@ -151,7 +151,7 @@ export async function GET(request:NextRequest){
     .in("camera_id",validIds).in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
     .gte("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
-    .order(pdvAndroid?"requested_end_at":"requested_start_at",{ascending:!pdvAndroid}).limit(8);
+    .order(pdvAndroid||local.length>0?"requested_end_at":"requested_start_at",{ascending:!(pdvAndroid||local.length>0)}).limit(8);
   if(pending.error||!pending.data)return unavailable();
   const isAuthorized=(item:typeof pending.data[number])=>item.local_module_id?localGrantMatches(local,item):authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
   // Old pre-restart parts are a separate, throttled recovery class.
