@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {interpretStoredSale,describePublishedCounterReview} from "../src/pdv-legal/supplementary-review";
+import {interpretStoredSale,describePublishedCounterReview,summarizeSyndataStoredCounts} from "../src/pdv-legal/supplementary-review";
 const base={videoReady:true,registeredUnits:1,hasItemCancellation:false,cancelledUnits:0,possibleItems:null};
 const part={status:"ready",analysis_state:"analyzed",analysis_probable_items:0,analysis_counter_visible_items:null,analysis_uncertain_tracks:1,analysis_movements:["Produto possivelmente observado sobre o balcão"],analysis_summary:"Nas imagens amostradas, a IA sugeriu uma possível trajetória de garrafa ou lata, na qual o objeto permaneceu visível. Há limitações como oclusões e ângulo da câmera. Objetos não comerciais observados e excluídos da contagem: celular."};
 test("stored uncertain bottle trajectory gives context but no inferred count",()=>{
@@ -40,4 +40,25 @@ test("second count describes independently corroborated groups and never sums fr
  assert.equal(describePublishedCounterReview(3,[a,{...b,confidence:.7}]),undefined);
  assert.equal(describePublishedCounterReview(3,[a,{...b,groups:[{kind:"packaged_item",count:2}]}]),undefined);
  assert.equal(describePublishedCounterReview(3,[a,{...b,offsetMs:1200}]),undefined);
+});
+
+
+test("Syndata zero is inconclusive, not a zero sale count; independent review is not fabricated",()=>{
+ const counts=summarizeSyndataStoredCounts({parts:[{...part,part_index:0,part_count:1}],videoReady:true,publishedCounts:[]});
+ assert.match(counts.first,/Inconclusiva/);
+ assert.equal(counts.second,"Sem resultado publicado");
+ assert.equal(counts.partial,false);
+});
+test("Syndata incomplete multipart analysis never sums or promotes a local count to a receipt total",()=>{
+ const counts=summarizeSyndataStoredCounts({parts:[{...part,part_index:0,part_count:2,analysis_state:"inconclusive",analysis_probable_items:null},{...part,part_index:1,part_count:2,analysis_probable_items:2}],videoReady:true,publishedCounts:[]});
+ assert.match(counts.first,/2 possíveis produtos em um trecho/);
+ assert.match(counts.first,/não é o total da venda/);
+ assert.equal(counts.partial,true);
+ assert.equal(counts.second,"Sem resultado publicado");
+});
+test("Syndata published second count is separate and never summed across parts",()=>{
+ const counts=summarizeSyndataStoredCounts({parts:[{...part,part_index:0,part_count:2,analysis_probable_items:1},{...part,part_index:1,part_count:2,analysis_probable_items:2}],videoReady:true,publishedCounts:[3,3]});
+ assert.match(counts.first,/2 possíveis produtos/);
+ assert.match(counts.second,/3 possíveis produtos simultaneamente/);
+ assert.equal(counts.partial,false);
 });
