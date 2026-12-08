@@ -32,6 +32,8 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
+import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
+import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
 import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
@@ -556,19 +558,51 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>
 
-        {localPdv.sales.length>0&&<section className={styles.card} aria-label="Vendas recebidas do sistema de vendas">
-          <div className={styles.cardBody}>
-            <h2>Vendas recebidas do sistema de vendas</h2>
-            <p>{localPdv.limited?"Até 50 registros mais recentes no período. ":"Registros recebidos no período. "}As imagens e a contagem visual ainda não foram associadas a estas vendas.</p>
-            <div style={{display:"grid",gap:10}}>
-              {localPdv.sales.map(s=><div key={s.key} style={{borderTop:"1px solid var(--dashboard-border,#dbe5e9)",paddingTop:10}}>
-                <strong>{s.isReversed?"Venda cancelada":"Venda registrada"} · Caixa {s.terminalId}</strong>
-                <p>{eligibleCameras.find(c=>c.id===s.cameraId)?.name??"Câmera"} · {chartClock(s.receivedAt)} · {s.registeredUnits} itens registrados · {s.totalAmount===null?"Valor não informado":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(s.totalAmount))}</p>
-                <small>Evidência visual não verificada</small>
-              </div>)}
+        {localPdv.sales.length>0&&(
+          <section className={styles.list} aria-label="Vendas registradas no PDV">
+            <div className={styles.resultHeading}>
+              <div>
+                <span>VENDAS · INTEGRAÇÃO PDV</span>
+                <h2>{localPdv.sales.length} {localPdv.sales.length===1?"venda registrada":"vendas registradas"}</h2>
+                <p className={styles.resultNote}>
+                  {localPdv.limited?"Exibindo até 50 vendas mais recentes no período. ":"Vendas recebidas no período. "}
+                  A conferência visual ainda não está disponível.
+                </p>
+              </div>
             </div>
-          </div>
-        </section>}
+            {localPdv.sales.map(s=>{
+              const units=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3});
+              const cancelled=Number(s.cancelledUnits);
+              const camera=eligibleCameras.find(c=>c.id===s.cameraId);
+              return (
+                <article key={s.key} className={styles.card} data-source="local-pdv">
+                  <PdvSaleThumbnail src={null}/>
+                  <div className={styles.cardBody}>
+                    <div className={styles.cardHeading}>
+                      <div>
+                        <span>{camera?.name??"Câmera"} · Caixa {s.terminalId}</span>
+                        <h2>{s.isReversed?"Venda estornada":"Venda registrada no PDV"}</h2>
+                      </div>
+                      <time dateTime={s.receivedAt}>{formatMonitoringDateTime(s.receivedAt,timeZone)}</time>
+                    </div>
+                    <p>
+                      <strong>{s.isReversed?"Registrados no caixa":"Vendidos"}: {units.format(Number(s.registeredUnits))}</strong>
+                      {cancelled>0?<> · Cancelados: {units.format(cancelled)}</>:null}
+                      {" · "}<strong>Estimativa visual: não determinada</strong>
+                    </p>
+                    <p>Dados recebidos do sistema de vendas. A conferência dos produtos pelas imagens ainda não foi realizada.</p>
+                    <div className={styles.meta}>
+                      <span data-state={s.isReversed?"irrelevant":"processing"}>{s.isReversed?"Venda estornada":"Pagamento registrado"}</span>
+                      {s.totalAmount!==null?<span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(s.totalAmount))}</span>:null}
+                      {cancelled>0?<span>{units.format(cancelled)} {cancelled===1?"unidade cancelada":"unidades canceladas"} no caixa</span>:null}
+                      <span data-state="pending">Evidência visual não verificada</span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
         {rankUnavailable?<p role="status" className={styles.resultNote}>Não foi possível localizar esta página com segurança. Volte à primeira página ou tente novamente.</p>:null}
         {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
