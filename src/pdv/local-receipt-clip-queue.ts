@@ -31,7 +31,7 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
    const [camera,zone,rights,link,agent]=await Promise.all([
     admin.from("cameras").select("id,pairing_status").eq("id",b.camera_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).maybeSingle(),
     admin.from("camera_zones").select("camera_profile_id,zone_type,polygon").eq("id",b.zone_id).eq("organization_id",scope.organizationId).maybeSingle(),
-    admin.from("camera_entitlements").select("monitoring_allowed,plan_code,clip_enabled,period_starts_at,period_ends_at,capture_ends_at,grace_ends_at")
+    admin.from("camera_entitlements").select("monitoring_allowed,plan_code,clip_enabled,access_source,period_starts_at,period_ends_at,capture_ends_at,grace_ends_at")
      .eq("camera_id",b.camera_id).eq("organization_id",scope.organizationId).maybeSingle(),
     admin.from("agent_cameras").select("camera_id").eq("agent_id",m.agent_id).eq("camera_id",b.camera_id).eq("enabled",true).maybeSingle(),
     admin.from("agents").select("id").eq("id",m.agent_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).neq("status","disabled").maybeSingle(),
@@ -43,7 +43,7 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
     .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("is_active",true).maybeSingle();
    if(profile.error||!profile.data)continue;
    const start=Math.max(Date.parse(m.activated_at),Date.parse(rights.data.period_starts_at??""));
-   const end=Date.parse(rights.data.capture_ends_at??rights.data.grace_ends_at??rights.data.period_ends_at??"");
+   const end=Date.parse(rights.data.access_source==="trial"?rights.data.capture_ends_at??"":rights.data.access_source==="grace_period"?rights.data.grace_ends_at??"":rights.data.period_ends_at??"");
    if(!Number.isFinite(start)||!Number.isFinite(end)||start>now||end<=now)continue;
    out.push({organizationId:scope.organizationId,agentId:m.agent_id,moduleId:m.id,provider:m.provider,
     branchCode:m.branch_code,terminalId:b.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
