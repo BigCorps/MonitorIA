@@ -83,6 +83,19 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     assert.deepEqual(await recent(id(1),id(15)),[]);
     assert.deepEqual(await recent(id(1),id(5),"2000-01-01T00:00:00Z","2001-01-01T00:00:00Z"),[]);
     assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_recent_sales(uuid,uuid[],timestamptz,timestamptz)','EXECUTE') as value"),false);
+    await db.exec(await readFile(new URL("../supabase/migrations/20261208151000_agent_pdv_hourly_sales.sql",import.meta.url),"utf8"));
+    const hourStart=new Date(Math.floor(Date.parse(receipt.receivedAt)/3600000)*3600000).toISOString();
+    const hourEnd=new Date(Date.parse(hourStart)+3600000).toISOString();
+    const hourly=(org:string,camera:string,from=hourStart,to=hourEnd)=>
+      q("select agent_pdv_hourly_sales($1,$2::uuid[],$3,$4) as value",[org,[camera],from,to]);
+    assert.deepEqual(await hourly(id(1),id(5)),{connected:true,hours:[{slot:0,sales:1}]});
+    assert.deepEqual(await hourly(id(11),id(5)),{connected:false,hours:[]});
+    assert.deepEqual(await hourly(id(1),id(15)),{connected:false,hours:[]});
+    assert.deepEqual(await hourly(id(1),id(5),"2000-01-01T00:00:00Z","2000-01-01T01:00:00Z"),{connected:true,hours:[]});
+    for(let i=0;i<55;i++)assert.equal(await ingest({...receipt,saleId:"BATCH-"+i}),"accepted");
+    assert.deepEqual(await hourly(id(1),id(5)),{connected:true,hours:[{slot:0,sales:56}]});
+    assert.equal(await q("select has_function_privilege('anon','public.agent_pdv_hourly_sales(uuid,uuid[],timestamptz,timestamptz)','EXECUTE') as value"),false);
+    assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_hourly_sales(uuid,uuid[],timestamptz,timestamptz)','EXECUTE') as value"),false);
     assert.equal(Number(await q("select count(*) as value from agent_pdv_admin_audit")),3);
     assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_ingest(text,bigint,bigint,jsonb)','EXECUTE') as value"),false);
     assert.equal(Number(await q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),3,true,id(3)])),4);
