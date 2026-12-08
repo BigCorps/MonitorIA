@@ -34,7 +34,7 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
-import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
+import {loadRecentModuleSales,loadLocalPdvHourlySales} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
@@ -91,8 +91,28 @@ type StarterFrame = {
   activeInTrial: boolean;
 };
 
-async function RollingActivityCard({organizationId,siteId}:{organizationId:string;siteId:string}) {
-  const activity=await loadRollingActivity(organizationId,siteId||undefined).catch(()=>null);
+async function RollingActivityCard({organizationId,siteId,cameraIds,timeZone}:{organizationId:string;siteId:string;cameraIds:string[];timeZone:string}) {
+  let activity=await loadRollingActivity(organizationId,siteId||undefined).catch(()=>null);
+  // Local PDV modules expose validated receipts during assisted setup even
+  // before commercial camera monitoring is activated. Use that same scope.
+  if(!activity?.hasSales){
+    const now=Date.now();
+    const minute=Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(now)));
+    const start=Math.floor(now/60000)*60000-minute*60000-23*3600_000;
+    const local=await loadLocalPdvHourlySales({organizationId,cameraIds,from:new Date(start).toISOString(),to:new Date(now).toISOString()});
+    if(local?.connected){
+      const clock=new Intl.DateTimeFormat("pt-BR",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+      const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+      const hours=Array.from({length:24},(_,i)=>{
+        const at=start+i*3600_000;
+        const startIso=new Date(at).toISOString();
+        return {startIso,label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(at+3600_000-1),
+          events:activity?.hours.find(h=>h.startIso===startIso)?.events??0,sales:local.counts[i]??0};
+      });
+      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:activity?.hasEvents??false,
+        eventComplete:activity?.eventComplete??false,hasSales:true,fiscalAvailable:true,fiscalComplete:false};
+    }
+  }
   if(!activity)return null;
   const series=[
     ...(activity.hasEvents&&(!activity.eventComplete||activity.hours.some(h=>h.events>0))?[{key:"events" as const,label:"Acontecimentos por horário",available:activity.eventComplete,partial:false}]:[]),
@@ -399,7 +419,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           {[{id:"",name:"Todos os locais"},...sites].map(site=><Link key={site.id||"all"} href={unitHref(site.id)} prefetch={false} scroll={false} aria-current={siteId===site.id?"page":undefined} className={siteId===site.id?"panel-primary-action":"panel-secondary-action"} style={{padding:"8px 14px",borderRadius:10}}>{site.name}</Link>)}
         </nav>:null}
         <Suspense key={siteId||"all"} fallback={null}>
-          <RollingActivityCard organizationId={organization.id} siteId={siteId}/>
+          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={cameras.filter(c=>!siteId||c.siteId===siteId).map(c=>c.id)} timeZone={timeZone}/>
         </Suspense>
 
         {scalar(rawParams.deleted) === "1" ? (
@@ -613,7 +633,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page),...(page>1?{snapshot:new Date(snapshot).toISOString(),...(!rankJump?{event_offset:String(eventOffset)}:{}),...(pdvCursor?{pdv_cursor:encodePdvSalesCursor(pdvCursor)}:{}),...(scalar(rawParams.pdv_done)==="1"?{pdv_done:"1"}:{})}:{}) }}
           />
-        ) : !pdv.connected&&starterFrame ? (
+        ) : localPdv.sales.length>0 ? null : !pdv.connected&&starterFrame ? (
           <section className={styles.card}>
             <div className={styles.thumbnail}>
               <img src={starterFrame.url} alt={`Imagem inicial da câmera ${starterFrame.cameraName}`} />
