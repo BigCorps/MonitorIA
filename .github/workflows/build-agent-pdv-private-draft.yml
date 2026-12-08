@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-winsw-21f7ddeb27fe.txt']
+    paths: ['build-requests/pdv-winsw-12913d098dbf.txt']
 
 permissions:
   contents: read
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: 97e82376ac9621f7ddeb27feaf603c76d1153ad9
-  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-21f7ddeb27fe.txt
+  MONITORIA_SOURCE_SHA: fd2fc005a23112913d098dbf1f37d1c9e08a4ec3
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-12913d098dbf.txt
 
 jobs:
   windows-247:
@@ -65,10 +65,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $run = gh api repos/BigCorps/MonitorIA/actions/runs/48105583971 | ConvertFrom-Json
+          $run = gh api repos/BigCorps/MonitorIA/actions/runs/48116033003 | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or !$run) { throw "Cannot read qualification result; verify Actions read permission" }
           Write-Host "Qualification run conclusion: $($run.conclusion); head: $($run.head_sha)"
-          if ($run.conclusion -ne 'success' -or $run.head_sha -ne 'f49f97c9e191516dee9c9bef9605139e90900ab2' -or $env:MONITORIA_SOURCE_SHA -cne '97e82376ac9621f7ddeb27feaf603c76d1153ad9') {
+          if ($run.conclusion -ne 'success' -or $run.head_sha -ne 'a1c2e3f5dc1b6e98171278c031430aa39dd642b1' -or $env:MONITORIA_SOURCE_SHA -cne 'fd2fc005a23112913d098dbf1f37d1c9e08a4ec3') {
             throw "Exact release source has not passed full unsigned qualification"
           }
           Write-Host "Qualified release source confirmed."
