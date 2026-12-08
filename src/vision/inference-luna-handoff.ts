@@ -108,6 +108,7 @@ export async function executeInferenceLunaHandoff(
   const referenceOnly = trusted.referenceOnly === true;
   if (referenceOnly && (env.MONITORIA_INFERENCE_HOMOLOG_ONLY !== "1" || env.VERCEL_ENV !== "preview" || env.MONITORIA_INFERENCE_SHARED_REFERENCE_LUNA !== "1" || packet.reason !== "category_unqualified" || packet.evidenceAnchors.length < 2 || packet.evidenceAnchors.length > 3)) return { state: "scope_rejected" } as const;
   const from = Date.parse(packet.context.firstAt), to = Date.parse(packet.context.lastAt);
+  if (referenceOnly && packet.context.coverage.gaps.some(gap=>!["capture_gap","overload","static_or_repeated_frame","sampled"].includes(gap))) return { state: "evidence_review_required" } as const;
   if (to < from || packet.context.coverage.gaps.some(gap => (!referenceOnly || !["capture_gap","overload"].includes(gap)) && (unsafeCoverage.has(gap) ||
       (unavailableLocalWindows.has(gap) && inferenceLunaIntent(packet.reason) === "semantic"))) ||
       packet.context.facts.some(fact => Date.parse(fact.firstObservedAt) < from ||

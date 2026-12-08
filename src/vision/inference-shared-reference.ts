@@ -10,7 +10,7 @@ type Row={id:string;organization_id:string;camera_id:string;agent_event_id:strin
 type Manifest={storage_asset_id:string;frame_label:string;captured_at:string;content_sha256:string};
 type View=z.infer<typeof hybridPublishSchema>["view"];
 export function sharedReferenceCandidate(view:View) {
-  return view.status==="observed" && ((view.context.observedPeoplePeak??0)>1 || (view.context.observedVehiclesPeak??0)>0 ||
+  return view.status==="observed" && view.evidenceMode==="shared_capture" && ((view.context.observedPeoplePeak??0)>1 || (view.context.observedVehiclesPeak??0)>0 ||
     view.context.facts.some(f=>f.ruleCode==="visual_change" || f.type==="object_moved"));
 }
 export async function reviewSharedReference(admin:SupabaseClient,digest:string,row:Row,view:View,readManifest:()=>Promise<Manifest[]>) {

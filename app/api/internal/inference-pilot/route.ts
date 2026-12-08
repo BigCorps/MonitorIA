@@ -1,4 +1,5 @@
 import { after, NextResponse, type NextRequest } from "next/server";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { claimHybrid, complementHybrid, hybridPublishSchema, publishHybrid, stationDigest } from "@/src/vision/inference-hybrid";
 
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
     if (body && typeof body==="object" && Object.keys(body).length===1 && (body as {action?:string}).action==="claim") {
       const claim=await claimHybrid(admin,digest);
       if (!claim) return reply({code:"unauthorized"},401);
-      if (process.env.MONITORIA_INFERENCE_LUNA_ENABLED==="1") after(async () => {
+      if (process.env.MONITORIA_INFERENCE_LUNA_ENABLED==="1" && !isolatedInferencePreview()) after(async () => {
         try {
           const {data,error}=await admin.rpc("inference_hybrid_recovery",{p_digest:digest});
           if (error || !data) return;

@@ -198,6 +198,7 @@ export async function complementHybrid(admin: SupabaseClient, digest: string,
   publication: NonNullable<Awaited<ReturnType<typeof publishHybrid>>>) {
   const { row, manifest, view } = publication;
   if (view.evidenceMode==="shared_capture") {
+    if ((publication.ack as {duplicate?:boolean})?.duplicate===true) return;
     if (isolatedInferencePreview() && process.env.MONITORIA_INFERENCE_SHARED_REFERENCE_LUNA==="1" && process.env.MONITORIA_INFERENCE_LUNA_ENABLED==="1" && !!process.env.OPENAI_API_KEY && row.organization_id===process.env.MONITORIA_INFERENCE_LUNA_ORGANIZATION_ID && view.status==="observed") {
       await reviewSharedReference(admin,digest,row,view,()=>bindings(admin,row));
     }
