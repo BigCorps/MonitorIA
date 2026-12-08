@@ -107,7 +107,7 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
 }>,deps:PdvSaleClipWorkerDependencies=defaultDeps){
  if(!input.enabled)return {status:"off" as const};
  const payload=await deps.request<{ok:boolean;request?:unknown}>(input.apiBaseUrl,input.agentToken,
-  "/api/agent/pdv/sale-clips/pending",{method:"GET"},15000);
+  "/api/agent/pdv/sale-clips/pending",{method:"GET",headers:{"x-monitoria-pdv-local-receipts":"1"}},15000);
  if(payload?.ok!==true)return {status:"unavailable" as const};
  if(!payload.request)return {status:"idle" as const};
  if(!validPdvSaleClipRequest(payload.request))return {status:"invalid" as const};
