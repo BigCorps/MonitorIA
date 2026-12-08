@@ -37,7 +37,7 @@ DECLARE station text; e public.event_ingestions%ROWTYPE;
 BEGIN
  station:=public.inference_homolog_reference_authority(p_digest,p_ingestion,p_revision);
  IF station IS NULL OR p_key IS NULL OR p_key !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
- PERFORM 1 FROM inference_hybrid.stations s WHERE s.installation_id=station FOR UPDATE;
+ PERFORM pg_advisory_xact_lock(hashtextextended(station,1440));
  IF public.inference_homolog_reference_authority(p_digest,p_ingestion,p_revision) IS DISTINCT FROM station THEN RETURN NULL; END IF;
  -- Deliberately bounded initial experiment, not a production quota. Count all attempts, including ambiguous.
  IF (SELECT count(*) FROM inference_luna.attempts a WHERE a.installation_id=station)>=10 THEN RETURN NULL; END IF;
