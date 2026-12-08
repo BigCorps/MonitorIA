@@ -15,16 +15,51 @@ Source: "pdv-pilot-service.ps1"; DestDir: "{app}\pdv"; Flags: ignoreversion
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\pdv\pdv-pilot-service.ps1"" -Action Remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemovePdvPilotService"
 
 [Code]
+type
+  TPdvServiceStatus = record
+    ServiceType, CurrentState, ControlsAccepted, Win32ExitCode,
+    ServiceSpecificExitCode, CheckPoint, WaitHint: LongWord;
+  end;
+
+function PdvOpenSCManager(MachineName, DatabaseName: String; DesiredAccess: LongWord): LongWord;
+  external 'OpenSCManagerW@advapi32.dll stdcall';
+function PdvOpenService(Manager: LongWord; ServiceName: String; DesiredAccess: LongWord): LongWord;
+  external 'OpenServiceW@advapi32.dll stdcall';
+function PdvQueryServiceStatus(Service: LongWord; var Status: TPdvServiceStatus): LongWord;
+  external 'QueryServiceStatus@advapi32.dll stdcall';
+function PdvCloseServiceHandle(Handle: LongWord): LongWord;
+  external 'CloseServiceHandle@advapi32.dll stdcall';
+
 <event('PrepareToInstall')>
 function PdvPilotPrepare(var NeedsRestart: Boolean): String;
 var
-  Code: Integer;
+  Manager, Service: LongWord;
+  Status: TPdvServiceStatus;
+  ErrorCode: Integer;
 begin
-  Result := '';
-  { Refuse upgrade if module is still running. No force-kill and no ERP stop. }
-  if Exec(ExpandConstant('{sys}\sc.exe'), 'query MonitorIAPdvPilot', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
-  begin
-    if not Exec(ExpandConstant('{cmd}'), '/C sc query MonitorIAPdvPilot | findstr /R /C:"STATE *: *1 " >NUL', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-      Result := 'Pause e pare o módulo de vendas antes de atualizar este piloto.';
+  { Query SCM numerically, independent of Windows display language.
+    Fail closed on access or query errors, allow only absent/stopped service. }
+  Result := 'Não foi possível verificar o estado do módulo de vendas. Execute o instalador como administrador.';
+  Manager := PdvOpenSCManager('', '', 1);
+  if Manager = 0 then Exit;
+  try
+    Service := PdvOpenService(Manager, 'MonitorIAPdvPilot', 4);
+    if Service = 0 then
+    begin
+      ErrorCode := DLLGetLastError;
+      if ErrorCode = 1060 then Result := '';
+      Exit;
+    end;
+    try
+      if PdvQueryServiceStatus(Service, Status) = 0 then Exit;
+      if Status.CurrentState = 1 then
+        Result := ''
+      else
+        Result := 'Pause e pare o módulo de vendas antes de atualizar este piloto.';
+    finally
+      PdvCloseServiceHandle(Service);
+    end;
+  finally
+    PdvCloseServiceHandle(Manager);
   end;
 end;
