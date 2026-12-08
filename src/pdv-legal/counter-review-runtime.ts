@@ -19,10 +19,23 @@ const output=z.object({snapshots:z.array(z.object({frameNumber:z.number().int().
 export const COUNTER_REVIEW_PROMPT="Você é um contador visual de mercadorias. Cada imagem é um RECORTE INDEPENDENTE da superfície autorizada de um balcão. As áreas pretas mascaradas não são parte do balcão. Examine cada imagem separadamente em detalhe. Conte individualmente cada produto físico visível, inclusive produtos idênticos encostados. Para latas vistas de cima, conte UMA unidade para cada tampa de uma lata distinta; separe grupos por posição/aparência, por exemplo tampas de cores diferentes. Não agrupe objetos só porque são iguais. Conte também embalagens, garrafas e hortifrúti distintos visíveis. Não conte mãos, pessoas, celulares, cartões, chaves, sacolas vazias, recibos, terminais, equipamento fixo, sombras, reflexos, produto oculto ou fora do balcão. Não deduza quantidade da venda; você não recebe cupom. Não acompanhe trajetórias e não some imagens. Para cada quadro com mercadorias nítidas, informe frameNumber, grupos de unidades físicas que NÃO se sobrepõem (kind e count), total visibleItems igual à soma dos grupos e confiança. Prefira quadros com muitos produtos totalmente visíveis, conte da esquerda para direita e de cima para baixo, verificando cada tampa/embalagem; informe as contagens de todos os quadros claros, incluindo dois ou mais quadros que corroboram a maior quantidade, se realmente mostrarem essa quantidade. Não force concordância; omita quadros ambíguos. Não confunda contagem visível com produtos pagos/entregues. Retorne apenas o objeto estruturado.";
 type Crop=CounterReviewSample&{dataUrl:string;pixels:Buffer};
 const now=()=>new Date().toISOString();
-/** Only the existing authorized pilot. Separate, durable one-call permit;
- * no changes to the Agent or the fiscal/temporal worker. */
+const BOM_PRECO_COUNTER_SCOPE={
+ organizationId:"f7f8a517-9101-48c6-a352-f1c9144c2d15",
+ moduleId:"0d785477-2698-4916-b5f1-b1c5ff0a4853",
+ cameraId:"ae08e44e-537d-43bd-bf12-650744401047",
+ agentId:"f17b478f-5284-409c-b751-3a7899e256da",
+} as const;
+/** Both explicitly authorized pilots keep separate durable one-call permits.
+ * Preserve the PDV Legal environment selection; no Agent or fiscal changes. */
 export async function runPdvCounterReviewCycle(){
- const org=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
+ const original=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
+ const [legacy,pilot]=await Promise.all([
+   original===BOM_PRECO_COUNTER_SCOPE.organizationId?Promise.resolve({status:"off"}):runCounterReviewForOrganization(original).catch(()=>({status:"unavailable"})),
+   runCounterReviewForOrganization(BOM_PRECO_COUNTER_SCOPE.organizationId).catch(()=>({status:"unavailable"})),
+ ]);
+ return {status:original&&original!==BOM_PRECO_COUNTER_SCOPE.organizationId?legacy.status:pilot.status,bomPrecoStatus:pilot.status};
+}
+async function runCounterReviewForOrganization(org:string|undefined){
  if(!org||!uuid.safeParse(org).success||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
  const admin=createAdminClient();
  const claim=await admin.rpc("claim_pdv_counter_review",{p_org:org}).abortSignal(AbortSignal.timeout(5000));
@@ -37,15 +50,21 @@ export async function runPdvCounterReviewCycle(){
  try{
   const [t,c]=await Promise.all([
    admin.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,expires_at,state").eq("organization_id",org).eq("session_id",job.clip_id).eq("state","done").gt("expires_at",now()).maybeSingle(),
-   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).maybeSingle(),
+   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).maybeSingle(),
   ]);
   if(t.error||c.error||!t.data||!c.data||t.data.digest!==job.source_digest||c.data.content_sha256!==job.source_video_sha256)throw new Error("counter_source_unavailable");
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
   if(seq.sessionId!==job.clip_id||seq.organizationId!==org||seq.cameraId!==c.data.camera_id||seq.zoneId!==c.data.zone_id||seq.branchId!==c.data.branch_code||seq.terminalId!==String(c.data.terminal_id).toUpperCase()||temporalVisualDigest(seq)!==job.source_digest||visual.digest!==job.source_digest)throw new Error("counter_scope_mismatch");
+  if(org===BOM_PRECO_COUNTER_SCOPE.organizationId&&(
+   c.data.camera_id!==BOM_PRECO_COUNTER_SCOPE.cameraId||
+   c.data.agent_id!==BOM_PRECO_COUNTER_SCOPE.agentId||
+   c.data.local_module_id!==BOM_PRECO_COUNTER_SCOPE.moduleId||
+   seq.localReceipt?.moduleId!==BOM_PRECO_COUNTER_SCOPE.moduleId
+  ))throw new Error("counter_syndata_scope_mismatch");
   if(!await authorizeTemporalIngestion(admin,seq))throw new Error("counter_denied");
   const zone=await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext});if(!zone)throw new Error("counter_zone_unavailable");
   zoneHash=zone.context.polygonHash;
-  if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
+  if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(org!==BOM_PRECO_COUNTER_SCOPE.organizationId&&job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
   const manifest=z.array(frameSchema).min(2).max(64).parse(t.data.frames);
   if(manifest.length!==seq.frames.length||manifest.some((f,i)=>f.evidenceId!==seq.frames[i]!.evidenceId||f.storagePath!==org+"/"+job.clip_id+"/"+f.evidenceId+"/"+f.sha256+".jpg")||manifest.reduce((n,f)=>n+f.byteSize,0)>2500*1024)throw new Error("counter_manifest_invalid");
   const sharp=(await import("sharp")).default;
