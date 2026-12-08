@@ -34,7 +34,7 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
-import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
+import {loadRecentModuleSales,loadLocalPdvHourlySales,loadLocalPdvBindings} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
@@ -91,8 +91,28 @@ type StarterFrame = {
   activeInTrial: boolean;
 };
 
-async function RollingActivityCard({organizationId,siteId}:{organizationId:string;siteId:string}) {
-  const activity=await loadRollingActivity(organizationId,siteId||undefined).catch(()=>null);
+async function RollingActivityCard({organizationId,siteId,cameraIds,timeZone}:{organizationId:string;siteId:string;cameraIds:string[];timeZone:string}) {
+  let activity=await loadRollingActivity(organizationId,siteId||undefined).catch(()=>null);
+  // Local PDV modules expose validated receipts during assisted setup even
+  // before commercial camera monitoring is activated. Use that same scope.
+  if(!activity?.hasSales){
+    const now=Date.now();
+    const minute=Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(now)));
+    const start=Math.floor(now/60000)*60000-minute*60000-23*3600_000;
+    const local=await loadLocalPdvHourlySales({organizationId,cameraIds,from:new Date(start).toISOString(),to:new Date(now).toISOString()});
+    if(local?.connected){
+      const clock=new Intl.DateTimeFormat("pt-BR",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+      const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+      const hours=Array.from({length:24},(_,i)=>{
+        const at=start+i*3600_000;
+        const startIso=new Date(at).toISOString();
+        return {startIso,label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(at+3600_000-1),
+          events:activity?.hours.find(h=>h.startIso===startIso)?.events??0,sales:local.counts[i]??0};
+      });
+      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:activity?.hasEvents??false,
+        eventComplete:activity?.eventComplete??false,hasSales:true,fiscalAvailable:true,fiscalComplete:false};
+    }
+  }
   if(!activity)return null;
   const series=[
     ...(activity.hasEvents&&(!activity.eventComplete||activity.hours.some(h=>h.events>0))?[{key:"events" as const,label:"Acontecimentos por horário",available:activity.eventComplete,partial:false}]:[]),
@@ -200,17 +220,23 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(pdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&(page===1||directJump)}:{
       countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
   }):{connected:false,sales:[]};
-  const localPdv=page===1&&!eventScopeOnly&&!pdv.connected&&pdvReview==="all"&&pdvFiscal==="all"&&!pdvTerminal
-    ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id),from:fromIso,to:toIso})
+  const localBindings=await loadLocalPdvBindings({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id)});
+  const localPdvCameraIds=[...new Set(localBindings.map(b=>b.cameraId))];
+  const localTerminals=[...new Set(localBindings.map(b=>b.terminalId))].sort((a,b)=>a.localeCompare(b,"pt-BR",{numeric:true}));
+  const localConnected=localBindings.length>0&&!pdv.connected;
+  const localReceiptPage=page===1&&!eventScopeOnly&&localConnected&&pdvReview==="all"&&pdvFiscal==="all"
+    ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:localPdvCameraIds,from:fromIso,to:toIso})
     :{sales:[],limited:false};
-  const pdvCameras=new Set(pdv.cameraIds??[]);
+  const localPdv={...localReceiptPage,sales:localReceiptPage.sales.filter(s=>!pdvTerminal||s.terminalId===pdvTerminal)};
+  const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
+  const pdvCameras=new Set([...(pdv.cameraIds??[]),...localPdvCameraIds]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
   const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
   const rankJump=directJump&&pdv.connected&&!eventScopeOnly;
   const eventOffset=rankJump?0:pdv.connected&&!eventScopeOnly?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
   // On numbered jumps only, retrieve bounded prefixes of lightweight rows.
   // Preserve source order, never load thumbnails or visual sessions for skipped rows.
-  const suppressEvents=fiscalOnly||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
+  const suppressEvents=fiscalOnly||(localConnected&&!!pdvTerminal)||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
   const eventQuery:TimelineSearchInput={from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
   const batchLimit=rankJump?Math.min(rankLimit,200):limit;
   let result=suppressEvents?{rows:[],total:0}:await searchEventTimeline(organization.id,{...eventQuery,limit:batchLimit,offset:eventOffset,skipThumbnails:rankJump});
@@ -288,7 +314,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(review !== "all" ? { review } : {}),
     ...(pdv.connected && pdvFiscal !== "all" ? { pdv_fiscal: pdvFiscal } : {}),
     ...(pdv.connected && pdvReview !== "all" ? { pdv_review: pdvReview } : {}),
-    ...(pdv.connected && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
+    ...((pdv.connected||localConnected) && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
   };
   // Each source advances only by the records actually consumed by the merged
   // page. The next page therefore cannot skip sales displaced by newer events.
@@ -326,7 +352,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     review !== "all" ? review : "",
     pdv.connected && pdvFiscal!=="all" ? pdvFiscal : "",
     pdv.connected && pdvReview!=="all" ? pdvReview : "",
-    pdv.connected ? pdvTerminal : "",
+    (pdv.connected||localConnected) ? pdvTerminal : "",
   ].filter(Boolean).length;
   const numberedTotal=pdv.connected?exactMixedPages:totalPages;
   const numberedNavigation=!pdv.connected||(numberedTotal!==null&&page<=maxNumberedPage&&!rankUnavailable);
@@ -335,7 +361,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const activeTrialCameraIds = new Set(trialState.cameraIds);
 
   let starterFrame: StarterFrame | null = null;
-  if (!pdv.connected && result.total === 0 && page === 1 && !fiscalOnly && !chartHour) {
+  if (!pdv.connected && !localPdvOnly && result.total === 0 && page === 1 && !fiscalOnly && !chartHour) {
     const starterCameras = cameraIds.length
       ? cameras.filter((camera) => cameraIds.includes(camera.id))
       : trialState.running && activeTrialCameraIds.size
@@ -399,7 +425,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           {[{id:"",name:"Todos os locais"},...sites].map(site=><Link key={site.id||"all"} href={unitHref(site.id)} prefetch={false} scroll={false} aria-current={siteId===site.id?"page":undefined} className={siteId===site.id?"panel-primary-action":"panel-secondary-action"} style={{padding:"8px 14px",borderRadius:10}}>{site.name}</Link>)}
         </nav>:null}
         <Suspense key={siteId||"all"} fallback={null}>
-          <RollingActivityCard organizationId={organization.id} siteId={siteId}/>
+          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={cameras.filter(c=>!siteId||c.siteId===siteId).map(c=>c.id)} timeZone={timeZone}/>
         </Suspense>
 
         {scalar(rawParams.deleted) === "1" ? (
@@ -482,6 +508,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   </select>
                 </label>
               </>:null}
+              {localConnected?<label><span>Caixa</span><select name="pdv_terminal" defaultValue={pdvTerminal}><option value="">Todos os caixas</option>{localTerminals.map(t=><option key={t} value={t}>Caixa {t}</option>)}</select></label>:null}
               {(!pdv.connected||conventional.length>0||eventsOnly)?<><label>
                 <span>Tipo</span>
                 <select name="type" defaultValue={eventType}>
@@ -518,7 +545,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </details>
 
-        <div className={styles.resultHeading}>
+        {!(localPdvCameraIds.length>0&&!pdv.connected&&result.total===0)&&<div className={styles.resultHeading}>
           <div>
             <span>{pdv.connected?"VENDAS · INTEGRAÇÃO PDV":"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
             <h2>{pdv.connected
@@ -556,9 +583,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               automaticToDate={today}
             />
           </div>
-        </div>
+        </div>}
 
-        {localPdv.sales.length>0&&(
+        {(localPdv.sales.length>0||(localPdvCameraIds.length>0&&!pdv.connected&&!eventScopeOnly&&result.total===0))&&(
           <section className={styles.list} aria-label="Vendas registradas no PDV">
             <div className={styles.resultHeading}>
               <div>
@@ -613,7 +640,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page),...(page>1?{snapshot:new Date(snapshot).toISOString(),...(!rankJump?{event_offset:String(eventOffset)}:{}),...(pdvCursor?{pdv_cursor:encodePdvSalesCursor(pdvCursor)}:{}),...(scalar(rawParams.pdv_done)==="1"?{pdv_done:"1"}:{})}:{}) }}
           />
-        ) : !pdv.connected&&starterFrame ? (
+        ) : localPdv.sales.length>0||localPdvOnly||(localPdvCameraIds.length>0&&!pdv.connected&&!eventScopeOnly&&result.total===0) ? null : !pdv.connected&&starterFrame ? (
           <section className={styles.card}>
             <div className={styles.thumbnail}>
               <img src={starterFrame.url} alt={`Imagem inicial da câmera ${starterFrame.cameraName}`} />
