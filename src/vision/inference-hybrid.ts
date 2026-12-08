@@ -1,3 +1,5 @@
+import { temporalSchema, temporalVersion, validTemporal } from "./inference-temporal";
+import { isolatedInferencePreview } from "@/src/inference-homolog/preview";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -27,6 +29,10 @@ const manifestRow = z.object({
 });
 type Intake = z.infer<typeof original>;
 
+function temporalEnabled() {
+  return isolatedInferencePreview() && process.env.MONITORIA_INFERENCE_TEMPORAL_WIRE === "1";
+}
+
 export const hybridPublishSchema = z.object({
   ingestionId: uuid, lease: uuid,
   // Reuse the typed Luna context as the canonical minimal local publication.
@@ -36,6 +42,7 @@ export const hybridPublishSchema = z.object({
     evidenceMode: z.enum(["legacy_jpegs","shared_capture"]).optional(),
     evidenceAnchors:packetSchema.shape.evidenceAnchors.min(0),
     fallbackState:z.enum(["eligible_for_backend_review","local_only","local_pending"]).optional(),
+    temporal:temporalSchema.optional(),
     selectedFrames:z.number().int().min(0).max(1536).optional(),
     fallbackReason: inferenceLunaReason.nullable(),
     calibration: z.array(z.enum(["profile_missing", "framing_review", "ignore_zone", "line_review",
@@ -137,7 +144,7 @@ export async function claimHybrid(admin: SupabaseClient, digest: string) {
       framingConfirmed.data.profileVersion===(row.analysis_context as {profileVersion?:number}|null)?.profileVersion;
     const colorManifest = manifest.map(frame=>({...frame,width:hasReference ? 640 : null,height:hasReference ? 360 : null}));
     return { ...envelope, calibration:profileCalibration(row.analysis_context,row.camera_id,colorManifest,approvedCalibration),
-      clock:"agent_receipt_time" };
+      clock:"agent_receipt_time", ...(temporalEnabled() ? {temporalContract:temporalVersion} : {}) };
   }
   const calibration = profileCalibration(row.analysis_context,row.camera_id,manifest,approvedCalibration);
   const anchors = manifest.map(frame => ({ requestId:localRequestId(row.id),
@@ -168,6 +175,8 @@ export async function publishHybrid(admin: SupabaseClient, digest: string, input
       }) ||
       view.context.facts.some(fact => Date.parse(fact.firstObservedAt)<from || Date.parse(fact.lastObservedAt)>to ||
         Date.parse(fact.firstObservedAt)>Date.parse(fact.lastObservedAt))) return null;
+  if (view.temporal && (!temporalEnabled() || !shared || !row.capture_session_id || !view.selectedFrames ||
+     !validTemporal(view.temporal,view.context.facts,request,from,to,!!view.context.coverage.gaps.length,view.selectedFrames))) return null;
   const manifest = shared ? [] : await bindings(admin,row);
   if (shared ? (
     from<Date.parse(row.started_at) || to>Date.parse(row.ended_at) ||

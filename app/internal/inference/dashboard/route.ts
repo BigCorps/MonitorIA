@@ -1,3 +1,7 @@
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { z } from "zod";
+import { packetSchema } from "@/src/vision/inference-luna-handoff";
+import { temporalSchema } from "@/src/vision/inference-temporal";
 import { interpretPilot } from "@/src/vision/inference-pilot-interpreter.mjs";
 import { randomBytes } from "node:crypto";
 import { isolatedInferencePreview, HOMOLOG_DATABASE } from "@/src/inference-homolog/preview";
@@ -24,17 +28,18 @@ return page('<section class="card login"><h2>Acesso privado ao piloto</h2><p>Inf
 async function snapshot(key:string) {
 return fetch(HOMOLOG_DATABASE+"/functions/v1/inference-pilot-dashboard",{method:"GET",headers:{"x-inference-operator":key},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
 }
+const temporalProjection = z.object({temporal:temporalSchema,facts:packetSchema.shape.context.shape.facts});
 type Fact={ruleCode?:string;type?:string;observedClass?:string;confidence?:number;windowsWithSupport?:number};
-type Item={ingestion_id:string;reference_frames?:{label:string;capturedAt:string}[];calibration?:string[];camera:string;started_at:string;ended_at:string;first_published_at:string|null;admitted_at:string;test_status:string;selected_frames:string|null;coverage?:{gaps?:string[]};facts?:Fact[];people_peak?:number|null;vehicles_peak?:number|null};
+type Item={temporal?:z.infer<typeof temporalSchema>;ingestion_id:string;reference_frames?:{label:string;capturedAt:string}[];calibration?:string[];camera:string;started_at:string;ended_at:string;first_published_at:string|null;admitted_at:string;test_status:string;selected_frames:string|null;coverage?:{gaps?:string[]};facts?:Fact[];people_peak?:number|null;vehicles_peak?:number|null};
 type Snapshot={checkedAt:string;totals:Record<string,number>;frames:number;items:Item[];telemetry?:{receivedAt:string;modelUsage?:{externalCalls?:number};resources?:{memoryAvailableBytes?:number;diskFreeBytes?:number}}};
 function dashboard(data:Snapshot,live:boolean) {
 const totals=data.totals??{}, total=Object.values(totals).reduce((a,b)=>a+b,0);
 const metric=(name:string,n:unknown)=>'<div class="card"><small>'+esc(name)+'</small><div class="num">'+esc(n)+'</div></div>';
 const list=data.items.map(i=>{
 const duration=i.first_published_at?Math.round((Date.parse(i.first_published_at)-Date.parse(i.admitted_at))/1000):null;
-const strong=(i.facts??[]).filter(f=>typeof f.confidence==="number" && f.confidence>=0.6 && (f.windowsWithSupport??0)>=2);
-const tentative=(i.facts??[]).filter(f=>!strong.includes(f));
 const interpretation=interpretPilot(i);
+const tentative=interpretation.uncertain;
+const strong=(i.facts??[]).filter(f=>!tentative.includes(f));
 const gallery=(i.reference_frames??[]).filter(f=>["start","peak","end"].includes(f.label)).map(f=>{const url=path+"?media="+encodeURIComponent(i.ingestion_id)+"&frame="+encodeURIComponent(f.label);return '<figure><a href="'+esc(url)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(url)+'" alt="Quadro de referência"></a><figcaption>'+({start:"Início",peak:"Pico",end:"Fim"}[f.label as "start"|"peak"|"end"]??"Quadro")+' · '+dt(f.capturedAt)+'</figcaption></figure>';}).join("");
 const facts=strong.map(f=>'<li>'+label(f.type)+' · '+label(f.observedClass)+' · confiança '+esc(typeof f.confidence==="number"?(f.confidence*100).toFixed(1)+"%":"—")+' · '+esc(f.windowsWithSupport??"—")+' janelas</li>').join("");
 return '<article><h2>'+esc(interpretation.headline)+'</h2><p class="muted">'+esc(i.camera)+'</p><span class="pill">'+label(i.test_status)+'</span><p>'+dt(i.started_at)+' até '+dt(i.ended_at)+'</p><p>Quadros: <b>'+esc(i.selected_frames)+'</b> · Pico estimado de pessoas: <b>'+esc(i.people_peak)+'</b> · Pico estimado de veículos: <b>'+esc(i.vehicles_peak)+'</b></p><p>Publicação: '+dt(i.first_published_at)+' · Ingestão à publicação: '+esc(duration===null?"—":duration+" s")+'</p><p class="warn">Cobertura: '+((i.coverage?.gaps??[]).map(label).join(", ")||"Não informada")+'</p><h3>Interpretação local</h3><p>'+esc(interpretation.summary)+'</p>'+(facts?'<ul class="facts">'+facts+'</ul>':'<p class="muted">Sem observação com suporte suficiente.</p>')+(tentative.length?'<details><summary>Detecções incertas ('+tentative.length+')</summary><ul class="facts">'+tentative.map(f=>'<li>'+label(f.observedClass)+' · '+esc(typeof f.confidence==="number"?(f.confidence*100).toFixed(1)+"%":"—")+' · '+esc(f.windowsWithSupport??"—")+' janelas</li>').join("")+'</ul></details>':'')+'<h3>Imagens de referência do Agent</h3>'+(gallery?'<div class="gallery">'+gallery+'</div>':'<p class="muted">Sem imagens disponíveis.</p>')+'<p class="muted">As imagens são do mesmo intervalo, mas não necessariamente os quadros exatos analisados. Vídeo ainda não disponível no piloto.</p>'+'<details><summary>JSON das observações</summary><pre>'+esc(JSON.stringify({...i,interpretation},null,2))+'</pre></details></article>';
@@ -63,6 +68,19 @@ if(r.status===401||r.status===403)return login("Acesso inválido ou expirado.",4
 if(!r.ok)return page("<p>Dados temporariamente indisponíveis. <a href='"+path+"'>Atualizar</a></p>",false,503);
 const data=await r.json() as Snapshot;
 if(!Array.isArray(data.items))throw Error("snapshot");
+if (process.env.MONITORIA_INFERENCE_TEMPORAL_WIRE === "1") {
+  const ids=[...new Set(data.items.map(item=>item.ingestion_id).filter(id=>z.string().uuid().safeParse(id).success))].slice(0,100);
+  if(ids.length){
+    const response=await createAdminClient().rpc("inference_homolog_temporal_read",{p_ingestions:ids});
+    if(response.error)console.error("temporal_projection_unavailable");
+    else data.items=data.items.map(item=>{
+      const parsed=temporalProjection.safeParse(response.data?.[item.ingestion_id]);
+      if(!parsed.success)return item;
+      const {temporal,facts}=parsed.data;
+      return {...item,temporal,facts:facts.map(f=>({...f,ruleCode:f.ruleCode??undefined,observedClass:f.observedClass??undefined}))};
+    });
+  }
+}
 return dashboard(data,new URL(request.url).searchParams.get("auto")!=="0");
 }catch{return page("<p>Dados temporariamente indisponíveis. <a href='"+path+"'>Atualizar</a></p>",false,503);}
 }

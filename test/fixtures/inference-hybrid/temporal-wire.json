@@ -1,0 +1,164 @@
+{
+  "legacy": {
+    "ingestionId": "1b0a0984-8eba-50e5-bb6a-64b6577f48ee",
+    "lease": "063a6092-2a38-5857-ad3e-aa99d037ee45",
+    "view": {
+      "organizationId": "e77020a7-a818-518c-a8e4-b4408dd0fc95",
+      "cameraId": "4b5b0700-e447-5994-ad04-ef2f9c97fa49",
+      "eventId": "e665fc93-32b6-5c9d-a70e-a9afb415ffb1",
+      "eventRevision": 1,
+      "status": "observed",
+      "fallbackReason": null,
+      "calibration": [],
+      "evidenceAnchors": [
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-0",
+          "frameId": "e8f198a7-347b-508a-b55d-c74cb7b0bf8f"
+        },
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-1",
+          "frameId": "7c161935-3ec6-5413-9939-ff8152d2f6c5"
+        },
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-0",
+          "frameId": "0e50ae73-e51d-510a-8993-586fcb4e3aa4"
+        },
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-1",
+          "frameId": "8b23b57f-24d6-5ce7-97fe-ef2ee9a828b6"
+        }
+      ],
+      "context": {
+        "firstAt": "2026-12-08T15:04:20.557058+00:00",
+        "lastAt": "2026-12-08T15:04:22.057058+00:00",
+        "coverage": {
+          "mode": "sampled",
+          "gaps": []
+        },
+        "observedPeoplePeak": 1,
+        "observedVehiclesPeak": null,
+        "visualCorroboration": {},
+        "omittedFacts": 0,
+        "facts": [
+          {
+            "type": "person_entered",
+            "ruleCode": "line_crossing",
+            "ruleId": "entrada",
+            "observedClass": "person",
+            "firstObservedAt": "2026-12-08T15:04:20.557058+00:00",
+            "lastObservedAt": "2026-12-08T15:04:21.057058+00:00",
+            "confidence": 0.883526623249054,
+            "windowsWithSupport": 1
+          },
+          {
+            "type": "person_present",
+            "ruleCode": "presence",
+            "ruleId": null,
+            "observedClass": "person",
+            "firstObservedAt": "2026-12-08T15:04:20.557058+00:00",
+            "lastObservedAt": "2026-12-08T15:04:22.057058+00:00",
+            "confidence": 0.883526623249054,
+            "windowsWithSupport": 2
+          }
+        ]
+      },
+      "evidenceMode": "shared_capture",
+      "selectedFrames": 4
+    }
+  },
+  "temporal": {
+    "ingestionId": "1b0a0984-8eba-50e5-bb6a-64b6577f48ee",
+    "lease": "063a6092-2a38-5857-ad3e-aa99d037ee45",
+    "view": {
+      "organizationId": "e77020a7-a818-518c-a8e4-b4408dd0fc95",
+      "cameraId": "4b5b0700-e447-5994-ad04-ef2f9c97fa49",
+      "eventId": "e665fc93-32b6-5c9d-a70e-a9afb415ffb1",
+      "eventRevision": 1,
+      "status": "observed",
+      "fallbackReason": null,
+      "calibration": [],
+      "evidenceAnchors": [
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-0",
+          "frameId": "e8f198a7-347b-508a-b55d-c74cb7b0bf8f"
+        },
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-1",
+          "frameId": "7c161935-3ec6-5413-9939-ff8152d2f6c5"
+        },
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-0",
+          "frameId": "0e50ae73-e51d-510a-8993-586fcb4e3aa4"
+        },
+        {
+          "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-1",
+          "frameId": "8b23b57f-24d6-5ce7-97fe-ef2ee9a828b6"
+        }
+      ],
+      "temporal": {
+        "schemaVersion": "monitoria-hybrid-temporal/1",
+        "observations": [
+          {
+            "factIndex": 0,
+            "evidence": [
+              {
+                "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-0",
+                "frameId": "e8f198a7-347b-508a-b55d-c74cb7b0bf8f",
+                "capturedAt": "2026-12-08T15:04:20.557058+00:00",
+                "sha256": "394104b2d48963969043e8a3edf0416867e4218a6524451195183b605d962ffd"
+              },
+              {
+                "requestId": "agent-1b0a0984-8eba-50e5-bb6a-64b6577f48ee-0",
+                "frameId": "0e50ae73-e51d-510a-8993-586fcb4e3aa4",
+                "capturedAt": "2026-12-08T15:04:21.057058+00:00",
+                "sha256": "f952d76c15ebeffb2be52d7e3c17f6cad9e9ce35da3a2a91029991cfd447d4e4"
+              }
+            ]
+          }
+        ],
+        "appearance": [],
+        "limitations": [
+          "sampled_evidence",
+          "detector_can_miss_objects",
+          "appearance_unknown"
+        ]
+      },
+      "context": {
+        "firstAt": "2026-12-08T15:04:20.557058+00:00",
+        "lastAt": "2026-12-08T15:04:22.057058+00:00",
+        "coverage": {
+          "mode": "sampled",
+          "gaps": []
+        },
+        "observedPeoplePeak": 1,
+        "observedVehiclesPeak": null,
+        "visualCorroboration": {},
+        "omittedFacts": 0,
+        "facts": [
+          {
+            "type": "person_entered",
+            "ruleCode": "line_crossing",
+            "ruleId": "entrada",
+            "observedClass": "person",
+            "firstObservedAt": "2026-12-08T15:04:20.557058+00:00",
+            "lastObservedAt": "2026-12-08T15:04:21.057058+00:00",
+            "confidence": 0.883526623249054,
+            "windowsWithSupport": 1
+          },
+          {
+            "type": "person_present",
+            "ruleCode": "presence",
+            "ruleId": null,
+            "observedClass": "person",
+            "firstObservedAt": "2026-12-08T15:04:20.557058+00:00",
+            "lastObservedAt": "2026-12-08T15:04:22.057058+00:00",
+            "confidence": 0.883526623249054,
+            "windowsWithSupport": 2
+          }
+        ]
+      },
+      "evidenceMode": "shared_capture",
+      "selectedFrames": 4
+    }
+  }
+}

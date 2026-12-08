@@ -22,7 +22,7 @@ const tables: Record<string, string[]> = {
   storage_assets: ["GET","POST","DELETE"], events: ["GET"],
 };
 const functions = new Set([
-  "inference_homolog_pair","inference_homolog_ready","inference_hybrid_admit","inference_hybrid_claim",
+  "inference_homolog_pair","inference_homolog_ready","inference_homolog_temporal_read","inference_hybrid_admit","inference_hybrid_claim",
   "inference_hybrid_station_scope","inference_hybrid_publish","inference_hybrid_sweep",
 ]);
 const forwardHeaders = ["accept","content-type","prefer","range","x-upsert","cache-control"];
