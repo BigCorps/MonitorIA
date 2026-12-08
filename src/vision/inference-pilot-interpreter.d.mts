@@ -1,0 +1,2 @@
+export type PilotFact={type?:string;observedClass?:string;ruleCode?:string;confidence?:number;windowsWithSupport?:number};
+export function interpretPilot(input:{test_status:string;people_peak?:number|null;vehicles_peak?:number|null;facts?:PilotFact[]|null}):{version:string;headline:string;summary:string;observations:{type:string;description:string;confidence:number}[];uncertain:PilotFact[];requiresReview:true;primaryEventType:string|null};
