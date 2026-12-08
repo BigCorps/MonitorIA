@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 const path = "/internal/inference/dashboard";
 const cookie = "__Secure-monitoria-pilot-operator";
 const format = /^[A-Za-z0-9_-]{43}$/;
-const headers = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const headers = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Referrer-Policy":"same-origin","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
 const escapes: Record<string,string> = {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const esc = (v:unknown) => String(v??"—").replace(/[&<>"']/g,c=>escapes[c]??c);
 const dt = (v:unknown) => typeof v==="string" && Number.isFinite(Date.parse(v)) ? new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"medium"}).format(new Date(v)) : "—";
@@ -47,7 +47,14 @@ return dashboard(data,new URL(request.url).searchParams.get("auto")!=="0");
 }
 export async function POST(request:Request) {
 if(!isolatedInferencePreview())return new Response(null,{status:404});
-if(request.headers.get("origin")!==new URL(request.url).origin)return login("Origem inválida.",403);
+const origin=request.headers.get("origin");
+const fetchSite=request.headers.get("sec-fetch-site");
+const host=request.headers.get("host");
+const expected=new Set([new URL(request.url).origin]);
+if(process.env.VERCEL_URL) expected.add("https://"+process.env.VERCEL_URL);
+if(host && /^[a-z0-9.-]+\.vercel\.app$/i.test(host)) expected.add("https://"+host);
+if(fetchSite && fetchSite!=="same-origin")return login("Origem inválida.",403);
+if(!origin || !expected.has(origin))return login("Origem inválida.",403);
 if(!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))return login("Formato inválido.",400);
 const raw=await request.text();if(raw.length>256)return login("Formato inválido.",400);
 const token=new URLSearchParams(raw).get("key")??"";
