@@ -112,3 +112,5 @@ test("revocation at dispatch aborts the reserved operation without provider usag
   assert.equal(calls.dispatch, 0);
   assert.equal(calls.finish[0].responseId, null);
 });
+
+test("shared references remain disabled outside explicitly isolated mode",async()=>{const {trusted,packet,io,calls}=fixture();assert.deepEqual(await executeInferenceLunaHandoff(packet,{...trusted,referenceOnly:true},io,enabled),{state:"scope_rejected"});assert.equal(calls.dispatch,0);});

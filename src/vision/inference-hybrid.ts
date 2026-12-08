@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { AuthenticatedAgentCamera } from "@/src/lib/agent-camera";
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
 import { inferenceLunaKey, inferenceLunaReason, packetSchema } from "./inference-luna-handoff";
+import { reviewSharedReference } from "./inference-shared-reference";
 import { makeInferenceEvidenceResolver, runAuthorizedInferenceLuna } from "./inference-luna-runtime";
 
 const uuid = z.string().uuid();
@@ -196,7 +197,13 @@ export async function publishHybrid(admin: SupabaseClient, digest: string, input
 export async function complementHybrid(admin: SupabaseClient, digest: string,
   publication: NonNullable<Awaited<ReturnType<typeof publishHybrid>>>) {
   const { row, manifest, view } = publication;
-  if (view.evidenceMode==="shared_capture" || process.env.MONITORIA_INFERENCE_LUNA_ENABLED!=="1" || !view.fallbackReason ||
+  if (view.evidenceMode==="shared_capture") {
+    if (isolatedInferencePreview() && process.env.MONITORIA_INFERENCE_SHARED_REFERENCE_LUNA==="1" && process.env.MONITORIA_INFERENCE_LUNA_ENABLED==="1" && !!process.env.OPENAI_API_KEY && row.organization_id===process.env.MONITORIA_INFERENCE_LUNA_ORGANIZATION_ID && view.status==="observed") {
+      await reviewSharedReference(admin,digest,row,view,()=>bindings(admin,row));
+    }
+    return;
+  }
+  if (process.env.MONITORIA_INFERENCE_LUNA_ENABLED!=="1" || !view.fallbackReason ||
       row.organization_id!==process.env.MONITORIA_INFERENCE_LUNA_ORGANIZATION_ID) return;
   const allowed = async () => {
     const {data,error} = await admin.rpc("inference_hybrid_luna_authority", {

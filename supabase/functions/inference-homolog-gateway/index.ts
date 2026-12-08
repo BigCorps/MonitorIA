@@ -24,6 +24,7 @@ const tables: Record<string, string[]> = {
 const functions = new Set([
   "inference_homolog_pair","inference_homolog_ready","inference_homolog_temporal_read","inference_hybrid_admit","inference_hybrid_claim",
   "inference_hybrid_station_scope","inference_hybrid_publish","inference_hybrid_sweep",
+  "inference_homolog_reference_authority","inference_homolog_reference_reserve","inference_homolog_reference_read","inference_luna_finish",
 ]);
 const forwardHeaders = ["accept","content-type","prefer","range","x-upsert","cache-control"];
 const passthroughHeaders = ["content-type","content-range","content-profile","preference-applied"];
@@ -92,6 +93,24 @@ Deno.serve(async (request: Request) => {
       const result=await response.json();
       if(!result?.accepted) return reject(result?.limited?429:403,"telemetry_refused");
       return Response.json(result,{headers:{"cache-control":"no-store"}});
+    }
+    if(path==="/pilot-reference-media" && request.method==="POST") {
+      const raw=await request.text();
+      if(raw.length>1024)return reject(413,"reference_limit");
+      const body=JSON.parse(raw);
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+      if(Object.keys(body).length!==4||!(/^[0-9a-f]{64}$/).test(body.p_digest)||!uuid.test(body.p_ingestion)||!uuid.test(body.p_asset)||!Number.isInteger(body.p_revision)||body.p_revision<1)return reject(400,"reference_contract");
+      const bound=await forward("/rest/v1/rpc/inference_homolog_reference_path",request,JSON.stringify(body));
+      if(!bound.ok)return reject(403,"reference_unavailable");
+      const asset=await bound.json();
+      if(!asset||typeof asset.path!=="string"||!asset.path.split("/").every((part:string)=>/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(part))||Date.parse(asset.expiresAt)<=Date.now()||!Number.isInteger(asset.bytes)||asset.bytes>1000000)return reject(403,"reference_scope");
+      const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if(!key||Deno.env.get("SUPABASE_URL")?.replace(/\/$/,"")!==ORIGIN)return reject(503,"project_guard");
+      const media=await fetch(ORIGIN+"/storage/v1/object/authenticated/event-keyframes/"+asset.path.split("/").map(encodeURIComponent).join("/"),{headers:{apikey:key,authorization:"Bearer "+key},redirect:"error",signal:AbortSignal.timeout(12000)});
+      if(!media.ok||!media.headers.get("content-type")?.startsWith("image/jpeg"))return reject(403,"reference_missing");
+      const bytes=await media.arrayBuffer();
+      if(bytes.byteLength!==asset.bytes)return reject(409,"reference_size");
+      return new Response(bytes,{headers:{"content-type":"image/jpeg","cache-control":"private, no-store","x-reference-expires-at":asset.expiresAt}});
     }
     if(!allows(path,request.method)) return reject(404,"gateway_scope");
     return await forward(path+url.search,request);

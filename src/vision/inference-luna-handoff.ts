@@ -42,11 +42,11 @@ export type LunaEvidenceRef = z.infer<typeof evidenceRef>;
 type Scope = Readonly<{ organizationId: string; cameraId: string; eventId: string; analysisJobId: string;
   installationId: string; hostId: string; vmId: string | null }>;
 export type TrustedLunaHandoff = Readonly<Scope & { mediaConsent: true;
-  source: "live_agent"; publishedRevision: number; stillAuthorized: () => Promise<boolean> }>;
+  source: "live_agent"; publishedRevision: number; referenceOnly?: true; stillAuthorized: () => Promise<boolean> }>;
 export type VerifiedLunaFrame = Readonly<LunaEvidenceRef & Pick<Scope, "organizationId" | "cameraId" | "eventId" | "analysisJobId"> & {
   capturedAt: string; expiresAt: string; sha256: string; jpeg: Uint8Array;
 }>;
-export type LunaReviewInput = Readonly<{ scope: Scope; packet: Packet; frames: VerifiedLunaFrame[] }>;
+export type LunaReviewInput = Readonly<{ scope: Scope; packet: Packet; frames: VerifiedLunaFrame[]; referenceOnly?: true }>;
 export type LunaCompletion = Readonly<{
   state: "completed" | "inconclusive" | "ambiguous" | "aborted";
   responseId: string | null; usage: VisionUsage | null; pricing: ReturnType<typeof estimateVisionCostBreakdown> | null;
@@ -105,9 +105,11 @@ export async function executeInferenceLunaHandoff(
     return { state: "scope_rejected" } as const;
   }
   const packet = parsed.data;
+  const referenceOnly = trusted.referenceOnly === true;
+  if (referenceOnly && (env.MONITORIA_INFERENCE_HOMOLOG_ONLY !== "1" || env.VERCEL_ENV !== "preview" || env.MONITORIA_INFERENCE_SHARED_REFERENCE_LUNA !== "1" || packet.reason !== "category_unqualified" || packet.evidenceAnchors.length < 2 || packet.evidenceAnchors.length > 3)) return { state: "scope_rejected" } as const;
   const from = Date.parse(packet.context.firstAt), to = Date.parse(packet.context.lastAt);
-  if (to < from || packet.context.coverage.gaps.some(gap => unsafeCoverage.has(gap) ||
-      (unavailableLocalWindows.has(gap) && inferenceLunaIntent(packet.reason) === "semantic")) ||
+  if (to < from || packet.context.coverage.gaps.some(gap => (!referenceOnly || !["capture_gap","overload"].includes(gap)) && (unsafeCoverage.has(gap) ||
+      (unavailableLocalWindows.has(gap) && inferenceLunaIntent(packet.reason) === "semantic"))) ||
       packet.context.facts.some(fact => Date.parse(fact.firstObservedAt) < from ||
         Date.parse(fact.lastObservedAt) > to || Date.parse(fact.firstObservedAt) > Date.parse(fact.lastObservedAt))) {
     return { state: "evidence_review_required" } as const;
@@ -130,11 +132,12 @@ export async function executeInferenceLunaHandoff(
   // Exact repeats at a shared boundary carry no extra visual information.
   const unique = ordered.filter((frame, i) => !i || frame.capturedAt !== ordered[i - 1].capturedAt ||
     frame.sha256 !== ordered[i - 1].sha256);
+  if (referenceOnly && unique.length<2) return { state: "evidence_review_required" } as const;
   if (unique.some((frame, i) => i > 0 && Date.parse(frame.capturedAt) === Date.parse(unique[i-1].capturedAt))) {
     return { state: "evidence_review_required" } as const;
   }
   if (!(await trusted.stillAuthorized())) return { state: "scope_rejected" } as const;
-  const { stillAuthorized: _verify, mediaConsent: _consent, source: _source, publishedRevision: _revision, ...scope } = trusted;
+  const { stillAuthorized: _verify, mediaConsent: _consent, source: _source, publishedRevision: _revision, referenceOnly: _referenceOnly, ...scope } = trusted;
   const reservation = await io.ledger.reserve({ ...scope, revision: packet.eventRevision,
     key: packet.idempotencyKey, reason: packet.reason });
   if (reservation.state === "duplicate") return { state: "duplicate" } as const;
@@ -149,11 +152,11 @@ export async function executeInferenceLunaHandoff(
 
   let result: LunaCompletion;
   try {
-    const reply = await io.dispatch({ scope, packet, frames: unique });
+    const reply = await io.dispatch({ scope, packet, frames: unique, ...(referenceOnly ? {referenceOnly: true as const} : {}) });
     const validated = AnalyzedEventSchema.safeParse(reply.result);
     result = {
       state: validated.success && reply.responseId ? "completed" : reply.responseId ? "inconclusive" : "ambiguous",
-      result: validated.success && reply.responseId ? validated.data : null,
+      result: validated.success && reply.responseId ? (referenceOnly ? {...validated.data, requiresReview:true, reviewReasons:[...new Set([...validated.data.reviewReasons,"reference_frames_only","same_recording_validation_pending"])]} : validated.data) : null,
       responseId: reply.responseId, usage: reply.usage, latencyMs: reply.latencyMs,
       pricing: reply.usage ? estimateVisionCostBreakdown("gpt-6-luna", reply.usage) : null,
     };

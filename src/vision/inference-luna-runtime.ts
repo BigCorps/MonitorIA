@@ -84,7 +84,7 @@ export async function dispatchInferenceLuna(input: LunaReviewInput): Promise<Lun
   const client = new OpenAI({ timeout: 120_000, maxRetries: 0 });
   const started = performance.now();
   const response = await client.responses.create({
-    model: STANDARD_OPENAI_MODEL, store: false, reasoning: { effort: "low" }, instructions,
+    model: STANDARD_OPENAI_MODEL, store: false, reasoning: { effort: "low" }, instructions: input.referenceOnly ? instructions+" As imagens são referências do mesmo intervalo do Agent, não os quadros exatos do motor local. Descreva apenas o que é visível nelas; não atribua ações durante lacunas, não confirme continuidade nem identidade. Mantenha requiresReview=true e explicite limitações. Não complete dados desconhecidos." : instructions,
     input: [{ role: "user", content: [
       { type: "input_text", text: JSON.stringify({
         motivo: input.packet.reason, fatosLocais: input.packet.context,
