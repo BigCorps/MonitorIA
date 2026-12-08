@@ -24,7 +24,7 @@ function mac(value: unknown): string {
   return value.toUpperCase();
 }
 /** Bounded body read; emit only an allowlisted category, never arbitrary text. */
-export async function classifyTabletCloudBadRequest(result: Response): Promise<string> {
+export async function classifyTabletCloudBadRequest(result: Response, endpoint: "sale_list" | "token" = "sale_list"): Promise<string> {
   try {
     const reader=result.body?.getReader();
     if(!reader)return "empty_body";
@@ -40,6 +40,19 @@ export async function classifyTabletCloudBadRequest(result: Response): Promise<s
       }
       body+=decoder.decode();
     }finally{void reader.cancel().catch(()=>{});}
+    if(endpoint==="token"){
+      // OAuth error codes only. Never emit error_description, token, credentials,
+      // arbitrary upstream fields, or untrusted text, including on malformed JSON.
+      try{
+        const payload:unknown=JSON.parse(body);
+        if(payload&&typeof payload==="object"&&!Array.isArray(payload)){
+          const code=(payload as Record<string,unknown>).error;
+          const known=["invalid_grant","invalid_client","invalid_request","unsupported_grant_type","unauthorized_client","invalid_scope","invalid_credentials","access_denied","temporarily_unavailable","server_error","rate_limited","too_many_requests"];
+          if(typeof code==="string"&&known.includes(code))return "oauth_"+code;
+        }
+      }catch{/* no raw-body fallback for authentication */}
+      return body.trim()?"oauth_unclassified":"empty_body";
+    }
     const s=body.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
     if(!s.trim())return "empty_body";
     if(/nenhum(a)? (registro|venda|cupom|dado)|no (records|sales|data) found/.test(s))return "no_records_message";
@@ -65,7 +78,9 @@ async function response(request: typeof fetch, path: string, init: RequestInit):
     const endpoint = path === "/token" ? "token" : path.startsWith("/cupom/getByMac/") ? "sale_detail" :
       path.startsWith("/cupom/get/") ? "sale_list" : "other";
     // Never log the provider's raw body, which may contain fiscal/customer data.
-    const diagnostic = result.status === 400 && endpoint === "sale_list"
+    const diagnostic = endpoint === "token" && [400,401,403,429].includes(result.status)
+      ? await classifyTabletCloudBadRequest(result, "token")
+      : result.status === 400 && endpoint === "sale_list"
       ? await classifyTabletCloudBadRequest(result) : "not_inspected";
     console.warn("pdv_provider_http_failure", { endpoint, status: result.status, diagnostic });
     throw new TabletCloudHttpFailure(result.status === 401 ?
