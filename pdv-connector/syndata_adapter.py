@@ -104,8 +104,12 @@ def _map(o, items, payments, movements, terminals, allowed, previous):
     gross = Decimal(0)
     for i in items:
         gross += amount(i["QUANTIDADE"])
-        # Partial cancellation semantics have NOT been observed in the pilot.
-        if text(i.get("CANCELADO")) != "N" or i.get("DATA_CANC") is not None or i.get("HORA_CANC") is not None:
+        # Verified on Syndata: an uncancelled item may have a NULL date
+        # and the native Firebird TIME 00:00:00 as a default, not a cancellation.
+        # Do not interpret an actual cancellation or contradictory flags as normal.
+        cancel_clock = i.get("HORA_CANC")
+        if (text(i.get("CANCELADO")) != "N" or i.get("DATA_CANC") is not None
+                or (cancel_clock is not None and cancel_clock != time(0))):
             return outcome("review", "partial_cancellation_unvalidated")
     sale = normalize(dict(branchCode=branch, terminalId=terminal, saleId=sale_id,
         openedAt=opened, receivedAt=received, reversedAt=None, hasPaymentRecord=True,
