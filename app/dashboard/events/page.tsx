@@ -109,7 +109,7 @@ async function RollingActivityCard({organizationId,siteId,cameraIds,timeZone}:{o
         return {startIso,label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(at+3600_000-1),
           events:activity?.hours.find(h=>h.startIso===startIso)?.events??0,sales:local.counts[i]??0};
       });
-      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:activity?.hasEvents??false,
+      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:false,
         eventComplete:activity?.eventComplete??false,hasSales:true,fiscalAvailable:true,fiscalComplete:false};
     }
   }
