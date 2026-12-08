@@ -4,7 +4,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 // Explicitly limited to the assisted Bom Preço installation. This flag is
 // independent of capture entitlements, trial clocks and the PDV Legal flow.
 export const BOM_PRECO_PDV_ORG = "f7f8a517-9101-48c6-a352-f1c9144c2d15";
-export const SYNDATA_PILOT_INSTALLER = "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/windows-pdv-v1.0.9-rc-97e82376ac96/MonitorIA-Agent-PDV-Pilot-Setup.exe";
+export const SYNDATA_PILOT_INSTALLER = "https://github.com/BigCorps/MonitorIA-Downloads/releases/download/windows-pdv-v1.0.9-rc-fd2fc005a231/MonitorIA-Agent-PDV-Pilot-Setup.exe";
 
 export async function hasSyndataAssistedSetup(organizationId:string):Promise<boolean> {
   if (organizationId !== BOM_PRECO_PDV_ORG) return false;
