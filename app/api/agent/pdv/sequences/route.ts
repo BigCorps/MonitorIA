@@ -111,6 +111,15 @@ export async function POST(request:NextRequest){
   if(pts.some((p,i)=>p!==null&&i>0&&pts[i-1]!==null&&p<=pts[i-1]!))return reply({error:'invalid_sequence'},400);
   if(Date.parse(parsed.sequence.endedAt)-Date.parse(parsed.sequence.startedAt)!==android.monotonicEndMs-android.monotonicStartMs)return reply({error:'invalid_sequence'},400);
  }
+ if(parsed.sequence.version===2){
+  // Local Windows evidence is admitted only for its own authenticated, live claim.
+  const claim=request.headers.get("x-monitoria-pdv-claim");
+  if(agent.androidMode||!isFiscalVideoPath||!claim||!z.string().uuid().safeParse(claim).success)return reply({error:"pdv_unavailable"},403);
+  const local=await admin.from("pdv_sale_clips").select("id,claim_token,lease_expires_at,status")
+   .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
+   .eq("id",parsed.sequence.sessionId).eq("local_module_id",parsed.sequence.localReceipt!.moduleId).maybeSingle();
+  if(local.error||!local.data||local.data.status!=="claimed"||local.data.claim_token!==claim||Date.parse(local.data.lease_expires_at??"")<=Date.now())return reply({error:"pdv_unavailable"},403);
+ }
  if(!await authorizeTemporalIngestion(admin,parsed.sequence))return reply({error:"pdv_unavailable"},404);
  try{
   const rpc=async(name:string,args:Record<string,unknown>)=>{const r=await admin.rpc(name,args).abortSignal(AbortSignal.timeout(5000));return {data:r.data,error:r.error};};

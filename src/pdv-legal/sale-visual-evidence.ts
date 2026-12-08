@@ -59,7 +59,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
   if(process.env.PDV_TEMPORAL_API_ENABLED!=="true"||
      process.env.PDV_LEGAL_MONITORING_ENABLED!=="true"||
      !input.sales.length||input.sales.length>60)return result;
-  const sales=input.sales.filter(sale=>sale.key.startsWith(encodeURIComponent(input.organizationId)+":")&&
+  const sales=input.sales.filter(sale=>(sale.localReceipt||sale.key.startsWith(encodeURIComponent(input.organizationId)+":"))&&
     !!sale.zoneId&&!!pdvSaleWindow(sale));
   if(!sales.length)return result;
   const windows=sales.map(pdvSaleWindow).filter((v):v is NonNullable<typeof v>=>v!==null);
@@ -79,7 +79,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     // dedicated PDV mode. Do not hide a paid sale's verified MP4/JPEG just
     // because a transient lookup in the temporary AI session table fails.
     type ReceiptClip=Readonly<{
-      id:string;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
+      id:string;local_module_id:string|null;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
       zone_id:string;part_index:number;part_count:number;status:string;
       requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
@@ -90,9 +90,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     if(receiptMode){
       // Exact receipts only: a sparse page (e.g. the server-side review
       // filter over 31 days) must not lose older clips to a time-window cap.
-      const saleIds=[...new Set(sales.map(sale=>decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
+      const saleIds=[...new Set(sales.map(sale=>sale.localReceipt?.saleId??decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
+        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -157,9 +157,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         frames.data.some((frame,i)=>frame.evidenceId!==sequence.data.frames[i]?.evidenceId||
           frame.storagePath!==input.organizationId+"/"+row.session_id+"/"+frame.evidenceId+"/"+frame.sha256+".jpg"))continue;
       const s=sequence.data;
-      const terminalKey=[s.cameraId,s.branchId,s.terminalId,s.zoneId].join(":");
+      const terminalKey=[s.cameraId,s.branchId,s.terminalId,s.zoneId,s.localReceipt?.moduleId??"",s.localReceipt?s.sessionId:""].join(":");
       if(!sales.some(sale=>sale.cameraId===s.cameraId&&sale.branchCode===s.branchId&&
-        sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId))continue;
+        sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId&&(!sale.localReceipt?!s.localReceipt:s.localReceipt?.moduleId===sale.localReceipt.moduleId&&s.localReceipt?.saleId===sale.localReceipt.saleId)))continue;
       if(!authorized.has(terminalKey))authorized.set(terminalKey,await authorizeTemporalIngestion(admin,s));
       if(!authorized.get(terminalKey))continue;
       let visual:null|ReturnType<typeof parseStoredTemporalVisual>=null;
@@ -213,9 +213,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       });
       const window=pdvSaleWindow(sale)!;
       const fiscalKey=sale.key.split(":").map(decodeURIComponent);
-      const parts=receiptClips.filter(c=>fiscalKey.length===4&&
+      const parts=receiptClips.filter(c=>(sale.localReceipt?c.local_module_id===sale.localReceipt.moduleId:!c.local_module_id&&fiscalKey.length===4)&&
         c.branch_code===sale.branchCode&&c.terminal_id.toUpperCase()===sale.terminalId.toUpperCase()&&
-        c.sale_id===fiscalKey[3]&&c.camera_id===sale.cameraId&&c.zone_id===sale.zoneId)
+        c.sale_id===(sale.localReceipt?.saleId??fiscalKey[3])&&c.camera_id===sale.cameraId&&c.zone_id===sale.zoneId)
         .sort((a,b)=>a.part_index-b.part_index);
       const complete=parts.length?pdvSaleClipCompleteness({parts:parts.map(p=>({
         partIndex:p.part_index,partCount:p.part_count,status:p.status,

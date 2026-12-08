@@ -32,6 +32,7 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
+import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
 import {loadRecentModuleSales,loadLocalPdvHourlySales,loadLocalPdvBindings} from "@/src/lib/pdv-module-sales-data";
@@ -228,6 +229,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:localPdvCameraIds,from:fromIso,to:toIso})
     :{sales:[],limited:false};
   const localPdv={...localReceiptPage,sales:localReceiptPage.sales.filter(s=>!pdvTerminal||s.terminalId===pdvTerminal)};
+  const localSharedSales=localPdv.sales.flatMap(s=>{const sale=localMonitoringSale(s,eligibleCameras.find(c=>c.id===s.cameraId)?.name??"Câmera",localBindings.filter(b=>b.cameraId===s.cameraId).length);return sale?[sale]:[];});
+  const localVisual=await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:localSharedSales,summaryOnly:true});
   const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
   const pdvCameras=new Set([...(pdv.cameraIds??[]),...localPdvCameraIds]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
@@ -593,41 +596,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 <h2>{localPdv.sales.length} {localPdv.sales.length===1?"venda registrada":"vendas registradas"}</h2>
                 <p className={styles.resultNote}>
                   {localPdv.limited?"Exibindo até 50 vendas mais recentes no período. ":"Vendas recebidas no período. "}
-                  A conferência visual ainda não está disponível.
+                  As evidências são vinculadas à venda e ao caixa.
                 </p>
               </div>
             </div>
-            {localPdv.sales.map(s=>{
-              const units=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3});
-              const cancelled=Number(s.cancelledUnits);
-              const camera=eligibleCameras.find(c=>c.id===s.cameraId);
-              return (
-                <article key={s.key} className={styles.card} data-source="local-pdv">
-                  <PdvSaleThumbnail src={null}/>
-                  <div className={styles.cardBody}>
-                    <div className={styles.cardHeading}>
-                      <div>
-                        <span>{camera?.name??"Câmera"} · Caixa {s.terminalId}</span>
-                        <h2>{s.isReversed?"Venda estornada":"Venda registrada no PDV"}</h2>
-                      </div>
-                      <time dateTime={s.receivedAt}>{formatMonitoringDateTime(s.receivedAt,timeZone)}</time>
-                    </div>
-                    <p>
-                      <strong>{s.isReversed?"Registrados no caixa":"Vendidos"}: {units.format(Number(s.registeredUnits))}</strong>
-                      {cancelled>0?<> · Cancelados: {units.format(cancelled)}</>:null}
-                      {" · "}<strong>Estimativa visual: não determinada</strong>
-                    </p>
-                    <p>Dados recebidos do sistema de vendas. A conferência dos produtos pelas imagens ainda não foi realizada.</p>
-                    <div className={styles.meta}>
-                      <span data-state={s.isReversed?"irrelevant":"processing"}>{s.isReversed?"Venda estornada":"Pagamento registrado"}</span>
-                      {s.totalAmount!==null?<span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(s.totalAmount))}</span>:null}
-                      {cancelled>0?<span>{units.format(cancelled)} {cancelled===1?"unidade cancelada":"unidades canceladas"} no caixa</span>:null}
-                      <span data-state="pending">Evidência visual não verificada</span>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+            <EventList rows={[]} pdvSales={localSharedSales} pdvVisual={localVisual} timezone={timeZone}
+              emptyMessage="Nenhuma venda registrada neste período."/>
           </section>
         )}
         {rankUnavailable?<p role="status" className={styles.resultNote}>Não foi possível localizar esta página com segurança. Volte à primeira página ou tente novamente.</p>:null}

@@ -11,14 +11,21 @@ import {estimateSimultaneouslyVisibleItems} from "./counter-visible-estimate";
  */
 export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return {status:"off",saved:0};
- const org=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
- if(!org||!/^[a-f0-9-]{36}$/i.test(org))return {status:"off",saved:0};
  const db=admin??createAdminClient();let saved=0;
+ const legacyOrg=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
+ const orgs=new Set<string>();
+ if(legacyOrg&&/^[a-f0-9-]{36}$/i.test(legacyOrg))orgs.add(legacyOrg);
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"){
+  const gates=await db.from("pdv_temporal_gates").select("organization_id").eq("enabled",true).limit(101);
+  if(!gates.error&&gates.data&&gates.data.length<=100)for(const g of gates.data)orgs.add(String(g.organization_id));
+ }
+ if(!orgs.size)return {status:"off",saved:0};
  try{
   const now=new Date().toISOString();
+  for(const org of orgs){
   const [fresh,legacy,firstVersion,counts]=await Promise.all([
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,local_module_id,sale_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).is("analysis_saved_at",null)
     .gt("expires_at",now)
@@ -27,7 +34,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    // structured trajectories. Upgrade these while the 24h source is still
    // accessible, without making any additional paid AI request.
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,local_module_id,sale_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).eq("analysis_state","analyzed")
     .eq("analysis_summary",LEGACY_PDV_GENERIC_SUMMARY)
@@ -38,7 +45,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    // Reformat those summaries into complete sentences from the SAME stored
    // OpenAI observation. Prefix matching prevents repeat writes on later runs.
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,local_module_id,sale_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).eq("analysis_state","analyzed")
     .like("analysis_summary",OLD_PDV_NARRATIVE_PREFIX+"%")
@@ -47,7 +54,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
     .order("created_at",{ascending:false}).limit(8),
    // Recover the anonymous count from still-available 24h source frames.
    db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,analysis_summary,analysis_probable_items")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,local_module_id,sale_id,analysis_summary,analysis_probable_items")
     .eq("organization_id",org).eq("status","ready")
     .eq("visual_submitted",true).eq("analysis_state","analyzed")
     .is("analysis_probable_items",null)
@@ -74,7 +81,8 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    if(!sequence.success||sequence.data.sessionId!==clip.id||
      sequence.data.organizationId!==org||sequence.data.cameraId!==clip.camera_id||
      sequence.data.zoneId!==clip.zone_id||sequence.data.branchId!==clip.branch_code||
-     sequence.data.terminalId!==String(clip.terminal_id).toUpperCase())continue;
+     sequence.data.terminalId!==String(clip.terminal_id).toUpperCase()||
+     (clip.local_module_id?sequence.data.localReceipt?.moduleId!==clip.local_module_id||sequence.data.localReceipt?.saleId!==clip.sale_id:!!sequence.data.localReceipt))continue;
    if(result.data.state==="exhausted"||!result.data.visual){
      const failed=await updateClip({
        analysis_state:"inconclusive",
@@ -104,6 +112,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
      analysis_saved_at:new Date().toISOString(),updated_at:new Date().toISOString(),
    }).select("id").maybeSingle();
    if(!savedRow.error&&savedRow.data)saved++;
+  }
   }
   return {status:"completed",saved};
  }catch{return {status:"unavailable",saved};}

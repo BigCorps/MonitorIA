@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {z} from "zod";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
+import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 import {isAuthorizedPdvTerminal} from "./authorized-terminals";
 export const PDV_TEMPORAL_BUCKET="pdv-temporal-frames";
 export const PDV_TEMPORAL_MAX_REQUEST_BYTES=4*1024*1024;
@@ -28,6 +29,16 @@ export function parseTemporalSubmission(raw:unknown,organizationId:string,camera
 /** Authenticated Agent-camera linkage is checked by the caller before this
  * independent integration authorization. Relative vision needs no clock anchor. */
 export async function authorizeTemporalIngestion(admin:SupabaseClient,sequence:PdvTemporalSequence,env:Readonly<Record<string,string|undefined>>=process.env):Promise<boolean>{
+ if(sequence.version===2){
+  if(env.PDV_TEMPORAL_API_ENABLED!=="true"||env.PDV_SALE_CLIPS_ENABLED!=="true"||!sequence.localReceipt)return false;
+  try{
+   const item=await admin.from("pdv_sale_clips").select("id,local_module_id,agent_id,camera_id,zone_id,branch_code,terminal_id,sale_id,status,requested_start_at,requested_end_at,expires_at")
+    .eq("organization_id",sequence.organizationId).eq("id",sequence.sessionId).eq("local_module_id",sequence.localReceipt.moduleId).maybeSingle();
+   const c=item.data;
+   if(item.error||!c||!["claimed","ready"].includes(c.status)||Date.parse(c.expires_at)<=Date.now()||c.camera_id!==sequence.cameraId||c.zone_id!==sequence.zoneId||c.branch_code!==sequence.branchId||c.terminal_id!==sequence.terminalId||c.sale_id!==sequence.localReceipt.saleId||Date.parse(c.requested_start_at)!==Date.parse(sequence.startedAt)||Date.parse(c.requested_end_at)!==Date.parse(sequence.endedAt))return false;
+   return authorizeLocalPdvClip(admin,sequence.organizationId,{...c,local_module_id:sequence.localReceipt.moduleId});
+  }catch{return false;}
+ }
  if(env.PDV_TEMPORAL_API_ENABLED!=="true"||env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==sequence.organizationId||!isAuthorizedPdvTerminal(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,sequence.organizationId,sequence.branchId,sequence.terminalId))return false;
  const signal=AbortSignal.timeout(5000),org=sequence.organizationId;
  try{
