@@ -88,7 +88,7 @@ export function projectPilot(input) {
   if(!sentences.length){sentences.push("Não há observações com suporte suficiente para descrever o acontecimento.");}
   if(!observations.length&&!objects.length)reasons.push("insufficient_supported_facts");
   if(!temporal)reasons.push("temporal_evidence_missing");
-  if(!input.coverage||gaps.length||temporal?.limitations.includes("coverage_incomplete"))reasons.push("coverage_incomplete");
+  if(!Array.isArray(input.coverage?.gaps)||gaps.length||temporal?.limitations.includes("coverage_incomplete"))reasons.push("coverage_incomplete");
   if(needsCalibration)reasons.push("calibration_pending");
   if(peopleFact){reasons.push("person_roles_and_specific_actions_unverified");if(people.length>(peoplePeak??0))reasons.push("track_count_not_unique_people");}
   if(vehicleFact)reasons.push("vehicle_identity_unverified");
@@ -97,7 +97,7 @@ export function projectPilot(input) {
   if(reasons.includes("coverage_incomplete")&&observed)sentences.push("A captura tem lacunas; não é possível concluir o que ocorreu nos trechos não observados.");
   const confidence=observations.length?Math.min(...observations.map(o=>o.confidence)):objects.length?Math.min(...objects.map(o=>o.confidence)):0;
   const zones=[...new Set(observations.flatMap(o=>o.zoneIds))];
-  const event={schemaVersion:"1.5",headline,primaryEventType:primary,summary:sentences.join(" ").slice(0,800),observations,people,vehicles:[],objects,stateObservations:[],sessionSignals:[],entityRelations:[],sceneComplexity:{visiblePersonCount:peoplePeak??0,visibleVehicleCount:vehiclePeak??0,simultaneousActionCount:0,crowdLevel:"none",occlusionLevel:"none",identityAmbiguity:"high",actionAssignmentConfidence:0,notes:["Contagens são picos observados; zero sem detecção não comprova ausência.","Registros de roupa são trajetórias locais, não uma contagem de pessoas únicas.","Papéis, ações específicas, relações e estados sem evidência permanecem não avaliados."],confidence},zoneIds:zones,tags,confidence,requiresReview:true,reviewReasons:reasons};
+  const event={schemaVersion:"1.5",headline,primaryEventType:primary,summary:sentences.join(" ").slice(0,800),observations,people,vehicles:[],objects,stateObservations:[],sessionSignals:[],entityRelations:[],sceneComplexity:{visiblePersonCount:peoplePeak??0,visibleVehicleCount:vehiclePeak??0,simultaneousActionCount:0,crowdLevel:peoplePeak===null?"none":peoplePeak<=2?"low":peoplePeak<=5?"medium":"high",occlusionLevel:"none",identityAmbiguity:"high",actionAssignmentConfidence:0,notes:["Contagens são picos observados; zero sem detecção não comprova ausência.","Registros de roupa são trajetórias locais, não uma contagem de pessoas únicas.","Papéis, ações específicas, relações e estados sem evidência não avaliados; campos vazios e zeros são desconhecidos."],confidence},zoneIds:zones,tags,confidence,requiresReview:true,reviewReasons:reasons};
   const blockers=reasons.filter(x=>x!=="same_recording_validation_pending");
   return {event,quality:{status:!observed?"not_complete":blockers.length?"review_required":"candidate",reasons,peoplePeak,vehiclePeak,appearanceTracks:people.length,actions:actions.length,coverageComplete:!reasons.includes("coverage_incomplete"),calibrationPending:needsCalibration,version:"pilot-projection-1.5-v1"}};
 }

@@ -1,3 +1,3 @@
-import type { PilotTemporal, PilotFact } from "./inference-pilot-interpreter.d.mts";
+import type { PilotTemporal, PilotFact } from "./inference-pilot-interpreter.mjs";
 export type ProjectionInput={test_status:string;started_at?:string;people_peak?:number|null;vehicles_peak?:number|null;facts?:PilotFact[]|null;temporal?:PilotTemporal;coverage?:{gaps?:string[]};calibration?:string[]};
 export function projectPilot(input:ProjectionInput):{event:unknown;quality:{status:"not_complete"|"review_required"|"candidate";reasons:string[];peoplePeak:number|null;vehiclePeak:number|null;appearanceTracks:number;actions:number;coverageComplete:boolean;calibrationPending:boolean;version:string}};
