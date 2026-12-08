@@ -1,0 +1,79 @@
+import "server-only";
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {planLocalPdvReceiptClips,type LocalPdvCaptureGrant} from "./local-receipt-clip-plan";
+
+type ModuleScope=Readonly<{organizationId:string;agentId?:string;cameraIds:readonly string[]}>;
+type LocalBinding=LocalPdvCaptureGrant&Readonly<{salesVisibleFrom:string|null}>;
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+function validPolygon(raw:unknown){
+ return Array.isArray(raw)&&raw.length>=3&&raw.length<=24&&raw.every(p=>p&&
+  typeof p.x==="number"&&typeof p.y==="number"&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&
+  p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1);
+}
+/** Authenticated agent / customer organization scope must be established by caller.
+ * Do not infer grants from payment receipts or from nearby motion events. */
+export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:ModuleScope,now=Date.now()):Promise<LocalBinding[]>{
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!uuid.test(scope.organizationId)||
+   !scope.cameraIds.length||scope.cameraIds.length>32||scope.cameraIds.some(c=>!uuid.test(c)))return [];
+ try{
+  let query=admin.from("agent_pdv_modules").select("id,agent_id,site_id,organization_id,provider,branch_code,activated_at,sales_visible_from")
+    .eq("organization_id",scope.organizationId).eq("enabled",true).eq("paused",false).not("activated_at","is",null);
+  if(scope.agentId)query=query.eq("agent_id",scope.agentId);
+  const modules=await query.limit(33);
+  if(modules.error||!modules.data?.length||modules.data.length>32)return [];
+  const bindings=await admin.from("agent_pdv_terminals").select("module_id,terminal_id,camera_id,zone_id")
+   .in("module_id",modules.data.map(m=>m.id)).in("camera_id",[...scope.cameraIds]).limit(129);
+  if(bindings.error||!bindings.data||bindings.data.length>128)return [];
+  const out:LocalBinding[]=[];
+  for(const b of bindings.data){
+   const m=modules.data.find(m=>m.id===b.module_id);
+   if(!m||m.provider!=="syndata"||!/^\d{1,10}$/.test(m.branch_code)||! /^[1-9]\d{0,9}$/.test(b.terminal_id))continue;
+   const [camera,zone,rights,link,agent]=await Promise.all([
+    admin.from("cameras").select("id,pairing_status").eq("id",b.camera_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).maybeSingle(),
+    admin.from("camera_zones").select("camera_profile_id,zone_type,polygon").eq("id",b.zone_id).eq("organization_id",scope.organizationId).maybeSingle(),
+    admin.from("camera_entitlements").select("monitoring_allowed,plan_code,clip_enabled,period_starts_at,period_ends_at,capture_ends_at,grace_ends_at")
+     .eq("camera_id",b.camera_id).eq("organization_id",scope.organizationId).maybeSingle(),
+    admin.from("agent_cameras").select("camera_id").eq("agent_id",m.agent_id).eq("camera_id",b.camera_id).eq("enabled",true).maybeSingle(),
+    admin.from("agents").select("id").eq("id",m.agent_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).neq("status","disabled").maybeSingle(),
+   ]);
+   if([camera,zone,rights,link,agent].some(r=>r.error)||camera.data?.pairing_status!=="paired"||!link.data||!agent.data||
+    !zone.data||zone.data.zone_type!=="service"||!validPolygon(zone.data.polygon)||rights.data?.monitoring_allowed!==true||
+    rights.data.plan_code!=="intensive"||rights.data.clip_enabled!==true)continue;
+   const profile=await admin.from("camera_profiles").select("id").eq("id",zone.data.camera_profile_id)
+    .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("is_active",true).maybeSingle();
+   if(profile.error||!profile.data)continue;
+   const start=Math.max(Date.parse(m.activated_at),Date.parse(rights.data.period_starts_at??""));
+   const end=Date.parse(rights.data.capture_ends_at??rights.data.grace_ends_at??rights.data.period_ends_at??"");
+   if(!Number.isFinite(start)||!Number.isFinite(end)||start>now||end<=now)continue;
+   out.push({organizationId:scope.organizationId,agentId:m.agent_id,moduleId:m.id,provider:m.provider,
+    branchCode:m.branch_code,terminalId:b.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
+    captureStartedAt:new Date(start).toISOString(),captureEndsAt:new Date(end).toISOString(),salesVisibleFrom:m.sales_visible_from});
+  }
+  return out;
+ }catch{return [];}
+}
+export async function buildLocalPdvQueueRows(admin:SupabaseClient,grants:readonly LocalBinding[],now=Date.now()){
+ const rows=[];
+ for(const g of grants){
+  const from=new Date(Math.max(now-35*60000,Date.parse(g.captureStartedAt),Date.parse(g.salesVisibleFrom??g.captureStartedAt))).toISOString();
+  const receipts=await admin.from("agent_pdv_receipts").select("module_id,sale_id,terminal_id,revision,receipt")
+    .eq("module_id",g.moduleId).eq("terminal_id",g.terminalId).gte("sale_received_at",from)
+    .lte("sale_received_at",new Date(now-2000).toISOString()).order("sale_received_at",{ascending:false}).limit(150);
+  if(receipts.error||!receipts.data)continue;
+  for(const row of receipts.data){
+   const planned=planLocalPdvReceiptClips([{id:g.moduleId,provider:g.provider,branch_code:g.branchCode},row,
+    [{module_id:g.moduleId,terminal_id:g.terminalId,camera_id:g.cameraId,zone_id:g.zoneId}]],g,now);
+   for(const p of planned.parts)rows.push({
+    organization_id:g.organizationId,local_module_id:g.moduleId,agent_id:g.agentId,camera_id:g.cameraId,zone_id:g.zoneId,
+    branch_code:g.branchCode,terminal_id:g.terminalId,sale_id:p.saleId,part_index:p.partIndex,part_count:p.partCount,
+    requested_start_at:p.clipStartsAt,requested_end_at:p.clipEndsAt,estimated_start:p.estimatedStart,
+    status:"pending",expires_at:new Date(Date.parse(p.clipEndsAt)+7*86400_000).toISOString()
+   });
+  }
+ }
+ return rows;
+}
+export function localGrantMatches(grants:readonly LocalBinding[],row:{local_module_id?:string|null;camera_id:string;zone_id:string;branch_code:string;terminal_id:string}){
+ return !!row.local_module_id&&grants.some(g=>g.moduleId===row.local_module_id&&g.cameraId===row.camera_id&&
+   g.zoneId===row.zone_id&&g.branchCode===row.branch_code&&g.terminalId===row.terminal_id);
+}
