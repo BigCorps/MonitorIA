@@ -1,7 +1,9 @@
 import Link from "next/link";
 import {notFound,redirect} from "next/navigation";
 import {requireAuthenticatedUser} from "@/src/lib/auth";
-import {getCurrentOrganization} from "@/src/lib/dashboard-data";
+import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
+import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
+import {getOrganizationCameras,getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {loadAdjacentPdvSales,pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
@@ -21,7 +23,7 @@ const fmt=(v:string)=>formatMonitoringDateTime(v,"America/Sao_Paulo");
 const units=(v:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(v);
 
 function SaleNavigationBar({navigation}:{
- navigation:Awaited<ReturnType<typeof loadAdjacentPdvSales>>;
+ navigation:{previous?:Awaited<ReturnType<typeof loadAdjacentPdvSales>>["previous"]|null;next?:Awaited<ReturnType<typeof loadAdjacentPdvSales>>["next"]|null};
 }){
  const label=(sale:NonNullable<typeof navigation.previous>)=>
   `${fmt(sale.receivedAt)} · ${sale.zoneName??"Caixa "+sale.terminalId}`;
@@ -57,21 +59,24 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   organizationId:org.id,fromIso:new Date(timestamp-120000).toISOString(),
   toIso:new Date(timestamp+120001).toISOString(),
  });
- const sale=snapshot.connected?snapshot.sales.find(item=>item.key===key&&
-  Math.abs(Date.parse(item.receivedAt)-timestamp)<1000):undefined;
+ const localKey=/^syndata:[a-f0-9-]{36}:\d{1,120}$/i.test(key);
+ const localCameras=localKey?await getOrganizationCameras(org.id):[];
+ const local=localKey?await loadRecentModuleSales({organizationId:org.id,cameraIds:localCameras.map(c=>c.id),from:new Date(timestamp-120000).toISOString(),to:new Date(timestamp+120001).toISOString()}):{sales:[]};
+ const localSales=local.sales.flatMap(s=>{const item=localMonitoringSale(s,localCameras.find(c=>c.id===s.cameraId)?.name??"Câmera");return item?[item]:[];});
+ const sale=(localKey?localSales:snapshot.connected?snapshot.sales:[]).find(item=>item.key===key&&Math.abs(Date.parse(item.receivedAt)-timestamp)<1000);
  if(!sale)notFound();
  const fields=sale.key.split(":").map(decodeURIComponent);
- if(fields.length!==4||fields[0]!==org.id||fields[1]!==sale.branchCode||
-    fields[2]!==sale.terminalId||!fields[3]||fields[3].length>200)notFound();
+ if(!sale.localReceipt&&(fields.length!==4||fields[0]!==org.id||fields[1]!==sale.branchCode||
+    fields[2]!==sale.terminalId||!fields[3]||fields[3].length>200))notFound();
 
  const [itemsResult,visualMap,navigation]=await Promise.all([
-  createAdminClient().from("pdv_legal_sale_items")
+  sale.localReceipt?Promise.resolve({data:[],error:null}):createAdminClient().from("pdv_legal_sale_items")
    .select("product_code,product_name,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
    .eq("organization_id",org.id).eq("branch_code",sale.branchCode)
    .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
    .order("line_position",{ascending:true}).limit(251),
-  loadPdvSaleVisualEvidence({organizationId:org.id,sales:snapshot.sales}),
-  loadAdjacentPdvSales({organizationId:org.id,current:sale}),
+  loadPdvSaleVisualEvidence({organizationId:org.id,sales:sale.localReceipt?[sale]:snapshot.sales}),
+  sale.localReceipt?Promise.resolve({previous:null,next:null}):loadAdjacentPdvSales({organizationId:org.id,current:sale}),
  ]);
  const items=itemsResult.error||!itemsResult.data?null:itemsResult.data.slice(0,250);
  const truncated=Boolean(itemsResult.data&&itemsResult.data.length>250);
@@ -194,7 +199,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
 
    <section className={styles.panel} aria-label="Dados fiscais da venda">
     <div className={styles.sectionHeading}>
-     <div><span>DADOS DO CAIXA</span><h2>Registro do PDV Legal</h2></div>
+     <div><span>DADOS DO CAIXA</span><h2>Registro do {sale.localReceipt?"PDV":"PDV Legal"}</h2></div>
     </div>
     <dl className={styles.facts}>
      <div><dt>Caixa</dt><dd>{sale.zoneName?`${sale.zoneName} · ${sale.terminalId}`:sale.terminalId}</dd></div>

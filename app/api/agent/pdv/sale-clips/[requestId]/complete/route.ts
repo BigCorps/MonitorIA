@@ -4,6 +4,7 @@ import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {PDV_NORMAL_CLIP_ATTEMPTS,pdvClipRetryDelayMs} from "@/src/pdv-legal/sale-clip-recovery";
 import {recoverPdvUploadedClip,type UploadedClipRow} from "@/src/pdv-legal/uploaded-clip-recovery";
+import {loadLocalPdvCaptureGrants,localGrantMatches} from "@/src/pdv/local-receipt-clip-queue";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 
 export const runtime="nodejs";
@@ -32,7 +33,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
  const v=parsed.data,admin=createAdminClient();
  try{
   const found=await admin.from("pdv_sale_clips")
-    .select("id,status,organization_id,camera_id,zone_id,branch_code,terminal_id,agent_id,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at,updated_at,expires_at")
+    .select("id,status,organization_id,camera_id,zone_id,branch_code,terminal_id,local_module_id,agent_id,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at,updated_at,expires_at")
     .eq("id",requestId).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).maybeSingle();
   if(found.error||!found.data)return response({ok:false,error:"not_found"},404);
   const row=found.data;
@@ -44,8 +45,13 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
   const links=await admin.from("agent_cameras").select("camera_id").eq("agent_id",agent.id)
     .eq("camera_id",row.camera_id).eq("enabled",true).maybeSingle();
   if(links.error||!links.data)return response({ok:false,error:"camera_unavailable"},404);
+  if(row.local_module_id){
+   const local=agent.androidMode?[]:await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:[row.camera_id]});
+   if(!localGrantMatches(local,row))return response({ok:false,error:"binding_changed"},409);
+  }else{
   const groups=await loadIntegrationAssignmentGroups(admin,agent.organizationId,[row.camera_id]);
   if(!(groups[row.camera_id]??[]).some(a=>a.zoneId===row.zone_id&&a.branchId===row.branch_code&&a.terminalId===String(row.terminal_id).toUpperCase()))return response({ok:false,error:"binding_changed"},409);
+  }
   const path=agent.organizationId+"/"+row.camera_id+"/"+requestId+".mp4";
   const duration=(Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at))/1000;
   if(v.status==="ready"){

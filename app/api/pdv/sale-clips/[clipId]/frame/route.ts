@@ -2,6 +2,7 @@ import {NextResponse} from "next/server";
 import {z} from "zod";
 import {getAuthenticatedUser} from "@/src/lib/auth";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
+import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -15,13 +16,16 @@ export async function GET(_request:Request,{params}:{params:Promise<{clipId:stri
  const admin=createAdminClient();
  try{
   const row=await admin.from("pdv_sale_clips")
-    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,status,expires_at,preview_sha256")
+    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,local_module_id,status,expires_at,preview_sha256")
     .eq("id",clipId).eq("organization_id",org.id).eq("status","ready")
     .gt("expires_at",new Date().toISOString()).maybeSingle();
   if(row.error||!row.data?.preview_sha256)return gone();
   const clip=row.data;
   // Also verify the receipt, authorized camera and active binding: a video
   // cannot leak after a camera moves to a different organization or terminal.
+  if(clip.local_module_id){
+   if(!await authorizeLocalPdvClip(admin,org.id,{...clip,local_module_id:clip.local_module_id}))return gone();
+  }else{
   const [sale,binding,entitlement]=await Promise.all([
    admin.from("pdv_legal_sale_records").select("sale_id").eq("organization_id",org.id)
     .eq("branch_code",clip.branch_code).eq("terminal_id",clip.terminal_id).eq("sale_id",clip.sale_id).maybeSingle(),
@@ -34,6 +38,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{clipId:stri
   if(sale.error||binding.error||entitlement.error||!sale.data||!binding.data||
      entitlement.data?.monitoring_allowed!==true||entitlement.data?.plan_code!=="intensive"||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
+  }
   const signed=await admin.storage.from("pdv-sale-frames")
     .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".jpg",Math.min(300,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))));
   if(signed.error||!signed.data?.signedUrl)return gone();

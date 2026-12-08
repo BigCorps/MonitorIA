@@ -5,7 +5,7 @@ type ReceiptRow=Readonly<{module_id:string;sale_id:string;terminal_id:string;rev
 type Binding=Readonly<{module_id:string;terminal_id:string;camera_id:string;zone_id:string}>;
 type Scope=Readonly<{id:string;provider:string;branch_code:string}>;
 export type ModuleSale=Readonly<{
-  key:string;provider:string;terminalId:string;cameraId:string;zoneId:string;
+  key:string;provider:string;branchCode:string;terminalId:string;cameraId:string;zoneId:string;
   receivedAt:string;openedAt:string|null;revision:number;totalAmount:string|null;
   registeredUnits:string;cancelledUnits:string;isReversed:boolean;
   evidenceStatus:"not_verified";
@@ -25,7 +25,7 @@ export function projectModuleSale(scope:Scope,row:ReceiptRow,bindings:readonly B
      typeof r.cancelledUnits!=="string"||!/^\d{1,11}\.\d{3}$/.test(r.cancelledUnits)||
      (r.totalAmount!==null&&(typeof r.totalAmount!=="string"||!/^\d{1,11}\.\d{2}$/.test(r.totalAmount))))return null;
   return {key:[scope.provider,scope.id,row.sale_id].map(encodeURIComponent).join(":"),
-    provider:scope.provider,terminalId:row.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
+    provider:scope.provider,branchCode:scope.branch_code,terminalId:row.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
     receivedAt:r.receivedAt,openedAt:r.openedAt as string|null,revision:row.revision,
     totalAmount:r.totalAmount as string|null,registeredUnits:r.registeredUnits,cancelledUnits:r.cancelledUnits,
     isReversed:r.isReversed,evidenceStatus:"not_verified"};

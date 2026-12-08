@@ -5,6 +5,7 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
 import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4,selectPdvRecoveryCandidates} from "@/src/pdv-legal/sale-clip-recovery";
+import {loadLocalPdvCaptureGrants,buildLocalPdvQueueRows,localGrantMatches} from "@/src/pdv/local-receipt-clip-queue";
 import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 
 export const runtime="nodejs";
@@ -48,7 +49,12 @@ export async function GET(request:NextRequest){
     if(a.organizationId!==agent.organizationId||a.cameraId!==cameraId)continue;
     authorized.push({cameraId,zoneId:a.zoneId,branchCode:a.branchId,terminalId:a.terminalId.toUpperCase()});
   }
-  if(!authorized.length)return response({ok:true,request:null});
+  // Only an explicitly compatible Windows worker may receive local receipt jobs.
+  // The old Agent and all Android/PDV Legal behavior remain unchanged.
+  const local=agent.androidMode||request.headers.get("x-monitoria-pdv-local-receipts")!=="1"?[]:
+    await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:validIds},now);
+  if(!authorized.length&&!local.length)return response({ok:true,request:null});
+  if(authorized.length){
   // Only sales the fiscal integration has ALREADY written. No receipt items,
   // customer identity, card details or provider credentials are transmitted.
   const sales=await admin.from("pdv_legal_sale_records")
@@ -66,6 +72,17 @@ export async function GET(request:NextRequest){
       onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
     });
     if(insert.error)return unavailable();
+  }
+
+  }
+  if(local.length){
+    const rows=await buildLocalPdvQueueRows(admin,local,now);
+    if(rows.length){
+      const insert=await admin.from("pdv_sale_clips").upsert(rows,{
+        onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
+      });
+      if(insert.error)return unavailable();
+    }
   }
   // Cleanup can wait until a PDV poll has returned its current work.
   // Keep the existing inline reaping order for other Agent channels.
@@ -129,14 +146,14 @@ export async function GET(request:NextRequest){
     // A policy failure must not stop the normal recent queue or return 5xx.
   }
   const pending=await admin.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
+    .select("id,camera_id,zone_id,branch_code,terminal_id,sale_id,local_module_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
     .in("camera_id",validIds).in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
     .gte("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
     .order(pdvAndroid?"requested_end_at":"requested_start_at",{ascending:!pdvAndroid}).limit(8);
   if(pending.error||!pending.data)return unavailable();
-  const isAuthorized=(item:typeof pending.data[number])=>authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
+  const isAuthorized=(item:typeof pending.data[number])=>item.local_module_id?localGrantMatches(local,item):authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
   // Old pre-restart parts are a separate, throttled recovery class.
   const candidates=selectPdvRecoveryCandidates(pending.data.filter(isAuthorized),pdvAndroid,sessionStarts,oldRecoveryAllowed);
   // A finalized local MP4 can survive the 35-minute source ring. Only the
@@ -144,7 +161,7 @@ export async function GET(request:NextRequest){
   // New sales always go first; never reset attempts or fabricate a ready clip.
   if(!candidates.length&&pdvAndroid&&oldRecoveryAllowed){
     const recovery=await admin.from("pdv_sale_clips")
-      .select("id,camera_id,zone_id,branch_code,terminal_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
+      .select("id,camera_id,zone_id,branch_code,terminal_id,sale_id,local_module_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
       .eq("status","unavailable").in("error_code",["retry_exhausted","source_expired_before_capture","video_assembly_failed_after_restart"])
       .gte("attempts",1).lt("attempts",PDV_UPLOADED_CLIP_ATTEMPTS)
@@ -164,8 +181,7 @@ export async function GET(request:NextRequest){
     }
   }
   for(const item of candidates){
-    if(!authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&
-      a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase()))continue;
+    if(!isAuthorized(item))continue;
     const claimToken=randomUUID(),lease=new Date(now+5*60000).toISOString();
     const claimed=await admin.from("pdv_sale_clips").update({status:"claimed",claim_token:claimToken,
       lease_expires_at:lease,attempts:Number(item.attempts)+1,updated_at:nowIso})
@@ -189,6 +205,7 @@ export async function GET(request:NextRequest){
     return response({ok:true,request:{requestId:item.id,claimToken,cameraId:item.camera_id,
       organizationId:agent.organizationId,
       branchCode:item.branch_code,terminalId:item.terminal_id,zoneId:item.zone_id,
+      ...(item.local_module_id?{localReceipt:{provider:"syndata",moduleId:item.local_module_id,saleId:item.sale_id}}:{}),
       partIndex:item.part_index,partCount:item.part_count,estimatedStart:item.estimated_start,
       clipStartsAt:item.requested_start_at,clipEndsAt:item.requested_end_at,durationSeconds,
       signedUrl:signed.data.signedUrl,previewSignedUrl:preview.data.signedUrl}});
