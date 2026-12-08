@@ -77,3 +77,21 @@ export function localGrantMatches(grants:readonly LocalBinding[],row:{local_modu
  return !!row.local_module_id&&grants.some(g=>g.moduleId===row.local_module_id&&g.cameraId===row.camera_id&&
    g.zoneId===row.zone_id&&g.branchCode===row.branch_code&&g.terminalId===row.terminal_id);
 }
+
+/** Revalidate the exact local sale and current grant before signing media.
+ * The route must have already resolved the authenticated customer's org.
+ */
+export async function authorizeLocalPdvClip(admin:SupabaseClient,organizationId:string,clip:{
+ local_module_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;
+}):Promise<boolean>{
+ try{
+  const grants=await loadLocalPdvCaptureGrants(admin,{organizationId,agentId:clip.agent_id,cameraIds:[clip.camera_id]});
+  const grant=grants.find(g=>localGrantMatches([g],clip));
+  if(!grant)return false;
+  const receipt=await admin.from("agent_pdv_receipts").select("sale_received_at").eq("module_id",grant.moduleId)
+   .eq("sale_id",clip.sale_id).eq("terminal_id",grant.terminalId).maybeSingle();
+  if(receipt.error||!receipt.data)return false;
+  const paid=Date.parse(receipt.data.sale_received_at);
+  return Number.isFinite(paid)&&(!grant.salesVisibleFrom||paid>=Date.parse(grant.salesVisibleFrom));
+ }catch{return false;}
+}
