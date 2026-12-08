@@ -18,6 +18,7 @@ export type PdvSaleClipRequest=Readonly<{
  branchCode:string;terminalId:string;partIndex:number;partCount:number;
  /** Explicit local receipt identity; absent for the unchanged PDV Legal v1 route. */
  localReceipt?:Readonly<{provider:"syndata";moduleId:string;saleId:string}>;
+ organizationId?:string;
  clipStartsAt:string;clipEndsAt:string;durationSeconds:number;signedUrl:string;previewSignedUrl:string;
 }>;
 export function validPdvSaleClipRequest(raw:unknown):raw is PdvSaleClipRequest{
@@ -32,7 +33,7 @@ export function validPdvSaleClipRequest(raw:unknown):raw is PdvSaleClipRequest{
   if(Object.keys(identity).length!==3||identity.provider!=="syndata"||
      typeof identity.moduleId!=="string"||!uuid.test(identity.moduleId)||
      typeof identity.saleId!=="string"||!/^\d{1,120}$/.test(identity.saleId))return false;
-  terminalValid=typeof v.terminalId==="string"&&/^[1-9]\d{0,9}$/.test(v.terminalId);
+  terminalValid=typeof v.terminalId==="string"&&/^[1-9]\d{0,9}$/.test(v.terminalId)&&typeof v.organizationId==="string"&&uuid.test(v.organizationId);
  }
  const duration=Date.parse(String(v.clipEndsAt))-Date.parse(String(v.clipStartsAt));
  return typeof v.branchCode==="string"&&/^[1-9]\d{0,9}$/.test(v.branchCode)&&
@@ -142,9 +143,11 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
   // The visual sequence has the SAME immutable request UUID as the clip part;
   // no fuzzy matching is necessary to find IA interpretation for this receipt.
   // A vision outage must never hide a valid paid sale or its real video.
-  // Local video is preserved independently of the legacy temporal protocol. Never submit a local receipt as a PDV Legal sequence.
   const grant=job.localReceipt?null:input.captureGrant(job);
-  const visual=grant?await deps.submitTemporal({
+  const visual=job.localReceipt&&job.organizationId?await deps.submitTemporal({
+    enabled:true,authenticatedAssignment:null,expected:{organizationId:job.organizationId,cameraId:job.cameraId,branchId:job.branchCode,terminalId:job.terminalId,zoneId:job.zoneId},
+    localClaim:{...job.localReceipt,claimToken:job.claimToken},sessionId:job.requestId,startedAt:job.clipStartsAt,endedAt:job.clipEndsAt,filePath:built.path,apiBaseUrl:input.apiBaseUrl,agentToken:input.agentToken,
+  }).catch(()=>({status:"unavailable" as const})):grant?await deps.submitTemporal({
     enabled:true,authenticatedAssignment:grant.authenticatedAssignment,
     expected:grant.expected,sessionId:job.requestId,
     startedAt:job.clipStartsAt,endedAt:job.clipEndsAt,
