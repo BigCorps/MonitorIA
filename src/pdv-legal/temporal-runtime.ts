@@ -21,7 +21,7 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
  const prior=await admin.from("pdv_temporal_sessions").select("visual,state").eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("session_id",sequence.sessionId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
  if(prior.error)return {status:"unavailable" as const};
  const expected=prior.data?.visual?.zoneContext;
- const zone=await resolveTemporalZone(admin,sequence,expected?{expectedContext:expected}:{analysis:true});if(!zone)return {status:"denied" as const};
+ const zone=await resolveTemporalZone(admin,sequence,sequence.version===2?{expectedContext:expected}:expected?{expectedContext:expected}:{analysis:true});if(!zone)return {status:"denied" as const};
  if(zone.deferUntil){
   await admin.from("pdv_temporal_sessions").update({retry_after:new Date(zone.deferUntil).toISOString()}).eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("session_id",sequence.sessionId).eq("digest",temporalVisualDigest(sequence)).eq("state","pending").abortSignal(AbortSignal.timeout(5000));
   return {status:"deferred" as const};
