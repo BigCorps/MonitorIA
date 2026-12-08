@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { requestTabletCloudToken, readTabletCloudBranches, projectTabletCloudSale, tabletCloudSalesPath, readTabletCloudSalesPage, readTabletCloudSale, readTabletCloudProduct } from "../src/pdv-legal/tabletcloud-api";
+import { classifyTabletCloudBadRequest, requestTabletCloudToken, readTabletCloudBranches, projectTabletCloudSale, tabletCloudSalesPath, readTabletCloudSalesPage, readTabletCloudSale, readTabletCloudProduct } from "../src/pdv-legal/tabletcloud-api";
 import { createTabletCloudSource } from "../src/pdv-legal/tabletcloud-source";
 import { preparePdvLegalBatch } from "../src/pdv-legal/sync-batch";
 import { normalizePdvLegalSale } from "../src/pdv-legal/contract";
@@ -190,4 +190,15 @@ test("same-day fiscal fallback after both timed HTTP 400 responses preserves exa
   paths.length=0;await assert.rejects(()=>read([{...current,dtabertura:"2026-11-27T18:00:00",dtrecebimento:"2026-11-27T18:01:00",dtmovimento:"2026-11-27T18:01:00"}]),/pdv_read_failed/);
   paths.length=0;await assert.rejects(()=>read([current],403),/pdv_auth_rejected/);assert.equal(paths.length,2);
   paths.length=0;await assert.rejects(()=>read([current],400,"Filial inválida"),/pdv_read_failed/);assert.equal(paths.length,2);
+});
+
+
+test("TabletCloud token error diagnostics expose only an allowlisted OAuth code",async()=>{
+  for(const code of ["invalid_grant","invalid_client","invalid_request","unsupported_grant_type","temporarily_unavailable","rate_limited"]){
+    assert.equal(await classifyTabletCloudBadRequest(Response.json({error:code,error_description:"SECRET_TEST_PASSWORD",access_token:"SECRET_TOKEN"},{status:400}),"token"),"oauth_"+code);
+  }
+  assert.equal(await classifyTabletCloudBadRequest(Response.json({error:"SECRET_UNTRUSTED_CODE",error_description:"SECRET_TEST_PASSWORD"},{status:400}),"token"),"oauth_unclassified");
+  assert.equal(await classifyTabletCloudBadRequest(new Response("SECRET_TEXT",{status:400}),"token"),"oauth_unclassified");
+  assert.equal(await classifyTabletCloudBadRequest(new Response("",{status:400}),"token"),"empty_body");
+  assert.equal(await classifyTabletCloudBadRequest(new Response("Nenhum registro encontrado",{status:400})),"no_records_message");
 });
