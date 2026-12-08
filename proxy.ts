@@ -12,7 +12,7 @@ export async function proxy(request: NextRequest) {
   if (process.env.MONITORIA_INFERENCE_HOMOLOG_ONLY === "1") {
     if (!isolatedInferencePreview()) return new NextResponse(null,{status:503});
     const staticPilot = ["/api/agent/pair","/api/agent/installation/enroll","/api/agent/config","/api/agent/heartbeat","/api/agent/v2/clips/pending",
-      "/api/internal/inference-pilot","/api/internal/inference-health","/internal/inference/telemetry"];
+      "/api/internal/inference-pilot","/api/internal/inference-health","/internal/inference/telemetry","/internal/inference/dashboard"];
     if (staticPilot.includes(pathname) ||
         /^\/api\/agent\/cameras\/[0-9a-f-]{36}\/(session|status)$/.test(pathname) ||
         /^\/api\/agent\/v2\/cameras\/[0-9a-f-]{36}\/events$/.test(pathname)) return NextResponse.next();
