@@ -79,16 +79,23 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
 /** Cron recovery never imports the experimental Linux executor. */
 export async function runCurrentPdvTemporalCycle(){
  const org=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
- if(process.env.PDV_TEMPORAL_API_ENABLED!=="true"||!org)return {status:"off"};
+ if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off"};
  const admin=createAdminClient(),now=new Date().toISOString();
- const {data,error}=await admin.from("pdv_temporal_sessions").select("sequence,session_id,digest").eq("organization_id",org).in("state",["pending","leased"]).gt("expires_at",now).lte("retry_after",now).order("created_at").limit(5).abortSignal(AbortSignal.timeout(5000));
+ const orgs=new Set<string>();
+ if(org)orgs.add(org);
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"){
+  const gates=await admin.from("pdv_temporal_gates").select("organization_id").eq("enabled",true).limit(101);
+  if(!gates.error&&gates.data&&gates.data.length<=100)for(const g of gates.data)orgs.add(String(g.organization_id));
+ }
+ if(!orgs.size)return {status:"off"};
+ const {data,error}=await admin.from("pdv_temporal_sessions").select("sequence,session_id,digest,organization_id").in("organization_id",[...orgs]).in("state",["pending","leased"]).gt("expires_at",now).lte("retry_after",now).order("created_at").limit(5).abortSignal(AbortSignal.timeout(5000));
  if(error)return {status:"unavailable"};if(!data?.length)return {status:"idle"};
  for(const row of data){
   const result=await runCurrentPdvTemporalSequence(row.sequence).catch(()=>({status:"invalid" as const}));
   if(result.status==="deferred")continue;
   if(result.status!=="denied"&&result.status!=="invalid")return result;
   // A revoked oldest camera/zone cannot permanently starve the queue.
-  await admin.from("pdv_temporal_sessions").update({retry_after:new Date(Date.now()+300000).toISOString()}).eq("organization_id",org).eq("session_id",row.session_id).eq("digest",row.digest).or(`state.eq.pending,leased_until.lte.${new Date().toISOString()}`).abortSignal(AbortSignal.timeout(5000));
+  await admin.from("pdv_temporal_sessions").update({retry_after:new Date(Date.now()+300000).toISOString()}).eq("organization_id",row.organization_id).eq("session_id",row.session_id).eq("digest",row.digest).or(`state.eq.pending,leased_until.lte.${new Date().toISOString()}`).abortSignal(AbortSignal.timeout(5000));
  }
  return {status:"denied"};
 }
