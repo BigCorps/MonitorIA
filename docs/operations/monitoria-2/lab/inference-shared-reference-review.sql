@@ -57,4 +57,6 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.inference_homolog_reference_authority(text,uuid,integer),public.inference_homolog_reference_path(text,uuid,integer,uuid),public.inference_homolog_reference_reserve(text,uuid,integer,text),public.inference_homolog_reference_read(uuid[]) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.inference_homolog_reference_authority(text,uuid,integer),public.inference_homolog_reference_path(text,uuid,integer,uuid),public.inference_homolog_reference_reserve(text,uuid,integer,text),public.inference_homolog_reference_read(uuid[]) TO service_role;
+-- Existing reserve checks duplicate provider usage. Restrict to only required columns.
+GRANT SELECT (organization_id,analysis_job_id,provider) ON public.usage_events TO service_role;
 COMMIT;
