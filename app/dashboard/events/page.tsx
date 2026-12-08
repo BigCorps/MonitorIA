@@ -34,7 +34,7 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
-import {loadRecentModuleSales,loadLocalPdvHourlySales} from "@/src/lib/pdv-module-sales-data";
+import {loadRecentModuleSales,loadLocalPdvHourlySales,loadLocalPdvCameraIds} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
@@ -223,7 +223,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const localPdv=page===1&&!eventScopeOnly&&!pdv.connected&&pdvReview==="all"&&pdvFiscal==="all"&&!pdvTerminal
     ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id),from:fromIso,to:toIso})
     :{sales:[],limited:false};
-  const pdvCameras=new Set(pdv.cameraIds??[]);
+  const localPdvCameraIds=await loadLocalPdvCameraIds({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id)});
+  const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
+  const pdvCameras=new Set([...(pdv.cameraIds??[]),...localPdvCameraIds]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
   const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
   const rankJump=directJump&&pdv.connected&&!eventScopeOnly;
@@ -355,7 +357,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const activeTrialCameraIds = new Set(trialState.cameraIds);
 
   let starterFrame: StarterFrame | null = null;
-  if (!pdv.connected && result.total === 0 && page === 1 && !fiscalOnly && !chartHour) {
+  if (!pdv.connected && !localPdvOnly && result.total === 0 && page === 1 && !fiscalOnly && !chartHour) {
     const starterCameras = cameraIds.length
       ? cameras.filter((camera) => cameraIds.includes(camera.id))
       : trialState.running && activeTrialCameraIds.size
@@ -538,7 +540,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </details>
 
-        <div className={styles.resultHeading}>
+        {!localPdvOnly&&<div className={styles.resultHeading}>
           <div>
             <span>{pdv.connected?"VENDAS · INTEGRAÇÃO PDV":"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
             <h2>{pdv.connected
@@ -576,9 +578,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               automaticToDate={today}
             />
           </div>
-        </div>
+        </div>}
 
-        {localPdv.sales.length>0&&(
+        {(localPdv.sales.length>0||(localPdvOnly&&!eventScopeOnly))&&(
           <section className={styles.list} aria-label="Vendas registradas no PDV">
             <div className={styles.resultHeading}>
               <div>
@@ -633,7 +635,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page),...(page>1?{snapshot:new Date(snapshot).toISOString(),...(!rankJump?{event_offset:String(eventOffset)}:{}),...(pdvCursor?{pdv_cursor:encodePdvSalesCursor(pdvCursor)}:{}),...(scalar(rawParams.pdv_done)==="1"?{pdv_done:"1"}:{})}:{}) }}
           />
-        ) : localPdv.sales.length>0 ? null : !pdv.connected&&starterFrame ? (
+        ) : localPdv.sales.length>0||localPdvOnly ? null : !pdv.connected&&starterFrame ? (
           <section className={styles.card}>
             <div className={styles.thumbnail}>
               <img src={starterFrame.url} alt={`Imagem inicial da câmera ${starterFrame.cameraName}`} />
