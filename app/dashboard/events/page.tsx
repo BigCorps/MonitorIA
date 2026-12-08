@@ -34,7 +34,7 @@ import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
-import {loadRecentModuleSales,loadLocalPdvHourlySales,loadLocalPdvCameraIds} from "@/src/lib/pdv-module-sales-data";
+import {loadRecentModuleSales,loadLocalPdvHourlySales,loadLocalPdvBindings} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
@@ -220,10 +220,14 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(pdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&(page===1||directJump)}:{
       countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
   }):{connected:false,sales:[]};
-  const localPdv=page===1&&!eventScopeOnly&&!pdv.connected&&pdvReview==="all"&&pdvFiscal==="all"&&!pdvTerminal
-    ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id),from:fromIso,to:toIso})
+  const localBindings=await loadLocalPdvBindings({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id)});
+  const localPdvCameraIds=[...new Set(localBindings.map(b=>b.cameraId))];
+  const localTerminals=[...new Set(localBindings.map(b=>b.terminalId))].sort((a,b)=>a.localeCompare(b,"pt-BR",{numeric:true}));
+  const localConnected=localBindings.length>0&&!pdv.connected;
+  const localReceiptPage=page===1&&!eventScopeOnly&&localConnected&&pdvReview==="all"&&pdvFiscal==="all"
+    ?await loadRecentModuleSales({organizationId:organization.id,cameraIds:localPdvCameraIds,from:fromIso,to:toIso})
     :{sales:[],limited:false};
-  const localPdvCameraIds=await loadLocalPdvCameraIds({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id)});
+  const localPdv={...localReceiptPage,sales:localReceiptPage.sales.filter(s=>!pdvTerminal||s.terminalId===pdvTerminal)};
   const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
   const pdvCameras=new Set([...(pdv.cameraIds??[]),...localPdvCameraIds]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
@@ -232,7 +236,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const eventOffset=rankJump?0:pdv.connected&&!eventScopeOnly?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
   // On numbered jumps only, retrieve bounded prefixes of lightweight rows.
   // Preserve source order, never load thumbnails or visual sessions for skipped rows.
-  const suppressEvents=fiscalOnly||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
+  const suppressEvents=fiscalOnly||(localConnected&&!!pdvTerminal)||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
   const eventQuery:TimelineSearchInput={from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
   const batchLimit=rankJump?Math.min(rankLimit,200):limit;
   let result=suppressEvents?{rows:[],total:0}:await searchEventTimeline(organization.id,{...eventQuery,limit:batchLimit,offset:eventOffset,skipThumbnails:rankJump});
@@ -310,7 +314,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(review !== "all" ? { review } : {}),
     ...(pdv.connected && pdvFiscal !== "all" ? { pdv_fiscal: pdvFiscal } : {}),
     ...(pdv.connected && pdvReview !== "all" ? { pdv_review: pdvReview } : {}),
-    ...(pdv.connected && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
+    ...((pdv.connected||localConnected) && pdvTerminal ? { pdv_terminal: pdvTerminal } : {}),
   };
   // Each source advances only by the records actually consumed by the merged
   // page. The next page therefore cannot skip sales displaced by newer events.
@@ -348,7 +352,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     review !== "all" ? review : "",
     pdv.connected && pdvFiscal!=="all" ? pdvFiscal : "",
     pdv.connected && pdvReview!=="all" ? pdvReview : "",
-    pdv.connected ? pdvTerminal : "",
+    (pdv.connected||localConnected) ? pdvTerminal : "",
   ].filter(Boolean).length;
   const numberedTotal=pdv.connected?exactMixedPages:totalPages;
   const numberedNavigation=!pdv.connected||(numberedTotal!==null&&page<=maxNumberedPage&&!rankUnavailable);
@@ -504,6 +508,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   </select>
                 </label>
               </>:null}
+              {localConnected?<label><span>Caixa</span><select name="pdv_terminal" defaultValue={pdvTerminal}><option value="">Todos os caixas</option>{localTerminals.map(t=><option key={t} value={t}>Caixa {t}</option>)}</select></label>:null}
               {(!pdv.connected||conventional.length>0||eventsOnly)?<><label>
                 <span>Tipo</span>
                 <select name="type" defaultValue={eventType}>
