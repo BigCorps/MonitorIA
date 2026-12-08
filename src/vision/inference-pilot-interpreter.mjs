@@ -6,7 +6,6 @@ export function interpretPilot(input) {
   const vehicle=confirmed.find(f=>f.type==="vehicle_present"&&["car","truck","bus","motorcycle","bicycle"].includes(f.observedClass));
   const count=n=>Number.isInteger(n)&&n>0?n:null;
   const people=person?count(input.people_peak):null, vehicles=vehicle?count(input.vehicles_peak):null;
-  const plural=(n,one,many)=>n===1?one:many;
   const sentences=[],observations=[];
   let headline="Acontecimento sem conclusão visual";
   if(input.test_status!=="observed") {
@@ -30,7 +29,7 @@ export function interpretPilot(input) {
   const objectNames=[...new Set(objects.map(f=>labels[f.observedClass]))];
   if(objectNames.length) {
     const list=new Intl.ListFormat("pt-BR",{style:"long",type:"conjunction"}).format(objectNames);
-    sentences.push("Entre os objetos reconhecidos no ambiente estão "+list+".");
+    sentences.push((sentences.length?"Também foram":"Foram")+" reconhecidos os seguintes objetos: "+list+".");
     if(!person&&!vehicle)headline="Objetos identificados no ambiente";
     observations.push(...objects.map(f=>({type:"other",description:"Presença de "+labels[f.observedClass]+" observada nos quadros.",confidence:f.confidence})));
   }
