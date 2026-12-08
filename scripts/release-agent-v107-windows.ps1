@@ -394,7 +394,37 @@ if ($is108) {
   }
 }
 
-if ($PdvPilot) { Write-Host "PDV-UPGRADE: final-pdv-gate"; & scripts/test-pdv-pilot-installed.ps1 }
+if ($PdvPilot) {
+  # Exercise a real pilot-to-pilot upgrade; the previous gate only covered ordinary Agent -> pilot.
+  $pdvService = "MonitorIAPdvPilot"
+  Set-Service -Name $pdvService -StartupType Manual
+  try {
+    Start-Service -Name $pdvService
+    (Get-Service $pdvService).WaitForStatus("Running",[TimeSpan]::FromSeconds(20))
+    $blockedLog=Join-Path $env:RUNNER_TEMP "pdv-running-upgrade-blocked.log"
+    $blocked=Start-Process -FilePath (Resolve-Path $candidateSetup).Path -ArgumentList ($installArgs + ('/LOG="'+$blockedLog+'"')) -Wait -PassThru
+    if ($blocked.ExitCode -eq 0 -or !(Select-String -LiteralPath $blockedLog -SimpleMatch "Pause e pare o módulo de vendas" -Quiet)) {
+      throw "PDV upgrade must refuse a running sales service"
+    }
+    Write-Host "PDV running-service upgrade correctly blocked"
+  } finally {
+    Stop-Service -Name $pdvService -ErrorAction Stop
+    (Get-Service $pdvService).WaitForStatus("Stopped",[TimeSpan]::FromSeconds(20))
+  }
+  # The SCM status is independent of translated sc.exe output.
+  Install-Test $candidateSetup
+  if ((Get-Service $pdvService).Status -ne "Stopped") { throw "PDV upgrade unexpectedly started sales service" }
+  $preserved = Get-Content $config -Raw | ConvertFrom-Json -AsHashtable
+  if ($preserved.protectedAgentToken -ne $protectedToken -or
+      $preserved.cameras[$cameraId].protectedRtsp -ne $protectedCamera -or
+      (Get-FileHash -LiteralPath $eventFile).Hash -ne $pendingDigest) {
+    throw "Protected pairing, camera or queue changed during pilot-to-pilot upgrade"
+  }
+  Write-Host "PDV stopped-service upgrade passed"
+  Stop-Service MonitorIAAgent
+  Write-Host "PDV-UPGRADE: final-pdv-gate"
+  & scripts/test-pdv-pilot-installed.ps1
+}
 if ($qualify) {
   if (Test-Path release-windows) { throw "Unexpected release output in qualification" }
   Remove-Item -LiteralPath $candidateSetup -Force
