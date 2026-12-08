@@ -1,4 +1,4 @@
-import {describePublishedCounterReview,interpretStoredSale,type SupplementaryReview} from "./supplementary-review";
+import {describePublishedCounterReview,interpretStoredSale,summarizeSyndataStoredCounts,type SupplementaryReview} from "./supplementary-review";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {z} from "zod";
 import type {PdvMonitoringSale} from "./monitoring-sales";
@@ -27,6 +27,7 @@ export type PdvSaleVisualInfo=Readonly<{
   counterReviewDescription?:string;
   simultaneousVisibleItems?:number|null;
   excludedObjects?:readonly string[];
+  pilotCounts?:ReturnType<typeof summarizeSyndataStoredCounts>;
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -253,9 +254,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const preferred=displays.find(c=>c.status==="analyzed")??displays[0];
       const persisted=parts.find(p=>p.analysis_state==="analyzed"&&p.analysis_summary) ??
         parts.find(p=>p.analysis_state==="inconclusive"&&p.analysis_summary);
+      const bomPrecoPilot=input.organizationId==="f7f8a517-9101-48c6-a352-f1c9144c2d15"&&sale.localReceipt?.moduleId==="0d785477-2698-4916-b5f1-b1c5ff0a4853"&&sale.cameraId==="ae08e44e-537d-43bd-bf12-650744401047";
       const localDescriptions=sale.localReceipt?parts.flatMap(p=>{
         const observation=bySession.get(p.id);
-        const description=observation?.status==="analyzed"?observation.description:p.analysis_summary;
+        let description=bomPrecoPilot?(p.analysis_summary??(observation?.status==="analyzed"?observation.description:null)):
+          observation?.status==="analyzed"?observation.description:p.analysis_summary;
+        if(bomPrecoPilot&&p.analysis_state==="analyzed"&&p.analysis_probable_items===0&&p.analysis_count_limited!==false&&description&&!description.includes("Contagem inconclusiva"))
+          description+=" Contagem inconclusiva; não significa ausência de produtos nem perda.";
+        if(bomPrecoPilot&&!description)description="Análise deste trecho ainda não disponível.";
         return description?[parts.length>1?"Trecho "+(p.part_index+1)+": "+description:description]:[];
       }):[];
       const localMovements=sale.localReceipt?[...new Set(parts.flatMap(p=>[
@@ -270,14 +276,22 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
+      const pilotCounts=bomPrecoPilot?summarizeSyndataStoredCounts({parts,videoReady:complete==="ready",publishedCounts:parts.flatMap(p=>{
+        const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count===p.analysis_counter_visible_items?[review.count]:[];
+      })}):undefined;
       const estimate=pdvReceiptVisualEstimate(parts.map(p=>({...p,
         analysis_probable_items:p.analysis_probable_items??bySession.get(p.id)?.count?.possibleItems??null,
         analysis_counter_visible_items:p.analysis_counter_visible_items??bySession.get(p.id)?.simultaneousVisibleItems??null,
       })));
-      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
+      let comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
         cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
         simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
+      if(bomPrecoPilot&&sale.hasPaymentRecord===true&&!sale.isReversed&&pilotCounts?.partial&&complete==="ready"){
+        comparison={...comparison,status:"inconclusive",title:"Análise visual parcial",summary:"Há gravação da venda, mas nem todos os trechos foram interpretados. As observações disponíveis não representam a quantidade total da venda. Confira o vídeo; não há conclusão sobre perda.",possibleItems:null,recommendVideo:false,partialEvidence:true};
+      }else if(bomPrecoPilot&&comparison.status==="possible_difference"&&comparison.partialEvidence&&comparison.possibleItems!==null&&comparison.possibleItems<sale.registeredUnits){
+        comparison={...comparison,status:"inconclusive",title:"Contagem visual limitada",summary:"A câmera estimou menos produtos que o caixa, mas as imagens não permitem confirmar a quantidade total. Isso não indica perda por si só. Confira o vídeo.",recommendVideo:false};
+      }
       const modes=exact.map(c=>c.analysisMode);
       const mode=parts.length>0&&modes.length===parts.length&&modes.every(m=>m&&m===modes[0])?modes[0]:undefined;
       const counterDescription=complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
@@ -297,13 +311,13 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           preferred?.status??"pending"),
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
-        comparison,
+        comparison,pilotCounts,
         reviewDirection:comparison.status==="possible_difference"&&comparison.possibleItems!==null?(comparison.possibleItems>sale.registeredUnits?"more":"less"):undefined,
         analysisMode:mode,
         counterReviewDescription:counterDescription,
         supplementary:receiptMode&&!sale.isReversed&&sale.hasPaymentRecord===true?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,includePositive:true}):null,
         excludedObjects:pdvExcludedObjectLabels(parts.filter(p=>p.status==="ready").flatMap(p=>[...(Array.isArray(p.analysis_excluded_object_kinds)?p.analysis_excluded_object_kinds:[]),...(bySession.get(p.id)?.excludedObjectKinds??[])])),
-        simultaneousVisibleItems:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
+        simultaneousVisibleItems:bomPrecoPilot&&pilotCounts?.partial?null:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });
     }
     return result;

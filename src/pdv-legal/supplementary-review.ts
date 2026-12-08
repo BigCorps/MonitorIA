@@ -76,3 +76,29 @@ export function describePublishedCounterReview(count:unknown,raw:unknown):string
  const consistent=[...matches.values()].sort((a,b)=>b.n-a.n)[0];
  return "A conferência complementar identificou "+count+" produto"+(count===1?"":"s")+" simultaneamente em "+frames.size+" quadros"+(consistent&&consistent.n>=2?". Em "+consistent.n+" quadros: "+consistent.description:". Os tipos de objetos variaram entre os quadros")+". Não é uma soma de imagens nem confirmação de entrega.";
 }
+
+
+/** Read-only display of the Bom Preço pilot's independent persisted counts.
+ * A positive trajectory maximum across parts is a local observation, never a sale total.
+ * An absent published second count is not zero and not proof a review was executed. */
+export function summarizeSyndataStoredCounts(input:Readonly<{
+ parts:readonly (SupplementaryPart&{part_index:number;part_count:number})[];
+ videoReady:boolean;publishedCounts:readonly number[];
+}>):Readonly<{first:string;second:string;partial:boolean}>{
+ const analyzed=input.parts.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed");
+ const complete=input.videoReady&&input.parts.length>0&&analyzed.length===input.parts.length;
+ const valid=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=100;
+ const firstCounts=analyzed.map(p=>p.analysis_probable_items).filter(valid);
+ const max=firstCounts.length?Math.max(...firstCounts):null;
+ const multi=input.parts.some(p=>p.part_count>1)||input.parts.length>1;
+ const products=(n:number)=>n===1?"1 possível produto":n+" possíveis produtos";
+ const first=max!==null?products(max)+(multi?" em um trecho (não é o total da venda)":"")+
+   (!complete?" — análise parcial":""):
+   !analyzed.length?"Não determinada — análise não concluída":
+   "Inconclusiva — quantidade não determinada"+(!complete?" (análise parcial)":"");
+ const secondCounts=input.publishedCounts.filter(valid);
+ const second=secondCounts.length?products(Math.max(...secondCounts))+" simultaneamente em quadros corroborados"+
+   (multi?" (não é o total da venda)":"")+(!complete?" — análise parcial":""):
+   "Sem resultado publicado";
+ return {first,second,partial:!complete};
+}

@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {selectPdvRecoveryCandidates} from "../src/pdv-legal/sale-clip-recovery";
 test("PDV backend chooses recent receipts before old recovery and keeps others FIFO",()=>{
  const route=readFileSync("app/api/agent/pdv/sale-clips/pending/route.ts","utf8");
- assert.match(route,/ascending:!pdvAndroid/);
+ assert.match(route,/\.order\(pdvAndroid\|\|local\.length>0\?"requested_end_at":"requested_start_at",\{ascending:!\(pdvAndroid\|\|local\.length>0\)\}\)/);
  assert.match(route,/selectPdvRecoveryCandidates\(pending.data.filter\(isAuthorized\),pdvAndroid,sessionStarts,oldRecoveryAllowed\)/);
  assert.match(route,/!candidates.length&&pdvAndroid&&oldRecoveryAllowed/);
  assert.match(route,/recoverableUploadedMp4\(uploaded.data\)/);
