@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { isolatedInferencePreview, HOMOLOG_DATABASE } from "@/src/inference-homolog/preview";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,10 @@ function page(body:string,refresh=false,status=200,extra:Record<string,string>={
 return new Response('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MonitorIA · Homologação</title>'+(refresh?'<meta http-equiv="refresh" content="20">':'')+'<style>*{box-sizing:border-box}body{margin:0;background:#f5f8f7;color:#17362e;font:15px system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:28px 18px}header{border-bottom:1px solid #d3e1dc;margin-bottom:24px;padding-bottom:18px}h1{margin:8px 0;font-size:26px}h2{font-size:18px;margin:0 0 12px}p{line-height:1.5;margin:8px 0}small,.muted{color:#52665d}.brand{font-weight:800;color:#087e71;letter-spacing:.04em}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}.card,article{background:white;border:1px solid #d9e5df;border-radius:12px;padding:18px;margin-bottom:12px}.num{font-size:30px;font-weight:750;color:#086b5e}.good{color:#087e71}.warn{color:#936012}.pill{display:inline-block;background:#e6f2ee;padding:4px 9px;border-radius:8px;font-weight:600}details{margin-top:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eff4f1;padding:12px;border-radius:8px;font-size:12px}a{color:#087e71}button,input{font:inherit;padding:12px;border:1px solid #a7bfb5;border-radius:8px}button{background:#087e71;color:white;cursor:pointer}input{width:min(100%,460px)}.facts{padding-left:20px}.facts li{margin:5px 0}nav{display:flex;flex-wrap:wrap;gap:14px;align-items:center} .login{max-width:540px;margin:40px auto}</style></head><body><main><header><div class="brand">MonitorIA · Inference</div><h1>Homologação ConviteIA</h1><p class="muted">Ambiente experimental · duas câmeras · resultados locais, ainda não homologados</p></header>'+body+'</main></body></html>',{status,headers:{...headers,...extra}});
 }
 function login(message="",status=200,clear=false) {
-return page('<section class="card login"><h2>Acesso privado ao piloto</h2><p>Informe a chave temporária de acompanhamento. Não é a senha da sua conta MonitorIA.</p><p class="warn">'+esc(message)+'</p><form method="post" action="'+path+'"><input type="password" name="key" required autocomplete="off" aria-label="Chave de acompanhamento" maxlength="43"><p><button type="submit">Acessar painel</button></p></form></section>',false,status,clear?{"Set-Cookie":cookie+"=; Path="+path+"; Secure; HttpOnly; SameSite=Strict; Max-Age=0"}:{});
+const nonce=randomBytes(18).toString("base64");
+const extra:Record<string,string>={"Content-Security-Policy":headers["Content-Security-Policy"]+"; script-src 'nonce-"+nonce+"'; connect-src 'self'"};
+if(clear)extra["Set-Cookie"]=cookie+"=; Path="+path+"; Secure; HttpOnly; SameSite=Strict; Max-Age=0";
+return page('<section class="card login"><h2>Acesso privado ao piloto</h2><p>Informe a chave temporária de acompanhamento. Não é a senha da sua conta MonitorIA.</p><p id="status" class="warn" role="status">'+esc(message)+'</p><form id="login" method="post" action="'+path+'"><input type="password" name="key" required autocomplete="off" aria-label="Chave de acompanhamento" maxlength="43"><p><button type="submit">Acessar painel</button></p></form><noscript>Ative JavaScript para acessar com segurança.</noscript><script nonce="'+nonce+'">const f=document.getElementById("login"),m=document.getElementById("status"),b=f.querySelector("button");f.addEventListener("submit",async(e)=>{e.preventDefault();b.disabled=true;m.textContent="Verificando acesso…";try{const r=await fetch(location.pathname,{method:"POST",mode:"same-origin",credentials:"same-origin",headers:{"Content-Type":"application/json","X-MonitorIA-Pilot-Login":"1"},body:JSON.stringify({key:f.elements.key.value.trim()})});if(r.ok){f.reset();location.replace(location.pathname);return;}const j=await r.json();m.textContent=j.message||"Não foi possível acessar.";}catch{m.textContent="Falha de comunicação. Verifique a conexão e tente novamente.";}finally{b.disabled=false;}});</script></section>',false,status,extra);
 }
 async function snapshot(key:string) {
 return fetch(HOMOLOG_DATABASE+"/functions/v1/inference-pilot-dashboard",{method:"GET",headers:{"x-inference-operator":key},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
@@ -47,22 +51,17 @@ return dashboard(data,new URL(request.url).searchParams.get("auto")!=="0");
 }
 export async function POST(request:Request) {
 if(!isolatedInferencePreview())return new Response(null,{status:404});
-const origin=request.headers.get("origin");
+const answer=(message:string,status:number,extra:Record<string,string>={})=>new Response(JSON.stringify({message}),{status,headers:{"Content-Type":"application/json","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",...extra}});
 const fetchSite=request.headers.get("sec-fetch-site");
-const host=request.headers.get("host");
-const expected=new Set([new URL(request.url).origin]);
-if(process.env.VERCEL_URL) expected.add("https://"+process.env.VERCEL_URL);
-if(host && /^[a-z0-9.-]+\.vercel\.app$/i.test(host)) expected.add("https://"+host);
-if(fetchSite && fetchSite!=="same-origin")return login("Origem inválida.",403);
-if(!origin || !expected.has(origin))return login("Origem inválida.",403);
-if(!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))return login("Formato inválido.",400);
-const raw=await request.text();if(raw.length>256)return login("Formato inválido.",400);
-const token=new URLSearchParams(raw).get("key")??"";
-if(!format.test(token))return login("Chave inválida.",401);
-try {
+if((fetchSite && fetchSite!=="same-origin")||request.headers.get("x-monitoria-pilot-login")!=="1")return answer("Acesso fora da página do piloto.",403);
+if(!request.headers.get("content-type")?.startsWith("application/json"))return answer("Formato inválido.",400);
+const raw=await request.text();if(raw.length>256)return answer("Formato inválido.",400);
+let token:unknown;try{token=JSON.parse(raw).key;}catch{return answer("Formato inválido.",400);}
+if(typeof token!=="string"||!format.test(token))return answer("Chave inválida.",401);
+try{
 const r=await snapshot(token);
-if(r.status===401||r.status===403)return login("Acesso inválido ou expirado.",401);
-if(!r.ok)return login("Dados temporariamente indisponíveis.",503);
-return new Response(null,{status:303,headers:{Location:path,"Cache-Control":"no-store","Set-Cookie":cookie+"="+token+"; Path="+path+"; Secure; HttpOnly; SameSite=Strict; Max-Age=28800"}});
-}catch{return login("Dados temporariamente indisponíveis.",503);}
+if(r.status===401||r.status===403)return answer("Acesso inválido ou expirado.",401);
+if(!r.ok)return answer("Serviço de consulta indisponível (HTTP "+r.status+").",503);
+return answer("Acesso autorizado.",200,{"Set-Cookie":cookie+"="+token+"; Path="+path+"; Secure; HttpOnly; SameSite=Strict; Max-Age=28800"});
+}catch{return answer("Serviço de consulta indisponível.",503);}
 }
