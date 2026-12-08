@@ -45,6 +45,29 @@ class AdapterTests(unittest.TestCase):
         o,i,p,m,t,a=fixture()
         t["2"].add("1")
         self.assertEqual(map_order(o,i,p,m,t,a)["state"],"review")
+    def test_uncancelled_items_with_midnight_default(self):
+        o,i,p,m,t,a=fixture()
+        i[0]["HORA_CANC"]=time(0)
+        i.extend([dict(QUANTIDADE=Decimal("1"), CANCELADO="N", DATA_CANC=None, HORA_CANC=time(0)) for _ in range(2)])
+        result=map_order(o,i,p,m,t,a)
+        self.assertEqual(result["state"],"ready")
+        self.assertEqual(result["sale"]["registeredUnits"],"4.000")
+        self.assertEqual(result["sale"]["cancelledUnits"],"0.000")
+        self.assertFalse(result["sale"]["hasItemCancellation"])
+        self.assertEqual(result["sale"]["totalAmount"],"19.99")
+
+    def test_real_or_ambiguous_cancellation_is_still_held(self):
+        for changes in (
+            dict(CANCELADO="S", DATA_CANC=None, HORA_CANC=time(0)),
+            dict(CANCELADO="N", DATA_CANC=date(2026,12,1), HORA_CANC=time(0)),
+            dict(CANCELADO="N", DATA_CANC=None, HORA_CANC=time(9,1)),
+            dict(CANCELADO=None, DATA_CANC=None, HORA_CANC=time(0)),
+        ):
+            with self.subTest(changes=changes):
+                o,i,p,m,t,a=fixture()
+                i[0].update(changes)
+                self.assertEqual(map_order(o,i,p,m,t,a)["reason"],"partial_cancellation_unvalidated")
+
     def test_partial_cancel(self):
         o,i,p,m,t,a=fixture()
         i[0]["CANCELADO"]="S"
