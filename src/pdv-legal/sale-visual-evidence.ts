@@ -253,6 +253,19 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const preferred=displays.find(c=>c.status==="analyzed")??displays[0];
       const persisted=parts.find(p=>p.analysis_state==="analyzed"&&p.analysis_summary) ??
         parts.find(p=>p.analysis_state==="inconclusive"&&p.analysis_summary);
+      const localDescriptions=sale.localReceipt?parts.flatMap(p=>{
+        const observation=bySession.get(p.id);
+        const description=observation?.status==="analyzed"?observation.description:p.analysis_summary;
+        return description?[parts.length>1?"Trecho "+(p.part_index+1)+": "+description:description]:[];
+      }):[];
+      const localMovements=sale.localReceipt?[...new Set(parts.flatMap(p=>[
+        ...(Array.isArray(p.analysis_movements)?p.analysis_movements.filter((m:unknown):m is string=>typeof m==="string"&&m.length<=150):[]),
+        ...(bySession.get(p.id)?.movements??[])
+      ]))].slice(0,8):[];
+      const localStatus=sale.localReceipt&&parts.length?
+        complete==="ready"&&parts.every(p=>p.analysis_state==="analyzed")?"analyzed" as const:
+        parts.some(p=>p.status==="pending"||p.status==="claimed"||p.status==="retry"||p.status==="ready"&&p.analysis_state==="pending")?"pending" as const:"inconclusive" as const:
+        undefined;
       const savedMovements=Array.isArray(persisted?.analysis_movements)?
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
@@ -273,15 +286,15 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         // Interpret the existing OpenAI tracks as a concrete narrative, not
         // just a generic summary with movement category labels. A saved
         // summary remains available after the 24h temporary frames expire.
-        description:(preferred?.status==="analyzed"?preferred.description:null)??
+        description:(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
           persisted?.analysis_summary??preferred?.description??(
           parts.length?"A análise está sendo preparada. Confira o vídeo do atendimento quando disponível.":
           "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
-        movements:savedMovements??preferred?.movements??[],
+        movements:localMovements.length?localMovements:savedMovements??preferred?.movements??[],
         shared:displays.some(c=>c.shared),
-        status:persisted?.analysis_state==="analyzed"?"analyzed":
+        status:localStatus??(persisted?.analysis_state==="analyzed"?"analyzed":
           persisted?.analysis_state==="inconclusive"?"inconclusive":
-          preferred?.status??"pending",
+          preferred?.status??"pending"),
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
         comparison,

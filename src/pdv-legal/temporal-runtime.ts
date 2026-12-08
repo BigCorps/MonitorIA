@@ -70,7 +70,7 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
     const bytes=Buffer.concat(chunks);
     if(size!==frame.byteSize||createHash("sha256").update(bytes).digest("hex")!==frame.sha256)
      throw new Error("pdv_temporal_digest_invalid");
-    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,Math.min(262144,Math.floor(2500*1024/s.frames.length)));
+    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,Math.min(262144,Math.floor(2500*1024/s.frames.length)),s.version===2&&s.localReceipt?.provider==="syndata");
     if(workerSignal.aborted)throw new Error("pdv_temporal_zone_deadline");
     return {evidenceId:s.frames[i]!.evidenceId,dataUrl:`data:image/png;base64,${masked.toString("base64")}`};
    });

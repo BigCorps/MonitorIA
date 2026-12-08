@@ -71,7 +71,7 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
 }
 /** Lossless mask after resizing: pixels outside the polygon are exactly black.
  * Bounded decoded pixels, output dimensions/bytes and iterations. No SVG/URL. */
-export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144):Promise<Buffer>{
+export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false):Promise<Buffer>{
  const validated=parseTemporalZone(zone.context.profileId,zone.context.zoneId,zone.polygon);
  const additional=zone.additionalPolygons??[];
  if(additional.length>1)throw new Error("pdv_shared_zone_invalid");
@@ -96,7 +96,20 @@ export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signa
    for(let i=0;i+1<xs.length;i+=2){const start=Math.max(0,Math.ceil(xs[i]!*w-0.5)),end=Math.min(w,Math.ceil(xs[i+1]!*w-0.5));if(end>start)decoded.data.copy(masked,(y*w+start)*3,(y*w+start)*3,(y*w+end)*3);}
    }
   }
-  const result=await sharp(masked,{raw:{width:w,height:h,channels:3}}).png({compressionLevel:9}).toBuffer();
+  // Crop only AFTER masking. A distant counter then fills the vision input,
+  // without revealing a single pixel from the other register or outside zone.
+  // Existing callers keep the original full-frame geometry by default.
+  let output=sharp(masked,{raw:{width:w,height:h,channels:3}});
+  if(cropToZone){
+   const points=polygons.flat();
+   const left=Math.max(0,Math.floor(Math.min(...points.map(p=>p.x))*w));
+   const top=Math.max(0,Math.floor(Math.min(...points.map(p=>p.y))*h));
+   const right=Math.min(w,Math.ceil(Math.max(...points.map(p=>p.x))*w));
+   const bottom=Math.min(h,Math.ceil(Math.max(...points.map(p=>p.y))*h));
+   if(right-left<2||bottom-top<2)throw new Error("pdv_temporal_zone_crop_invalid");
+   output=output.extract({left,top,width:right-left,height:bottom-top});
+  }
+  const result=await output.png({compressionLevel:9}).toBuffer();
   if(result.length<=maxOutputBytes)return result;
  }
  throw new Error("pdv_temporal_mask_limit");

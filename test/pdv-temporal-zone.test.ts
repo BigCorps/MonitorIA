@@ -68,3 +68,17 @@ test("shared mask preserves only the two surfaces; the divider stays black",asyn
  await assert.rejects(maskTemporalZoneImage(image,{...combined,additionalPolygons:[]}));
  assert.throws(()=>combineTemporalZones(left,parseTemporalZone(id(8),id(9),square)));
 });
+
+test("local counter crop magnifies the authorized region without leaking outside pixels",async()=>{
+ const image=await sharp({create:{width:80,height:60,channels:3,background:"red"}}).jpeg().toBuffer();
+ const triangular=parseTemporalZone(id(1),id(2),[{x:.25,y:.25},{x:.75,y:.25},{x:.25,y:.75}]);
+ const original=await sharp(await maskTemporalZoneImage(image,triangular)).raw().toBuffer({resolveWithObject:true});
+ const cropped=await sharp(await maskTemporalZoneImage(image,triangular,undefined,262144,true)).raw().toBuffer({resolveWithObject:true});
+ assert.equal(cropped.info.width,40);assert.equal(cropped.info.height,30);
+ for(let y=0;y<30;y++)for(let x=0;x<40;x++){
+  const a=(y*40+x)*3,b=((y+15)*80+x+20)*3;
+  assert.deepEqual(cropped.data.subarray(a,a+3),original.data.subarray(b,b+3));
+ }
+ assert.deepEqual([...cropped.data.subarray(-3)],[0,0,0]);
+ assert.ok(cropped.data[0]!>200);
+});

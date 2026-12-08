@@ -135,7 +135,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{units(sale.registeredUnits)}</strong></div>
      <div><span>Produtos cancelados</span><strong>{units(sale.cancelledUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
-     <div><span>Estimativa visual de produtos</span><strong>{visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems??"Sem contagem"}</strong></div>
+     <div><span>Estimativa visual de produtos</span><strong>{(visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems??0)>0?(visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems):sale.localReceipt?"Não determinada":"Sem contagem"}</strong></div>
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
     </div>
    </section>
@@ -182,6 +182,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <h3>Descrição dos movimentos observados</h3>
      <p>{visual?.counterReviewDescription??"A descrição abaixo corresponde às observações originais das imagens da venda."}</p>
      {visual?.excludedObjects?.length?<div className={styles.analysisDetail}><h4>Objetos não comerciais desconsiderados</h4><p>{visual.excludedObjects.join(", ")}. Não incluídos na estimativa de mercadorias.</p></div>:null}
+     {sale.localReceipt&&visual?.status==="analyzed"&&!(visual.comparison?.possibleItems&&visual.comparison.possibleItems>0)?<p className={styles.caution}>Quantidade visual não determinada. Isso não significa que nenhum produto passou pelo caixa. Confira a visibilidade dos produtos no balcão e o vídeo antes de concluir.</p>:null}
      {visual?.description?<div className={styles.analysisDetail}>
       <h4>Explicação detalhada da IA</h4><p><strong>Observações da análise original:</strong> {visual.description}</p>
      </div>:null}
@@ -215,7 +216,11 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
 
    <section className={styles.panel} aria-label="Itens do cupom">
     <h2>Itens informados pelo caixa</h2>
-    {items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
+    {sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
+     <div><dt>Quantidade informada pela Syndata</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
+     <div><dt>Quantidade cancelada informada</dt><dd>{units(sale.cancelledUnits)} unidade(s)</dd></div>
+     <div><dt>Valor do cupom</dt><dd>{total}</dd></div>
+    </dl><p className={styles.footnote}>A integração atual recebe os totais fiscais, mas ainda não envia os códigos e nomes individuais dos produtos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
      items.length===0?<p>Não há itens detalhados disponíveis neste cupom.</p>:
      <div className={styles.itemList}>
       {items.map((item,index)=><div className={styles.item} key={index}>
