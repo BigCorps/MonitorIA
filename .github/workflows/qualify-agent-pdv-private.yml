@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-winsw-c1d9ba63ffa5.txt']
+    paths: ['build-requests/pdv-winsw-edf89812ac71.txt']
 
 permissions:
   contents: read
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MONITORIA_SOURCE_SHA: c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2
-  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-c1d9ba63ffa5.txt
+  MONITORIA_SOURCE_SHA: edf89812ac71f030792c463948c72d950ffafcf6
+  MONITORIA_PDV_REQUEST: build-requests/pdv-winsw-edf89812ac71.txt
 
 jobs:
   windows-247:
@@ -110,6 +110,12 @@ jobs:
 
       - name: Run Windows Agent and DVR regressions
         run: ./scripts/windows-pdv-private-build.ps1 test
+
+      - name: Verify shared receipt clip and temporal sequence contracts
+        working-directory: private-src
+        run: |
+          node --import tsx --test test/agent-pdv-sale-clip-worker.test.ts test/agent-integration-sequence-upload.test.ts test/pdv-local-receipt-clip-plan.test.ts test/pdv-temporal-sequence.test.ts
+          if ($LASTEXITCODE -ne 0) { throw "Local receipt evidence regression failed" }
 
       - name: Assemble and verify pinned PDV runtime
         working-directory: private-src
