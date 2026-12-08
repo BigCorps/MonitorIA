@@ -47,7 +47,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
   if(links.error||!links.data)return response({ok:false,error:"camera_unavailable"},404);
   if(row.local_module_id){
    const local=agent.androidMode?[]:await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:[row.camera_id]});
-   if(!localGrantMatches(local,row)||v.visualSubmitted)return response({ok:false,error:"binding_changed"},409);
+   if(!localGrantMatches(local,row))return response({ok:false,error:"binding_changed"},409);
   }else{
   const groups=await loadIntegrationAssignmentGroups(admin,agent.organizationId,[row.camera_id]);
   if(!(groups[row.camera_id]??[]).some(a=>a.zoneId===row.zone_id&&a.branchId===row.branch_code&&a.terminalId===String(row.terminal_id).toUpperCase()))return response({ok:false,error:"binding_changed"},409);
