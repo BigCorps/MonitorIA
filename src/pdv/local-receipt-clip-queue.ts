@@ -16,6 +16,8 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
  if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!uuid.test(scope.organizationId)||
    !scope.cameraIds.length||scope.cameraIds.length>32||scope.cameraIds.some(c=>!uuid.test(c)))return [];
  try{
+  const gate=await admin.from("pdv_temporal_gates").select("enabled").eq("organization_id",scope.organizationId).maybeSingle();
+  if(gate.error||gate.data?.enabled!==true)return [];
   let query=admin.from("agent_pdv_modules").select("id,agent_id,site_id,organization_id,provider,branch_code,activated_at,sales_visible_from")
     .eq("organization_id",scope.organizationId).eq("enabled",true).eq("paused",false).not("activated_at","is",null);
   if(scope.agentId)query=query.eq("agent_id",scope.agentId);
@@ -27,7 +29,7 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
   const out:LocalBinding[]=[];
   for(const b of bindings.data){
    const m=modules.data.find(m=>m.id===b.module_id);
-   if(!m||m.provider!=="syndata"||!/^\d{1,10}$/.test(m.branch_code)||! /^[1-9]\d{0,9}$/.test(b.terminal_id))continue;
+   if(!m||m.provider!=="syndata"||! /^[1-9]\d{0,9}$/.test(m.branch_code)||! /^[1-9]\d{0,9}$/.test(b.terminal_id))continue;
    const [camera,zone,rights,link,agent]=await Promise.all([
     admin.from("cameras").select("id,pairing_status").eq("id",b.camera_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).maybeSingle(),
     admin.from("camera_zones").select("camera_profile_id,zone_type,polygon").eq("id",b.zone_id).eq("organization_id",scope.organizationId).maybeSingle(),
