@@ -11,6 +11,7 @@ type Props = {
   automaticFromDate?: string;
   automaticToDate?: string;
   pdvMonitoringEnabled?: boolean;
+  localPdvRealtimeEnabled?: boolean;
   context?: "timeline" | "overview";
   selectedCameraIds?: readonly string[];
   historicalPage?: boolean;
@@ -26,6 +27,7 @@ export function EventsRealtimeRefresh({
   automaticFromDate,
   automaticToDate,
   pdvMonitoringEnabled = false,
+  localPdvRealtimeEnabled = false,
   context = "timeline",
   selectedCameraIds,
   historicalPage = false,
@@ -35,6 +37,7 @@ export function EventsRealtimeRefresh({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const subscribedRef = useRef(false);
   const [state, setState] = useState<RealtimeState>("connecting");
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function EventsRealtimeRefresh({
     const supabase = createClient();
     const allowed=new Set(cameraScope.split(",").filter(Boolean));
     let active = true;
+    subscribedRef.current = false;
     let dirty = false;
     let lastRefresh = Date.now();
 
@@ -95,15 +99,15 @@ export function EventsRealtimeRefresh({
     function refreshSoon() {
       if (!active) return;
       dirty = true;
-      if(historicalPage){setState("live");return;}
+      if(historicalPage){if(subscribedRef.current)setState("live");return;}
       if (document.visibilityState !== "visible" || !navigator.onLine) return;
       if (timerRef.current) return;
-      setState("updating");
+      if(subscribedRef.current)setState("updating");
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
         if (!active) return;
         refreshIfVisible();
-        if (document.visibilityState === "visible" && navigator.onLine) setState("live");
+        if (document.visibilityState === "visible" && navigator.onLine && subscribedRef.current) setState("live");
       }, Math.max(REFRESH_DEBOUNCE_MS, MIN_REFRESH_GAP_MS - (Date.now() - lastRefresh)));
     }
 
@@ -125,11 +129,18 @@ export function EventsRealtimeRefresh({
         schema: "public",
         table: "events",
         filter: `organization_id=eq.${organizationId}`,
-      }, onEvent)
-      .subscribe((status: string) => {
+      }, onEvent);
+    if (localPdvRealtimeEnabled) {
+      channel.on("postgres_changes", {
+        event: "*", schema: "public", table: "pdv_timeline_revisions",
+        filter: `organization_id=eq.${organizationId}`,
+      }, refreshSoon);
+    }
+    channel.subscribe((status: string) => {
         if (!active) return;
-        if (status === "SUBSCRIBED") return void setState("live");
+        if (status === "SUBSCRIBED") { subscribedRef.current = true; refreshSoon(); return void setState("live"); }
         if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+          subscribedRef.current = false;
           setState("offline");
         }
       });
@@ -160,13 +171,15 @@ export function EventsRealtimeRefresh({
     return () => {
       active = false;
       if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
+      subscribedRef.current = false;
       window.clearInterval(safetyPoll);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", refreshSoon);
       window.removeEventListener("offline", onOffline);
       void supabase.removeChannel(channel);
     };
-  }, [organizationId, router, pdvMonitoringEnabled, cameraScope, historicalPage]);
+  }, [organizationId, router, pdvMonitoringEnabled, localPdvRealtimeEnabled, cameraScope, historicalPage]);
 
   const label = state === "live"
     ? "Sincronizado"
@@ -185,7 +198,7 @@ export function EventsRealtimeRefresh({
       onClick={() => {
         setState("updating");
         router.refresh();
-        window.setTimeout(() => setState("live"), 450);
+        window.setTimeout(() => setState(subscribedRef.current ? "live" : "offline"), 450);
       }}
       title={state === "offline"
         ? "Conexão de atualização interrompida. Clique para consultar os acontecimentos agora."

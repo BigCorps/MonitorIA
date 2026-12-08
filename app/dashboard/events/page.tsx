@@ -579,7 +579,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             <EventsRealtimeRefresh
               organizationId={organization.id}
               autoDateRange={!customDateRange}
-              pdvMonitoringEnabled={pdv.connected&&!scopeOnly}
+              pdvMonitoringEnabled={(pdv.connected||localConnected)&&!scopeOnly}
+              localPdvRealtimeEnabled={localConnected}
               selectedCameraIds={restricted?eligibleCameras.map(c=>c.id):undefined}
               historicalPage={page>1||!!pdvCursor}
               automaticFromDate={defaultFrom}
@@ -599,6 +600,18 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   As evidências são vinculadas à venda e ao caixa.
                 </p>
               </div>
+              {!(localPdvCameraIds.length>0&&!pdv.connected&&result.total===0)?null:<div className={realtimeStyles.headingMeta}>
+                <EventsRealtimeRefresh
+                  organizationId={organization.id}
+                  autoDateRange={!customDateRange}
+                  pdvMonitoringEnabled
+                  localPdvRealtimeEnabled
+                  selectedCameraIds={restricted?eligibleCameras.map(c=>c.id):undefined}
+                  historicalPage={page>1||!!pdvCursor}
+                  automaticFromDate={defaultFrom}
+                  automaticToDate={today}
+                />
+              </div>}
             </div>
             <EventList rows={[]} pdvSales={localSharedSales} pdvVisual={localVisual} timezone={timeZone}
               emptyMessage="Nenhuma venda registrada neste período."/>
