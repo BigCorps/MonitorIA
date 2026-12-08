@@ -1,4 +1,5 @@
 import "server-only";
+import {loadLocalPdvCameraIds} from "@/src/lib/pdv-module-sales-data";
 import {createClient} from "@/src/lib/supabase/server";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
@@ -139,7 +140,10 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  const matchedBindings=bindings.filter(b=>(!scope.branch||b.branchCode===scope.branch)&&(!scope.terminal||b.terminalId===scope.terminal));
  if(fiscalFilter&&!matchedBindings.length)return null;
  const reportCameraIds=fiscalFilter?[...new Set(matchedBindings.map(b=>b.cameraId))]:ids;
- const conventional=fiscalFilter?[]:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
+ // Rolling timeline uses the same dedicated camera scope as the event list.
+ // Daily report stays unchanged until local fiscal report aggregation is implemented.
+ const localDedicated=rolling?new Set(await loadLocalPdvCameraIds({organizationId:organization.id,cameraIds:ids})):new Set<string>();
+ const conventional=fiscalFilter?[]:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id)&&!localDedicated.has(id));
  const queryEvents=()=>client.from("events").select("id,started_at,camera_id,trial_run_id,outside_declared_hours,after_confirmed_closing",{count:"exact"})
    .eq("organization_id",organization.id).in("camera_id",conventional).gte("started_at",from).lt("started_at",to).is("deleted_at",null).gt("expires_at",now)
    .or("human_verdict.is.null,human_verdict.neq.irrelevant").order("started_at").order("id");
