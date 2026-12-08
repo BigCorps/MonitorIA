@@ -23,7 +23,7 @@ const fmt=(v:string)=>formatMonitoringDateTime(v,"America/Sao_Paulo");
 const units=(v:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(v);
 
 function SaleNavigationBar({navigation}:{
- navigation:Awaited<ReturnType<typeof loadAdjacentPdvSales>>;
+ navigation:{previous?:Awaited<ReturnType<typeof loadAdjacentPdvSales>>["previous"]|null;next?:Awaited<ReturnType<typeof loadAdjacentPdvSales>>["next"]|null};
 }){
  const label=(sale:NonNullable<typeof navigation.previous>)=>
   `${fmt(sale.receivedAt)} · ${sale.zoneName??"Caixa "+sale.terminalId}`;
@@ -75,7 +75,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    .eq("organization_id",org.id).eq("branch_code",sale.branchCode)
    .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
    .order("line_position",{ascending:true}).limit(251),
-  loadPdvSaleVisualEvidence({organizationId:org.id,sales:[sale]}),
+  loadPdvSaleVisualEvidence({organizationId:org.id,sales:sale.localReceipt?[sale]:snapshot.sales}),
   sale.localReceipt?Promise.resolve({previous:null,next:null}):loadAdjacentPdvSales({organizationId:org.id,current:sale}),
  ]);
  const items=itemsResult.error||!itemsResult.data?null:itemsResult.data.slice(0,250);
