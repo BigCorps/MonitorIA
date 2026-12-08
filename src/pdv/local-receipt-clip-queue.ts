@@ -1,5 +1,5 @@
-import "server-only";
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {parseTemporalZone} from "@/src/pdv-legal/temporal-zone";
 import {planLocalPdvReceiptClips,type LocalPdvCaptureGrant} from "./local-receipt-clip-plan";
 
 type ModuleScope=Readonly<{organizationId:string;agentId?:string;cameraIds:readonly string[]}>;
@@ -42,6 +42,7 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
    const profile=await admin.from("camera_profiles").select("id").eq("id",zone.data.camera_profile_id)
     .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("is_active",true).maybeSingle();
    if(profile.error||!profile.data)continue;
+   try{parseTemporalZone(String(profile.data.id),String(b.zone_id),zone.data.polygon);}catch{continue;}
    const start=Math.max(Date.parse(m.activated_at),Date.parse(rights.data.period_starts_at??""));
    const end=Date.parse(rights.data.access_source==="trial"?rights.data.capture_ends_at??"":rights.data.access_source==="grace_period"?rights.data.grace_ends_at??"":rights.data.period_ends_at??"");
    if(!Number.isFinite(start)||!Number.isFinite(end)||start>now||end<=now)continue;
