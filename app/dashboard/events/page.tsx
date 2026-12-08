@@ -109,7 +109,7 @@ async function RollingActivityCard({organizationId,siteId,cameraIds,timeZone}:{o
         return {startIso,label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(at+3600_000-1),
           events:activity?.hours.find(h=>h.startIso===startIso)?.events??0,sales:local.counts[i]??0};
       });
-      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:false,
+      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:activity?.hasEvents??false,
         eventComplete:activity?.eventComplete??false,hasSales:true,fiscalAvailable:true,fiscalComplete:false};
     }
   }
@@ -540,7 +540,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </details>
 
-        {!localPdvOnly&&<div className={styles.resultHeading}>
+        {!(localPdvCameraIds.length>0&&!pdv.connected&&result.total===0)&&<div className={styles.resultHeading}>
           <div>
             <span>{pdv.connected?"VENDAS · INTEGRAÇÃO PDV":"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
             <h2>{pdv.connected
@@ -580,7 +580,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           </div>
         </div>}
 
-        {(localPdv.sales.length>0||(localPdvOnly&&!eventScopeOnly))&&(
+        {(localPdv.sales.length>0||(localPdvCameraIds.length>0&&!pdv.connected&&!eventScopeOnly&&result.total===0))&&(
           <section className={styles.list} aria-label="Vendas registradas no PDV">
             <div className={styles.resultHeading}>
               <div>
@@ -635,7 +635,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
             timezone={timeZone}
             detailParams={{ ...preserved, page: String(page),...(page>1?{snapshot:new Date(snapshot).toISOString(),...(!rankJump?{event_offset:String(eventOffset)}:{}),...(pdvCursor?{pdv_cursor:encodePdvSalesCursor(pdvCursor)}:{}),...(scalar(rawParams.pdv_done)==="1"?{pdv_done:"1"}:{})}:{}) }}
           />
-        ) : localPdv.sales.length>0||localPdvOnly ? null : !pdv.connected&&starterFrame ? (
+        ) : localPdv.sales.length>0||localPdvOnly||(localPdvCameraIds.length>0&&!pdv.connected&&!eventScopeOnly&&result.total===0) ? null : !pdv.connected&&starterFrame ? (
           <section className={styles.card}>
             <div className={styles.thumbnail}>
               <img src={starterFrame.url} alt={`Imagem inicial da câmera ${starterFrame.cameraName}`} />
