@@ -69,8 +69,8 @@ test("missing camera never uploads video and reports failed receipt attempt",asy
  assert.equal(result.status,"failed");assert.equal(uploads,0);
 });
 
-test("local receipt video requires explicit Syndata source identity and never submits it as PDV Legal",async()=>{
- const local={...job,branchCode:"1",terminalId:"2",localReceipt:{provider:"syndata",moduleId:id,saleId:"16011"}};
+test("local receipt video uses explicit Syndata source and claim, without legacy grant",async()=>{
+ const local={...job,organizationId:id,branchCode:"1",terminalId:"2",localReceipt:{provider:"syndata",moduleId:id,saleId:"16011"}};
  assert.equal(validPdvSaleClipRequest(local),true);
  assert.equal(validPdvSaleClipRequest({...job,terminalId:"2"}),false);
  assert.equal(validPdvSaleClipRequest({...local,localReceipt:{...local.localReceipt,moduleId:"bad"}}),false);
@@ -81,14 +81,14 @@ test("local receipt video requires explicit Syndata source identity and never su
   request:async<T>(_base:string,_token:string,path:string,init?:RequestInit)=>{
    if(path.endsWith("/pending"))return {ok:true,request:local} as T;
    const body=JSON.parse(String(init?.body));
-   assert.equal(body.claimToken,id);assert.equal(body.visualSubmitted,false);
+   assert.equal(body.claimToken,id);assert.equal(body.visualSubmitted,true);
    assert.equal(body.status,"ready");completed++;return {ok:true,status:"ready"} as T;
   },
   source:(cameraId:string)=>{assert.equal(cameraId,camera);return {buildIntegrationClip:async()=>({path:"/some/safe-location.mp4"})};},
   upload:async()=>({byteSize:17000,contentSha256:"a".repeat(64)}),
   probe:async()=>({durationSeconds:65}),
   preview:async()=>({byteSize:10000,sha256:"b".repeat(64)}),
-  submitTemporal:async()=>{assert.fail("legacy visual pipeline is not authorized for local receipts");},
+  submitTemporal:async(input:Parameters<PdvSaleClipWorkerDependencies["submitTemporal"]>[0])=>{assert.equal(input.localClaim?.claimToken,id);assert.equal(input.localClaim?.moduleId,id);assert.equal(input.expected.terminalId,"2");return {status:"submitted" as const};},
  } as unknown as PdvSaleClipWorkerDependencies;
  const result=await pollAndProcessPdvSaleClip({enabled:true,apiBaseUrl:"https://monitoria.cam",
   agentToken:"secret",authorizedCamera:()=>true,captureGrant:()=>{assert.fail("legacy grant must not be used");}},deps);
