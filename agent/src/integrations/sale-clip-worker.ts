@@ -16,15 +16,28 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export type PdvSaleClipRequest=Readonly<{
  requestId:string;claimToken:string;cameraId:string;zoneId:string;
  branchCode:string;terminalId:string;partIndex:number;partCount:number;
+ /** Explicit local receipt identity; absent for the unchanged PDV Legal v1 route. */
+ localReceipt?:Readonly<{provider:"syndata";moduleId:string;saleId:string}>;
+ organizationId?:string;
  clipStartsAt:string;clipEndsAt:string;durationSeconds:number;signedUrl:string;previewSignedUrl:string;
 }>;
 export function validPdvSaleClipRequest(raw:unknown):raw is PdvSaleClipRequest{
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
  const v=raw as Record<string,unknown>;
  if(![v.requestId,v.claimToken,v.cameraId,v.zoneId].every(x=>typeof x==="string"&&uuid.test(x)))return false;
+ const local=v.localReceipt;
+ let terminalValid=typeof v.terminalId==="string"&&/^[a-f0-9]{12}$/i.test(v.terminalId);
+ if(local!==undefined){
+  if(!local||typeof local!=="object"||Array.isArray(local))return false;
+  const identity=local as Record<string,unknown>;
+  if(Object.keys(identity).length!==3||identity.provider!=="syndata"||
+     typeof identity.moduleId!=="string"||!uuid.test(identity.moduleId)||
+     typeof identity.saleId!=="string"||!/^\d{1,120}$/.test(identity.saleId))return false;
+  terminalValid=typeof v.terminalId==="string"&&/^[1-9]\d{0,9}$/.test(v.terminalId)&&typeof v.organizationId==="string"&&uuid.test(v.organizationId);
+ }
  const duration=Date.parse(String(v.clipEndsAt))-Date.parse(String(v.clipStartsAt));
  return typeof v.branchCode==="string"&&/^[1-9]\d{0,9}$/.test(v.branchCode)&&
- typeof v.terminalId==="string"&&/^[a-f0-9]{12}$/i.test(v.terminalId)&&
+ terminalValid&&
  typeof v.partIndex==="number"&&typeof v.partCount==="number"&&
  Number.isInteger(v.partIndex)&&Number.isInteger(v.partCount)&&
  Number(v.partIndex)>=0&&Number(v.partIndex)<Number(v.partCount)&&
@@ -95,7 +108,7 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
 }>,deps:PdvSaleClipWorkerDependencies=defaultDeps){
  if(!input.enabled)return {status:"off" as const};
  const payload=await deps.request<{ok:boolean;request?:unknown}>(input.apiBaseUrl,input.agentToken,
-  "/api/agent/pdv/sale-clips/pending",{method:"GET"},15000);
+  "/api/agent/pdv/sale-clips/pending",{method:"GET",headers:{"x-monitoria-pdv-local-receipts":"1"}},15000);
  if(payload?.ok!==true)return {status:"unavailable" as const};
  if(!payload.request)return {status:"idle" as const};
  if(!validPdvSaleClipRequest(payload.request))return {status:"invalid" as const};
@@ -130,8 +143,11 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
   // The visual sequence has the SAME immutable request UUID as the clip part;
   // no fuzzy matching is necessary to find IA interpretation for this receipt.
   // A vision outage must never hide a valid paid sale or its real video.
-  const grant=input.captureGrant(job);
-  const visual=grant?await deps.submitTemporal({
+  const grant=job.localReceipt?null:input.captureGrant(job);
+  const visual=job.localReceipt&&job.organizationId?await deps.submitTemporal({
+    enabled:true,authenticatedAssignment:null,expected:{organizationId:job.organizationId,cameraId:job.cameraId,branchId:job.branchCode,terminalId:job.terminalId,zoneId:job.zoneId},
+    localClaim:{...job.localReceipt,claimToken:job.claimToken},sessionId:job.requestId,startedAt:job.clipStartsAt,endedAt:job.clipEndsAt,filePath:built.path,apiBaseUrl:input.apiBaseUrl,agentToken:input.agentToken,
+  }).catch(()=>({status:"unavailable" as const})):grant?await deps.submitTemporal({
     enabled:true,authenticatedAssignment:grant.authenticatedAssignment,
     expected:grant.expected,sessionId:job.requestId,
     startedAt:job.clipStartsAt,endedAt:job.clipEndsAt,

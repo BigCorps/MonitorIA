@@ -6,6 +6,7 @@ const instant=(v:string)=>/(?:Z|[+-]\d{2}:\d{2})$/i.test(v)?Date.parse(v):NaN;
 export type SequenceUploadInput=Readonly<{
  enabled:boolean;authenticatedAssignment:unknown;expected:IntegrationCaptureScope;
  sessionId:string;startedAt:string;endedAt:string;filePath:string;apiBaseUrl:string;agentToken:string;
+ localClaim?:Readonly<{provider:"syndata";moduleId:string;saleId:string;claimToken:string}>;
 }>;
 export type SequenceUploadDependencies=Readonly<{sample?:typeof samplePdvSequence;send?:typeof requestAgentJsonV102;nowMs?:()=>number}>;
 /** Explicit PDV submission, separate from ordinary four-image events. Session ID
@@ -17,7 +18,8 @@ export async function uploadPdvSequence(input:SequenceUploadInput,deps:SequenceU
  const raw=input.authenticatedAssignment as {maxGapMs?:unknown}|null;
  const maxGap=raw&&typeof raw.maxGapMs==="number"?raw.maxGapMs:NaN;
  const check=(maximumGapMs:number)=>authorizeIntegrationCapture({enabled:true,authenticatedAssignment:input.authenticatedAssignment,expected:input.expected,source:{temporalVideo:true,maximumGapMs},nowMs:now()});
- if(!check(maxGap).allowed)return {status:"denied" as const};
+ const local=input.localClaim;
+ if(local?(!uuid.test(local.moduleId)||!uuid.test(local.claimToken)||!/^\d{1,120}$/.test(local.saleId)||! /^[1-9]\d{0,9}$/.test(input.expected.terminalId)):!check(maxGap).allowed)return {status:"denied" as const};
  const start=instant(input.startedAt),end=instant(input.endedAt),duration=end-start;
  if(!uuid.test(input.sessionId)||!Number.isFinite(duration)||duration<=0||duration>1800000||!input.agentToken)return {status:"invalid" as const};
  try{
@@ -37,13 +39,19 @@ export async function uploadPdvSequence(input:SequenceUploadInput,deps:SequenceU
   // Coverage still declares the larger selected-image gap to the backend.
   const measuredSource=(sampled as unknown as {sourceMaximumGapMs?:unknown}).sourceMaximumGapMs;
   const sourceGap=typeof measuredSource==="number"&&Number.isFinite(measuredSource)&&measuredSource>0?measuredSource:gap;
-  const permission=check(sourceGap);if(!permission.allowed)return permission.reason==="source_incompatible"?{status:"inconclusive" as const,reason:"sampling_or_authorization" as const}:{status:"denied" as const};
-  const sequence={version:1,...input.expected,terminalId:permission.assignment.terminalId,sessionId:input.sessionId,startedAt:input.startedAt,endedAt:input.endedAt,
+  const permission=check(sourceGap);
+  if(local){
+   if(!Number.isFinite(sourceGap)||sourceGap<=0||sourceGap>500)return {status:"inconclusive" as const,reason:"sampling_or_authorization" as const};
+  }else if(!permission.allowed){
+   return permission.reason==="source_incompatible"?{status:"inconclusive" as const,reason:"sampling_or_authorization" as const}:{status:"denied" as const};
+  }
+  const sequence={version:local?2:1,...input.expected,terminalId:local?input.expected.terminalId:permission.allowed?permission.assignment.terminalId:input.expected.terminalId,
+   ...(local?{localReceipt:{provider:local.provider,moduleId:local.moduleId,saleId:local.saleId}}:{}),sessionId:input.sessionId,startedAt:input.startedAt,endedAt:input.endedAt,
    clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},
    frames:sampled.frames.map(({evidenceId,sequence,offsetMs})=>({evidenceId,sequence,offsetMs}))};
   const body=JSON.stringify({sequence,images:sampled.frames.map(({evidenceId,imageBase64,byteSize})=>({evidenceId,imageBase64,byteSize}))});
   if(Buffer.byteLength(body)>4*1024*1024)return {status:"invalid" as const};
-  const reply=await (deps.send??requestAgentJsonV102)<{ok?:boolean;status?:string}>(input.apiBaseUrl,input.agentToken,"/api/agent/pdv/sequences",{method:"POST",headers:{"Content-Type":"application/json"},body},90000);
+  const reply=await (deps.send??requestAgentJsonV102)<{ok?:boolean;status?:string}>(input.apiBaseUrl,input.agentToken,"/api/agent/pdv/sequences",{method:"POST",headers:{"Content-Type":"application/json",...(local?{"x-monitoria-pdv-claim":local.claimToken}:{})},body},90000);
   return reply?.ok===true?{status:"submitted" as const}:{status:"unavailable" as const};
  }catch{return {status:"unavailable" as const};}
 }
