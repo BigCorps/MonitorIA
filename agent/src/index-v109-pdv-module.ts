@@ -1,3 +1,4 @@
+import { configurePdvPilotEnvironment } from "./integrations/pilot-package.js";
 import { installV102Runtime } from "./v102/service-runtime.js";
 import {
   assertV102SchedulerInstalled,
@@ -38,6 +39,8 @@ import { enableV106RuntimeVersion, getReportedRuntimeVersion, selectV109DesktopR
  * substitui somente o Core que precisa evoluir. O mesmo entrypoint compila
  * para Windows 24/7, Store Desktop e Linux.
  */
+// This dedicated Windows module must actually start receipt-led video polling.
+configurePdvPilotEnvironment(process.env);
 selectV109DesktopRelease();
 installV102Runtime();
 
