@@ -2,12 +2,12 @@ name: Disponibilizar instalador piloto Bom Preço
 on:
   push:
     branches: [main]
-    paths: ['build-requests/pdv-bom-preco-download-c1d9ba63ffa5-retry1.txt']
+    paths: ['build-requests/pdv-bom-preco-download-97e82376ac96.txt']
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: publish-bom-preco-pdv-pilot-c1d9ba63ffa5
+  group: publish-bom-preco-pdv-pilot-97e82376ac96
   cancel-in-progress: false
 jobs:
   distribute:
@@ -23,10 +23,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          request=build-requests/pdv-bom-preco-download-c1d9ba63ffa5-retry1.txt
+          request=build-requests/pdv-bom-preco-download-97e82376ac96.txt
           gh api "repos/BigCorps/MonitorIA/commits/$GITHUB_SHA" | jq -e --arg p "$request" '[.files[] | select(.filename==$p and .status=="added")] | length==1' >/dev/null
-          grep -Fxq 'publish-bom-preco-pilot c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2 47931000443' "$request"
-          gh api repos/BigCorps/MonitorIA/actions/runs/47931000443 | jq -e '.conclusion=="success" and .head_sha=="548b03b4cbea78cdf8e3719ad98411237113b21e"' >/dev/null
+          grep -Fxq 'publish-bom-preco-pilot 97e82376ac9621f7ddeb27feaf603c76d1153ad9 48107717267' "$request"
+          gh api repos/BigCorps/MonitorIA/actions/runs/48107717267 | jq -e '.conclusion=="success" and .head_sha=="d17d416b62f0949cb97677da15c3c8c9c03e78df"' >/dev/null
       - name: Verify existing signed draft and make only the pilot prerelease available
         env:
           GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
@@ -34,8 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           repo=BigCorps/MonitorIA-Downloads
-          tag=windows-pdv-v1.0.9-rc-c1d9ba63ffa5
-          source=c1d9ba63ffa5bbd16c6b32318e15475a0fb0a0d2
+          tag=windows-pdv-v1.0.9-rc-97e82376ac96
+          source=97e82376ac9621f7ddeb27feaf603c76d1153ad9
           installer=MonitorIA-Agent-PDV-Pilot-Setup.exe
           [[ "$EXPECTED_FINGERPRINT" == 2e0c9b2eb9fce9cdc29e278f7f519d48d517fff7140d80c9a8cb649226574eff ]]
           draft=$(gh api --method GET "repos/$repo/releases" -f per_page=100 --paginate --jq ".[] | select(.tag_name == \"$tag\")")
