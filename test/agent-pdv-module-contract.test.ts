@@ -106,6 +106,45 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_hourly_sales(uuid,uuid[],timestamptz,timestamptz)','EXECUTE') as value"),false);
     assert.equal(Number(await q("select count(*) as value from agent_pdv_admin_audit")),3);
     assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_ingest(text,bigint,bigint,jsonb)','EXECUTE') as value"),false);
+
+    // Regression for profile updates: use the actual production resolver and
+    // fiscal RPC migration, not a mock of the old active-profile predicate.
+    await db.exec(`
+      alter table camera_zones add column name text;
+      alter table camera_zones add column polygon jsonb;
+      update camera_zones set name=case when id='${id(7)}' then 'Caixa 1' when id='${id(8)}' then 'Caixa 2' else 'Outro' end,
+        polygon='[{"x":0.1,"y":0.1},{"x":0.5,"y":0.1},{"x":0.5,"y":0.5}]';
+      create table pdv_legal_camera_bindings(organization_id uuid,camera_id uuid,zone_id uuid,status text);
+      insert into camera_profiles values ('${id(60)}','${id(5)}','${id(1)}',false),('${id(61)}','${id(5)}','${id(1)}',false);
+      insert into camera_zones(id,camera_profile_id,organization_id,zone_type,name,polygon) values
+        ('${id(62)}','${id(60)}','${id(1)}','service','Caixa 1','[{"x":0.2,"y":0.1},{"x":0.6,"y":0.1},{"x":0.6,"y":0.5}]'),
+        ('${id(63)}','${id(60)}','${id(1)}','service','Caixa 2','[{"x":0.6,"y":0.1},{"x":0.9,"y":0.1},{"x":0.9,"y":0.5}]');
+    `);
+    const continuity=await readFile(new URL("../supabase/migrations/20261209175311_pdv_versioned_local_receipt_zone_continuity.sql",import.meta.url),"utf8");
+    const resolver=continuity.slice(continuity.indexOf("create function public.pdv_active_local_zone("),continuity.indexOf("create function public.pdv_freeze_local_clip_zone("));
+    const guard=continuity.slice(continuity.indexOf("create function public.pdv_guard_profile_continuity("),continuity.indexOf("-- Version-aware server action"));
+    await db.exec(resolver+guard);
+    await db.exec(await readFile(new URL("../supabase/migrations/20261209194858_pdv_fiscal_authorization_profile_continuity.sql",import.meta.url),"utf8"));
+    const before=await q("select agent_pdv_control($1)->'config'->'bindings' as value",[hash]);
+    await db.exec(`begin; set local monitoria.pdv_versioned_activation='on';
+      update camera_profiles set is_active=(id='${id(60)}') where camera_id='${id(5)}';
+      commit;`);
+    assert.deepEqual(await q("select agent_pdv_control($1)->'config'->'bindings' as value",[hash]),before);
+    assert.equal(await ingest({...receipt,totalAmount:"11.00"},2),"accepted");
+    assert.equal(await ingest({...receipt,saleId:"AFTER-PROFILE-1"}),"accepted");
+    const after2={...receipt,saleId:"AFTER-PROFILE-2",terminalId:"2"};
+    assert.equal(await ingest(after2),"accepted");
+    assert.equal(await ingest(after2),"accepted");
+    assert.equal(await ingest({...after2,terminalId:"foreign"}),"scope_mismatch");
+    assert.equal(await ingest({...after2,branchCode:"99"}),"scope_mismatch");
+    assert.equal(Number(await q("select count(*) as value from agent_pdv_receipts where module_id=$1",[module])),58);
+    await assert.rejects(db.exec(`begin; set local monitoria.pdv_versioned_activation='on';
+      update camera_profiles set is_active=(id='${id(61)}') where camera_id='${id(5)}';
+      commit;`),/pdv_profile_zone_mapping_required/);
+    await db.exec("rollback;");
+    assert.equal(await q("select is_active as value from camera_profiles where id=$1",[id(60)]),true);
+    assert.deepEqual(await q("select agent_pdv_control($1)->'config'->'bindings' as value",[hash]),before);
+    assert.equal(await ingest(after2),"accepted");
     assert.equal(Number(await q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),3,true,id(3)])),4);
     assert.equal(await ingest(receipt),"unauthorized");
   }finally{await db.close();}
