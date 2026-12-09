@@ -8,6 +8,7 @@ import {processPdvTemporalSession,temporalVisualDigest} from "./temporal-session
 import {analyzePdvTemporalSequence} from "../vision/pdv-temporal-provider";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
+import {loadContinuousCountingProfile} from "./continuous-counting-profile";
 
 /** Existing web runtime only. No Python, FFmpeg, local video or dedicated host. */
 export async function runCurrentPdvTemporalSequence(raw:unknown){
@@ -29,7 +30,8 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
  const authorize=async(s:typeof sequence)=>await authorizeTemporalIngestion(admin,s)&&sameTemporalZone((await resolveTemporalZone(admin,s,{expectedContext:zone.context}))?.context,zone.context);
  const rpc=async(name:string,args:Record<string,unknown>)=>{const r=await admin.rpc(name,args).abortSignal(AbortSignal.timeout(5000));return {data:r.data,error:r.error};};
  const storage=makeTemporalStorage(rpc,sequence.organizationId);
- return processPdvTemporalSession(sequence,{enabled:true,authorize,zoneContext:zone.context,storage:{...storage,commitVisual:async(s,d,l,v)=>await authorize(s)&&await storage.commitVisual(s,d,l,v)},analyze:(s,images,opts)=>analyzePdvTemporalSequence(s,images,{...opts,sharedCounter:!!zone.additionalPolygons?.length}),
+ const continuousPassage=await loadContinuousCountingProfile(admin,sequence);
+ return processPdvTemporalSession(sequence,{enabled:true,authorize,zoneContext:zone.context,storage:{...storage,commitVisual:async(s,d,l,v)=>await authorize(s)&&await storage.commitVisual(s,d,l,v)},analyze:(s,images,opts)=>analyzePdvTemporalSequence(s,images,{...opts,sharedCounter:!!zone.additionalPolygons?.length,continuousPassage}),
   resolveFrames:async(s,signal)=>{
    const {data,error}=await admin.from("pdv_temporal_sessions").select("frames,digest,expires_at").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).eq("camera_id",s.cameraId).abortSignal(signal).maybeSingle();
    if(error||!data||data.digest!==temporalVisualDigest(s)||!(Date.parse(data.expires_at)>Date.now())||!Array.isArray(data.frames)||data.frames.length!==s.frames.length)throw new Error("pdv_temporal_frames_unavailable");
