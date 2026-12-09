@@ -374,7 +374,60 @@
   }
 }
 
-.pdvImageUnavailable{max-width:180px;padding:15px;color:#bed1de;font-size:12px;line-height:1.5;font-weight:650;text-align:center}
+/* Fiscal sale media has a fixed geometry regardless of text length, image
+   dimensions, upload status or failed image requests. Ordinary event cards
+   retain their existing layout. */
+.card[data-source="pdv-legal"] {
+  grid-template-columns: 224px minmax(0, 1fr);
+  align-items: center;
+}
+
+.card[data-source="pdv-legal"] > .thumbnail {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  min-height: 0;
+  max-height: none;
+  align-self: center;
+  border-radius: 0 10px 10px 0;
+}
+
+.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pdvImageUnavailable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  box-sizing: border-box;
+  padding: 15px 15px 36px;
+  color: #bed1de;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 650;
+  text-align: center;
+}
+
+.card[data-source="pdv-legal"] > .cardBody {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .card[data-source="pdv-legal"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card[data-source="pdv-legal"] > .thumbnail {
+    border-radius: 0;
+  }
+}
 
 /* Keep the optional export separate from pagination, including on mobile. */
 .timelineFooter {
