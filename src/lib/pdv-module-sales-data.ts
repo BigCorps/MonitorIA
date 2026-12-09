@@ -64,3 +64,38 @@ export async function loadLocalPdvBindings(input:{organizationId:string;cameraId
 export async function loadLocalPdvCameraIds(input:{organizationId:string;cameraIds:string[]}):Promise<string[]>{
  return [...new Set((await loadLocalPdvBindings(input)).map(b=>b.cameraId))];
 }
+
+/** Source adapter for the existing numbered/cursor timeline. The old recent
+ * reader remains available to detail lookup. No thumbnails or AI data here. */
+export async function loadModuleSalesPage(input:{
+ organizationId:string;cameraIds:string[];from:string|null;to:string|null;
+ terminal:string;fiscal:"all"|"cancelled"|"reversed"|"regular";limit:number;
+ cursor?:{receivedAt:string;key:string}|null;
+}):Promise<{sales:ModuleSale[];total:number;nextCursor:{receivedAt:string;key:string}|null}|null>{
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!input.cameraIds.length||input.cameraIds.length>500||
+   !input.from||!input.to||!Number.isInteger(input.limit)||input.limit<1||input.limit>5000)return null;
+ try{
+  let moduleId:string|null=null,saleId:string|null=null;
+  if(input.cursor){
+   const keys=input.cursor.key.split(":").map(decodeURIComponent);
+   if(keys.length!==3||keys[0]!=="syndata"||!(/^[0-9a-f-]{36}$/i).test(keys[1]!)||!keys[2]||keys[2].length>120)return null;
+   moduleId=keys[1]!;saleId=keys[2];
+  }
+  const {data,error}=await createAdminClient().rpc("agent_pdv_sales_page",{
+   p_org:input.organizationId,p_cameras:input.cameraIds,p_from:input.from,p_to:input.to,
+   p_terminal:input.terminal,p_fiscal:input.fiscal,p_limit:input.limit,
+   p_cursor_at:input.cursor?.receivedAt??null,p_cursor_module:moduleId,p_cursor_sale:saleId,
+  });
+  if(error||!data||!Number.isSafeInteger(data.total)||data.total<0||!Array.isArray(data.rows)||data.rows.length>input.limit+1)return null;
+  const sales:ModuleSale[]=[];
+  for(const row of data.rows.slice(0,input.limit)){
+   if(!row?.scope||!row?.row||!row?.binding)return null;
+   const sale=projectModuleSale(row.scope,row.row,[row.binding]);
+   if(!sale||!input.cameraIds.includes(sale.cameraId))return null;
+   sales.push(sale);
+  }
+  if(new Set(sales.map(s=>s.key)).size!==sales.length)return null;
+  const tail=sales.at(-1);
+  return {sales,total:data.total,nextCursor:data.rows.length>input.limit&&tail?{receivedAt:tail.receivedAt,key:tail.key}:null};
+ }catch{return null;}
+}
