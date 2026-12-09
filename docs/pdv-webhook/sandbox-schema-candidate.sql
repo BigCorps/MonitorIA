@@ -8,7 +8,8 @@ create table public.pdv_sandbox_integrations_v1 (
  enabled boolean not null default false,
  expires_at timestamptz not null,
  rate_window timestamptz not null default now(),
- rate_count integer not null default 0 check(rate_count>=0)
+ rate_count integer not null default 0 check(rate_count>=0),
+ event_count integer not null default 0 check(event_count between 0 and 2000)
 );
 create table public.pdv_sandbox_events_v1 (
  integration_id uuid not null references public.pdv_sandbox_integrations_v1(id),
@@ -41,6 +42,7 @@ begin
  elsif c.rate_count>=60 then return 'rate_limited';
  else update public.pdv_sandbox_integrations_v1 set rate_count=rate_count+1 where id=c.id;
  end if;
+ if pg_column_size(p_event)>262144 then return 'conflict'; end if;
  rev:=(p_event->>'revision')::bigint;
  select payload into old_payload from public.pdv_sandbox_events_v1 where integration_id=c.id and event_id=eid;
  if found then
@@ -48,10 +50,12 @@ begin
    return 'conflict';
  end if;
  if exists(select 1 from public.pdv_sandbox_events_v1 where integration_id=c.id and store_id=store and terminal_id=terminal and sale_id=sale and revision=rev) then return 'conflict'; end if;
+ if c.event_count>=2000 then return 'rate_limited'; end if;
  select max(revision) into latest from public.pdv_sandbox_events_v1
  where integration_id=c.id and store_id=store and terminal_id=terminal and sale_id=sale;
  insert into public.pdv_sandbox_events_v1(integration_id,event_id,store_id,terminal_id,sale_id,revision,payload)
  values(c.id,eid,store,terminal,sale,rev,p_event);
+ update public.pdv_sandbox_integrations_v1 set event_count=event_count+1 where id=c.id;
  if rev<coalesce(latest,0) then return 'historical'; end if;
  if rev>coalesce(latest,0)+1 then return 'accepted_gap'; end if;
  return 'accepted';
