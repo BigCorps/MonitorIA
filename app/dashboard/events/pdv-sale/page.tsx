@@ -162,7 +162,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><span>REGISTROS VISUAIS</span><h2>Imagens e vídeo</h2></div>
      <small>{images.length} imagem(ns) · {videos.length?"vídeo disponível":"vídeo ainda não disponível"}</small>
     </div>
-    <PdvSaleMedia images={images} videos={videos}
+    <PdvSaleMedia images={images} videos={videos} mediaGeometry={visual?.mediaGeometry}
       posterUrl={visual?.image?pdvSaleFrameHref(visual.image):null}/>
     {!videos.length?<p className={styles.footnote}>{visual?.videoStatus==="incomplete"
       ?"A gravação desta venda não ficou completa. O registro fiscal continua preservado."
