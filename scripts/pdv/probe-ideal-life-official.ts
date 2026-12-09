@@ -99,6 +99,7 @@ async function run() {
     }));
     report({ label, totalRecords, totalPages, pages, stable, authorized: allowed.length, duplicateKeys: allowed.length - ids.size,
       normalizedTerminalMatches: allowed.filter(row => row.terminalId !== String(row.terminalId).toUpperCase()).length,
+      summaryFieldsPresent: target ? ["valorTotal","valorCancelamento","isCancelado","isEstornado","dtAlteracao","quantidadeItens","formaPgtos"].filter(f => Object.hasOwn(target, f)) : undefined,
       knownSale: !!target, knownDates: target ? Object.fromEntries(fields.map(f => [f, safeDate(target[f])])) : undefined, dates });
   }
 
@@ -107,6 +108,11 @@ async function run() {
   await probe("C", day + "T15:15:00Z", day + "T15:21:00Z");
   await probe("D", day + "T00:00:00", day + "T23:59:59");
   await probe("E", day, day);
+  await probe("short-offset", day + "T15:05:00-03:00", day + "T15:12:00-03:00", 25, 1);
+  await probe("short-naive", day + "T15:05:00", day + "T15:12:00", 25, 1);
+  await probe("after-last-naive", day + "T15:12:00", day + "T15:13:00", 25, 1);
+  await probe("past-final-naive", day + "T12:15:00", day + "T12:15:01", 25, 1);
+  await probe("day-page-size-100", day, day, 100, 2);
   await probe("D-page-size-5", day + "T00:00:00", day + "T23:59:59", 5, 5);
   if (!rateLimited && calls < 24) {
     const detail = await readPdvSaleDetail({ accessToken: grant.accessToken, clientId: branch },
