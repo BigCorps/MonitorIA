@@ -1,0 +1,33 @@
+import {createAdminClient} from "@/src/lib/supabase/admin";
+import {loadLocalPdvCaptureGrants,localGrantMatches} from "@/src/pdv/local-receipt-clip-queue";
+import {completeRecoveredPdvEvidence,recoveredEvidenceSelect,type ReadyRecoveryRow} from "./recovered-sale-evidence";
+const uuid=/^[a-f0-9-]{36}$/i;
+/** A bounded opt-in repair of missing visual submission, not reanalysis of
+ * existing sessions. New evidence uses the same clip identity, quota and mask. */
+export async function recoverLocalPdvEvidence(){
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off"};
+ const db=createAdminClient(),now=new Date().toISOString();
+ try{
+  const accounts=await db.from("billing_accounts").select("organization_id,metadata")
+    .eq("metadata->pdvCountingProfile->>enabled","true").eq("metadata->pdvCountingProfile->>mode","continuous_passage_v1").limit(11);
+  if(accounts.error||!accounts.data||accounts.data.length>10)return {status:"unavailable"};
+  for(const account of accounts.data){
+   const profile=account.metadata?.pdvCountingProfile;
+   if(!profile||!uuid.test(profile.cameraId??"")||!uuid.test(profile.moduleId??"")||!Number.isFinite(Date.parse(profile.effectiveFrom??"")))continue;
+   const grants=(await loadLocalPdvCaptureGrants(db,{organizationId:account.organization_id,cameraIds:[profile.cameraId]})).filter(g=>g.moduleId===profile.moduleId);
+   if(!grants.length)continue;
+   const recent=await db.from("pdv_sale_clips").select(recoveredEvidenceSelect+",local_module_id,sale_id")
+    .eq("organization_id",account.organization_id).eq("camera_id",profile.cameraId).eq("local_module_id",profile.moduleId)
+    .eq("status","ready").eq("visual_submitted",false).gte("requested_start_at",profile.effectiveFrom)
+    .gt("expires_at",now).lte("next_attempt_at",now).lt("ready_at",new Date(Date.now()-120000).toISOString())
+    .order("requested_start_at",{ascending:false}).limit(8);
+   if(recent.error)continue;
+   for(const row of recent.data??[]){
+    const clip=row as unknown as ReadyRecoveryRow;
+    if(!localGrantMatches(grants,clip)||!grants.some(g=>g.agentId===clip.agent_id&&g.moduleId===clip.local_module_id))continue;
+    return {status:await completeRecoveredPdvEvidence(db,clip)?"recovered":"deferred"};
+   }
+  }
+  return {status:"idle"};
+ }catch{return {status:"unavailable"};}
+}
