@@ -191,8 +191,8 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
   // A group is corroboration of distinct tracks, not an extra inventory count.
   // Both actual sampled images must be different, separated in time, and
   // cited by qualifying observations of every member. No new paid request.
-  const rawGroups="distinctTrackGroups" in wire.data?wire.data.distinctTrackGroups:[];
-  const distinctTrackGroups=continuous&&!invalidCitations?rawGroups.flatMap(g=>{
+  const rawGroups=continuousOutputSchema.shape.distinctTrackGroups.safeParse("distinctTrackGroups" in wire.data?wire.data.distinctTrackGroups:[]);
+  const distinctTrackGroups=continuous&&!invalidCitations&&rawGroups.success?rawGroups.data.flatMap(g=>{
    const evidenceIds=g.evidenceIds.map(resolve);
    const [a,b]=evidenceIds;
    if(g.confidence<.85||new Set(g.trackIds).size!==g.trackIds.length||!a||!b||a===b||
