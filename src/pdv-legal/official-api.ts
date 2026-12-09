@@ -38,8 +38,11 @@ export async function requestPdvClientCredentials(
       body: new URLSearchParams({ grant_type: "client_credentials", client_id: input.code, client_secret: input.apiToken }),
     });
   } catch (error) { throw pdvTransportFailure(error); }
-  if (!response.ok) throw new Error(response.status === 401 ? "pdv_auth_rejected" :
-    response.status === 429 ? "pdv_rate_limited" : response.status >= 500 ? "pdv_provider_unavailable" : "pdv_auth_failed");
+  if (!response.ok) {
+    console.warn("pdv_official_http_failure",{endpoint:"token",status:response.status});
+    throw new Error([400,401,403].includes(response.status) ? "pdv_auth_rejected" :
+      response.status === 429 ? "pdv_rate_limited" : response.status >= 500 ? "pdv_provider_unavailable" : "pdv_auth_failed");
+  }
   let row: Record<string, unknown>;
   try { row = object(await response.json()); } catch { throw new Error("pdv_token_response_invalid"); }
   // OAuth response shape is not declared in Swagger: require it, never infer a JWT lifetime.
