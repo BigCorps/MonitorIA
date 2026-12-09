@@ -135,3 +135,73 @@ test("tela PDV usa a mesma experiência de imagem/vídeo dos eventos comuns e do
  assert.match(route,/searchParams\.get\("download"\)==="1"/);
  assert.match(route,/wantsDownload\?\{download:filename\}:undefined/);
 });
+
+test("miniatura PDV mantém a geometria independente de imagens, falhas e tamanho da análise",async()=>{
+ const read=(file:string)=>readFile(new URL("../"+file,import.meta.url),"utf8");
+ const [css,thumbnail,list]=await Promise.all([
+  read("app/dashboard/events/events.module.css"),
+  read("app/dashboard/events/pdv-sale-thumbnail.tsx"),
+  read("app/dashboard/events/event-list.tsx"),
+ ]);
+ const rules=(selector:string)=>css.split(selector+" {").slice(1).map(rule=>rule.split("}")[0]!);
+ const frame=rules('.card[data-source="pdv-legal"] > .thumbnail');
+ assert.match(frame[0]!,/aspect-ratio:\s*4\s*\/\s*3/);
+ assert.match(frame[0]!,/min-height:\s*0/);
+ assert.match(frame[0]!,/max-height:\s*none/);
+ assert.match(frame[0]!,/align-self:\s*center/);
+ assert.match(rules('.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo)')[0]!,/position:\s*absolute/);
+ assert.match(rules('.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo)')[0]!,/object-fit:\s*cover/);
+ assert.match(rules(".pdvImageUnavailable")[0]!,/position:\s*absolute/);
+ assert.match(rules(".pdvImageUnavailable")[0]!,/inset:\s*0/);
+ assert.match(frame[1]!,/width:\s*min\(calc\(100% - 20px\), 320px\)/);
+ assert.match(list,/data-source="pdv-legal">\s*<PdvSaleThumbnail/);
+ assert.match(thumbnail,/return <div className=\{styles\.thumbnail\}>\s*\{src&&!failed\?/);
+ assert.match(thumbnail,/onError=\{\(\)=>setFailed\(true\)\}/);
+});
+
+test("local receipts use the existing fiscal timeline, fixed page size and common footer",async()=>{
+ const page=await readFile(new URL("../app/dashboard/events/page.tsx",import.meta.url),"utf8");
+ assert.match(page,/const limit=20;/);
+ assert.match(page,/loadModuleSalesPage\(/);
+ assert.match(page,/const pdv:PdvMonitoringSnapshot=localConnected\?/);
+ assert.match(page,/mergePdvTimelinePage\(result.rows,pdv.sales,/);
+ assert.match(page,/paginationWindow\(page,/);
+ assert.match(page,/pdvSales=\{pdvVisibleSales\}/);
+ assert.doesNotMatch(page,/Exibindo até 50 vendas/);
+ assert.doesNotMatch(page,/pdvSales=\{localSharedSales\}/);
+});
+
+test("local fiscal pages preserve exact totals, scope, stable ties and cursor continuity",async()=>{
+ const {PGlite}=await import("@electric-sql/pglite");
+ const db=new PGlite();
+ const org=uuid(501),foreign=uuid(502),site=uuid(503),camera=uuid(504),module=uuid(505),otherModule=uuid(506),zone=uuid(507),otherCamera=uuid(508);
+ const from="2026-12-01T00:00:00Z",to="2026-12-10T00:00:00Z",at="2026-12-09T10:00:00Z";
+ try{
+  await db.exec(`
+   create role anon;create role authenticated;create role service_role;
+   create table public.agent_pdv_modules(id uuid,organization_id uuid,site_id uuid,provider text,branch_code text,enabled boolean,activated_at timestamptz,sales_visible_from timestamptz);
+   create table public.agent_pdv_receipts(module_id uuid,sale_id text,terminal_id text,revision bigint,receipt jsonb,sale_received_at timestamptz);
+   create table public.agent_pdv_terminals(module_id uuid,terminal_id text,camera_id uuid,zone_id uuid);
+   create table public.cameras(id uuid,organization_id uuid,site_id uuid);
+   insert into public.cameras values ('${camera}','${org}','${site}'),('${otherCamera}','${foreign}','${site}');
+   insert into public.agent_pdv_modules values ('${module}','${org}','${site}','syndata','1',true,'${from}','${from}'),('${otherModule}','${foreign}','${site}','syndata','1',true,'${from}','${from}');
+   insert into public.agent_pdv_terminals values ('${module}','1','${camera}','${zone}'),('${module}','2','${camera}','${zone}'),('${otherModule}','1','${otherCamera}','${zone}');
+   insert into public.agent_pdv_receipts select '${module}',n::text,case when n%2=0 then '1' else '2' end,1,
+    jsonb_build_object('receivedAt','${at}','registeredUnits','1.000','isReversed',n=43,'cancelledUnits',case when n=42 then '1.000' else '0.000' end),'${at}'
+    from generate_series(1,43) n;
+   insert into public.agent_pdv_receipts values ('${otherModule}','foreign','1',1,'{}','${at}'),('${module}','before','1',1,'{}','2026-11-30T23:59:00Z');
+  `);
+  await db.exec(await readFile(new URL("../docs/operations/pdv-shared-timeline-pagination.sql",import.meta.url),"utf8"));
+  type Page={total:number;rows:{row:{module_id:string;sale_id:string;terminal_id:string}}[]};
+  const load=async(terminal="",fiscal="all",cursor:string|null=null,tenant=org)=>(await db.query<{page:Page|null}>("select public.agent_pdv_sales_page($1,$2::uuid[],$3,$4,$5,$6,20,$7,$8,$9) page",[tenant,[camera],from,to,terminal,fiscal,cursor?at:null,cursor?module:null,cursor])).rows[0]!.page;
+  const first=await load();assert.equal(first?.total,43);assert.equal(first?.rows.length,21);
+  const second=await load("","all",first!.rows[19]!.row.sale_id);assert.equal(second?.rows.length,21);assert.equal(second?.rows[0]?.row.sale_id,first?.rows[20]?.row.sale_id);
+  const third=await load("","all",second!.rows[19]!.row.sale_id);assert.equal(third?.rows.length,3);
+  assert.equal(new Set([...first!.rows.slice(0,20),...second!.rows.slice(0,20),...third!.rows].map(r=>r.row.sale_id)).size,43);
+  assert.equal((await load("1"))?.total,21);assert.equal((await load("","cancelled"))?.total,1);
+  assert.equal((await load("","reversed"))?.total,1);assert.equal((await load("","regular"))?.total,41);
+  assert.equal((await load("","all",null,foreign))?.total,0);
+  assert.equal(await load("","all","invalid"),null);
+  assert.equal((await db.query<{ok:boolean}>("select has_function_privilege('anon','public.agent_pdv_sales_page(uuid,uuid[],timestamptz,timestamptz,text,text,integer,timestamptz,uuid,text)','execute') ok")).rows[0]?.ok,false);
+ }finally{await db.close();}
+});
