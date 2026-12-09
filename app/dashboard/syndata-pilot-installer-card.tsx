@@ -1,9 +1,16 @@
 import Link from "next/link";
-import { hasSyndataAssistedSetup, syndataPilotDownloadUrl } from "@/src/lib/syndata-pilot-setup";
+import { BOM_PRECO_PDV_ORG, syndataPilotDownloadUrl } from "@/src/lib/syndata-pilot-setup";
+import { createAdminClient } from "@/src/lib/supabase/admin";
 import styles from "./integration-installer-banner.module.css";
 
 export async function SyndataPilotInstallerCard({organizationId,role}:{organizationId:string;role:string}) {
-  if (!["owner","admin"].includes(role) || !await hasSyndataAssistedSetup(organizationId)) return null;
+  if (!["owner","admin"].includes(role) || organizationId !== BOM_PRECO_PDV_ORG) return null;
+  // Presentation-only dismissal: keep assisted setup authorization unchanged
+  // for the installed Agent, enrollment, recovery and onboarding.
+  const {data,error}=await createAdminClient().from("billing_accounts")
+    .select("metadata").eq("organization_id",organizationId).maybeSingle();
+  if(error || data?.metadata?.syndataAssistedSetup !== true
+    || data.metadata.syndataInstallerDismissed === true) return null;
   return (
     <aside className={styles.banner} aria-label="Instalação assistida da MonitorIA">
       <div>
