@@ -62,7 +62,7 @@ GRANT SELECT (organization_id,analysis_job_id,provider) ON public.usage_events T
 -- Allow capture with Luna only for the two explicitly authorized reference-review cameras.
 -- Retain all scope, expiry, station, and camera checks; provider reserve remains capped at ten.
 CREATE OR REPLACE FUNCTION inference_hybrid.camera_authorized(p_camera uuid,p_organization uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM inference_hybrid.homolog_scope s
   WHERE s.organization_id=p_organization AND s.allow_capture AND p_camera=ANY(s.capture_camera_ids)
   AND s.capture_expires_at>statement_timestamp()
@@ -75,7 +75,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
     AND t.installation_id='win-893c95ea25f649df9497252218aef179'
     AND p_camera IN ('9ee69b82-e19a-4fca-855d-3d8770f97e97'::uuid,'b4d9e366-2d77-4d09-9443-73a6cb39ead7'::uuid)
    ))));
-$;
+$$;
 REVOKE ALL ON FUNCTION inference_hybrid.camera_authorized(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION inference_hybrid.camera_authorized(uuid,uuid) TO service_role;
 COMMIT;
