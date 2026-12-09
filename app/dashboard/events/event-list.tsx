@@ -135,7 +135,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
     <Link href={href} prefetch={false} className={styles.card}
       aria-label={`Ver detalhes da venda no PDV de ${formatMonitoringDateTime(sale.receivedAt,timezone)}`}
       data-source="pdv-legal">
-      <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null} videoReady={visual?.videoStatus==="ready"}/>
+      <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null} mediaGeometry={visual?.mediaGeometry} videoReady={visual?.videoStatus==="ready"}/>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
