@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getAuthorizedPdvBranches } from "./authorized-terminals";
-import { decryptPdvCredentials } from "./credentials";
+import { decryptPdvCredentials,getOfficialPdvCredentials } from "./credentials";
 import { pdvMayStartWithCamera, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
 import { nextLivePdvWindow } from "./live-window";
 import { makePdvInternalQueue,makePdvGlobalReadBudget,type PdvInternalRpc } from "./supabase-rpc-adapter";
@@ -45,9 +45,16 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   if(!authorized)return off();
   const admin=createAdminClient();
   const connection=await admin.from("pdv_legal_connections")
-    .select("status,credential_ciphertext").eq("organization_id",org).maybeSingle();
+    .select("status,credential_ciphertext,updated_at").eq("organization_id",org).maybeSingle();
   if(connection.error||connection.data?.status!=="paused"||!connection.data.credential_ciphertext)
     return off();
+  let secure,officialCredentials;
+  try {
+    secure=decryptPdvCredentials(org,connection.data.credential_ciphertext,
+      env.PDV_LEGAL_CREDENTIALS_KEY_B64);
+    officialCredentials=getOfficialPdvCredentials(secure,branch);
+  }catch{return {status:"manual_review",salesStored:0};}
+  const credentialUpdatedAt=Date.parse(String(connection.data.updated_at));
   const bindings=await admin.from("pdv_legal_camera_bindings")
     .select("camera_id,branch_code,terminal_id,status,zone_id").eq("organization_id",org)
     .eq("branch_code",branch).eq("status","draft").limit(30);
@@ -153,7 +160,14 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
       const transientRetry=(batch.failure_code==="provider_unavailable"||batch.failure_code==="rate_limited") &&
         !!batch.retry_after && Date.parse(String(batch.retry_after))+15*60_000<=now.getTime() &&
         recentHealthy;
-      if(!retryable&&!transientRetry){
+      // Release the pre-rotation historical auth failure only after the new
+      // credential has proved itself in a recent committed window. Never jump
+      // the historical cursor or repeatedly release a fresh auth failure.
+      const authRetry=!!officialCredentials && batch.failure_code==="token_expired" &&
+        Number(batch.attempt_count)<4 && recentHealthy &&
+        Number.isFinite(credentialUpdatedAt) && recentAt>=credentialUpdatedAt &&
+        !!batch.retry_after && Date.parse(String(batch.retry_after))<credentialUpdatedAt;
+      if(!retryable&&!transientRetry&&!authRetry){
         console.error("pdv_sync_requires_review",{
           organizationId:org,branchId:branch,batchId:batch.id,
           reason:batch.failure_code??"unknown",
@@ -171,7 +185,7 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
         .update({state:"prepared",failure_code:null,retry_after:now.toISOString()})
         .eq("id",batch.id).eq("organization_id",org).eq("branch_code",branch)
         .eq("state","exhausted").eq("attempt_count",batch.attempt_count)
-        .eq("failure_code","invalid_payload").lte("retry_after",now.toISOString())
+        .eq("failure_code",authRetry?"token_expired":"invalid_payload").lte("retry_after",now.toISOString())
         .select("id");
       if(reset.error){
         console.error("pdv_sync_retry_reset_failed",{
@@ -212,11 +226,6 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   
   }
 
-  let secure;
-  try {
-    secure=decryptPdvCredentials(org,connection.data.credential_ciphertext,
-      env.PDV_LEGAL_CREDENTIALS_KEY_B64);
-  }catch{return {status:"manual_review",salesStored:0};}
   const globalBudget=makePdvGlobalReadBudget(rpc,org);
   const reserve=async()=>{
     // Uma só vaga por HTTP; se outra câmera acabou de consumir a vaga,
@@ -237,6 +246,7 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
       integrationPassword:env.PDV_LEGAL_INTEGRATION_PASSWORD,
     },
     verifiedTimeZone:tz,
+    officialCredentials,
     gate:{
       explicitlyEnabled:true,formalAuthorizationVerified:true,
       credentialScopeVerified:true,providerContractVerified:true,

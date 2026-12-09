@@ -157,3 +157,52 @@ test("unpaged fallback consumes an additional budget slot and commits only verif
   assert.equal(paged,1);assert.equal(unpaged,1);assert.equal(calls,4);assert.equal(f.metrics().reserved,4);
   assert.equal(f.metrics().commits,1);
 });
+
+test("official branch sync commits fiscal details with calibrated local timezone and never uses legacy endpoint",async()=>{
+  const f=fixture();let calls=0;
+  const request:typeof fetch=async(input,init)=>{
+    calls++;const url=new URL(String(input));
+    assert.equal(url.origin,"https://api.pdvlegal.com.br");
+    if(url.pathname==="/token"){
+      const b=init?.body as URLSearchParams;
+      assert.equal(b.get("client_id"),"37766");
+      assert.equal(b.get("grant_type"),"client_credentials");
+      assert.equal(b.get("client_secret"),"MOCK_BRANCH");
+      return Response.json({access_token:"MOCK_JWT",expires_in:28800,token_type:"Bearer"});
+    }
+    assert.equal((init?.headers as Record<string,string>).clientid,"37766");
+    if(url.pathname==="/v1/venda"){
+      assert.equal(url.searchParams.get("DataInicial"),"2026-10-19T08:00:00-03:00");
+      assert.equal(url.searchParams.get("DataFinal"),"2026-10-19T08:05:00-03:00");
+      assert.equal(url.searchParams.get("Filiais"),"37766");
+      return Response.json({current_page:1,total_pages:1,total_records:1,total_on_this_page:1,data:[{lojaId:37766,vendaId:17,terminalId:term}]});
+    }
+    assert.equal(url.pathname,"/v1/venda/17/"+term+"/37766");
+    return Response.json({lojaId:37766,vendaId:17,terminalId:term,dtAbertura:"2026-10-19T08:00:00",dtRecebimento:"2026-10-19T08:03:00",valorTotal:25,isCancelado:true,formaPgtos:[{numCartao:"PRIVATE"}],itens:[
+      {codProduto:5,codRef:"789",nomeProduto:"PRODUTO TESTE",quantidade:2,isCancelado:false,dtMovimento:"2026-10-19T08:01:22"},
+      {codProduto:6,codRef:"456",nomeProduto:"CANCELADO TESTE",quantidade:1,isCancelado:true,dtCancelamento:"2026-10-19T08:02:22"}
+    ]});
+  };
+  const officialCredentials={code:"37766",clientId:"37766",apiToken:"MOCK_BRANCH"};
+  assert.deepEqual(await executeTabletCloudSyncBatch({...f.args,officialCredentials,request}),{status:"committed",salesStored:1});
+  assert.equal(calls,3);assert.equal(f.metrics().reserved,3);
+  const stored=JSON.parse(f.metrics().stored);
+  assert.equal(stored[0].sale.received_at,"2026-10-19T11:03:00.000Z");
+  assert.equal(stored[0].sale.registered_units,2);
+  assert.equal(stored[0].sale.cancelled_units,1);
+  assert.equal(stored[0].items[0].product_name,"PRODUTO TESTE");
+  assert.equal(stored[0].items[1].cancelled_at,"2026-10-19T11:02:22.000Z");
+  assert.doesNotMatch(f.metrics().stored,/PRIVATE|MOCK_BRANCH/);
+});
+test("official authentication rejection never falls back to old API and never commits",async()=>{
+  const f=fixture();let calls=0;
+  const request:typeof fetch=async(input)=>{
+    calls++;assert.equal(new URL(String(input)).origin,"https://api.pdvlegal.com.br");
+    return new Response("PRIVATE",{status:400});
+  };
+  const officialCredentials={code:"37766",clientId:"37766",apiToken:"MOCK_BRANCH"};
+  assert.deepEqual(await executeTabletCloudSyncBatch({...f.args,officialCredentials,request}),{status:"manual_review",salesStored:0});
+  assert.equal(calls,1);assert.equal(f.metrics().commits,0);
+  assert.equal((await executeTabletCloudSyncBatch({...f.args,officialCredentials:{...officialCredentials,code:"37651"},request})).status,"off");
+  assert.equal(calls,1);
+});
