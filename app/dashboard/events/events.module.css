@@ -425,7 +425,10 @@
   }
 
   .card[data-source="pdv-legal"] > .thumbnail {
-    border-radius: 0;
+    width: min(calc(100% - 20px), 320px);
+    justify-self: center;
+    margin-top: 10px;
+    border-radius: 10px;
   }
 }
 
