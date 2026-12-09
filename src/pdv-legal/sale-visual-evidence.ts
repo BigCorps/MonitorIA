@@ -279,7 +279,10 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const pilotCounts=bomPrecoPilot?summarizeSyndataStoredCounts({parts,videoReady:complete==="ready",publishedCounts:parts.flatMap(p=>{
         const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count===p.analysis_counter_visible_items?[review.count]:[];
       })}):undefined;
-      const estimate=pdvReceiptVisualEstimate(parts.map(p=>({...p,
+      // For local receipts use the same persisted estimate as the period-wide
+      // review query; a transient temporal-session fallback cannot qualify a
+      // sale for one screen while making it absent from the review filter.
+      const estimate=pdvReceiptVisualEstimate(sale.localReceipt?parts:parts.map(p=>({...p,
         analysis_probable_items:p.analysis_probable_items??bySession.get(p.id)?.count?.possibleItems??null,
         analysis_counter_visible_items:p.analysis_counter_visible_items??bySession.get(p.id)?.simultaneousVisibleItems??null,
       })));
@@ -287,10 +290,8 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
         simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
-      if(bomPrecoPilot&&sale.hasPaymentRecord===true&&!sale.isReversed&&pilotCounts?.partial&&complete==="ready"){
+      if(sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed&&complete==="ready"&&parts.some(p=>p.analysis_state!=="analyzed")){
         comparison={...comparison,status:"inconclusive",title:"Análise visual parcial",summary:"Há gravação da venda, mas nem todos os trechos foram interpretados. As observações disponíveis não representam a quantidade total da venda. Confira o vídeo; não há conclusão sobre perda.",possibleItems:null,recommendVideo:false,partialEvidence:true};
-      }else if(bomPrecoPilot&&comparison.status==="possible_difference"&&comparison.partialEvidence&&comparison.possibleItems!==null&&comparison.possibleItems<sale.registeredUnits){
-        comparison={...comparison,status:"inconclusive",title:"Contagem visual limitada",summary:"A câmera estimou menos produtos que o caixa, mas as imagens não permitem confirmar a quantidade total. Isso não indica perda por si só. Confira o vídeo.",recommendVideo:false};
       }
       const modes=exact.map(c=>c.analysisMode);
       const mode=parts.length>0&&modes.length===parts.length&&modes.every(m=>m&&m===modes[0])?modes[0]:undefined;
