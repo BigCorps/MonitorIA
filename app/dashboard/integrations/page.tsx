@@ -5,9 +5,6 @@ import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { IntegrationRequestForm } from "./integration-request-form";
 import styles from "./integration-request.module.css";
-import PurchaseXmlReview from "./purchase-xml-review";
-import { getPdvPurchaseScope } from "@/src/pdv-legal/pilot-access";
-import IntegrationTabs from "./integration-tabs";
 import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
 
@@ -19,8 +16,6 @@ export default async function IntegrationsPage() {
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
 
-  const xmlScope = ["owner", "admin"].includes(organization.role) ? await getPdvPurchaseScope() : null;
-  const showXml = xmlScope?.organizationId === organization.id && xmlScope.userId === user.id;
   return (
     <main className="dashboard-shell">
       <DashboardSidebar
@@ -42,7 +37,6 @@ export default async function IntegrationsPage() {
           </div>
         </header>
 
-        <IntegrationTabs canImport={showXml} imports={showXml ? <PurchaseXmlReview /> : null} connections={<>
         <IntegrationInstallerBanner />
         <PdvLegalPilotCard organizationId={organization.id} userId={user.id} canManage={["owner", "admin"].includes(organization.role)} />
 
@@ -97,7 +91,6 @@ export default async function IntegrationsPage() {
         </section>
 
         <IntegrationRequestForm />
-        </>} />
       </section>
     </main>
   );
