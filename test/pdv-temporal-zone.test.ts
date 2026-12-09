@@ -106,3 +106,128 @@ test("native focused checkout preserves fine source pixels and exact mask before
  await assert.rejects(maskTemporalZoneImage(input,{...triangle,context:{...triangle.context,polygonHash:"f".repeat(64)}},undefined,96*1024,true,true));
  await assert.rejects(maskTemporalZoneImage(input,triangle,AbortSignal.abort(),96*1024,true,true));
 });
+
+test("local clip resolver uses the frozen physical polygon, not the newly active profile",async()=>{
+ const local={...sequence,version:2 as const,terminalId:"1",branchId:"1",
+  localReceipt:{provider:"syndata" as const,moduleId:id(20),saleId:"42"}};
+ const changed=[{x:.1,y:.1},{x:.6,y:.1},{x:.6,y:.6},{x:.1,y:.6}];
+ const proof=parseTemporalZone(id(21),local.zoneId,changed);
+ const reads:{table:string;filters:Record<string,unknown>}[]=[];
+ const admin={from(table:string){
+  const filters:Record<string,unknown>={};reads.push({table,filters});
+  const q={select(){return q;},eq(k:string,v:unknown){filters[k]=v;return q;},abortSignal(){return q;},async maybeSingle(){
+   if(table==="pdv_sale_clips")return {error:null,data:{analysis_zone_id:id(22),status:"ready",
+    expires_at:new Date(Date.now()+60000).toISOString(),requested_start_at:local.startedAt,requested_end_at:local.endedAt}};
+   if(table==="camera_zones")return {error:null,data:{camera_profile_id:id(21),polygon:changed}};
+   return {error:null,data:{id:id(21)}};
+  }};return q;
+ }};
+ const restored=await resolveTemporalZone(admin as never,local,{expectedContext:proof.context});
+ assert.ok(restored);assert.deepEqual(restored.context,proof.context);
+ assert.equal(reads[0]!.filters.local_module_id,id(20));assert.equal(reads[0]!.filters.sale_id,"42");
+ assert.equal(reads[0]!.filters.organization_id,local.organizationId);assert.equal(reads[0]!.filters.camera_id,local.cameraId);
+ assert.equal(reads[0]!.filters.zone_id,local.zoneId);
+ assert.equal(reads[1]!.filters.id,id(22));assert.equal(reads[2]!.filters.is_active,undefined);
+ assert.equal(await resolveTemporalZone(admin as never,local,{expectedContext:zone.context}),null);
+});
+
+test("profile continuity draft preserves old clip snapshots and fails ambiguous activation atomically",async()=>{
+ const {PGlite}=await import("@electric-sql/pglite");
+ const {readFileSync}=await import("node:fs");
+ const db=new PGlite();
+ const org=id(30),camera=id(31),module=id(32),agent=id(33),oldProfile=id(34),nextProfile=id(35),badProfile=id(36),oldZone=id(37),nextZone=id(38),badZone=id(39),otherBadZone=id(40);
+ const polygon=JSON.stringify(square),different=JSON.stringify([{x:.1,y:.1},{x:.8,y:.1},{x:.8,y:.8},{x:.1,y:.8}]);
+ try{
+  await db.exec(`
+   create role anon;create role authenticated;create role service_role;
+   create table public.camera_profiles(id uuid primary key,organization_id uuid,camera_id uuid,is_active boolean,version integer);
+   create table public.camera_zones(id uuid primary key,organization_id uuid,camera_profile_id uuid references public.camera_profiles(id),zone_type text,name text,polygon jsonb);
+   create table public.agent_pdv_modules(id uuid primary key,organization_id uuid,agent_id uuid,branch_code text,enabled boolean,paused boolean);
+   create table public.agent_pdv_terminals(module_id uuid,camera_id uuid,terminal_id text,zone_id uuid);
+   create table public.pdv_legal_camera_bindings(organization_id uuid,camera_id uuid,zone_id uuid,status text);
+   create table public.pdv_sale_clips(id uuid primary key,local_module_id uuid,organization_id uuid,agent_id uuid,camera_id uuid,branch_code text,terminal_id text,sale_id text,zone_id uuid);
+   create function public.activate_camera_profile(p_organization_id uuid,p_profile_id uuid,p_reviewed_by uuid)
+   returns table(camera_id uuid,active_profile_id uuid,active_version integer) language plpgsql as $$
+   declare target public.camera_profiles%rowtype;
+   begin
+    select * into target from public.camera_profiles p where p.id=p_profile_id and p.organization_id=p_organization_id;
+    if not found then raise exception 'profile_not_found';end if;
+    update public.camera_profiles p set is_active=(p.id=target.id) where p.camera_id=target.camera_id and p.organization_id=p_organization_id;
+    return query select target.camera_id,target.id,target.version;
+   end $$;
+   insert into public.camera_profiles values ('${oldProfile}','${org}','${camera}',true,1),('${nextProfile}','${org}','${camera}',false,2),('${badProfile}','${org}','${camera}',false,3);
+   insert into public.camera_zones values ('${oldZone}','${org}','${oldProfile}','service','Caixa 1','${polygon}'),('${nextZone}','${org}','${nextProfile}','service','Caixa 1','${different}'),('${badZone}','${org}','${badProfile}','service','Caixa 1','${polygon}'),('${otherBadZone}','${org}','${badProfile}','service','Caixa 1','${different}');
+   insert into public.agent_pdv_modules values ('${module}','${org}','${agent}','1',true,false);
+   insert into public.agent_pdv_terminals values ('${module}','${camera}','1','${oldZone}');
+   insert into public.pdv_sale_clips values ('${id(41)}','${module}','${org}','${agent}','${camera}','1','1','old','${oldZone}');
+  `);
+  await db.exec(readFileSync("docs/operations/pdv-profile-continuity-migration.sql","utf8"));
+  const active=async()=> (await db.query<{id:string}>("select id from public.camera_profiles where camera_id=$1 and is_active",[camera])).rows.map(r=>r.id);
+  const activate=async(profile:string,versioned:boolean)=>db.query("select * from public."+(versioned?"activate_camera_profile_with_pdv_versions":"activate_camera_profile")+"($1,$2,$3)",[org,profile,agent]);
+  await assert.rejects(activate(nextProfile,false),/pdv_profile_versioned_activation_required/);
+  assert.deepEqual(await active(),[oldProfile]);
+  await activate(nextProfile,true);assert.deepEqual(await active(),[nextProfile]);
+  const insert=async(clip:string,sale:string)=>db.query("insert into public.pdv_sale_clips(id,local_module_id,organization_id,agent_id,camera_id,branch_code,terminal_id,sale_id,zone_id) values ($1,$2,$3,$4,$5,'1','1',$6,$7)",[clip,module,org,agent,camera,sale,oldZone]);
+  await insert(id(42),"old");await insert(id(43),"new");
+  const rows=(await db.query<{sale_id:string;zone_id:string;analysis_zone_id:string}>("select sale_id,zone_id,analysis_zone_id from public.pdv_sale_clips order by id")).rows;
+  assert.deepEqual(rows,[{sale_id:"old",zone_id:oldZone,analysis_zone_id:oldZone},{sale_id:"old",zone_id:oldZone,analysis_zone_id:oldZone},{sale_id:"new",zone_id:oldZone,analysis_zone_id:nextZone}]);
+  await assert.rejects(activate(badProfile,true),/pdv_profile_zone_mapping_required/);
+  assert.deepEqual(await active(),[nextProfile]);
+  await assert.rejects(db.query("update public.pdv_sale_clips set analysis_zone_id=$1 where id=$2",[nextZone,id(41)]),/pdv_clip_zone_immutable/);
+  await assert.rejects(db.query("update public.camera_zones set polygon=$1::jsonb where id=$2",[different,oldZone]),/pdv_frozen_zone_immutable/);
+  assert.equal((await db.query<{ok:boolean}>("select has_function_privilege('anon','public.activate_camera_profile_with_pdv_versions(uuid,uuid,uuid)','execute') ok")).rows[0]?.ok,false);
+ }finally{await db.close();}
+});
+
+test("ready local evidence admission requires exact reservation, stored video, opt-in and authorization",async()=>{
+ const {PGlite}=await import("@electric-sql/pglite");
+ const {readFileSync}=await import("node:fs");
+ const db=new PGlite();
+ const org=id(101),clip=id(102),camera=id(103),module=id(104),agent=id(105),zoneId=id(106),site=id(107),hash="a".repeat(64);
+ const start="2026-12-09T12:00:00Z",end="2026-12-09T12:00:05Z";
+ const frames=[id(108),id(109)].map(evidenceId=>({evidenceId,sha256:hash,storagePath:`${org}/${clip}/${evidenceId}/${hash}.jpg`,byteSize:100}));
+ const seq={version:2,organizationId:org,sessionId:clip,cameraId:camera,zoneId,branchId:"1",terminalId:"2",localReceipt:{provider:"syndata",moduleId:module,saleId:"42"},startedAt:start,endedAt:end,clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:5000},frames:frames.map((f,i)=>({evidenceId:f.evidenceId,sequence:i,offsetMs:i*1000}))};
+ try{
+ await db.exec(`
+ create role anon;create role authenticated;create role service_role;
+ create schema storage;
+ create table storage.objects(bucket_id text,name text,metadata jsonb);
+ create table public.billing_accounts(organization_id uuid,metadata jsonb);
+ create table public.camera_entitlements(organization_id uuid,camera_id uuid,monitoring_allowed boolean,clip_enabled boolean,plan_code text);
+ create table public.cameras(id uuid,organization_id uuid,site_id uuid);
+ create table public.agent_cameras(agent_id uuid,camera_id uuid,enabled boolean);
+ create table public.agent_pdv_modules(id uuid,organization_id uuid,agent_id uuid,site_id uuid,provider text,enabled boolean,paused boolean,activated_at timestamptz,sales_visible_from timestamptz);
+ create table public.agent_pdv_receipts(module_id uuid,sale_id text,terminal_id text,sale_received_at timestamptz);
+ create table public.agent_pdv_terminals(module_id uuid,terminal_id text,camera_id uuid,zone_id uuid);
+ create table public.pdv_legal_camera_bindings(camera_id uuid,organization_id uuid,status text,branch_code text,terminal_id text,zone_id uuid);
+ create table public.pdv_sale_clips(id uuid,local_module_id uuid,sale_id text,terminal_id text,camera_id uuid,zone_id uuid,agent_id uuid,organization_id uuid,status text,lease_expires_at timestamptz,expires_at timestamptz,visual_submitted boolean,ready_at timestamptz,next_attempt_at timestamptz,content_sha256 text,byte_size bigint,branch_code text,requested_start_at timestamptz,requested_end_at timestamptz);
+ create table public.pdv_temporal_gates(organization_id uuid,enabled boolean);
+ create table public.pdv_temporal_upload_reservations(organization_id uuid,session_id uuid,digest text,frames jsonb,created_at timestamptz,byte_size bigint);
+ create table public.pdv_temporal_sessions(organization_id uuid,session_id uuid,camera_id uuid,digest text,sequence jsonb,frames jsonb,state text default 'pending',lease_token uuid,leased_until timestamptz,updated_at timestamptz,expires_at timestamptz default now()+interval '1 day',unique(organization_id,session_id));
+ insert into public.pdv_temporal_gates values('${org}',true);
+ insert into public.cameras values('${camera}','${org}','${site}');
+ insert into public.agent_cameras values('${agent}','${camera}',true);
+ insert into public.agent_pdv_modules values('${module}','${org}','${agent}','${site}','syndata',true,false,now()-interval '1 day',null);
+ insert into public.agent_pdv_receipts values('${module}','42','2','${end}');
+ insert into public.agent_pdv_terminals values('${module}','2','${camera}','${zoneId}');
+ insert into public.pdv_sale_clips values('${clip}','${module}','42','2','${camera}','${zoneId}','${agent}','${org}','ready',null,now()+interval '1 day',false,now()-interval '3 minutes',now()+interval '3 minutes','${hash}',500,'1','${start}','${end}');
+ insert into public.billing_accounts values('${org}','{"pdvCountingProfile":{"mode":"continuous_passage_v1","enabled":true,"cameraId":"${camera}","moduleId":"${module}","effectiveFrom":"2026-12-09T00:00:00Z"}}');
+ insert into public.camera_entitlements values('${org}','${camera}',true,true,'intensive');
+ insert into public.pdv_temporal_upload_reservations values('${org}','${clip}','${hash}','${JSON.stringify(frames)}',now(),200);
+ insert into storage.objects values('pdv-sale-clips','${org}/${camera}/${clip}.mp4','{"size":500}');
+ `);
+ await db.exec(readFileSync("docs/operations/pdv-ready-local-evidence-recovery.sql","utf8"));
+ const register=async(s:unknown=seq)=>(await db.query<{ok:boolean}>("select public.pdv_temporal_register($1,$2,$3,$4,$5::jsonb,$6::jsonb) ok",[org,clip,camera,hash,JSON.stringify(s),JSON.stringify(frames)])).rows[0]?.ok;
+ assert.equal(await register(),false,"missing frame objects denied");
+ for(const f of frames)await db.query("insert into storage.objects values ('pdv-temporal-frames',$1,$2::jsonb)",[f.storagePath,JSON.stringify({size:f.byteSize})]);
+ await db.exec("update public.camera_entitlements set clip_enabled=false");assert.equal(await register(),false);await db.exec("update public.camera_entitlements set clip_enabled=true");
+ await db.exec("update public.billing_accounts set metadata=jsonb_set(metadata,'{pdvCountingProfile,enabled}','false')");assert.equal(await register(),false);await db.exec("update public.billing_accounts set metadata=jsonb_set(metadata,'{pdvCountingProfile,enabled}','true')");
+ assert.equal(await register({...seq,terminalId:"1"}),false);
+ assert.equal(await register({...seq,zoneId:id(110)}),false);
+ assert.equal(await register({...seq,localReceipt:{...seq.localReceipt,saleId:"other"}}),false);
+ assert.equal(await register(),true);
+ assert.equal(await register(),true);
+ assert.equal((await db.query<{n:number}>("select count(*)::int n from public.pdv_temporal_sessions")).rows[0]?.n,1);
+ assert.equal((await db.query<{ok:boolean}>("select has_function_privilege('anon','public.pdv_temporal_register(uuid,uuid,uuid,text,jsonb,jsonb)','execute') ok")).rows[0]?.ok,false);
+ }finally{await db.close();}
+});

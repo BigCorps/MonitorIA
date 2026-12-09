@@ -43,8 +43,18 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
     rights.data.plan_code!=="intensive"||rights.data.clip_enabled!==true)continue;
    const profile=await admin.from("camera_profiles").select("id").eq("id",zone.data.camera_profile_id)
     .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("is_active",true).maybeSingle();
-   if(profile.error||!profile.data)continue;
-   try{parseTemporalZone(String(profile.data.id),String(b.zone_id),zone.data.polygon);}catch{continue;}
+   if(profile.error)continue;
+   // The binding's zone_id is a stable terminal identity. The current
+   // profile may contain a newer polygon with the same unambiguous label.
+   // Never use this lookup to reinterpret an already issued clip.
+   let effectiveProfile=profile.data?.id,effectivePolygon=zone.data.polygon;
+   if(!effectiveProfile){
+    const mapped=await admin.rpc("pdv_active_local_zone",{p_org:scope.organizationId,p_camera:b.camera_id,p_anchor:b.zone_id});
+    if(mapped.error||!Array.isArray(mapped.data)||mapped.data.length!==1)continue;
+    effectiveProfile=mapped.data[0]?.profile_id;
+    effectivePolygon=mapped.data[0]?.polygon;
+   }
+   try{parseTemporalZone(String(effectiveProfile),String(b.zone_id),effectivePolygon);}catch{continue;}
    let periodStart=Date.parse(rights.data.period_starts_at??"");
    // An early confirmed payment may roll the subscription forward while
    // monitoring is still authorized under the already granted courtesy.
