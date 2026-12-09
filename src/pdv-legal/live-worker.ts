@@ -133,8 +133,13 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const recentHealthy=Number.isFinite(recentAt)&&now.getTime()-recentAt<=4*60_000;
   // Prioritize current receipts whenever contiguous fiscal recovery lags.
   // One in three scheduler minutes is available to history after recent success.
+  // Operational recovery: the authorized Ideal Life official-API pilot must
+  // spend every available lagged cycle on fresh receipts while video exists.
+  // Keep the historical cursor and failed batches intact for later recovery.
+  const prioritizeLiveReceipts=!!officialCredentials &&
+    org==="551ce365-83ed-40b4-9b28-574e0adb228f" && branch==="37766";
   const useRecent=Number.isFinite(lastSuccess)&&now.getTime()-lastSuccess>10*60_000 &&
-    (!recentHealthy || now.getUTCMinutes()%3!==0);
+    (prioritizeLiveReceipts || !recentHealthy || now.getUTCMinutes()%3!==0);
   if(!useRecent){
     // Não adicionar uma janela por cron enquanto já há trabalho fiscal pendente:
     // isso criava uma fila de janelas sobrepostas que envelhecia na mesma
