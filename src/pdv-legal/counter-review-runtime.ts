@@ -10,12 +10,14 @@ import {parseStoredTemporalVisual} from "./temporal-storage";
 import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
+import {loadContinuousCountingProfile} from "./continuous-counting-profile";
 import {selectCounterReviewIndices,corroborateCounterReview,type CounterReviewSample} from "./counter-review-selection";
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/);
 const jobSchema=z.object({clip_id:uuid,is_test:z.boolean(),source_digest:hash,source_video_sha256:hash,test_previous_zone_hash:hash});
 const frameSchema=z.object({evidenceId:uuid,sha256:hash,storagePath:z.string().max(250),byteSize:z.number().int().min(8).max(262144)}).strict();
-const output=z.object({snapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(12),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1),groups:z.array(z.object({kind:z.enum(["packaged_item","bottle_or_can","produce"]),count:z.number().int().min(1).max(100)}).strict()).min(1).max(20)}).strict()).max(12)}).strict();
+const makeOutput=(maxFrames:number)=>z.object({snapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(maxFrames),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1),groups:z.array(z.object({kind:z.enum(["packaged_item","bottle_or_can","produce"]),count:z.number().int().min(1).max(100)}).strict()).min(1).max(20)}).strict()).max(12)}).strict();
+const output=makeOutput(12),continuousOutput=makeOutput(32);
 export const COUNTER_REVIEW_PROMPT="Você é um contador visual de mercadorias. Cada imagem é um RECORTE INDEPENDENTE da superfície autorizada de um balcão. As áreas pretas mascaradas não são parte do balcão. Examine cada imagem separadamente em detalhe. Conte individualmente cada produto físico visível, inclusive produtos idênticos encostados. Para latas vistas de cima, conte UMA unidade para cada tampa de uma lata distinta; separe grupos por posição/aparência, por exemplo tampas de cores diferentes. Não agrupe objetos só porque são iguais. Conte também embalagens, garrafas e hortifrúti distintos visíveis. Não conte mãos, pessoas, celulares, cartões, chaves, sacolas vazias, recibos, terminais, equipamento fixo, sombras, reflexos, produto oculto ou fora do balcão. Não deduza quantidade da venda; você não recebe cupom. Não acompanhe trajetórias e não some imagens. Para cada quadro com mercadorias nítidas, informe frameNumber, grupos de unidades físicas que NÃO se sobrepõem (kind e count), total visibleItems igual à soma dos grupos e confiança. Prefira quadros com muitos produtos totalmente visíveis, conte da esquerda para direita e de cima para baixo, verificando cada tampa/embalagem; informe as contagens de todos os quadros claros, incluindo dois ou mais quadros que corroboram a maior quantidade, se realmente mostrarem essa quantidade. Não force concordância; omita quadros ambíguos. Não confunda contagem visível com produtos pagos/entregues. Retorne apenas o objeto estruturado.";
 type Crop=CounterReviewSample&{dataUrl:string;pixels:Buffer};
 const now=()=>new Date().toISOString();
@@ -62,6 +64,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
    seq.localReceipt?.moduleId!==BOM_PRECO_COUNTER_SCOPE.moduleId
   ))throw new Error("counter_syndata_scope_mismatch");
   if(!await authorizeTemporalIngestion(admin,seq))throw new Error("counter_denied");
+  const continuous=await loadContinuousCountingProfile(admin,seq);
   const zone=await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext});if(!zone)throw new Error("counter_zone_unavailable");
   zoneHash=zone.context.polygonHash;
   if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(org!==BOM_PRECO_COUNTER_SCOPE.organizationId&&job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
@@ -97,17 +100,17 @@ async function runCounterReviewForOrganization(org:string|undefined){
   // changes from the opening view that remain stable in a neighboring frame.
   const diff=(a:Buffer,b:Buffer)=>{let n=0;for(let i=0;i<a.length;i+=3){const d=Math.max(Math.abs(a[i]!-b[i]!),Math.abs(a[i+1]!-b[i+1]!),Math.abs(a[i+2]!-b[i+2]!));if(d>24)n+=Math.min(d,100);}return n;};
   const scored=crops.map((f,i)=>({...f,score:diff(f.pixels,crops[0]!.pixels)-0.7*Math.min(diff(f.pixels,crops[Math.max(0,i-1)]!.pixels),diff(f.pixels,crops[Math.min(crops.length-1,i+1)]!.pixels))}));
-  const selected=selectCounterReviewIndices(scored).map(i=>scored[i]!);
+  const selected=selectCounterReviewIndices(scored,continuous?32:12).map(i=>scored[i]!);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
   const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:45000});
   const parts:OpenAI.Chat.Completions.ChatCompletionContentPart[]=selected.flatMap((f,i)=>[{type:"text" as const,text:"Quadro "+(i+1)},{type:"image_url" as const,image_url:{url:f.dataUrl,detail:"high" as const}}]);
   usage={provider:"openai",model:PDV_OPENAI_VISION_MODEL,providerCalls:1,status:"unknown"};
   const started=performance.now();
-  const result=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"low",max_completion_tokens:4096,stream:false,response_format:zodResponseFormat(output,"pdv_independent_counter_review"),messages:[{role:"system",content:COUNTER_REVIEW_PROMPT},{role:"user",content:parts}]},{timeout:45000,maxRetries:0});
+  const result=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"low",max_completion_tokens:4096,stream:false,response_format:zodResponseFormat(continuous?continuousOutput:output,"pdv_independent_counter_review"),messages:[{role:"system",content:COUNTER_REVIEW_PROMPT+(continuous?" Em atendimento de passagem contínua, examine também os breves momentos em que cada mercadoria aparece antes de sair do balcão. Priorize até 12 quadros mais claros, incluindo pares que corroboram a quantidade simultânea. Não some produtos em momentos diferentes; esta conferência continua sendo apenas simultânea.":"")},{role:"user",content:parts}]},{timeout:45000,maxRetries:0});
   const u=result.usage;
   usage={...usage,status:u?"known":"unknown",inputTokens:u?.prompt_tokens??null,outputTokens:u?.completion_tokens??null,cachedInputTokens:u?.prompt_tokens_details?.cached_tokens??null,estimatedCostUsd:u?estimatePdvOpenAiCostUsd(u.prompt_tokens,u.prompt_tokens_details?.cached_tokens??0,u.completion_tokens):null,latencyMs:Math.round(performance.now()-started),sampledFrames:selected.length};
   const answer=result.choices[0];let wire:unknown=null;try{if(answer?.finish_reason==="stop"&&answer.message.content)wire=JSON.parse(answer.message.content);}catch{}
-  const checked=output.safeParse(wire);
+  const checked=(continuous?continuousOutput:output).safeParse(wire);
   if(!checked.success){await finish(null,[],"provider_inconclusive");return {status:"inconclusive"};}
   const verified=corroborateCounterReview(checked.data.snapshots,selected);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
