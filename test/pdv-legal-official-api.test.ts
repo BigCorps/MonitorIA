@@ -90,14 +90,17 @@ test("official source connects OAuth/page/detail to batch and budgets every HTTP
       return Response.json({...page,total_pages:1,total_records:1});
     }
     return Response.json({vendaId:1,lojaId:37766,terminalId:"AA:BB:CC:DD:EE:FF",valorTotal:5,
-      itens:[{quantidade:1}],formaPgtos:[{numCartao:"PRIVATE"}],clientes:[{cpf:"PRIVATE"}]});
+      dtRecebimento:"2026-10-19T10:03:00",itens:[{quantidade:1,nomeProduto:"REFRIGERANTE TESTE",dtMovimento:"2026-10-19T10:02:30"}],formaPgtos:[{numCartao:"PRIVATE"}],clientes:[{cpf:"PRIVATE"}]});
   }) as typeof fetch;
   const source=createOfficialPdvSource({organizationId:"org-a",authorizedOrganizationId:"org-a",branchId:"37766",
-    terminalIds:["AA:BB:CC:DD:EE:FF"],supplierScopeVerified:true,
+    terminalIds:["AA:BB:CC:DD:EE:FF"],supplierScopeVerified:true,verifiedTimeZone:"America/Sao_Paulo",
     credentials:{code:"37766",apiToken:"SYNTHETIC",clientId:"SYNTHETIC"},
     async beforeRequest(){},async reserveRequestSlot(){slots++;},request});
   const result=await preparePdvLegalBatch({organizationId:"org-a",branchId:"37766",window,source});
   assert.equal(result.sales.length,1);assert.equal(calls,5);assert.equal(slots,calls);
+  assert.equal(result.sales[0]?.receivedAt,"2026-10-19T13:03:00.000Z");
+  assert.equal(result.sales[0]?.items[0]?.productName,"REFRIGERANTE TESTE");
+  assert.equal(result.sales[0]?.items[0]?.movedAt,"2026-10-19T13:02:30.000Z");
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|cpf|numCartao/);
   await assert.rejects(()=>source.list(window,"37651",null),/branch/);
   await assert.rejects(()=>source.details({vendaId:"1",branchId:"37766",terminalId:"OTHER"}),/branch/);
