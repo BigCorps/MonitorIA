@@ -1,3 +1,4 @@
+import {pdvGeometryForScope,type PdvMediaGeometry} from "./media-geometry";
 import {describePublishedCounterReview,interpretStoredSale,summarizeSyndataStoredCounts,type SupplementaryReview} from "./supplementary-review";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {z} from "zod";
@@ -16,6 +17,7 @@ export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId
 export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
 export type PdvSaleVisualInfo=Readonly<{
   image:PdvSaleImage|null;images:readonly PdvSaleImage[];
+  mediaGeometry?:PdvMediaGeometry;
   videos:readonly PdvSaleVideo[];
   description:string;movements:readonly string[];
   shared:boolean;status:"analyzed"|"pending"|"inconclusive";
@@ -75,6 +77,8 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     const earliest=new Date(Math.min(...windows.map(w=>w.start))).toISOString();
     const latest=new Date(Math.max(...windows.map(w=>w.end))).toISOString();
     const receiptMode=process.env.PDV_SALE_CLIPS_ENABLED==="true";
+    const geometryAccount=receiptMode&&sales.some(s=>!!s.localReceipt)?await admin.from("billing_accounts").select("metadata").eq("organization_id",input.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle():null;
+    const geometryMetadata=geometryAccount&&!geometryAccount.error?geometryAccount.data?.metadata:undefined;
 
     // Fiscal receipts and their ready media are the source of truth in the
     // dedicated PDV mode. Do not hide a paid sale's verified MP4/JPEG just
@@ -298,6 +302,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const counterDescription=complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
+         mediaGeometry:pdvGeometryForScope(geometryMetadata,sale),
         // Interpret the existing OpenAI tracks as a concrete narrative, not
         // just a generic summary with movement category labels. A saved
         // summary remains available after the 24h temporary frames expire.
