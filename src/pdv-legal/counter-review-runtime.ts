@@ -10,7 +10,7 @@ import {parseStoredTemporalVisual} from "./temporal-storage";
 import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
-import {loadContinuousCountingProfile} from "./continuous-counting-profile";
+import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
 import {selectCounterReviewIndices,corroborateCounterReview,type CounterReviewSample} from "./counter-review-selection";
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/);
@@ -84,7 +84,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
    // Apply the same high-resolution authorized ROI as the first count.
    // Avoid JPEG re-encoding of the enlarged ROI in the continuous profile.
    if(continuous){
-    const focused=await maskTemporalZoneImage(raw,zone,s,96*1024,true,true);
+    const focused=await maskTemporalZoneImage(raw,zone,s,96*1024,true,true,mediaGeometry);
     const pixels=await sharp(focused).resize(32,32,{fit:"fill"}).removeAlpha().toColourspace("srgb").raw().toBuffer();
     if(s.aborted||pixels.length!==32*32*3)throw new Error("counter_crop_size");
     return {evidenceId:f.evidenceId,offsetMs:seq.frames[i]!.offsetMs,sha256:f.sha256,score:0,dataUrl:"data:image/png;base64,"+focused.toString("base64"),pixels} as Crop;
