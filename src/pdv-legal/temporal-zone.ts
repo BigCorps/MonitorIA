@@ -4,6 +4,7 @@ import {z} from "zod";
 import {decideSharedCounter} from "./shared-counter-policy";
 import {historicalSharedPdvConfigs} from "./shared-counter-settings";
 import type {PdvTemporalSequence} from "./temporal-sequence";
+import {pdvDisplayAspect,type PdvMediaGeometry} from "./media-geometry";
 
 const point=z.object({x:z.number().finite().min(0).max(1),y:z.number().finite().min(0).max(1)}).strict();
 export const temporalZoneContextSchema=z.object({version:z.literal(1),profileId:z.string().uuid(),zoneId:z.string().uuid(),polygonHash:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
@@ -99,7 +100,7 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
 }
 /** Lossless mask after resizing: pixels outside the polygon are exactly black.
  * Bounded decoded pixels, output dimensions/bytes and iterations. No SVG/URL. */
-export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false,focusNative=false):Promise<Buffer>{
+export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false,focusNative=false,geometry?:PdvMediaGeometry):Promise<Buffer>{
  const validated=parseTemporalZone(zone.context.profileId,zone.context.zoneId,zone.polygon);
  const additional=zone.additionalPolygons??[];
  if(additional.length>1)throw new Error("pdv_shared_zone_invalid");
@@ -141,6 +142,21 @@ export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signa
    const bottom=Math.min(h,Math.ceil(Math.max(...points.map(p=>p.y))*h));
    if(right-left<2||bottom-top<2)throw new Error("pdv_temporal_zone_crop_invalid");
    output=output.extract({left,top,width:right-left,height:bottom-top});
+   const display=pdvDisplayAspect(geometry,w,h);
+   if(display){
+    // Correct only the already masked crop. Normalized zone coordinates and
+    // immutable source JPEGs remain untouched; nearest prevents mask bleed.
+    const cropWidth=right-left,cropHeight=bottom-top;
+    const desiredWidth=cropWidth*display/(w/h);
+    const scale=Math.min(1,640/Math.max(desiredWidth,cropHeight));
+    const cropped=await output.png({compressionLevel:6}).toBuffer();
+    const corrected=await sharp(cropped,{limitInputPixels:4194304,failOn:"warning"})
+      .resize({width:Math.max(2,Math.round(desiredWidth*scale)),height:Math.max(2,Math.round(cropHeight*scale)),fit:"fill",kernel:"nearest"})
+      .png({compressionLevel:6}).toBuffer();
+    if(signal?.aborted)throw new Error("pdv_temporal_zone_deadline");
+    if(corrected.length<=maxOutputBytes)return corrected;
+    continue;
+   }
    if(focus&&width===0){
     // Materialize the masked native crop first. Sharp may reorder resize and
     // extract in one pipeline, so magnify only this private, already masked ROI.
