@@ -138,3 +138,18 @@ test("continuous selection removes only identical consecutive interiors, retains
  assert.deepEqual(selectContinuousEvidenceIndices(["same","same","same","same"]),[0,3]);
  assert.deepEqual(selectContinuousEvidenceIndices(["A","B","A","B"]),[0,1,2,3]);
 });
+
+test("continuous references enumerate only the actual sample and never reinterpret missing frames",async()=>{
+ const frames=Array.from({length:4},(_,i)=>({evidenceId:`00000000-0000-4000-8000-${String(i+1).padStart(12,"0")}`,sequence:i,offsetMs:i*100}));
+ const clip={...sequence,endedAt:"2026-10-28T12:00:00.400Z",coverage:{sessionComplete:false,maximumGapMs:100},frames};
+ const input=frames.map(f=>({evidenceId:f.evidenceId,dataUrl:image}));
+ let request:any;
+ const result=await analyzePdvTemporalSequence(clip,input,{continuousPassage:true,client:client(async body=>{request=body;return response({version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"t",probableClass:"packaged_item",confidence:.9,movements:[{movement:"presented",confidence:.9,evidenceIds:["1","2"]}]}]});})});
+ assert.equal(result.status,"completed");assert.deepEqual(result.result?.tracks[0]?.movements[0]?.evidenceIds,[frames[0]!.evidenceId,frames[3]!.evidenceId]);
+ const parts=request.messages[1].content.filter((p:any)=>p.type==="text").slice(1).map((p:any)=>JSON.parse(p.text));
+ assert.deepEqual(parts,[{frameNumber:1,offsetMs:0},{frameNumber:2,offsetMs:300}]);
+ const schema=JSON.stringify(request.response_format.json_schema.schema);
+ assert.match(schema,/"enum":\["1","2"\]/);
+ const bad=await analyzePdvTemporalSequence(clip,input,{continuousPassage:true,client:client(async()=>response({version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"t",probableClass:"packaged_item",confidence:.9,movements:[{movement:"presented",confidence:.9,evidenceIds:["1","3"]}]}]}))});
+ assert.equal(bad.reason,"invalid_citations");
+});
