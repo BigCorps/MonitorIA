@@ -1,8 +1,7 @@
 import { PDV_LEGAL_ORIGIN, pdvLegalReadVenda, pdvTransportFailure, type PdvLegalReadCredentials } from "./read-client";
 import { normalizePdvLegalSale } from "./contract";
 import type { TokenGrant } from "./token-lease";
-import type { PdvListingPage, PdvSaleReference } from "./sync-batch";
-import type { SyncWindow } from "./sync-plan";
+import type { PdvSaleReference } from "./sync-batch";
 
 // Contract: /swagger/v1/swagger.json, retrieved 2026-10-19.
 // No global cache, credential lookup, DB, scheduler or automatic activation.
@@ -54,52 +53,79 @@ export async function requestPdvClientCredentials(
   return { accessToken: row.access_token, expiresIn: row.expires_in };
 }
 
-export function pdvSalesParameters(window: SyncWindow, branchId: string, cursor: string | null) {
-  numericId(branchId);
-  const page = cursor ?? "1";
-  if (!/^[1-9]\d{0,4}$/.test(page)) throw new Error("pdv_page_invalid");
-  for (const date of [window.from, window.to]) {
-    if (!/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(date) || !Number.isFinite(Date.parse(date)))
-      throw new Error("pdv_window_invalid");
-  }
-  const duration = Date.parse(window.to) - Date.parse(window.from);
-  // Local conservative bound; not a documented supplier maximum.
-  if (duration <= 0 || duration > 24 * 60 * 60 * 1000) throw new Error("pdv_window_invalid");
-  return { DataInicial: window.from, DataFinal: window.to, Filiais: branchId, Pagina: page, MaxRegistros: "25" };
+export const PDV_OFFICIAL_PAGE_SIZE = 100;
+
+export type PdvOfficialSaleReference = PdvSaleReference & Readonly<{
+  providerTerminalId: string;
+  openedAt: string | null;
+  receivedAt: string | null;
+  reversedAt: string | null;
+  hasCancellation?: boolean;
+  reversed?: boolean;
+  totalAmount?: number | null;
+  cancelledAmount?: number | null;
+}>;
+
+function dateValue(value: unknown): string | null {
+  return typeof value === "string" && !value.startsWith("0001-01-01") ? value : null;
 }
 
-export function parsePdvSalesPage(payload: unknown, branchId: string, page: number): PdvListingPage {
+function amount(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value)) value = Number(value);
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function flag(value: unknown): boolean | undefined {
+  if (value === true || value === 1 || value === "true" || value === "1") return true;
+  if (value === false || value === 0 || value === "false" || value === "0") return false;
+}
+
+export function pdvSalesParameters(day: string, branchId: string, page: number) {
+  numericId(branchId);
+  if (!Number.isInteger(page) || page < 1 || page > 99999) throw new Error("pdv_page_invalid");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+      new Date(day).toISOString().slice(0, 10) !== day) throw new Error("pdv_window_invalid");
+  return { DataInicial: day, DataFinal: day, Filiais: branchId, Pagina: String(page), MaxRegistros: String(PDV_OFFICIAL_PAGE_SIZE) };
+}
+
+export function parsePdvSalesPage(payload: unknown, branchId: string, page: number) {
   numericId(branchId);
   const row = object(payload);
-  const current = row.current_page, total = row.total_pages;
-  if (!Number.isInteger(current) || current !== page || !Number.isInteger(total) ||
-      (total as number) < 0 || (total as number) > 99999 ||
-      ((total as number) < page && !(page === 1 && total === 0)) ||
-      !Array.isArray(row.data) || row.data.length > 25 ||
+  const totalPages = Number(row.total_pages), totalRecords = Number(row.total_records);
+  if (row.current_page !== page || !Number.isInteger(row.total_pages) ||
+      totalPages < 0 || totalPages > 99999 ||
+      (totalPages < page && !(page === 1 && totalPages === 0)) ||
+      !Array.isArray(row.data) || row.data.length > PDV_OFFICIAL_PAGE_SIZE ||
       row.total_on_this_page !== row.data.length || !Number.isInteger(row.total_records) ||
-      (row.total_records as number) < row.data.length || (total === 0 && row.data.length > 0))
+      totalRecords < row.data.length || (totalPages === 0 && totalRecords !== 0) ||
+      (totalRecords > 0 && row.data.length === 0))
     throw new Error("pdv_batch_page_invalid");
-  const references = row.data.map(value => {
+  const references: PdvOfficialSaleReference[] = row.data.map(value => {
     const sale = object(value);
     const branch = numericId(sale.lojaId);
     if (branch !== branchId) throw new Error("pdv_batch_branch_or_key_invalid");
-    return { vendaId: numericId(sale.vendaId), terminalId: terminal(sale.terminalId), branchId: branch };
+    const providerTerminalId = terminal(sale.terminalId);
+    return { vendaId: numericId(sale.vendaId), terminalId: providerTerminalId.toUpperCase(), providerTerminalId, branchId: branch,
+      openedAt: dateValue(sale.dtAbertura), receivedAt: dateValue(sale.dtRecebimento), reversedAt: dateValue(sale.dtEstorno),
+      hasCancellation: flag(sale.isCancelado), reversed: flag(sale.isEstornado),
+      totalAmount: amount(sale.valorTotal), cancelledAmount: amount(sale.valorCancelamento) };
   });
-  return { references, nextCursor: page < (total as number) ? String(page + 1) : null };
+  return { references, totalPages, totalRecords, nextPage: page < totalPages ? page + 1 : null };
 }
 
-/** One authenticated GET. Caller must reserve budget again for each retry. */
-export async function readPdvSalesPage(credentials: PdvLegalReadCredentials, window: SyncWindow,
-  branchId: string, cursor: string | null, request: typeof fetch = fetch): Promise<PdvListingPage> {
-  const parameters = pdvSalesParameters(window, branchId, cursor);
-  return parsePdvSalesPage(await pdvLegalReadVenda(credentials, parameters, request), branchId, Number(parameters.Pagina));
+export async function readPdvSalesPage(credentials: PdvLegalReadCredentials, day: string,
+  branchId: string, page: number, request: typeof fetch = fetch) {
+  const parameters = pdvSalesParameters(day, branchId, page);
+  return parsePdvSalesPage(await pdvLegalReadVenda(credentials, parameters, request), branchId, page);
 }
 
 /** Detail endpoint is built from three validated identifiers, never an arbitrary path. */
 export async function readPdvSaleDetail(credentials: PdvLegalReadCredentials,
-  ref: PdvSaleReference, authorizedBranchId: string, request: typeof fetch = fetch) {
+  ref: PdvSaleReference & { providerTerminalId?: string }, authorizedBranchId: string, request: typeof fetch = fetch) {
   if (ref.branchId !== authorizedBranchId) throw new Error("pdv_batch_branch_or_key_invalid");
-  const saleId = numericId(ref.vendaId), branchId = numericId(ref.branchId), terminalId = terminal(ref.terminalId);
+  const saleId = numericId(ref.vendaId), branchId = numericId(ref.branchId), terminalId = terminal(ref.providerTerminalId ?? ref.terminalId);
+  if (terminalId.toUpperCase() !== ref.terminalId.toUpperCase()) throw new Error("pdv_batch_branch_or_key_invalid");
   if (!credentials.accessToken || !credentials.clientId || /[\u0000-\u001f]/.test(credentials.accessToken + credentials.clientId))
     throw new Error("pdv_credentials_invalid");
   let response: Response;
@@ -114,7 +140,9 @@ export async function readPdvSaleDetail(credentials: PdvLegalReadCredentials,
   let normalized;
   try { normalized = normalizePdvLegalSale(await response.json()); }
   catch { throw new Error("pdv_payload_invalid"); }
-  if (normalized.branchId !== branchId || normalized.terminalId !== terminalId || normalized.saleId !== saleId)
+  if (normalized.branchId !== branchId || normalized.terminalId.toUpperCase() !== terminalId.toUpperCase() || normalized.saleId !== saleId)
     throw new Error("pdv_batch_detail_mismatch");
-  return normalized;
+  const normalizedTerminal = terminalId.toUpperCase();
+  return { ...normalized, terminalId: normalizedTerminal,
+    externalKey: [branchId, normalizedTerminal, saleId].map(encodeURIComponent).join(":") };
 }

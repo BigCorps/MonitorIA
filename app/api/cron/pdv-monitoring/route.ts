@@ -47,7 +47,7 @@ export async function GET(request:NextRequest) {
     const counterReview=await runPdvCounterReviewCycle().catch(()=>({status:"unavailable"}));
     // Run only after the fresh fiscal/temporal jobs; never let a decode block them.
     const localRecovery=await recoverLocalPdvEvidence().catch(()=>({status:"unavailable"}));
-    return NextResponse.json({status:result.status,temporalStatus,reconciliationStatus,counterReviewStatus:counterReview.status,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted,localRecoveryStatus:localRecovery.status},
+    return NextResponse.json({status:result.status,salesStored:result.salesStored,temporalStatus,reconciliationStatus,counterReviewStatus:counterReview.status,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted,localRecoveryStatus:localRecovery.status},
       {headers:{"Cache-Control":"no-store"}});
   }catch {
     // Não emitir credenciais, cupons ou o erro bruto do fornecedor nos logs.

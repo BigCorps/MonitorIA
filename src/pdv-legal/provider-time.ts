@@ -52,17 +52,14 @@ export function instantFromPdvLocal(value:unknown,verifiedTimeZone:string):strin
   return new Date([...hits][0]!).toISOString();
 }
 
-/** Serialize the instant with the verified provider-local offset, matching the
- * official API contract exercised by the authorized pilot. */
-export function pdvWindowInstantWithOffset(value:string,verifiedTimeZone:string):string {
-  if(!ZONED.test(value)||!verifiedTimeZone||!Intl.supportedValuesOf("timeZone").includes(verifiedTimeZone))
+/** Local calendar date of an already verified instant. */
+export function pdvProviderLocalDay(value: string, verifiedTimeZone: string): string {
+  if (!ZONED.test(value) || !Intl.supportedValuesOf("timeZone").includes(verifiedTimeZone))
     throw new Error("pdv_timezone_not_verified");
-  const instant=Date.parse(value);
-  if(!Number.isFinite(instant))throw new Error("pdv_time_invalid");
-  const parts=new Intl.DateTimeFormat("en-US",{timeZone:verifiedTimeZone,timeZoneName:"longOffset"}).formatToParts(instant);
-  const zone=parts.find(p=>p.type==="timeZoneName")?.value;
-  const offset=zone==="GMT"?"+00:00":zone?.replace(/^GMT/,"");
-  if(!offset||!/^[+-]\d{2}:\d{2}$/.test(offset))throw new Error("pdv_time_invalid");
-  const minutes=(Number(offset.slice(1,3))*60+Number(offset.slice(4,6)))*(offset[0]==="-"?-1:1);
-  return new Date(instant+minutes*60_000).toISOString().replace(/\.\d{3}Z$/,offset);
+  const instant = Date.parse(value);
+  if (!Number.isFinite(instant)) throw new Error("pdv_time_invalid");
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: verifiedTimeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(instant);
+  return ["year", "month", "day"].map(type => parts.find(part => part.type === type)!.value).join("-");
 }

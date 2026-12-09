@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {executeTabletCloudSyncBatch} from "../src/pdv-legal/live-sync";
+import {executePdvSyncBatch} from "../src/pdv-legal/live-sync";
+import {buildPdvSaleClipRows} from "../src/pdv-legal/sale-clip-plan";
 import type {PdvBatchQueue,LeasedPdvBatch} from "../src/pdv-legal/sync-iteration";
 
 const org="00000000-0000-4000-8000-000000000001";
@@ -61,7 +62,7 @@ function fixture(){
 test("OFF até câmera online + relógios calibrados e autorização formal",async()=>{
   for(const key of Object.keys(gates) as (keyof typeof gates)[]){
     const f=fixture();
-    const result=await executeTabletCloudSyncBatch({...f.args,gate:{...gates,[key]:false}});
+    const result=await executePdvSyncBatch({...f.args,gate:{...gates,[key]:false}});
     assert.equal(result.status,"off");
     assert.equal(f.metrics().claims,0);
     assert.equal(f.metrics().getCount,0);
@@ -69,7 +70,7 @@ test("OFF até câmera online + relógios calibrados e autorização formal",asy
 });
 test("realiza 3 reservas para 3 HTTP mockados (OAuth, página, detalhe) e guarda somente DTO mínimo",async()=>{
   const f=fixture();
-  const r=await executeTabletCloudSyncBatch(f.args);
+  const r=await executePdvSyncBatch(f.args);
   assert.deepEqual(r,{status:"committed",salesStored:1});
   assert.equal(f.metrics().getCount,3);
   assert.equal(f.metrics().reserved,3);
@@ -80,20 +81,20 @@ test("realiza 3 reservas para 3 HTTP mockados (OAuth, página, detalhe) e guarda
 });
 test("lease perdido impede chamada HTTP e checkpoint",async()=>{
   const f=fixture();f.loseLease();
-  assert.deepEqual(await executeTabletCloudSyncBatch(f.args),{status:"lease_lost",salesStored:0});
+  assert.deepEqual(await executePdvSyncBatch(f.args),{status:"lease_lost",salesStored:0});
   assert.equal(f.metrics().getCount,0);
   assert.equal(f.metrics().commits,0);
 });
 test("não consulta dados se organização/filial/terminais não autorizados",async()=>{
   const f=fixture();
-  assert.equal((await executeTabletCloudSyncBatch({...f.args,authorizedOrganizationId:null})).status,"off");
-  assert.equal((await executeTabletCloudSyncBatch({...f.args,terminalIds:["INVENTED"]})).status,"off");
+  assert.equal((await executePdvSyncBatch({...f.args,authorizedOrganizationId:null})).status,"off");
+  assert.equal((await executePdvSyncBatch({...f.args,terminalIds:["INVENTED"]})).status,"off");
   assert.equal(f.metrics().getCount,0);
 });
 
 test("explicit fiscal-only pilot persists items without falsely certifying video timing",async()=>{
   const f=fixture();
-  const result=await executeTabletCloudSyncBatch({...f.args,gate:{
+  const result=await executePdvSyncBatch({...f.args,gate:{
     ...gates,clockCalibrated:false,liveCameraLinked:false,fiscalOnlyEnabled:true
   }});
   assert.deepEqual(result,{status:"committed",salesStored:1});
@@ -104,7 +105,7 @@ test("explicit fiscal-only pilot persists items without falsely certifying video
 test("fiscal-only never bypasses formal authorization, tenant scoping or provider checks",async()=>{
   for(const key of ["formalAuthorizationVerified","credentialScopeVerified","providerContractVerified","explicitlyEnabled"] as const){
     const f=fixture();
-    const status=await executeTabletCloudSyncBatch({...f.args,gate:{
+    const status=await executePdvSyncBatch({...f.args,gate:{
       ...gates,[key]:false,clockCalibrated:false,liveCameraLinked:false,fiscalOnlyEnabled:true
     }});
     assert.equal(status.status,"off");assert.equal(f.metrics().claims,0);
@@ -127,7 +128,7 @@ test("HTTP read failures retry original window; malformed successful JSON and de
       if(new URL(String(input)).pathname==="/token")return f.args.request(input,init);
       return new Response("invalid body",{status:http});
     };
-    const result=await executeTabletCloudSyncBatch({...f.args,request,queue:{
+    const result=await executePdvSyncBatch({...f.args,request,queue:{
       ...f.args.queue,async fail(...args){failed=args;return true;}
     }});
     assert.equal(result.status,expectedStatus);
@@ -153,7 +154,7 @@ test("unpaged fallback consumes an additional budget slot and commits only verif
     if(path.startsWith("/cupom/get/")){unpaged++;return Response.json([{loja_id:37766,venda_id:17,terminal_id:term}]);}
     return f.args.request(input,init);
   };
-  assert.deepEqual(await executeTabletCloudSyncBatch({...f.args,request}),{status:"committed",salesStored:1});
+  assert.deepEqual(await executePdvSyncBatch({...f.args,request}),{status:"committed",salesStored:1});
   assert.equal(paged,1);assert.equal(unpaged,1);assert.equal(calls,4);assert.equal(f.metrics().reserved,4);
   assert.equal(f.metrics().commits,1);
 });
@@ -172,10 +173,10 @@ test("official branch sync commits fiscal details with calibrated local timezone
     }
     assert.equal((init?.headers as Record<string,string>).clientid,"37766");
     if(url.pathname==="/v1/venda"){
-      assert.equal(url.searchParams.get("DataInicial"),"2026-10-19T08:00:00-03:00");
-      assert.equal(url.searchParams.get("DataFinal"),"2026-10-19T08:05:00-03:00");
+      assert.equal(url.searchParams.get("DataInicial"),"2026-10-19");
+      assert.equal(url.searchParams.get("DataFinal"),"2026-10-19");
       assert.equal(url.searchParams.get("Filiais"),"37766");
-      return Response.json({current_page:1,total_pages:1,total_records:1,total_on_this_page:1,data:[{lojaId:37766,vendaId:17,terminalId:term}]});
+      return Response.json({current_page:1,total_pages:1,total_records:1,total_on_this_page:1,data:[{lojaId:37766,vendaId:17,terminalId:term,dtRecebimento:"2026-10-19T08:03:00"}]});
     }
     assert.equal(url.pathname,"/v1/venda/17/"+term+"/37766");
     return Response.json({lojaId:37766,vendaId:17,terminalId:term,dtAbertura:"2026-10-19T08:00:00",dtRecebimento:"2026-10-19T08:03:00",valorTotal:25,isCancelado:true,formaPgtos:[{numCartao:"PRIVATE"}],itens:[
@@ -184,7 +185,7 @@ test("official branch sync commits fiscal details with calibrated local timezone
     ]});
   };
   const officialCredentials={code:"37766",clientId:"37766",apiToken:"MOCK_BRANCH"};
-  assert.deepEqual(await executeTabletCloudSyncBatch({...f.args,officialCredentials,request}),{status:"committed",salesStored:1});
+  assert.deepEqual(await executePdvSyncBatch({...f.args,officialCredentials,request}),{status:"committed",salesStored:1});
   assert.equal(calls,3);assert.equal(f.metrics().reserved,3);
   const stored=JSON.parse(f.metrics().stored);
   assert.equal(stored[0].sale.received_at,"2026-10-19T11:03:00.000Z");
@@ -193,6 +194,13 @@ test("official branch sync commits fiscal details with calibrated local timezone
   assert.equal(stored[0].items[0].product_name,"PRODUTO TESTE");
   assert.equal(stored[0].items[1].cancelled_at,"2026-10-19T11:02:22.000Z");
   assert.doesNotMatch(f.metrics().stored,/PRIVATE|MOCK_BRANCH/);
+  const clips=buildPdvSaleClipRows(org,[stored[0].sale],
+    [{cameraId:"camera",zoneId:"checkout",branchCode:"37766",terminalId:term,agentId:"agent"}],
+    Date.parse("2026-10-19T11:05:00Z"));
+  assert.equal(clips.length,2);
+  assert.equal(clips[0]!.zone_id,"checkout");
+  assert.equal(clips[0]!.status,"pending");
+  assert.equal(clips[1]!.requested_end_at,"2026-10-19T11:03:10.000Z");
 });
 test("official authentication rejection never falls back to old API and never commits",async()=>{
   const f=fixture();let calls=0;
@@ -201,8 +209,63 @@ test("official authentication rejection never falls back to old API and never co
     return new Response("PRIVATE",{status:400});
   };
   const officialCredentials={code:"37766",clientId:"37766",apiToken:"MOCK_BRANCH"};
-  assert.deepEqual(await executeTabletCloudSyncBatch({...f.args,officialCredentials,request}),{status:"manual_review",salesStored:0});
+  assert.deepEqual(await executePdvSyncBatch({...f.args,officialCredentials,request}),{status:"manual_review",salesStored:0});
   assert.equal(calls,1);assert.equal(f.metrics().commits,0);
-  assert.equal((await executeTabletCloudSyncBatch({...f.args,officialCredentials:{...officialCredentials,code:"37651"},request})).status,"off");
+  assert.equal((await executePdvSyncBatch({...f.args,officialCredentials:{...officialCredentials,code:"37651"},request})).status,"off");
   assert.equal(calls,1);
+});
+
+test("official live scan handles unordered pagination, duplicates, casing, zero receipts and reversal updates", async ()=>{
+  const f=fixture(), details:string[]=[];
+  const sample={lojaId:37766,terminalId:term.toLowerCase(),dtAbertura:"2026-10-19T08:00:00",dtRecebimento:"2026-10-19T08:03:00",valorTotal:0,isCancelado:false,isEstornado:false};
+  const same={vendaId:31,...sample}, newSale={vendaId:32,...sample};
+  const update={vendaId:33,...sample,isEstornado:true,dtEstorno:"2026-10-19T08:04:00"};
+  const future={vendaId:34,...sample,dtRecebimento:"2026-10-19T08:06:00"};
+  const older={vendaId:35,...sample,dtRecebimento:"2026-10-19T07:00:00"};
+  const unauthorized={vendaId:36,...sample,terminalId:"FFFFFFFFFFFF"};
+  const saved={terminal_id:term,opened_at:"2026-10-19T11:00:00Z",received_at:"2026-10-19T11:03:00Z",
+    reversed_at:null,has_item_cancellation:false,is_reversed:false,total_amount:0,cancelled_amount:null};
+  const request:typeof fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname==="/token")return Response.json({access_token:"official-jwt",expires_in:28800});
+    if(url.pathname==="/v1/venda"){
+      const page=Number(url.searchParams.get("Pagina"));
+      const data=page===1?[same,newSale,future,older,unauthorized]:[newSale,update];
+      return Response.json({current_page:page,total_pages:2,total_records:7,total_on_this_page:data.length,data});
+    }
+    const sale=url.pathname.includes("/32/")?newSale:update;
+    assert.match(url.pathname,new RegExp("/"+term.toLowerCase()+"/37766$"));
+    details.push(String(sale.vendaId));
+    return Response.json({...sale,itens:[]});
+  };
+  const result=await executePdvSyncBatch({...f.args,request,credentials:undefined,
+    officialCredentials:{code:"37766",clientId:"37766",apiToken:"OFFICIAL_MOCK"},
+    async readStoredOfficialSales(){return [{...saved,sale_id:"31"},{...saved,sale_id:"33"}];},
+  });
+  assert.deepEqual(result,{status:"committed",salesStored:2});
+  assert.deepEqual(details,["32","33"]);
+  const rows=JSON.parse(f.metrics().stored).map((r:any)=>r.sale);
+  assert.deepEqual(rows.map((r:any)=>[r.terminal_id,r.total_amount,r.is_reversed]),[[term,0,false],[term,0,true]]);
+});
+
+test("official 429 and 503 defer the batch, without refreshing a valid token or calling TabletCloud",async()=>{
+  for(const [http,code] of [[429,"rate_limited"],[503,"provider_unavailable"]] as const){
+    const f=fixture(), paths:string[]=[];
+    let failure:string|undefined;
+    const result=await executePdvSyncBatch({...f.args,
+      officialCredentials:{code:"37766",clientId:"37766",apiToken:"OFFICIAL_MOCK"},
+      async request(input){
+        const url=new URL(String(input));
+        assert.equal(url.origin,"https://api.pdvlegal.com.br");
+        paths.push(url.pathname);
+        return url.pathname==="/token"
+          ? Response.json({access_token:"official-jwt",expires_in:28800}) : new Response(null,{status:http});
+      },
+      queue:{...f.args.queue,async fail(_lease,reason){failure=reason;return true;}},
+    });
+    assert.deepEqual(result,{status:"retry_queued",salesStored:0});
+    assert.equal(failure,code);
+    assert.deepEqual(paths,["/token","/v1/venda"]);
+    assert.equal(f.metrics().commits,0);
+  }
 });

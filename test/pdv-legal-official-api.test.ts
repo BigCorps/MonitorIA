@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requestPdvClientCredentials, pdvSalesParameters, parsePdvSalesPage, readPdvSaleDetail } from "../src/pdv-legal/official-api";
-import { createPdvTokenLease, withPdvToken } from "../src/pdv-legal/token-lease";
+import { createPdvTokenCache, createPdvTokenLease, withPdvToken } from "../src/pdv-legal/token-lease";
 import { compareCheckout } from "../src/pdv-legal/reconciliation";
-import { createOfficialPdvSource } from "../src/pdv-legal/official-source";
-import { preparePdvLegalBatch } from "../src/pdv-legal/sync-batch";
+import { createOfficialPdvSource, officialPdvDays } from "../src/pdv-legal/official-source";
 import { isAuthorizedPdvTerminal } from "../src/pdv-legal/authorized-terminals";
 
 const window = { from: "2026-10-19T10:00:00-03:00", to: "2026-10-19T10:10:00-03:00", recheck: false };
@@ -35,17 +34,23 @@ test("malformed token response and unavailable network fail closed",async()=>{
     await assert.rejects(()=>requestPdvClientCredentials({code:"37766",apiToken:"SYNTHETIC"},(async()=>Response.json(row)) as typeof fetch),/pdv_token_response_invalid/);
   await assert.rejects(()=>requestPdvClientCredentials({code:"37766",apiToken:"SYNTHETIC"},(async()=>{throw Error("SECRET_URL");}) as typeof fetch),{message:"pdv_provider_unavailable"});
 });
-test("sales use exact Swagger query keys, explicit branch, bounded window and page",()=>{
-  assert.deepEqual(pdvSalesParameters(window,"37766",null),{DataInicial:window.from,DataFinal:window.to,Filiais:"37766",Pagina:"1",MaxRegistros:"25"});
+test("official requests use the confirmed date-only query and both days when local midnight crosses",()=>{
+  assert.deepEqual(pdvSalesParameters("2026-10-19","37766",1),{
+    DataInicial:"2026-10-19",DataFinal:"2026-10-19",Filiais:"37766",Pagina:"1",MaxRegistros:"100",
+  });
   for(const branch of ["", "37766,37651", "../filial"])
-    assert.throws(()=>pdvSalesParameters(window,branch,null),/pdv_identifier_invalid/);
-  assert.throws(()=>pdvSalesParameters(window,"37766","0"),/pdv_page_invalid/);
-  assert.throws(()=>pdvSalesParameters({...window,from:"2026-10-19T10:00:00"},"37766",null),/pdv_window_invalid/);
+    assert.throws(()=>pdvSalesParameters("2026-10-19",branch,1),/pdv_identifier_invalid/);
+  assert.throws(()=>pdvSalesParameters("2026-10-19","37766",0),/pdv_page_invalid/);
+  for(const day of [window.from, "2026-10-19T10:00:00", "2026-02-30"])
+    assert.throws(()=>pdvSalesParameters(day,"37766",1),/pdv_window_invalid/);
+  assert.deepEqual(officialPdvDays({
+    from:"2026-10-19T02:58:00Z",to:"2026-10-19T03:05:00Z",recheck:false,
+  },"America/Sao_Paulo"),["2026-10-19","2026-10-18"]);
 });
 const page={current_page:1,total_pages:2,total_records:2,total_on_this_page:1,data:[{vendaId:1,lojaId:37766,terminalId:"AA:BB:CC:DD:EE:FF",nomeVendedor:"PRIVATE"}]};
 test("official page projection strips unrelated data and checks pagination and branch",()=>{
   const result=parsePdvSalesPage(page,"37766",1);
-  assert.equal(result.nextCursor,"2"); assert.doesNotMatch(JSON.stringify(result),/PRIVATE|nomeVendedor/);
+  assert.equal(result.nextPage,2); assert.doesNotMatch(JSON.stringify(result),/PRIVATE|nomeVendedor/);
   assert.throws(()=>parsePdvSalesPage(page,"37651",1),/branch/);
   assert.throws(()=>parsePdvSalesPage({...page,current_page:2},"37766",1),/page_invalid/);
   assert.throws(()=>parsePdvSalesPage({...page,total_pages:0},"37766",1),/page_invalid/);
@@ -94,14 +99,28 @@ test("official source connects OAuth/page/detail to batch and budgets every HTTP
   }) as typeof fetch;
   const source=createOfficialPdvSource({organizationId:"org-a",authorizedOrganizationId:"org-a",branchId:"37766",
     terminalIds:["AA:BB:CC:DD:EE:FF"],supplierScopeVerified:true,verifiedTimeZone:"America/Sao_Paulo",
-    credentials:{code:"37766",apiToken:"SYNTHETIC",clientId:"SYNTHETIC"},
+    credentials:{code:"37766",apiToken:"SYNTHETIC",clientId:"37766"},
     async beforeRequest(){},async reserveRequestSlot(){slots++;},request});
-  const result=await preparePdvLegalBatch({organizationId:"org-a",branchId:"37766",window,source});
-  assert.equal(result.sales.length,1);assert.equal(calls,5);assert.equal(slots,calls);
-  assert.equal(result.sales[0]?.receivedAt,"2026-10-19T13:03:00.000Z");
-  assert.equal(result.sales[0]?.items[0]?.productName,"REFRIGERANTE TESTE");
-  assert.equal(result.sales[0]?.items[0]?.movedAt,"2026-10-19T13:02:30.000Z");
+  const listed=await source.listDay("2026-10-19",1);
+  const result=await source.details(listed.references[0]!);
+  assert.equal(listed.references.length,1);assert.equal(calls,5);assert.equal(slots,calls);
+  assert.equal(result.receivedAt,"2026-10-19T13:03:00.000Z");
+  assert.equal(result.items[0]?.productName,"REFRIGERANTE TESTE");
+  assert.equal(result.items[0]?.movedAt,"2026-10-19T13:02:30.000Z");
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|cpf|numCartao/);
-  await assert.rejects(()=>source.list(window,"37651",null),/branch/);
+  await assert.rejects(()=>source.details({vendaId:"1",branchId:"37651",terminalId:"AA:BB:CC:DD:EE:FF"}),/branch/);
   await assert.rejects(()=>source.details({vendaId:"1",branchId:"37766",terminalId:"OTHER"}),/branch/);
+});
+
+test("warm token cache renews using the current batch callback before expiry", async ()=>{
+  let now=0, acquisitions=0;
+  const bind=createPdvTokenCache(()=>now);
+  const first=bind(async()=>{ acquisitions++; return {accessToken:"first",expiresIn:28800}; });
+  const later=bind(async()=>{ acquisitions++; return {accessToken:"later",expiresIn:28800}; });
+  assert.equal(await first.get(),"first");
+  now=60_000;
+  assert.equal(await later.get(),"first");
+  now=(28800-299)*1000;
+  assert.equal(await later.get(),"later");
+  assert.equal(acquisitions,2);
 });

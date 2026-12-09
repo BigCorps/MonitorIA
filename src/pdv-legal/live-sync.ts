@@ -2,7 +2,8 @@ import { createTabletCloudSource } from "./tabletcloud-source";
 import type { TabletCloudCredentials } from "./tabletcloud-api";
 import { createOfficialPdvSource } from "./official-source";
 import type { OfficialPdvCredentials } from "./credentials";
-import type { PdvBatchSource } from "./sync-batch";
+import { prepareOfficialPdvBatch, type ReadStoredOfficialSales } from "./official-batch";
+import type { PdvTokenLease, TokenSource } from "./token-lease";
 import { preparePdvLegalBatch } from "./sync-batch";
 import { preparePdvAuditStorageRows } from "./storage-rows";
 import type { PdvBatchQueue, PdvSyncIteration } from "./sync-iteration";
@@ -15,14 +16,17 @@ import type { PdvBatchQueue, PdvSyncIteration } from "./sync-iteration";
  * O modo fiscalOnlyEnabled persiste cupons sem afirmar relógio calibrado, cobertura
  * visual ou correspondência de itens. A conciliação permanece fail-closed.
  */
-export async function executeTabletCloudSyncBatch(input:Readonly<{
+export async function executePdvSyncBatch(input:Readonly<{
   organizationId:string;
   authorizedOrganizationId:string|null;
   branchId:string;
   terminalIds:readonly string[];
-  credentials:TabletCloudCredentials;
+  credentials?:TabletCloudCredentials;
   officialCredentials?:OfficialPdvCredentials|null;
   verifiedTimeZone:string;
+  recent?:boolean;
+  readStoredOfficialSales?:ReadStoredOfficialSales;
+  bindOfficialToken?:(grant:TokenSource)=>PdvTokenLease;
   gate:Readonly<{
     explicitlyEnabled:boolean;
     formalAuthorizationVerified:boolean;
@@ -45,7 +49,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
      !input.organizationId||input.organizationId!==input.authorizedOrganizationId||
      !/^[1-9]\d{0,9}$/.test(input.branchId)||
      !input.terminalIds.length||input.terminalIds.some(t=>!/^[A-F0-9]{12}$/.test(t))||
-     !input.verifiedTimeZone ||
+     !input.verifiedTimeZone || (!input.officialCredentials && !input.credentials) ||
      (input.officialCredentials!=null && input.officialCredentials.code!==input.branchId))
     return {status:"off",salesStored:0};
 
@@ -57,7 +61,6 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
   const activeLease=lease;
   let leaseLost=false;
   let stage:"provider_read"|"storage_mapping"|"commit"="provider_read";
-  let source:PdvBatchSource;
   let tabletcloudSource: ReturnType<typeof createTabletCloudSource> | undefined;
   async function requireLease(){
     if(!(await input.queue.renew(activeLease))){
@@ -77,27 +80,35 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
       reserveRequestSlot:input.reserveGlobalSlot,
       request:input.request,
     };
+    let storage;
+    let metrics: Awaited<ReturnType<typeof prepareOfficialPdvBatch>>["metrics"] | undefined;
     if(input.officialCredentials){
-      source=createOfficialPdvSource({...common,credentials:input.officialCredentials});
+      const source=createOfficialPdvSource({...common,credentials:input.officialCredentials,
+        bindToken:input.bindOfficialToken});
+      const prepared=await prepareOfficialPdvBatch({
+        organizationId:input.organizationId,verifiedTimeZone:input.verifiedTimeZone,
+        window:lease.window,recent:input.recent??true,source,readStoredSales:input.readStoredOfficialSales,
+      });
+      storage=prepared.storage;
+      metrics=prepared.metrics;
     }else{
-      tabletcloudSource=createTabletCloudSource({...common,credentials:input.credentials,allowUnpagedFallback:true});
-      source=tabletcloudSource;
+      tabletcloudSource=createTabletCloudSource({...common,credentials:input.credentials!,allowUnpagedFallback:true});
+      const batch=await preparePdvLegalBatch({
+        organizationId:input.organizationId,branchId:input.branchId,window:lease.window,
+        source:tabletcloudSource,maxPages:5,maxSales:100,
+      });
+      stage="storage_mapping";
+      storage=batch.sales.map(s=>preparePdvAuditStorageRows(input.organizationId,s));
     }
-    const batch=await preparePdvLegalBatch({
-      organizationId:input.organizationId,
-      branchId:input.branchId,
-      window:lease.window,
-      source,
-      maxPages:5,
-      maxSales:100,
-    });
-    stage="storage_mapping";
-    const storage=batch.sales.map(s=>preparePdvAuditStorageRows(input.organizationId,s));
     if(storage.reduce((n,row)=>n+row.items.length,0)>3000)
       throw new Error("pdv_batch_too_many_items");
     await requireLease();
     stage="commit";
     const stored=await input.queue.commit(lease,storage);
+    if(metrics) console.info("pdv_official_sync", {
+      organizationId:input.organizationId,branchId:input.branchId,
+      windowFrom:lease.window.from,windowTo:lease.window.to,recent:input.recent??true,...metrics,persisted:stored,
+    });
     if(stored!==storage.length)return {status:"manual_review",salesStored:0};
     return {status:"committed",salesStored:stored};
   }catch(error){

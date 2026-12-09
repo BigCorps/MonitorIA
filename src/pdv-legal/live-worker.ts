@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
+import { createPdvTokenCache } from "./token-lease";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getAuthorizedPdvBranches } from "./authorized-terminals";
 import { decryptPdvCredentials,getOfficialPdvCredentials } from "./credentials";
 import { pdvMayStartWithCamera, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
 import { nextLivePdvWindow } from "./live-window";
 import { makePdvInternalQueue,makePdvGlobalReadBudget,type PdvInternalRpc } from "./supabase-rpc-adapter";
-import { executeTabletCloudSyncBatch } from "./live-sync";
+import { executePdvSyncBatch } from "./live-sync";
 
 export type PdvCycleResult=Readonly<{
   status:"off"|"idle"|"committed"|"retry_queued"|"manual_review"|"lease_lost";
@@ -12,6 +14,20 @@ export type PdvCycleResult=Readonly<{
 }>;
 const off=():PdvCycleResult=>({status:"off",salesStored:0});
 const idle=():PdvCycleResult=>({status:"idle",salesStored:0});
+const officialTokenCaches = new Map<string, { fingerprint: string; bind: ReturnType<typeof createPdvTokenCache> }>();
+function bindOfficialToken(org: string, branch: string, token: string) {
+  const scope = org + ":" + branch;
+  const fingerprint = createHash("sha256").update(token).digest("hex");
+  const existing = officialTokenCaches.get(scope);
+  if (existing?.fingerprint === fingerprint) return existing.bind;
+  if (officialTokenCaches.size >= 32 && !existing) {
+    const oldest = officialTokenCaches.keys().next().value;
+    if (oldest) officialTokenCaches.delete(oldest);
+  }
+  const bind = createPdvTokenCache();
+  officialTokenCaches.set(scope, { fingerprint, bind });
+  return bind;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -23,6 +39,11 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const org=env.PDV_LEGAL_PILOT_ORGANIZATION_ID??"";
   const branch=env.PDV_LEGAL_PILOT_BRANCH_CODE??"";
   const tz=env.PDV_LEGAL_VERIFIED_TIME_ZONE??"";
+  const provider=env.PDV_LEGAL_API_PROVIDER;
+  // The deployed pilot historically used the tabletcloud flag for both providers.
+  // Ideal Life is authorized for the official credential only.
+  const officialRequired=provider==="official" ||
+    (org==="551ce365-83ed-40b4-9b28-574e0adb228f" && branch==="37766");
   // Fiscal-only collection is explicitly scoped to the same authorized pilot.
   // It never certifies provider clock precision or enables visual reconciliation.
   const fiscalOnly=env.PDV_LEGAL_FISCAL_ONLY_ENABLED==="true";
@@ -32,12 +53,11 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
      env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
      (!clockCalibrated&&!fiscalOnly) ||
      env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true" ||
-     env.PDV_LEGAL_API_PROVIDER!=="tabletcloud" ||
+     (provider!=="tabletcloud" && provider!=="official") ||
      env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true" ||
      env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true" ||
      !uuid.test(org)||!/^[1-9]\d{0,9}$/.test(branch)||
-     !tz||!env.PDV_LEGAL_CREDENTIALS_KEY_B64||
-     !env.PDV_LEGAL_INTEGRATION_USERNAME||!env.PDV_LEGAL_INTEGRATION_PASSWORD)
+     !tz||!env.PDV_LEGAL_CREDENTIALS_KEY_B64)
     return off();
 
   const authorized=getAuthorizedPdvBranches(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,org)
@@ -54,6 +74,8 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
       env.PDV_LEGAL_CREDENTIALS_KEY_B64);
     officialCredentials=getOfficialPdvCredentials(secure,branch);
   }catch{return {status:"manual_review",salesStored:0};}
+  const {PDV_LEGAL_INTEGRATION_USERNAME:username,PDV_LEGAL_INTEGRATION_PASSWORD:password}=env;
+  if(!officialCredentials && (officialRequired || !username || !password))return off();
   const credentialUpdatedAt=Date.parse(String(connection.data.updated_at));
   const bindings=await admin.from("pdv_legal_camera_bindings")
     .select("camera_id,branch_code,terminal_id,status,zone_id").eq("organization_id",org)
@@ -131,15 +153,11 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const recentAt=checkpoint.data.last_recent_successful_at
     ? Date.parse(String(checkpoint.data.last_recent_successful_at)):NaN;
   const recentHealthy=Number.isFinite(recentAt)&&now.getTime()-recentAt<=4*60_000;
-  // Prioritize current receipts whenever contiguous fiscal recovery lags.
-  // One in three scheduler minutes is available to history after recent success.
-  // Operational recovery: the authorized Ideal Life official-API pilot must
-  // spend every available lagged cycle on fresh receipts while video exists.
-  // Keep the historical cursor and failed batches intact for later recovery.
-  const prioritizeLiveReceipts=!!officialCredentials &&
-    org==="551ce365-83ed-40b4-9b28-574e0adb228f" && branch==="37766";
-  const useRecent=Number.isFinite(lastSuccess)&&now.getTime()-lastSuccess>10*60_000 &&
-    (prioritizeLiveReceipts || !recentHealthy || now.getUTCMinutes()%3!==0);
+  // Keep historical recovery opt-in for official branches. The legacy lane
+  // remains contiguous and is scheduled only after a healthy recent cycle.
+  const historySuspended=!!officialCredentials && env.PDV_LEGAL_OFFICIAL_HISTORY_ENABLED!=="true";
+  const historicalLag=Number.isFinite(lastSuccess)&&now.getTime()-lastSuccess>10*60_000;
+  const useRecent=historySuspended || (historicalLag && (!recentHealthy || now.getUTCMinutes()%3!==0));
   if(!useRecent){
     // Não adicionar uma janela por cron enquanto já há trabalho fiscal pendente:
     // isso criava uma fila de janelas sobrepostas que envelhecia na mesma
@@ -243,15 +261,22 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
       }
     }
   };
-  return executeTabletCloudSyncBatch({
+  return executePdvSyncBatch({
     organizationId:org,authorizedOrganizationId:org,branchId:branch,terminalIds:terminals,
-    credentials:{
-      code:secure.code,apiToken:secure.apiToken,
-      integrationUsername:env.PDV_LEGAL_INTEGRATION_USERNAME,
-      integrationPassword:env.PDV_LEGAL_INTEGRATION_PASSWORD,
+    credentials:officialCredentials ? undefined : {
+      code:secure.code,apiToken:secure.apiToken,integrationUsername:username!,integrationPassword:password!,
     },
-    verifiedTimeZone:tz,
-    officialCredentials,
+    verifiedTimeZone:tz,officialCredentials,recent:useRecent,
+    bindOfficialToken:officialCredentials ? bindOfficialToken(org,branch,officialCredentials.apiToken) : undefined,
+    readStoredOfficialSales:async (refs)=>{
+      const rows=await admin.from("pdv_legal_sale_records").select(
+        "terminal_id,sale_id,opened_at,received_at,reversed_at,has_item_cancellation,is_reversed,total_amount,cancelled_amount,synced_at",
+      ).eq("organization_id",org).eq("branch_code",branch)
+        .in("terminal_id",[...new Set(refs.map(ref=>ref.terminalId))])
+        .in("sale_id",[...new Set(refs.map(ref=>ref.vendaId))]);
+      if(rows.error||!rows.data)throw new Error("pdv_rpc_unavailable");
+      return rows.data;
+    },
     gate:{
       explicitlyEnabled:true,formalAuthorizationVerified:true,
       credentialScopeVerified:true,providerContractVerified:true,

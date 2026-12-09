@@ -1,8 +1,7 @@
 "use server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { encryptPdvCredentials,decryptPdvCredentials,getOfficialPdvCredentials,type PdvCredentials } from "@/src/pdv-legal/credentials";
-import { createOfficialPdvSource } from "@/src/pdv-legal/official-source";
-import { normalizePdvLegalSale } from "@/src/pdv-legal/contract";
+import { createOfficialPdvSource, officialPdvDays } from "@/src/pdv-legal/official-source";
 import { preparePdvAuditStorageRows } from "@/src/pdv-legal/storage-rows";
 import { getPdvPilotAdminScope } from "@/src/pdv-legal/pilot-access";
 import { getAuthorizedPdvBranches, type PdvAuthorizedBranch } from "@/src/pdv-legal/authorized-terminals";
@@ -88,13 +87,17 @@ export async function savePdvLegalCredentials(
           branchId,terminalIds:allowed.terminalIds,supplierScopeVerified:true,
           verifiedTimeZone,credentials:official,beforeRequest:async()=>{},reserveRequestSlot,
         });
-        const page=await source.list(window,branchId,null);
+        const references=[];
+        for(const day of officialPdvDays(window,verifiedTimeZone)){
+          const page=await source.listDay(day,1);
+          references.push(...page.references);
+        }
         // A real detail read is required; OAuth alone cannot authorize migration.
         const observed:string[]=[];
         for(const terminalId of allowed.terminalIds){
-          const ref=page.references.find(r=>r.terminalId===terminalId);
+          const ref=references.find(r=>r.terminalId===terminalId);
           if(!ref)continue;
-          const sale=normalizePdvLegalSale(await source.details(ref));
+          const sale=await source.details(ref);
           preparePdvAuditStorageRows(scope.organizationId,sale);
           observed.push(terminalId);
         }

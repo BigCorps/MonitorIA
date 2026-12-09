@@ -287,3 +287,23 @@ test("recent lane imports with exhausted history, never advances contiguous curs
     assert.equal(privilege.rows[0]?.ok,true);
   }finally{await db.close();}
 });
+
+test("recent lane can run with a healthy historical checkpoint", async () => {
+  const db = await database();
+  try {
+    for (const migration of ["20261128212635_pdv_independent_recent_fiscal_lane.sql",
+      "20261209182742_pdv_recent_claim_independent_of_history.sql"]) {
+      await db.exec(readFileSync("supabase/migrations/" + migration, "utf8"));
+    }
+    await db.query("insert into public.organizations(id) values($1),($2)", [ORG,OTHER]);
+    await enabled(db);
+    await db.query("update public.pdv_legal_sync_checkpoints set activation_started_at=now()-interval '1 day',last_successful_at=now() where organization_id=$1",[ORG]);
+    const recent = await db.query<Lease>("select * from public.pdv_legal_claim_recent_batch($1::uuid,'37651',90)",[ORG]);
+    assert.ok(recent.rows[0]);
+    assert.equal((await commit(db,recent.rows[0]!)).rows[0]?.total,1);
+    const result = await db.query<{ intact: boolean }>("select last_successful_at > last_recent_successful_at as intact from public.pdv_legal_sync_checkpoints where organization_id=$1",[ORG]);
+    assert.equal(result.rows[0]?.intact,true);
+  } finally {
+    await db.close();
+  }
+});

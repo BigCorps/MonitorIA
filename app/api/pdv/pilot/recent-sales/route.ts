@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { getPdvPilotAdminScope } from "@/src/pdv-legal/pilot-access";
 import { getAuthorizedPdvBranches } from "@/src/pdv-legal/authorized-terminals";
 import { decryptPdvCredentials,getOfficialPdvCredentials } from "@/src/pdv-legal/credentials";
-import { requestPdvClientCredentials,readPdvSalesPage,readPdvSaleDetail } from "@/src/pdv-legal/official-api";
-import { pdvWindowInstantWithOffset } from "@/src/pdv-legal/provider-time";
+import { createOfficialPdvSource, officialPdvDays } from "@/src/pdv-legal/official-source";
+import type { PdvOfficialSaleReference } from "@/src/pdv-legal/official-api";
 import {
   requestTabletCloudToken,
   readTabletCloudSalesPage,
@@ -36,12 +36,15 @@ export async function GET() {
     const env = process.env;
     const orgId = env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
     const branchId = env.PDV_LEGAL_PILOT_BRANCH_CODE;
+    const provider = env.PDV_LEGAL_API_PROVIDER;
+    const officialRequired = provider === "official" ||
+      (orgId === "551ce365-83ed-40b4-9b28-574e0adb228f" && branchId === "37766");
     if (!orgId || scope.organizationId !== orgId ||
         env.PDV_LEGAL_PILOT_CONFIG_ENABLED !== "true" ||
         env.PDV_LEGAL_DISCOVERY_ENABLED !== "true" ||
         env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED !== "true" ||
         env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED !== "true" ||
-        env.PDV_LEGAL_API_PROVIDER !== "tabletcloud") {
+        (provider !== "tabletcloud" && provider !== "official")) {
       return reply({ ok: false, error: "pilot_not_authorized" }, 403);
     }
 
@@ -54,7 +57,6 @@ export async function GET() {
     ).find(branch => branch.code === branchId);
 
     if (!branchId || !timeZone || !encryptionKey ||
-        !integrationUsername || !integrationPassword ||
         !allowed || allowed.terminalIds.length !== 2) {
       return reply({ ok: false, error: "pilot_configuration_incomplete" }, 503);
     }
@@ -75,11 +77,13 @@ export async function GET() {
       orgId, connection.credential_ciphertext, encryptionKey,
     );
     const official=getOfficialPdvCredentials(credential,branchId);
+    if (!official && (officialRequired || !integrationUsername || !integrationPassword))
+      return reply({ ok: false, error: "pilot_configuration_incomplete" }, 503);
     const credentials: TabletCloudCredentials = {
       code: credential.code,
       apiToken: credential.apiToken,
-      integrationUsername,
-      integrationPassword,
+      integrationUsername: integrationUsername ?? "",
+      integrationPassword: integrationPassword ?? "",
     };
 
     // O orçamento de leitura já é distribuído no banco. Uma vaga por HTTP,
@@ -112,31 +116,46 @@ export async function GET() {
       to: new Date(now - 90 * 1000).toISOString(),
       recheck: false,
     };
-    const token=official?await requestPdvClientCredentials(official,limitedFetch):
-      await requestTabletCloudToken(credentials,limitedFetch);
-    const page=official?await readPdvSalesPage({accessToken:token.accessToken,clientId:official.clientId},{
-      ...window,from:pdvWindowInstantWithOffset(window.from,timeZone),to:pdvWindowInstantWithOffset(window.to,timeZone),
-    },branchId,null,limitedFetch):
-      await readTabletCloudSalesPage(token.accessToken,window,branchId,null,timeZone,limitedFetch);
-    const authorizedReferences = page.references.filter(ref =>
-      allowed.terminalIds.includes(ref.terminalId),
-    );
+    const source = official ? createOfficialPdvSource({
+      organizationId:orgId,authorizedOrganizationId:scope.organizationId,branchId,terminalIds:allowed.terminalIds,
+      supplierScopeVerified:true,verifiedTimeZone:timeZone,credentials:official,
+      beforeRequest:async()=>{},reserveRequestSlot:reserve,
+    }) : null;
+    const token = source ? null : await requestTabletCloudToken(credentials, limitedFetch);
+    const officialRefs: PdvOfficialSaleReference[] = [];
+    let authorizedReferences, incomplete = false;
+    if (source) {
+      // This authenticated inspection is intentionally sampled and bounded.
+      for (const day of officialPdvDays(window, timeZone)) {
+        const page = await source.listDay(day, 1);
+        incomplete ||= page.nextPage !== null;
+        officialRefs.push(...page.references.filter(ref => ref.receivedAt &&
+          ref.receivedAt >= window.from && ref.receivedAt <= window.to));
+      }
+      authorizedReferences = officialRefs;
+    } else {
+      const page = await readTabletCloudSalesPage(token!.accessToken,window,branchId,null,timeZone,limitedFetch);
+      authorizedReferences = page.references.filter(ref => allowed.terminalIds.includes(ref.terminalId));
+      incomplete = page.nextCursor !== null;
+    }
     const chosen = choosePilotSalesForInspection(
       authorizedReferences, allowed.terminalIds,
     );
 
     const sales: Array<Record<string, unknown>> = [];
     for (const ref of chosen.selected) {
-      if(official){
-        const sale=await readPdvSaleDetail({accessToken:token.accessToken,clientId:official.clientId},ref,branchId,limitedFetch);
+      if(source){
+        const officialRef=officialRefs.find(row=>row.vendaId===ref.vendaId && row.terminalId===ref.terminalId);
+        if(!officialRef)continue;
+        const sale=await source.details(officialRef);
         sales.push({branchId:ref.branchId,terminalId:ref.terminalId,saleId:ref.vendaId,
-          openedAtProviderLocal:sale.openedAt,receivedAtProviderLocal:sale.receivedAt,
+          openedAtProviderLocal:sale.providerOpenedAt,receivedAtProviderLocal:sale.providerReceivedAt,
           totalAmount:sale.totalAmount,isCancelled:sale.hasCancellation,isReversed:sale.reversed,
           hasPaymentRecord:sale.paymentRecorded});
         continue;
       }
       const sale = await readTabletCloudSale(
-        token.accessToken, ref, branchId, limitedFetch,
+        token!.accessToken, ref, branchId, limitedFetch,
       );
       const amount = Number(sale.valorTotal);
       sales.push({
@@ -164,8 +183,8 @@ export async function GET() {
       to: window.to,
       authorizedTerminals: allowed.terminalIds,
       countOnSampledPageByTerminal: chosen.counts,
-      pageMayBeIncomplete: page.nextCursor !== null,
-      salesSampleIncomplete: page.nextCursor !== null || chosen.skipped > 0,
+      pageMayBeIncomplete: incomplete,
+      salesSampleIncomplete: incomplete || chosen.skipped > 0,
       sales,
     });
   } catch {

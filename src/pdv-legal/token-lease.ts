@@ -11,12 +11,17 @@ export type PdvTokenLease = Readonly<{
 }>;
 
 export function createPdvTokenLease(source: TokenSource, clock: () => number = Date.now): PdvTokenLease {
+  return createPdvTokenCache(clock)(source);
+}
+
+/** A warm worker can bind this cache to a fresh batch's lease/budget callback. */
+export function createPdvTokenCache(clock: () => number = Date.now): (source: TokenSource) => PdvTokenLease {
   let value: string | null = null;
   let expiresAt = 0;
   let pending: Promise<string> | null = null;
   const margin = 5 * 60 * 1000;
 
-  function acquire(): Promise<string> {
+  function acquire(source: TokenSource): Promise<string> {
     if (pending) return pending;
     const task = (async () => {
       const grant = await source();
@@ -28,7 +33,7 @@ export function createPdvTokenLease(source: TokenSource, clock: () => number = D
         throw new Error("pdv_token_response_invalid");
       }
       value = grant.accessToken;
-      expiresAt = clock() + grant.expiresIn * 1000;
+      expiresAt = clock() + grant.expiresIn * 1000 - Math.min(margin, grant.expiresIn * 100);
       return value;
     })();
     pending = task;
@@ -37,15 +42,15 @@ export function createPdvTokenLease(source: TokenSource, clock: () => number = D
     }).catch(() => undefined);
     return task;
   }
-  return {
+  return source => ({
     get() {
-      return value !== null && expiresAt - clock() > margin ? Promise.resolve(value) : acquire();
+      return value !== null && expiresAt > clock() ? Promise.resolve(value) : acquire(source);
     },
     invalidateIfUsed(token) {
       // 401 de um request antigo não pode destruir um token novo obtido em paralelo.
       if (value === token) { value = null; expiresAt = 0; }
     },
-  };
+  });
 }
 
 /**
@@ -62,6 +67,12 @@ export async function withPdvToken<T>(
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "pdv_token_expired") throw error;
     lease.invalidateIfUsed(first);
-    return read(await lease.get());
+    const renewed = await lease.get();
+    try {
+      return await read(renewed);
+    } catch (retryError) {
+      if (retryError instanceof Error && retryError.message === "pdv_token_expired") lease.invalidateIfUsed(renewed);
+      throw retryError;
+    }
   }
 }
