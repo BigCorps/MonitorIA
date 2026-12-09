@@ -128,6 +128,11 @@ test("opt-in continuous checkout sends all 64 chronological frames, including la
  assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,64);
  assert.ok(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="high"));
  assert.match(body.messages[0].content,/Modo passagem contínua/);
+ assert.match(body.messages[0].content,/Não exija que ela fique parada no balcão/);
+ assert.match(body.messages[0].content,/Use presented para apresentação ou manuseio claramente visível/);
+ assert.match(body.messages[0].content,/Separe a confiança na identidade daquele produto da cobertura global da venda/);
+ assert.match(body.messages[0].content,/Você NÃO recebe cupom fiscal/);
+ assert.doesNotMatch(body.messages[0].content,/Conte cada PRODUTO FÍSICO DISTINTO visível SOBRE O BALCÃO/);
  assert.equal(result.status,"completed");
  assert.deepEqual(result.result?.tracks[0]?.movements[0]?.evidenceIds,[frames[62]!.evidenceId,frames[63]!.evidenceId]);
  assert.deepEqual(result.result?.counterSnapshots?.map(s=>s.evidenceId),[frames[62]!.evidenceId,frames[63]!.evidenceId]);
