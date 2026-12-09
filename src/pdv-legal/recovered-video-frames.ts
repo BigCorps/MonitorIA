@@ -16,7 +16,8 @@ export type RecoveredVideoFrame=Readonly<{offsetMs:number;bytes:Buffer}>;
 /** Use actual decoded frames, not a synthetic cover or frames borrowed from
  * another sale. Source timing is explicitly unverified, as on Android.
  * All input and output stays in private temporary storage; no shell/network. */
-export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number):Promise<RecoveredVideoFrame[]>{
+export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24):Promise<RecoveredVideoFrame[]>{
+ if(!Number.isInteger(maxFrames)||maxFrames<4||maxFrames>64)throw Error("pdv_recovery_frame_limit");
  if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<=0||actualSeconds>200||!Number.isInteger(requestedMs)||requestedMs<1000||requestedMs>180000)throw Error("pdv_recovery_video_bounds");
  const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-"));
  try{
@@ -29,7 +30,7 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
   // Keep the same effective AI ceiling (24 frames) and 3 higher-quality
   // representative images. Use actual source frames and record their PTS,
   // rather than asking fps filters to duplicate missing frames.
-  const count=Math.max(4,Math.min(24,Math.ceil(requestedMs/1500)));
+  const count=Math.max(4,Math.min(maxFrames,Math.ceil(requestedMs/(maxFrames>24?750:1500))));
   const interval=(actualSeconds/(count+1)).toFixed(6);
   const filter="select=if(isnan(prev_selected_t)\\,gte(t\\,"+interval+")\\,gte(t-prev_selected_t\\,"+interval+")),scale=w='min(960,iw)':h=-2,showinfo";
   const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"utf8",cwd:root});
