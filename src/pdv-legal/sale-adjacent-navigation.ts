@@ -1,5 +1,7 @@
 import type {PdvMonitoringSale} from "./monitoring-sales";
 import {loadPdvMonitoringSales} from "./monitoring-sales";
+import {loadModuleSalesPage} from "@/src/lib/pdv-module-sales-data";
+import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 
 const DAY_MS=86_400_000;
 const MAX_WINDOW_MS=31*DAY_MS;
@@ -38,6 +40,21 @@ export async function loadAdjacentPdvSales(input:{
   const {organizationId,current}=input;
   const at=Date.parse(current.receivedAt);
   const now=Date.now();
+  if(current.localReceipt){
+    if(!Number.isFinite(at))return {previous:null,next:null};
+    const scope={organizationId,cameraIds:[current.cameraId],
+      from:new Date(at-MAX_WINDOW_MS+1).toISOString(),
+      to:new Date(Math.min(now+60_000,at+MAX_WINDOW_MS)).toISOString(),
+      terminal:"",fiscal:"all" as const,limit:1,
+      cursor:{receivedAt:new Date(at).toISOString(),key:current.key}};
+    const [past,future]=await Promise.all([
+      loadModuleSalesPage({...scope,direction:"older"}),
+      loadModuleSalesPage({...scope,direction:"newer"}),
+    ]);
+    const project=(s:NonNullable<typeof past>["sales"][number]|undefined)=>
+      s&&s.cameraId===current.cameraId?localMonitoringSale(s,current.cameraName,current.cameraTerminalCount):null;
+    return {previous:project(past?.sales[0]),next:project(future?.sales[0])};
+  }
   const older=loadPdvMonitoringSales({
     organizationId,selectedCameraIds:[current.cameraId],
     fromIso:new Date(at-MAX_WINDOW_MS+1).toISOString(),
