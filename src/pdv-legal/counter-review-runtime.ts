@@ -81,6 +81,14 @@ async function runCounterReviewForOrganization(org:string|undefined){
    const chunks:Buffer[]=[];let size=0;for await(const chunk of response.body as unknown as AsyncIterable<Uint8Array>){size+=chunk.length;if(size>f.byteSize)throw new Error("counter_frame_size");chunks.push(Buffer.from(chunk));}
    const raw=Buffer.concat(chunks);
    if(raw.length!==f.byteSize||createHash("sha256").update(raw).digest("hex")!==f.sha256)throw new Error("counter_frame_digest");
+   // Apply the same high-resolution authorized ROI as the first count.
+   // Avoid JPEG re-encoding of the enlarged ROI in the continuous profile.
+   if(continuous){
+    const focused=await maskTemporalZoneImage(raw,zone,s,96*1024,true,true);
+    const pixels=await sharp(focused).resize(32,32,{fit:"fill"}).removeAlpha().toColourspace("srgb").raw().toBuffer();
+    if(s.aborted||pixels.length!==32*32*3)throw new Error("counter_crop_size");
+    return {evidenceId:f.evidenceId,offsetMs:seq.frames[i]!.offsetMs,sha256:f.sha256,score:0,dataUrl:"data:image/png;base64,"+focused.toString("base64"),pixels} as Crop;
+   }
    // Never send unmasked people, shelves or the other till. Crop AFTER masking.
    const masked=await maskTemporalZoneImage(raw,zone,s,262144),meta=await sharp(masked).metadata();
    const w=meta.width??0,h=meta.height??0;
