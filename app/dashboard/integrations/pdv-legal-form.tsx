@@ -11,7 +11,7 @@ export function PdvLegalCredentialsForm() {
     <p><strong>Dados de acesso ao PDV</strong> · somente administradores. Quando a conexão estiver pronta, as informações das vendas poderão aparecer no Monitoramento.</p>
     <label>Código da matriz <input name="code" autoComplete="off" required inputMode="numeric" maxLength={10} /></label>
     <label>Token API <input type="password" name="apiToken" autoComplete="new-password" required maxLength={400} /></label>
-    <button type="submit" disabled={pending}>{pending ? "Salvando..." : "Salvar dados da conexão"}</button>
+    <button type="submit" disabled={pending}>{pending ? "Validando..." : "Validar e salvar conexão"}</button>
     {state.status !== "idle" ? <p role="status" aria-live="polite">{state.message}</p> : null}
     {state.branches ? <div>
       {state.branches.length ? state.branches.map(branch => <p key={branch.code}>
