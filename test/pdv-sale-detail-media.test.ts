@@ -203,5 +203,47 @@ test("local fiscal pages preserve exact totals, scope, stable ties and cursor co
   assert.equal((await load("","all",null,foreign))?.total,0);
   assert.equal(await load("","all","invalid"),null);
   assert.equal((await db.query<{ok:boolean}>("select has_function_privilege('anon','public.agent_pdv_sales_page(uuid,uuid[],timestamptz,timestamptz,text,text,integer,timestamptz,uuid,text)','execute') ok")).rows[0]?.ok,false);
+  await db.exec(`
+   create table public.pdv_sale_clips(organization_id uuid,local_module_id uuid,branch_code text,terminal_id text,sale_id text,camera_id uuid,zone_id uuid,part_index integer,part_count integer,status text,analysis_state text,expires_at timestamptz,analysis_probable_items integer,analysis_counter_visible_items integer,analysis_count_limited boolean);
+   update public.agent_pdv_receipts set receipt=receipt||'{"hasPaymentRecord":true}'::jsonb where module_id='${module}';
+   update public.agent_pdv_receipts set receipt=jsonb_set(receipt,'{registeredUnits}','"9.000"') where module_id='${module}' and sale_id='9';
+   update public.agent_pdv_receipts set receipt=jsonb_set(receipt,'{registeredUnits}','"2.300"') where module_id='${module}' and sale_id='2';
+   insert into public.pdv_sale_clips select '${org}',r.module_id,'1',r.terminal_id,r.sale_id,'${camera}','${zone}',0,
+     case when r.sale_id='7' then 2 else 1 end,
+     'ready',case when r.sale_id='6' then 'inconclusive' else 'analyzed' end,
+     case when r.sale_id='5' then now()-interval '1 day' else now()+interval '1 day' end,
+     case when r.sale_id='4' then 0 when r.sale_id='3' or r.sale_id='9' then 1 else 2 end,
+     case when r.sale_id='9' then 6 else null end,true
+   from public.agent_pdv_receipts r where r.module_id='${module}' and r.sale_id in ('2','3','4','5','6','7','8','9','43');
+  `);
+  await db.exec(await readFile(new URL("../docs/operations/pdv-shared-review-navigation.sql",import.meta.url),"utf8"));
+  type ReviewPage={total:number;rows:{row:{sale_id:string};estimate:{possibleItems:number;limited:boolean}|null}[]};
+  const reviewPage=async(review="difference",direction="older",cursor:string|null=null,tenant=org,limit=20)=>
+    (await db.query<{page:ReviewPage|null}>("select public.agent_pdv_sales_page_v2($1,$2::uuid[],$3,$4,'','all',$5,$6,$7,$8,$9,$10) page",[tenant,[camera],from,to,limit,cursor?at:null,cursor?module:null,cursor,review,direction])).rows[0]!.page;
+  const differences=await reviewPage();
+  assert.equal(differences?.total,2);
+  assert.deepEqual(differences?.rows.map(r=>[r.row.sale_id,r.estimate?.possibleItems]),[["9",6],["8",2]]);
+  const {comparePdvSaleItems}=await import("../src/pdv-legal/sale-visual-comparison");
+  const comparison=comparePdvSaleItems({registeredUnits:9,cancelledUnits:0,possibleItems:6,limited:true,videoReady:true,hasPaymentRecord:true});
+  assert.equal(comparison.status,"possible_difference");
+  assert.match(comparison.title,/Possível inconsistência/);
+  assert.match(comparison.summary,/não indica perda/);
+  assert.equal((await reviewPage("difference","older","9",org,1))?.rows[0]?.row.sale_id,"8");
+  assert.equal((await reviewPage("all","older","9",org,1))?.rows[0]?.row.sale_id,"8");
+  assert.equal((await reviewPage("all","newer","8",org,1))?.rows[0]?.row.sale_id,"9");
+  assert.equal((await reviewPage("difference","older",null,foreign))?.total,0);
+  assert.equal(await reviewPage("all","older","unknown"),null);
+  assert.equal((await db.query<{ok:boolean}>("select has_function_privilege('authenticated','public.agent_pdv_sales_page_v2(uuid,uuid[],timestamptz,timestamptz,text,text,integer,timestamptz,uuid,text,text,text)','execute') ok")).rows[0]?.ok,false);
+
  }finally{await db.close();}
+});
+
+test("both receipt sources share difference cards, server filter and sale navigation",async()=>{
+ const read=(file:string)=>readFile(new URL("../"+file,import.meta.url),"utf8");
+ const [evidence,list,detail]=await Promise.all([read("src/pdv-legal/sale-visual-evidence.ts"),read("app/dashboard/events/page.tsx"),read("app/dashboard/events/pdv-sale/page.tsx")]);
+ assert.doesNotMatch(evidence,/title:"Contagem visual limitada"/);
+ assert.match(evidence,/parts.some\(p=>p.analysis_state!=="analyzed"\)/);
+ assert.match(list,/requestedPdvServerReview&&\(legacyPdv.connected\|\|localConnected\)/);
+ assert.match(detail,/loadAdjacentPdvSales\(\{organizationId:org.id,current:sale\}\)/);
+ assert.doesNotMatch(detail,/sale.localReceipt\?Promise.resolve\(\{previous:null,next:null\}\)/);
 });
