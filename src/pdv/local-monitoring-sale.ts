@@ -1,11 +1,12 @@
 import type {ModuleSale} from "@/src/lib/pdv-module-sales";
 import type {PdvMonitoringSale} from "@/src/pdv-legal/monitoring-sales";
-export function localMonitoringSale(s:ModuleSale,cameraName:string,cameraTerminalCount=1):PdvMonitoringSale|null{
+export function localMonitoringSale(s:ModuleSale&{visualEstimate?:PdvMonitoringSale["visualEstimate"]},cameraName:string,cameraTerminalCount=1):PdvMonitoringSale|null{
  const [provider,moduleId,saleId]=s.key.split(":").map(decodeURIComponent);
  if(provider!=="syndata"||s.provider!==provider||!moduleId||!saleId)return null;
  return {key:s.key,localReceipt:{provider,moduleId,saleId},cameraId:s.cameraId,cameraName,
  branchCode:s.branchCode,terminalId:s.terminalId,zoneId:s.zoneId,zoneName:"Caixa "+s.terminalId,cameraTerminalCount,
  receivedAt:s.receivedAt,openedAt:s.openedAt,registeredUnits:Number(s.registeredUnits),
  cancelledUnits:Number(s.cancelledUnits),totalAmount:s.totalAmount===null?null:Number(s.totalAmount),
- hasItemCancellation:Number(s.cancelledUnits)>0,hasPaymentRecord:true,isReversed:s.isReversed};
+ hasItemCancellation:Number(s.cancelledUnits)>0,hasPaymentRecord:true,isReversed:s.isReversed,
+ ...(s.visualEstimate?{visualEstimate:s.visualEstimate}:{})};
 }
