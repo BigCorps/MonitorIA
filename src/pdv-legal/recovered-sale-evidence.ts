@@ -7,9 +7,11 @@ import {extractRecoveredVideoFrames} from "./recovered-video-frames";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {authorizeTemporalIngestion,parseTemporalSubmission,admitTemporalSubmission,storeTemporalSubmission} from "./temporal-ingestion";
 import {makeTemporalStorage} from "./temporal-storage";
+import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 
 export type ReadyRecoveryRow=UploadedClipRow&{
  content_sha256:string;byte_size:number;preview_sha256:string|null;visual_submitted:boolean;next_attempt_at:string;
+ local_module_id?:string|null;sale_id?:string;
 };
 export const recoveredEvidenceSelect="id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at";
 const sha=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
@@ -18,7 +20,7 @@ const stableId=(id:string,hash:string,offset:number)=>{
  const s=createHash("sha256").update(id+":"+hash+":"+offset).digest("hex");
  return s.slice(0,8)+"-"+s.slice(8,12)+"-5"+s.slice(13,16)+"-8"+s.slice(17,20)+"-"+s.slice(20,32);
 };
-const exact=(s:PdvTemporalSequence,row:ReadyRecoveryRow)=>s.organizationId===row.organization_id&&s.cameraId===row.camera_id&&s.sessionId===row.id&&s.zoneId===row.zone_id&&s.branchId===row.branch_code&&s.terminalId.toUpperCase()===row.terminal_id.toUpperCase()&&Date.parse(s.startedAt)===Date.parse(row.requested_start_at)&&Date.parse(s.endedAt)===Date.parse(row.requested_end_at);
+const exact=(s:PdvTemporalSequence,row:ReadyRecoveryRow)=>s.organizationId===row.organization_id&&s.cameraId===row.camera_id&&s.sessionId===row.id&&s.zoneId===row.zone_id&&s.branchId===row.branch_code&&s.terminalId.toUpperCase()===row.terminal_id.toUpperCase()&&(row.local_module_id?s.localReceipt?.moduleId===row.local_module_id&&s.localReceipt?.saleId===row.sale_id:!s.localReceipt)&&Date.parse(s.startedAt)===Date.parse(row.requested_start_at)&&Date.parse(s.endedAt)===Date.parse(row.requested_end_at);
 export function recoveredSequence(row:ReadyRecoveryRow,frames:readonly {offsetMs:number;bytes:Buffer}[]){
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  let previous=0,gap=1;
@@ -28,7 +30,7 @@ export function recoveredSequence(row:ReadyRecoveryRow,frames:readonly {offsetMs
   return {evidenceId:stableId(row.id,sha(f.bytes),f.offsetMs),sequence:i,offsetMs:f.offsetMs};
  });
  gap=Math.max(gap,duration-previous);
- return pdvTemporalSequenceSchema.parse({version:1,organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.terminal_id.toUpperCase(),startedAt:new Date(row.requested_start_at).toISOString(),endedAt:new Date(row.requested_end_at).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},frames:list});
+ return pdvTemporalSequenceSchema.parse({version:row.local_module_id?2:1,...(row.local_module_id?{localReceipt:{provider:"syndata",moduleId:row.local_module_id,saleId:row.sale_id}}:{}),organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.terminal_id.toUpperCase(),startedAt:new Date(row.requested_start_at).toISOString(),endedAt:new Date(row.requested_end_at).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},frames:list});
 }
 
 /** Recover only a receipt already marked ready with a verified MP4. A
@@ -39,6 +41,7 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
  if(row.status!=="ready"||![row.id,row.organization_id,row.camera_id,row.agent_id,row.zone_id].every(x=>uuid.test(x))||!/^[a-f0-9]{64}$/.test(row.content_sha256??"")||Date.parse(row.expires_at)<=now||Date.parse(row.next_attempt_at)>now||row.preview_sha256&&row.visual_submitted)return false;
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  if(!Number.isFinite(duration)||duration<1000||duration>180000)return false;
+ if(row.local_module_id&&(!row.sale_id||!await authorizeLocalPdvClip(db,row.organization_id,{...row,local_module_id:row.local_module_id,sale_id:row.sale_id})))return false;
  // Never move a ready video backwards into the device's claim queue.
  const lockUntil=new Date(now+180000).toISOString();
  const claimed=await db.from("pdv_sale_clips").update({next_attempt_at:lockUntil})
@@ -67,7 +70,7 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
   if(!data||data.length!==Number(row.byte_size))return false;
   const verified=inspectPdvUploadedVideo(data,duration/1000);
   if(!verified||verified.contentSha256!==row.content_sha256)return false;
-  const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration);
+  const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24);
   const sequence=recoveredSequence(row,frames);
   if(!await authorizeTemporalIngestion(db,sequence))return false;
   if(!row.preview_sha256){
