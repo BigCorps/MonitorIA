@@ -6,6 +6,14 @@ import { INTEGRATION_OPENAI_VISION_MODEL } from "../ai/model-policy";
 export const PDV_OPENAI_VISION_MODEL=INTEGRATION_OPENAI_VISION_MODEL;
 export const PDV_OPENAI_MAX_FRAMES=24;
 export const PDV_CONTINUOUS_MAX_FRAMES=64;
+// Exact consecutive masked-image equality, not motion thresholding. Retain
+// both boundaries of a static run and every changed image, including single
+// brief appearances. Never deduplicate an object across different intervals.
+export function selectContinuousEvidenceIndices(images:readonly string[]):number[]{
+ if(images.length<2||images.length>64)throw new Error("pdv_continuous_frame_limit");
+ return images.map((_,i)=>i).filter(i=>i===0||i===images.length-1||
+  images[i]!==images[i-1]||images[i]!==images[i+1]);
+}
 // Standard API pricing per million tokens (short context) for GPT-6 Luna;
 // actual usage is reported by OpenAI, billed amounts may vary by service tier.
 const OPENAI_PDV_COST_PER_MILLION={input:0.10,cached:0.01,output:0.50} as const;
@@ -103,9 +111,11 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  if(!Number.isInteger(timeout)||timeout<1||timeout>90000||!Number.isInteger(tokens)||tokens<256||tokens>8192)throw new Error("pdv_temporal_budget_invalid");
  if(images.length!==sequence.frames.length||images.length>64||new Set(images.map(i=>i.evidenceId)).size!==images.length)throw new Error("pdv_temporal_images_invalid");
  const byId=new Map(images.map(i=>[i.evidenceId,i.dataUrl]));let bytes=0;
- const sampled=continuous?sequence.frames:selectPdvVisionFrameIndices(sequence.frames.length,PDV_OPENAI_MAX_FRAMES,
+ const sampled=continuous?selectContinuousEvidenceIndices(sequence.frames.map(frame=>byId.get(frame.evidenceId)??"")).map(i=>sequence.frames[i]!):selectPdvVisionFrameIndices(sequence.frames.length,PDV_OPENAI_MAX_FRAMES,
    sequence.frames.map(frame=>frame.offsetMs)).map(index=>sequence.frames[index]!);
  const sampledIds=new Set(sampled.map(frame=>frame.evidenceId));
+ const sampledCoverage=continuous?{sessionComplete:sequence.coverage.sessionComplete&&sampled.length===sequence.frames.length,
+  maximumGapMs:Math.max(sequence.coverage.maximumGapMs,...sampled.map((f,i)=>f.offsetMs-(sampled[i-1]?.offsetMs??0)),Date.parse(sequence.endedAt)-Date.parse(sequence.startedAt)-sampled[sampled.length-1]!.offsetMs)}:sequence.coverage;
  const frameNumbers=new Map(sampled.map((frame,i)=>[frame.evidenceId,i+1]));
  const content:OpenAI.Chat.Completions.ChatCompletionContentPart[]=[];
  for(const frame of sequence.frames){
@@ -122,7 +132,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let usage:PdvTemporalUsage={status:"unknown",provider:"openai",model:PDV_OPENAI_VISION_MODEL,responseId:null,inputTokens:null,cachedInputTokens:null,outputTokens:null,latencyMs:0,providerCalls:1,estimatedCostUsd:null};
  try{
-  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:continuous?"low":"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(continuous?continuousOutputSchema:providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(continuous?"\n\n"+PDV_CONTINUOUS_PASSAGE_PROMPT:"")+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
+  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:continuous?"low":"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(continuous?continuousOutputSchema:providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(continuous?"\n\n"+PDV_CONTINUOUS_PASSAGE_PROMPT+" Os quadros podem ter intervalos diferentes; repetições exatas consecutivas foram reduzidas, preservando início e fim. Não assuma ausência de produto entre imagens.":"")+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sampledCoverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
   const u=response.usage;
   const known=!!u&&finite(u.prompt_tokens)&&Number.isInteger(u.prompt_tokens)&&finite(u.completion_tokens)&&Number.isInteger(u.completion_tokens);
   const cached=u?.prompt_tokens_details?.cached_tokens;
