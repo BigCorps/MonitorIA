@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { getPdvPilotAdminScope } from "@/src/pdv-legal/pilot-access";
 import { getAuthorizedPdvBranches } from "@/src/pdv-legal/authorized-terminals";
-import { decryptPdvCredentials } from "@/src/pdv-legal/credentials";
+import { decryptPdvCredentials,getOfficialPdvCredentials } from "@/src/pdv-legal/credentials";
+import { requestPdvClientCredentials,readPdvSalesPage,readPdvSaleDetail } from "@/src/pdv-legal/official-api";
+import { pdvWindowInstantWithOffset } from "@/src/pdv-legal/provider-time";
 import {
   requestTabletCloudToken,
   readTabletCloudSalesPage,
@@ -72,6 +74,7 @@ export async function GET() {
     const credential = decryptPdvCredentials(
       orgId, connection.credential_ciphertext, encryptionKey,
     );
+    const official=getOfficialPdvCredentials(credential,branchId);
     const credentials: TabletCloudCredentials = {
       code: credential.code,
       apiToken: credential.apiToken,
@@ -109,10 +112,12 @@ export async function GET() {
       to: new Date(now - 90 * 1000).toISOString(),
       recheck: false,
     };
-    const token = await requestTabletCloudToken(credentials, limitedFetch);
-    const page = await readTabletCloudSalesPage(
-      token.accessToken, window, branchId, null, timeZone, limitedFetch,
-    );
+    const token=official?await requestPdvClientCredentials(official,limitedFetch):
+      await requestTabletCloudToken(credentials,limitedFetch);
+    const page=official?await readPdvSalesPage({accessToken:token.accessToken,clientId:official.clientId},{
+      ...window,from:pdvWindowInstantWithOffset(window.from,timeZone),to:pdvWindowInstantWithOffset(window.to,timeZone),
+    },branchId,null,limitedFetch):
+      await readTabletCloudSalesPage(token.accessToken,window,branchId,null,timeZone,limitedFetch);
     const authorizedReferences = page.references.filter(ref =>
       allowed.terminalIds.includes(ref.terminalId),
     );
@@ -122,6 +127,14 @@ export async function GET() {
 
     const sales: Array<Record<string, unknown>> = [];
     for (const ref of chosen.selected) {
+      if(official){
+        const sale=await readPdvSaleDetail({accessToken:token.accessToken,clientId:official.clientId},ref,branchId,limitedFetch);
+        sales.push({branchId:ref.branchId,terminalId:ref.terminalId,saleId:ref.vendaId,
+          openedAtProviderLocal:sale.openedAt,receivedAtProviderLocal:sale.receivedAt,
+          totalAmount:sale.totalAmount,isCancelled:sale.hasCancellation,isReversed:sale.reversed,
+          hasPaymentRecord:sale.paymentRecorded});
+        continue;
+      }
       const sale = await readTabletCloudSale(
         token.accessToken, ref, branchId, limitedFetch,
       );
@@ -145,7 +158,7 @@ export async function GET() {
       visualSaleMatchVerified: false,
       clockCalibrationVerified: false,
       branchId,
-      provider: "tabletcloud",
+      provider: official?"official":"tabletcloud",
       providerTimeZoneUsedForQuery: timeZone,
       from: window.from,
       to: window.to,
