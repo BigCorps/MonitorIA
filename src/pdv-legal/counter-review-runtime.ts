@@ -65,6 +65,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
   ))throw new Error("counter_syndata_scope_mismatch");
   if(!await authorizeTemporalIngestion(admin,seq))throw new Error("counter_denied");
   const continuous=await loadContinuousCountingProfile(admin,seq);
+  const mediaGeometry=continuous?await loadPdvMediaGeometry(admin,seq):undefined;
   const zone=await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext});if(!zone)throw new Error("counter_zone_unavailable");
   zoneHash=zone.context.polygonHash;
   if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(org!==BOM_PRECO_COUNTER_SCOPE.organizationId&&job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
