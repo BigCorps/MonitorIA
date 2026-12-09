@@ -59,4 +59,23 @@ REVOKE ALL ON FUNCTION public.inference_homolog_reference_authority(text,uuid,in
 GRANT EXECUTE ON FUNCTION public.inference_homolog_reference_authority(text,uuid,integer),public.inference_homolog_reference_path(text,uuid,integer,uuid),public.inference_homolog_reference_reserve(text,uuid,integer,text),public.inference_homolog_reference_read(uuid[]) TO service_role;
 -- Existing reserve checks duplicate provider usage. Restrict to only required columns.
 GRANT SELECT (organization_id,analysis_job_id,provider) ON public.usage_events TO service_role;
+-- Allow capture with Luna only for the two explicitly authorized reference-review cameras.
+-- Retain all scope, expiry, station, and camera checks; provider reserve remains capped at ten.
+CREATE OR REPLACE FUNCTION inference_hybrid.camera_authorized(p_camera uuid,p_organization uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
+ SELECT EXISTS(SELECT 1 FROM inference_hybrid.homolog_scope s
+  WHERE s.organization_id=p_organization AND s.allow_capture AND p_camera=ANY(s.capture_camera_ids)
+  AND s.capture_expires_at>statement_timestamp()
+  AND EXISTS(SELECT 1 FROM inference_hybrid.stations t
+   WHERE t.organization_id=p_organization AND t.agent_id=s.agent_id AND t.enabled
+   AND t.evidence_mode='shared_capture' AND p_camera=ANY(t.cameras)
+   AND statement_timestamp()>=t.starts_at AND statement_timestamp()<t.expires_at
+   AND (NOT t.allow_luna OR (
+    t.organization_id='d0db7818-5220-4f6e-972e-c48ba913262e'::uuid
+    AND t.installation_id='win-893c95ea25f649df9497252218aef179'
+    AND p_camera IN ('9ee69b82-e19a-4fca-855d-3d8770f97e97'::uuid,'b4d9e366-2d77-4d09-9443-73a6cb39ead7'::uuid)
+   ))));
+$;
+REVOKE ALL ON FUNCTION inference_hybrid.camera_authorized(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION inference_hybrid.camera_authorized(uuid,uuid) TO service_role;
 COMMIT;
