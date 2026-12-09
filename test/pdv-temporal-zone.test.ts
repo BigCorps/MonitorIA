@@ -231,3 +231,29 @@ test("ready local evidence admission requires exact reservation, stored video, o
  assert.equal((await db.query<{ok:boolean}>("select has_function_privilege('anon','public.pdv_temporal_register(uuid,uuid,uuid,text,jsonb,jsonb)','execute') ok")).rows[0]?.ok,false);
  }finally{await db.close();}
 });
+
+
+test("scoped display geometry corrects anamorphic footage after masking without changing ordinary frames",async()=>{
+ const {pdvGeometryForScope,pdvDisplayAspect}=await import("../src/pdv-legal/media-geometry");
+ const scope={cameraId:id(4),localReceipt:{moduleId:id(20)}};
+ const metadata={pdvMediaGeometry:{version:1,enabled:true,cameraId:id(4),moduleId:id(20),sourceAspect:8/9,displayAspect:22/15}};
+ const geometry=pdvGeometryForScope(metadata,scope);
+ assert.ok(geometry);
+ assert.equal(pdvGeometryForScope(metadata,{cameraId:id(99),localReceipt:scope.localReceipt}),undefined);
+ assert.equal(pdvGeometryForScope(metadata,{cameraId:id(4),localReceipt:{moduleId:id(21)}}),undefined);
+ assert.equal(pdvGeometryForScope(metadata,{cameraId:id(4)}),undefined);
+ assert.equal(pdvDisplayAspect(geometry,960,1080),22/15);
+ assert.equal(pdvDisplayAspect(geometry,568,640),22/15);
+ assert.equal(pdvDisplayAspect(geometry,352,240),undefined);
+ assert.equal(pdvDisplayAspect(geometry,1280,720),undefined);
+ const input=await sharp({create:{width:160,height:180,channels:3,background:"red"}}).png().toBuffer();
+ const triangle=parseTemporalZone(id(1),id(2),[{x:.25,y:.25},{x:.75,y:.25},{x:.25,y:.75}]);
+ const corrected=await maskTemporalZoneImage(input,triangle,undefined,96*1024,true,true,geometry);
+ const {data,info}=await sharp(corrected).raw().toBuffer({resolveWithObject:true});
+ assert.equal(info.width,132);assert.equal(info.height,90);
+ assert.ok(corrected.length<=96*1024);
+ assert.deepEqual([...data.subarray(-3)],[0,0,0]);
+ assert.ok(data[0]!>200);
+ const legacy=await sharp({create:{width:352,height:240,channels:3,background:"red"}}).jpeg().toBuffer();
+ assert.deepEqual(await maskTemporalZoneImage(legacy,triangle,undefined,96*1024,true,true,geometry),await maskTemporalZoneImage(legacy,triangle,undefined,96*1024,true,true));
+});
