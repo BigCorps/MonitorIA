@@ -1,5 +1,8 @@
 import { createTabletCloudSource } from "./tabletcloud-source";
 import type { TabletCloudCredentials } from "./tabletcloud-api";
+import { createOfficialPdvSource } from "./official-source";
+import type { OfficialPdvCredentials } from "./credentials";
+import type { PdvBatchSource } from "./sync-batch";
 import { preparePdvLegalBatch } from "./sync-batch";
 import { preparePdvAuditStorageRows } from "./storage-rows";
 import type { PdvBatchQueue, PdvSyncIteration } from "./sync-iteration";
@@ -18,6 +21,7 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
   branchId:string;
   terminalIds:readonly string[];
   credentials:TabletCloudCredentials;
+  officialCredentials?:OfficialPdvCredentials|null;
   verifiedTimeZone:string;
   gate:Readonly<{
     explicitlyEnabled:boolean;
@@ -41,7 +45,8 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
      !input.organizationId||input.organizationId!==input.authorizedOrganizationId||
      !/^[1-9]\d{0,9}$/.test(input.branchId)||
      !input.terminalIds.length||input.terminalIds.some(t=>!/^[A-F0-9]{12}$/.test(t))||
-     !input.verifiedTimeZone)
+     !input.verifiedTimeZone ||
+     (input.officialCredentials!=null && input.officialCredentials.code!==input.branchId))
     return {status:"off",salesStored:0};
 
   const lease=await input.queue.claim(input.organizationId,input.branchId);
@@ -52,7 +57,8 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
   const activeLease=lease;
   let leaseLost=false;
   let stage:"provider_read"|"storage_mapping"|"commit"="provider_read";
-  let source: ReturnType<typeof createTabletCloudSource> | undefined;
+  let source:PdvBatchSource;
+  let tabletcloudSource: ReturnType<typeof createTabletCloudSource> | undefined;
   async function requireLease(){
     if(!(await input.queue.renew(activeLease))){
       leaseLost=true;
@@ -60,19 +66,23 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
     }
   }
   try{
-    source=createTabletCloudSource({
+    const common={
       organizationId:input.organizationId,
       authorizedOrganizationId:input.organizationId,
       branchId:input.branchId,
       terminalIds:input.terminalIds,
       supplierScopeVerified:true,
       verifiedTimeZone:input.verifiedTimeZone,
-      credentials:input.credentials,
       beforeRequest:requireLease,
       reserveRequestSlot:input.reserveGlobalSlot,
       request:input.request,
-      allowUnpagedFallback:true,
-    });
+    };
+    if(input.officialCredentials){
+      source=createOfficialPdvSource({...common,credentials:input.officialCredentials});
+    }else{
+      tabletcloudSource=createTabletCloudSource({...common,credentials:input.credentials,allowUnpagedFallback:true});
+      source=tabletcloudSource;
+    }
     const batch=await preparePdvLegalBatch({
       organizationId:input.organizationId,
       branchId:input.branchId,
@@ -103,8 +113,8 @@ export async function executeTabletCloudSyncBatch(input:Readonly<{
     });
     // Diagnose only this already authorized branch; do not repeat current
     // sales probes after both list routes have failed. No raw access payloads.
-    if(stage==="provider_read" && message==="pdv_read_failed" && source){
-      const access=await source.diagnoseAccess();
+    if(stage==="provider_read" && message==="pdv_read_failed" && tabletcloudSource){
+      const access=await tabletcloudSource.diagnoseAccess();
       console.info("pdv_sync_access_diagnostic",{organizationId:input.organizationId,
         branchId:input.branchId,...access});
       if(leaseLost)return {status:"lease_lost",salesStored:0};
