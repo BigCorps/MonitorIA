@@ -1,12 +1,13 @@
 /** Independent simultaneous count. No receipt, tracking IDs or sum across time. */
 export const COUNTER_REVIEW_MAX_FRAMES=12;
 export type CounterReviewSample=Readonly<{evidenceId:string;offsetMs:number;sha256:string;score:number}>;
-export function selectCounterReviewIndices(frames:readonly CounterReviewSample[]):number[]{
+export function selectCounterReviewIndices(frames:readonly CounterReviewSample[],maxFrames=COUNTER_REVIEW_MAX_FRAMES):number[]{
+ if(!Number.isInteger(maxFrames)||maxFrames<2||maxFrames>32)throw new Error("counter_review_frame_limit");
  if(frames.length<2||frames.length>64||new Set(frames.map(f=>f.evidenceId)).size!==frames.length||frames.some((f,i)=>!Number.isFinite(f.score)||!Number.isSafeInteger(f.offsetMs)||i>0&&f.offsetMs<=frames[i-1]!.offsetMs))throw new Error("counter_review_frames_invalid");
- const n=Math.min(COUNTER_REVIEW_MAX_FRAMES,frames.length);
+ const n=Math.min(maxFrames,frames.length);
  if(n===frames.length)return frames.map((_,i)=>i);
  const chosen=new Set<number>();
- const uniform=Math.min(6,n);
+ const uniform=Math.min(maxFrames===COUNTER_REVIEW_MAX_FRAMES?6:Math.ceil(n/2),n);
  for(let i=0;i<uniform;i++)chosen.add(Math.round(i*(frames.length-1)/(uniform-1)));
  const ranked=frames.map((f,i)=>({i,score:f.score})).sort((a,b)=>b.score-a.score||a.i-b.i);
  for(const {i} of ranked){if(chosen.size>=n)break;if([...chosen].every(j=>Math.abs(frames[i]!.offsetMs-frames[j]!.offsetMs)>=2000))chosen.add(i);}
