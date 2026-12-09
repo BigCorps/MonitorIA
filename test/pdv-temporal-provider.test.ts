@@ -112,3 +112,23 @@ test("excluded personal objects use sampled evidence and low confidence or forei
  ]}))});
  assert.equal(result.status,"completed");assert.deepEqual(result.result?.excludedObjects?.map(o=>[o.kind,o.evidenceId]),[["phone",id],["payment_card",second]]);
 });
+
+
+test("opt-in continuous checkout sends all 64 chronological frames, including late evidence",async()=>{
+ const frames=Array.from({length:64},(_,i)=>({evidenceId:`00000000-0000-4000-8000-${String(i+1).padStart(12,"0")}`,sequence:i,offsetMs:i*100}));
+ const clip={...sequence,endedAt:"2026-10-28T12:00:06.400Z",coverage:{sessionComplete:false,maximumGapMs:100},frames};
+ const inputs=frames.map(f=>({evidenceId:f.evidenceId,dataUrl:image}));
+ let calls=0,body:any;
+ const result=await analyzePdvTemporalSequence(clip,inputs,{continuousPassage:true,client:client(async request=>{
+  calls++;body=request;return response({version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"last-product",probableClass:"packaged_item",confidence:.95,movements:[{movement:"presented",confidence:.92,evidenceIds:["63","64"]}]}],counterSnapshots:[{frameNumber:63,visibleItems:1,confidence:.95},{frameNumber:64,visibleItems:1,confidence:.95}]});
+ })});
+ assert.equal(calls,1);
+ assert.equal(body.reasoning_effort,"low");
+ assert.equal(body.max_completion_tokens,4096);
+ assert.equal(body.messages[1].content.filter((p:any)=>p.type==="image_url").length,64);
+ assert.ok(body.messages[1].content.filter((p:any)=>p.type==="image_url").every((p:any)=>p.image_url.detail==="high"));
+ assert.match(body.messages[0].content,/Modo passagem contínua/);
+ assert.equal(result.status,"completed");
+ assert.deepEqual(result.result?.tracks[0]?.movements[0]?.evidenceIds,[frames[62]!.evidenceId,frames[63]!.evidenceId]);
+ assert.deepEqual(result.result?.counterSnapshots?.map(s=>s.evidenceId),[frames[62]!.evidenceId,frames[63]!.evidenceId]);
+});
