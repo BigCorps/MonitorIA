@@ -45,7 +45,32 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
     .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("is_active",true).maybeSingle();
    if(profile.error||!profile.data)continue;
    try{parseTemporalZone(String(profile.data.id),String(b.zone_id),zone.data.polygon);}catch{continue;}
-   const start=Math.max(Date.parse(m.activated_at),Date.parse(rights.data.period_starts_at??""));
+   let periodStart=Date.parse(rights.data.period_starts_at??"");
+   // An early confirmed payment may roll the subscription forward while
+   // monitoring is still authorized under the already granted courtesy.
+   // Bridge only that verified managed-monthly transition, not arbitrary
+   // future subscriptions. Keep invoice dates and the current entitlement.
+   if(rights.data.access_source==="subscription"&&Number.isFinite(periodStart)&&periodStart>now-35*60000){
+    const sub=await admin.from("camera_subscriptions").select("metadata,status,current_period_start,current_period_end")
+      .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("status","active").maybeSingle();
+    const meta=sub.data?.metadata;
+    if(!sub.error&&meta?.source==="managed_monthly"&&typeof meta.lastInvoiceId==="string"&&uuid.test(meta.lastInvoiceId)&&
+       Date.parse(meta.courtesy_until??"")===periodStart&&Date.parse(sub.data?.current_period_start??"")===periodStart&&
+       Date.parse(sub.data?.current_period_end??"")===Date.parse(rights.data.period_ends_at??"")){
+     const invoice=await admin.from("billing_invoices").select("status,paid_at,service_period_start,service_period_end")
+       .eq("organization_id",scope.organizationId).eq("id",meta.lastInvoiceId).eq("status","paid").maybeSingle();
+     if(!invoice.error&&invoice.data&&Date.parse(invoice.data.paid_at??"")<=now&&
+        Date.parse(invoice.data.service_period_start)===periodStart&&
+        Date.parse(invoice.data.service_period_end)===Date.parse(rights.data.period_ends_at??"")){
+      const pix=await admin.from("billing_pix_payments").select("id").eq("organization_id",scope.organizationId)
+        .eq("invoice_id",meta.lastInvoiceId).eq("status","confirmed").limit(1);
+      const visible=Date.parse(m.sales_visible_from??"");
+      if(!pix.error&&pix.data?.length&&Number.isFinite(visible)&&visible<=now&&visible<periodStart)
+        periodStart=Math.max(Date.parse(m.activated_at),visible);
+     }
+    }
+   }
+   const start=Math.max(Date.parse(m.activated_at),periodStart);
    const end=Date.parse(rights.data.access_source==="trial"?rights.data.capture_ends_at??"":rights.data.access_source==="grace_period"?rights.data.grace_ends_at??"":rights.data.period_ends_at??"");
    if(!Number.isFinite(start)||!Number.isFinite(end)||start>now||end<=now)continue;
    out.push({organizationId:scope.organizationId,agentId:m.agent_id,moduleId:m.id,provider:m.provider,
