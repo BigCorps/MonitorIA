@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type {PdvTemporalSequence} from "./temporal-sequence";
+import {pdvGeometryForScope} from "./media-geometry";
 
 /** Opt-in is scoped to a single authorized camera and integration module.
  * The default path is unchanged. This only selects analysis policy; it cannot
@@ -19,4 +20,12 @@ export async function loadContinuousCountingProfile(db:Pick<SupabaseClient,"from
  const {data,error}=await db.from("billing_accounts").select("metadata")
    .eq("organization_id",sequence.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle();
  return !error&&continuousCountingEnabled(data?.metadata,sequence);
+}
+
+/** Geometry is presentation-only and never grants analysis or camera access. */
+export async function loadPdvMediaGeometry(db:Pick<SupabaseClient,"from">,sequence:PdvTemporalSequence){
+ if(!sequence.localReceipt)return undefined;
+ const {data,error}=await db.from("billing_accounts").select("metadata")
+   .eq("organization_id",sequence.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle();
+ return error?undefined:pdvGeometryForScope(data?.metadata,sequence);
 }
