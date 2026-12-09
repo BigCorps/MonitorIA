@@ -194,3 +194,10 @@
   .saleNavNext{text-align:right}
   .saleNavLink,.saleNavDisabled{font-size:11px}
 }
+
+/* Keep intrinsic dimensions for ordinary media; explicit anamorphic correction
+   is applied only after matching the actual file's dimensions. */
+.saleVideo{object-fit:contain;height:auto;margin-inline:auto}
+.saleFrame{object-fit:contain!important;background:#06131f}
+/* Inline corrected aspect is intentional: only the matched anamorphic source. */
+.saleFrame[style]{object-fit:fill!important}
