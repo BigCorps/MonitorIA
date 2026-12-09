@@ -135,3 +135,26 @@ test("tela PDV usa a mesma experiência de imagem/vídeo dos eventos comuns e do
  assert.match(route,/searchParams\.get\("download"\)==="1"/);
  assert.match(route,/wantsDownload\?\{download:filename\}:undefined/);
 });
+
+test("miniatura PDV mantém a geometria independente de imagens, falhas e tamanho da análise",async()=>{
+ const read=(file:string)=>readFile(new URL("../"+file,import.meta.url),"utf8");
+ const [css,thumbnail,list]=await Promise.all([
+  read("app/dashboard/events/events.module.css"),
+  read("app/dashboard/events/pdv-sale-thumbnail.tsx"),
+  read("app/dashboard/events/event-list.tsx"),
+ ]);
+ const rules=(selector:string)=>css.split(selector+" {").slice(1).map(rule=>rule.split("}")[0]!);
+ const frame=rules('.card[data-source="pdv-legal"] > .thumbnail');
+ assert.match(frame[0]!,/aspect-ratio:\s*4\s*\/\s*3/);
+ assert.match(frame[0]!,/min-height:\s*0/);
+ assert.match(frame[0]!,/max-height:\s*none/);
+ assert.match(frame[0]!,/align-self:\s*center/);
+ assert.match(rules('.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo)')[0]!,/position:\s*absolute/);
+ assert.match(rules('.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo)')[0]!,/object-fit:\s*cover/);
+ assert.match(rules(".pdvImageUnavailable")[0]!,/position:\s*absolute/);
+ assert.match(rules(".pdvImageUnavailable")[0]!,/inset:\s*0/);
+ assert.match(frame[1]!,/width:\s*min\(calc\(100% - 20px\), 320px\)/);
+ assert.match(list,/data-source="pdv-legal">\s*<PdvSaleThumbnail/);
+ assert.match(thumbnail,/return <div className=\{styles\.thumbnail\}>\s*\{src&&!failed\?/);
+ assert.match(thumbnail,/onError=\{\(\)=>setFailed\(true\)\}/);
+});
