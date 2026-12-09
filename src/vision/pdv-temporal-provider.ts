@@ -42,6 +42,17 @@ const makeProviderOutputSchema=(maxFrames:number)=>pdvTemporalObservationSchema.
  counterSnapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(maxFrames),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6),
 });
 const providerOutputSchema=makeProviderOutputSchema(PDV_OPENAI_MAX_FRAMES);
+// Constrain the provider's continuous response to numbers actually sent.
+// The internal parser still checks immutable IDs, uniqueness and order;
+// schema constraints are not a replacement for citation validation.
+function continuousResponseSchema(n:number){
+ const refs=Array.from({length:n},(_,i)=>String(i+1)) as [string,...string[]];
+ return makeProviderOutputSchema(n).extend({
+  tracks:z.array(providerTrackSchema.extend({
+   movements:z.array(providerMovementSchema.extend({evidenceIds:z.array(z.enum(refs)).min(2).max(8)})).min(1).max(20)
+  })).max(100),
+ });
+}
 const continuousOutputSchema=makeProviderOutputSchema(PDV_CONTINUOUS_MAX_FRAMES);
 export const PDV_CONTINUOUS_PASSAGE_PROMPT="Modo passagem contínua: considere mercadorias visíveis em movimento DENTRO da zona autorizada, inclusive na mão durante a apresentação e antes do ensacamento, mesmo que nunca permaneçam sobre o balcão. Percorra os quadros cronologicamente, observe entrada, apresentação, saída/ensacamento e eventual devolução. Conte cada produto físico distinto UMA vez, inclusive quando os produtos passam um de cada vez; não confunda o máximo simultâneo com o acumulado. Use um trackId estável, não abra novo ID porque mudou a posição, a mão, a aparência ou o produto reapareceu. Cite os quadros específicos em que aquele objeto é identificável e em que a movimentação é sustentada; não cite quadros genéricos de presença de pessoas. Dois produtos iguais simultaneamente são distintos apenas se a imagem permitir distingui-los. Não presuma que todo movimento de mão ou sacola contém mercadoria, não deduza unidades de embalagem fechada, não conte novamente o produto devolvido ou movimentado. Se houver dúvida de identidade, saída da máscara, oclusão ou falta de cobertura, declare incerteza; não complete uma contagem por expectativa. Preserve counterSnapshots como conferência simultânea separada.";
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
@@ -124,7 +135,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
   const data=Buffer.from(url.slice(url.indexOf(",")+1),"base64");bytes+=data.length;
   const jpeg=data[0]===255&&data[1]===216&&data[2]===255,png=data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
   if(data.length<8||data.length>256*1024||bytes>8*1024*1024||(!jpeg&&!png))throw new Error("pdv_temporal_images_invalid");
-  if(sampledIds.has(frame.evidenceId))content.push({type:"text",text:JSON.stringify({evidenceId:frame.evidenceId,frameNumber:frameNumbers.get(frame.evidenceId),sequence:frame.sequence,offsetMs:frame.offsetMs})},{type:"image_url",image_url:{url,detail:continuous?"high":"low"}});
+  if(sampledIds.has(frame.evidenceId))content.push({type:"text",text:JSON.stringify(continuous?{frameNumber:frameNumbers.get(frame.evidenceId),offsetMs:frame.offsetMs}:{evidenceId:frame.evidenceId,frameNumber:frameNumbers.get(frame.evidenceId),sequence:frame.sequence,offsetMs:frame.offsetMs})},{type:"image_url",image_url:{url,detail:continuous?"high":"low"}});
  }
  const key=options.apiKey??process.env.OPENAI_API_KEY;
  if(!options.client&&!key?.trim())throw new Error("pdv_temporal_provider_unavailable");
@@ -132,7 +143,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let usage:PdvTemporalUsage={status:"unknown",provider:"openai",model:PDV_OPENAI_VISION_MODEL,responseId:null,inputTokens:null,cachedInputTokens:null,outputTokens:null,latencyMs:0,providerCalls:1,estimatedCostUsd:null};
  try{
-  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:continuous?"low":"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(continuous?continuousOutputSchema:providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(continuous?"\n\n"+PDV_CONTINUOUS_PASSAGE_PROMPT+" Os quadros podem ter intervalos diferentes; repetições exatas consecutivas foram reduzidas, preservando início e fim. Não assuma ausência de produto entre imagens.":"")+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sampledCoverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
+  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:continuous?"low":"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(continuous?continuousResponseSchema(sampled.length):providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(continuous?"\n\n"+PDV_CONTINUOUS_PASSAGE_PROMPT+" Os quadros podem ter intervalos diferentes; repetições exatas consecutivas foram reduzidas, preservando início e fim. Não assuma ausência de produto entre imagens. Nesta modalidade, use APENAS os números de quadro efetivamente enviados (1 a "+sampled.length+"); evidenceIds são strings desses números, não UUIDs, índices de origem ou horários. Cada movimento exige pelo menos dois números distintos, em ordem crescente. Se não houver suporte, omita o movimento.":"")+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sampledCoverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
   const u=response.usage;
   const known=!!u&&finite(u.prompt_tokens)&&Number.isInteger(u.prompt_tokens)&&finite(u.completion_tokens)&&Number.isInteger(u.completion_tokens);
   const cached=u?.prompt_tokens_details?.cached_tokens;
