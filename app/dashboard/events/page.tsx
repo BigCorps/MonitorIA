@@ -225,12 +225,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const localPdvCameraIds=[...new Set(localBindings.map(b=>b.cameraId))];
   const localTerminals=[...new Set(localBindings.map(b=>b.terminalId))].sort((a,b)=>a.localeCompare(b,"pt-BR",{numeric:true}));
   const localConnected=localBindings.length>0&&!legacyPdv.connected;
-  const pdvServerReview=requestedPdvServerReview&&legacyPdv.connected;
+  const pdvServerReview=requestedPdvServerReview&&(legacyPdv.connected||localConnected);
   // Both receipt sources implement the same monitoring snapshot. Load only
   // the bounded fiscal prefix/cursor needed by the existing merged timeline.
   const localReceiptPage=localConnected&&(!scopeOnly||countExhaustedSales)
     ?await loadModuleSalesPage({organizationId:organization.id,cameraIds:localPdvCameraIds,from:fromIso,to:toIso,
-        terminal:pdvTerminal,fiscal:pdvFiscal,limit:scopeOnly?1:rankLimit,cursor:scopeOnly?null:pdvCursor})
+        terminal:pdvTerminal,fiscal:pdvFiscal,limit:scopeOnly?1:rankLimit,cursor:scopeOnly?null:pdvCursor,
+        ...(pdvServerReview?{review:"difference" as const}:{})})
     :null;
   const localSharedSales=scopeOnly?[]:(localReceiptPage?.sales??[]).flatMap(s=>{
     const sale=localMonitoringSale(s,eligibleCameras.find(c=>c.id===s.cameraId)?.name??"Câmera",localBindings.filter(b=>b.cameraId===s.cameraId).length);
@@ -243,6 +244,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     sales:localPageUnavailable?[]:localSharedSales,
     totalSalesCount:localPageUnavailable?null:localReceiptPage?.total??(scopeOnly?0:null),
     nextCursor:scopeOnly||localPageUnavailable?null:localReceiptPage?.nextCursor??null,
+    ...(pdvServerReview?{reviewTotal:localPageUnavailable?null:localReceiptPage?.total??null,
+      reviewScope:localPageUnavailable?"recent_only" as const:"server_range" as const}:{}),
   }:legacyPdv;
   const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
   const pdvCameras=new Set([...(pdv.cameraIds??[]),...localPdvCameraIds]);
