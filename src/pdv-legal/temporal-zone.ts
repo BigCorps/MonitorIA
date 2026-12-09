@@ -43,16 +43,44 @@ export function sameTemporalZone(a:unknown,b:unknown):boolean{
  const left=temporalZoneContextSchema.safeParse(a),right=temporalZoneContextSchema.safeParse(b);
  return left.success&&right.success&&left.data.profileId===right.data.profileId&&left.data.zoneId===right.data.zoneId&&left.data.polygonHash===right.data.polygonHash;
 }
-/** Resolve only from the authorized organization/camera's active profile. Never
- * accept polygon, profile or context hashes from Agent/browser requests. */
+/** A local receipt clip freezes its profile zone at issuance. Other
+ * integrations keep their existing active-profile policy. Never trust a
+ * polygon, profile or context hash from Agent/browser requests. */
 export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Partial<Pick<SupabaseClient,"rpc">>,sequence:PdvTemporalSequence,options:{analysis?:boolean;expectedContext?:unknown}={}):Promise<TemporalZone|null>{
  const signal=AbortSignal.timeout(5000);
  try{
-  const zone=await admin.from("camera_zones").select("camera_profile_id,polygon").eq("organization_id",sequence.organizationId).eq("id",sequence.zoneId).abortSignal(signal).maybeSingle();
+  let physicalZoneId=sequence.zoneId,frozenLocal=false;
+  if(sequence.version===2&&sequence.localReceipt){
+   const clip=await admin.from("pdv_sale_clips").select("analysis_zone_id,status,expires_at,requested_start_at,requested_end_at")
+    .eq("id",sequence.sessionId).eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId)
+    .eq("local_module_id",sequence.localReceipt.moduleId).eq("sale_id",sequence.localReceipt.saleId)
+    .eq("branch_code",sequence.branchId).eq("terminal_id",sequence.terminalId).eq("zone_id",sequence.zoneId)
+    .abortSignal(signal).maybeSingle();
+   // Deployment compatibility: before the schema migration, retain the
+   // exact former active-profile requirement. No fallback for other errors.
+   const oldSchema=clip.error&&["42703","PGRST204"].includes(clip.error.code)&&String(clip.error.message).includes("analysis_zone_id");
+   if(!oldSchema){
+    if(clip.error||!clip.data||!["claimed","ready"].includes(clip.data.status)
+      ||!(Date.parse(clip.data.expires_at)>Date.now())
+      ||Date.parse(clip.data.requested_start_at)!==Date.parse(sequence.startedAt)
+      ||Date.parse(clip.data.requested_end_at)!==Date.parse(sequence.endedAt)
+      ||!z.string().uuid().safeParse(clip.data.analysis_zone_id).success)return null;
+    physicalZoneId=clip.data.analysis_zone_id;
+    frozenLocal=true;
+   }
+  }
+  let zoneQuery=admin.from("camera_zones").select("camera_profile_id,polygon").eq("organization_id",sequence.organizationId).eq("id",physicalZoneId);
+  if(frozenLocal)zoneQuery=zoneQuery.eq("zone_type","service");
+  const zone=await zoneQuery.abortSignal(signal).maybeSingle();
   if(zone.error||!zone.data)return null;
-  const profile=await admin.from("camera_profiles").select("id,profile_metadata").eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("id",zone.data.camera_profile_id).eq("is_active",true).abortSignal(signal).maybeSingle();
+  let profileQuery=admin.from("camera_profiles").select("id,profile_metadata").eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("id",zone.data.camera_profile_id);
+  if(!frozenLocal)profileQuery=profileQuery.eq("is_active",true);
+  const profile=await profileQuery.abortSignal(signal).maybeSingle();
   if(profile.error||!profile.data)return null;
+  // Keep the stable terminal zone ID in the signed visual context. The
+  // profile ID and polygon hash identify the immutable physical version.
   const primary=parseTemporalZone(String(profile.data.id),sequence.zoneId,zone.data.polygon);
+  if(frozenLocal)return options.expectedContext&&!sameTemporalZone(options.expectedContext,primary.context)?null:primary;
   if(options.expectedContext&&sameTemporalZone(options.expectedContext,primary.context))return primary;
   if((!options.analysis&&!options.expectedContext)||!admin.rpc)return primary;
   const metadata=profile.data.profile_metadata;
