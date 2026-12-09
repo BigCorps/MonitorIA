@@ -126,3 +126,21 @@ begin
 end $$;
 revoke all on function public.activate_camera_profile_with_pdv_versions(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.activate_camera_profile_with_pdv_versions(uuid,uuid,uuid) to service_role;
+
+-- Profile versions are immutable when used as a checkout anchor or frozen
+-- evidence. The supported editor creates a new version instead.
+create function public.pdv_guard_frozen_zone_edit() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+ if (new.polygon,new.name,new.zone_type,new.camera_profile_id,new.organization_id)
+   is distinct from (old.polygon,old.name,old.zone_type,old.camera_profile_id,old.organization_id)
+ and (
+  exists(select 1 from public.agent_pdv_terminals t where t.zone_id=old.id)
+  or exists(select 1 from public.pdv_sale_clips c where c.local_module_id is not null and c.analysis_zone_id=old.id)
+  or exists(select 1 from public.pdv_legal_camera_bindings b where b.zone_id=old.id)
+ ) then raise exception 'pdv_frozen_zone_immutable';end if;
+ return new;
+end $$;
+revoke all on function public.pdv_guard_frozen_zone_edit() from public,anon,authenticated;
+create trigger pdv_guard_frozen_zone_edit before update on public.camera_zones
+ for each row execute function public.pdv_guard_frozen_zone_edit();
