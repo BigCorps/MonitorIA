@@ -158,3 +158,42 @@ test("continuous references enumerate only the actual sample and never reinterpr
  const bad=await analyzePdvTemporalSequence(clip,input,{continuousPassage:true,client:client(async()=>response({version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"t",probableClass:"packaged_item",confidence:.9,movements:[{movement:"presented",confidence:.9,evidenceIds:["1","3"]}]}]}))});
  assert.equal(bad.reason,"invalid_citations");
 });
+
+test("attended checkout corroborates distinct products with actual sampled references, never a second model call",async()=>{
+ const distinctImages=[images[0]!,{...images[1]!,dataUrl:"data:image/jpeg;base64,"+Buffer.from([255,216,255,224,0,3,255,217]).toString("base64")}];
+ const tracks=["a","b","c"].map(trackId=>({trackId,probableClass:"packaged_item",confidence:.92,movements:[{movement:"presented",confidence:.89,evidenceIds:["1","2"]}]}));
+ const group={trackIds:["a","b","c"],evidenceIds:["1","2"],confidence:.94};
+ const observed={version:1,sessionActivity:"checkout",uncertainties:["camera_angle"],tracks,distinctTrackGroups:[group]};
+ let calls=0;
+ const valid=await analyzePdvTemporalSequence(sequence,distinctImages,{continuousPassage:true,client:client(async body=>{
+  calls++;
+  assert.match(body.messages[0].content,/supermercado convencional com operador de caixa/);
+  assert.match(body.messages[0].content,/Não espere que a compra inteira fique acumulada no balcão/);
+  assert.ok(body.response_format.json_schema.schema.properties.distinctTrackGroups);
+  return response(observed);
+ })});
+ assert.equal(calls,1);
+ assert.equal(valid.status,"completed");
+ assert.deepEqual(valid.result?.distinctTrackGroups,[{...group,evidenceIds:[id,second]}]);
+ for(const badGroup of [
+  {...group,evidenceIds:["1","1"]},
+  {...group,evidenceIds:["1","3"]},
+  {...group,trackIds:["a","a"]},
+  {...group,trackIds:["a","unknown-track"]},
+  {...group,confidence:.84},
+ ]){
+  const rejected=await analyzePdvTemporalSequence(sequence,distinctImages,{continuousPassage:true,client:client(async()=>response({...observed,distinctTrackGroups:[badGroup]}))});
+  assert.equal(rejected.status,"completed");
+  assert.equal(rejected.result?.distinctTrackGroups,undefined);
+  assert.equal(rejected.result?.tracks.length,3);
+ }
+ const identical=await analyzePdvTemporalSequence(sequence,images,{continuousPassage:true,client:client(async()=>response(observed))});
+ assert.equal(identical.result?.distinctTrackGroups,undefined);
+ const legacy=await analyzePdvTemporalSequence(sequence,distinctImages,{client:client(async body=>{
+  assert.equal(body.messages[0].content,PDV_COUNTER_PROMPT);
+  assert.equal(body.response_format.json_schema.schema.properties.distinctTrackGroups,undefined);
+  return response({version:1,sessionActivity:"checkout",uncertainties:[],tracks});
+ })});
+ assert.equal(legacy.status,"completed");
+ assert.equal(legacy.result?.distinctTrackGroups,undefined);
+});
