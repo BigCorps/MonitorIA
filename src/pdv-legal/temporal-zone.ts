@@ -71,7 +71,7 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
 }
 /** Lossless mask after resizing: pixels outside the polygon are exactly black.
  * Bounded decoded pixels, output dimensions/bytes and iterations. No SVG/URL. */
-export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false):Promise<Buffer>{
+export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false,focusNative=false):Promise<Buffer>{
  const validated=parseTemporalZone(zone.context.profileId,zone.context.zoneId,zone.polygon);
  const additional=zone.additionalPolygons??[];
  if(additional.length>1)throw new Error("pdv_shared_zone_invalid");
@@ -79,9 +79,14 @@ export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signa
  const context=additional.length?{...validated.context,polygonHash:sharedPolygonHash(validated,polygons.slice(1))}:validated.context;
  if(!sameTemporalZone(context,zone.context)||bytes.length<8||bytes.length>262144||signal?.aborted||!Number.isInteger(maxOutputBytes)||maxOutputBytes<1024||maxOutputBytes>262144)throw new Error("pdv_temporal_zone_invalid");
  const {default:sharp}=await import("sharp");
- for(const width of [1024,768,512,384,256,128,64]){
+ // Only the configured continuous-passage route opts in. Native decoding is
+ // still bounded by the same pixel cap; mask BEFORE magnification.
+ const focus=focusNative&&cropToZone;
+ for(const width of focus?[0,1024,768,512,384,256,128,64]:[1024,768,512,384,256,128,64]){
   if(signal?.aborted)throw new Error("pdv_temporal_zone_deadline");
-  const decoded=await sharp(bytes,{limitInputPixels:4194304,failOn:"warning"}).rotate().resize({width,height:width,fit:"inside",withoutEnlargement:true}).removeAlpha().toColourspace("srgb").raw().toBuffer({resolveWithObject:true});
+  let source=sharp(bytes,{limitInputPixels:4194304,failOn:"warning"}).rotate();
+  if(width>0)source=source.resize({width,height:width,fit:"inside",withoutEnlargement:true});
+  const decoded=await source.removeAlpha().toColourspace("srgb").raw().toBuffer({resolveWithObject:true});
   const {width:w,height:h,channels}=decoded.info;if(channels!==3||w<2||h<2)throw new Error("pdv_temporal_image_invalid");
   const masked=Buffer.alloc(w*h*3);
   for(let y=0;y<h;y++){
@@ -108,6 +113,24 @@ export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signa
    const bottom=Math.min(h,Math.ceil(Math.max(...points.map(p=>p.y))*h));
    if(right-left<2||bottom-top<2)throw new Error("pdv_temporal_zone_crop_invalid");
    output=output.extract({left,top,width:right-left,height:bottom-top});
+   if(focus&&width===0){
+    // Materialize the masked native crop first. Sharp may reorder resize and
+    // extract in one pipeline, so magnify only this private, already masked ROI.
+    const cropped=await output.png({compressionLevel:6}).toBuffer();
+    const longest=Math.max(right-left,bottom-top);
+    // Integer nearest-neighbor zoom preserves the source pixels and black
+    // mask. It creates no new detail. Keep the native crop as a fallback.
+    const factor=Math.max(1,Math.min(4,Math.floor(640/longest)));
+    for(let zoom=factor;zoom>1;zoom--){
+     if(signal?.aborted)throw new Error("pdv_temporal_zone_deadline");
+     const enlarged=await sharp(cropped,{limitInputPixels:4194304,failOn:"warning"})
+       .resize({width:(right-left)*zoom,height:(bottom-top)*zoom,fit:"fill",kernel:"nearest"})
+       .png({compressionLevel:6}).toBuffer();
+     if(enlarged.length<=maxOutputBytes)return enlarged;
+    }
+    if(cropped.length<=maxOutputBytes)return cropped;
+    continue;
+   }
   }
   const result=await output.png({compressionLevel:9}).toBuffer();
   if(result.length<=maxOutputBytes)return result;
