@@ -8,6 +8,7 @@ import { CameraOperationalContextSchema } from "@/src/contracts/camera-profile";
 import type { CameraProfileDraft } from "@/src/contracts/camera-profile-draft";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { parseTemporalZone } from "@/src/pdv-legal/temporal-zone";
 import { createVisionProvider } from "@/src/vision/create-provider";
 import {
   CHILD_SAFETY_MONITORING_GOAL,
@@ -932,9 +933,51 @@ export async function approveCameraProfileAction(
     };
   }
 
+  // Profile edits must not invalidate the fiscal evidence binding.
+  // Resolve the explicit, unique checkout label against the proposed
+  // version before activating. The database also checks continuity at commit.
+  const orgId=authorized.organization.id;
+  const client=authorized.supabase;
+  const [localModules,legacyBindings,targetZones]=await Promise.all([
+    client.from("agent_pdv_modules").select("id").eq("organization_id",orgId).limit(501),
+    client.from("pdv_legal_camera_bindings").select("zone_id").eq("organization_id",orgId).eq("camera_id",cameraId).eq("status","draft").limit(101),
+    client.from("camera_zones").select("id,name,polygon").eq("organization_id",orgId).eq("camera_profile_id",profileId).eq("zone_type","service").limit(101),
+  ]);
+  if(localModules.error||legacyBindings.error||targetZones.error||!localModules.data||!legacyBindings.data||!targetZones.data
+    ||localModules.data.length>500||legacyBindings.data.length>100||targetZones.data.length>100)
+    return actionError("Não foi possível verificar os vínculos de venda. O perfil anterior foi mantido.");
+  if(legacyBindings.data.some(b=>!targetZones.data.some(z=>z.id===b.zone_id)))
+    return actionError("Este perfil tem caixas integrados que ainda precisam de migração de zonas. O perfil anterior continua ativo e os vídeos foram preservados.");
+  const moduleIds=localModules.data.map(m=>m.id);
+  const localBindings=moduleIds.length?await client.from("agent_pdv_terminals").select("zone_id")
+    .in("module_id",moduleIds).eq("camera_id",cameraId).limit(101):{data:[],error:null};
+  if(localBindings.error||!localBindings.data||localBindings.data.length>100)
+    return actionError("Não foi possível verificar os caixas vinculados. O perfil anterior foi mantido.");
+  const anchors=localBindings.data.map(b=>b.zone_id);
+  if(anchors.length){
+    const oldZones=await client.from("camera_zones").select("id,name,camera_profile_id")
+      .eq("organization_id",orgId).eq("zone_type","service").in("id",anchors);
+    if(oldZones.error||!oldZones.data||oldZones.data.length!==anchors.length)
+      return actionError("Não foi possível confirmar as zonas dos caixas. O perfil anterior foi mantido.");
+    const oldProfiles=await client.from("camera_profiles").select("id").eq("organization_id",orgId)
+      .eq("camera_id",cameraId).in("id",[...new Set(oldZones.data.map(z=>z.camera_profile_id))]);
+    const permittedProfiles=new Set(oldProfiles.data?.map(p=>p.id)??[]);
+    if(oldProfiles.error||oldZones.data.some(z=>!permittedProfiles.has(z.camera_profile_id)))
+      return actionError("Não foi possível confirmar as zonas desta câmera. O perfil anterior foi mantido.");
+    const used=new Set<string>();
+    for(const old of oldZones.data){
+      const matches=targetZones.data.filter(z=>old.camera_profile_id===profileId?z.id===old.id:z.name===old.name);
+      if(matches.length!==1||used.has(matches[0]!.id))
+        return actionError("Mantenha uma zona de atendimento única com o mesmo nome para cada caixa integrado. O perfil anterior continua ativo.");
+      try{parseTemporalZone(profileId,old.id,matches[0]!.polygon);}catch{
+        return actionError("Revise o desenho da zona do caixa. O perfil anterior continua ativo.");
+      }
+      used.add(matches[0]!.id);
+    }
+  }
   const { data: activated, error: activateError } =
     await authorized.supabase.rpc(
-      "activate_camera_profile",
+      anchors.length?"activate_camera_profile_with_pdv_versions":"activate_camera_profile",
       {
         p_organization_id:
           authorized.organization.id,
@@ -954,7 +997,7 @@ export async function approveCameraProfileAction(
       activateError?.message,
     );
     return actionError(
-      "Não foi possível ativar o perfil.",
+      "Não foi possível ativar o perfil com segurança. O perfil anterior foi mantido.",
     );
   }
 
