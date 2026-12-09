@@ -5,6 +5,7 @@ import { INTEGRATION_OPENAI_VISION_MODEL } from "../ai/model-policy";
 /** Dedicated integration-only OpenAI vision, independent of standard/VIP camera alerts. */
 export const PDV_OPENAI_VISION_MODEL=INTEGRATION_OPENAI_VISION_MODEL;
 export const PDV_OPENAI_MAX_FRAMES=24;
+export const PDV_CONTINUOUS_MAX_FRAMES=64;
 // Standard API pricing per million tokens (short context) for GPT-6 Luna;
 // actual usage is reported by OpenAI, billed amounts may vary by service tier.
 const OPENAI_PDV_COST_PER_MILLION={input:0.10,cached:0.01,output:0.50} as const;
@@ -12,7 +13,7 @@ import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "../pdv-leg
 
 export type ResolvedPdvImage=Readonly<{evidenceId:string;dataUrl:string}>;
 export type PdvTemporalUsage=Readonly<{status:"known"|"unknown";provider:"openai"|"deepinfra";model:string;responseId:string|null;inputTokens:number|null;cachedInputTokens:number|null;outputTokens:number|null;latencyMs:number;providerCalls:0|1;estimatedCostUsd:number|null}>;
-export type PdvTemporalProviderOptions=Readonly<{client?:OpenAI;apiKey?:string;timeoutMs?:number;maxOutputTokens?:number;sharedCounter?:boolean}>;
+export type PdvTemporalProviderOptions=Readonly<{client?:OpenAI;apiKey?:string;timeoutMs?:number;maxOutputTokens?:number;sharedCounter?:boolean;continuousPassage?:boolean}>;
 /** Prompt version 2: a visual inventory of distinct items ON the authorized
  * checkout counter, never a claim about paid/handed-over products. */
 export const PDV_COUNTER_PROMPT_VERSION="counter-items-v4" as const;
@@ -27,11 +28,14 @@ export const PDV_COUNTER_PROMPT=`Analise a amostra temporal da zona autorizada d
 
 const providerMovementSchema=pdvTemporalObservationSchema.shape.tracks.element.shape.movements.element.extend({evidenceIds:z.array(z.string()).min(2).max(8)});
 const providerTrackSchema=pdvTemporalObservationSchema.shape.tracks.element.extend({movements:z.array(providerMovementSchema).min(1).max(20)});
-const providerOutputSchema=pdvTemporalObservationSchema.extend({
+const makeProviderOutputSchema=(maxFrames:number)=>pdvTemporalObservationSchema.extend({
  tracks:z.array(providerTrackSchema).max(100),
- excludedObjects:z.array(z.object({kind:z.enum(["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"]),frameNumber:z.number().int().min(1).max(PDV_OPENAI_MAX_FRAMES),confidence:z.number().min(0).max(1)}).strict()).max(12),
- counterSnapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(PDV_OPENAI_MAX_FRAMES),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6),
+ excludedObjects:z.array(z.object({kind:z.enum(["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"]),frameNumber:z.number().int().min(1).max(maxFrames),confidence:z.number().min(0).max(1)}).strict()).max(12),
+ counterSnapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(maxFrames),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6),
 });
+const providerOutputSchema=makeProviderOutputSchema(PDV_OPENAI_MAX_FRAMES);
+const continuousOutputSchema=makeProviderOutputSchema(PDV_CONTINUOUS_MAX_FRAMES);
+export const PDV_CONTINUOUS_PASSAGE_PROMPT="Modo passagem contínua: considere mercadorias visíveis em movimento DENTRO da zona autorizada, inclusive na mão durante a apresentação e antes do ensacamento, mesmo que nunca permaneçam sobre o balcão. Percorra os quadros cronologicamente, observe entrada, apresentação, saída/ensacamento e eventual devolução. Conte cada produto físico distinto UMA vez, inclusive quando os produtos passam um de cada vez; não confunda o máximo simultâneo com o acumulado. Use um trackId estável, não abra novo ID porque mudou a posição, a mão, a aparência ou o produto reapareceu. Cite os quadros específicos em que aquele objeto é identificável e em que a movimentação é sustentada; não cite quadros genéricos de presença de pessoas. Dois produtos iguais simultaneamente são distintos apenas se a imagem permitir distingui-los. Não presuma que todo movimento de mão ou sacola contém mercadoria, não deduza unidades de embalagem fechada, não conte novamente o produto devolvido ou movimentado. Se houver dúvida de identidade, saída da máscara, oclusão ou falta de cobertura, declare incerteza; não complete uma contagem por expectativa. Preserve counterSnapshots como conferência simultânea separada.";
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 /** Select at most 24 real frames spread over elapsed time, not array positions.
  * Keep both endpoints and monotonic original indices. Never interpolate images
@@ -94,11 +98,12 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  const checked=pdvTemporalSequenceSchema.safeParse(raw);
  if(!checked.success)throw new Error("pdv_temporal_sequence_invalid");
  const sequence=checked.data;
- const timeout=options.timeoutMs??60000,tokens=options.maxOutputTokens??2048;
+ const continuous=options.continuousPassage===true;
+ const timeout=options.timeoutMs??60000,tokens=options.maxOutputTokens??(continuous?4096:2048);
  if(!Number.isInteger(timeout)||timeout<1||timeout>90000||!Number.isInteger(tokens)||tokens<256||tokens>8192)throw new Error("pdv_temporal_budget_invalid");
  if(images.length!==sequence.frames.length||images.length>64||new Set(images.map(i=>i.evidenceId)).size!==images.length)throw new Error("pdv_temporal_images_invalid");
  const byId=new Map(images.map(i=>[i.evidenceId,i.dataUrl]));let bytes=0;
- const sampled=selectPdvVisionFrameIndices(sequence.frames.length,PDV_OPENAI_MAX_FRAMES,
+ const sampled=continuous?sequence.frames:selectPdvVisionFrameIndices(sequence.frames.length,PDV_OPENAI_MAX_FRAMES,
    sequence.frames.map(frame=>frame.offsetMs)).map(index=>sequence.frames[index]!);
  const sampledIds=new Set(sampled.map(frame=>frame.evidenceId));
  const frameNumbers=new Map(sampled.map((frame,i)=>[frame.evidenceId,i+1]));
@@ -109,7 +114,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
   const data=Buffer.from(url.slice(url.indexOf(",")+1),"base64");bytes+=data.length;
   const jpeg=data[0]===255&&data[1]===216&&data[2]===255,png=data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
   if(data.length<8||data.length>256*1024||bytes>8*1024*1024||(!jpeg&&!png))throw new Error("pdv_temporal_images_invalid");
-  if(sampledIds.has(frame.evidenceId))content.push({type:"text",text:JSON.stringify({evidenceId:frame.evidenceId,frameNumber:frameNumbers.get(frame.evidenceId),sequence:frame.sequence,offsetMs:frame.offsetMs})},{type:"image_url",image_url:{url,detail:"low"}});
+  if(sampledIds.has(frame.evidenceId))content.push({type:"text",text:JSON.stringify({evidenceId:frame.evidenceId,frameNumber:frameNumbers.get(frame.evidenceId),sequence:frame.sequence,offsetMs:frame.offsetMs})},{type:"image_url",image_url:{url,detail:continuous?"high":"low"}});
  }
  const key=options.apiKey??process.env.OPENAI_API_KEY;
  if(!options.client&&!key?.trim())throw new Error("pdv_temporal_provider_unavailable");
@@ -117,7 +122,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
  const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let usage:PdvTemporalUsage={status:"unknown",provider:"openai",model:PDV_OPENAI_VISION_MODEL,responseId:null,inputTokens:null,cachedInputTokens:null,outputTokens:null,latencyMs:0,providerCalls:1,estimatedCostUsd:null};
  try{
-  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
+  const response=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:continuous?"low":"none",max_completion_tokens:tokens,stream:false,response_format:zodResponseFormat(continuous?continuousOutputSchema:providerOutputSchema,"pdv_temporal_observations"),messages:[{role:"system",content:PDV_COUNTER_PROMPT+(continuous?"\n\n"+PDV_CONTINUOUS_PASSAGE_PROMPT:"")+(options.sharedCounter?" Nesta sessão, as duas superfícies autorizadas pertencem à mesma área de conferência compartilhada. Acompanhe o mesmo produto quando ele atravessar de um balcão para o outro, sem contá-lo duas vezes. Não atribua a compra a uma pessoa nem conte produtos deixados no balcão por outra atividade quando houver indício disso. Em caso de dúvida, declare incerteza.":"")},{role:"user",content:[{type:"text",text:JSON.stringify({coverage:sequence.coverage,clockStatus:sequence.clock.status,sampledFrames:sampled.length,totalSourceFrames:sequence.frames.length,frameSampleOnly:true,sessionStartedAt:sequence.startedAt,sessionEndedAt:sequence.endedAt})},...content]}]},{signal:controller.signal,timeout,maxRetries:0});
   const u=response.usage;
   const known=!!u&&finite(u.prompt_tokens)&&Number.isInteger(u.prompt_tokens)&&finite(u.completion_tokens)&&Number.isInteger(u.completion_tokens);
   const cached=u?.prompt_tokens_details?.cached_tokens;
@@ -125,7 +130,7 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
   const choice=response.choices[0];
   if(choice?.finish_reason!=="stop"||!choice.message.content||choice.message.content.length>256*1024)return {status:"inconclusive" as const,result:null,reason:"incomplete_response" as const,usage};
   let parsed:unknown;try{parsed=JSON.parse(choice.message.content);}catch{return {status:"inconclusive" as const,result:null,reason:"invalid_response" as const,usage};}
-  const wire=providerOutputSchema.safeParse(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?{counterSnapshots:[],excludedObjects:[],...parsed}:parsed);
+  const wire=(continuous?continuousOutputSchema:providerOutputSchema).safeParse(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?{counterSnapshots:[],excludedObjects:[],...parsed}:parsed);
   if(!wire.success)return {status:"inconclusive" as const,result:null,reason:"invalid_response" as const,usage};
   const order=new Map(sampled.map((frame,i)=>[frame.evidenceId,i]));
   const resolve=(ref:string)=>/^[1-9][0-9]?$/.test(ref)?sampled[Number(ref)-1]?.evidenceId:order.has(ref)?ref:undefined;
