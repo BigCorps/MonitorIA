@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type OpenAI from "openai";
-import {analyzePdvTemporalSequence,PDV_OPENAI_VISION_MODEL,PDV_COUNTER_PROMPT_VERSION,PDV_COUNTER_PROMPT,selectPdvVisionFrameIndices,estimatePdvOpenAiCostUsd} from "../src/vision/pdv-temporal-provider";
+import {analyzePdvTemporalSequence,PDV_OPENAI_VISION_MODEL,PDV_COUNTER_PROMPT_VERSION,PDV_COUNTER_PROMPT,selectPdvVisionFrameIndices,selectContinuousEvidenceIndices,estimatePdvOpenAiCostUsd} from "../src/vision/pdv-temporal-provider";
 const id="00000000-0000-4000-8000-000000000001",second="00000000-0000-4000-8000-000000000002";
 const sequence={version:1,organizationId:id,cameraId:id,sessionId:id,zoneId:id,branchId:"37766",terminalId:"8CFE728B0857",startedAt:"2026-10-28T12:00:00Z",endedAt:"2026-10-28T12:00:00.500Z",clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:500},frames:[{evidenceId:id,sequence:0,offsetMs:0},{evidenceId:second,sequence:1,offsetMs:500}]};
 const image="data:image/jpeg;base64,"+Buffer.from([255,216,255,224,0,2,255,217]).toString("base64");
@@ -117,7 +117,7 @@ test("excluded personal objects use sampled evidence and low confidence or forei
 test("opt-in continuous checkout sends all 64 chronological frames, including late evidence",async()=>{
  const frames=Array.from({length:64},(_,i)=>({evidenceId:`00000000-0000-4000-8000-${String(i+1).padStart(12,"0")}`,sequence:i,offsetMs:i*100}));
  const clip={...sequence,endedAt:"2026-10-28T12:00:06.400Z",coverage:{sessionComplete:false,maximumGapMs:100},frames};
- const inputs=frames.map(f=>({evidenceId:f.evidenceId,dataUrl:image}));
+ const inputs=frames.map((f,i)=>({evidenceId:f.evidenceId,dataUrl:"data:image/jpeg;base64,"+Buffer.from([255,216,255,224,0,i,255,217]).toString("base64")}));
  let calls=0,body:any;
  const result=await analyzePdvTemporalSequence(clip,inputs,{continuousPassage:true,client:client(async request=>{
   calls++;body=request;return response({version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"last-product",probableClass:"packaged_item",confidence:.95,movements:[{movement:"presented",confidence:.92,evidenceIds:["63","64"]}]}],counterSnapshots:[{frameNumber:63,visibleItems:1,confidence:.95},{frameNumber:64,visibleItems:1,confidence:.95}]});
@@ -131,4 +131,10 @@ test("opt-in continuous checkout sends all 64 chronological frames, including la
  assert.equal(result.status,"completed");
  assert.deepEqual(result.result?.tracks[0]?.movements[0]?.evidenceIds,[frames[62]!.evidenceId,frames[63]!.evidenceId]);
  assert.deepEqual(result.result?.counterSnapshots?.map(s=>s.evidenceId),[frames[62]!.evidenceId,frames[63]!.evidenceId]);
+});
+
+test("continuous selection removes only identical consecutive interiors, retains brief products and real gaps",()=>{
+ assert.deepEqual(selectContinuousEvidenceIndices(["empty","empty","empty","item","empty","empty","empty","other","other","other"]),[0,2,3,4,6,7,9]);
+ assert.deepEqual(selectContinuousEvidenceIndices(["same","same","same","same"]),[0,3]);
+ assert.deepEqual(selectContinuousEvidenceIndices(["A","B","A","B"]),[0,1,2,3]);
 });
