@@ -23,13 +23,19 @@ export function countProbablePdvItems(
   // two sale units. This may undercount simultaneous objects in one frame:
   // flag it as limited and leave the receipt and raw AI tracks untouched.
   const candidates:Array<ReadonlySet<string>>=[];
+  const candidateIndex=new Map<string,number>();
+  const qualifyingEvidence=new Map<string,ReadonlySet<string>>();
   let uncertainTracks=0;
   for(const t of o.tracks){
     const known=t.probableClass!==null&&t.probableClass!=="unknown"&&t.probableClass!=="other_object";
     const seen=t.movements.some(m=>(m.movement==="on_counter"||m.movement==="presented"||m.movement==="bagged")&&m.confidence>=0.5);
-    if(known&&seen&&t.confidence>=0.6)
+    if(known&&seen&&t.confidence>=0.6){
+      candidateIndex.set(t.trackId,candidates.length);
+      qualifyingEvidence.set(t.trackId,new Set(t.movements.filter(m=>
+        (m.movement==="on_counter"||m.movement==="presented"||m.movement==="bagged")&&m.confidence>=0.5
+      ).flatMap(m=>m.evidenceIds)));
       candidates.push(new Set(t.movements.flatMap(m=>m.evidenceIds)));
-    else uncertainTracks++;
+    }else uncertainTracks++;
   }
   const parents=candidates.map((_,i)=>i);
   const root=(index:number):number=>{
@@ -47,7 +53,27 @@ export function countProbablePdvItems(
       else parents[root(i)]=root(first);
     }
   }
-  const possibleItems=new Set(candidates.map((_,i)=>root(i))).size;
+  // Preserve the legacy deduplication for every observation without explicit
+  // corroboration. For an attended checkout, a validated group can establish
+  // that several tracks in ONE overlap component are different physical
+  // objects. Use only the largest witnessed group in that component; never
+  // add overlapping groups or substitute the independent snapshot count.
+  const componentCounts=new Map<number,number>();
+  for(let i=0;i<candidates.length;i++)componentCounts.set(root(i),1);
+  if(o.sessionActivity==="checkout")for(const group of o.distinctTrackGroups??[]){
+    const [a,b]=group.evidenceIds;
+    if(group.confidence<0.85||!a||!b||a===b||
+       new Set(group.trackIds).size!==group.trackIds.length)continue;
+    const indices=group.trackIds.map(id=>candidateIndex.get(id));
+    if(indices.some(i=>i===undefined)||!group.trackIds.every(id=>{
+      const refs=qualifyingEvidence.get(id);
+      return refs?.has(a)&&refs.has(b);
+    }))continue;
+    const component=root(indices[0]!);
+    if(!indices.every(i=>root(i!)===component))continue;
+    componentCounts.set(component,Math.max(componentCounts.get(component)??1,group.trackIds.length));
+  }
+  const possibleItems=[...componentCounts.values()].reduce((sum,count)=>sum+count,0);
   const overlappingTracks=candidates.length-possibleItems;
   uncertainTracks+=overlappingTracks;
   const limited=!coverage?.sessionComplete||coverage.maximumGapMs>500||
