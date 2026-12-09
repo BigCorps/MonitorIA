@@ -33,3 +33,11 @@ test("backend recovery keeps existing authorization, storage quotas, session IDs
  assert.doesNotMatch(source,/analyzePdvTemporalSequence\(/);
  assert.match(readFileSync("src/pdv-legal/sale-clip-reconciliation.ts","utf8"),/completeRecoveredPdvEvidence\(admin,row as ReadyRecoveryRow\)/);
 });
+
+test("recovered local sale preserves version 2 identity, timing and partial coverage",()=>{
+ const row={id:"11111111-1111-4111-8111-111111111111",organization_id:"22222222-2222-4222-8222-222222222222",camera_id:"33333333-3333-4333-8333-333333333333",zone_id:"44444444-4444-4444-8444-444444444444",local_module_id:"55555555-5555-4555-8555-555555555555",sale_id:"16082",branch_code:"1",terminal_id:"2",requested_start_at:"2026-12-09T13:00:00Z",requested_end_at:"2026-12-09T13:00:08Z"} as ReadyRecoveryRow;
+ const seq=recoveredSequence(row,[{offsetMs:1000,bytes:Buffer.from("frame-one")},{offsetMs:2000,bytes:Buffer.from("frame-two")}]);
+ assert.equal(seq.version,2);assert.deepEqual(seq.localReceipt,{provider:"syndata",moduleId:row.local_module_id,saleId:"16082"});
+ assert.equal(seq.terminalId,"2");assert.equal(seq.coverage.sessionComplete,false);
+ assert.throws(()=>recoveredSequence({...row,sale_id:undefined},[{offsetMs:1000,bytes:Buffer.from("frame-one")},{offsetMs:2000,bytes:Buffer.from("frame-two")}]));
+});
