@@ -21,7 +21,8 @@ as $$
   join public.camera_profiles np on np.organization_id=p_org
    and np.camera_id=p_camera and np.is_active
   join public.camera_zones nz on nz.camera_profile_id=np.id
-   and nz.organization_id=p_org and nz.zone_type='service' and nz.name=oz.name
+   and nz.organization_id=p_org and nz.zone_type='service'
+   and ((op.is_active and nz.id=oz.id) or (not op.is_active and nz.name=oz.name))
   where oz.id=p_anchor and oz.organization_id=p_org and oz.zone_type='service'
  )
  select c.zone_id,c.profile_id,c.polygon from candidates c
@@ -32,7 +33,7 @@ grant execute on function public.pdv_active_local_zone(uuid,uuid,uuid) to servic
 
 create function public.pdv_freeze_local_clip_zone() returns trigger
 language plpgsql security invoker set search_path='' as $$
-declare resolved uuid;
+declare resolved uuid; frozen uuid; version_count integer;
 begin
  if tg_op='UPDATE' then
   if old.local_module_id is not null or new.local_module_id is not null then
@@ -56,8 +57,15 @@ begin
     and m.enabled and not m.paused) then raise exception 'pdv_clip_binding_invalid';end if;
  select x.zone_id into resolved from public.pdv_active_local_zone(new.organization_id,new.camera_id,new.zone_id) x;
  if resolved is null then raise exception 'pdv_profile_zone_mapping_required';end if;
+ -- All parts of an already issued receipt preserve its first zone version.
+ select count(distinct cl.analysis_zone_id),min(cl.analysis_zone_id::text)::uuid into version_count,frozen
+ from public.pdv_sale_clips cl where cl.organization_id=new.organization_id
+ and cl.local_module_id=new.local_module_id and cl.camera_id=new.camera_id
+ and cl.agent_id=new.agent_id and cl.terminal_id=new.terminal_id
+ and cl.branch_code=new.branch_code and cl.sale_id=new.sale_id and cl.zone_id=new.zone_id;
+ if version_count>1 then raise exception 'pdv_clip_zone_version_conflict';end if;
  -- Caller cannot choose a different physical zone.
- new.analysis_zone_id:=resolved;
+ new.analysis_zone_id:=coalesce(frozen,resolved);
  return new;
 end $$;
 revoke all on function public.pdv_freeze_local_clip_zone() from public,anon,authenticated;
@@ -72,11 +80,25 @@ create trigger pdv_freeze_local_clip_zone_update before update of analysis_zone_
 create function public.pdv_guard_profile_continuity() returns trigger
 language plpgsql security invoker set search_path='' as $$
 begin
+ -- Old application builds cannot activate a different bound profile during
+ -- deployment. Only the version-aware activation RPC may do so.
+ if current_setting('monitoria.pdv_versioned_activation',true) is distinct from 'on' and exists(
+  select 1 from public.agent_pdv_terminals t join public.agent_pdv_modules m on m.id=t.module_id
+  join public.camera_zones z on z.id=t.zone_id and z.organization_id=m.organization_id
+  join public.camera_profiles p on p.id=z.camera_profile_id and p.camera_id=t.camera_id and p.organization_id=m.organization_id
+  where m.organization_id=new.organization_id and t.camera_id=new.camera_id and not p.is_active
+ ) then raise exception 'pdv_profile_versioned_activation_required';end if;
  if exists(select 1 from public.agent_pdv_terminals t
   join public.agent_pdv_modules m on m.id=t.module_id
   where m.organization_id=new.organization_id and t.camera_id=new.camera_id
   and not exists(select 1 from public.pdv_active_local_zone(m.organization_id,t.camera_id,t.zone_id)))
  then raise exception 'pdv_profile_zone_mapping_required';end if;
+ if exists(select 1 from public.agent_pdv_terminals t
+  join public.agent_pdv_modules m on m.id=t.module_id
+  cross join lateral public.pdv_active_local_zone(m.organization_id,t.camera_id,t.zone_id) x
+  where m.organization_id=new.organization_id and t.camera_id=new.camera_id
+  group by x.zone_id having count(*)>1)
+ then raise exception 'pdv_profile_zone_mapping_ambiguous';end if;
  if exists(select 1 from public.pdv_legal_camera_bindings b
   join public.camera_zones z on z.id=b.zone_id and z.organization_id=b.organization_id
   join public.camera_profiles p on p.id=z.camera_profile_id
@@ -90,3 +112,17 @@ create constraint trigger pdv_guard_profile_continuity
  after update on public.camera_profiles deferrable initially deferred
  for each row when(old.is_active is distinct from new.is_active)
  execute function public.pdv_guard_profile_continuity();
+
+-- Version-aware server action validates the proposed polygon before invoking
+-- this service-role-only wrapper. The existing activation remains atomic and
+-- retains all existing profile/operational-access logic.
+create function public.activate_camera_profile_with_pdv_versions(p_organization_id uuid,p_profile_id uuid,p_reviewed_by uuid)
+returns table(camera_id uuid,active_profile_id uuid,active_version integer)
+language plpgsql security invoker set search_path='' as $$
+begin
+ perform set_config('monitoria.pdv_versioned_activation','on',true);
+ return query select a.camera_id,a.active_profile_id,a.active_version
+ from public.activate_camera_profile(p_organization_id,p_profile_id,p_reviewed_by) a;
+end $$;
+revoke all on function public.activate_camera_profile_with_pdv_versions(uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.activate_camera_profile_with_pdv_versions(uuid,uuid,uuid) to service_role;
