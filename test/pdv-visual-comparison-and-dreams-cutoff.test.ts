@@ -128,3 +128,25 @@ test("Dreams Food noon cutoff is service-only and applied before customer sales 
  assert.match(code,/\.gte\("received_at",effectiveFrom\)/);
  assert.match(code,/if\(visibleFrom\)query=query\.gte\("opened_at",visibleFrom\)/);
 });
+
+test("attended supermarket counts a corroborated group, not duplicate tracks or independent snapshots",()=>{
+ const track=(trackId:string,ids=[uuid1,uuid2],probableClass="packaged_item",confidence=.92)=>({trackId,probableClass,confidence,movements:[{movement:"presented",confidence:.88,evidenceIds:ids}]});
+ const coverage={sessionComplete:false,maximumGapMs:1500};
+ const base={version:1,sessionActivity:"checkout",uncertainties:[],tracks:[track("a"),track("b"),track("c"),track("d",[uuid3,uuid4]),track("duplicate-a"),track("phone",[uuid1,uuid2],"other_object")]};
+ const group={trackIds:["a","b","c"],evidenceIds:[uuid1,uuid2],confidence:.95};
+ assert.equal(countProbablePdvItems(base,coverage)?.possibleItems,2);
+ assert.deepEqual(countProbablePdvItems({...base,distinctTrackGroups:[group]},coverage),{possibleItems:4,uncertainTracks:2,limited:true});
+ const overlapping={trackIds:["b","c","duplicate-a"],evidenceIds:[uuid1,uuid2],confidence:.95};
+ assert.equal(countProbablePdvItems({...base,distinctTrackGroups:[group,overlapping]},coverage)?.possibleItems,4);
+ for(const invalid of [
+  {...group,trackIds:["a","a","b"]},
+  {...group,trackIds:["a","b","phone"]},
+  {...group,trackIds:["a","b","d"]},
+  {...group,evidenceIds:[uuid1,uuid1]},
+  {...group,evidenceIds:[uuid1,uuid5]},
+  {...group,confidence:.84},
+ ])assert.equal(countProbablePdvItems({...base,distinctTrackGroups:[invalid]},coverage)?.possibleItems,2);
+ assert.equal(countProbablePdvItems({...base,sessionActivity:"uncertain",distinctTrackGroups:[group]},coverage)?.possibleItems,2);
+ const snapshot={...base,counterSnapshots:[{evidenceId:uuid1,visibleItems:9,confidence:.95},{evidenceId:uuid2,visibleItems:9,confidence:.95}]};
+ assert.equal(countProbablePdvItems(snapshot,coverage)?.possibleItems,2);
+});
