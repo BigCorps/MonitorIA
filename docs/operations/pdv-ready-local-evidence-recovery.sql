@@ -31,24 +31,7 @@ begin
         cl.status='ready' and not cl.visual_submitted
         and cl.ready_at<=clock_timestamp()-interval '2 minutes'
         and cl.next_attempt_at>clock_timestamp()
-        and cl.content_sha256 ~ '^[a-f0-9]{64}
-    and m.organization_id=p_org and m.agent_id=cl.agent_id and m.enabled and not m.paused and m.activated_at is not null
-    and m.provider='syndata' and p_sequence->'localReceipt'->>'provider'=m.provider
-    and p_sequence->'localReceipt'->>'moduleId'=m.id::text and p_sequence->'localReceipt'->>'saleId'=cl.sale_id
-    and p_sequence->>'branchId'=cl.branch_code and p_sequence->>'terminalId'=cl.terminal_id and p_sequence->>'zoneId'=cl.zone_id::text
-    and (p_sequence->>'startedAt')::timestamptz=cl.requested_start_at and (p_sequence->>'endedAt')::timestamptz=cl.requested_end_at
-    and (m.sales_visible_from is null or r.sale_received_at>=m.sales_visible_from)) then return false;end if;
- elsif p_sequence->>'version'='1' and not (p_sequence ? 'localReceipt') then
- if not exists(select 1 from public.cameras c join public.pdv_legal_camera_bindings b on b.camera_id=c.id and b.organization_id=c.organization_id
-  where c.id=p_camera and c.organization_id=p_org and b.status='draft' and b.branch_code=p_sequence->>'branchId' and b.terminal_id=p_sequence->>'terminalId' and b.zone_id::text=p_sequence->>'zoneId') then return false;end if;
- else return false; end if;
- select digest into existing from public.pdv_temporal_sessions where organization_id=p_org and session_id=p_session;
- if found then return existing=p_digest;end if;
- update public.pdv_temporal_sessions set state='exhausted',lease_token=null,leased_until=null,updated_at=clock_timestamp() where organization_id=p_org and state in ('pending','leased') and expires_at<=clock_timestamp();
- if (select count(*) from public.pdv_temporal_sessions where organization_id=p_org and state in ('pending','leased'))>=100 then return false;end if;
- insert into public.pdv_temporal_sessions(organization_id,session_id,camera_id,digest,sequence,frames) values(p_org,p_session,p_camera,p_digest,p_sequence,p_frames);return true;
-end $function$
- and cl.byte_size>0
+        and cl.content_sha256 ~ '^[a-f0-9]{64}$' and cl.byte_size>0
         and exists(select 1 from public.billing_accounts ba
           where ba.organization_id=p_org
           and ba.metadata->'pdvCountingProfile'->>'mode'='continuous_passage_v1'
