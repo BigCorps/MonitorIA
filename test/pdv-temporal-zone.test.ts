@@ -82,3 +82,27 @@ test("local counter crop magnifies the authorized region without leaking outside
  assert.deepEqual([...cropped.data.subarray(-3)],[0,0,0]);
  assert.ok(cropped.data[0]!>200);
 });
+
+test("native focused checkout preserves fine source pixels and exact mask before integer zoom",async()=>{
+ const width=1600,height=1000;
+ const raw=Buffer.alloc(width*height*3);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const p=(y*width+x)*3;
+  // Outside the checkout bounding box: a distinctive foreign color.
+  if(x<400||x>=560||y<250||y>=450){raw[p+1]=255;continue;}
+  raw[p]=(x+y)%2===0?255:0;raw[p+2]=(x+y)%2===0?0:255;
+ }
+ const input=await sharp(raw,{raw:{width,height,channels:3}}).png().toBuffer();
+ const triangle=parseTemporalZone(id(1),id(2),[{x:.25,y:.25},{x:.35,y:.25},{x:.25,y:.45}]);
+ const focused=await maskTemporalZoneImage(input,triangle,undefined,96*1024,true,true);
+ const image=await sharp(focused).raw().toBuffer({resolveWithObject:true});
+ assert.equal(image.info.width,480);assert.equal(image.info.height,600);
+ assert.ok(focused.length<=96*1024);
+ // Distinct adjacent native pixels survive; no artificial detail generation.
+ assert.deepEqual([...image.data.subarray(0,3)],[255,0,0]);
+ assert.deepEqual([...image.data.subarray(9,12)],[0,0,255]);
+ assert.deepEqual([...image.data.subarray(-3)],[0,0,0]);
+ for(let i=1;i<image.data.length;i+=3)assert.equal(image.data[i],0);
+ await assert.rejects(maskTemporalZoneImage(input,{...triangle,context:{...triangle.context,polygonHash:"f".repeat(64)}},undefined,96*1024,true,true));
+ await assert.rejects(maskTemporalZoneImage(input,triangle,AbortSignal.abort(),96*1024,true,true));
+});
