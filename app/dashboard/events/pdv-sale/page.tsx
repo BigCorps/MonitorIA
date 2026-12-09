@@ -76,7 +76,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
    .order("line_position",{ascending:true}).limit(251),
   loadPdvSaleVisualEvidence({organizationId:org.id,sales:sale.localReceipt?[sale]:snapshot.sales}),
-  sale.localReceipt?Promise.resolve({previous:null,next:null}):loadAdjacentPdvSales({organizationId:org.id,current:sale}),
+  loadAdjacentPdvSales({organizationId:org.id,current:sale}),
  ]);
  const items=itemsResult.error||!itemsResult.data?null:itemsResult.data.slice(0,250);
  const truncated=Boolean(itemsResult.data&&itemsResult.data.length>250);
