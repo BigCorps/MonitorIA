@@ -39,7 +39,11 @@ export function parseLocalFiscalDetails(raw:unknown,base:{registeredUnits:string
   for(const i of d.items){const q=scaled(i.quantity),c=scaled(i.cancelledQuantity);if(c>q)return null;net+=q-c;cancelled+=c;}
   if(net!==scaled(base.registeredUnits)||cancelled!==scaled(base.cancelledUnits))return null;
  }
- if(d.payments){
+ if(d.version===2&&d.payments){
+  if(new Set(d.payments.map(p=>p.lineId)).size!==d.payments.length)return null;
+  for(const p of d.payments)if(p.refundedAmount!==null&&scaled(p.refundedAmount)>scaled(p.amount))return null;
+ }
+ if(d.version===1&&d.payments){
   if(base.totalAmount===null||new Set(d.payments.map(p=>p.lineId)).size!==d.payments.length)return null;
   let net=0n;for(const p of d.payments){const a=scaled(p.amount),c=scaled(p.change);if(c>a)return null;net+=a-c;}
   if(net!==scaled(base.totalAmount))return null;
