@@ -9,6 +9,7 @@ import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 import {authorizeTemporalIngestion,parseTemporalSubmission,storeTemporalSubmission,admitTemporalSubmission,PDV_TEMPORAL_MAX_REQUEST_BYTES} from "@/src/pdv-legal/temporal-ingestion";
 import {runCurrentPdvTemporalSequence} from "@/src/pdv-legal/temporal-runtime";
 import {makeTemporalStorage} from "@/src/pdv-legal/temporal-storage";
+import {loadAdaptiveVideoBounds} from "@/src/pdv-legal/adaptive-video-profile";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=120;
@@ -121,6 +122,22 @@ export async function POST(request:NextRequest){
   if(local.error||!local.data||local.data.status!=="claimed"||local.data.claim_token!==claim||Date.parse(local.data.lease_expires_at??"")<=Date.now())return reply({error:"pdv_unavailable"},403);
  }
  if(!await authorizeTemporalIngestion(admin,parsed.sequence))return reply({error:"pdv_unavailable"},404);
+ // Only the explicitly enabled local MP4 path can defer Agent JPEG admission.
+ // Do not acknowledge a sequence that was not durably registered: the current
+ // Agent reports visualSubmitted=false but still acknowledges the uploaded video.
+ // Ready-media recovery then verifies the completion SHA and reserves the
+ // original request UUID. Existing reservations retain their original bytes.
+ if(parsed.sequence.version===2&&await loadAdaptiveVideoBounds(admin,parsed.sequence)){
+  try{
+   const s=parsed.sequence;
+   const [prior,reservation]=await Promise.all([
+    admin.from("pdv_temporal_sessions").select("session_id").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).abortSignal(AbortSignal.timeout(3000)).maybeSingle(),
+    admin.from("pdv_temporal_upload_reservations").select("session_id").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).abortSignal(AbortSignal.timeout(3000)).maybeSingle()
+   ]);
+   if(!prior.error&&!prior.data&&!reservation.error&&!reservation.data)
+    return reply({ok:false,error:"server_sampling_required"},409);
+  }catch{/* Ordinary authenticated admission remains the fallback. */}
+ }
  try{
   const rpc=async(name:string,args:Record<string,unknown>)=>{const r=await admin.rpc(name,args).abortSignal(AbortSignal.timeout(5000));return {data:r.data,error:r.error};};
   const storage=makeTemporalStorage(rpc,agent.organizationId);
