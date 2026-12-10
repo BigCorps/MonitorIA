@@ -5,7 +5,7 @@ const uuid=/^[a-f0-9-]{36}$/i;
 /** A bounded opt-in repair of missing visual submission, not reanalysis of
  * existing sessions. New evidence uses the same clip identity, quota and mask. */
 export async function recoverLocalPdvEvidence(){
- if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off"};
+ if((process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"&&process.env.MONITORIA_PDV_WEBHOOK_V1_ENABLED!=="true")||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off"};
  const db=createAdminClient(),now=new Date().toISOString();
  const started=Date.now();let attempted=0,recovered=0;
  try{
