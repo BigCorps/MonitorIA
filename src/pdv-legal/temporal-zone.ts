@@ -190,6 +190,15 @@ export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signa
       .png({compressionLevel:6}).toBuffer();
     if(signal?.aborted)throw new Error("pdv_temporal_zone_deadline");
     if(corrected.length<=maxOutputBytes)return corrected;
+    // Expanded rectangular context contains more visual information. Try an
+    // indexed PNG of the ALREADY masked image before discarding spatial detail.
+    // The original crop, privacy mask and ordinary/second count stay untouched.
+    if(useAttendedContext&&expanded){
+     const indexed=await sharp(corrected,{limitInputPixels:4194304,failOn:"warning"})
+      .png({palette:true,colours:256,dither:0,effort:3,compressionLevel:6}).toBuffer();
+     if(signal?.aborted)throw new Error("pdv_temporal_zone_deadline");
+     if(indexed.length<=maxOutputBytes)return indexed;
+    }
     continue;
    }
    if(focus&&width===0){
