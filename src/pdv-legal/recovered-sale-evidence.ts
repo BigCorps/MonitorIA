@@ -4,6 +4,7 @@ import sharp from "sharp";
 import {readObject,type UploadedClipRow} from "./uploaded-clip-recovery";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
 import {extractRecoveredVideoFrames} from "./recovered-video-frames";
+import {loadAdaptiveVideoBounds} from "./adaptive-video-profile";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {authorizeTemporalIngestion,parseTemporalSubmission,admitTemporalSubmission,storeTemporalSubmission} from "./temporal-ingestion";
 import {makeTemporalStorage} from "./temporal-storage";
@@ -70,7 +71,14 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
   if(!data||data.length!==Number(row.byte_size))return false;
   const verified=inspectPdvUploadedVideo(data,duration/1000);
   if(!verified||verified.contentSha256!==row.content_sha256)return false;
-  const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24);
+  const bounds=row.local_module_id&&row.sale_id?await loadAdaptiveVideoBounds(db,{
+   organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,
+   terminalId:row.terminal_id,startedAt:row.requested_start_at,endedAt:row.requested_end_at,
+   localReceipt:{provider:"syndata",moduleId:row.local_module_id,saleId:row.sale_id}
+  }):null;
+  // Ready MP4 already matched the completion SHA; only then sample the actual
+  // video. Existing reservations/sessions are never rewritten.
+  const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24,bounds??undefined);
   const sequence=recoveredSequence(row,frames);
   if(!await authorizeTemporalIngestion(db,sequence))return false;
   if(!row.preview_sha256){
