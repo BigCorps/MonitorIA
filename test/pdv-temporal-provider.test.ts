@@ -221,3 +221,18 @@ test("continuous appearance evidence is an explicitly separate estimate with act
  })});
  assert.equal(legacy.result?.possibleProductSnapshots,undefined);
 });
+
+test("unpackaged merchandise is supported only in the attended provider contract",async()=>{
+ const observed={version:1,sessionActivity:"checkout",uncertainties:[],tracks:[{trackId:"cup",probableClass:"other_merchandise",confidence:.91,movements:[{movement:"presented",confidence:.9,evidenceIds:["1","2"]}]}]};
+ const result=await analyzePdvTemporalSequence(sequence,images,{continuousPassage:true,client:client(async body=>{
+  assert.match(body.messages[0].content,/other_merchandise/);
+  assert.match(JSON.stringify(body.response_format.json_schema.schema),/other_merchandise/);
+  return response(observed);
+ })});
+ assert.equal(result.status,"completed");assert.equal(result.result?.tracks[0]?.probableClass,"other_merchandise");
+ const legacy=await analyzePdvTemporalSequence(sequence,images,{client:client(async body=>{
+  assert.doesNotMatch(JSON.stringify(body.response_format.json_schema.schema),/other_merchandise/);
+  return response(observed);
+ })});
+ assert.equal(legacy.status,"inconclusive");
+});
