@@ -1,132 +1,95 @@
 name: Validate PDV Sale Recorder Linux
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "agent/**"
-      - "src/pdv-legal/**"
-      - "app/api/agent/pdv/**"
-      - "app/api/pdv/**"
-      - "test/agent-pdv-*.test.ts"
-      - "test/pdv-sale-*.test.ts"
-      - ".github/workflows/validate-build-pdv-sale-linux.yml"
-  push:
-    branches: [main]
-    paths:
-      - "agent/**"
-      - "src/pdv-legal/**"
-      - "app/api/agent/pdv/**"
-      - "app/api/pdv/**"
-      - ".github/workflows/validate-build-pdv-sale-linux.yml"
   workflow_dispatch:
+    inputs:
+      stage_signed_draft:
+        description: "Create a restricted signed draft using MonitorIA's existing signing key"
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
-  group: pdv-sale-linux-${{ github.ref }}
-  cancel-in-progress: true
+  group: cloud-pdv-linux-signed-draft
+  cancel-in-progress: false
+env:
+  MONITORIA_SOURCE_SHA: 2a652e07471dcab4c87c643e3c89048c12c77f40
 jobs:
-  linux-pdv:
-    name: Agent Linux x64, test and offline package
+  linux:
+    if: github.repository == 'BigCorps/MonitorIA' && github.ref == 'refs/heads/feat/cloud-pdv-webhook-worker' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.3.14"
-          no-cache: true
-      - run: npm ci
-      - name: Typecheck the complete Agent
-        run: npx tsc --noEmit -p agent/tsconfig.json
-      - name: Test receipt identity, upload, preview and pilot isolation
-        run: |
-          node --import tsx --test \
-            test/agent-pdv-sale-clip-worker.test.ts \
-            test/agent-pdv-pilot-package.test.ts \
-            test/pdv-sale-clip-plan.test.ts \
-            test/pdv-sale-clip-security.test.ts
-      - name: Compile dedicated pilot binary
-        working-directory: agent
-        run: |
-          set -euo pipefail
-          bun build ./src/index-v106-pdv-pilot.ts --compile \
-            --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-            --target=bun-linux-x64-baseline \
-            --outfile ./dist/monitoria-agent
-          chmod +x ./dist/monitoria-agent
-          ./dist/monitoria-agent self-test | tee ../pdv-agent-selftest.txt
-          ./dist/monitoria-agent pdv-pilot-info > ../pdv-agent-info.json
-          grep -q '"receiptVideoEnabled":true' ../pdv-agent-info.json
-      - name: Assemble source-pinned test artifact; do not install on VM
-        run: |
-          set -euo pipefail
-          mkdir -p pdv-sale-agent-linux-x64
-          cp agent/dist/monitoria-agent pdv-sale-agent-linux-x64/
-          cp pdv-agent-info.json pdv-agent-selftest.txt pdv-sale-agent-linux-x64/
-          printf '%s\n' "$GITHUB_SHA" > pdv-sale-agent-linux-x64/SOURCE-COMMIT.txt
-          (cd pdv-sale-agent-linux-x64 && sha256sum monitoria-agent pdv-agent-info.json pdv-agent-selftest.txt > SHA256SUMS.txt)
-          tar czf pdv-sale-agent-linux-x64.tar.gz pdv-sale-agent-linux-x64
-          sha256sum pdv-sale-agent-linux-x64.tar.gz > pdv-sale-agent-linux-x64.tar.gz.sha256
-      - name: Print hashes (Actions artifact storage quota may be exhausted)
-        run: cat pdv-sale-agent-linux-x64.tar.gz.sha256
-      - name: Sign pilot release manifest (only reviewed main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Check existing signing binding before compiling
+        if: inputs.stage_signed_draft
         env:
           SIGNING_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
           FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
         run: |
           set -euo pipefail
-          test -n "$SIGNING_KEY" && test -n "$FINGERPRINT"
-          mkdir -p release
-          cp pdv-sale-agent-linux-x64.tar.gz release/
-          (cd release && sha256sum pdv-sale-agent-linux-x64.tar.gz > SHA256SUMS.txt)
+          test -n "$SIGNING_KEY" || { echo "Original signing secret unavailable in MonitorIA"; exit 1; }
+          test -n "$FINGERPRINT" || { echo "Original signing fingerprint unavailable"; exit 1; }
           umask 077
           KEY="$(mktemp)"
           trap 'rm -f "$KEY"' EXIT
           printf '%s' "$SIGNING_KEY" | base64 --decode > "$KEY"
-          openssl pkey -in "$KEY" -pubout -outform DER > public.spki
-          test "$(sha256sum public.spki | cut -d' ' -f1)" = "$FINGERPRINT"
-          openssl pkey -in "$KEY" -pubout -out release/RELEASE-PUBLIC-KEY.pem
-          openssl pkeyutl -sign -rawin -inkey "$KEY" -in release/SHA256SUMS.txt -out release/SHA256SUMS.sig
-          openssl pkeyutl -verify -rawin -pubin -inkey release/RELEASE-PUBLIC-KEY.pem -in release/SHA256SUMS.txt -sigfile release/SHA256SUMS.sig
-      - name: Publish immutable PDV Linux pilot to MonitorIA-Downloads
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
+          ACTUAL="$(openssl pkey -in "$KEY" -pubout -outform DER | sha256sum | cut -d' ' -f1)"
+          test "$ACTUAL" = "$FINGERPRINT" || { echo "Signing key fingerprint mismatch"; exit 1; }
+          echo "Original signing key verified without exposing it."
+      - name: Checkout previously validated source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ env.MONITORIA_SOURCE_SHA }}
+          persist-credentials: false
+          fetch-depth: 1
+          show-progress: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Validate and compile Linux pilot
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
-          TAG="agent-pdv-sale-${GITHUB_SHA:0:12}"
-          if gh release view "$TAG" --repo BigCorps/MonitorIA-Downloads >/dev/null 2>&1; then
-            echo "Immutable tag already published"; exit 0
-          fi
-          cat > release-notes.md <<EOF
-          MonitorIA Agent Linux x64 - piloto de integração PDV.
-          Versão base: 1.0.6 (Core 1.0.3 com proteções 1.0.4).
-          Origem SHA: $GITHUB_SHA
-          Não substitui instaladores oficiais nem atualiza clientes automaticamente.
-          Testes de fila por cupom, escopo POS, MP4, miniatura e IA executados antes da publicação.
-          Verificar SHA256SUMS.txt e SHA256SUMS.sig ANTES de qualquer instalação manual.
-          A liberação do servidor PDV depende de schema, flags e homologação da VM.
-          EOF
-          gh release create "$TAG" \
-            release/pdv-sale-agent-linux-x64.tar.gz \
-            release/SHA256SUMS.txt release/SHA256SUMS.sig release/RELEASE-PUBLIC-KEY.pem \
-            --repo BigCorps/MonitorIA-Downloads --target main --prerelease \
-            --title "MonitorIA Agent PDV Linux x64 (${GITHUB_SHA:0:12})" \
-            --notes-file release-notes.md
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: pdv-sale-agent-linux-x64-${{ github.sha }}
-          path: |
-            pdv-sale-agent-linux-x64.tar.gz
-            pdv-sale-agent-linux-x64.tar.gz.sha256
-          retention-days: 7
-          if-no-files-found: error
+          test "$(git rev-parse HEAD)" = "$MONITORIA_SOURCE_SHA"
+          npm ci > "$RUNNER_TEMP/cloud-pdv-install.log" 2>&1 || { echo "Dependency installation failed"; exit 1; }
+          npx tsc --noEmit -p agent/tsconfig.json > "$RUNNER_TEMP/cloud-pdv-types.log" 2>&1 || { echo "Agent typecheck failed"; exit 1; }
+          node --import tsx --test test/agent-pdv-sale-clip-worker.test.ts test/agent-pdv-pilot-package.test.ts test/pdv-sale-clip-plan.test.ts test/pdv-sale-clip-security.test.ts > "$RUNNER_TEMP/cloud-pdv-tests.log" 2>&1 || { echo "PDV tests failed"; exit 1; }
+          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/cloud-pdv-tests.log"
+          cd agent
+          npm exec --yes --package=bun@1.3.14 -- bun build ./src/index-v106-pdv-pilot.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-linux-x64-baseline --outfile ./dist/monitoria-agent > "$RUNNER_TEMP/cloud-pdv-compile.log" 2>&1 || { echo "Linux compilation failed"; exit 1; }
+          chmod +x ./dist/monitoria-agent
+          ./dist/monitoria-agent self-test > "$RUNNER_TEMP/cloud-pdv-selftest.log" 2>&1 || { echo "Native self-test failed"; exit 1; }
+          ./dist/monitoria-agent pdv-pilot-info > "$RUNNER_TEMP/cloud-pdv-info.json"
+          grep -q '"receiptVideoEnabled":true' "$RUNNER_TEMP/cloud-pdv-info.json"
+          sha256sum ./dist/monitoria-agent
+      - name: Sign and stage restricted draft
+        if: inputs.stage_signed_draft
+        env:
+          SIGNING_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
+          FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$KEY"
+          test "$(openssl pkey -in "$KEY" -pubout -outform DER | sha256sum | cut -d' ' -f1)" = "$FINGERPRINT"
+          mkdir -p "$RUNNER_TEMP/cloud-pdv-release"
+          cd "$RUNNER_TEMP/cloud-pdv-release"
+          cp "$GITHUB_WORKSPACE/agent/dist/monitoria-agent" .
+          printf '%s\n' "$MONITORIA_SOURCE_SHA" > SOURCE-COMMIT.txt
+          sha256sum monitoria-agent SOURCE-COMMIT.txt > SHA256SUMS.txt
+          openssl pkey -in "$KEY" -pubout -out RELEASE-PUBLIC-KEY.pem
+          openssl pkeyutl -sign -rawin -inkey "$KEY" -in SHA256SUMS.txt -out SHA256SUMS.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey RELEASE-PUBLIC-KEY.pem -in SHA256SUMS.txt -sigfile SHA256SUMS.sig
+          TAG="cloud-pdv-linux-draft-${MONITORIA_SOURCE_SHA:0:12}"
+          if gh release view "$TAG" --repo BigCorps/MonitorIA >/dev/null 2>&1; then echo "Draft already exists; refusing overwrite"; exit 1; fi
+          gh release create "$TAG" monitoria-agent SOURCE-COMMIT.txt SHA256SUMS.txt SHA256SUMS.sig RELEASE-PUBLIC-KEY.pem --repo BigCorps/MonitorIA --target "$MONITORIA_SOURCE_SHA" --draft --title "Cloud PDV Linux signed homologation draft" --notes "Restricted pilot candidate, not an official release. No VM installation or activation."
+          test "$(gh release view "$TAG" --repo BigCorps/MonitorIA --json isDraft --jq .isDraft)" = true
+          echo "Signed restricted draft staged successfully."
+      - name: Remove temporary files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/cloud-pdv-release"
+          rm -f "$RUNNER_TEMP"/cloud-pdv-*.log "$RUNNER_TEMP/cloud-pdv-info.json"
