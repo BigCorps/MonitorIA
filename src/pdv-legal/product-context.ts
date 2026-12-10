@@ -9,10 +9,10 @@ export const productKindLabels:Record<ProductKind,string>={mug:"caneca",cup:"cop
 export const storedProductHintSchema=z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),kind:productKindSchema,evidenceIds:z.array(z.string().uuid()).length(2),confidence:z.number().min(.85).max(1)}).strict();
 export type StoredProductHint=z.infer<typeof storedProductHintSchema>;
 const rules:readonly [ProductKind,RegExp][]=[
- ["home_textile",/^(MANTAS?|TOALHAS?|COLCHAS?|FRONHAS?|FLANELAS?|PANO DE PRATO|TAPETE DE BANHEIRO)\b/],
+ ["home_textile",/^(MANTAS?|COLCHAS?|FRONHAS?|FLANELAS?|PANO DE PRATO|TAPETE DE BANHEIRO|TOALHAS? (DE )?(BANHO|ROSTO))\b/],
  ["paper_roll_sheet",/^PAPEL (DE )?(PRESENTE|PAREDE)\b/],
  ["notebook",/^CADERNOS?\b/],
- ["writing_supply",/^(CANETINHAS?|CANETAS?|LAPIS DE COR)\b/],
+ ["writing_supply",/^(CANETINHAS?|CANETAS? (ESFEROGRAFICAS?|GEL|HIDROGRAFICAS?)|LAPIS DE COR)\b/],
  ["brush",/^ESCOVA(S)? (DE DENTE|SANITARIA|DE CABELO)\b/],
  ["ball",/^BOLA (DE )?(FUTEBOL|VOLEI|BASQUETE|TENIS)\b/],
  ["hanger",/^CABIDES?\b/],
