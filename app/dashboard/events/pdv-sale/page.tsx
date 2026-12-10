@@ -21,6 +21,8 @@ export const dynamic="force-dynamic";
 type SearchParams=Promise<Record<string,string|string[]|undefined>>;
 const scalar=(v:string|string[]|undefined)=>typeof v==="string"?v:"";
 const fmt=(v:string)=>formatMonitoringDateTime(v,"America/Sao_Paulo");
+const money=(v:string|number)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(v));
+const paymentLabel={cash:"Dinheiro",pix:"Pix",debit:"Cartão de débito",credit:"Cartão de crédito",other:"Outro",unknown:"Forma não identificada"} as const;
 const units=(v:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(v);
 
 function SaleNavigationBar({navigation}:{
@@ -220,13 +222,31 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </dl>
    </section>
 
+   {sale.localReceipt?<section className={styles.panel} aria-label="Pagamento">
+    <h2>Formas de pagamento</h2>
+    {sale.fiscalDetails?.payments?<div className={styles.itemList}>{sale.fiscalDetails.payments.map(p=><div className={styles.item} key={p.lineId}>
+     <strong>{p.method==="other"||p.method==="unknown"?p.label||paymentLabel[p.method]:paymentLabel[p.method]}</strong>
+     <span>{money(Number(p.amount)-Number(p.change))}</span>
+     {Number(p.change)>0?<small>Recebido: {money(p.amount)} · Troco: {money(p.change)}</small>:null}
+     {Number(p.discount)>0?<small>Desconto informado: {money(p.discount)}</small>:null}
+    </div>)}</div>:<p>Detalhes do pagamento ainda não disponíveis.</p>}
+    {sale.isReversed?<p>Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno.</p>:null}
+   </section>:null}
    <section className={styles.panel} aria-label="Itens do cupom">
     <h2>Itens informados pelo caixa</h2>
-    {sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
-     <div><dt>Quantidade informada pela Syndata</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
+    {sale.localReceipt&&sale.fiscalDetails?.items?<div className={styles.itemList}>
+      {sale.fiscalDetails.items.map(i=><div className={styles.item} key={i.lineId}>
+       <strong>{i.name}</strong><small>Código: {i.productCode}</small>
+       <span>{units(Number(i.quantity))} {i.unit} · {money(i.totalAmount)}</span>
+       <small>Unitário: {money(i.unitPrice)}{Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
+       {i.recordedAt?<small>Registrado: {fmt(i.recordedAt)}</small>:null}
+       {Number(i.cancelledQuantity)>0?<span>Cancelado: {units(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt?" · "+fmt(i.cancelledAt):""}</span>:<span>Registro fiscal</span>}
+      </div>)}
+     </div>:sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
+     <div><dt>Quantidade informada pelo PDV</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
      <div><dt>Quantidade cancelada informada</dt><dd>{units(sale.cancelledUnits)} unidade(s)</dd></div>
      <div><dt>Valor do cupom</dt><dd>{total}</dd></div>
-    </dl><p className={styles.footnote}>A integração atual recebe os totais fiscais, mas ainda não envia os códigos e nomes individuais dos produtos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
+    </dl><p className={styles.footnote}>Os totais fiscais estão disponíveis. Os detalhes dos produtos ainda não foram recebidos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
      items.length===0?<p>Não há itens detalhados disponíveis neste cupom.</p>:
      <div className={styles.itemList}>
       {items.map((item,index)=><div className={styles.item} key={index}>
