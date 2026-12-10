@@ -18,6 +18,7 @@ export function selectContinuousEvidenceIndices(images:readonly string[]):number
 // actual usage is reported by OpenAI, billed amounts may vary by service tier.
 const OPENAI_PDV_COST_PER_MILLION={input:0.10,cached:0.01,output:0.50} as const;
 import {pdvTemporalSequenceSchema,pdvTemporalObservationSchema} from "../pdv-legal/temporal-sequence";
+import {productKindSchema,type StoredProductHint} from "../pdv-legal/product-context";
 
 export type ResolvedPdvImage=Readonly<{evidenceId:string;dataUrl:string}>;
 export type PdvTemporalUsage=Readonly<{status:"known"|"unknown";provider:"openai"|"deepinfra";model:string;responseId:string|null;inputTokens:number|null;cachedInputTokens:number|null;outputTokens:number|null;latencyMs:number;providerCalls:0|1;estimatedCostUsd:number|null}>;
@@ -36,7 +37,7 @@ export const PDV_COUNTER_PROMPT=`Analise a amostra temporal da zona autorizada d
 
 const providerMovementSchema=pdvTemporalObservationSchema.shape.tracks.element.shape.movements.element.extend({evidenceIds:z.array(z.string()).min(2).max(8)});
 const providerTrackSchema=pdvTemporalObservationSchema.shape.tracks.element.extend({movements:z.array(providerMovementSchema).min(1).max(20)});
-const makeProviderOutputSchema=(maxFrames:number)=>pdvTemporalObservationSchema.omit({distinctTrackGroups:true,possibleProductSnapshots:true}).extend({
+const makeProviderOutputSchema=(maxFrames:number)=>pdvTemporalObservationSchema.omit({distinctTrackGroups:true,possibleProductSnapshots:true,productTypeHints:true}).extend({
  tracks:z.array(providerTrackSchema.extend({probableClass:z.enum(["packaged_item","bottle_or_can","produce","other_object","unknown"]).nullable()})).max(100),
  excludedObjects:z.array(z.object({kind:z.enum(["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"]),frameNumber:z.number().int().min(1).max(maxFrames),confidence:z.number().min(0).max(1)}).strict()).max(12),
  counterSnapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(maxFrames),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6),
@@ -52,6 +53,7 @@ function continuousResponseSchema(n:number){
    movements:z.array(providerMovementSchema.extend({evidenceIds:z.array(z.enum(refs)).min(2).max(8)})).min(1).max(20)
   })).max(100),
   possibleProductSnapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(n),possibleItems:z.number().int().min(1).max(30),confidence:z.number().min(0).max(1)}).strict()).max(6),
+  productTypeHints:z.array(z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),kind:productKindSchema,evidenceIds:z.array(z.enum(refs)).length(2),confidence:z.number().min(.85).max(1)}).strict()).max(8),
   distinctTrackGroups:z.array(z.object({
    trackIds:z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)).min(2).max(12),
    evidenceIds:z.array(z.enum(refs)).length(2),confidence:z.number().min(0).max(1),
@@ -67,7 +69,8 @@ export const PDV_CONTINUOUS_PASSAGE_PROMPT=`Modo passagem contínua: supermercad
 4. Separe a confiança na identidade daquele produto da cobertura global da venda. Uma lacuna ou ângulo difícil limita a contagem total, mas não invalida automaticamente um produto claramente observado em dois quadros. Não eleve a confiança quando identidade, objeto ou movimento forem incertos. Registre uncertainties para ângulo, iluminação, oclusão, identidade ambígua, cobertura incompleta ou movimento rápido quando sustentados. Use sessionActivity checkout apenas quando houver sinais visuais de atendimento; não presuma sessão completa.
 5. Antes de avaliar trajetórias, faça uma inspeção de aparência quadro a quadro. Em possibleProductSnapshots registre até seis quadros com a melhor evidência de volumes comerciais fisicamente distinguíveis, mesmo sem trajetória completa ou segundo quadro. Inclua mercadorias na mão, no leitor, na entrada, no balcão ou na saída, APENAS quando visualmente vinculadas ao atendimento do caixa autorizado. Conte os volumes discerníveis naquele único quadro, sem exigir marca ou SKU, e informe confiança na quantidade; nunca some quadros, deduza itens ocultos, conte sacola vazia, objetos pessoais ou gestos sem produto. Se não houver evidência física suficiente, retorne []. Trata-se de estimativa parcial de possíveis produtos, não de trajetória confirmada, não de contagem da venda inteira, nem de segunda análise. Não use a quantidade fiscal, que não está disponível. Para counterSnapshots, conte separadamente os produtos físicos distintos SIMULTANEAMENTE visíveis sobre o balcão em até seis quadros claros. Procure dois quadros realmente distintos que sustentem a mesma quantidade; examine também quadros próximos de cada breve aparição. Não some momentos diferentes. Se não houver corroboração, retorne lista vazia. Essa conferência não é a contagem acumulada de trajetórias.
 6. Exclua terminal de pagamento, leitor, visor, celulares pessoais (inclusive para PIX), cartões, chaves, carteiras, relógios, comprovantes, objetos fixos, itens de uso pessoal ou da caixa, mãos, pessoas e sacolas vazias. Celular só é mercadoria quando houver evidência de apresentação para venda. Em excludedObjects cite somente objetos não comerciais claramente observados, com frameNumber e confiança. Não transcreva dados pessoais nem números de cartão.
-7. Você NÃO recebe cupom fiscal. Não inferir valor, SKU, pagamento, entrega, retirada sem pagamento, furto ou fraude; não identificar pessoas nem completar quantidade por expectativa. Retorne somente o objeto estruturado. Cite exclusivamente frameNumber enviados, em evidenceIds como strings de números crescentes, sem repetir ou inventar referências.`;
+7. Depois de concluir as trajetórias e as estimativas independentes, se ainda houver evidência clara, preencha productTypeHints com até 8 sugestões de tipo físico específico: mug=caneca, cup=copo, basin=bacia, plate=prato, bottle=garrafa, can=lata, cutlery=talher, clothing=vestuário, toy=brinquedo, food_cover=protetor de alimentos, toothbrush_holder=porta-escova, condiment_holder=porta-condimentos, basket=cesto, pot=pote. Use apenas trackId já registrado de mercadoria claramente visível em dois quadros distintos citados nos seus movimentos. Não invente tipo pela embalagem, gesto ou contexto. Confiança mínima .85; omita se ambíguo; no máximo uma sugestão por trajetória. Esses tipos são opcionais e NÃO alteram a contagem. Se não for claro retorne [].
+8. Você NÃO recebe cupom fiscal. Não inferir valor, SKU, pagamento, entrega, retirada sem pagamento, furto ou fraude; não identificar pessoas nem completar quantidade por expectativa. Retorne somente o objeto estruturado. Cite exclusivamente frameNumber enviados, em evidenceIds como strings de números crescentes, sem repetir ou inventar referências.`;
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 /** Select at most 24 real frames spread over elapsed time, not array positions.
  * Keep both endpoints and monotonic original indices. Never interpolate images
@@ -164,7 +167,10 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
   const choice=response.choices[0];
   if(choice?.finish_reason!=="stop"||!choice.message.content||choice.message.content.length>256*1024)return {status:"inconclusive" as const,result:null,reason:"incomplete_response" as const,usage};
   let parsed:unknown;try{parsed=JSON.parse(choice.message.content);}catch{return {status:"inconclusive" as const,result:null,reason:"invalid_response" as const,usage};}
-  const wire=(continuous?continuousOutputSchema:providerOutputSchema).safeParse(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?{counterSnapshots:[],excludedObjects:[],...(continuous?{distinctTrackGroups:[],possibleProductSnapshots:[]}:{}),...parsed}:parsed);
+  // An invalid optional type hint must never invalidate the established count.
+  const parsedObject=parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed as Record<string,unknown>:null;
+  const rawProductHints=continuousOutputSchema.shape.productTypeHints.safeParse(continuous?parsedObject?.productTypeHints??[]:[]);
+  const wire=(continuous?continuousOutputSchema:providerOutputSchema).safeParse(parsedObject?{counterSnapshots:[],excludedObjects:[],...(continuous?{distinctTrackGroups:[],possibleProductSnapshots:[]}:{}),...parsedObject,...(continuous?{productTypeHints:[]}: {})}:parsed);
   if(!wire.success)return {status:"inconclusive" as const,result:null,reason:"invalid_response" as const,usage};
   const order=new Map(sampled.map((frame,i)=>[frame.evidenceId,i]));
   const resolve=(ref:string)=>/^[1-9][0-9]?$/.test(ref)?sampled[Number(ref)-1]?.evidenceId:order.has(ref)?ref:undefined;
@@ -213,8 +219,17 @@ export async function analyzePdvTemporalSequence(raw:unknown,images:readonly Res
    }))return [];
    return [{trackIds:g.trackIds,evidenceIds:[a,b],confidence:g.confidence}];
   }):[];
-  const {distinctTrackGroups:_rawDistinctGroups,possibleProductSnapshots:_rawAppearance,...observation}=wire.data as typeof wire.data&{distinctTrackGroups?:unknown;possibleProductSnapshots?:unknown};
-  const result=pdvTemporalObservationSchema.safeParse({...observation,tracks:invalidCitations?[]:tracks,counterSnapshots:supportedCount?counterSnapshots:[],excludedObjects,uncertainties,...(continuous&&distinctTrackGroups.length?{distinctTrackGroups}:{}),...(possibleProductSnapshots.length?{possibleProductSnapshots}:{})});
+  const productTypeHints:StoredProductHint[]=continuous&&!invalidCitations&&wire.data.sessionActivity==="checkout"&&rawProductHints.success?rawProductHints.data.flatMap(h=>{
+   if(rawProductHints.data.filter(other=>other.trackId===h.trackId).length!==1)return [];
+   const [a,b]=h.evidenceIds.map(resolve);
+   const t=tracks.find(t=>t.trackId===h.trackId);
+   if(!a||!b||a===b||order.get(a)!>=order.get(b)!||byId.get(a)===byId.get(b)||
+      !t||t.confidence<.6||!t.probableClass||t.probableClass==="unknown"||t.probableClass==="other_object")return [];
+   if(![a,b].every(id=>t.movements.some(m=>["on_counter","presented","bagged"].includes(m.movement)&&m.confidence>=.5&&m.evidenceIds.includes(id))))return [];
+   return [{trackId:h.trackId,kind:h.kind,evidenceIds:[a,b],confidence:h.confidence}];
+  }):[];
+  const {distinctTrackGroups:_rawDistinctGroups,possibleProductSnapshots:_rawAppearance,productTypeHints:_rawProductHints,...observation}=wire.data as typeof wire.data&{distinctTrackGroups?:unknown;possibleProductSnapshots?:unknown;productTypeHints?:unknown};
+  const result=pdvTemporalObservationSchema.safeParse({...observation,tracks:invalidCitations?[]:tracks,counterSnapshots:supportedCount?counterSnapshots:[],excludedObjects,uncertainties,...(continuous&&distinctTrackGroups.length?{distinctTrackGroups}:{}),...(possibleProductSnapshots.length?{possibleProductSnapshots}:{}),...(productTypeHints.length?{productTypeHints}:{})});
   if(!result.success)return {status:"inconclusive" as const,result:null,reason:"invalid_response" as const,usage};
   return {status:"completed" as const,result:result.data,reason:null,usage};
  }catch(error){
