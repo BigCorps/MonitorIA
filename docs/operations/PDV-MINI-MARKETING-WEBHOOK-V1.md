@@ -25,3 +25,12 @@ O adaptador não concede autorização, não grava nem ativa módulo. Preserva I
 
 ## Gates
 Obter evento real autorizado e conciliado, com horário e itens. Testes de isolamento/duplicidade/revisão, replay e troca de perfil. Validar regressão PDV Legal e Syndata e câmeras convencionais, escopo misto, filtros, falhas e expiração. Usar fixtures apenas isoladas; nenhuma venda falsa de produção. Não tocar Agent padrão, outros clientes ou credenciais. Ativação do módulo e teste somente após gates aplicáveis.
+
+## Fase 2 — candidato operacional (ainda não implantado)
+
+- Rota `/api/v1/pdv/mini-marketing/webhook` desabilitada por padrão (flag própria; credencial `mwh_live_` distinta da `mwh_test_`).
+- `infra/pdv-webhook/operational-schema-candidate.sql` contém a proposta de schema/RPC. Não é uma migration aplicada. Validar em PostgreSQL isolado e gerar migration pela ferramenta canônica antes de produção.
+- O ledger e a projeção fiscal compartilham a transação. Credencial escopada ao módulo e terminal, conferência de estabelecimento/Agent/câmera/zona versionada, lock, limite de 60/min, duplicidade por evento e revisão, retenção de eventos históricos sem sobrescrever recibo recente. Projeção desabilitada por padrão e condicionada ao módulo ativado e janela fiscal. Sem importação automática de sandbox.
+- Preservar dados e a janela de evidência; nenhum replay de evento de teste pode entrar no dashboard. Revisão posterior não pode alterar horário original de uma venda existente. Detalhes de itens armazenados no recibo quando projetado; exibição no dashboard continua pendente.
+- Adicionado teste de contrato que passa o recibo normalizado ao projetor e planner comuns. A autorização da fila real, contrato temporal (v2 ainda exige fornecedor e IDs numéricos), rotas de clipe, recuperação, segunda contagem e SQL de paginação permanecem bloqueios. Não alterar o Agent nem ativar esses caminhos sem validar compatibilidade do runtime e regressões.
+- A recepção de amostra real do terminal autorizado pode ocorrer pelo sandbox existente, sem iniciar o teste comercial. Não usar credenciais operacionais até a homologação.
