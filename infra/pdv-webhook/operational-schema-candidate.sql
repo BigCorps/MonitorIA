@@ -133,7 +133,7 @@ grant execute on function public.pdv_webhook_accept_v1(text,jsonb,jsonb) to serv
 -- Store only the hash of a securely generated live bearer, never the raw token.
 create function public.pdv_webhook_prepare_v1(p_org uuid,p_site uuid,p_agent uuid,p_camera uuid,p_zone uuid,
  p_store text,p_terminal text,p_hash text,p_expires_at timestamptz,p_actor uuid)
-returns uuid language plpgsql security invoker set search_path='' as $
+returns uuid language plpgsql security invoker set search_path='' as $prepare$
 declare mid uuid; iid uuid;
 begin
  if p_actor is null or p_store is null or p_store !~ '^[A-Za-z0-9_-]{1,30}
@@ -159,7 +159,7 @@ begin
  values(mid,p_terminal,p_hash,p_expires_at) returning id into iid;
  insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision) values(mid,p_actor,'provision',1);
  return iid;
-end $;
+end $prepare$;
 revoke all on function public.pdv_webhook_prepare_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,uuid) from public,anon,authenticated;
 grant execute on function public.pdv_webhook_prepare_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,uuid) to service_role;
 commit;
