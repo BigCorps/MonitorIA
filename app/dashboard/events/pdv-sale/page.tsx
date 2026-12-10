@@ -1,3 +1,4 @@
+import {parseSharedReceiptKey} from "@/src/pdv/shared-receipt-identity";
 import Link from "next/link";
 import {notFound,redirect} from "next/navigation";
 import {requireAuthenticatedUser} from "@/src/lib/auth";
@@ -59,7 +60,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   organizationId:org.id,fromIso:new Date(timestamp-120000).toISOString(),
   toIso:new Date(timestamp+120001).toISOString(),
  });
- const localKey=/^syndata:[a-f0-9-]{36}:\d{1,120}$/i.test(key);
+ const localKey=!!parseSharedReceiptKey(key);
  const localCameras=localKey?await getOrganizationCameras(org.id):[];
  const local=localKey?await loadRecentModuleSales({organizationId:org.id,cameraIds:localCameras.map(c=>c.id),from:new Date(timestamp-120000).toISOString(),to:new Date(timestamp+120001).toISOString()}):{sales:[]};
  const localSales=local.sales.flatMap(s=>{const item=localMonitoringSale(s,localCameras.find(c=>c.id===s.cameraId)?.name??"Câmera");return item?[item]:[];});
