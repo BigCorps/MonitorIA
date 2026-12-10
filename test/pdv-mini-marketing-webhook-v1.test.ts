@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {normalizeMiniMarketingReceipt} from "../src/pdv/mini-marketing-webhook-v1";
+import {projectModuleSale} from "../src/lib/pdv-module-sales";
+import {planLocalPdvReceiptClips} from "../src/pdv/local-receipt-clip-plan";
 
 const scope={storeId:"test-store",terminalId:"test-terminal"};
 // Sanitized synthetic fixture mirrors the observed sandbox sequence, not a real sale.
@@ -62,4 +64,26 @@ test("unpaid cancellation is held, never a sale",()=>{
  const result=normalizeMiniMarketingReceipt({...completed,event:"sale.cancelled",sale:{...completed.sale,
  status:"cancelled",cancelled_at:end,completed_at:null,payments:[]}},scope);
  assert.deepEqual(result,{kind:"held",reason:"payment_not_proven"});
+});
+
+test("normalized webhook uses the existing receipt projection and clip planner",()=>{
+ const normalized=normalizeMiniMarketingReceipt(completed,scope);
+ if(normalized.kind!=="receipt")throw new Error("not receipt");
+ const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+ const grant={organizationId:id(1),agentId:id(2),moduleId:id(3),provider:"mini_marketing",
+  branchCode:scope.storeId,terminalId:scope.terminalId,cameraId:id(4),zoneId:id(5),
+  captureStartedAt:"2026-12-09T17:00:00.000Z",captureEndsAt:"2026-12-09T18:00:00.000Z"};
+ const module={id:grant.moduleId,provider:grant.provider,branch_code:grant.branchCode};
+ const row={module_id:grant.moduleId,sale_id:normalized.receipt.saleId,terminal_id:grant.terminalId,
+  revision:normalized.sourceRevision,receipt:normalized.receipt};
+ const bindings=[{module_id:grant.moduleId,terminal_id:grant.terminalId,camera_id:grant.cameraId,zone_id:grant.zoneId}];
+ const sale=projectModuleSale(module,row,bindings);
+ assert.equal(sale?.cameraId,grant.cameraId);
+ assert.equal(sale?.registeredUnits,"1.000");
+ const planned=planLocalPdvReceiptClips([module,row,bindings],grant,Date.parse("2026-12-09T17:32:00Z"));
+ assert.equal(planned.status,"planned");
+ assert.equal(planned.parts[0]?.clipStartsAt,"2026-12-09T17:30:50.000Z");
+ assert.equal(planned.parts[0]?.clipEndsAt,"2026-12-09T17:31:46.000Z");
+ assert.equal(planLocalPdvReceiptClips([module,row,bindings],{...grant,zoneId:id(6)},Date.parse("2026-12-09T17:32:00Z")).status,"blocked");
+ assert.equal(planLocalPdvReceiptClips([module,row,bindings],grant,Date.parse("2026-12-09T18:01:00Z")).status,"blocked");
 });
