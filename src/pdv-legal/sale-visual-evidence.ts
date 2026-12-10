@@ -281,7 +281,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
       const pilotCounts=bomPrecoPilot?summarizeSyndataStoredCounts({parts,videoReady:complete==="ready",publishedCounts:parts.flatMap(p=>{
-        const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count===p.analysis_counter_visible_items?[review.count]:[];
+        const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[review.count]:[];
       })}):undefined;
       // For local receipts use the same persisted estimate as the period-wide
       // review query; a transient temporal-session fallback cannot qualify a
@@ -299,7 +299,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       }
       const modes=exact.map(c=>c.analysisMode);
       const mode=parts.length>0&&modes.length===parts.length&&modes.every(m=>m&&m===modes[0])?modes[0]:undefined;
-      const counterDescription=complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
+      const publishedReview=parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[review]:[];}).sort((a,b)=>b.count-a.count)[0];
+      const counterDescription=bomPrecoPilot?publishedReview?.description:
+        complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
       result.set(sale.key,{
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
          mediaGeometry:pdvGeometryForScope(geometryMetadata,sale),
