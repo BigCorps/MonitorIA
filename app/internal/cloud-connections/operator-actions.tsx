@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { BINDING_BLOCK_REASON, bindingReadiness } from "@/src/cloud-assisted/binding-readiness";
 import { b64u, openSealedLink } from "@/src/cloud-assisted/sealed-link";
 import styles from "./operator-console.module.css";
@@ -23,6 +24,8 @@ export type OperatorRow = {
   agentId: string | null; cameraId: string | null;
 };
 
+type Progress = { firstImage: boolean; cameraOnline: boolean; agentOnline: boolean; activeProfile: boolean; ready: boolean };
+
 const OPERATION_LABEL: Record<string, string> = {
   provision_rtmp_link: "Preparar na nuvem", provision_rtsp_pull: "Preparar RTSP", verify: "Verificar imagem", start: "Iniciar", stop: "Parar", reveal_link: "Mostrar link",
 };
@@ -41,7 +44,12 @@ async function send(path: string, body?: unknown) {
 }
 
 export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row: OperatorRow; provisionerEnabled: boolean; rtspEnabled: boolean }) {
+  const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [currentRequest, setCurrentRequest] = useState<{ state: string; revision: number } | null>(null);
+  const commandLock = useRef(false);
+  const autoValidatedRevision = useRef<number | null>(null);
   const [binding, setBinding] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,6 +65,8 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
       const data = await send(`${base}/provisioner`);
       setJobs(data.jobs ?? []);
       setBinding(data.binding ?? null);
+      setProgress(data.progress ?? null);
+      setCurrentRequest(data.request ?? null);
     } catch {
       setMessage("Não foi possível carregar o histórico da VM.");
     }
@@ -65,10 +75,35 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
   useEffect(() => { void refresh(); }, [refresh]);
   const active = jobs.some((job) => job.state === "queued" || job.state === "claimed");
   useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => void refresh(), 5000);
+    if (!provisionerEnabled || (!active && (currentRequest?.state ?? row.state) !== "validando")) return;
+    const timer = setInterval(() => void refresh(), active ? 5000 : 15000);
     return () => clearInterval(timer);
-  }, [active, refresh]);
+  }, [active, currentRequest?.state, row.state, provisionerEnabled, refresh]);
+
+  // Only attempt the existing authoritative transition when all prerequisites
+  // are true. Never promote locally or repeatedly write pending revisions.
+  useEffect(() => {
+    if (currentRequest?.state !== "validando" || progress?.ready !== true ||
+        busy || active || commandLock.current ||
+        autoValidatedRevision.current === currentRequest.revision) return;
+    autoValidatedRevision.current = currentRequest.revision;
+    commandLock.current = true;
+    setBusy(true);
+    void (async () => {
+      try {
+        const data = await send(base, { action: "validate", revision: currentRequest.revision });
+        if (data.state === "pronto") setMessage("Conexão validada. Perfil e imagem confirmados.");
+        else setMessage("Validação ainda pendente; confira os indicadores abaixo.");
+        await refresh();
+        router.refresh();
+      } catch {
+        setMessage("Não foi possível concluir a validação automática. Use Revalidar.");
+      } finally {
+        commandLock.current = false;
+        setBusy(false);
+      }
+    })();
+  }, [currentRequest, progress, busy, active, base, refresh, router]);
 
   // O POST apenas enfileira. Mostrar o resultado assinado pela VM quando
   // o GET retornar o estado terminal, em vez de manter "solicitado" para sempre.
@@ -109,6 +144,8 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
   }, [jobs]);
 
   async function run(label: string, action: () => Promise<unknown>) {
+    if (commandLock.current) return;
+    commandLock.current = true;
     setBusy(true);
     setMessage(null);
     try {
@@ -118,11 +155,12 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
     } catch (error) {
       setMessage(`${label}: ${(error as Error).message}`);
     } finally {
+      commandLock.current = false;
       setBusy(false);
     }
   }
 
-  const legacy = (action: string, extra: Record<string, unknown> = {}) => run(action, () => send(base, { action, revision: row.revision, ...extra }).then(() => location.reload()));
+  const legacy = (action: string, extra: Record<string, unknown> = {}) => run(action, () => send(base, { action, revision: currentRequest?.revision ?? row.revision, ...extra }).then(() => location.reload()));
   const job = (operation: string, extra: Record<string, unknown> = {}) =>
     run(OPERATION_LABEL[operation] ?? operation, async () => {
       const data = await send(`${base}/provisioner`, { operation, ...extra });
@@ -145,6 +183,12 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
   const provisioned = latest("provision_rtsp_pull") ?? latest("provision_rtmp_link");
   const verified = latest("verify");
   const evidence = verified?.result.verification;
+  // Most recent successful VM observation, including a later stop.
+  const runtimeObservation = jobs.find(item => item.state === "succeeded" &&
+    ["start", "stop", "verify", "provision_rtmp_link", "provision_rtsp_pull"].includes(item.operation) &&
+    typeof item.result.runtimeActive === "boolean");
+  const runtimeActive = runtimeObservation?.result.runtimeActive === true;
+  const waitingForValidation = (currentRequest?.state ?? row.state) === "validando";
   // IDs para o vínculo vêm só do banco; a VM é evidência e, se divergir, bloqueia.
   const readiness = bindingReadiness({ state: row.state, candidate: binding, provisioned: provisioned?.result, verified: verified?.result });
   const canBind = readiness.ok;
@@ -184,7 +228,7 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
           <>
             <button disabled={busy || active} onClick={() => void job("verify")}>Verificar imagem</button>
             {isCloudRtmp && <button disabled={busy || active} onClick={() => void reveal()}>Mostrar link da câmera</button>}
-            <button disabled={busy || active} onClick={() => void job("start")}>Iniciar</button>
+            <button disabled={busy || active || runtimeActive} onClick={() => void job("start")}>{runtimeActive ? "VM iniciada" : "Iniciar"}</button>
             <button disabled={busy || active} onClick={() => window.confirm("Parar apenas esta instalação?") && void job("stop")}>Parar</button>
           </>
         )}
@@ -192,9 +236,26 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
         {provisionerEnabled && row.state === "conectando" && !readiness.ok && (
           <small className={styles.message}>Vínculo: {BINDING_BLOCK_REASON[readiness.reason] ?? "aguardando evidências."}</small>
         )}
-        {["validando", "pronto"].includes(row.state) && <button disabled={busy} onClick={() => void legacy("validate")}>Revalidar</button>}
+        {["validando", "pronto"].includes(currentRequest?.state ?? row.state) && <button disabled={busy || active} onClick={() => void legacy("validate")}>Revalidar</button>}
       </div>
       {message && <p className={styles.message} role="status">{message}</p>}
+      {waitingForValidation && (
+        <div aria-live="polite">
+          <p className={styles.message}>{!progress ? "Consultando a prontidão da câmera…" :
+            !progress.agentOnline ? "Aguardando comunicação com a VM." :
+            !progress.firstImage ? "Câmera vinculada; aguardando a primeira imagem. Verifique o vídeo se a espera persistir." :
+            !progress.activeProfile ? "Primeira imagem recebida; aguardando configuração do perfil e das zonas." :
+            !progress.cameraOnline ? "Perfil configurado; aguardando câmera online." :
+            progress.ready ? "Imagem e perfil confirmados; concluindo validação." :
+            "Aguardando os demais requisitos da validação."}</p>
+          {progress && <ul className={styles.evidence} aria-label="Prontidão atual da câmera">
+            <li data-ok={progress.agentOnline}>Comunicação com a VM</li>
+            <li data-ok={progress.firstImage}>Primeira imagem armazenada</li>
+            <li data-ok={progress.cameraOnline}>Câmera online</li>
+            <li data-ok={progress.activeProfile}>Perfil inteligente ativo</li>
+          </ul>}
+        </div>
+      )}
       {link && (
         <div className={styles.secret}>
           <p>Link exclusivo desta câmera. Envie apenas ao cliente pelo canal combinado; não cole em chats de grupo.</p>
