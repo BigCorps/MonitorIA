@@ -50,7 +50,14 @@ export function normalizeMiniMarketingReceipt(input:unknown,scope:MiniMarketingS
     openedAt:new Date(s.started_at).toISOString(),receivedAt:new Date(s.completed_at).toISOString(),
     hasPaymentRecord:true,isReversed:s.status==="cancelled",registeredUnits:fixed(net,3),
     cancelledUnits:fixed(cancelled,3),totalAmount:fixed(amount,2)},
-   fiscalDetails:{status:s.status,cancelledAt:s.cancelled_at,totalQuantity:s.total_quantity,
-    items:s.items,payments:s.payments.map(p=>({id:p.id,method:p.method,status:p.status,amount:p.amount,
-      refunded_amount:p.refunded_amount,paid_at:p.paid_at}))}} as const;
+   fiscalDetails:{version:2,items:s.items.map(i=>({
+    lineId:i.line_id,productCode:i.product_id,name:i.name,unit:i.unit,
+    quantity:fixed(decimal3(i.quantity)!,3),cancelledQuantity:fixed(decimal3(i.cancelled_quantity)!,3),
+    unitPrice:i.unit_price===null?null:fixed(BigInt(i.unit_price)*100n,4),totalAmount:fixed(BigInt(i.total_amount),2),
+    discount:null,recordedAt:null,cancelledAt:null
+   })),payments:s.payments.length?s.payments.map(p=>({
+    lineId:p.id,code:p.method??"unknown",label:null,method:p.method??"unknown",amount:fixed(BigInt(p.amount),2),
+    change:null,discount:null,status:p.status,refundedAmount:p.refunded_amount===null?null:fixed(BigInt(p.refunded_amount),2),
+    paidAt:p.paid_at
+   })):undefined}} as const;
 }
