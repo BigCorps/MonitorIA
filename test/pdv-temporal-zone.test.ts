@@ -291,3 +291,31 @@ test("attended context is scoped, dated and keeps peer checkout pixels masked",a
  assert.deepEqual(pixel(1,1),[0,0,0]);
  await assert.rejects(maskTemporalZoneImage(original,{...expanded,context:primary.context},undefined,96*1024,false,false,undefined,true));
 });
+
+
+test("frozen local checkout resolves expanded context only for a new scoped observation; historical proof still works",async()=>{
+ const local={...sequence,version:2 as const,terminalId:"2",branchId:"1",localReceipt:{provider:"syndata" as const,moduleId:id(20),saleId:"42"}};
+ const bounds={left:.1,top:.1,right:.6,bottom:.95};
+ const physical=[{x:.25,y:.25},{x:.5,y:.25},{x:.5,y:.75},{x:.25,y:.75}];
+ const peer=[{x:.7,y:.25},{x:.9,y:.25},{x:.9,y:.75},{x:.7,y:.75}];
+ const proof=parseTemporalZone(id(21),local.zoneId,physical);
+ let peerPolygon=peer;
+ const admin={from(table:string){
+   const filters:Record<string,unknown>={};
+   const q={select(){return q;},eq(k:string,v:unknown){filters[k]=v;return q;},limit(){return q;},abortSignal(){return q;},then(resolve:(v:unknown)=>unknown){return Promise.resolve({error:null,data:[{id:id(22),polygon:physical},{id:id(23),polygon:peerPolygon}]}).then(resolve);},async maybeSingle(){
+    if(table==="pdv_sale_clips")return {error:null,data:{analysis_zone_id:id(22),status:"ready",expires_at:new Date(Date.now()+60000).toISOString(),requested_start_at:local.startedAt,requested_end_at:local.endedAt}};
+    if(table==="camera_zones")return {error:null,data:{camera_profile_id:id(21),polygon:physical}};
+    return {error:null,data:{id:id(21),profile_metadata:{pdvAttendedContexts:[{version:1,cameraId:local.cameraId,moduleId:local.localReceipt.moduleId,terminalId:local.terminalId,zoneId:local.zoneId,effectiveFrom:"2030-01-01T11:00:00Z",bounds}]}}};
+   }};
+   return q;
+ }};
+ const newZone=await resolveTemporalZone(admin as never,local);
+ assert.ok(newZone?.attendedPolygon);
+ assert.equal(sameTemporalZone(newZone.context,proof.context),false);
+ assert.ok(sameTemporalZone((await resolveTemporalZone(admin as never,local,{expectedContext:newZone.context}))?.context,newZone.context));
+ assert.ok(sameTemporalZone((await resolveTemporalZone(admin as never,local,{expectedContext:proof.context}))?.context,proof.context));
+ peerPolygon=[{x:.55,y:.25},{x:.9,y:.25},{x:.9,y:.75},{x:.55,y:.75}];
+ const fallback=await resolveTemporalZone(admin as never,local);
+ assert.ok(sameTemporalZone(fallback?.context,proof.context));
+ assert.equal(await resolveTemporalZone(admin as never,local,{expectedContext:newZone.context}),null);
+});
