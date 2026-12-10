@@ -262,9 +262,9 @@ test("scoped display geometry corrects anamorphic footage after masking without 
 test("attended context is scoped, dated and keeps peer checkout pixels masked",async()=>{
  const {selectAttendedBounds,attendedContextPolygon,normalizedAttention}=await import("../src/pdv-legal/attended-context");
  const {withAttendedContext}=await import("../src/pdv-legal/temporal-zone");
- const scope={cameraId:id(4),zoneId:id(2),terminalId:"2",startedAt:"2030-01-01T12:00:00Z",localReceipt:{moduleId:id(20)}};
+ const scope={profileId:id(1),cameraId:id(4),zoneId:id(2),terminalId:"2",startedAt:"2030-01-01T12:00:00Z",localReceipt:{moduleId:id(20)}};
  const bounds={left:.125,top:.125,right:.625,bottom:.875};
- const config={version:1,cameraId:id(4),moduleId:id(20),terminalId:"2",zoneId:id(2),effectiveFrom:"2030-01-01T11:00:00Z",bounds};
+ const config={version:1,profileId:id(1),cameraId:id(4),moduleId:id(20),terminalId:"2",zoneId:id(2),effectiveFrom:"2030-01-01T11:00:00Z",bounds};
  const metadata={pdvAttendedContexts:[config]};
  assert.deepEqual(selectAttendedBounds(metadata,scope),bounds);
  assert.equal(selectAttendedBounds(metadata,{...scope,terminalId:"1"}),null);
@@ -305,7 +305,8 @@ test("frozen local checkout resolves expanded context only for a new scoped obse
    const q={select(){return q;},eq(k:string,v:unknown){filters[k]=v;return q;},limit(){return q;},abortSignal(){return q;},then(resolve:(v:unknown)=>unknown){return Promise.resolve({error:null,data:[{id:id(22),polygon:physical},{id:id(23),polygon:peerPolygon}]}).then(resolve);},async maybeSingle(){
     if(table==="pdv_sale_clips")return {error:null,data:{analysis_zone_id:id(22),status:"ready",expires_at:new Date(Date.now()+60000).toISOString(),requested_start_at:local.startedAt,requested_end_at:local.endedAt}};
     if(table==="camera_zones")return {error:null,data:{camera_profile_id:id(21),polygon:physical}};
-    return {error:null,data:{id:id(21),profile_metadata:{pdvAttendedContexts:[{version:1,cameraId:local.cameraId,moduleId:local.localReceipt.moduleId,terminalId:local.terminalId,zoneId:local.zoneId,effectiveFrom:"2030-01-01T11:00:00Z",bounds}]}}};
+    if(table==="billing_accounts")return {error:null,data:{metadata:{pdvAttendedContexts:[{version:1,profileId:id(21),cameraId:local.cameraId,moduleId:local.localReceipt.moduleId,terminalId:local.terminalId,zoneId:local.zoneId,effectiveFrom:"2030-01-01T11:00:00Z",bounds}]}}};
+    return {error:null,data:{id:id(21)}};
    }};
    return q;
  }};
