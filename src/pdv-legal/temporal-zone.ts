@@ -96,12 +96,15 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
    // Original completed observations retain the original proof. Never expand a
    // historical observation or let a configuration change invalidate its links.
    if(options.expectedContext&&sameTemporalZone(options.expectedContext,primary.context))return primary;
-   const bounds=selectAttendedBounds(profile.data.profile_metadata,sequence);
+   // The profile editor is client-admin writable. Only service-owned billing
+   // metadata can authorize a wider AI context, bound to the frozen profile.
+   const settings=await admin.from("billing_accounts").select("metadata").eq("organization_id",sequence.organizationId).abortSignal(signal).maybeSingle();
+   const bounds=settings.error?null:selectAttendedBounds(settings.data?.metadata,{...sequence,profileId:primary.context.profileId});
    if(bounds){
     const rows=await admin.from("camera_zones").select("id,polygon").eq("organization_id",sequence.organizationId)
-      .eq("camera_profile_id",profile.data.id).eq("zone_type","service").limit(25).abortSignal(signal);
+      .eq("camera_profile_id",primary.context.profileId).eq("zone_type","service").limit(25).abortSignal(signal);
     if(!rows.error&&rows.data&&rows.data.length>0&&rows.data.length<25&&rows.data.some(v=>v.id===physicalZoneId)){
-     const peers=rows.data.filter(v=>v.id!==physicalZoneId).map(v=>parseTemporalZone(String(profile.data.id),String(v.id),v.polygon).polygon);
+     const peers=rows.data.filter(v=>v.id!==physicalZoneId).map(v=>parseTemporalZone(primary.context.profileId,String(v.id),v.polygon).polygon);
      const polygon=attendedContextPolygon(bounds,primary.polygon,peers);
      if(polygon){
       const expanded=withAttendedContext(primary,polygon);
