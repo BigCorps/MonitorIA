@@ -17,9 +17,13 @@ export async function recoverLocalPdvEvidence(){
    if(!profile||!uuid.test(profile.cameraId??"")||!uuid.test(profile.moduleId??"")||!Number.isFinite(Date.parse(profile.effectiveFrom??"")))continue;
    const grants=(await loadLocalPdvCaptureGrants(db,{organizationId:account.organization_id,cameraIds:[profile.cameraId]})).filter(g=>g.moduleId===profile.moduleId);
    if(!grants.length)continue;
+   // Prefer the current adaptive rollout instead of spending the bounded cycle
+   // on stale pre-rollout footage. Legacy opted-in scopes keep their original start.
+   const adaptive=account.metadata?.pdvAdaptiveVideoSampling;
+   const from=adaptive?.version===1&&adaptive.enabled===true&&adaptive.cameraId===profile.cameraId&&adaptive.moduleId===profile.moduleId&&Number.isFinite(Date.parse(adaptive.effectiveFrom??""))?new Date(Math.max(Date.parse(profile.effectiveFrom),Date.parse(adaptive.effectiveFrom))).toISOString():profile.effectiveFrom;
    const recent=await db.from("pdv_sale_clips").select(recoveredEvidenceSelect+",local_module_id,sale_id")
     .eq("organization_id",account.organization_id).eq("camera_id",profile.cameraId).eq("local_module_id",profile.moduleId)
-    .eq("status","ready").eq("visual_submitted",false).gte("requested_start_at",profile.effectiveFrom)
+    .eq("status","ready").eq("visual_submitted",false).gte("requested_start_at",from)
     .gt("expires_at",now).lte("next_attempt_at",now).lt("ready_at",new Date(Date.now()-120000).toISOString())
     .order("ready_at",{ascending:true}).order("id",{ascending:true}).limit(24);
    if(recent.error)continue;
@@ -29,7 +33,7 @@ export async function recoverLocalPdvEvidence(){
     // A tiny terminal fragment cannot be sampled. Skip it without starving other sales.
     const duration=Date.parse(clip.requested_end_at)-Date.parse(clip.requested_start_at);
     if(!Number.isFinite(duration)||duration<1000||duration>180000)continue;
-    if(attempted>=3||Date.now()-started>=20000)return {status:recovered?"recovered":"deferred",attempted,recovered};
+    if(attempted>=3||Date.now()-started>=90000)return {status:recovered?"recovered":"deferred",attempted,recovered};
     attempted++;
     if(await completeRecoveredPdvEvidence(db,clip))recovered++;
    }
