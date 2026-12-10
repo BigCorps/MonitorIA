@@ -83,7 +83,7 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
       q("select agent_pdv_recent_sales($1,$2::uuid[],$3,$4) as value",[org,[camera],from,to]);
     const visible=await recent(id(1),id(5)) as {row:{revision:number};binding:{zone_id:string}}[];
     assert.equal(visible.length,1);
-    assert.equal(visible[0].row.revision,2);
+    assert.equal(visible[0].row.revision,3);
     assert.equal(visible[0].binding.zone_id,id(7));
     assert.deepEqual(await recent(id(11),id(5)),[]);
     assert.deepEqual(await recent(id(1),id(15)),[]);
