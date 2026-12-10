@@ -1,3 +1,4 @@
+import type {SharedReceiptProvider} from "@/src/pdv/shared-receipt-identity";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
@@ -6,7 +7,7 @@ import { pdvVisualEstimateDiffersFromFiscal, pdvReceiptVisualEstimate } from "./
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
   key: string;
-  localReceipt?:Readonly<{provider:"syndata";moduleId:string;saleId:string}>;
+  localReceipt?:Readonly<{provider:SharedReceiptProvider;moduleId:string;saleId:string}>;
   cameraId: string;
   cameraName: string;
   branchCode: string;
