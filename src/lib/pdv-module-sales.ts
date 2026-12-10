@@ -1,3 +1,4 @@
+import {parseLocalFiscalDetails,type LocalFiscalDetails} from "../pdv/local-fiscal-details";
 /** Provider-neutral sales view for internal pilot verification.
  * A receipt confirms ERP data, not image evidence or item discrepancies.
  */
@@ -8,6 +9,7 @@ export type ModuleSale=Readonly<{
   key:string;provider:string;branchCode:string;terminalId:string;cameraId:string;zoneId:string;
   receivedAt:string;openedAt:string|null;revision:number;totalAmount:string|null;
   registeredUnits:string;cancelledUnits:string;isReversed:boolean;
+  fiscalDetails?:LocalFiscalDetails;
   evidenceStatus:"not_verified";
 }>;
 export function projectModuleSale(scope:Scope,row:ReceiptRow,bindings:readonly Binding[]):ModuleSale|null{
@@ -24,9 +26,10 @@ export function projectModuleSale(scope:Scope,row:ReceiptRow,bindings:readonly B
      typeof r.registeredUnits!=="string"||!/^\d{1,11}\.\d{3}$/.test(r.registeredUnits)||
      typeof r.cancelledUnits!=="string"||!/^\d{1,11}\.\d{3}$/.test(r.cancelledUnits)||
      (r.totalAmount!==null&&(typeof r.totalAmount!=="string"||!/^\d{1,11}\.\d{2}$/.test(r.totalAmount))))return null;
+  const fiscalDetails=parseLocalFiscalDetails(r.fiscalDetails,{registeredUnits:r.registeredUnits,cancelledUnits:r.cancelledUnits,totalAmount:r.totalAmount as string|null});
   return {key:[scope.provider,scope.id,row.sale_id].map(encodeURIComponent).join(":"),
     provider:scope.provider,branchCode:scope.branch_code,terminalId:row.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
     receivedAt:r.receivedAt,openedAt:r.openedAt as string|null,revision:row.revision,
     totalAmount:r.totalAmount as string|null,registeredUnits:r.registeredUnits,cancelledUnits:r.cancelledUnits,
-    isReversed:r.isReversed,evidenceStatus:"not_verified"};
+    isReversed:r.isReversed,...(fiscalDetails?{fiscalDetails}:{}),evidenceStatus:"not_verified"};
 }

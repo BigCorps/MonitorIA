@@ -5,6 +5,7 @@ import json
 import sqlite3
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from fiscal_details import normalize_details
 
 def timestamp(value):
     if value is None:
@@ -62,6 +63,8 @@ def normalize(sale, expected_source=None):
     }
     if result["hasPaymentRecord"] and result["receivedAt"] is None:
         raise ValueError("paid sale requires payment time")
+    if "fiscalDetails" in sale:
+        result["fiscalDetails"]=normalize_details(sale["fiscalDetails"],result)
     return result
 
 class Outbox:
