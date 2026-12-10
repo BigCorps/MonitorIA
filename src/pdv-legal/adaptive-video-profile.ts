@@ -33,16 +33,17 @@ export async function loadAdaptiveVideoBounds(db:Pick<SupabaseClient,"from">,sco
   const physical=await db.from("camera_zones").select("id,camera_profile_id,polygon").eq("organization_id",scope.organizationId)
     .eq("id",clip.data.analysis_zone_id).eq("zone_type","service").abortSignal(signal).maybeSingle();
   if(physical.error||!physical.data)return null;
-  const profileId=String(physical.data.camera_profile_id);
+  const zoneRow=physical.data;
+  const profileId=String(zoneRow.camera_profile_id);
   const [profile,zones]=await Promise.all([
    db.from("camera_profiles").select("id").eq("organization_id",scope.organizationId).eq("camera_id",scope.cameraId).eq("id",profileId).abortSignal(signal).maybeSingle(),
    db.from("camera_zones").select("id,polygon").eq("organization_id",scope.organizationId).eq("camera_profile_id",profileId).eq("zone_type","service").limit(25).abortSignal(signal)
   ]);
-  if(profile.error||!profile.data||zones.error||!zones.data||zones.data.length<1||zones.data.length>=25||!zones.data.some(z=>z.id===physical.data.id))return null;
+  if(profile.error||!profile.data||zones.error||!zones.data||zones.data.length<1||zones.data.length>=25||!zones.data.some(z=>z.id===zoneRow.id))return null;
   const bounds=selectAttendedBounds(settings.data?.metadata,{...scope,profileId});
   if(!bounds)return null;
-  const primary=parseTemporalZone(profileId,scope.zoneId,physical.data.polygon).polygon;
-  const peers=zones.data.filter(z=>z.id!==physical.data.id).map(z=>parseTemporalZone(profileId,String(z.id),z.polygon).polygon);
+  const primary=parseTemporalZone(profileId,scope.zoneId,zoneRow.polygon).polygon;
+  const peers=zones.data.filter(z=>z.id!==zoneRow.id).map(z=>parseTemporalZone(profileId,String(z.id),z.polygon).polygon);
   return attendedContextPolygon(bounds,primary,peers)?bounds:null;
  }catch{return null;}
 }
