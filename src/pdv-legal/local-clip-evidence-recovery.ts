@@ -7,6 +7,7 @@ const uuid=/^[a-f0-9-]{36}$/i;
 export async function recoverLocalPdvEvidence(){
  if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off"};
  const db=createAdminClient(),now=new Date().toISOString();
+ const started=Date.now();let attempted=0,recovered=0;
  try{
   const accounts=await db.from("billing_accounts").select("organization_id,metadata")
     .eq("metadata->pdvCountingProfile->>enabled","true").eq("metadata->pdvCountingProfile->>mode","continuous_passage_v1").limit(11);
@@ -20,14 +21,19 @@ export async function recoverLocalPdvEvidence(){
     .eq("organization_id",account.organization_id).eq("camera_id",profile.cameraId).eq("local_module_id",profile.moduleId)
     .eq("status","ready").eq("visual_submitted",false).gte("requested_start_at",profile.effectiveFrom)
     .gt("expires_at",now).lte("next_attempt_at",now).lt("ready_at",new Date(Date.now()-120000).toISOString())
-    .order("requested_start_at",{ascending:false}).limit(8);
+    .order("ready_at",{ascending:true}).order("id",{ascending:true}).limit(24);
    if(recent.error)continue;
    for(const row of recent.data??[]){
     const clip=row as unknown as ReadyRecoveryRow;
     if(!localGrantMatches(grants,clip)||!grants.some(g=>g.agentId===clip.agent_id&&g.moduleId===clip.local_module_id))continue;
-    return {status:await completeRecoveredPdvEvidence(db,clip)?"recovered":"deferred"};
+    // A tiny terminal fragment cannot be sampled. Skip it without starving other sales.
+    const duration=Date.parse(clip.requested_end_at)-Date.parse(clip.requested_start_at);
+    if(!Number.isFinite(duration)||duration<1000||duration>180000)continue;
+    if(attempted>=3||Date.now()-started>=20000)return {status:recovered?"recovered":"deferred",attempted,recovered};
+    attempted++;
+    if(await completeRecoveredPdvEvidence(db,clip))recovered++;
    }
   }
-  return {status:"idle"};
+  return {status:recovered?"recovered":attempted?"deferred":"idle",attempted,recovered};
  }catch{return {status:"unavailable"};}
 }
