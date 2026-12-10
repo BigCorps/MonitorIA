@@ -6,6 +6,8 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {gunzipSync} from "node:zlib";
 import {extractRecoveredVideoFrames} from "../src/pdv-legal/recovered-video-frames";
+import {selectAdaptiveVideoIndices} from "../src/pdv-legal/adaptive-video-selection";
+import {adaptiveVideoSamplingEnabled} from "../src/pdv-legal/adaptive-video-profile";
 import {recoveredSequence,type ReadyRecoveryRow} from "../src/pdv-legal/recovered-sale-evidence";
 const binary=resolve("runtime-assets/pdv/ffmpeg.gz");
 test("real synthetic MP4 recovery preserves frame order, budget, and stable IDs",{skip:!existsSync(binary)},async()=>{
@@ -40,4 +42,51 @@ test("recovered local sale preserves version 2 identity, timing and partial cove
  assert.equal(seq.version,2);assert.deepEqual(seq.localReceipt,{provider:"syndata",moduleId:row.local_module_id,saleId:"16082"});
  assert.equal(seq.terminalId,"2");assert.equal(seq.coverage.sessionComplete,false);
  assert.throws(()=>recoveredSequence({...row,sale_id:undefined},[{offsetMs:1000,bytes:Buffer.from("frame-one")},{offsetMs:2000,bytes:Buffer.from("frame-two")}]));
+});
+
+test("adaptive sampling reserves anchors and real neighboring frames around a brief localized movement",()=>{
+ const frames=Array.from({length:120},(_,i)=>({offsetMs:(i+1)*250,pixels:Uint8Array.from({length:100},(_,p)=>i===51&&p<25?200:20)}));
+ const indices=selectAdaptiveVideoIndices(frames,24);
+ assert.equal(indices.length,24);assert.equal(indices[0],0);assert.equal(indices.at(-1),119);
+ assert.ok(indices.includes(51)&&indices.includes(52));
+ assert.deepEqual(indices,[...new Set(indices)].sort((a,b)=>a-b));
+ assert.deepEqual(selectAdaptiveVideoIndices(frames,24),indices);
+ assert.throws(()=>selectAdaptiveVideoIndices(frames,65));
+ assert.throws(()=>selectAdaptiveVideoIndices([frames[1]!,frames[0]!],24));
+});
+test("adaptive profile is a separate scoped future-only opt-in",()=>{
+ const scope={organizationId:"org",cameraId:"camera",sessionId:"clip",zoneId:"zone",branchId:"1",terminalId:"2",localReceipt:{provider:"syndata" as const,moduleId:"module",saleId:"42"},startedAt:"2026-12-10T13:40:00Z",endedAt:"2026-12-10T13:41:00Z"};
+ const base={pdvCountingProfile:{mode:"continuous_passage_v1",enabled:true,cameraId:"camera",moduleId:"module",effectiveFrom:"2026-12-09T00:00:00Z"}};
+ const settings={...base,pdvAdaptiveVideoSampling:{version:1,enabled:true,cameraId:"camera",moduleId:"module",effectiveFrom:"2026-12-10T13:35:00Z"}};
+ assert.equal(adaptiveVideoSamplingEnabled(base,scope),false);
+ assert.equal(adaptiveVideoSamplingEnabled(settings,scope),true);
+ assert.equal(adaptiveVideoSamplingEnabled(settings,{...scope,localReceipt:undefined}),false);
+ assert.equal(adaptiveVideoSamplingEnabled(settings,{...scope,cameraId:"other"}),false);
+ assert.equal(adaptiveVideoSamplingEnabled(settings,{...scope,startedAt:"2026-12-10T13:30:00Z"}),false);
+});
+test("adaptive decoder selects only real ordered MP4 timestamps and preserves storage budget",{skip:!existsSync(binary)},async()=>{
+ const root=mkdtempSync(join(tmpdir(),"pdv-adaptive-test-"));
+ try{
+  const exe=join(root,"ffmpeg"),input=join(root,"video.mp4");
+  writeFileSync(exe,gunzipSync(readFileSync(binary)),{mode:0o700});
+  execFileSync(exe,["-nostdin","-loglevel","error","-f","lavfi","-i","testsrc2=size=640x360:rate=12","-t","12","-c:v","libx264","-threads","1",input],{timeout:15000});
+  const bytes=readFileSync(input);
+  const bounds={left:.1,top:.2,right:.6,bottom:.8};
+  const frames=await extractRecoveredVideoFrames(bytes,12,12000,64,bounds);
+  const again=await extractRecoveredVideoFrames(bytes,12,12000,64,bounds);
+  assert.ok(frames.length>=4&&frames.length<=64);
+  assert.ok(frames.every((f,i)=>f.offsetMs>0&&f.offsetMs<=12000&&(i===0||f.offsetMs>frames[i-1]!.offsetMs)));
+  assert.ok(frames.reduce((n,f)=>n+f.bytes.length,0)<=2500*1024);
+  assert.deepEqual(again,frames);
+  const legacy=await extractRecoveredVideoFrames(bytes,12,12000,24);
+  assert.ok(legacy.length<=24);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+test("new MP4 path never acknowledges unregistered visual evidence or overwrites a prior reservation",()=>{
+ const route=readFileSync("app/api/agent/pdv/sequences/route.ts","utf8");
+ assert.ok(route.indexOf("await authorizeTemporalIngestion(admin,parsed.sequence)")<route.indexOf("await loadAdaptiveVideoBounds(admin,parsed.sequence)"));
+ assert.match(route,/!prior.error&&!prior.data&&!reservation.error&&!reservation.data/);
+ assert.match(route,/return reply\(\{ok:false,error:"server_sampling_required"\},409\)/);
+ const recovery=readFileSync("src/pdv-legal/recovered-sale-evidence.ts","utf8");
+ assert.ok(recovery.indexOf("verified.contentSha256!==row.content_sha256")<recovery.indexOf("await loadAdaptiveVideoBounds"));
 });
