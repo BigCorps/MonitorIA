@@ -1,4 +1,5 @@
 import {z} from "zod";
+import {validReceiptBinding,validReceiptSaleId} from "@/src/pdv/shared-receipt-identity";
 import {countCrossings,type CrossingSample} from "./visual-crossings";
 const uuid=z.string().uuid(),instant=z.string().datetime({offset:true});
 const frame=z.object({evidenceId:uuid,sequence:z.number().int().min(0).max(63),offsetMs:z.number().int().min(0).max(1800000)}).strict();
@@ -6,14 +7,17 @@ const frame=z.object({evidenceId:uuid,sequence:z.number().int().min(0).max(63),o
  * credentials, receipt items or personal identity belong in this contract. */
 export const pdvTemporalSequenceSchema=z.object({
  version:z.union([z.literal(1),z.literal(2)]),organizationId:uuid,cameraId:uuid,sessionId:uuid,zoneId:uuid,
- localReceipt:z.object({provider:z.literal("syndata"),moduleId:uuid,saleId:z.string().regex(/^\d{1,120}$/)}).strict().optional(),
- branchId:z.string().regex(/^[1-9]\d{0,9}$/),terminalId:z.string().regex(/^(?:[A-Fa-f0-9]{12}|[1-9]\d{0,9})$/),
+ localReceipt:z.object({provider:z.enum(["syndata","mini_marketing"]),moduleId:uuid,saleId:z.string().min(1).max(120)}).strict().optional(),
+ branchId:z.string().min(1).max(30),terminalId:z.string().min(1).max(60),
  startedAt:instant,endedAt:instant,
  clock:z.object({status:z.enum(["measured","unverified"]),offsetSeconds:z.number().min(-86400).max(86400),uncertaintyMs:z.number().min(0).max(86400000).nullable()}).strict(),
  coverage:z.object({sessionComplete:z.boolean(),maximumGapMs:z.number().int().min(1).max(1800000)}).strict(),
  frames:z.array(frame).min(2).max(64),
 }).strict().superRefine((value,ctx)=>{
- if(value.version===1?(!!value.localReceipt||! /^[A-Fa-f0-9]{12}$/.test(value.terminalId)):(!value.localReceipt||! /^[1-9]\d{0,9}$/.test(value.terminalId)||value.coverage.sessionComplete||value.clock.status!=="unverified"))ctx.addIssue({code:"custom",message:"source_contract"});
+ const local=value.localReceipt;
+ const valid=value.version===1?!local&&/^[1-9]\d{0,9}$/.test(value.branchId)&&/^[A-Fa-f0-9]{12}$/.test(value.terminalId):
+  !!local&&validReceiptBinding(local.provider,value.branchId,value.terminalId)&&validReceiptSaleId(local.provider,local.saleId)&&!value.coverage.sessionComplete&&value.clock.status==="unverified";
+ if(!valid)ctx.addIssue({code:"custom",message:"source_contract"});
  const duration=Date.parse(value.endedAt)-Date.parse(value.startedAt);
  if(!Number.isFinite(duration)||duration<=0||duration>1800000)ctx.addIssue({code:"custom",message:"session_duration"});
  if(new Set(value.frames.map(f=>f.evidenceId)).size!==value.frames.length)ctx.addIssue({code:"custom",message:"duplicate_evidence"});
