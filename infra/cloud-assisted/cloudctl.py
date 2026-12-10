@@ -59,8 +59,8 @@ def validate(spec):
     if network.version!=4 or network.prefixlen<24: raise ValueError('ssh_cidr_too_broad')
     public_v4(str(network.network_address))
     rows=spec['installations']
-    if not isinstance(rows,list) or not 1<=len(rows)<=6: raise ValueError('installation_limit')
-    ids=set(); slots=set(); cameras=set(); ingress_ports=set(); disk=0
+    if not isinstance(rows,list) or not rows: raise ValueError('installation_required')
+    ids=set(); slots=set(); cameras=set(); ingress_ports=set()
     for row in rows:
         base=['installationId','organizationId','networkSlot','storageGiB','backend','sources']
         if 'agentRuntime' in row:
@@ -71,7 +71,7 @@ def validate(spec):
         slot=row['networkSlot'];size=row['storageGiB']
         if type(slot)!=int or not 1<=slot<=200 or slot in slots or row['installationId'] in ids: raise ValueError('duplicate_or_invalid_identity')
         if type(size)!=int or not 2<=size<=8: raise ValueError('storage_limit')
-        ids.add(row['installationId']);slots.add(slot);disk+=size
+        ids.add(row['installationId']);slots.add(slot)
         if not isinstance(row['backend'],list) or not 1<=len(row['backend'])<=12: raise ValueError('backend_required')
         hosts=set()
         for backend in row['backend']:
@@ -98,7 +98,6 @@ def validate(spec):
                 ingress_port=source['ingressPort']
                 if type(ingress_port)!=int or not (ingress_port==444 or 21000<=ingress_port<=21999) or ingress_port in ingress_ports: raise ValueError('invalid_or_duplicate_ingress')
                 ingress_ports.add(ingress_port)
-    if disk>40: raise ValueError('host_storage_budget')
     return spec
 
 def mount_unit(identity): return 'var-lib-monitoria\\x2dcloud-'+identity.replace('-','\\x2d')+'.mount'
@@ -463,6 +462,40 @@ def firewall():
     call(['nft','-f','-'],input=payload.encode())
     call(['sysctl','-q','-w','net.ipv4.ip_forward=1'])
 
+# Admission and upgrade signals share the same measurable host policy.
+GIB = 1024 ** 3
+HOST_DISK_RESERVE = 20 * GIB
+NEW_INSTALLATION_GIB = 7
+MIN_AVAILABLE_MEMORY = 2 * GIB
+
+def capacity_status(spec, memory_available, memory_total, disk_free, cpu_count, load_one):
+    """Pure capacity policy. No inventory count or fixed aggregate disk budget."""
+    slots_left = 200 - len({row['networkSlot'] for row in spec['installations']})
+    disk_headroom = disk_free - HOST_DISK_RESERVE
+    load_ratio = load_one / max(1, cpu_count)
+    memory_ratio = memory_available / max(1, memory_total)
+    blocked = []
+    warnings = []
+    if slots_left <= 0: blocked.append('network_slots_exhausted')
+    if disk_headroom < NEW_INSTALLATION_GIB * GIB: blocked.append('disk_reserve')
+    elif disk_headroom < 3 * NEW_INSTALLATION_GIB * GIB: warnings.append('disk_upgrade')
+    if memory_available < MIN_AVAILABLE_MEMORY: blocked.append('memory_reserve')
+    elif memory_ratio < 0.30: warnings.append('memory_upgrade')
+    if load_ratio > 0.70: blocked.append('cpu_load')
+    elif load_ratio >= 0.60: warnings.append('cpu_upgrade')
+    return {'canProvision': not blocked, 'blocked': blocked, 'warnings': warnings,
+            'cpuCount': cpu_count, 'loadRatio': round(load_ratio, 3),
+            'memoryAvailableBytes': memory_available, 'memoryTotalBytes': memory_total,
+            'diskFreeBytes': disk_free, 'diskReserveBytes': HOST_DISK_RESERVE,
+            'diskAdditionalInstallations': max(0, disk_headroom // (NEW_INSTALLATION_GIB * GIB)),
+            'networkSlotsAvailable': slots_left, 'installations': len(spec['installations'])}
+
+def current_capacity(spec):
+    memory={line.split(':')[0]:line.split(':')[1].split()[0] for line in Path('/proc/meminfo').read_text().splitlines()}
+    return capacity_status(spec, int(memory.get('MemAvailable','0'))*1024,
+        int(memory.get('MemTotal','0'))*1024, shutil.disk_usage('/var/lib').free,
+        os.cpu_count() or 1, os.getloadavg()[0])
+
 def health():
     local_root();spec=validate(json.loads((ROOT/'inventory.json').read_text()))
     memory={line.split(':')[0]:line.split(':')[1].strip() for line in Path('/proc/meminfo').read_text().splitlines()}
@@ -470,7 +503,7 @@ def health():
     if not host_firewall:
         call(['sysctl','-q','-w','net.ipv4.ip_forward=0'])
         for row in spec['installations']: subprocess.run(['systemctl','stop','monitoria-cloud-'+row['installationId']+'.target'],check=False)
-    result={'isolationHealthy':host_firewall,'load':os.getloadavg(),'memoryAvailable':memory['MemAvailable'],'hostDiskFree':shutil.disk_usage('/var/lib').free,'installations':[]}
+    result={'isolationHealthy':host_firewall,'load':os.getloadavg(),'memoryAvailable':memory['MemAvailable'],'hostDiskFree':shutil.disk_usage('/var/lib').free,'installations':[], 'capacity':current_capacity(spec)}
     for row in spec['installations']:
         identity=row['installationId'];state='/var/lib/monitoria-cloud/'+identity
         units={}
@@ -492,6 +525,9 @@ def health():
         if source.exists(): os.replace(source,directory/f'{n+1}.json')
     if (directory/'latest.json').exists(): os.replace(directory/'latest.json',directory/'1.json')
     atomic(directory/'latest.json',json.dumps(result,sort_keys=True)+'\n')
+    capacity=result['capacity']
+    if capacity['blocked'] or capacity['warnings']:
+        print('MonitorIA capacity: '+','.join(capacity['blocked']+capacity['warnings']), file=sys.stderr)
     if not result['isolationHealthy']: raise ValueError('isolation_lost_runtime_stopped')
 
 def runtime(identity, rollback=False):
