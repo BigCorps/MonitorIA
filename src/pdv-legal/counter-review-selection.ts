@@ -7,7 +7,7 @@ export function selectCounterReviewIndices(frames:readonly CounterReviewSample[]
  const n=Math.min(maxFrames,frames.length);
  if(n===frames.length)return frames.map((_,i)=>i);
  const chosen=new Set<number>();
- const uniform=Math.min(maxFrames===COUNTER_REVIEW_MAX_FRAMES?6:Math.ceil(n/2),n);
+ const uniform=Math.max(2,Math.min(maxFrames===COUNTER_REVIEW_MAX_FRAMES?6:Math.ceil(n/2),n));
  for(let i=0;i<uniform;i++)chosen.add(Math.round(i*(frames.length-1)/(uniform-1)));
  const ranked=frames.map((f,i)=>({i,score:f.score})).sort((a,b)=>b.score-a.score||a.i-b.i);
  for(const {i} of ranked){if(chosen.size>=n)break;if([...chosen].every(j=>Math.abs(frames[i]!.offsetMs-frames[j]!.offsetMs)>=2000))chosen.add(i);}
@@ -21,7 +21,7 @@ export function selectContinuousCounterReviewIndices(frames:readonly CounterRevi
  const fallback=selectCounterReviewIndices(frames,maxFrames);
  if(frames.length<=maxFrames)return fallback;
  const n=Math.min(frames.length,maxFrames),chosen=new Set<number>();
- const anchors=Math.ceil(n/2);
+ const anchors=Math.max(2,Math.ceil(n/2));
  for(let i=0;i<anchors;i++)chosen.add(Math.round(i*(frames.length-1)/(anchors-1)));
  const pairs:{a:number;b:number;score:number}[]=[];
  for(let a=0;a<frames.length;a++)for(let b=a+1;b<frames.length;b++){
