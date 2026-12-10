@@ -36,7 +36,7 @@ export const PDV_COUNTER_PROMPT=`Analise a amostra temporal da zona autorizada d
 
 const providerMovementSchema=pdvTemporalObservationSchema.shape.tracks.element.shape.movements.element.extend({evidenceIds:z.array(z.string()).min(2).max(8)});
 const providerTrackSchema=pdvTemporalObservationSchema.shape.tracks.element.extend({movements:z.array(providerMovementSchema).min(1).max(20)});
-const makeProviderOutputSchema=(maxFrames:number)=>pdvTemporalObservationSchema.omit({distinctTrackGroups:true}).extend({
+const makeProviderOutputSchema=(maxFrames:number)=>pdvTemporalObservationSchema.omit({distinctTrackGroups:true,possibleProductSnapshots:true}).extend({
  tracks:z.array(providerTrackSchema).max(100),
  excludedObjects:z.array(z.object({kind:z.enum(["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"]),frameNumber:z.number().int().min(1).max(maxFrames),confidence:z.number().min(0).max(1)}).strict()).max(12),
  counterSnapshots:z.array(z.object({frameNumber:z.number().int().min(1).max(maxFrames),visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6),
