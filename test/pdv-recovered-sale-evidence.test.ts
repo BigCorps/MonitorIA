@@ -91,3 +91,23 @@ test("new MP4 path never acknowledges unregistered visual evidence or overwrites
  const recovery=readFileSync("src/pdv-legal/recovered-sale-evidence.ts","utf8");
  assert.ok(recovery.indexOf("verified.contentSha256!==row.content_sha256")<recovery.indexOf("await loadAdaptiveVideoBounds"));
 });
+
+test("180 second adaptive sampling retains a bounded temporal gap under clustered motion",()=>{
+ const frames=Array.from({length:720},(_,i)=>({offsetMs:(i+1)*250,pixels:Uint8Array.from({length:100},(_,p)=>i<180&&i%2===0&&p<30?220:20)}));
+ const indices=selectAdaptiveVideoIndices(frames,64);
+ const gaps=indices.slice(1).map((j,i)=>frames[j]!.offsetMs-frames[indices[i]!]!.offsetMs);
+ assert.equal(indices.length,64);assert.equal(indices[0],0);assert.equal(indices.at(-1),719);
+ assert.ok(Math.max(...gaps)<=3500, "regular 250ms candidates must not produce 5-second holes");
+});
+test("local recovery has a dedicated authenticated cron and skips undersized fragments instead of blocking later work",()=>{
+ const src=readFileSync("src/pdv-legal/local-clip-evidence-recovery.ts","utf8");
+ assert.match(src,/duration<1000\|\|duration>180000\)continue/);
+ assert.match(src,/order\("ready_at",\{ascending:true\}\)/);
+ assert.match(src,/attempted>=3/);
+ assert.match(src,/if\(await completeRecoveredPdvEvidence\(db,clip\)\)recovered\+\+/);
+ const config=JSON.parse(readFileSync("vercel.json","utf8"));
+ assert.equal(config.crons.filter((x:{path:string})=>x.path==="/api/cron/pdv-local-evidence").length,1);
+ const route=readFileSync("app/api/cron/pdv-local-evidence/route.ts","utf8");
+ assert.ok(route.indexOf("timingSafeEqual(left,right)")<route.indexOf("await recoverLocalPdvEvidence()"));
+ assert.doesNotMatch(readFileSync("app/api/cron/pdv-monitoring/route.ts","utf8"),/await recoverLocalPdvEvidence/);
+});
