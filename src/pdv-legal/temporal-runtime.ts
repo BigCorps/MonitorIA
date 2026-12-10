@@ -90,7 +90,7 @@ export async function runCurrentPdvTemporalCycle(){
  const admin=createAdminClient(),now=new Date().toISOString();
  const orgs=new Set<string>();
  if(org)orgs.add(org);
- if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"){
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"||process.env.MONITORIA_PDV_WEBHOOK_V1_ENABLED==="true"){
   const gates=await admin.from("pdv_temporal_gates").select("organization_id").eq("enabled",true).limit(101);
   if(!gates.error&&gates.data&&gates.data.length<=100)for(const g of gates.data)orgs.add(String(g.organization_id));
  }

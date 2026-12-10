@@ -51,8 +51,11 @@ export async function GET(request:NextRequest){
   }
   // Only an explicitly compatible Windows worker may receive local receipt jobs.
   // The old Agent and all Android/PDV Legal behavior remain unchanged.
-  const local=agent.androidMode||request.headers.get("x-monitoria-pdv-local-receipts")!=="1"?[]:
-    await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:validIds},now);
+  const legacyLocal=request.headers.get("x-monitoria-pdv-local-receipts")==="1";
+  const webhookLocal=request.headers.get("x-monitoria-pdv-webhook-receipts")==="1";
+  const local=agent.androidMode||(!legacyLocal&&!webhookLocal)?[]:
+    (await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:validIds},now))
+    .filter(g=>g.provider==="syndata"?legacyLocal:g.provider==="mini_marketing"&&webhookLocal);
   if(!authorized.length&&!local.length)return response({ok:true,request:null});
   if(authorized.length){
   // Only sales the fiscal integration has ALREADY written. No receipt items,
@@ -202,10 +205,11 @@ export async function GET(request:NextRequest){
       return response({ok:false,error:"storage_unavailable"},503);
     }
     const durationSeconds=(Date.parse(item.requested_end_at)-Date.parse(item.requested_start_at))/1000;
+    const receiptGrant=item.local_module_id?local.find(g=>localGrantMatches([g],item)):undefined;
     return response({ok:true,request:{requestId:item.id,claimToken,cameraId:item.camera_id,
       organizationId:agent.organizationId,
       branchCode:item.branch_code,terminalId:item.terminal_id,zoneId:item.zone_id,
-      ...(item.local_module_id?{localReceipt:{provider:"syndata",moduleId:item.local_module_id,saleId:item.sale_id}}:{}),
+      ...(receiptGrant?{localReceipt:{provider:receiptGrant.provider,moduleId:receiptGrant.moduleId,saleId:item.sale_id}}:{}),
       partIndex:item.part_index,partCount:item.part_count,estimatedStart:item.estimated_start,
       clipStartsAt:item.requested_start_at,clipEndsAt:item.requested_end_at,durationSeconds,
       signedUrl:signed.data.signedUrl,previewSignedUrl:preview.data.signedUrl}});

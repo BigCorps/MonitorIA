@@ -35,7 +35,16 @@ export async function runPdvCounterReviewCycle(){
    original===BOM_PRECO_COUNTER_SCOPE.organizationId?Promise.resolve({status:"off"}):runCounterReviewForOrganization(original).catch(()=>({status:"unavailable"})),
    runCounterReviewForOrganization(BOM_PRECO_COUNTER_SCOPE.organizationId).catch(()=>({status:"unavailable"})),
  ]);
- return {status:original&&original!==BOM_PRECO_COUNTER_SCOPE.organizationId?legacy.status:pilot.status,bomPrecoStatus:pilot.status};
+ const result={status:original&&original!==BOM_PRECO_COUNTER_SCOPE.organizationId?legacy.status:pilot.status,bomPrecoStatus:pilot.status};
+ // A separately enabled webhook scope is discovered from the explicit
+ // canary grant, never from an organization ID hardcoded here.
+ if(process.env.MONITORIA_PDV_WEBHOOK_V1_ENABLED!=="true")return result;
+ const admin=createAdminClient();
+ const scopes=await admin.rpc("pdv_webhook_counter_review_orgs_v1").abortSignal(AbortSignal.timeout(5000));
+ if(scopes.error||!Array.isArray(scopes.data)||scopes.data.length>10)return {...result,webhookStatus:"unavailable"};
+ const next=scopes.data.find(row=>uuid.safeParse(row?.organization_id).success&&row.organization_id!==original&&row.organization_id!==BOM_PRECO_COUNTER_SCOPE.organizationId);
+ const webhook=next?await runCounterReviewForOrganization(next.organization_id).catch(()=>({status:"unavailable"})):{status:"idle"};
+ return {...result,webhookStatus:webhook.status};
 }
 async function runCounterReviewForOrganization(org:string|undefined){
  if(!org||!uuid.safeParse(org).success||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
@@ -56,7 +65,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
   ]);
   if(t.error||c.error||!t.data||!c.data||t.data.digest!==job.source_digest||c.data.content_sha256!==job.source_video_sha256)throw new Error("counter_source_unavailable");
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
-  if(seq.sessionId!==job.clip_id||seq.organizationId!==org||seq.cameraId!==c.data.camera_id||seq.zoneId!==c.data.zone_id||seq.branchId!==c.data.branch_code||seq.terminalId!==String(c.data.terminal_id).toUpperCase()||temporalVisualDigest(seq)!==job.source_digest||visual.digest!==job.source_digest)throw new Error("counter_scope_mismatch");
+  if(seq.sessionId!==job.clip_id||seq.organizationId!==org||seq.cameraId!==c.data.camera_id||seq.zoneId!==c.data.zone_id||seq.branchId!==c.data.branch_code||seq.terminalId!==(seq.localReceipt?.provider==="mini_marketing"?String(c.data.terminal_id):String(c.data.terminal_id).toUpperCase())||temporalVisualDigest(seq)!==job.source_digest||visual.digest!==job.source_digest)throw new Error("counter_scope_mismatch");
   if(org===BOM_PRECO_COUNTER_SCOPE.organizationId&&(
    c.data.camera_id!==BOM_PRECO_COUNTER_SCOPE.cameraId||
    c.data.agent_id!==BOM_PRECO_COUNTER_SCOPE.agentId||

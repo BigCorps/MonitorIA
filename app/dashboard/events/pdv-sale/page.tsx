@@ -1,3 +1,4 @@
+import {parseSharedReceiptKey} from "@/src/pdv/shared-receipt-identity";
 import Link from "next/link";
 import {notFound,redirect} from "next/navigation";
 import {requireAuthenticatedUser} from "@/src/lib/auth";
@@ -61,7 +62,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   organizationId:org.id,fromIso:new Date(timestamp-120000).toISOString(),
   toIso:new Date(timestamp+120001).toISOString(),
  });
- const localKey=/^syndata:[a-f0-9-]{36}:\d{1,120}$/i.test(key);
+ const localKey=!!parseSharedReceiptKey(key);
  const localCameras=localKey?await getOrganizationCameras(org.id):[];
  const local=localKey?await loadRecentModuleSales({organizationId:org.id,cameraIds:localCameras.map(c=>c.id),from:new Date(timestamp-120000).toISOString(),to:new Date(timestamp+120001).toISOString()}):{sales:[]};
  const localSales=local.sales.flatMap(s=>{const item=localMonitoringSale(s,localCameras.find(c=>c.id===s.cameraId)?.name??"Câmera");return item?[item]:[];});
@@ -225,11 +226,12 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <h2>Formas de pagamento</h2>
     {sale.fiscalDetails?.payments?<div className={styles.itemList}>{sale.fiscalDetails.payments.map(p=><div className={styles.item} key={p.lineId}>
      <strong>{p.method==="other"||p.method==="unknown"?p.label||paymentLabel[p.method]:paymentLabel[p.method]}</strong>
-     <span>{money(Number(p.amount)-Number(p.change))}</span>
-     {Number(p.change)>0?<small>Recebido: {money(p.amount)} · Troco: {money(p.change)}</small>:null}
-     {Number(p.discount)>0?<small>Desconto informado: {money(p.discount)}</small>:null}
+     <span>{p.change===null?money(p.amount):money(Number(p.amount)-Number(p.change))}</span>
+     {"status" in p?<small>Estado: {p.status===null?"Não informado":({pending:"Pendente",approved:"Aprovado",declined:"Recusado",cancelled:"Cancelado",refunded:"Estornado",partially_refunded:"Estorno parcial"} as const)[p.status]}{p.refundedAmount!==null?` · Estorno informado: ${money(p.refundedAmount)}`:""}</small>:null}
+     {p.change!==null&&Number(p.change)>0?<small>Recebido: {money(p.amount)} · Troco: {money(p.change)}</small>:null}
+     {p.discount!==null&&Number(p.discount)>0?<small>Desconto informado: {money(p.discount)}</small>:null}
     </div>)}</div>:<p>Detalhes do pagamento ainda não disponíveis.</p>}
-    {sale.isReversed?<p>Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno.</p>:null}
+    {sale.isReversed?<p>{sale.fiscalDetails?.version===2?"Venda cancelada. Confira o estado e os valores de estorno informados pelo PDV.":"Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno."}</p>:null}
    </section>:null}
    <section className={styles.panel} aria-label="Itens do cupom">
     <h2>Itens informados pelo caixa</h2>
@@ -237,12 +239,12 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
       {sale.fiscalDetails.items.map(i=><div className={styles.item} key={i.lineId}>
        <strong>{i.name}</strong><small>Código: {i.productCode}</small>
        <span>{units(Number(i.quantity))} {i.unit} · {money(i.totalAmount)}</span>
-       <small>Unitário: {money(i.unitPrice)}{Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
+       <small>Unitário: {i.unitPrice===null?"Não informado":money(i.unitPrice)}{i.discount!==null&&Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
        {i.recordedAt?<small>Registrado: {fmt(i.recordedAt)}</small>:null}
        {Number(i.cancelledQuantity)>0?<span>Cancelado: {units(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt?" · "+fmt(i.cancelledAt):""}</span>:<span>Registro fiscal</span>}
       </div>)}
      </div>:sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
-     <div><dt>Quantidade informada pela Syndata</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
+     <div><dt>Quantidade informada pelo PDV</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
      <div><dt>Quantidade cancelada informada</dt><dd>{units(sale.cancelledUnits)} unidade(s)</dd></div>
      <div><dt>Valor do cupom</dt><dd>{total}</dd></div>
     </dl><p className={styles.footnote}>Os totais fiscais estão disponíveis. Os detalhes dos produtos ainda não foram recebidos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
