@@ -164,7 +164,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const s=sequence.data;
       const terminalKey=[s.cameraId,s.branchId,s.terminalId,s.zoneId,s.localReceipt?.moduleId??"",s.localReceipt?s.sessionId:""].join(":");
       if(!sales.some(sale=>sale.cameraId===s.cameraId&&sale.branchCode===s.branchId&&
-        sale.terminalId.toUpperCase()===s.terminalId&&sale.zoneId===s.zoneId&&(!sale.localReceipt?!s.localReceipt:s.localReceipt?.moduleId===sale.localReceipt.moduleId&&s.localReceipt?.saleId===sale.localReceipt.saleId)))continue;
+        (sale.localReceipt?.provider==="mini_marketing"?sale.terminalId:sale.terminalId.toUpperCase())===s.terminalId&&sale.zoneId===s.zoneId&&(!sale.localReceipt?!s.localReceipt:s.localReceipt?.provider===sale.localReceipt.provider&&s.localReceipt?.moduleId===sale.localReceipt.moduleId&&s.localReceipt?.saleId===sale.localReceipt.saleId)))continue;
       if(!authorized.has(terminalKey))authorized.set(terminalKey,await authorizeTemporalIngestion(admin,s));
       if(!authorized.get(terminalKey))continue;
       let visual:null|ReturnType<typeof parseStoredTemporalVisual>=null;
@@ -219,7 +219,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const window=pdvSaleWindow(sale)!;
       const fiscalKey=sale.key.split(":").map(decodeURIComponent);
       const parts=receiptClips.filter(c=>(sale.localReceipt?c.local_module_id===sale.localReceipt.moduleId:!c.local_module_id&&fiscalKey.length===4)&&
-        c.branch_code===sale.branchCode&&c.terminal_id.toUpperCase()===sale.terminalId.toUpperCase()&&
+        c.branch_code===sale.branchCode&&(sale.localReceipt?.provider==="mini_marketing"?c.terminal_id===sale.terminalId:c.terminal_id.toUpperCase()===sale.terminalId.toUpperCase())&&
         c.sale_id===(sale.localReceipt?.saleId??fiscalKey[3])&&c.camera_id===sale.cameraId&&c.zone_id===sale.zoneId)
         .sort((a,b)=>a.part_index-b.part_index);
       const complete=parts.length?pdvSaleClipCompleteness({parts:parts.map(p=>({
