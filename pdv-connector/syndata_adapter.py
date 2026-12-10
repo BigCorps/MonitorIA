@@ -9,6 +9,7 @@ from datetime import datetime, date, time
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from outbox import normalize
+from fiscal_details import build_details, normalize_details
 
 PAID = {"VDA HOMOLOG", "VENDA SEPD"}
 CANCELLED = {"HOMOLOG CANCEL"}
@@ -65,8 +66,15 @@ def _map(o, items, payments, movements, terminals, allowed, previous):
             # Cancelled orders in the sample lose their MOVCAIXA association.
             return outcome("review", "cancelled_without_prior_terminal")
         # Whole-order reversal is not evidence that individual items were cancelled.
-        return outcome("ready", "whole_order_reversed",
-                       normalize({**previous, "isReversed": True, "reversedAt": cancel_at}))
+        reversed_sale=normalize({**previous, "isReversed": True, "reversedAt": cancel_at})
+        # Preserve the original paid receipt; fill missing details only from
+        # the same order when they reconcile with the original totals.
+        if "fiscalDetails" not in reversed_sale:
+            detail=build_details(items,payments,reversed_sale,stamp)
+            if detail:
+                try: reversed_sale["fiscalDetails"]=normalize_details(detail,reversed_sale)
+                except ValueError: pass
+        return outcome("ready", "whole_order_reversed",reversed_sale)
     if previous is not None and previous.get("isReversed"):
         return outcome("review", "reopened_reversal")
     if state == "PRECO" and not payments and not movements and previous is None:
@@ -115,4 +123,14 @@ def _map(o, items, payments, movements, terminals, allowed, previous):
         openedAt=opened, receivedAt=received, reversedAt=None, hasPaymentRecord=True,
         isReversed=False, hasItemCancellation=False, registeredUnits=gross,
         cancelledUnits=Decimal(0), totalAmount=total))
+    detail=build_details(items,payments,sale,stamp)
+    # Preserve previously accepted optional details when a subsequent scan
+    # has the same base quantities and payment total but missing detail fields.
+    if previous and all(previous.get(k)==sale[k] for k in ("registeredUnits","cancelledUnits","totalAmount")):
+        old=previous.get("fiscalDetails")
+        if old:
+            detail={**old,**(detail or {})}
+    if detail:
+        try: sale["fiscalDetails"]=normalize_details(detail,sale)
+        except ValueError: pass
     return outcome("ready", "reconciled_sale", sale)
