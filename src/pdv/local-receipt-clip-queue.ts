@@ -131,12 +131,12 @@ export function localGrantMatches(grants:readonly LocalBinding[],row:{local_modu
  * The route must have already resolved the authenticated customer's org.
  */
 export async function authorizeLocalPdvClip(admin:SupabaseClient,organizationId:string,clip:{
- local_module_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;
+ local_module_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;provider?:string;
 }):Promise<boolean>{
  try{
   const grants=await loadLocalPdvCaptureGrants(admin,{organizationId,agentId:clip.agent_id,cameraIds:[clip.camera_id]});
   const grant=grants.find(g=>localGrantMatches([g],clip));
-  if(!grant)return false;
+  if(!grant||(clip.provider!==undefined&&clip.provider!==grant.provider))return false;
   const receipt=await admin.from("agent_pdv_receipts").select("sale_received_at").eq("module_id",grant.moduleId)
    .eq("sale_id",clip.sale_id).eq("terminal_id",grant.terminalId).maybeSingle();
   if(receipt.error||!receipt.data)return false;
