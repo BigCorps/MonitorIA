@@ -4,6 +4,7 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import {z} from "zod";
 import type {PdvMonitoringSale} from "./monitoring-sales";
 import {pdvTemporalSequenceSchema} from "./temporal-sequence";
+import {contextualProductCandidates,type StoredProductHint,type ProductContext} from "./product-context";
 import {parseStoredTemporalVisual} from "./temporal-storage";
 import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone} from "./temporal-zone";
@@ -30,6 +31,7 @@ export type PdvSaleVisualInfo=Readonly<{
   simultaneousVisibleItems?:number|null;
   excludedObjects?:readonly string[];
   pilotCounts?:ReturnType<typeof summarizeSyndataStoredCounts>;
+  productContext?:readonly ProductContext[];
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -37,7 +39,7 @@ export function pdvSaleFrameHref(image:PdvSaleImage){
 const storedFrame=z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string()}).passthrough();
 type Candidate=SaleVisualSequence&Readonly<{
   images:readonly PdvSaleImage[];description:string;movements:readonly string[];
-  status:PdvSaleVisualInfo["status"];analysisMode?:"shared"|"individual";count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;excludedObjectKinds:string[];
+  status:PdvSaleVisualInfo["status"];analysisMode?:"shared"|"individual";count:PdvCandidateCount|null;simultaneousVisibleItems:number|null;excludedObjectKinds:string[];productHints:readonly StoredProductHint[];
 }>;
 function describe(raw:unknown,state:string){
   if(state==="exhausted")return {status:"inconclusive" as const,
@@ -186,6 +188,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         analysisMode:visual?.analysis.status==="completed"?(zone.additionalPolygons?.length?"shared":"individual"):undefined,
         excludedObjectKinds:visual?.analysis.status==="completed"?pdvExcludedObjectKinds(visual.analysis.result,s.frames.map(f=>f.evidenceId)):[],
         simultaneousVisibleItems:visual?.analysis.status==="completed"?estimateSimultaneouslyVisibleItems(visual.analysis.result,s.frames.map(f=>f.evidenceId)):null,
+        productHints:visual?.analysis.status==="completed"&&s.localReceipt?(visual.analysis.result?.productTypeHints??[]).filter(h=>new Set(h.evidenceIds).size===2&&h.evidenceIds.every(id=>s.frames.some(f=>f.evidenceId===id))):[],
       });
     }
     const linked=associatePdvSaleVisuals(sales,candidates,3);
@@ -321,6 +324,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
         comparison,pilotCounts,
+        productContext:!input.summaryOnly&&sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed?contextualProductCandidates(sale.fiscalDetails?.items,exact.filter(e=>e.status==="analyzed").flatMap(e=>e.productHints)):undefined,
         reviewDirection:comparison.status==="possible_difference"&&comparison.possibleItems!==null?(comparison.possibleItems>sale.registeredUnits?"more":"less"):undefined,
         analysisMode:mode,
         counterReviewDescription:counterDescription,

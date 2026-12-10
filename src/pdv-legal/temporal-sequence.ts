@@ -1,5 +1,6 @@
 import {z} from "zod";
 import {countCrossings,type CrossingSample} from "./visual-crossings";
+import {storedProductHintSchema} from "./product-context";
 const uuid=z.string().uuid(),instant=z.string().datetime({offset:true});
 const frame=z.object({evidenceId:uuid,sequence:z.number().int().min(0).max(63),offsetMs:z.number().int().min(0).max(1800000)}).strict();
 /** Evidence identifiers are resolved/authorized server-side. No paths, URLs,
@@ -41,6 +42,8 @@ export const pdvTemporalObservationSchema=z.object({
  // without this field keep the conservative overlap algorithm unchanged.
  distinctTrackGroups:z.array(z.object({trackIds:z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)).min(2).max(12),
    evidenceIds:z.array(uuid).length(2),confidence:z.number().min(0).max(1)}).strict()).max(6).optional(),
+ // Optional appearance-only hints are independent of trajectory and fiscal counts.
+ productTypeHints:z.array(storedProductHintSchema).max(8).optional(),
  uncertainties:z.array(z.enum(["occlusion","fast_motion","unidentified_object","identity_ambiguous","incomplete_trajectory","insufficient_sequence","camera_angle","lighting","other"])).max(9),
 }).strict();
 export type PdvTemporalObservation=z.infer<typeof pdvTemporalObservationSchema>;

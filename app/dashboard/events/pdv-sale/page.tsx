@@ -185,6 +185,15 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <p>{visual.supplementary.summary}</p>
     <p className={styles.footnote}>Parecer complementar gerado por regras sobre a análise armazenada, sem reanalisar as imagens. A análise original permanece abaixo.</p>
    </section>:null}
+   {visual?.productContext?.length?<section className={styles.panel} aria-label="Contexto dos produtos">
+    <div className={styles.sectionHeading}><div><span>COMPARAÇÃO POR TIPO · SEM NOVA CONTAGEM</span><h2>Possíveis correspondências de produtos</h2></div></div>
+    <p>A câmera sugeriu os tipos físicos abaixo. Os nomes são candidatos encontrados no cupom, não identificações confirmadas pela imagem.</p>
+    <div className={styles.itemList}>{visual.productContext.map(entry=><div key={entry.kind} className={styles.item}>
+      <strong>Tipo sugerido: {entry.label}</strong>
+      <span>{entry.candidates.length?"Possíveis nomes no cupom: "+entry.candidates.join(" · "):"Nenhum nome compatível pelas regras de classificação disponíveis."}</span>
+    </div>)}</div>
+    <p className={styles.footnote}>Uma correspondência de tipo não confirma marca, quantidade, SKU, pagamento ou entrega. A ausência de candidato não comprova produto não registrado. Os tipos não são somados nem modificam as duas contagens.</p>
+   </section>:null}
    <section className={styles.panel} aria-label="Interpretação da IA">
     <div className={styles.sectionHeading}>
      <div><span>ANÁLISE VISUAL</span><h2>O que a IA interpretou</h2></div>

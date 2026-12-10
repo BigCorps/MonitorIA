@@ -236,3 +236,29 @@ test("unpackaged merchandise is supported only in the attended provider contract
  })});
  assert.equal(legacy.status,"inconclusive");
 });
+
+test("attended physical type hints cite two distinct images of an existing track and never use fiscal names",async()=>{
+ const distinct=[images[0]!,{...images[1]!,dataUrl:"data:image/jpeg;base64,"+Buffer.from([255,216,255,224,0,3,255,217]).toString("base64")}];
+ const track={trackId:"t",probableClass:"other_merchandise",confidence:.9,movements:[{movement:"presented",confidence:.9,evidenceIds:["1","2"]}]};
+ const hint={trackId:"t",kind:"mug",evidenceIds:["1","2"],confidence:.91};
+ const observed={version:1,sessionActivity:"checkout",tracks:[track],uncertainties:[],productTypeHints:[hint]};
+ let calls=0;
+ const good=await analyzePdvTemporalSequence(sequence,distinct,{continuousPassage:true,client:client(async body=>{
+  calls++;
+  assert.ok(body.response_format.json_schema.schema.properties.productTypeHints);
+  assert.doesNotMatch(JSON.stringify(body.messages[1].content[0]),/registeredUnits|fiscalDetails|productCode|saleId/);
+  return response(observed);
+ })});
+ assert.equal(calls,1);assert.equal(good.status,"completed");
+ assert.deepEqual(good.result?.productTypeHints,[{...hint,evidenceIds:[id,second]}]);
+ for(const invalid of [[{...hint,evidenceIds:["1","1"]}],[{...hint,evidenceIds:["1","3"]}],[{...hint,trackId:"not-in-track"}],[{...hint,confidence:.7}],[hint,{...hint,kind:"cup"}]]){
+  const result=await analyzePdvTemporalSequence(sequence,distinct,{continuousPassage:true,client:client(async()=>response({...observed,productTypeHints:invalid}))});
+  assert.equal(result.status,"completed");assert.equal(result.result?.productTypeHints,undefined);assert.deepEqual(result.result?.tracks,good.result?.tracks);
+ }
+ const identical=await analyzePdvTemporalSequence(sequence,images,{continuousPassage:true,client:client(async()=>response(observed))});
+ assert.equal(identical.result?.productTypeHints,undefined);
+ const legacy=await analyzePdvTemporalSequence(sequence,distinct,{client:client(async body=>{
+  assert.equal(body.response_format.json_schema.schema.properties.productTypeHints,undefined);return response(output);
+ })});
+ assert.equal(legacy.status,"completed");
+});
