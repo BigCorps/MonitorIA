@@ -150,3 +150,12 @@ test("attended supermarket counts a corroborated group, not duplicate tracks or 
  const snapshot={...base,counterSnapshots:[{evidenceId:uuid1,visibleItems:9,confidence:.95},{evidenceId:uuid2,visibleItems:9,confidence:.95}]};
  assert.equal(countProbablePdvItems(snapshot,coverage)?.possibleItems,2);
 });
+
+test("appearance estimates remain partial and never sum with trajectories or across frames",()=>{
+ const coverage={sessionComplete:true,maximumGapMs:400};
+ const possibleProductSnapshots=[{evidenceId:uuid1,possibleItems:3,confidence:.88},{evidenceId:uuid2,possibleItems:2,confidence:.82}];
+ assert.deepEqual(countProbablePdvItems({...sample,possibleProductSnapshots},coverage),{possibleItems:3,uncertainTracks:0,limited:true});
+ assert.deepEqual(countProbablePdvItems({...sample,tracks:[],possibleProductSnapshots},coverage),{possibleItems:3,uncertainTracks:0,limited:true});
+ assert.equal(countProbablePdvItems({...sample,sessionActivity:"uncertain",possibleProductSnapshots},coverage)?.possibleItems,1);
+ assert.equal(countProbablePdvItems(sample,coverage)?.possibleItems,1);
+});
