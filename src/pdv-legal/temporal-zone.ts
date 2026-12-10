@@ -5,11 +5,12 @@ import {decideSharedCounter} from "./shared-counter-policy";
 import {historicalSharedPdvConfigs} from "./shared-counter-settings";
 import type {PdvTemporalSequence} from "./temporal-sequence";
 import {pdvDisplayAspect,type PdvMediaGeometry} from "./media-geometry";
+import {selectAttendedBounds,attendedContextPolygon} from "./attended-context";
 
 const point=z.object({x:z.number().finite().min(0).max(1),y:z.number().finite().min(0).max(1)}).strict();
 export const temporalZoneContextSchema=z.object({version:z.literal(1),profileId:z.string().uuid(),zoneId:z.string().uuid(),polygonHash:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
 export type TemporalZoneContext=z.infer<typeof temporalZoneContextSchema>;
-export type TemporalZone=Readonly<{context:TemporalZoneContext;polygon:readonly z.infer<typeof point>[];additionalPolygons?:readonly (readonly z.infer<typeof point>[])[];deferUntil?:number} >;
+export type TemporalZone=Readonly<{context:TemporalZoneContext;polygon:readonly z.infer<typeof point>[];additionalPolygons?:readonly (readonly z.infer<typeof point>[])[];attendedPolygon?:readonly z.infer<typeof point>[];deferUntil?:number} >;
 export function parseTemporalZone(profileId:string,zoneId:string,raw:unknown):TemporalZone{
  z.string().uuid().parse(profileId);z.string().uuid().parse(zoneId);
  const polygon=z.array(point).min(3).max(24).parse(raw);
@@ -39,6 +40,16 @@ export function combineTemporalZones(primary:TemporalZone,peer:TemporalZone):Tem
 }
 function sharedPolygonHash(primary:TemporalZone,additional:readonly (readonly z.infer<typeof point>[])[]){
  return createHash("sha256").update(JSON.stringify({primary:primary.context.polygonHash,additional:additional.map(p=>p.map(v=>[v.x,v.y]))})).digest("hex");
+}
+export function withAttendedContext(primary:TemporalZone,polygon:readonly z.infer<typeof point>[]):TemporalZone{
+ if(primary.additionalPolygons?.length||primary.attendedPolygon)throw Error("pdv_attended_zone_invalid");
+ const a=parseTemporalZone(primary.context.profileId,primary.context.zoneId,primary.polygon);
+ const b=parseTemporalZone(primary.context.profileId,primary.context.zoneId,polygon);
+ const bounds={left:Math.min(...b.polygon.map(v=>v.x)),top:Math.min(...b.polygon.map(v=>v.y)),right:Math.max(...b.polygon.map(v=>v.x)),bottom:Math.max(...b.polygon.map(v=>v.y))};
+ const canonical=attendedContextPolygon(bounds,a.polygon,[]);
+ if(!canonical||JSON.stringify(canonical)!==JSON.stringify(b.polygon))throw Error("pdv_attended_zone_invalid");
+ const polygonHash=createHash("sha256").update(JSON.stringify({primary:a.context.polygonHash,attendedV1:b.context.polygonHash})).digest("hex");
+ return {...a,context:{...a.context,polygonHash},attendedPolygon:b.polygon};
 }
 export function sameTemporalZone(a:unknown,b:unknown):boolean{
  const left=temporalZoneContextSchema.safeParse(a),right=temporalZoneContextSchema.safeParse(b);
@@ -81,7 +92,25 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
   // Keep the stable terminal zone ID in the signed visual context. The
   // profile ID and polygon hash identify the immutable physical version.
   const primary=parseTemporalZone(String(profile.data.id),sequence.zoneId,zone.data.polygon);
-  if(frozenLocal)return options.expectedContext&&!sameTemporalZone(options.expectedContext,primary.context)?null:primary;
+  if(frozenLocal){
+   // Original completed observations retain the original proof. Never expand a
+   // historical observation or let a configuration change invalidate its links.
+   if(options.expectedContext&&sameTemporalZone(options.expectedContext,primary.context))return primary;
+   const bounds=selectAttendedBounds(profile.data.profile_metadata,sequence);
+   if(bounds){
+    const rows=await admin.from("camera_zones").select("id,polygon").eq("organization_id",sequence.organizationId)
+      .eq("camera_profile_id",profile.data.id).eq("zone_type","service").limit(25).abortSignal(signal);
+    if(!rows.error&&rows.data&&rows.data.length>0&&rows.data.length<25&&rows.data.some(v=>v.id===physicalZoneId)){
+     const peers=rows.data.filter(v=>v.id!==physicalZoneId).map(v=>parseTemporalZone(String(profile.data.id),String(v.id),v.polygon).polygon);
+     const polygon=attendedContextPolygon(bounds,primary.polygon,peers);
+     if(polygon){
+      const expanded=withAttendedContext(primary,polygon);
+      if(!options.expectedContext||sameTemporalZone(options.expectedContext,expanded.context))return expanded;
+     }
+    }
+   }
+   return options.expectedContext?null:primary;
+  }
   if(options.expectedContext&&sameTemporalZone(options.expectedContext,primary.context))return primary;
   if((!options.analysis&&!options.expectedContext)||!admin.rpc)return primary;
   const metadata=profile.data.profile_metadata;
@@ -100,12 +129,15 @@ export async function resolveTemporalZone(admin:Pick<SupabaseClient,"from">&Part
 }
 /** Lossless mask after resizing: pixels outside the polygon are exactly black.
  * Bounded decoded pixels, output dimensions/bytes and iterations. No SVG/URL. */
-export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false,focusNative=false,geometry?:PdvMediaGeometry):Promise<Buffer>{
+export async function maskTemporalZoneImage(bytes:Buffer,zone:TemporalZone,signal?:AbortSignal,maxOutputBytes=262144,cropToZone=false,focusNative=false,geometry?:PdvMediaGeometry,useAttendedContext=false):Promise<Buffer>{
  const validated=parseTemporalZone(zone.context.profileId,zone.context.zoneId,zone.polygon);
  const additional=zone.additionalPolygons??[];
  if(additional.length>1)throw new Error("pdv_shared_zone_invalid");
- const polygons=[validated.polygon,...additional.map(p=>parseTemporalZone(zone.context.profileId,zone.context.zoneId,p).polygon)];
- const context=additional.length?{...validated.context,polygonHash:sharedPolygonHash(validated,polygons.slice(1))}:validated.context;
+ const basePolygons=[validated.polygon,...additional.map(p=>parseTemporalZone(zone.context.profileId,zone.context.zoneId,p).polygon)];
+ if(zone.attendedPolygon&&additional.length)throw Error("pdv_attended_zone_invalid");
+ const expanded=zone.attendedPolygon?withAttendedContext(validated,zone.attendedPolygon):undefined;
+ const context=expanded?.context??(additional.length?{...validated.context,polygonHash:sharedPolygonHash(validated,basePolygons.slice(1))}:validated.context);
+ const polygons=useAttendedContext&&expanded?.attendedPolygon?[expanded.attendedPolygon]:basePolygons;
  if(!sameTemporalZone(context,zone.context)||bytes.length<8||bytes.length>262144||signal?.aborted||!Number.isInteger(maxOutputBytes)||maxOutputBytes<1024||maxOutputBytes>262144)throw new Error("pdv_temporal_zone_invalid");
  const {default:sharp}=await import("sharp");
  // Only the configured continuous-passage route opts in. Native decoding is
