@@ -68,3 +68,43 @@ test("missing camera never uploads video and reports failed receipt attempt",asy
   agentToken:"secret",authorizedCamera:()=>false,captureGrant:()=>null},deps);
  assert.equal(result.status,"failed");assert.equal(uploads,0);
 });
+
+const webhookJob={...job,branchCode:"test-store",terminalId:"POINT_N950__AB123",
+ localReceipt:{provider:"mini_marketing",moduleId:id,saleId:"a".repeat(64)}};
+test("webhook receipt identity requires explicit capability and preserves legacy",()=>{
+ assert.equal(validPdvSaleClipRequest(webhookJob),false);
+ assert.equal(validPdvSaleClipRequest(webhookJob,true),true);
+ assert.equal(validPdvSaleClipRequest(job,true),true);
+ assert.equal(validPdvSaleClipRequest({...webhookJob,terminalId:"A".repeat(61)},true),false);
+ assert.equal(validPdvSaleClipRequest({...webhookJob,localReceipt:{...webhookJob.localReceipt,saleId:"123"}},true),false);
+ assert.equal(validPdvSaleClipRequest({...webhookJob,localReceipt:{...webhookJob.localReceipt,provider:"syndata"}},true),false);
+ assert.equal(validPdvSaleClipRequest({...webhookJob,localReceipt:undefined},true),false);
+});
+test("opt-in cloud worker advertises separate capability and delivers verified MP4 to shared recovery",async()=>{
+ let uploaded=0,completed=0;
+ const deps={
+  request:async<T>(_base:string,_token:string,path:string,init?:RequestInit)=>{
+   if(path.endsWith("/pending")){
+    assert.equal(new Headers(init?.headers).get("x-monitoria-pdv-webhook-receipts"),"1");
+    return {ok:true,request:webhookJob} as T;
+   }
+   assert.equal(path,"/api/agent/pdv/sale-clips/"+id+"/complete");
+   const body=JSON.parse(String(init?.body));
+   assert.equal(body.status,"ready");
+   assert.equal(body.visualSubmitted,false);
+   assert.equal(body.claimToken,id);completed++;
+   return {ok:true} as T;
+  },
+  source:()=>({buildIntegrationClip:async(req:{requestId:string})=>{
+   assert.equal(req.requestId,id);return {path:"/some/safe-location.mp4"};
+  }}),
+  upload:async()=>{uploaded++;return {byteSize:17000,contentSha256:"a".repeat(64)};},
+  probe:async()=>({durationSeconds:65}),
+  preview:async()=>({byteSize:10000,sha256:"b".repeat(64)}),
+  submitTemporal:async()=>{throw Error("legacy submission forbidden");},
+ } as unknown as PdvSaleClipWorkerDependencies;
+ const result=await pollAndProcessPdvSaleClip({enabled:true,apiBaseUrl:"https://monitoria.cam",
+  agentToken:"synthetic",webhookReceiptCapability:true,authorizedCamera:()=>true,
+  captureGrant:()=>{throw Error("legacy grant forbidden");}},deps);
+ assert.equal(result.status,"ready");assert.equal(uploaded,1);assert.equal(completed,1);
+});
