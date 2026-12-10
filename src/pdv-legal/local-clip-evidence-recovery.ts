@@ -39,8 +39,9 @@ export async function recoverLocalPdvEvidence(){
     candidates().order("ready_at",{ascending:false}).order("id",{ascending:false}).limit(8),
    ]);
    if(oldest.error||recent.error)continue;
-   for(const row of prioritizeReadyRecovery(recent.data??[],oldest.data??[])){
-    const clip=row as unknown as ReadyRecoveryRow;
+   const recentRows=(recent.data??[]) as unknown as ReadyRecoveryRow[];
+   const olderRows=(oldest.data??[]) as unknown as ReadyRecoveryRow[];
+   for(const clip of prioritizeReadyRecovery(recentRows,olderRows)){
     if(!localGrantMatches(grants,clip)||!grants.some(g=>g.agentId===clip.agent_id&&g.moduleId===clip.local_module_id))continue;
     // A tiny terminal fragment cannot be sampled. Skip it without starving other sales.
     const duration=Date.parse(clip.requested_end_at)-Date.parse(clip.requested_start_at);
