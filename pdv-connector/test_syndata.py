@@ -22,6 +22,31 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(r["sale"]["registeredUnits"],"2.000")
         self.assertEqual(r["sale"]["terminalId"],"2")
         self.assertTrue(r["sale"]["receivedAt"].endswith("-03:00"))
+    def test_fiscal_details_and_reversal_preserve_same_sale(self):
+        o,i,p,m,t,a=fixture()
+        i[0].update(ITEM=1,CODIGO="001",DESCRICAO="Caneca",UNIDADE="UN",
+            VL_UNITARIO=Decimal("9.995"),VALOR_FINAL_ITEM=Decimal("19.99"),
+            VALOR_DESCONTO=Decimal("0"),DATA_LACTO=date(2026,12,1),HORA_LACTO=time(9,1))
+        p[0].update(ORDEM=1,COD_FORMA_PG=1,PAYMENT_DESCRIPTION="DINHEIRO",
+            TROCO_RATEADO=Decimal("80.01"),DESCONTO_RATEADO=Decimal("0"))
+        old=map_order(o,i,p,m,t,a)["sale"]
+        self.assertEqual(old["fiscalDetails"]["items"][0]["productCode"],"001")
+        self.assertEqual(old["fiscalDetails"]["payments"][0]["method"],"cash")
+        self.assertEqual(old["fiscalDetails"]["payments"][0]["change"],"80.01")
+        self.assertTrue(old["fiscalDetails"]["items"][0]["recordedAt"].endswith("-03:00"))
+        o.update(SITUACAO="HOMOLOG CANCEL",DATA_CANCEL=date(2026,12,2),HORA_CANCEL=time(10))
+        reversed_sale=map_order(o,i,p,[],{},a,previous=old)["sale"]
+        self.assertTrue(reversed_sale["isReversed"])
+        self.assertEqual(reversed_sale["fiscalDetails"],old["fiscalDetails"])
+
+    def test_details_incomplete_never_break_legacy_receipt(self):
+        o,i,p,m,t,a=fixture()
+        p[0].update(ORDEM=1,COD_FORMA_PG=1,PAYMENT_DESCRIPTION="DINHEIRO",
+            TROCO_RATEADO=Decimal("0"),DESCONTO_RATEADO=Decimal("0"))
+        r=map_order(o,i,p,m,t,a)
+        self.assertEqual(r["state"],"ready")
+        self.assertNotIn("fiscalDetails",r["sale"])
+
     def test_other_observed_paid_state(self):
         o,*rest=fixture()
         o["SITUACAO"]="VENDA SEPD"
