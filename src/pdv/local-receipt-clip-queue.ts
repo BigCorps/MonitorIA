@@ -1,4 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {isSharedReceiptProvider,validReceiptBinding} from "./shared-receipt-identity";
 import {parseTemporalZone} from "@/src/pdv-legal/temporal-zone";
 import {planLocalPdvReceiptClips,type LocalPdvCaptureGrant} from "./local-receipt-clip-plan";
 
@@ -13,7 +14,9 @@ function validPolygon(raw:unknown){
 /** Authenticated agent / customer organization scope must be established by caller.
  * Do not infer grants from payment receipts or from nearby motion events. */
 export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:ModuleScope,now=Date.now()):Promise<LocalBinding[]>{
- if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!uuid.test(scope.organizationId)||
+ const localEnabled=process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true";
+ const webhookEnabled=process.env.MONITORIA_PDV_WEBHOOK_V1_ENABLED==="true";
+ if((!localEnabled&&!webhookEnabled)||!uuid.test(scope.organizationId)||
    !scope.cameraIds.length||scope.cameraIds.length>32||scope.cameraIds.some(c=>!uuid.test(c)))return [];
  try{
   const gate=await admin.from("pdv_temporal_gates").select("enabled").eq("organization_id",scope.organizationId).maybeSingle();
@@ -29,7 +32,15 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
   const out:LocalBinding[]=[];
   for(const b of bindings.data){
    const m=modules.data.find(m=>m.id===b.module_id);
-   if(!m||m.provider!=="syndata"||! /^[1-9]\d{0,9}$/.test(m.branch_code)||! /^[1-9]\d{0,9}$/.test(b.terminal_id))continue;
+   if(!m||!isSharedReceiptProvider(m.provider)||!validReceiptBinding(m.provider,m.branch_code,b.terminal_id))continue;
+   if(m.provider==="syndata"&&!localEnabled)continue;
+   if(m.provider==="mini_marketing"){
+    if(!webhookEnabled)continue;
+    const authorization=await admin.from("pdv_webhook_integrations_v1").select("id")
+      .eq("module_id",m.id).eq("terminal_id",b.terminal_id).eq("enabled",true)
+      .eq("projection_enabled",true).gt("expires_at",new Date(now).toISOString()).maybeSingle();
+    if(authorization.error||!authorization.data)continue;
+   }
    const [camera,zone,rights,link,agent]=await Promise.all([
     admin.from("cameras").select("id,pairing_status").eq("id",b.camera_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).maybeSingle(),
     admin.from("camera_zones").select("camera_profile_id,zone_type,polygon").eq("id",b.zone_id).eq("organization_id",scope.organizationId).maybeSingle(),
