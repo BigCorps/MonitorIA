@@ -142,11 +142,33 @@ class InventoryTests(unittest.TestCase):
         p.cloudctl.validate(revised)
         self.assertEqual(revised['installations'][:2], before['installations'])
 
-    def test_capacity_limits_enforced(self):
-        with self.assertRaises(p.JobError) as ctx: p.capacity_check(inventory(6))
-        self.assertEqual(ctx.exception.code, 'capacity_unavailable')
-        spec = inventory(5); spec['installations'].append(p.build_link_row(spec, uid(5), uid(6)))
-        with self.assertRaises(ValueError): p.cloudctl.validate(spec | {'installations': spec['installations'] + [p.build_link_row(spec, uid(7), uid(8))]})
+    def test_capacity_scales_beyond_old_pilot_limits(self):
+        spec = inventory(12)  # 48 GiB and more than six installations.
+        self.assertEqual(p.cloudctl.validate(spec), spec)
+        new = p.build_link_row(spec, uid(5), uid(6))
+        p.cloudctl.validate(spec | {'installations': spec['installations'] + [new]})
+        gib = p.cloudctl.GIB
+        ready = p.cloudctl.capacity_status(spec, 8*gib, 16*gib, 100*gib, 8, 2.0)
+        self.assertTrue(ready['canProvision'])
+        with mock.patch.object(p.cloudctl, 'current_capacity', return_value=ready):
+            self.assertEqual(p.capacity_check(spec), ready)
+
+    def test_capacity_warns_and_blocks_real_resource_exhaustion(self):
+        spec = inventory(12)
+        gib = p.cloudctl.GIB
+        warn = p.cloudctl.capacity_status(spec, 3*gib, 16*gib, 35*gib, 8, 5.0)
+        self.assertTrue(warn['canProvision'])
+        self.assertEqual(set(warn['warnings']), {'disk_upgrade', 'memory_upgrade', 'cpu_upgrade'})
+        for mem, disk, load, reason in [
+            (1, 100, 1, 'memory_reserve'), (8, 26, 1, 'disk_reserve'),
+            (8, 100, 6, 'cpu_load')]:
+            blocked = p.cloudctl.capacity_status(spec, mem*gib, 16*gib, disk*gib, 8, load)
+            self.assertIn(reason, blocked['blocked'])
+            with mock.patch.object(p.cloudctl, 'current_capacity', return_value=blocked):
+                with self.assertRaises(p.JobError) as ctx: p.capacity_check(spec)
+                self.assertEqual(ctx.exception.code, 'capacity_unavailable')
+        full = p.cloudctl.capacity_status(inventory(200), 8*gib, 16*gib, 100*gib, 8, 2)
+        self.assertIn('network_slots_exhausted', full['blocked'])
 
     def test_link_relay_is_created_once_and_never_rotated(self):
         row = inventory(1)['installations'][0]
