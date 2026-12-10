@@ -162,4 +162,40 @@ begin
 end $prepare$;
 revoke all on function public.pdv_webhook_prepare_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,uuid) from public,anon,authenticated;
 grant execute on function public.pdv_webhook_prepare_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,uuid) to service_role;
+
+-- Separate preactivation reception from projection. This operation never
+-- enables the module or entitlement, starts a trial or replays held sales.
+-- Credentials remain scoped to one terminal and must be explicitly enabled
+-- after the supplier has authorized delivery of real data.
+create function public.pdv_webhook_set_reception_v1(p_integration uuid,p_org uuid,p_site uuid,
+ p_expected_revision bigint,p_enabled boolean,p_actor uuid)
+returns bigint language plpgsql security invoker set search_path='' as $reception$
+declare w public.pdv_webhook_integrations_v1%rowtype; m public.agent_pdv_modules%rowtype;
+begin
+ if p_actor is null or p_enabled is null or p_expected_revision is null then
+  raise exception 'invalid_webhook_action';
+ end if;
+ select * into w from public.pdv_webhook_integrations_v1 where id=p_integration for update;
+ if not found then raise exception 'invalid_webhook_action';end if;
+ select * into m from public.agent_pdv_modules
+ where id=w.module_id and organization_id=p_org and site_id=p_site and provider='mini_marketing' for update;
+ if not found or m.revision is distinct from p_expected_revision or w.projection_enabled
+ or m.enabled or not m.paused or m.activated_at is not null then raise exception 'invalid_webhook_action';end if;
+ if p_enabled and (w.expires_at<=clock_timestamp() or not exists(
+   select 1 from public.agent_pdv_terminals t
+   join public.agents a on a.id=m.agent_id and a.organization_id=p_org and a.site_id=p_site and a.status<>'disabled'
+   join public.agent_cameras ac on ac.agent_id=a.id and ac.camera_id=t.camera_id and ac.enabled
+   join public.cameras c on c.id=t.camera_id and c.organization_id=p_org and c.site_id=p_site
+   cross join lateral public.pdv_active_local_zone(p_org,c.id,t.zone_id) z
+   where t.module_id=m.id and t.terminal_id=w.terminal_id
+ )) then raise exception 'invalid_webhook_scope';end if;
+ if w.enabled=p_enabled then return m.revision;end if;
+ update public.pdv_webhook_integrations_v1 set enabled=p_enabled where id=w.id;
+ update public.agent_pdv_modules set revision=revision+1,updated_at=now() where id=m.id returning revision into m.revision;
+ insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision)
+ values(m.id,p_actor,'configure',m.revision);
+ return m.revision;
+end $reception$;
+revoke all on function public.pdv_webhook_set_reception_v1(uuid,uuid,uuid,bigint,boolean,uuid) from public,anon,authenticated;
+grant execute on function public.pdv_webhook_set_reception_v1(uuid,uuid,uuid,bigint,boolean,uuid) to service_role;
 commit;
