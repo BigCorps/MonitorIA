@@ -3,12 +3,25 @@ import type {LocalFiscalDetails} from "../pdv/local-fiscal-details";
 
 /** Broad physical types, not brands, barcodes, identities or fiscal quantities.
  * Keep the vocabulary shared and closed: no unrestricted text from the model. */
-export const productKindSchema=z.enum(["mug","cup","basin","plate","bottle","can","cutlery","clothing","toy","food_cover","toothbrush_holder","condiment_holder","basket","pot"]);
+export const productKindSchema=z.enum(["mug","cup","basin","plate","bottle","can","cutlery","clothing","toy","food_cover","toothbrush_holder","condiment_holder","basket","pot","home_textile","paper_roll_sheet","notebook","writing_supply","brush","ball","hanger","battery","cleaning_tool","organizer","small_furniture","razor","gift_bag"]);
 export type ProductKind=z.infer<typeof productKindSchema>;
-export const productKindLabels:Record<ProductKind,string>={mug:"caneca",cup:"copo",basin:"bacia",plate:"prato",bottle:"garrafa",can:"lata",cutlery:"talher",clothing:"vestuário",toy:"brinquedo",food_cover:"protetor de alimentos",toothbrush_holder:"porta-escova",condiment_holder:"porta-condimentos",basket:"cesto",pot:"pote"};
+export const productKindLabels:Record<ProductKind,string>={mug:"caneca",cup:"copo",basin:"bacia",plate:"prato",bottle:"garrafa",can:"lata",cutlery:"talher",clothing:"vestuário",toy:"brinquedo",food_cover:"protetor de alimentos",toothbrush_holder:"porta-escova",condiment_holder:"porta-condimentos",basket:"cesto",pot:"pote",home_textile:"tecido doméstico",paper_roll_sheet:"papel em rolo ou folha",notebook:"caderno",writing_supply:"material de escrita",brush:"escova",ball:"bola",hanger:"cabide",battery:"pilha",cleaning_tool:"utensílio de limpeza",organizer:"organizador",small_furniture:"móvel pequeno",razor:"aparelho de barbear",gift_bag:"sacola de presente"};
 export const storedProductHintSchema=z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),kind:productKindSchema,evidenceIds:z.array(z.string().uuid()).length(2),confidence:z.number().min(.85).max(1)}).strict();
 export type StoredProductHint=z.infer<typeof storedProductHintSchema>;
 const rules:readonly [ProductKind,RegExp][]=[
+ ["home_textile",/^(MANTAS?|COLCHAS?|FRONHAS?|FLANELAS?|PANO DE PRATO|TAPETE DE BANHEIRO|TOALHAS? (DE )?(BANHO|ROSTO))\b/],
+ ["paper_roll_sheet",/^PAPEL (DE )?(PRESENTE|PAREDE)\b/],
+ ["notebook",/^CADERNOS?\b/],
+ ["writing_supply",/^(CANETINHAS?|CANETAS? (ESFEROGRAFICAS?|GEL|HIDROGRAFICAS?)|LAPIS DE COR)\b/],
+ ["brush",/^ESCOVA(S)? (DE DENTE|SANITARIA|DE CABELO)\b/],
+ ["ball",/^BOLA (DE )?(FUTEBOL|VOLEI|BASQUETE|TENIS)\b/],
+ ["hanger",/^CABIDES?\b/],
+ ["battery",/^PILHAS?\b/],
+ ["cleaning_tool",/^(RODOS?|RODINHOS?|VASSOURAS?|PA PLASTICA)\b/],
+ ["organizer",/^ORGANIZADOR(ES)?\b/],
+ ["small_furniture",/^(CADEIRINHAS?|BANQUINHOS?|MESINHAS?)\b/],
+ ["razor",/^(APARELHO DE BARBEAR|PRESTOBARBA)\b/],
+ ["gift_bag",/^SACOLA DE PRESENTE\b/],
  ["food_cover",/^(PROTETOR|TELA|COBRE) (DE )?ALIMENTOS?\b/],
  ["toothbrush_holder",/^PORTA ESCOVAS?\b/],
  ["condiment_holder",/^PORTA (CONDIMENTOS?|TEMPEROS?)\b/],
