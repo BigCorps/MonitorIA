@@ -46,8 +46,8 @@ declare
  rev bigint;
  latest bigint;
  status text:='held';
- receipt jsonb:=p_projection->'receipt';
- receipt_sid text:=receipt->>'saleId';
+ v_receipt jsonb:=p_projection->'receipt';
+ receipt_sid text:=v_receipt->>'saleId';
  paid_at timestamptz;
 begin
  select * into g from public.pdv_webhook_integrations_v1
@@ -92,29 +92,29 @@ begin
    if p_projection->>'sourceSaleId' is distinct from sid
      or p_projection->>'sourceEventId' is distinct from eid
      or (p_projection->>'sourceRevision')::bigint is distinct from rev
-     or receipt->>'source' is distinct from m.provider
-     or receipt->>'branchCode' is distinct from m.branch_code
-     or receipt->>'terminalId' is distinct from tid
+     or v_receipt->>'source' is distinct from m.provider
+     or v_receipt->>'branchCode' is distinct from m.branch_code
+     or v_receipt->>'terminalId' is distinct from tid
      or coalesce(receipt_sid,'') !~ '^[0-9a-f]{64}$'
-     or receipt->'hasPaymentRecord' is distinct from 'true'::jsonb
-     or (receipt->>'openedAt')::timestamptz is distinct from (p_event->'sale'->>'started_at')::timestamptz
-     or (receipt->>'receivedAt')::timestamptz is distinct from (p_event->'sale'->>'completed_at')::timestamptz
+     or v_receipt->'hasPaymentRecord' is distinct from 'true'::jsonb
+     or (v_receipt->>'openedAt')::timestamptz is distinct from (p_event->'sale'->>'started_at')::timestamptz
+     or (v_receipt->>'receivedAt')::timestamptz is distinct from (p_event->'sale'->>'completed_at')::timestamptz
    then return 'conflict'; end if;
-   paid_at:=(receipt->>'receivedAt')::timestamptz;
+   paid_at:=(v_receipt->>'receivedAt')::timestamptz;
    if paid_at>=m.activated_at and paid_at>=coalesce(m.sales_visible_from,m.activated_at)
      and paid_at<=clock_timestamp()+interval '5 minutes' then
      select * into old from public.agent_pdv_receipts where module_id=m.id and sale_id=receipt_sid for update;
      if found then
        if old.terminal_id is distinct from tid or old.sale_received_at is distinct from paid_at
          or old.revision>=rev or old.receipt->>'sourceSaleId' is distinct from sid
-         or (old.receipt->>'openedAt')::timestamptz is distinct from (receipt->>'openedAt')::timestamptz
+         or (old.receipt->>'openedAt')::timestamptz is distinct from (v_receipt->>'openedAt')::timestamptz
        then return 'conflict'; end if;
-       update public.agent_pdv_receipts set revision=rev,receipt=receipt||jsonb_build_object(
+       update public.agent_pdv_receipts set revision=rev,receipt=v_receipt||jsonb_build_object(
          'sourceSaleId',sid,'fiscalDetails',p_projection->'fiscalDetails'),received_at=clock_timestamp()
        where module_id=m.id and sale_id=receipt_sid;
      else
        insert into public.agent_pdv_receipts(module_id,sale_id,terminal_id,revision,receipt,sale_received_at)
-       values(m.id,receipt_sid,tid,rev,receipt||jsonb_build_object(
+       values(m.id,receipt_sid,tid,rev,v_receipt||jsonb_build_object(
          'sourceSaleId',sid,'fiscalDetails',p_projection->'fiscalDetails'),paid_at);
      end if;
      status:='projected';
