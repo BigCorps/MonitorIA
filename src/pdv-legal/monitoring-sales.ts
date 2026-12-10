@@ -1,4 +1,5 @@
 import type {SharedReceiptProvider} from "@/src/pdv/shared-receipt-identity";
+import type {LocalFiscalDetails} from "../pdv/local-fiscal-details";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
 import { pdvMonitoringVisibility, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
@@ -8,6 +9,7 @@ import { pdvVisualEstimateDiffersFromFiscal, pdvReceiptVisualEstimate } from "./
 export type PdvMonitoringSale = Readonly<{
   key: string;
   localReceipt?:Readonly<{provider:SharedReceiptProvider;moduleId:string;saleId:string}>;
+  fiscalDetails?:LocalFiscalDetails;
   cameraId: string;
   cameraName: string;
   branchCode: string;
