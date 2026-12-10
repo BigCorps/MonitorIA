@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createHash} from "node:crypto";
+import {isSharedReceiptProvider,type SharedReceiptProvider} from "@/src/pdv/shared-receipt-identity";
 import sharp from "sharp";
 import {readObject,type UploadedClipRow} from "./uploaded-clip-recovery";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
@@ -12,16 +13,16 @@ import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 
 export type ReadyRecoveryRow=UploadedClipRow&{
  content_sha256:string;byte_size:number;preview_sha256:string|null;visual_submitted:boolean;next_attempt_at:string;
- local_module_id?:string|null;sale_id?:string;
+ local_module_id?:string|null;sale_id?:string;receiptProvider?:SharedReceiptProvider;
 };
-export const recoveredEvidenceSelect="id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at";
+export const recoveredEvidenceSelect="id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at,local_module_id,sale_id";
 const sha=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const stableId=(id:string,hash:string,offset:number)=>{
  const s=createHash("sha256").update(id+":"+hash+":"+offset).digest("hex");
  return s.slice(0,8)+"-"+s.slice(8,12)+"-5"+s.slice(13,16)+"-8"+s.slice(17,20)+"-"+s.slice(20,32);
 };
-const exact=(s:PdvTemporalSequence,row:ReadyRecoveryRow)=>s.organizationId===row.organization_id&&s.cameraId===row.camera_id&&s.sessionId===row.id&&s.zoneId===row.zone_id&&s.branchId===row.branch_code&&s.terminalId.toUpperCase()===row.terminal_id.toUpperCase()&&(row.local_module_id?s.localReceipt?.moduleId===row.local_module_id&&s.localReceipt?.saleId===row.sale_id:!s.localReceipt)&&Date.parse(s.startedAt)===Date.parse(row.requested_start_at)&&Date.parse(s.endedAt)===Date.parse(row.requested_end_at);
+const exact=(s:PdvTemporalSequence,row:ReadyRecoveryRow)=>s.organizationId===row.organization_id&&s.cameraId===row.camera_id&&s.sessionId===row.id&&s.zoneId===row.zone_id&&s.branchId===row.branch_code&&(row.receiptProvider==="mini_marketing"?s.terminalId===row.terminal_id:s.terminalId.toUpperCase()===row.terminal_id.toUpperCase())&&(row.local_module_id?s.localReceipt?.moduleId===row.local_module_id&&s.localReceipt?.saleId===row.sale_id&&s.localReceipt?.provider===(row.receiptProvider??"syndata"):!s.localReceipt)&&Date.parse(s.startedAt)===Date.parse(row.requested_start_at)&&Date.parse(s.endedAt)===Date.parse(row.requested_end_at);
 export function recoveredSequence(row:ReadyRecoveryRow,frames:readonly {offsetMs:number;bytes:Buffer}[]){
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  let previous=0,gap=1;
@@ -31,7 +32,7 @@ export function recoveredSequence(row:ReadyRecoveryRow,frames:readonly {offsetMs
   return {evidenceId:stableId(row.id,sha(f.bytes),f.offsetMs),sequence:i,offsetMs:f.offsetMs};
  });
  gap=Math.max(gap,duration-previous);
- return pdvTemporalSequenceSchema.parse({version:row.local_module_id?2:1,...(row.local_module_id?{localReceipt:{provider:"syndata",moduleId:row.local_module_id,saleId:row.sale_id}}:{}),organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.terminal_id.toUpperCase(),startedAt:new Date(row.requested_start_at).toISOString(),endedAt:new Date(row.requested_end_at).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},frames:list});
+ return pdvTemporalSequenceSchema.parse({version:row.local_module_id?2:1,...(row.local_module_id?{localReceipt:{provider:row.receiptProvider??"syndata",moduleId:row.local_module_id,saleId:row.sale_id}}:{}),organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.receiptProvider==="mini_marketing"?row.terminal_id:row.terminal_id.toUpperCase(),startedAt:new Date(row.requested_start_at).toISOString(),endedAt:new Date(row.requested_end_at).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},frames:list});
 }
 
 /** Recover only a receipt already marked ready with a verified MP4. A
@@ -42,7 +43,13 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
  if(row.status!=="ready"||![row.id,row.organization_id,row.camera_id,row.agent_id,row.zone_id].every(x=>uuid.test(x))||!/^[a-f0-9]{64}$/.test(row.content_sha256??"")||Date.parse(row.expires_at)<=now||Date.parse(row.next_attempt_at)>now||row.preview_sha256&&row.visual_submitted)return false;
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  if(!Number.isFinite(duration)||duration<1000||duration>180000)return false;
- if(row.local_module_id&&(!row.sale_id||!await authorizeLocalPdvClip(db,row.organization_id,{...row,local_module_id:row.local_module_id,sale_id:row.sale_id})))return false;
+ if(row.local_module_id){
+  const module=await db.from("agent_pdv_modules").select("provider").eq("id",row.local_module_id)
+    .eq("organization_id",row.organization_id).eq("agent_id",row.agent_id).maybeSingle();
+  if(module.error||!isSharedReceiptProvider(module.data?.provider)||!row.sale_id)return false;
+  row={...row,receiptProvider:module.data.provider};
+  if(!await authorizeLocalPdvClip(db,row.organization_id,{...row,local_module_id:row.local_module_id!,sale_id:row.sale_id!,provider:row.receiptProvider}))return false;
+ }
  // Never move a ready video backwards into the device's claim queue.
  const lockUntil=new Date(now+180000).toISOString();
  const claimed=await db.from("pdv_sale_clips").update({next_attempt_at:lockUntil})
@@ -74,7 +81,7 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
   const bounds=row.local_module_id&&row.sale_id?await loadAdaptiveVideoBounds(db,{
    organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,
    terminalId:row.terminal_id,startedAt:row.requested_start_at,endedAt:row.requested_end_at,
-   localReceipt:{provider:"syndata",moduleId:row.local_module_id,saleId:row.sale_id}
+   localReceipt:{provider:row.receiptProvider??"syndata",moduleId:row.local_module_id,saleId:row.sale_id}
   }):null;
   // Ready MP4 already matched the completion SHA; only then sample the actual
   // video. Existing reservations/sessions are never rewritten.
