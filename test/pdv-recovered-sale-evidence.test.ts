@@ -80,6 +80,7 @@ test("adaptive decoder selects only real ordered MP4 timestamps and preserves st
   assert.deepEqual(again,frames);
   const legacy=await extractRecoveredVideoFrames(bytes,12,12000,24);
   assert.ok(legacy.length<=24);
+  assert.ok(frames[0]!.offsetMs<=400,"the scoring pass must actually use the 250ms cadence");
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 test("new MP4 path never acknowledges unregistered visual evidence or overwrites a prior reservation",()=>{
