@@ -32,7 +32,40 @@ export async function GET(_request: Request, context: Context) {
     ]);
     if (jobs.error) return failure("provisioner_unavailable", 503);
     const binding = candidate.error ? null : bindingCandidateSchema.safeParse(candidate.data).data ?? null;
-    return reply({ ok: true, jobs: jobs.data ?? [], binding });
+    // Live readiness is independent of the last VM job. Keep the response
+    // allowlisted and scope both lookups to the bound camera and organization.
+    const row = await admin.from("cloud_assisted_requests")
+      .select("state,revision,organization_id,agent_id,camera_id")
+      .eq("id", gate.requestId).maybeSingle();
+    if (row.error) return failure("provisioner_unavailable", 503);
+    if (!row.data) return failure("request_not_found", 404);
+    let progress = null;
+    if (row.data.camera_id && row.data.agent_id) {
+      const [readiness, image] = await Promise.all([
+        admin.rpc("get_monitoria_trial_readiness", {
+          p_organization_id: row.data.organization_id,
+          p_camera_id: row.data.camera_id,
+        }),
+        admin.from("storage_assets").select("captured_at")
+          .eq("organization_id", row.data.organization_id)
+          .eq("camera_id", row.data.camera_id)
+          .eq("status", "ready").is("deleted_at", null)
+          .in("kind", ["analysis_frame", "event_keyframe"])
+          .not("captured_at", "is", null)
+          .limit(1).maybeSingle(),
+      ]);
+      if (!readiness.error && !image.error && readiness.data?.agentId === row.data.agent_id) {
+        progress = {
+          firstImage: Boolean(image.data?.captured_at),
+          cameraOnline: readiness.data.cameraOnline === true,
+          agentOnline: readiness.data.agentOnline === true && readiness.data.agentHeartbeatRecent === true,
+          activeProfile: readiness.data.activeProfile === true,
+          ready: readiness.data.ready === true && Boolean(image.data?.captured_at),
+        };
+      }
+    }
+    return reply({ ok: true, jobs: jobs.data ?? [], binding,
+      request: { state: row.data.state, revision: row.data.revision }, progress });
   } catch {
     return failure("provisioner_unavailable", 503);
   }
