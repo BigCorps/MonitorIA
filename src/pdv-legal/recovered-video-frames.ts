@@ -6,6 +6,8 @@ import {join,resolve} from "node:path";
 import {promisify} from "node:util";
 import {gunzipSync} from "node:zlib";
 import sharp from "sharp";
+import {selectAdaptiveVideoIndices} from "./adaptive-video-selection";
+import type {AttendedBounds} from "./attended-context";
 
 const exec=promisify(execFile);
 const sha=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
@@ -16,7 +18,7 @@ export type RecoveredVideoFrame=Readonly<{offsetMs:number;bytes:Buffer}>;
 /** Use actual decoded frames, not a synthetic cover or frames borrowed from
  * another sale. Source timing is explicitly unverified, as on Android.
  * All input and output stays in private temporary storage; no shell/network. */
-export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24):Promise<RecoveredVideoFrame[]>{
+export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24,adaptiveBounds?:AttendedBounds):Promise<RecoveredVideoFrame[]>{
  if(!Number.isInteger(maxFrames)||maxFrames<4||maxFrames>64)throw Error("pdv_recovery_frame_limit");
  if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<=0||actualSeconds>200||!Number.isInteger(requestedMs)||requestedMs<1000||requestedMs>180000)throw Error("pdv_recovery_video_bounds");
  const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-"));
@@ -32,11 +34,35 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
   // rather than asking fps filters to duplicate missing frames.
   const count=Math.max(4,Math.min(maxFrames,Math.ceil(requestedMs/(maxFrames>24?750:1500))));
   const interval=(actualSeconds/(count+1)).toFixed(6);
-  const filter="select=if(isnan(prev_selected_t)\\,gte(t\\,"+interval+")\\,gte(t-prev_selected_t\\,"+interval+")),scale=w='min(960,iw)':h=-2,showinfo";
+  let selection="select=if(isnan(prev_selected_t)\\,gte(t\\,"+interval+")\\,gte(t-prev_selected_t\\,"+interval+"))";
+  let selectedTimes:number[]|undefined;
+  // Optional attended-checkout sampling: a low-resolution, local-only pass
+  // scores change inside the authorized rectangle. No image is sent to AI
+  // until the ordinary immutable manifest and zone mask have been verified.
+  // Both passes share the exact same original-frame cadence and indices.
+  if(adaptiveBounds&&maxFrames>24&&count>=4){
+   const {left,top,right,bottom}=adaptiveBounds;
+   if([left,top,right,bottom].every(Number.isFinite)&&left>=0&&top>=0&&right<=1&&bottom<=1&&right-left>=.05&&bottom-top>=.05&&(right-left)*(bottom-top)<=.4){
+    try{
+     const cadence="select=if(isnan(prev_selected_t)\\,gte(t\\,0.25)\\,gte(t-prev_selected_t\\,0.25))";
+     const crop="crop=w='iw*"+(right-left).toFixed(6)+"':h='ih*"+(bottom-top).toFixed(6)+"':x='iw*"+left.toFixed(6)+"':y='ih*"+top.toFixed(6)+"'";
+     const result=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",cadence+","+crop+",scale=48:32,format=gray,showinfo","-fps_mode","passthrough","-frames:v","801","-f","rawvideo","-pix_fmt","gray","pipe:1"],{timeout:20000,killSignal:"SIGKILL",maxBuffer:3*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"buffer",cwd:root});
+     const times=[...result.stderr.toString("utf8").matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Number(m[1]));
+     const stride=48*32;
+     if(times.length>=2&&times.length<=801&&result.stdout.length===times.length*stride&&times.every((t,i)=>Number.isFinite(t)&&t>0&&t<=actualSeconds+.2&&(i===0||t>times[i-1]!))){
+      const chosen=selectAdaptiveVideoIndices(times.map((t,i)=>({offsetMs:t*1000,pixels:result.stdout.subarray(i*stride,(i+1)*stride)})),count);
+      selection=cadence+",select="+chosen.map(i=>"eq(n\\,"+i+")").join("+");
+      selectedTimes=chosen.map(i=>times[i]!);
+     }
+    }catch{/* Retain the legacy verified uniform sampler if the scoring pass fails. */}
+   }
+  }
+  const filter=selection+",scale=w='min(960,iw)':h=-2,showinfo";
   const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"utf8",cwd:root});
   const files=(await readdir(root)).filter(x=>/^frame-\d{3}\.jpg$/.test(x)).sort();
   const times=[...stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Number(m[1]));
   if(files.length<2||files.length>count||times.length!==files.length)throw Error("pdv_recovery_frame_count");
+  if(selectedTimes&&(selectedTimes.length!==times.length||times.some((t,i)=>Math.abs(t-selectedTimes![i]!)>.001)))throw Error("pdv_adaptive_pts_mismatch");
   const result:RecoveredVideoFrame[]=[];
   for(let i=0;i<files.length;i++){
    const t=times[i]!;
