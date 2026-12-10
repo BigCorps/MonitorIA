@@ -197,3 +197,27 @@ test("attended checkout corroborates distinct products with actual sampled refer
  assert.equal(legacy.status,"completed");
  assert.equal(legacy.result?.distinctTrackGroups,undefined);
 });
+
+test("continuous appearance evidence is an explicitly separate estimate with actual frame IDs",async()=>{
+ const observed={version:1,sessionActivity:"checkout",tracks:[],uncertainties:["fast_motion"],possibleProductSnapshots:[
+  {frameNumber:1,possibleItems:3,confidence:.88},
+  {frameNumber:1,possibleItems:8,confidence:.91},
+  {frameNumber:2,possibleItems:7,confidence:.60},
+ ]};
+ let calls=0;
+ const result=await analyzePdvTemporalSequence(sequence,images,{continuousPassage:true,client:client(async body=>{
+  calls++;assert.ok(body.response_format.json_schema.schema.properties.possibleProductSnapshots);
+  assert.match(body.messages[0].content,/não de trajetória confirmada/);
+  return response(observed);
+ })});
+ assert.equal(calls,1);assert.equal(result.status,"completed");
+ assert.deepEqual(result.result?.possibleProductSnapshots,[{evidenceId:id,possibleItems:3,confidence:.88}]);
+ assert.deepEqual(result.result?.tracks,[]);assert.deepEqual(result.result?.counterSnapshots,[]);
+ const uncertain=await analyzePdvTemporalSequence(sequence,images,{continuousPassage:true,client:client(async()=>response({...observed,sessionActivity:"uncertain"}))});
+ assert.equal(uncertain.result?.possibleProductSnapshots,undefined);
+ const legacy=await analyzePdvTemporalSequence(sequence,images,{client:client(async body=>{
+  assert.equal(body.response_format.json_schema.schema.properties.possibleProductSnapshots,undefined);
+  return response({version:1,sessionActivity:"checkout",tracks:[],uncertainties:[]});
+ })});
+ assert.equal(legacy.result?.possibleProductSnapshots,undefined);
+});

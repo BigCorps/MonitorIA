@@ -73,11 +73,15 @@ export function countProbablePdvItems(
     if(!indices.every(i=>root(i!)===component))continue;
     componentCounts.set(component,Math.max(componentCounts.get(component)??1,group.trackIds.length));
   }
-  const possibleItems=[...componentCounts.values()].reduce((sum,count)=>sum+count,0);
-  const overlappingTracks=candidates.length-possibleItems;
+  const trajectoryItems=[...componentCounts.values()].reduce((sum,count)=>sum+count,0);
+  // A single-frame estimate is a lower-evidence candidate count. Never add
+  // it to tracked products, other images, or the independent second count.
+  const appearanceItems=o.sessionActivity==="checkout"?Math.max(0,...(o.possibleProductSnapshots??[]).filter(s=>s.confidence>=.75).map(s=>s.possibleItems)):0;
+  const possibleItems=Math.max(trajectoryItems,appearanceItems);
+  const overlappingTracks=candidates.length-trajectoryItems;
   uncertainTracks+=overlappingTracks;
   const limited=!coverage?.sessionComplete||coverage.maximumGapMs>500||
-    o.sessionActivity!=="checkout"||o.uncertainties.length>0||uncertainTracks>0;
+    o.sessionActivity!=="checkout"||o.uncertainties.length>0||uncertainTracks>0||appearanceItems>trajectoryItems;
   return {possibleItems,uncertainTracks,limited};
 }
 

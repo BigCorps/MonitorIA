@@ -81,6 +81,11 @@ export function summarizePdvTemporalObservation(raw:unknown):{
 
   const excluded=pdvExcludedObjectLabels(pdvExcludedObjectKinds(raw));
   const excludedText=excluded.length?" Objetos não comerciais observados e excluídos da contagem: "+excluded.join(", ")+".":"";
+  const appearance=observation.sessionActivity==="checkout"?Math.max(0,...(observation.possibleProductSnapshots??[]).map(s=>s.possibleItems)):0;
+  const appearanceText=appearance?` Estimativa em um quadro: ${appearance} ${appearance===1?"possível produto":"possíveis produtos"} visíveis, sem exigir trajetória. Não é o total da venda.`:"";
+  if(!tracks.length&&appearance){
+    return {description:"A IA observou possíveis mercadorias pela aparência."+appearanceText+" Confira o vídeo."+excludedText,movements};
+  }
   if(!tracks.length){
     return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa."+excludedText,movements};
   }
@@ -105,7 +110,7 @@ export function summarizePdvTemporalObservation(raw:unknown):{
   const caution=uncertain.length?
     " Há limitações como "+uncertain.join(" e ")+".":" A continuidade entre quadros não é garantida.";
   const intro="Nas imagens amostradas, a IA sugeriu estas observações de produtos e movimentos: ";
-  const closing=excludedText+" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
+  const closing=appearanceText+excludedText+" Isso não confirma quais itens do cupom foram entregues; confira o vídeo.";
   // Never truncate a trajectory in mid-sentence. Keep the two or three full
   // observations which fit together with the mandatory uncertainty/receipt
   // disclaimer, and omit the remainder rather than storing broken prose.
@@ -115,7 +120,7 @@ export function summarizePdvTemporalObservation(raw:unknown):{
     if(intro.length+next.length+1+caution.length+closing.length>500)break;
     selected.push(observationText);
   }
-  const tracksText=selected.length?selected.join("; ")+".":"movimentos incertos, sem trajetórias claras.";
+  const tracksText=selected.length?selected.join("; ")+".":"movimentos incertos.";
   const omitted=tracks.length-selected.length;
   const extra=omitted>0?" Há outras trajetórias não detalhadas aqui.":"";
   const suffix=intro.length+tracksText.length+caution.length+closing.length+extra.length<=500?extra:"";
