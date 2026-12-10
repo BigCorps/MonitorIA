@@ -71,7 +71,13 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     assert.equal(await ingest(receipt),"accepted");
     assert.equal(await ingest({...receipt,totalAmount:"11.00"}),"revision_conflict");
     assert.equal(await ingest({...receipt,totalAmount:"11.00"},2),"accepted");
-    assert.equal(await ingest({...receipt,terminalId:"2"},3),"scope_mismatch");
+    // A detail revision updates the same sale and remains idempotent. It
+    // must never reassign a terminal or insert an additional receipt.
+    const rich={...receipt,totalAmount:"11.00",fiscalDetails:{version:1,payments:[{lineId:"1",code:"7",label:"PIX",method:"pix",amount:"11.00",change:"0.00",discount:"0.00"}]}};
+    assert.equal(await ingest(rich,3),"accepted");
+    assert.equal(await ingest(rich,3),"accepted");
+    assert.equal(await q("select receipt->'fiscalDetails'->'payments'->0->>'method' as value from agent_pdv_receipts where sale_id='TEST'"),"pix");
+    assert.equal(await ingest({...rich,terminalId:"2"},4),"scope_mismatch");
     assert.equal(Number(await q("select count(*) as value from agent_pdv_receipts")),1);
     const recent=(org:string,camera:string,from="2000-01-01T00:00:00Z",to="2100-01-01T00:00:00Z")=>
       q("select agent_pdv_recent_sales($1,$2::uuid[],$3,$4) as value",[org,[camera],from,to]);
@@ -130,7 +136,7 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
       update camera_profiles set is_active=(id='${id(60)}') where camera_id='${id(5)}';
       commit;`);
     assert.deepEqual(await q("select agent_pdv_control($1)->'config'->'bindings' as value",[hash]),before);
-    assert.equal(await ingest({...receipt,totalAmount:"11.00"},2),"accepted");
+    assert.equal(await ingest(rich,3),"accepted");
     assert.equal(await ingest({...receipt,saleId:"AFTER-PROFILE-1"}),"accepted");
     const after2={...receipt,saleId:"AFTER-PROFILE-2",terminalId:"2"};
     assert.equal(await ingest(after2),"accepted");
