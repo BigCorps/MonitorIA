@@ -64,7 +64,6 @@ LEDGER = Path('/var/lib/monitoria-cloud-provisioner/ledger.json')
 LOCK = Path('/run/lock/monitoria-cloud-provisioner.lock')
 API_BASE = 'https://monitoria.cam'
 MAX_RESPONSE = 64 * 1024
-MIN_MEMORY_KIB = 2 * 1024 * 1024
 # Agent 1.0.6 official build ignores manualRtspUrl in its v1.0.2 runtime override;
 # new link-mode tenants must run the pinned pilot v2 (see cloudctl.AGENT_RUNTIMES).
 CLOUD_AGENT_RUNTIME = 'cloud-link-782dd740'
@@ -225,9 +224,9 @@ def build_link_row(spec, installation_id, organization_id, backends=None):
         # O Agent v1.0.6 reserva 4 GiB para acontecimentos e precisa de
         # ~6 GiB livres para preservar segmentos de vídeo. Com 4 GiB
         # o videoBudgetBytes fica em ZERO e nenhum clipe é produzido.
-        # 7 GiB garante uma reserva operacional para o ring sem exceder o
-        # orçamento total de 40 GiB com Potengi (4) + 5 tenants (7).
-        'storageGiB': 7,
+        # 7 GiB garante uma reserva operacional para o ring; o host
+        # valida espaço livre real e reserva operacional antes de admitir.
+        'storageGiB': cloudctl.NEW_INSTALLATION_GIB,
         'backend': backends,
         'sources': [{'sourceId': str(uuid.uuid4()), 'protocol': 'rtmp', 'port': 1935,
                      'ingestMode': 'push_rtmp_link', 'ingressPort': port}],
@@ -235,15 +234,11 @@ def build_link_row(spec, installation_id, organization_id, backends=None):
 
 
 def capacity_check(spec):
-    if len(spec['installations']) >= 6:
+    capacity = cloudctl.current_capacity(spec)
+    if not capacity['canProvision']:
+        print('MonitorIA capacity: '+','.join(capacity['blocked']), file=sys.stderr)
         raise JobError('capacity_unavailable')
-    memory = {line.split(':')[0]: line.split(':')[1].split()[0] for line in Path('/proc/meminfo').read_text().splitlines()}
-    if int(memory.get('MemAvailable', '0')) < MIN_MEMORY_KIB:
-        raise JobError('capacity_unavailable')
-    if os.getloadavg()[0] > (os.cpu_count() or 1) * 0.7:
-        raise JobError('capacity_unavailable')
-    if shutil.disk_usage('/var/lib').free < 24 * 1024 ** 3:
-        raise JobError('capacity_unavailable')
+    return capacity
 
 
 # ------------------------------------------------------------ local tools --
