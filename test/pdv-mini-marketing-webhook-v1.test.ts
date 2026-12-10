@@ -34,7 +34,7 @@ test("cancelled/refunded revision preserves receipt identity and original comple
  assert.equal(revised.receipt.saleId,original.receipt.saleId);
  assert.equal(revised.receipt.receivedAt,original.receipt.receivedAt);
  assert.equal(revised.receipt.isReversed,true);
- assert.equal(revised.fiscalDetails.payments[0]?.refunded_amount,500);
+ assert.equal(revised.fiscalDetails.payments?.[0]?.refundedAmount,"5.00");
 });
 test("pending or abandoned sessions do not produce paid receipts",()=>{
  for(const status of ["open","pending_payment","abandoned"]){
@@ -75,11 +75,14 @@ test("normalized webhook uses the existing receipt projection and clip planner",
   captureStartedAt:"2026-12-09T17:00:00.000Z",captureEndsAt:"2026-12-09T18:00:00.000Z"};
  const module={id:grant.moduleId,provider:grant.provider,branch_code:grant.branchCode};
  const row={module_id:grant.moduleId,sale_id:normalized.receipt.saleId,terminal_id:grant.terminalId,
-  revision:normalized.sourceRevision,receipt:normalized.receipt};
+  revision:normalized.sourceRevision,receipt:{...normalized.receipt,fiscalDetails:normalized.fiscalDetails}};
  const bindings=[{module_id:grant.moduleId,terminal_id:grant.terminalId,camera_id:grant.cameraId,zone_id:grant.zoneId}];
  const sale=projectModuleSale(module,row,bindings);
  assert.equal(sale?.cameraId,grant.cameraId);
  assert.equal(sale?.registeredUnits,"1.000");
+ assert.equal(sale?.fiscalDetails?.version,2);
+ assert.equal(sale?.fiscalDetails?.items?.[0]?.discount,null);
+ assert.equal(sale?.fiscalDetails?.payments?.[0]?.change,null);
  const planned=planLocalPdvReceiptClips([module,row,bindings],grant,Date.parse("2026-12-09T17:32:00Z"));
  assert.equal(planned.status,"planned");
  assert.equal(planned.parts[0]?.clipStartsAt,"2026-12-09T17:30:50.000Z");
