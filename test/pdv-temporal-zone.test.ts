@@ -295,7 +295,7 @@ test("attended context is scoped, dated and keeps peer checkout pixels masked",a
 
 test("frozen local checkout resolves expanded context only for a new scoped observation; historical proof still works",async()=>{
  const local={...sequence,version:2 as const,terminalId:"2",branchId:"1",localReceipt:{provider:"syndata" as const,moduleId:id(20),saleId:"42"}};
- const bounds={left:.1,top:.1,right:.6,bottom:.95};
+ const bounds={left:.1,top:.1,right:.6,bottom:.85};
  const physical=[{x:.25,y:.25},{x:.5,y:.25},{x:.5,y:.75},{x:.25,y:.75}];
  const peer=[{x:.7,y:.25},{x:.9,y:.25},{x:.9,y:.75},{x:.7,y:.75}];
  const proof=parseTemporalZone(id(21),local.zoneId,physical);
