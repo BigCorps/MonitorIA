@@ -1,5 +1,6 @@
 import {createHash} from "node:crypto";
 import {webhookV1} from "./webhook-v1-contract";
+import {validReceiptBinding} from "./shared-receipt-identity";
 
 /** Pure supplier adapter. No database access, credential authority or queue side effects.
  * A caller must separately establish the exact active integration/store/terminal grant.
@@ -21,7 +22,7 @@ export function normalizeMiniMarketingReceipt(input:unknown,scope:MiniMarketingS
  if(!parsed.success)return {kind:"held",reason:"invalid_contract"} as const;
  const e=parsed.data,s=e.sale;
  if(e.store_id!==scope.storeId||e.terminal_id!==scope.terminalId||
-    e.store_id.length>30||e.terminal_id.length>60)
+    !validReceiptBinding(MINI_MARKETING_PROVIDER,e.store_id,e.terminal_id))
   return {kind:"held",reason:"scope_mismatch"} as const;
  if(s.status!=="paid"&&s.status!=="cancelled")
   return {kind:"non_fiscal",status:s.status,sourceRevision:e.revision} as const;
