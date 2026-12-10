@@ -62,6 +62,7 @@ async function tickPdvSaleClips(service:V102Service){
   try{
     const result=await pollAndProcessPdvSaleClip({
       enabled:true,apiBaseUrl:service.config.apiBaseUrl,agentToken:service.token,
+      webhookReceiptCapability:process.platform==="linux"&&process.env.MONITORIA_CLOUD_PDV_WEBHOOK_RECEIPTS==="true",
       authorizedCamera:cameraId=>{
         const camera=service.cameras?.find((c:any)=>c.id===cameraId);
         return !!camera&&camera.monitoringEnabled===true&&camera.clipEnabled===true&&

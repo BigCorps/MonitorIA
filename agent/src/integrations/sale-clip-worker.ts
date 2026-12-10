@@ -16,15 +16,26 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export type PdvSaleClipRequest=Readonly<{
  requestId:string;claimToken:string;cameraId:string;zoneId:string;
  branchCode:string;terminalId:string;partIndex:number;partCount:number;
+ localReceipt?:Readonly<{provider:"mini_marketing";moduleId:string;saleId:string}>;
  clipStartsAt:string;clipEndsAt:string;durationSeconds:number;signedUrl:string;previewSignedUrl:string;
 }>;
-export function validPdvSaleClipRequest(raw:unknown):raw is PdvSaleClipRequest{
+export function validPdvSaleClipRequest(raw:unknown,allowWebhook=false):raw is PdvSaleClipRequest{
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
  const v=raw as Record<string,unknown>;
  if(![v.requestId,v.claimToken,v.cameraId,v.zoneId].every(x=>typeof x==="string"&&uuid.test(x)))return false;
  const duration=Date.parse(String(v.clipEndsAt))-Date.parse(String(v.clipStartsAt));
- return typeof v.branchCode==="string"&&/^[1-9]\d{0,9}$/.test(v.branchCode)&&
- typeof v.terminalId==="string"&&/^[a-f0-9]{12}$/i.test(v.terminalId)&&
+ if(typeof v.branchCode!=="string"||typeof v.terminalId!=="string")return false;
+ const local=v.localReceipt;
+ let identityOk=false;
+ if(local===undefined){
+  identityOk=/^[1-9]\d{0,9}$/.test(v.branchCode)&&/^[a-f0-9]{12}$/i.test(v.terminalId);
+ }else if(allowWebhook&&local&&typeof local==="object"&&!Array.isArray(local)){
+  const x=local as Record<string,unknown>;
+  identityOk=Object.keys(x).length===3&&x.provider==="mini_marketing"&&
+   typeof x.moduleId==="string"&&uuid.test(x.moduleId)&&typeof x.saleId==="string"&&/^[0-9a-f]{64}$/.test(x.saleId)&&
+   /^[A-Za-z0-9_-]{1,30}$/.test(v.branchCode)&&/^[A-Za-z0-9_-]{1,60}$/.test(v.terminalId);
+ }
+ return identityOk&&
  typeof v.partIndex==="number"&&typeof v.partCount==="number"&&
  Number.isInteger(v.partIndex)&&Number.isInteger(v.partCount)&&
  Number(v.partIndex)>=0&&Number(v.partIndex)<Number(v.partCount)&&
@@ -88,6 +99,7 @@ const defaultDeps:PdvSaleClipWorkerDependencies={
  */
 export async function pollAndProcessPdvSaleClip(input:Readonly<{
  enabled:boolean;apiBaseUrl:string;agentToken:string;
+ webhookReceiptCapability?:boolean;
  authorizedCamera:(cameraId:string)=>boolean;
  captureGrant:(request:PdvSaleClipRequest)=>Readonly<{
   authenticatedAssignment:unknown;expected:IntegrationCaptureScope;
@@ -95,10 +107,10 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
 }>,deps:PdvSaleClipWorkerDependencies=defaultDeps){
  if(!input.enabled)return {status:"off" as const};
  const payload=await deps.request<{ok:boolean;request?:unknown}>(input.apiBaseUrl,input.agentToken,
-  "/api/agent/pdv/sale-clips/pending",{method:"GET"},15000);
+  "/api/agent/pdv/sale-clips/pending",{method:"GET",...(input.webhookReceiptCapability===true?{headers:{"x-monitoria-pdv-webhook-receipts":"1"}}:{})},15000);
  if(payload?.ok!==true)return {status:"unavailable" as const};
  if(!payload.request)return {status:"idle" as const};
- if(!validPdvSaleClipRequest(payload.request))return {status:"invalid" as const};
+ if(!validPdvSaleClipRequest(payload.request,input.webhookReceiptCapability===true))return {status:"invalid" as const};
  const job=payload.request;
  let filePath:string|null=null,uploaded=false;
  const report=async(status:"ready"|"failed",details:{
@@ -130,7 +142,9 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
   // The visual sequence has the SAME immutable request UUID as the clip part;
   // no fuzzy matching is necessary to find IA interpretation for this receipt.
   // A vision outage must never hide a valid paid sale or its real video.
-  const grant=input.captureGrant(job);
+  // Webhook jobs reuse the verified MP4 recovery/analysis path on the server.
+  // Never reinterpret a remote fiscal ID as a legacy PDV Legal grant.
+  const grant=job.localReceipt?null:input.captureGrant(job);
   const visual=grant?await deps.submitTemporal({
     enabled:true,authenticatedAssignment:grant.authenticatedAssignment,
     expected:grant.expected,sessionId:job.requestId,
