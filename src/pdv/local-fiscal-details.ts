@@ -12,7 +12,7 @@ const payment=z.object({lineId:id,code:id,label:label.nullable(),
  method:z.enum(["cash","pix","debit","credit","other","unknown"]),amount,change:amount,discount:amount}).strict();
 /** Optional complete fiscal details. No personal, card or transaction IDs.
  * Each array is independently optional; unavailable data is not an empty receipt. */
-const legacyFiscalDetailsSchema=z.object({version:z.literal(1),
+export const localFiscalDetailsSchema=z.object({version:z.literal(1),
  items:z.array(item).min(1).max(100).optional(),
  payments:z.array(payment).min(1).max(20).optional(),
 }).strict().refine(d=>!!d.items||!!d.payments);
@@ -26,11 +26,11 @@ const webhookFiscalDetailsSchema=z.object({version:z.literal(2),
  items:z.array(webhookItem).min(1).max(500).optional(),
  payments:z.array(webhookPayment).min(1).max(100).optional(),
 }).strict().refine(d=>!!d.items||!!d.payments);
-export const localFiscalDetailsSchema=z.union([legacyFiscalDetailsSchema,webhookFiscalDetailsSchema]);
-export type LocalFiscalDetails=z.infer<typeof localFiscalDetailsSchema>;
+const sharedFiscalDetailsSchema=z.union([localFiscalDetailsSchema,webhookFiscalDetailsSchema]);
+export type LocalFiscalDetails=z.infer<typeof sharedFiscalDetailsSchema>;
 const scaled=(s:string)=>BigInt(s.replace(".",""));
 export function parseLocalFiscalDetails(raw:unknown,base:{registeredUnits:string;cancelledUnits:string;totalAmount:string|null}):LocalFiscalDetails|null{
- const parsed=localFiscalDetailsSchema.safeParse(raw);if(!parsed.success)return null;
+ const parsed=sharedFiscalDetailsSchema.safeParse(raw);if(!parsed.success)return null;
  try{
  const d=parsed.data;
  if(d.items){
