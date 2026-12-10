@@ -49,7 +49,7 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
   const [progress, setProgress] = useState<Progress | null>(null);
   const [currentRequest, setCurrentRequest] = useState<{ state: string; revision: number } | null>(null);
   const commandLock = useRef(false);
-  const autoValidatedRevision = useRef<number | null>(null);
+  const autoValidationAttempted = useRef(false);
   const [binding, setBinding] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -85,8 +85,8 @@ export function OperatorActions({ row, provisionerEnabled, rtspEnabled }: { row:
   useEffect(() => {
     if (currentRequest?.state !== "validando" || progress?.ready !== true ||
         busy || active || commandLock.current ||
-        autoValidatedRevision.current === currentRequest.revision) return;
-    autoValidatedRevision.current = currentRequest.revision;
+        autoValidationAttempted.current) return;
+    autoValidationAttempted.current = true;
     commandLock.current = true;
     setBusy(true);
     void (async () => {
