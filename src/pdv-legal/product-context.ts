@@ -18,7 +18,7 @@ const rules:readonly [ProductKind,RegExp][]=[
  ["hanger",/^CABIDES?\b/],
  ["battery",/^PILHAS?\b/],
  ["cleaning_tool",/^(RODOS?|RODINHOS?|VASSOURAS?|PA PLASTICA)\b/],
- ["organizer",/^ORGANIZADORES?\b/],
+ ["organizer",/^ORGANIZADOR(ES)?\b/],
  ["small_furniture",/^(CADEIRINHAS?|BANQUINHOS?|MESINHAS?)\b/],
  ["razor",/^(APARELHO DE BARBEAR|PRESTOBARBA)\b/],
  ["gift_bag",/^SACOLA DE PRESENTE\b/],
