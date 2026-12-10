@@ -247,3 +247,14 @@ test("both receipt sources share difference cards, server filter and sale naviga
  assert.match(detail,/loadAdjacentPdvSales\(\{organizationId:org.id,current:sale\}\)/);
  assert.doesNotMatch(detail,/sale.localReceipt\?Promise.resolve\(\{previous:null,next:null\}\)/);
 });
+
+test("compact crowded attended description keeps categories, actions and partial appearance rather than vague movements",()=>{
+ const kinds=["packaged_item","bottle_or_can","produce","unknown","other_merchandise"];
+ const result=summarizePdvTemporalObservation({version:1,sessionActivity:"checkout",
+  tracks:kinds.map((probableClass,i)=>({trackId:"t"+i,confidence:.9,probableClass,movements:["presented","on_counter","bagged","occluded"].map((movement,j)=>({movement,confidence:.8,evidenceIds:[uuid(i*10+j+1),uuid(i*10+j+2)]}))})),
+  uncertainties:["identity_ambiguous","incomplete_trajectory"],possibleProductSnapshots:[{evidenceId:uuid(1),possibleItems:1,confidence:.85}],
+  excludedObjects:["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"].map(kind=>({kind,evidenceId:uuid(1),confidence:.9}))});
+ assert.ok(result);assert.ok(result.description.length<=500);
+ assert.match(result.description,/mercadoria de outro tipo/);assert.match(result.description,/1 possível produto visível/);
+ assert.doesNotMatch(result.description,/movimentos incertos\.|1 possível produto visíveis/);
+});

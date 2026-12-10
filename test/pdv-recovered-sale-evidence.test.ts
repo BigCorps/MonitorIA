@@ -111,3 +111,11 @@ test("local recovery has a dedicated authenticated cron and skips undersized fra
  assert.ok(route.indexOf("timingSafeEqual(left,right)")<route.indexOf("await recoverLocalPdvEvidence()"));
  assert.doesNotMatch(readFileSync("app/api/cron/pdv-monitoring/route.ts","utf8"),/await recoverLocalPdvEvidence/);
 });
+
+test("calibrated hint candidates can spend spare frames without removing anchors or increasing budget",()=>{
+ const frames=Array.from({length:720},(_,i)=>({offsetMs:(i+1)*250,pixels:new Uint8Array(100)}));
+ const indices=selectAdaptiveVideoIndices(frames,64,[12500,50000,81500,101250]);
+ assert.equal(indices.length,64);assert.equal(indices[0],0);assert.equal(indices.at(-1),719);
+ assert.ok(indices.some(i=>Math.abs(frames[i]!.offsetMs-12500)<=750));
+ assert.ok(Math.max(...indices.slice(1).map((j,i)=>frames[j]!.offsetMs-frames[indices[i]!]!.offsetMs))<=3500);
+});

@@ -31,7 +31,7 @@ const movement=z.object({movement:z.enum(["on_counter","presented","bagged","ret
 export const pdvTemporalObservationSchema=z.object({
  version:z.literal(1),sessionActivity:z.enum(["checkout","abandoned","uncertain"]),
  tracks:z.array(z.object({trackId:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),confidence:z.number().min(0).max(1),
-  probableClass:z.enum(["packaged_item","bottle_or_can","produce","other_object","unknown"]).nullable(),movements:z.array(movement).min(1).max(20)}).strict()).max(100),
+  probableClass:z.enum(["packaged_item","bottle_or_can","produce","other_object","unknown","other_merchandise"]).nullable(),movements:z.array(movement).min(1).max(20)}).strict()).max(100),
  excludedObjects:z.array(z.object({kind:z.enum(["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"]),evidenceId:uuid,confidence:z.number().min(0).max(1)}).strict()).max(12).optional(),
  counterSnapshots:z.array(z.object({evidenceId:uuid,visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6).optional(),
  // A separate, single-frame estimate of physically separable commercial items.

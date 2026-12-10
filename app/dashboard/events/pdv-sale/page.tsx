@@ -150,9 +150,14 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     {visual?.reviewDirection?<p className={styles.caution}><strong>{visual.reviewDirection==="more"?"Mais produtos observados do que vendidos: confira se todos foram registrados.":"Menos produtos observados do que vendidos: a câmera pode não ter visto todos os itens."}</strong> A diferença não comprova perda.</p>:null}
     <p>{visual?.comparison?.summary??"Aguardando a análise das imagens da venda."}</p>
     {visual?.pilotCounts?<div className={styles.analysisDetail}>
-     <p><strong>1ª contagem (trajetórias):</strong> {visual.pilotCounts.first}.</p>
+     <p><strong>1ª contagem (estimativa visual):</strong> {visual.pilotCounts.first}.</p>
      <p><strong>2ª contagem (independente):</strong> {visual.pilotCounts.second}.</p>
      {visual.pilotCounts.partial?<p className={styles.caution}>Análise parcial: não use os valores observados como total da venda.</p>:null}
+     {visual.pilotCounts.segments?.length?<details>
+      <summary>Ver contagens por trecho</summary>
+      {visual.pilotCounts.segments.map(p=><p key={p.partIndex}><strong>Trecho {p.partIndex+1}:</strong> 1ª: {p.first} · 2ª: {p.second}.</p>)}
+      <p className={styles.footnote}>O mesmo produto pode reaparecer em trechos diferentes. Os números não são somados.</p>
+     </details>:null}
     </div>:null}
     {visual?.counterReviewDescription?<p>{visual.counterReviewDescription}</p>:visual?.simultaneousVisibleItems!=null?<p><strong>Evidência simultânea: {visual.simultaneousVisibleItems} produto(s) simultaneamente visível(is) no balcão.</strong> O número é o maior observado em quadros corroborados, não uma soma dos vídeos nem confirmação de entrega.</p>:null}
     {visual?.comparison?.recommendVideo?<p className={styles.caution}>As quantidades podem estar incompletas. Veja o vídeo para esclarecer, antes de considerar uma divergência real.</p>:

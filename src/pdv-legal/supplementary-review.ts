@@ -26,12 +26,12 @@ export function interpretStoredSale(input:Readonly<{
  const excluded=new Set<string>();
  for(const p of analyzed){
   const text=p.analysis_summary??"";
-  for(const label of ["garrafa ou lata","embalagem","produto hortifrúti","objeto não identificado"]){
-   if(text.includes("possível trajetória de "+label+","))categories.add(label);
+  for(const label of ["garrafa ou lata","embalagem","produto hortifrúti","objeto não identificado","mercadoria de outro tipo"]){
+   if(text.includes("possível trajetória de "+label+",")||text.match(/A IA sugeriu: ([^.]+)\./)?.[1]?.split(", ").includes(label))categories.add(label);
   }
-  const limits=text.match(/Há limitações como ([^.]+)\./)?.[1]??"";
+  const limits=text.match(/(?:Há limitações como |Limitações: )([^.]+)\./)?.[1]??"";
   for(const label of ["oclusões","movimentos rápidos","ângulo da câmera","iluminação","identificação incerta entre quadros","objetos sem identificação","amostragem limitada","trajetórias incompletas"])if(limits.includes(label))limitations.add(label);
-  const excludedText=text.match(/Objetos não comerciais observados e excluídos da contagem: ([^.]+)\./)?.[1]??"";
+  const excludedText=text.match(/(?:Objetos não comerciais observados e excluídos da contagem: |Objetos excluídos: )([^.]+)\./)?.[1]??"";
   for(const label of ["celular","cartão","chaves","carteira","maquininha de cartão","comprovante","objeto pessoal"])if(excludedText.split(", ").includes(label))excluded.add(label);
  }
  const context=(categories.size?" Tipos sugeridos pela análise: "+[...categories].join(", ")+".":"")+(limitations.size?" Limitações: "+[...limitations].join(", ")+".":"")+(excluded.size?" Objetos desconsiderados: "+[...excluded].join(", ")+".":"");
@@ -57,7 +57,7 @@ export function interpretStoredSale(input:Readonly<{
  * review. Never sum frames or substitute the original trajectory count. */
 export function describePublishedCounterReview(count:unknown,raw:unknown):string|undefined{
  if(typeof count!=="number"||!Number.isSafeInteger(count)||count<1||count>100||!Array.isArray(raw))return undefined;
- const labels={packaged_item:["embalagem","embalagens"],bottle_or_can:["garrafa ou lata","garrafas ou latas"],produce:["produto hortifrúti","produtos hortifrúti"]} as const;
+ const labels={packaged_item:["embalagem","embalagens"],bottle_or_can:["garrafa ou lata","garrafas ou latas"],produce:["produto hortifrúti","produtos hortifrúti"],other_merchandise:["mercadoria de outro tipo","mercadorias de outro tipo"]} as const;
  const frames=new Map<string,{signature:string;description:string;offset:number}>();
  for(const snapshot of raw.slice(0,12)){
   if(!snapshot||typeof snapshot!=="object"||snapshot.visibleItems!==count||typeof snapshot.evidenceId!=="string"||!Number.isSafeInteger(snapshot.offsetMs)||snapshot.offsetMs<0||!Number.isFinite(snapshot.confidence)||snapshot.confidence<0.8||snapshot.confidence>1||!Array.isArray(snapshot.groups)||!snapshot.groups.length||snapshot.groups.length>20)continue;
@@ -84,7 +84,8 @@ export function describePublishedCounterReview(count:unknown,raw:unknown):string
 export function summarizeSyndataStoredCounts(input:Readonly<{
  parts:readonly (SupplementaryPart&{part_index:number;part_count:number})[];
  videoReady:boolean;publishedCounts:readonly number[];
-}>):Readonly<{first:string;second:string;partial:boolean}>{
+ publishedByPart?:readonly {partIndex:number;count:number}[];
+}>):Readonly<{first:string;second:string;partial:boolean;segments?:readonly {partIndex:number;first:string;second:string}[]}>{
  const analyzed=input.parts.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed");
  const complete=input.videoReady&&input.parts.length>0&&analyzed.length===input.parts.length;
  const valid=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=100;
@@ -100,5 +101,10 @@ export function summarizeSyndataStoredCounts(input:Readonly<{
  const second=secondCounts.length?products(Math.max(...secondCounts))+" simultaneamente em quadros corroborados"+
    (multi?" (não é o total da venda)":"")+(!complete?" — análise parcial":""):
    "Sem resultado publicado";
- return {first,second,partial:!complete};
+ const segments=multi?input.parts.slice().sort((a,b)=>a.part_index-b.part_index).map(p=>{
+  const first=p.status!=="ready"?"Vídeo indisponível":p.analysis_state!=="analyzed"?"Análise não concluída":valid(p.analysis_probable_items)?products(p.analysis_probable_items):"Inconclusiva";
+  const review=input.publishedByPart?.find(v=>v.partIndex===p.part_index&&valid(v.count));
+  return {partIndex:p.part_index,first,second:p.status==="ready"&&p.analysis_state==="analyzed"&&review?products(review.count)+" simultaneamente":"Sem resultado publicado"};
+ }):undefined;
+ return {first,second,partial:!complete,...(segments?{segments}:{})};
 }

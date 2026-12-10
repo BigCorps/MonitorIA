@@ -62,3 +62,13 @@ test("Syndata published second count is separate and never summed across parts",
  assert.match(counts.second,/3 possíveis produtos simultaneamente/);
  assert.equal(counts.partial,false);
 });
+
+test("multipart shows per-segment independent counts without summing or substituting merged maximum",()=>{
+ const p0={...part,part_index:0,part_count:2,analysis_probable_items:4,analysis_counter_visible_items:5};
+ const p1={...part,part_index:1,part_count:2,analysis_probable_items:3,analysis_counter_visible_items:3};
+ const counts=summarizeSyndataStoredCounts({parts:[p0,p1],videoReady:true,publishedCounts:[2,3],publishedByPart:[{partIndex:0,count:2},{partIndex:1,count:3}]});
+ assert.match(counts.first,/4 possíveis produtos em um trecho/);assert.match(counts.second,/3 possíveis produtos simultaneamente/);
+ assert.deepEqual(counts.segments,[{partIndex:0,first:"4 possíveis produtos",second:"2 possíveis produtos simultaneamente"},{partIndex:1,first:"3 possíveis produtos",second:"3 possíveis produtos simultaneamente"}]);
+ const description=describePublishedCounterReview(2,[{visibleItems:2,confidence:.92,evidenceId:"a",offsetMs:0,groups:[{kind:"other_merchandise",count:2}]},{visibleItems:2,confidence:.92,evidenceId:"b",offsetMs:600,groups:[{kind:"other_merchandise",count:2}]}]);
+ assert.match(description!,/2 mercadorias de outro tipo/);
+});

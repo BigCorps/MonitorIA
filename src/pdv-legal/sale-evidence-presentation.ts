@@ -11,6 +11,7 @@ const categories:Record<string,string>={
   bottle_or_can:"garrafa ou lata",
   produce:"produto hortifrúti",
   other_object:"objeto",
+  other_merchandise:"mercadoria de outro tipo",
   unknown:"objeto não identificado",
 };
 const actions:Record<string,string>={
@@ -82,12 +83,12 @@ export function summarizePdvTemporalObservation(raw:unknown):{
   const excluded=pdvExcludedObjectLabels(pdvExcludedObjectKinds(raw));
   const excludedText=excluded.length?" Objetos não comerciais observados e excluídos da contagem: "+excluded.join(", ")+".":"";
   const appearance=observation.sessionActivity==="checkout"?Math.max(0,...(observation.possibleProductSnapshots??[]).map(s=>s.possibleItems)):0;
-  const appearanceText=appearance?` Estimativa em um quadro: ${appearance} ${appearance===1?"possível produto":"possíveis produtos"} visíveis, sem exigir trajetória. Não é o total da venda.`:"";
+  const appearanceText=appearance?` Estimativa em um quadro: ${appearance} ${appearance===1?"possível produto visível":"possíveis produtos visíveis"}, sem exigir trajetória. Não é o total da venda.`:"";
   if(!tracks.length&&appearance){
     return {description:"A IA observou possíveis mercadorias pela aparência."+appearanceText+" Confira o vídeo."+excludedText,movements};
   }
   if(!tracks.length){
-    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras para descrever movimentos de produtos. Confira o vídeo antes de comparar com os itens do caixa."+excludedText,movements};
+    return {description:"A IA examinou uma amostra de imagens deste atendimento, mas não encontrou trajetórias de objetos suficientemente claras. Contagem inconclusiva: quantidade não determinada; isso não significa ausência de produtos. Confira o vídeo."+excludedText,movements};
   }
 
   // Follow each proposed track in its model-provided order; repeated events
@@ -120,7 +121,21 @@ export function summarizePdvTemporalObservation(raw:unknown):{
     if(intro.length+next.length+1+caution.length+closing.length>500)break;
     selected.push(observationText);
   }
-  const tracksText=selected.length?selected.join("; ")+".":"movimentos incertos.";
+  // A compact fallback retains concrete observations when the long narrative
+  // would exhaust the 500-character snapshot budget. No additional inference.
+  if(!selected.length){
+    const kinds=[...new Set(tracks.map(t=>categories[t.probableClass??"unknown"]??"objeto"))];
+    const verbs=[...new Set(tracks.flatMap(t=>t.movements.map(m=>({on_counter:"presença no balcão",presented:"apresentação",bagged:"movimento para saída",returned:"possível devolução",occluded:"encobrimento"} as const)[m.movement])))];
+    const compact="A IA sugeriu: "+kinds.join(", ")+". Movimentos possíveis: "+verbs.join(", ")+".";
+    const shortAppearance=appearance?" Estimativa em um quadro: "+appearance+(appearance===1?" possível produto visível.":" possíveis produtos visíveis."):"";
+    const shortExcluded=excluded.length?" Objetos excluídos: "+excluded.join(", ")+".":"";
+    const ending=" Confira o vídeo; não confirma o total nem a entrega.";
+    const full=compact+shortAppearance+caution+shortExcluded+ending;
+    if(full.length<=500)return {description:full,movements};
+    const short="A IA sugeriu: "+kinds.join(", ")+". Movimentos possíveis: "+verbs.slice(0,3).join(", ")+".";
+    return {description:short+shortAppearance+caution+ending,movements};
+  }
+  const tracksText=selected.join("; ")+".";
   const omitted=tracks.length-selected.length;
   const extra=omitted>0?" Há outras trajetórias não detalhadas aqui.":"";
   const suffix=intro.length+tracksText.length+caution.length+closing.length+extra.length<=500?extra:"";
