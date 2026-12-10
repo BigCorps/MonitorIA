@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
+import { candidateNotices } from "@/src/billing/preview-entitlements";
+import { CandidateCameraOffer } from "./candidate-camera-offer";
 import { getAvisosWorkspace, type AvisoRuleRow } from "@/src/avisos/rules-data";
 import { createClient } from "@/src/lib/supabase/server";
 import { useVipMosaicRc7Onboarding } from "@/src/lib/vip-mosaic-onboarding-settings";
@@ -104,6 +106,7 @@ export default async function AvisosPage() {
   const [workspace,onboarding]=await Promise.all([
     getAvisosWorkspace(organization.id),getStandardOnboardingState(organization.id),
   ]);
+  const offer = candidateNotices(organization.id, user.email, workspace.cameras);
   const canVisitCreditsAndAlerts=!onboarding.required;
   const canManage = ["owner","admin"].includes(organization.role);
   // Draft configuration never requires or reserves Pesquisa IA credits.
@@ -123,7 +126,8 @@ export default async function AvisosPage() {
         {canVisitCreditsAndAlerts?<Link href="/dashboard/assistant-credits" className="panel-secondary-action">Adicionar créditos</Link>:<span className={styles.hint}>Recargas após a contratação</span>}
       </header>
 
-      <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" aria-current="page" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">Relatórios</Link></nav>
+      <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" aria-current="page" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/relatorios" className="panel-secondary-action">Relatórios</Link></nav>
+      {offer && offer.cameras.length > 0 && <section className={styles.card}><CandidateCameraOffer {...offer} /></section>}
       <AvisosPushPanel pilotReady={workspace.pilotReady}/>
       <AvisosPhonePanel/>
 

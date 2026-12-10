@@ -1,6 +1,7 @@
 "use server";
 
 import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
+import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
 import { protectEntryDestination } from "@/src/protect/entry";
 
 import { redirect } from "next/navigation";
@@ -211,7 +212,7 @@ export async function createWorkspace(
     );
   }
 
-  await linkVerifiedQualification(user, organization.id);
+  await Promise.all([linkVerifiedQualification(user, organization.id), captureNewWorkspaceReferral(organization.id, user.id)]);
   revalidatePath("/dashboard");
   redirect(
     "/dashboard?message=" +

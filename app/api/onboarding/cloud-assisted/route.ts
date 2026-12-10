@@ -91,6 +91,7 @@ export async function POST(request: Request) {
   try {
     const actor = await principal();
     if (actor.response) return actor.response;
+    if (!actor.user.email_confirmed_at) return failure("email_confirmation_required", 403);
     let body: ReturnType<typeof requestSchema.parse>;
     let key: string;
     try {

@@ -152,7 +152,7 @@ export async function planAssistantQuery(input: {
     prompt_cache_key: `monitoria-assistant-v2-plan-${input.organizationId}`,
     reasoning: { effort: "low" },
     instructions: [
-      "Você é somente o fallback de planejamento da Pesquisa IA MonitorIA 2.0.",
+      "Você é somente o fallback de planejamento da Pesquisa IA da MonitorIA.",
       "Nunca responda ao usuário; devolva apenas o plano estruturado.",
       "O backend executará todas as consultas e escreverá a resposta sem outra chamada de IA.",
       "Uma pergunta pode conter várias operações. Decomponha em até 6 operações independentes.",

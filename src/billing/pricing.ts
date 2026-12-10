@@ -36,12 +36,19 @@ function roundPositive(value: number) {
   return Math.floor(value + 0.5);
 }
 
+export type FixedMarginalBand = {
+  minimumPosition: number;
+  maximumPosition: number | null;
+  amountCents: Record<CommercialPlanCode, number>;
+};
+
 export function calculateVolumePricing(input: {
   selections: CameraPlanSelection[];
-  plans: CommercialPlan[];
+  plans: Pick<CommercialPlan, "code" | "displayName" | "amountCents">[];
   tiers: VolumeDiscountTier[];
+  fixedMarginalBands?: readonly FixedMarginalBand[];
 }): VolumePricingResult {
-  const planByCode = new Map<CommercialPlanCode, CommercialPlan>(
+  const planByCode = new Map(
     input.plans.map((plan) => [plan.code, plan]),
   );
 
@@ -77,13 +84,17 @@ export function calculateVolumePricing(input: {
 
   const items = prepared.map(({ selection, plan }, index) => {
     const billingPosition = index + 1;
-    const discountBasisPoints = discountForPosition(
-      billingPosition,
-      input.tiers,
-    );
-    const discountAmountCents = roundPositive(
-      (plan.amountCents * discountBasisPoints) / 10_000,
-    );
+    const fixedRate = input.fixedMarginalBands?.find((band) => billingPosition >= band.minimumPosition &&
+      (band.maximumPosition === null || billingPosition <= band.maximumPosition))?.amountCents[plan.code];
+    if (input.fixedMarginalBands && (!Number.isSafeInteger(fixedRate) || fixedRate! < 0 || fixedRate! > plan.amountCents)) {
+      throw new Error("Faixa marginal inválida.");
+    }
+    const configuredBasisPoints = discountForPosition(billingPosition, input.tiers);
+    const discountAmountCents = fixedRate === undefined
+      ? roundPositive((plan.amountCents * configuredBasisPoints) / 10_000)
+      : plan.amountCents - fixedRate;
+    const discountBasisPoints = fixedRate === undefined ? configuredBasisPoints
+      : roundPositive(10_000 * discountAmountCents / plan.amountCents);
 
     return {
       cameraId: selection.cameraId,
@@ -100,7 +111,7 @@ export function calculateVolumePricing(input: {
   });
 
   return {
-    calculationVersion: "volume-marginal-v1",
+    calculationVersion: input.fixedMarginalBands ? "volume-marginal-v2" : "volume-marginal-v1",
     currency: "BRL",
     cameraCount: items.length,
     subtotalCents: items.reduce(

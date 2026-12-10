@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { serverAuthCookieOptions } from "./auth-cookie-options";
 import { dashboardOriginRedirect, parseDashboardContext } from "../dashboard-origin";
+import { isAnonymousCandidateEntry } from "@/src/onboarding/candidate/flag";
 import { protectEntryDestination } from "@/src/protect/entry";
 
 const protectedPrefixes = [
@@ -229,7 +230,7 @@ export async function updateSession(request: NextRequest) {
     return vipRedirectWithSharedSession(request, undefined, response);
   }
 
-  if (isProtected && !signedIn) {
+  if (isProtected && !signedIn && !isAnonymousCandidateEntry(pathname)) {
     const loginUrl = request.nextUrl.clone();
 
     if (request.nextUrl.hostname.toLowerCase() === "vip.monitoria.cam") {
