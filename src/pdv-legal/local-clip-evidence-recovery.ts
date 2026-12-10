@@ -31,12 +31,12 @@ export async function recoverLocalPdvEvidence(){
    const candidates=()=>db.from("pdv_sale_clips").select(recoveredEvidenceSelect+",local_module_id,sale_id")
     .eq("organization_id",account.organization_id).eq("camera_id",profile.cameraId).eq("local_module_id",profile.moduleId)
     .eq("status","ready").eq("visual_submitted",false).not("content_sha256","is",null)
-    .or("actual_duration_seconds.is.null,actual_duration_seconds.gte.1").gte("requested_start_at",profile.effectiveFrom)
+    .or("actual_duration_seconds.is.null,actual_duration_seconds.gte.1").gte("requested_start_at",from)
     .gt("expires_at",now).lte("next_attempt_at",now).lt("ready_at",new Date(Date.now()-120000).toISOString())
     ;
    const [oldest,recent]=await Promise.all([
     candidates().order("ready_at",{ascending:true}).order("id",{ascending:true}).limit(24),
-    candidates().gte("requested_start_at",from).order("ready_at",{ascending:false}).order("id",{ascending:false}).limit(8),
+    candidates().order("ready_at",{ascending:false}).order("id",{ascending:false}).limit(8),
    ]);
    if(oldest.error||recent.error)continue;
    for(const row of prioritizeReadyRecovery(recent.data??[],oldest.data??[])){
