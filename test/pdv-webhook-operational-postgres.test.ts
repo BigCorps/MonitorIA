@@ -16,8 +16,9 @@ test("operational webhook transaction preserves scope, revision, isolation and p
    create table agents(id uuid primary key,organization_id uuid,site_id uuid,status text);
    create table cameras(id uuid primary key,organization_id uuid,site_id uuid);
    create table agent_cameras(agent_id uuid,camera_id uuid,enabled boolean);
-   create table agent_pdv_modules(id uuid primary key,agent_id uuid,organization_id uuid,site_id uuid,provider text,branch_code text,
+   create table agent_pdv_modules(id uuid primary key default gen_random_uuid(),agent_id uuid unique,organization_id uuid,site_id uuid,provider text,branch_code text,
     enabled boolean,paused boolean,activated_at timestamptz,sales_visible_from timestamptz);
+   create table agent_pdv_admin_audit(module_id uuid,actor_id uuid,action text,revision bigint);
    create table agent_pdv_terminals(module_id uuid,terminal_id text,camera_id uuid,zone_id uuid,primary key(module_id,terminal_id));
    create table agent_pdv_receipts(module_id uuid,sale_id text,terminal_id text,revision bigint,receipt jsonb,sale_received_at timestamptz,
     received_at timestamptz default now(),primary key(module_id,sale_id));
@@ -33,6 +34,20 @@ test("operational webhook transaction preserves scope, revision, isolation and p
   `);
   await db.exec(readFileSync("infra/pdv-webhook/operational-schema-candidate.sql","utf8"));
   await db.query("insert into public.pdv_webhook_integrations_v1(module_id,terminal_id,token_hash,enabled,projection_enabled,expires_at) values($1,$2,$3,true,true,now()+interval '1 day')",[id(6),scope.terminalId,tokenHash]);
+  await db.exec(`
+   insert into agents values ('${id(11)}','${id(12)}','${id(13)}','online');
+   insert into cameras values ('${id(14)}','${id(12)}','${id(13)}');
+   insert into agent_cameras values ('${id(11)}','${id(14)}',true);
+   insert into zone_fixture values ('${id(12)}','${id(14)}','${id(15)}');
+  `);
+  const prepare=(org:string,agent:string,camera:string,zone:string)=>db.query<{id:string}>("select public.pdv_webhook_prepare_v1($1,$2,$3,$4,$5,$6,$7,$8,now()+interval '1 day',$9) id",[org,id(13),agent,camera,zone,"other-store","OTHER_POINT","d".repeat(64),id(16)]);
+  await assert.rejects(prepare(id(2),id(11),id(14),id(15)));
+  const prepared=(await prepare(id(12),id(11),id(14),id(15))).rows[0]?.id;
+  assert.ok(prepared);
+  const inactive=(await db.query("select w.enabled,w.projection_enabled,m.enabled as module_enabled,m.paused,m.activated_at from public.pdv_webhook_integrations_v1 w join public.agent_pdv_modules m on m.id=w.module_id where w.id=$1",[prepared])).rows[0];
+  assert.deepEqual(inactive,{enabled:false,projection_enabled:false,module_enabled:false,paused:true,activated_at:null});
+  await assert.rejects(prepare(id(12),id(11),id(14),id(15)));
+  assert.equal((await db.query<{n:number}>("select count(*)::int n from public.agent_pdv_admin_audit where action='provision'")).rows[0]?.n,1);
   const paid=new Date(Date.now()-60000).toISOString(),started=new Date(Date.now()-90000).toISOString();
   const completed={schema_version:"1.0",event_id:"evt-4",event:"sale.completed",occurred_at:paid,revision:4,store_id:scope.storeId,terminal_id:scope.terminalId,
    sale:{id:"sale-a",started_at:started,completed_at:paid,cancelled_at:null,abandoned_at:null,status:"paid",currency:"BRL",total_amount:500,total_quantity:1,
@@ -59,12 +74,12 @@ test("operational webhook transaction preserves scope, revision, isolation and p
   assert.equal(await accept(cancelled),"accepted_gap");
   assert.equal((await rows())[0]?.revision,"6");
   assert.equal((await rows())[0]?.receipt.isReversed,true);
-  await db.exec("update public.pdv_webhook_integrations_v1 set projection_enabled=false");
+  await db.exec("update public.pdv_webhook_integrations_v1 set projection_enabled=false where token_hash=repeat('a',64)");
   assert.equal(await accept({...completed,event_id:"evt-b",revision:1,sale:{...completed.sale,id:"sale-b"}}),"accepted");
   assert.equal((await rows()).length,1);
   const held=await db.query<{projection_status:string}>("select projection_status from public.pdv_webhook_events_v1 where event_id='evt-b'");
   assert.equal(held.rows[0]?.projection_status,"held");
-  await db.exec("update public.pdv_webhook_integrations_v1 set enabled=false");
+  await db.exec("update public.pdv_webhook_integrations_v1 set enabled=false where token_hash=repeat('a',64)");
   assert.equal(await accept({...completed,event_id:"evt-c",revision:7}),"unauthorized");
  }finally{await db.close();}
 });
