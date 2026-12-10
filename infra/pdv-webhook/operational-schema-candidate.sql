@@ -128,4 +128,38 @@ begin
 end $$;
 revoke all on function public.pdv_webhook_accept_v1(text,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.pdv_webhook_accept_v1(text,jsonb,jsonb) to service_role;
+-- Administrative preparation only. The caller must authenticate an authorized
+-- operator and record the actor. No auto enrollment, no legacy module reuse.
+-- Store only the hash of a securely generated live bearer, never the raw token.
+create function public.pdv_webhook_prepare_v1(p_org uuid,p_site uuid,p_agent uuid,p_camera uuid,p_zone uuid,
+ p_store text,p_terminal text,p_hash text,p_expires_at timestamptz,p_actor uuid)
+returns uuid language plpgsql security invoker set search_path='' as $
+declare mid uuid; iid uuid;
+begin
+ if p_actor is null or p_store is null or p_store !~ '^[A-Za-z0-9_-]{1,30}
+  or p_terminal is null or p_terminal !~ '^[A-Za-z0-9_-]{1,60}
+  or p_hash is null or p_hash !~ '^[a-f0-9]{64}
+  or p_expires_at is null or p_expires_at<=clock_timestamp()
+  or p_expires_at>clock_timestamp()+interval '30 days' then
+  raise exception 'invalid_webhook_preparation';
+ end if;
+ perform 1 from public.agents a join public.agent_cameras ac on ac.agent_id=a.id and ac.camera_id=p_camera and ac.enabled
+ join public.cameras c on c.id=p_camera and c.organization_id=a.organization_id and c.site_id=a.site_id
+ cross join lateral public.pdv_active_local_zone(p_org,p_camera,p_zone) z
+ where a.id=p_agent and a.organization_id=p_org and a.site_id=p_site and a.status<>'disabled'
+ for update of a;
+ if not found then raise exception 'invalid_webhook_scope'; end if;
+ if exists(select 1 from public.agent_pdv_modules m where m.agent_id=p_agent) then
+  raise exception 'existing_module_requires_review';
+ end if;
+ insert into public.agent_pdv_modules(agent_id,organization_id,site_id,provider,branch_code,enabled,paused)
+ values(p_agent,p_org,p_site,'mini_marketing',p_store,false,true) returning id into mid;
+ insert into public.agent_pdv_terminals(module_id,terminal_id,camera_id,zone_id) values(mid,p_terminal,p_camera,p_zone);
+ insert into public.pdv_webhook_integrations_v1(module_id,terminal_id,token_hash,expires_at)
+ values(mid,p_terminal,p_hash,p_expires_at) returning id into iid;
+ insert into public.agent_pdv_admin_audit(module_id,actor_id,action,revision) values(mid,p_actor,'provision',1);
+ return iid;
+end $;
+revoke all on function public.pdv_webhook_prepare_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,uuid) from public,anon,authenticated;
+grant execute on function public.pdv_webhook_prepare_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,uuid) to service_role;
 commit;
