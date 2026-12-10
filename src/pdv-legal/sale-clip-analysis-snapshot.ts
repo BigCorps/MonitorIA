@@ -15,7 +15,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
  const legacyOrg=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
  const orgs=new Set<string>();
  if(legacyOrg&&/^[a-f0-9-]{36}$/i.test(legacyOrg))orgs.add(legacyOrg);
- if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"){
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"||process.env.MONITORIA_PDV_WEBHOOK_V1_ENABLED==="true"){
   const gates=await db.from("pdv_temporal_gates").select("organization_id").eq("enabled",true).limit(101);
   if(!gates.error&&gates.data&&gates.data.length<=100)for(const g of gates.data)orgs.add(String(g.organization_id));
  }
@@ -81,7 +81,7 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
    if(!sequence.success||sequence.data.sessionId!==clip.id||
      sequence.data.organizationId!==org||sequence.data.cameraId!==clip.camera_id||
      sequence.data.zoneId!==clip.zone_id||sequence.data.branchId!==clip.branch_code||
-     sequence.data.terminalId!==String(clip.terminal_id).toUpperCase()||
+     sequence.data.terminalId!==(sequence.data.localReceipt?.provider==="mini_marketing"?String(clip.terminal_id):String(clip.terminal_id).toUpperCase())||
      (clip.local_module_id?sequence.data.localReceipt?.moduleId!==clip.local_module_id||sequence.data.localReceipt?.saleId!==clip.sale_id:!!sequence.data.localReceipt))continue;
    if(result.data.state==="exhausted"||!result.data.visual){
      const failed=await updateClip({
