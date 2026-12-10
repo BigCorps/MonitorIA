@@ -226,11 +226,12 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <h2>Formas de pagamento</h2>
     {sale.fiscalDetails?.payments?<div className={styles.itemList}>{sale.fiscalDetails.payments.map(p=><div className={styles.item} key={p.lineId}>
      <strong>{p.method==="other"||p.method==="unknown"?p.label||paymentLabel[p.method]:paymentLabel[p.method]}</strong>
-     <span>{money(Number(p.amount)-Number(p.change))}</span>
+     <span>{p.change===null?money(p.amount):money(Number(p.amount)-Number(p.change))}</span>
+     {"status" in p?<small>Estado: {p.status===null?"Não informado":({pending:"Pendente",approved:"Aprovado",declined:"Recusado",cancelled:"Cancelado",refunded:"Estornado",partially_refunded:"Estorno parcial"} as const)[p.status]}{p.refundedAmount!==null?` · Estorno informado: ${money(p.refundedAmount)}`:""}</small>:null}
      {Number(p.change)>0?<small>Recebido: {money(p.amount)} · Troco: {money(p.change)}</small>:null}
      {Number(p.discount)>0?<small>Desconto informado: {money(p.discount)}</small>:null}
     </div>)}</div>:<p>Detalhes do pagamento ainda não disponíveis.</p>}
-    {sale.isReversed?<p>Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno.</p>:null}
+    {sale.isReversed?<p>{sale.fiscalDetails?.version===2?"Venda cancelada. Confira o estado e os valores de estorno informados pelo PDV.":"Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno."}</p>:null}
    </section>:null}
    <section className={styles.panel} aria-label="Itens do cupom">
     <h2>Itens informados pelo caixa</h2>
@@ -238,7 +239,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
       {sale.fiscalDetails.items.map(i=><div className={styles.item} key={i.lineId}>
        <strong>{i.name}</strong><small>Código: {i.productCode}</small>
        <span>{units(Number(i.quantity))} {i.unit} · {money(i.totalAmount)}</span>
-       <small>Unitário: {money(i.unitPrice)}{Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
+       <small>Unitário: {i.unitPrice===null?"Não informado":money(i.unitPrice)}{Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
        {i.recordedAt?<small>Registrado: {fmt(i.recordedAt)}</small>:null}
        {Number(i.cancelledQuantity)>0?<span>Cancelado: {units(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt?" · "+fmt(i.cancelledAt):""}</span>:<span>Registro fiscal</span>}
       </div>)}
