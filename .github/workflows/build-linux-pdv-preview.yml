@@ -1,0 +1,101 @@
+name: Linux x64 Integracoes private PDV preview
+on:
+  workflow_dispatch:
+    inputs:
+      expected_source_sha:
+        description: Reviewed exact commit SHA on the Linux pilot branch
+        required: true
+        type: string
+      acknowledge_actions_costs:
+        description: Operator checked Actions billing and storage
+        required: true
+        default: false
+        type: boolean
+      publish_private_draft:
+        description: Preserve as a separate private draft prerelease; never update official downloads
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      expected_source_sha:
+        required: true
+        type: string
+      acknowledge_actions_costs:
+        required: true
+        type: boolean
+      publish_private_draft:
+        required: true
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: linux-pdv-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  linux-pilot:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event.repository.private && github.ref == 'refs/heads/feature/dreams-pdv-linux-temporal-parity'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Immutable source and cost checkpoint
+        env:
+          EXPECTED: ${{ inputs.expected_source_sha }}
+          ACK: ${{ inputs.acknowledge_actions_costs }}
+        run: |
+          test "$ACK" = true
+          test "${#EXPECTED}" = 40
+          test "$EXPECTED" = "$GITHUB_SHA"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Pinned Bun compiler
+        run: |
+          curl --fail --location --proto '=https' --tlsv1.2 https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64-baseline.zip -o "$RUNNER_TEMP/bun.zip"
+          echo "a063908ae08b7852ca10939bbdc6ceed3ddabce8fb9402dce83d65d73b36e6c7  $RUNNER_TEMP/bun.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP/bun"
+          echo "$RUNNER_TEMP/bun/bun-linux-x64-baseline" >> "$GITHUB_PATH"
+      - name: Pinned localhost-only synthetic RTSP test fixture
+        run: |
+          curl --fail --location --proto '=https' --tlsv1.2 https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_linux_amd64.tar.gz -o "$RUNNER_TEMP/rtsp.tar.gz"
+          echo "0a2ea7eba96023631efa1bea7804823a9145b043b6646a8a05798d4ac24ed635  $RUNNER_TEMP/rtsp.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/synthetic-rtsp"
+          tar xzf "$RUNNER_TEMP/rtsp.tar.gz" -C "$RUNNER_TEMP/synthetic-rtsp" mediamtx
+          echo "MONITORIA_SYNTHETIC_RTSP_SERVER=$RUNNER_TEMP/synthetic-rtsp/mediamtx" >> "$GITHUB_ENV"
+      - name: Build and verify the integration package with pinned distributed FFmpeg
+        run: |
+          npm ci
+          python3 scripts/pdv/tests/test_linux_package.py
+          bash scripts/pdv/build-linux-diagnostic-pilot.sh
+      - name: Real Ubuntu systemd upgrade and rollback on this disposable runner only
+        run: |
+          sudo touch /run/monitoria-disposable-ci
+          sudo env MONITORIA_DISPOSABLE_SERVICE_TEST=1 bash scripts/pdv/tests/ubuntu-service-gate.sh \
+            "$PWD/dist/pdv-linux-preview/monitoria-agent-pdv-linux-x64-1.0.6-${GITHUB_SHA:0:12}" \
+            "$PWD/dist/pdv-linux-cache/monitoria-agent-linux-x64-1.0.6.tar.gz"
+      - name: Private artifact only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-pdv-preview-${{ github.sha }}
+          path: |
+            dist/pdv-linux-preview/*.tar.gz
+            dist/pdv-linux-preview/SHA256SUMS.txt
+            dist/pdv-linux-preview/pilot-manifest.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Preserve immutable private draft only when requested
+        if: inputs.publish_private_draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="linux-pdv-preview-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          gh release create "$tag" dist/pdv-linux-preview/*.tar.gz dist/pdv-linux-preview/SHA256SUMS.txt dist/pdv-linux-preview/pilot-manifest.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "Linux Integracoes 1.0.6 preview ${GITHUB_SHA:0:12}" \
+            --notes 'Private preview only. No official channel update. No production activation or homologated purchase reconciliation.'
