@@ -23,7 +23,7 @@ export function parseTemporalSubmission(raw:unknown,organizationId:string,camera
   return {evidenceId:frame.evidenceId,sha256,byteSize:bytes.length,bytes,storagePath:`${organizationId}/${p.sequence.sessionId}/${frame.evidenceId}/${sha256}.jpg`};
  });
  // Agent-reported wall times are not calibrated by uploading a sequence.
- const sequence:PdvTemporalSequence={...p.sequence,terminalId:p.sequence.terminalId.toUpperCase(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null}};
+ const sequence:PdvTemporalSequence={...p.sequence,terminalId:p.sequence.localReceipt?.provider==="mini_marketing"?p.sequence.terminalId:p.sequence.terminalId.toUpperCase(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null}};
  return {sequence,images};
 }
 /** Authenticated Agent-camera linkage is checked by the caller before this
@@ -35,8 +35,8 @@ export async function authorizeTemporalIngestion(admin:SupabaseClient,sequence:P
    const item=await admin.from("pdv_sale_clips").select("id,local_module_id,agent_id,camera_id,zone_id,branch_code,terminal_id,sale_id,status,requested_start_at,requested_end_at,expires_at")
     .eq("organization_id",sequence.organizationId).eq("id",sequence.sessionId).eq("local_module_id",sequence.localReceipt.moduleId).maybeSingle();
    const c=item.data;
-   if(item.error||!c||!["claimed","ready"].includes(c.status)||Date.parse(c.expires_at)<=Date.now()||c.camera_id!==sequence.cameraId||c.zone_id!==sequence.zoneId||c.branch_code!==sequence.branchId||c.terminal_id!==sequence.terminalId||c.sale_id!==sequence.localReceipt.saleId||Date.parse(c.requested_start_at)!==Date.parse(sequence.startedAt)||Date.parse(c.requested_end_at)!==Date.parse(sequence.endedAt))return false;
-   return authorizeLocalPdvClip(admin,sequence.organizationId,{...c,local_module_id:sequence.localReceipt.moduleId});
+   if(item.error||!c||(sequence.localReceipt.provider==="mini_marketing"?c.status!=="ready":!["claimed","ready"].includes(c.status))||Date.parse(c.expires_at)<=Date.now()||c.camera_id!==sequence.cameraId||c.zone_id!==sequence.zoneId||c.branch_code!==sequence.branchId||c.terminal_id!==sequence.terminalId||c.sale_id!==sequence.localReceipt.saleId||Date.parse(c.requested_start_at)!==Date.parse(sequence.startedAt)||Date.parse(c.requested_end_at)!==Date.parse(sequence.endedAt))return false;
+   return authorizeLocalPdvClip(admin,sequence.organizationId,{...c,local_module_id:sequence.localReceipt.moduleId,provider:sequence.localReceipt.provider});
   }catch{return false;}
  }
  if(env.PDV_TEMPORAL_API_ENABLED!=="true"||env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==sequence.organizationId||!isAuthorizedPdvTerminal(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,sequence.organizationId,sequence.branchId,sequence.terminalId))return false;
