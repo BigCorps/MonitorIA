@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import {localFiscalDetailsSchema,parseLocalFiscalDetails} from "@/src/pdv/local-fiscal-details";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 
@@ -26,7 +27,8 @@ const Receipt = z.object({
   openedAt: instant, receivedAt: instant, reversedAt: instant,
   hasPaymentRecord: z.boolean(), isReversed: z.boolean(), hasItemCancellation: z.boolean(),
   registeredUnits: decimal(3), cancelledUnits: decimal(3), totalAmount: decimal(2).nullable(),
-}).strict().refine(r => !r.hasPaymentRecord || !!r.receivedAt);
+  fiscalDetails:localFiscalDetailsSchema.optional(),
+}).strict().refine(r => (!r.hasPaymentRecord || !!r.receivedAt)&&(!r.fiscalDetails||!!parseLocalFiscalDetails(r.fiscalDetails,r)));
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("enroll") }).strict(),
   z.object({ action: z.literal("ingest"), configRevision: revision, revision, receipt: Receipt }).strict(),
@@ -47,7 +49,7 @@ async function body(request: NextRequest) {
       const { value: chunk, done } = await reader.read();
       if (done) break;
       bytes += chunk.byteLength;
-      if (bytes > 8192) throw new Error("oversize");
+      if (bytes > 131072) throw new Error("oversize");
       value += decoder.decode(chunk, { stream: true });
     }
     return Body.parse(JSON.parse(value + decoder.decode()));
