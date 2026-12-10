@@ -1,7 +1,7 @@
 /** Select immutable decoded frame indices. Motion is only a sampling signal,
  * never a product detector. Keep temporal anchors and pairs around bursts. */
 export type AdaptiveCandidate=Readonly<{offsetMs:number;pixels:Uint8Array}>;
-export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],limit:number):number[]{
+export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],limit:number,priorityOffsetsMs:readonly number[]=[]):number[]{
  if(!Number.isSafeInteger(limit)||limit<4||limit>64||frames.length<2||frames.length>801)throw Error("pdv_adaptive_bounds");
  const size=frames[0]!.pixels.length;
  if(!size||size>4096||frames.some((f,i)=>f.pixels.length!==size||!Number.isFinite(f.offsetMs)||f.offsetMs<0||(i>0&&f.offsetMs<=frames[i-1]!.offsetMs)))throw Error("pdv_adaptive_frames");
@@ -16,6 +16,18 @@ export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],l
   let best=0;
   for(let j=1;j<frames.length;j++)if(Math.abs(frames[j]!.offsetMs-target)<Math.abs(frames[best]!.offsetMs-target))best=j;
   selected.add(best);
+ }
+ // Optional frozen calibrated timing hints only allocate spare positions.
+ // The full-window anchor floor is unchanged; timestamps never count products.
+ if(priorityOffsetsMs.length>100||priorityOffsetsMs.some(t=>!Number.isSafeInteger(t)||t<0||t>end+1000))throw Error("pdv_adaptive_hints_invalid");
+ const hintSlots=Math.floor((limit-selected.size)/2);
+ const hints=[...new Set(priorityOffsetsMs)].sort((a,b)=>a-b);
+ const hintCount=Math.min(hintSlots,hints.length);
+ for(let i=0;i<hintCount;i++){
+  const target=hints[Math.round((i+.5)*hints.length/hintCount-.5)]!;
+  let best=-1,distance=Infinity;
+  for(let j=0;j<frames.length;j++)if(!selected.has(j)&&Math.abs(frames[j]!.offsetMs-target)<distance){distance=Math.abs(frames[j]!.offsetMs-target);best=j;}
+  if(best>=0&&distance<=750)selected.add(best);
  }
  // Ignore global light changes and emphasize localized intensity change.
  // Neighbors bracket an appearance, rather than sampling only its peak.
