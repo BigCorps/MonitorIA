@@ -136,9 +136,9 @@ create function public.pdv_webhook_prepare_v1(p_org uuid,p_site uuid,p_agent uui
 returns uuid language plpgsql security invoker set search_path='' as $prepare$
 declare mid uuid; iid uuid;
 begin
- if p_actor is null or p_store is null or p_store !~ '^[A-Za-z0-9_-]{1,30}
-  or p_terminal is null or p_terminal !~ '^[A-Za-z0-9_-]{1,60}
-  or p_hash is null or p_hash !~ '^[a-f0-9]{64}
+ if p_actor is null or p_store is null or p_store !~ '^[A-Za-z0-9_-]{1,30}$'
+  or p_terminal is null or p_terminal !~ '^[A-Za-z0-9_-]{1,60}$'
+  or p_hash is null or p_hash !~ '^[a-f0-9]{64}$'
   or p_expires_at is null or p_expires_at<=clock_timestamp()
   or p_expires_at>clock_timestamp()+interval '30 days' then
   raise exception 'invalid_webhook_preparation';
