@@ -34,6 +34,9 @@ export const pdvTemporalObservationSchema=z.object({
   probableClass:z.enum(["packaged_item","bottle_or_can","produce","other_object","unknown"]).nullable(),movements:z.array(movement).min(1).max(20)}).strict()).max(100),
  excludedObjects:z.array(z.object({kind:z.enum(["phone","payment_card","keys","wallet","payment_terminal","receipt","personal_object"]),evidenceId:uuid,confidence:z.number().min(0).max(1)}).strict()).max(12).optional(),
  counterSnapshots:z.array(z.object({evidenceId:uuid,visibleItems:z.number().int().min(1).max(100),confidence:z.number().min(0).max(1)}).strict()).max(6).optional(),
+ // A separate, single-frame estimate of physically separable commercial items.
+ // Not a trajectory, crossing, fiscal quantity, or independent second count.
+ possibleProductSnapshots:z.array(z.object({evidenceId:uuid,possibleItems:z.number().int().min(1).max(30),confidence:z.number().min(.75).max(1)}).strict()).max(6).optional(),
  // Optional, first-pass corroboration for attended checkouts. Old observations
  // without this field keep the conservative overlap algorithm unchanged.
  distinctTrackGroups:z.array(z.object({trackIds:z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)).min(2).max(12),
