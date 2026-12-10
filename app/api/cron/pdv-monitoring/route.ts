@@ -7,7 +7,6 @@ import { runPdvMonitoringCycle } from "@/src/pdv-legal/live-worker";
 import {runPdvCounterReviewCycle} from "@/src/pdv-legal/counter-review-runtime";
 import {snapshotPdvSaleAnalysis} from "@/src/pdv-legal/sale-clip-analysis-snapshot";
 import {reconcilePdvSaleClipRequests} from "@/src/pdv-legal/sale-clip-reconciliation";
-import {recoverLocalPdvEvidence} from "@/src/pdv-legal/local-clip-evidence-recovery";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -45,9 +44,8 @@ export async function GET(request:NextRequest) {
     }
     const receipts=await snapshotPdvSaleAnalysis();
     const counterReview=await runPdvCounterReviewCycle().catch(()=>({status:"unavailable"}));
-    // Run only after the fresh fiscal/temporal jobs; never let a decode block them.
-    const localRecovery=await recoverLocalPdvEvidence().catch(()=>({status:"unavailable"}));
-    return NextResponse.json({status:result.status,salesStored:result.salesStored,temporalStatus,reconciliationStatus,counterReviewStatus:counterReview.status,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted,localRecoveryStatus:localRecovery.status},
+    // Local ready-video recovery runs on its own bounded authenticated cron.
+    return NextResponse.json({status:result.status,salesStored:result.salesStored,temporalStatus,reconciliationStatus,counterReviewStatus:counterReview.status,receiptVideoAnalysisStatus:receipts.status,receiptClipReconciliationStatus:clips.status,receiptClipRequestsInserted:clips.inserted,localRecoveryStatus:"scheduled_separately"},
       {headers:{"Cache-Control":"no-store"}});
   }catch {
     // Não emitir credenciais, cupons ou o erro bruto do fornecedor nos logs.
