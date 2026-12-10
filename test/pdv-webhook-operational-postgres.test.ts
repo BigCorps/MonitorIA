@@ -17,7 +17,7 @@ test("operational webhook transaction preserves scope, revision, isolation and p
    create table cameras(id uuid primary key,organization_id uuid,site_id uuid);
    create table agent_cameras(agent_id uuid,camera_id uuid,enabled boolean);
    create table agent_pdv_modules(id uuid primary key default gen_random_uuid(),agent_id uuid unique,organization_id uuid,site_id uuid,provider text,branch_code text,
-    enabled boolean,paused boolean,activated_at timestamptz,sales_visible_from timestamptz);
+    enabled boolean,paused boolean,activated_at timestamptz,sales_visible_from timestamptz,revision bigint default 1,updated_at timestamptz default now());
    create table agent_pdv_admin_audit(module_id uuid,actor_id uuid,action text,revision bigint);
    create table agent_pdv_terminals(module_id uuid,terminal_id text,camera_id uuid,zone_id uuid,primary key(module_id,terminal_id));
    create table agent_pdv_receipts(module_id uuid,sale_id text,terminal_id text,revision bigint,receipt jsonb,sale_received_at timestamptz,
@@ -48,6 +48,15 @@ test("operational webhook transaction preserves scope, revision, isolation and p
   assert.deepEqual(inactive,{enabled:false,projection_enabled:false,module_enabled:false,paused:true,activated_at:null});
   await assert.rejects(prepare(id(12),id(11),id(14),id(15)));
   assert.equal((await db.query<{n:number}>("select count(*)::int n from public.agent_pdv_admin_audit where action='provision'")).rows[0]?.n,1);
+  const reception=async(o:string,rev:number,enabled:boolean)=>(await db.query<{revision:string}>("select pdv_webhook_set_reception_v1($1,$2,$3,$4,$5,$6)::text revision",[prepared,o,id(13),rev,enabled,id(16)])).rows[0]?.revision;
+  await assert.rejects(reception(id(2),1,true));
+  assert.equal(await reception(id(12),1,true),"2");
+  await assert.rejects(reception(id(12),1,false));
+  const receiveOnly=(await db.query("select w.enabled,w.projection_enabled,m.enabled as module_enabled,m.paused,m.activated_at from public.pdv_webhook_integrations_v1 w join public.agent_pdv_modules m on m.id=w.module_id where w.id=$1",[prepared])).rows[0];
+  assert.deepEqual(receiveOnly,{enabled:true,projection_enabled:false,module_enabled:false,paused:true,activated_at:null});
+  assert.equal(await reception(id(12),2,true),"2");
+  assert.equal(await reception(id(12),2,false),"3");
+  assert.equal((await db.query<{n:number}>("select count(*)::int n from public.agent_pdv_admin_audit where action='configure'")).rows[0]?.n,2);
   const paid=new Date(Date.now()-60000).toISOString(),started=new Date(Date.now()-90000).toISOString();
   const completed={schema_version:"1.0",event_id:"evt-4",event:"sale.completed",occurred_at:paid,revision:4,store_id:scope.storeId,terminal_id:scope.terminalId,
    sale:{id:"sale-a",started_at:started,completed_at:paid,cancelled_at:null,abandoned_at:null,status:"paid",currency:"BRL",total_amount:500,total_quantity:1,
