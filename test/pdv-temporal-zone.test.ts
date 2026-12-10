@@ -257,3 +257,66 @@ test("scoped display geometry corrects anamorphic footage after masking without 
  const legacy=await sharp({create:{width:352,height:240,channels:3,background:"red"}}).jpeg().toBuffer();
  assert.deepEqual(await maskTemporalZoneImage(legacy,triangle,undefined,96*1024,true,true,geometry),await maskTemporalZoneImage(legacy,triangle,undefined,96*1024,true,true));
 });
+
+
+test("attended context is scoped, dated and keeps peer checkout pixels masked",async()=>{
+ const {selectAttendedBounds,attendedContextPolygon,normalizedAttention}=await import("../src/pdv-legal/attended-context");
+ const {withAttendedContext}=await import("../src/pdv-legal/temporal-zone");
+ const scope={profileId:id(1),cameraId:id(4),zoneId:id(2),terminalId:"2",startedAt:"2030-01-01T12:00:00Z",localReceipt:{moduleId:id(20)}};
+ const bounds={left:.125,top:.125,right:.625,bottom:.875};
+ const config={version:1,profileId:id(1),cameraId:id(4),moduleId:id(20),terminalId:"2",zoneId:id(2),effectiveFrom:"2030-01-01T11:00:00Z",bounds};
+ const metadata={pdvAttendedContexts:[config]};
+ assert.deepEqual(selectAttendedBounds(metadata,scope),bounds);
+ assert.equal(selectAttendedBounds(metadata,{...scope,terminalId:"1"}),null);
+ assert.equal(selectAttendedBounds(metadata,{...scope,localReceipt:{moduleId:id(21)}}),null);
+ assert.equal(selectAttendedBounds(metadata,{...scope,startedAt:"2030-01-01T10:00:00Z"}),null);
+ assert.equal(selectAttendedBounds({pdvAttendedContexts:[config,config]},scope),null);
+ assert.equal(selectAttendedBounds(metadata,{...scope,localReceipt:undefined}),null);
+ const primary=parseTemporalZone(id(1),id(2),[{x:.25,y:.25},{x:.5,y:.25},{x:.5,y:.75},{x:.25,y:.75}]);
+ const peer=[{x:.75,y:.25},{x:.875,y:.25},{x:.875,y:.75},{x:.75,y:.75}];
+ const polygon=attendedContextPolygon(bounds,primary.polygon,[peer]);
+ assert.ok(polygon);
+ assert.equal(attendedContextPolygon({...bounds,right:.8},primary.polygon,[peer]),null);
+ assert.equal(attendedContextPolygon({...bounds,left:.3},primary.polygon,[peer]),null);
+ assert.deepEqual(normalizedAttention(primary.polygon,polygon)[0],{x:.25,y:.1667});
+ const expanded=withAttendedContext(primary,polygon);
+ assert.equal(sameTemporalZone(expanded.context,primary.context),false);
+ const original=await sharp({create:{width:32,height:32,channels:3,background:"red"}}).jpeg().toBuffer();
+ const first=await sharp(await maskTemporalZoneImage(original,expanded,undefined,96*1024,false,false,undefined,true)).raw().toBuffer({resolveWithObject:true});
+ const second=await maskTemporalZoneImage(original,expanded);
+ assert.deepEqual(second,await maskTemporalZoneImage(original,primary));
+ const pixel=(x:number,y:number)=>[...first.data.subarray((y*32+x)*3,(y*32+x+1)*3)];
+ assert.ok(pixel(6,6)[0]!>200);
+ assert.deepEqual(pixel(25,16),[0,0,0]);
+ assert.deepEqual(pixel(1,1),[0,0,0]);
+ await assert.rejects(maskTemporalZoneImage(original,{...expanded,context:primary.context},undefined,96*1024,false,false,undefined,true));
+});
+
+
+test("frozen local checkout resolves expanded context only for a new scoped observation; historical proof still works",async()=>{
+ const local={...sequence,version:2 as const,terminalId:"2",branchId:"1",localReceipt:{provider:"syndata" as const,moduleId:id(20),saleId:"42"}};
+ const bounds={left:.1,top:.1,right:.6,bottom:.85};
+ const physical=[{x:.25,y:.25},{x:.5,y:.25},{x:.5,y:.75},{x:.25,y:.75}];
+ const peer=[{x:.7,y:.25},{x:.9,y:.25},{x:.9,y:.75},{x:.7,y:.75}];
+ const proof=parseTemporalZone(id(21),local.zoneId,physical);
+ let peerPolygon=peer;
+ const admin={from(table:string){
+   const filters:Record<string,unknown>={};
+   const q={select(){return q;},eq(k:string,v:unknown){filters[k]=v;return q;},limit(){return q;},abortSignal(){return q;},then(resolve:(v:unknown)=>unknown){return Promise.resolve({error:null,data:[{id:id(22),polygon:physical},{id:id(23),polygon:peerPolygon}]}).then(resolve);},async maybeSingle(){
+    if(table==="pdv_sale_clips")return {error:null,data:{analysis_zone_id:id(22),status:"ready",expires_at:new Date(Date.now()+60000).toISOString(),requested_start_at:local.startedAt,requested_end_at:local.endedAt}};
+    if(table==="camera_zones")return {error:null,data:{camera_profile_id:id(21),polygon:physical}};
+    if(table==="billing_accounts")return {error:null,data:{metadata:{pdvAttendedContexts:[{version:1,profileId:id(21),cameraId:local.cameraId,moduleId:local.localReceipt.moduleId,terminalId:local.terminalId,zoneId:local.zoneId,effectiveFrom:"2030-01-01T11:00:00Z",bounds}]}}};
+    return {error:null,data:{id:id(21)}};
+   }};
+   return q;
+ }};
+ const newZone=await resolveTemporalZone(admin as never,local);
+ assert.ok(newZone?.attendedPolygon);
+ assert.equal(sameTemporalZone(newZone.context,proof.context),false);
+ assert.ok(sameTemporalZone((await resolveTemporalZone(admin as never,local,{expectedContext:newZone.context}))?.context,newZone.context));
+ assert.ok(sameTemporalZone((await resolveTemporalZone(admin as never,local,{expectedContext:proof.context}))?.context,proof.context));
+ peerPolygon=[{x:.55,y:.25},{x:.9,y:.25},{x:.9,y:.75},{x:.55,y:.75}];
+ const fallback=await resolveTemporalZone(admin as never,local);
+ assert.ok(sameTemporalZone(fallback?.context,proof.context));
+ assert.equal(await resolveTemporalZone(admin as never,local,{expectedContext:newZone.context}),null);
+});

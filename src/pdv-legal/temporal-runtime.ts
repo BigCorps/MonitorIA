@@ -9,6 +9,7 @@ import {analyzePdvTemporalSequence} from "../vision/pdv-temporal-provider";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
+import {normalizedAttention} from "./attended-context";
 
 /** Existing web runtime only. No Python, FFmpeg, local video or dedicated host. */
 export async function runCurrentPdvTemporalSequence(raw:unknown){
@@ -32,7 +33,7 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
  const storage=makeTemporalStorage(rpc,sequence.organizationId);
  const continuousPassage=await loadContinuousCountingProfile(admin,sequence);
  const mediaGeometry=continuousPassage?await loadPdvMediaGeometry(admin,sequence):undefined;
- return processPdvTemporalSession(sequence,{enabled:true,authorize,zoneContext:zone.context,storage:{...storage,commitVisual:async(s,d,l,v)=>await authorize(s)&&await storage.commitVisual(s,d,l,v)},analyze:(s,images,opts)=>analyzePdvTemporalSequence(s,images,{...opts,sharedCounter:!!zone.additionalPolygons?.length,continuousPassage}),
+ return processPdvTemporalSession(sequence,{enabled:true,authorize,zoneContext:zone.context,storage:{...storage,commitVisual:async(s,d,l,v)=>await authorize(s)&&await storage.commitVisual(s,d,l,v)},analyze:(s,images,opts)=>analyzePdvTemporalSequence(s,images,{...opts,sharedCounter:!!zone.additionalPolygons?.length,continuousPassage,attendedAttention:continuousPassage&&zone.attendedPolygon?normalizedAttention(zone.polygon,zone.attendedPolygon):undefined}),
   resolveFrames:async(s,signal)=>{
    const {data,error}=await admin.from("pdv_temporal_sessions").select("frames,digest,expires_at").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).eq("camera_id",s.cameraId).abortSignal(signal).maybeSingle();
    if(error||!data||data.digest!==temporalVisualDigest(s)||!(Date.parse(data.expires_at)>Date.now())||!Array.isArray(data.frames)||data.frames.length!==s.frames.length)throw new Error("pdv_temporal_frames_unavailable");
@@ -76,7 +77,7 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
     // Source storage remains at 2.5 MiB. The already masked focused PNG
     // is transient and bounded independently below the 8 MiB provider cap.
     const outputLimit=continuousPassage?96*1024:Math.min(262144,Math.floor(2500*1024/s.frames.length));
-    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,outputLimit,s.version===2&&s.localReceipt?.provider==="syndata",continuousPassage,mediaGeometry);
+    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,outputLimit,s.version===2&&s.localReceipt?.provider==="syndata",continuousPassage,mediaGeometry,continuousPassage&&!!zone.attendedPolygon);
     if(workerSignal.aborted)throw new Error("pdv_temporal_zone_deadline");
     return {evidenceId:s.frames[i]!.evidenceId,dataUrl:`data:image/png;base64,${masked.toString("base64")}`};
    });
