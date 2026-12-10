@@ -84,7 +84,8 @@ export function describePublishedCounterReview(count:unknown,raw:unknown):string
 export function summarizeSyndataStoredCounts(input:Readonly<{
  parts:readonly (SupplementaryPart&{part_index:number;part_count:number})[];
  videoReady:boolean;publishedCounts:readonly number[];
-}>):Readonly<{first:string;second:string;partial:boolean}>{
+ publishedByPart?:readonly {partIndex:number;count:number}[];
+}>):Readonly<{first:string;second:string;partial:boolean;segments?:readonly {partIndex:number;first:string;second:string}[]}>{
  const analyzed=input.parts.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed");
  const complete=input.videoReady&&input.parts.length>0&&analyzed.length===input.parts.length;
  const valid=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=100;
@@ -100,5 +101,10 @@ export function summarizeSyndataStoredCounts(input:Readonly<{
  const second=secondCounts.length?products(Math.max(...secondCounts))+" simultaneamente em quadros corroborados"+
    (multi?" (não é o total da venda)":"")+(!complete?" — análise parcial":""):
    "Sem resultado publicado";
- return {first,second,partial:!complete};
+ const segments=multi?input.parts.slice().sort((a,b)=>a.part_index-b.part_index).map(p=>{
+  const first=p.status!=="ready"?"Vídeo indisponível":p.analysis_state!=="analyzed"?"Análise não concluída":valid(p.analysis_probable_items)?products(p.analysis_probable_items):"Inconclusiva";
+  const review=input.publishedByPart?.find(v=>v.partIndex===p.part_index&&valid(v.count));
+  return {partIndex:p.part_index,first,second:p.status==="ready"&&p.analysis_state==="analyzed"&&review?products(review.count)+" simultaneamente":"Sem resultado publicado"};
+ }):undefined;
+ return {first,second,partial:!complete,...(segments?{segments}:{})};
 }
