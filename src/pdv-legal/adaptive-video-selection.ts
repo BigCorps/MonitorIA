@@ -1,0 +1,49 @@
+/** Select immutable decoded frame indices. Motion is only a sampling signal,
+ * never a product detector. Keep temporal anchors and pairs around bursts. */
+export type AdaptiveCandidate=Readonly<{offsetMs:number;pixels:Uint8Array}>;
+export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],limit:number):number[]{
+ if(!Number.isSafeInteger(limit)||limit<4||limit>64||frames.length<2||frames.length>801)throw Error("pdv_adaptive_bounds");
+ const size=frames[0]!.pixels.length;
+ if(!size||size>4096||frames.some((f,i)=>f.pixels.length!==size||!Number.isFinite(f.offsetMs)||f.offsetMs<0||(i>0&&f.offsetMs<=frames[i-1]!.offsetMs)))throw Error("pdv_adaptive_frames");
+ if(frames.length<=limit)return frames.map((_,i)=>i);
+ const selected=new Set<number>([0,frames.length-1]);
+ const anchors=Math.max(2,Math.ceil(limit*.55)),start=frames[0]!.offsetMs,end=frames.at(-1)!.offsetMs;
+ for(let i=1;i<anchors-1;i++){
+  const target=start+(end-start)*i/(anchors-1);
+  let best=0;
+  for(let j=1;j<frames.length;j++)if(Math.abs(frames[j]!.offsetMs-target)<Math.abs(frames[best]!.offsetMs-target))best=j;
+  selected.add(best);
+ }
+ // Ignore global light changes and emphasize localized intensity change.
+ // Neighbors bracket an appearance, rather than sampling only its peak.
+ const changes=frames.slice(1).map((f,i)=>{
+  const a=frames[i]!.pixels,b=f.pixels;
+  let mean=0;for(let p=0;p<size;p++)mean+=b[p]!-a[p]!;
+  mean/=size;
+  let score=0;for(let p=0;p<size;p++){const d=Math.abs(b[p]!-a[p]!-mean);score+=Math.max(0,d-8);}
+  return {i:i+1,score:score/size};
+ }).sort((a,b)=>b.score-a.score||a.i-b.i);
+ const bursts:number[]=[];
+ for(const {i,score} of changes){
+  if(selected.size>=limit||score<.35)break;
+  if(bursts.some(j=>Math.abs(frames[i]!.offsetMs-frames[j]!.offsetMs)<750))continue;
+  const pair=[i,Math.min(i+1,frames.length-1),i-1];
+  for(const j of pair){if(selected.size>=limit)break;selected.add(j);}
+  bursts.push(i);
+ }
+ // With no motion or spare slots, fill the largest uncovered time intervals.
+ while(selected.size<limit){
+  const ordered=[...selected].sort((a,b)=>a-b);
+  let best=-1,score=-1;
+  for(let k=1;k<ordered.length;k++){
+   const a=ordered[k-1]!,b=ordered[k]!;
+   if(b-a<2)continue;
+   const mid=(frames[a]!.offsetMs+frames[b]!.offsetMs)/2;
+   let j=a+1;for(let n=a+2;n<b;n++)if(Math.abs(frames[n]!.offsetMs-mid)<Math.abs(frames[j]!.offsetMs-mid))j=n;
+   const gap=frames[b]!.offsetMs-frames[a]!.offsetMs;
+   if(gap>score){score=gap;best=j;}
+  }
+  if(best<0)break;selected.add(best);
+ }
+ return [...selected].sort((a,b)=>a-b);
+}
