@@ -10,5 +10,6 @@ export function localMonitoringSale(s:ModuleSale&{visualEstimate?:PdvMonitoringS
  receivedAt:s.receivedAt,openedAt:s.openedAt,registeredUnits:Number(s.registeredUnits),
  cancelledUnits:Number(s.cancelledUnits),totalAmount:s.totalAmount===null?null:Number(s.totalAmount),
  hasItemCancellation:Number(s.cancelledUnits)>0,hasPaymentRecord:true,isReversed:s.isReversed,
+ ...(s.fiscalDetails?{fiscalDetails:s.fiscalDetails}:{}),
  ...(s.visualEstimate?{visualEstimate:s.visualEstimate}:{})};
 }
