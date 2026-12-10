@@ -280,9 +280,10 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
       if(!images.length&&!videos.length&&!parts.length)continue;
-      const pilotCounts=bomPrecoPilot?summarizeSyndataStoredCounts({parts,videoReady:complete==="ready",publishedCounts:parts.flatMap(p=>{
-        const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[review.count]:[];
-      })}):undefined;
+      const independentByPart=bomPrecoPilot?parts.flatMap(p=>{
+        const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[{partIndex:p.part_index,count:review.count}]:[];
+      }):[];
+      const pilotCounts=bomPrecoPilot?summarizeSyndataStoredCounts({parts,videoReady:complete==="ready",publishedCounts:independentByPart.map(p=>p.count),publishedByPart:independentByPart}):undefined;
       // For local receipts use the same persisted estimate as the period-wide
       // review query; a transient temporal-session fallback cannot qualify a
       // sale for one screen while making it absent from the review filter.
