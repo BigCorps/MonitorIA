@@ -7,7 +7,10 @@ export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],l
  if(!size||size>4096||frames.some((f,i)=>f.pixels.length!==size||!Number.isFinite(f.offsetMs)||f.offsetMs<0||(i>0&&f.offsetMs<=frames[i-1]!.offsetMs)))throw Error("pdv_adaptive_frames");
  if(frames.length<=limit)return frames.map((_,i)=>i);
  const selected=new Set<number>([0,frames.length-1]);
- const anchors=Math.max(2,Math.ceil(limit*.55)),start=frames[0]!.offsetMs,end=frames.at(-1)!.offsetMs;
+ // Reserve at least 85% of the budget for evenly spaced anchors. The worst
+ // gap is bounded by anchor spacing plus two source-cadence intervals; motion
+ // can only insert frames, never remove anchors or enlarge the gap.
+ const anchors=Math.max(2,Math.ceil(limit*.85)),start=frames[0]!.offsetMs,end=frames.at(-1)!.offsetMs;
  for(let i=1;i<anchors-1;i++){
   const target=start+(end-start)*i/(anchors-1);
   let best=0;
