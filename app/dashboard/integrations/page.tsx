@@ -6,6 +6,7 @@ import { DashboardSidebar } from "../dashboard-sidebar";
 import { IntegrationRequestForm } from "./integration-request-form";
 import styles from "./integration-request.module.css";
 import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
+import { PdvOfficialBranchCard } from "./pdv-official-branch-card";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
 
 export const metadata = { title: "Integrações" };
@@ -39,6 +40,7 @@ export default async function IntegrationsPage() {
 
         <IntegrationInstallerBanner />
         <PdvLegalPilotCard organizationId={organization.id} userId={user.id} canManage={["owner", "admin"].includes(organization.role)} />
+        <PdvOfficialBranchCard organizationId={organization.id} userId={user.id} />
 
 
         <section className={styles.integrationHub}>
