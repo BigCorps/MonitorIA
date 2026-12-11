@@ -376,12 +376,14 @@
 
 /* Shared media layout for fiscal sales and ordinary events in integrated
    timelines. Accounts without integration retain their existing event layout. */
-.card:is([data-source="pdv-legal"], .integratedCard) {
+.card.integratedCard,
+.card[data-source="pdv-legal"] {
   grid-template-columns: 224px minmax(0, 1fr);
   align-items: center;
 }
 
-.card:is([data-source="pdv-legal"], .integratedCard) > .thumbnail {
+.card.integratedCard > .thumbnail,
+.card[data-source="pdv-legal"] > .thumbnail {
   width: 100%;
   height: auto;
   aspect-ratio: 4 / 3;
@@ -391,7 +393,8 @@
   border-radius: 0 10px 10px 0;
 }
 
-.card:is([data-source="pdv-legal"], .integratedCard) > .thumbnail > img:not(.fallbackLogo) {
+.card.integratedCard > .thumbnail > img:not(.fallbackLogo),
+.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -413,17 +416,20 @@
   text-align: center;
 }
 
-.card:is([data-source="pdv-legal"], .integratedCard) > .cardBody {
+.card.integratedCard > .cardBody,
+.card[data-source="pdv-legal"] > .cardBody {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {
-  .card:is([data-source="pdv-legal"], .integratedCard) {
+  .card.integratedCard,
+.card[data-source="pdv-legal"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .card:is([data-source="pdv-legal"], .integratedCard) > .thumbnail {
+  .card.integratedCard > .thumbnail,
+.card[data-source="pdv-legal"] > .thumbnail {
     width: min(calc(100% - 20px), 320px);
     justify-self: center;
     margin-top: 10px;
