@@ -67,7 +67,7 @@ export function getVisionPlan(
         process.env.VISION_MAX_OUTPUT_ECONOMIC,
         1800,
       ),
-      maximumFrames: 1,
+      maximumFrames: 3,
     };
   }
 
@@ -139,7 +139,7 @@ export function resolveVisionRouteExecution(
         process.env.VISION_MAX_OUTPUT_ECONOMIC,
         1800,
       ),
-      maximumFrames: 1,
+      maximumFrames: 3,
       verifierModel: null,
     };
   }
