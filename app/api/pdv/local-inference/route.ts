@@ -1,0 +1,94 @@
+import {createHash,randomUUID} from "node:crypto";
+import {NextResponse,type NextRequest} from "next/server";
+import {z} from "zod";
+import {createAdminClient} from "@/src/lib/supabase/admin";
+import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
+
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+export const maxDuration=60;
+const uuid=z.string().uuid(),sha=z.string().regex(/^[a-f0-9]{64}$/);
+const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+const count=z.number().int().min(1).max(100).nullable();
+const pass=z.object({status:z.enum(["candidate","inconclusive","not_run"]),candidateCount:count,elapsedSeconds:z.number().min(0).max(900).optional()}).passthrough();
+const reportSchema=z.object({method:z.literal("pdv_local_qualification_v1"),production:z.literal(false),externalApiCalls:z.literal(0),video:z.object({duration:z.number().positive().max(200),width:z.number().int().positive(),height:z.number().int().positive(),decodedFrames:z.number().int().min(2).max(400)}).passthrough(),tracks:pass,snapshots:pass}).passthrough();
+const requestSchema=z.discriminatedUnion("action",[
+ z.object({action:z.literal("next")}).strict(),
+ z.object({action:z.literal("complete"),clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha,report:reportSchema}).strict()
+]);
+
+/** Private pull-only pilot. Worker credential is scoped to one existing
+ * installation and camera, not an organization-wide Storage or database key.
+ * Candidates deliberately do not overwrite the two production counts. */
+export async function POST(request:NextRequest){
+ const bearer=request.headers.get("authorization")??"";
+ if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(bearer))return reply({ok:false,error:"unauthorized"},401);
+ const digest=createHash("sha256").update(bearer.slice(7)).digest("hex");
+ const admin=createAdminClient();
+ try{
+  const worker=await admin.from("pdv_local_inference_workers").select("agent_id,organization_id,camera_id")
+   .eq("token_sha256",digest).eq("enabled",true).maybeSingle();
+  if(worker.error||!worker.data)return reply({ok:false,error:"unauthorized"},401);
+  const w=worker.data,org=w.organization_id,camera=w.camera_id,agent=w.agent_id;
+  const [a,link,cam]=await Promise.all([
+   admin.from("agents").select("site_id,platform,status").eq("id",agent).eq("organization_id",org).maybeSingle(),
+   admin.from("agent_cameras").select("camera_id").eq("agent_id",agent).eq("camera_id",camera).eq("enabled",true).maybeSingle(),
+   admin.from("cameras").select("site_id,pairing_status").eq("id",camera).eq("organization_id",org).maybeSingle(),
+  ]);
+  if(a.error||link.error||cam.error||!a.data||!link.data||!cam.data||a.data.platform!=="linux"||a.data.status==="disabled"||a.data.site_id!==cam.data.site_id||cam.data.pairing_status!=="paired")return reply({ok:false,error:"scope_changed"},403);
+  const groups=await loadIntegrationAssignmentGroups(admin,org,[camera]);
+  const grants=groups[camera]??[];
+  if(grants.length!==1)return reply({ok:false,error:"scope_changed"},403);
+  const g=grants[0]!;
+  const [branch,zone]=await Promise.all([
+   admin.from("pdv_legal_official_branches").select("site_id,terminal_ids").eq("organization_id",org).eq("branch_code",g.branchId).eq("status","enabled").eq("capture_enabled",true).maybeSingle(),
+   admin.from("camera_zones").select("polygon,camera_profile_id").eq("organization_id",org).eq("id",g.zoneId).eq("zone_type","service").maybeSingle()
+  ]);
+  if(branch.error||zone.error||!branch.data||branch.data.site_id!==cam.data.site_id||!branch.data.terminal_ids?.includes(g.terminalId)||!zone.data)return reply({ok:false,error:"scope_changed"},403);
+  const polygon=z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(3).max(24).parse(zone.data.polygon).map(p=>[p.x,p.y]);
+  const zoneHash=createHash("sha256").update(JSON.stringify({profile:zone.data.camera_profile_id,polygon})).digest("hex");
+  const now=new Date().toISOString();
+  const source=()=>admin.from("pdv_sale_clips").select("id,content_sha256,byte_size,expires_at,actual_duration_seconds")
+   .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).eq("zone_id",g.zoneId)
+   .eq("branch_code",g.branchId).eq("terminal_id",g.terminalId).eq("status","ready").eq("visual_submitted",false).gt("expires_at",now);
+  // Bound the raw body before parsing; no images, credentials or receipt values.
+  const chunks:Uint8Array[]=[];let bytes=0;
+  if(!request.body)return reply({ok:false,error:"invalid_request"},400);
+  const reader=request.body.getReader();
+  while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.length;if(bytes>32768){await reader.cancel();return reply({ok:false,error:"body_limit"},413);}chunks.push(part.value);}
+  const parsed=requestSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  if(!parsed.success)return reply({ok:false,error:"invalid_request"},400);
+  const input=parsed.data;
+  if(input.action==="complete"){
+   const clip=await source().eq("id",input.clipId).maybeSingle();
+   if(clip.error||!clip.data||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash||
+     Math.abs(Number(clip.data.actual_duration_seconds)-input.report.video.duration)>2)return reply({ok:false,error:"source_changed"},409);
+   // Store only a bounded diagnostic, never elevate its confidence into production.
+   const status=input.report.tracks.status==="candidate"&&input.report.snapshots.status==="candidate"?"candidate":"inconclusive";
+   const updated=await admin.from("pdv_local_inference_results").update({status,report:input.report,updated_at:now})
+    .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
+    .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).eq("status","claimed").gt("lease_until",now).select("clip_id").maybeSingle();
+   return updated.error||!updated.data?reply({ok:false,error:"lease_changed"},409):reply({ok:true,status});
+  }
+  const busy=await admin.from("pdv_local_inference_results").select("clip_id").eq("agent_id",agent).eq("status","claimed").gt("lease_until",now).limit(1);
+  if(busy.error)return reply({ok:false,error:"unavailable"},503);
+  if(busy.data?.length)return reply({ok:true,job:null});
+  const clips=await source().order("ready_at",{ascending:false}).limit(30);
+  if(clips.error)return reply({ok:false,error:"unavailable"},503);
+  for(const clip of clips.data??[]){
+   if(!sha.safeParse(clip.content_sha256).success||!Number.isSafeInteger(Number(clip.byte_size))||Number(clip.byte_size)<10000||Number(clip.byte_size)>100*1024*1024)continue;
+   const prior=await admin.from("pdv_local_inference_results").select("status,lease_id,lease_until").eq("clip_id",clip.id).maybeSingle();
+   if(prior.error)continue;
+   if(prior.data&&(prior.data.status!=="claimed"||prior.data.lease_until>now))continue;
+   const lease=randomUUID(),until=new Date(Date.now()+15*60000).toISOString();
+   const values={clip_id:clip.id,agent_id:agent,organization_id:org,video_sha256:clip.content_sha256,zone_sha256:zoneHash,lease_id:lease,lease_until:until,status:"claimed",updated_at:now};
+   const signed=await admin.storage.from("pdv-sale-clips").createSignedUrl(org+"/"+camera+"/"+clip.id+".mp4",120);
+   if(signed.error||!signed.data?.signedUrl)continue;
+   const claimed=prior.data?await admin.from("pdv_local_inference_results").update(values).eq("clip_id",clip.id).eq("agent_id",agent).eq("status","claimed").eq("lease_id",prior.data.lease_id).lte("lease_until",now).select("clip_id").maybeSingle():
+    await admin.from("pdv_local_inference_results").insert(values).select("clip_id").maybeSingle();
+   if(claimed.error||!claimed.data)continue;
+   return reply({ok:true,job:{clipId:clip.id,leaseId:lease,videoSha256:clip.content_sha256,zoneSha256:zoneHash,polygon,byteSize:Number(clip.byte_size),url:signed.data.signedUrl}});
+  }
+  return reply({ok:true,job:null});
+ }catch{return reply({ok:false,error:"unavailable"},503);}
+}
