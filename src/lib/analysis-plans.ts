@@ -3,7 +3,7 @@ export const CAMERA_ANALYSIS_PLANS = {
     code: "basic",
     label: "Econômico",
     description:
-      "Um quadro principal e análise compacta para áreas de menor movimento.",
+      "Até três quadros em uma análise compacta para áreas de menor movimento.",
     captureIntervalSeconds: 3,
     consolidationIntervalSeconds: 60,
     motionStartThreshold: 1.5,
