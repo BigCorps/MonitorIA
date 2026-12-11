@@ -1,3 +1,4 @@
+import {officialCheckoutZoneIds} from "./official-zone-history";
 import {loadLocalPdvPreviews,type LocalPdvPreview} from "./local-inference-preview";
 import {pdvGeometryForScope,type PdvMediaGeometry} from "./media-geometry";
 import {describePublishedCounterReview,interpretStoredSale,summarizeSyndataStoredCounts,type SupplementaryReview} from "./supplementary-review";
@@ -110,6 +111,15 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     }
 
     const localPreviews=await loadLocalPdvPreviews(admin,input.organizationId,receiptClips);
+    // Receipt identity is stable, but the checkout polygon is versioned.
+    // Resolve only scopes that actually have a historical clip on this page.
+    const historicalZones=new Map<string,string[]>();
+    const scopeKey=(s:PdvMonitoringSale)=>[s.cameraId,s.branchCode,s.terminalId,s.zoneId].join(":");
+    for(const sale of sales){
+      if(sale.localReceipt||!sale.zoneId||historicalZones.has(scopeKey(sale)))continue;
+      if(!receiptClips.some(c=>!c.local_module_id&&c.camera_id===sale.cameraId&&c.branch_code===sale.branchCode&&c.terminal_id===sale.terminalId&&c.zone_id!==sale.zoneId))continue;
+      historicalZones.set(scopeKey(sale),await officialCheckoutZoneIds(admin,{organizationId:input.organizationId,cameraId:sale.cameraId,branchCode:sale.branchCode,terminalId:sale.terminalId,zoneId:sale.zoneId}));
+    }
     const counterReviews=new Map<string,{count:number;description:string}>();
     if(receiptMode){
       const ids=[...new Set(receiptClips.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed"&&p.analysis_counter_visible_items!==null).map(p=>p.id))];
@@ -226,7 +236,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const fiscalKey=sale.key.split(":").map(decodeURIComponent);
       const parts=receiptClips.filter(c=>(sale.localReceipt?c.local_module_id===sale.localReceipt.moduleId:!c.local_module_id&&fiscalKey.length===4)&&
         c.branch_code===sale.branchCode&&c.terminal_id.toUpperCase()===sale.terminalId.toUpperCase()&&
-        c.sale_id===(sale.localReceipt?.saleId??fiscalKey[3])&&c.camera_id===sale.cameraId&&c.zone_id===sale.zoneId)
+        c.sale_id===(sale.localReceipt?.saleId??fiscalKey[3])&&c.camera_id===sale.cameraId&&(c.zone_id===sale.zoneId||(!sale.localReceipt&&historicalZones.get(scopeKey(sale))?.includes(c.zone_id))))
         .sort((a,b)=>a.part_index-b.part_index);
       const complete=parts.length?pdvSaleClipCompleteness({parts:parts.map(p=>({
         partIndex:p.part_index,partCount:p.part_count,status:p.status,
