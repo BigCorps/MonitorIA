@@ -137,18 +137,18 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{units(sale.registeredUnits)}</strong></div>
      <div><span>Produtos cancelados</span><strong>{units(sale.cancelledUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
-     <div><span>Estimativa visual de produtos</span><strong>{(visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems??0)>0?(visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems):sale.localReceipt?"Não determinada":"Sem contagem"}</strong></div>
+     {visual?.localPreview?<><div><span>1ª contagem preliminar</span><strong>{visual.localPreview.first??"Não determinada"}</strong></div><div><span>2ª contagem preliminar</span><strong>{visual.localPreview.second??"Não determinada"}</strong></div></>:<div><span>Estimativa visual de produtos</span><strong>{(visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems??0)>0?(visual?.comparison?.possibleItems??visual?.simultaneousVisibleItems):sale.localReceipt?"Não determinada":"Sem contagem"}</strong></div>}
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
     </div>
    </section>
 
    <section className={styles.panel} aria-label="Comparação do PDV com a IA">
     <div className={styles.sectionHeading}>
-     <div><span>CONFERÊNCIA AUTOMÁTICA · ESTIMATIVA</span><h2>{visual?.comparison?.title??"Conferência ainda não disponível"}</h2></div>
+     <div><span>CONFERÊNCIA AUTOMÁTICA · ESTIMATIVA</span><h2>{visual?.localPreview?"Conferência preliminar":visual?.comparison?.title??"Conferência ainda não disponível"}</h2></div>
     </div>
     {visual?.analysisMode?<p><strong>Área analisada:</strong> {visual.analysisMode==="shared"?"Dois balcões (conferência compartilhada)":"Balcão individual"}.</p>:null}
     {visual?.reviewDirection?<p className={styles.caution}><strong>{visual.reviewDirection==="more"?"Mais produtos observados do que vendidos: confira se todos foram registrados.":"Menos produtos observados do que vendidos: a câmera pode não ter visto todos os itens."}</strong> A diferença não comprova perda.</p>:null}
-    <p>{visual?.comparison?.summary??"Aguardando a análise das imagens da venda."}</p>
+    {visual?.localPreview?<div className={styles.analysisDetail}><p>{visual.localPreview.description}</p>{visual.localPreview.luna?<p><strong>Conferência complementar:</strong> primeira estimativa: {visual.localPreview.luna.first??"não determinada"}; produtos simultaneamente visíveis: {visual.localPreview.luna.second??"não determinada"}. Esta revisão usa as mesmas imagens da venda, não substitui a segunda contagem independente.</p>:null}{visual.localPreview.needsReview?<p className={styles.caution}>Confira o vídeo antes de concluir. As diferenças nas estimativas não comprovam perda.</p>:null}</div>:<p>{visual?.comparison?.summary??"Aguardando a análise das imagens da venda."}</p>}
     {visual?.pilotCounts?<div className={styles.analysisDetail}>
      <p><strong>1ª contagem (estimativa visual):</strong> {visual.pilotCounts.first}.</p>
      <p><strong>2ª contagem (independente):</strong> {visual.pilotCounts.second}.</p>
@@ -197,14 +197,14 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    <section className={styles.panel} aria-label="Interpretação da IA">
     <div className={styles.sectionHeading}>
      <div><span>ANÁLISE VISUAL</span><h2>O que a IA interpretou</h2></div>
-     <small>{visual?.status==="analyzed"?"Análise concluída":visual?.status==="inconclusive"?"Análise inconclusiva":"Aguardando análise"}</small>
+     <small>{visual?.localPreview?visual.localPreview.status==="pending"?"Análise em preparação":visual.localPreview.status==="inconclusive"?"Análise preliminar inconclusiva":"Análise preliminar concluída":visual?.status==="analyzed"?"Análise concluída":visual?.status==="inconclusive"?"Análise inconclusiva":"Aguardando análise"}</small>
     </div>
     <div className={styles.analysis}>
      <h3>Descrição dos movimentos observados</h3>
      <p>{visual?.counterReviewDescription??"A descrição abaixo corresponde às observações originais das imagens da venda."}</p>
      {visual?.excludedObjects?.length?<div className={styles.analysisDetail}><h4>Objetos não comerciais desconsiderados</h4><p>{visual.excludedObjects.join(", ")}. Não incluídos na estimativa de mercadorias.</p></div>:null}
      {sale.localReceipt&&visual?.status==="analyzed"&&!(visual.comparison?.possibleItems&&visual.comparison.possibleItems>0)?<p className={styles.caution}>Quantidade visual não determinada. Isso não significa que nenhum produto passou pelo caixa. Confira a visibilidade dos produtos no balcão e o vídeo antes de concluir.</p>:null}
-     {visual?.description?<div className={styles.analysisDetail}>
+     {visual?.localPreview?<div className={styles.analysisDetail}><h4>Explicação da IA</h4><p>{visual.localPreview.description}</p></div>:visual?.description?<div className={styles.analysisDetail}>
       <h4>Explicação detalhada da IA</h4><p><strong>Observações da análise original:</strong> {visual.description}</p>
      </div>:null}
      {visual?.movements.length?<div className={styles.analysisDetail}>
