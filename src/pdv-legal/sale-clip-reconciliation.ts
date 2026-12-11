@@ -96,11 +96,19 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   // the local ring expires. Exact current Android authorization was checked
   // above; never touch a live claim or a different camera/terminal binding.
   const androidBindings=bindings.filter(b=>candidates.get(b.agentId)?.android_private===true);
-  if(androidBindings.length){
+  // Linux is opt-in through the existing authorized local inference worker.
+  // It may recover MP4 and thumbnail, but must not submit a paid AI session.
+  const linuxCandidates=bindings.filter(b=>candidates.get(b.agentId)?.platform==="linux");
+  const linuxWorkers=linuxCandidates.length?await admin.from("pdv_local_inference_workers")
+   .select("agent_id,camera_id").eq("organization_id",org).eq("enabled",true)
+   .in("agent_id",[...new Set(linuxCandidates.map(b=>b.agentId))]):{data:[],error:null};
+  const linuxBindings=linuxWorkers.error?[]:linuxCandidates.filter(b=>linuxWorkers.data?.some(w=>w.agent_id===b.agentId&&w.camera_id===b.cameraId));
+  const recoveryBindings=[...androidBindings,...linuxBindings];
+  if(recoveryBindings.length){
    const recent=await admin.from("pdv_sale_clips")
     .select("id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at")
-    .eq("organization_id",org).in("agent_id",[...new Set(androidBindings.map(b=>b.agentId))])
-    .in("camera_id",[...new Set(androidBindings.map(b=>b.cameraId))])
+    .eq("organization_id",org).in("agent_id",[...new Set(recoveryBindings.map(b=>b.agentId))])
+    .in("camera_id",[...new Set(recoveryBindings.map(b=>b.cameraId))])
     .in("status",["retry","unavailable","claimed"]).gte("attempts",1)
     .gte("requested_start_at",new Date(now-24*3600_000).toISOString())
     .gt("expires_at",nowIso)
@@ -109,9 +117,11 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
    let recovered=0;
    for(const row of recent.error?[]:recent.data??[]){
     if(recovered>=2)break;
-    if(!androidBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
+    if(!recoveryBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
     if(await recoverPdvUploadedClip(admin,row as UploadedClipRow))recovered++;
    }
+  }
+  if(androidBindings.length){
    // Recover missing evidence even when the MP4 was previously marked ready.
    // Keep work bounded: one decode per minute, independent of device capture.
    const ready=await admin.from("pdv_sale_clips")
@@ -124,6 +134,19 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
    for(const row of ready.error?[]:ready.data??[]){
     if(!androidBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
     await completeRecoveredPdvEvidence(admin,row as ReadyRecoveryRow);
+    break;
+   }
+  }
+  if(linuxBindings.length){
+   const ready=await admin.from("pdv_sale_clips")
+    .select("id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at")
+    .eq("organization_id",org).eq("status","ready").is("local_module_id",null).is("preview_sha256",null)
+    .in("agent_id",[...new Set(linuxBindings.map(b=>b.agentId))]).in("camera_id",[...new Set(linuxBindings.map(b=>b.cameraId))])
+    .gte("requested_start_at",new Date(now-24*3600_000).toISOString()).gt("expires_at",nowIso).lte("next_attempt_at",new Date().toISOString())
+    .order("requested_start_at",{ascending:false}).limit(12);
+   for(const row of ready.error?[]:ready.data??[]){
+    if(!linuxBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
+    await completeRecoveredPdvEvidence(admin,row as ReadyRecoveryRow,{previewOnly:true});
     break;
    }
   }
