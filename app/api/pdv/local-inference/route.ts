@@ -4,18 +4,25 @@ import {z} from "zod";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
-import {describeLocalPdvCandidate} from "@/src/pdv-legal/sale-evidence-presentation";
+import {describeLocalPdvCandidate,summarizePdvTemporalObservation} from "@/src/pdv-legal/sale-evidence-presentation";
+import {analyzePdvTemporalSequence} from "@/src/vision/pdv-temporal-provider";
+import {countProbablePdvItems} from "@/src/pdv-legal/sale-visual-comparison";
+import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-export const maxDuration=60;
+export const maxDuration=120;
 const uuid=z.string().uuid(),sha=z.string().regex(/^[a-f0-9]{64}$/);
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const count=z.number().int().min(1).max(100).nullable();
 const pass=z.object({status:z.enum(["candidate","inconclusive","not_run"]),candidateCount:count,elapsedSeconds:z.number().min(0).max(900).optional()}).passthrough();
 const revision=z.enum(["qwen-v1","hybrid-v1","hybrid-v2"]);
 const reportSchema=z.object({engineRevision:revision.optional(),method:z.literal("pdv_local_qualification_v1"),production:z.literal(false),externalApiCalls:z.literal(0),video:z.object({duration:z.number().positive().max(200),width:z.number().int().positive(),height:z.number().int().positive(),decodedFrames:z.number().int().min(2).max(400)}).passthrough(),tracks:pass,snapshots:pass}).passthrough();
+const reviewScope={clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha};
+const reviewFrame=z.object({offsetMs:z.number().int().min(0).max(200000),jpeg:z.string().max(180000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
 const requestSchema=z.discriminatedUnion("action",[
+ z.object({action:z.literal("review-permit"),...reviewScope}).strict(),
+ z.object({action:z.literal("review"),...reviewScope,permitId:uuid,frames:z.array(reviewFrame).min(2).max(12)}).strict(),
  z.object({action:z.literal("next"),engineRevision:revision.optional()}).strict(),
  z.object({action:z.literal("complete"),clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha,report:reportSchema}).strict()
 ]);
@@ -29,7 +36,7 @@ export async function POST(request:NextRequest){
  const digest=createHash("sha256").update(bearer.slice(7)).digest("hex");
  const admin=createAdminClient();
  try{
-  const worker=await admin.from("pdv_local_inference_workers").select("agent_id,organization_id,camera_id")
+  const worker=await admin.from("pdv_local_inference_workers").select("agent_id,organization_id,camera_id,luna_enabled")
    .eq("token_sha256",digest).eq("enabled",true).maybeSingle();
   if(worker.error||!worker.data)return reply({ok:false,error:"unauthorized"},401);
   const w=worker.data,org=w.organization_id,camera=w.camera_id,agent=w.agent_id;
@@ -53,18 +60,73 @@ export async function POST(request:NextRequest){
   const polygon=z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(3).max(24).parse(zone.data.polygon).map(p=>[p.x,p.y]);
   const zoneHash=createHash("sha256").update(JSON.stringify({profile:zone.data.camera_profile_id,polygon})).digest("hex");
   const now=new Date().toISOString();
-  const source=()=>admin.from("pdv_sale_clips").select("id,content_sha256,byte_size,expires_at,actual_duration_seconds")
+  const source=()=>admin.from("pdv_sale_clips").select("id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at")
    .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).eq("zone_id",g.zoneId)
    .eq("branch_code",g.branchId).eq("terminal_id",g.terminalId).eq("status","ready").eq("visual_submitted",false).gt("expires_at",now);
-  // Bound the raw body before parsing; no images, credentials or receipt values.
+  // Bounded authenticated JSON. Only the review action accepts masked JPEGs.
   const chunks:Uint8Array[]=[];let bytes=0;
   if(!request.body)return reply({ok:false,error:"invalid_request"},400);
   const reader=request.body.getReader();
-  while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.length;if(bytes>32768){await reader.cancel();return reply({ok:false,error:"body_limit"},413);}chunks.push(part.value);}
+  while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.length;if(bytes>1500000){await reader.cancel();return reply({ok:false,error:"body_limit"},413);}chunks.push(part.value);}
   const parsed=requestSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
   if(!parsed.success)return reply({ok:false,error:"invalid_request"},400);
   const input=parsed.data;
+  if(input.action==="review-permit"||input.action==="review"){
+   if(!w.luna_enabled||!process.env.OPENAI_API_KEY?.trim())return reply({ok:true,permitId:null});
+   const clip=await source().eq("id",input.clipId).maybeSingle();
+   if(clip.error||!clip.data||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash)return reply({ok:false,error:"source_changed"},409);
+   const result=await admin.from("pdv_local_inference_results").select("status,engine_revision,report")
+     .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
+     .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).maybeSingle();
+   if(result.error||!result.data||result.data.engine_revision!=="hybrid-v2"||result.data.status==="claimed"||result.data.report?.reviewRouting?.needsComplement!==true)return reply({ok:false,error:"review_denied"},403);
+   if(input.action==="review-permit"){
+    const permit=await admin.rpc("reserve_pdv_local_luna",{p_agent:agent,p_org:org,p_clip:input.clipId,p_lease:input.leaseId,p_video:input.videoSha256,p_zone:zoneHash});
+    return permit.error?reply({ok:false,error:"review_unavailable"},503):reply({ok:true,permitId:permit.data??null});
+   }
+   const duration=Math.round(Number(clip.data.actual_duration_seconds)*1000);
+   const started=Date.parse(clip.data.requested_start_at);
+   if(!Number.isFinite(started)||!Number.isSafeInteger(duration)||duration<1||duration>200000)return reply({ok:false,error:"media_geometry"},409);
+   const images: {evidenceId:string;dataUrl:string}[]=[];
+   const frames:{evidenceId:string;sequence:number;offsetMs:number}[]=[];
+   const hashes=new Set<string>();let total=0,last=-1;
+   // Frames originate only from the scoped, authorized worker's checksum-verified
+   // MP4 and masked checkout crop. They are not independent server-side proofs.
+   // Normalize JPEGs to remove metadata; do not store raw frames in the DB.
+   const sharp=(await import("sharp")).default;
+   for(const f of input.frames){
+    const raw=Buffer.from(f.jpeg,"base64");total+=raw.length;
+    if(raw.length<100||raw.length>135000||total>900000||raw[0]!==255||raw[1]!==216||raw[2]!==255||f.offsetMs<=last||f.offsetMs>duration)return reply({ok:false,error:"review_frame_invalid"},400);
+    const image=sharp(raw,{limitInputPixels:2_000_000});const meta=await image.metadata();
+    if(meta.format!=="jpeg"||!meta.width||!meta.height||meta.width>1600||meta.height>1200)return reply({ok:false,error:"review_frame_invalid"},400);
+    const clean=await image.resize({width:960,height:960,fit:"inside",withoutEnlargement:true}).jpeg({quality:85}).toBuffer();
+    const hash=createHash("sha256").update(clean).digest("hex");
+    if(hashes.has(hash))continue;
+    hashes.add(hash);last=f.offsetMs;
+    const evidenceId=randomUUID();frames.push({evidenceId,sequence:frames.length,offsetMs:f.offsetMs});
+    images.push({evidenceId,dataUrl:"data:image/jpeg;base64,"+clean.toString("base64")});
+   }
+   if(frames.length<2)return reply({ok:false,error:"review_frame_invalid"},400);
+   const gap=Math.max(1,frames[0]!.offsetMs,duration-frames.at(-1)!.offsetMs,...frames.slice(1).map((f,i)=>f.offsetMs-frames[i]!.offsetMs));
+   const running=await admin.from("pdv_local_luna_reviews").update({status:"running"}).eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org)
+     .eq("permit_id",input.permitId).eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).eq("status","reserved").gt("expires_at",now).select("clip_id").maybeSingle();
+   if(running.error||!running.data)return reply({ok:false,error:"permit_changed"},409);
+   let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",providerCalls:1};
+   try{
+    const coverage={sessionComplete:false,maximumGapMs:gap};
+    const review=await analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:g.zoneId,branchId:g.branchId,terminalId:g.terminalId,
+      startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:75000,maxOutputTokens:3072});
+    const observation=review.result;
+    const first=observation?countProbablePdvItems(observation,coverage):null;
+    const second=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
+    diagnostic={status:review.status,reason:review.reason??null,usage:review.usage,firstCount:first?.possibleItems||null,secondCount:second,
+      description:observation?summarizePdvTemporalObservation(observation)?.description:null,observation,frameOffsets:frames.map(f=>({evidenceId:f.evidenceId,offsetMs:f.offsetMs})),preliminary:true};
+   }catch{}
+   const saved=await admin.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic})
+    .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("permit_id",input.permitId).eq("status","running").select("clip_id").maybeSingle();
+   return saved.error||!saved.data?reply({ok:false,error:"review_save_failed"},503):reply({ok:true,status:diagnostic.status});
+  }
   if(input.action==="complete"){
+   if(bytes>32768)return reply({ok:false,error:"body_limit"},413);
    const clip=await source().eq("id",input.clipId).maybeSingle();
    if(clip.error||!clip.data||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash||
      Math.abs(Number(clip.data.actual_duration_seconds)-input.report.video.duration)>2)return reply({ok:false,error:"source_changed"},409);
