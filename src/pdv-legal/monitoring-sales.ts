@@ -235,8 +235,6 @@ export async function loadPdvMonitoringSales(input: Readonly<{
 }>): Promise<PdvMonitoringSnapshot> {
   const {organizationId,fromIso,toIso,sortDirection="descending"}=input;
   if (process.env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
-      (process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID &&
-       process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==organizationId) ||
       !fromIso || !toIso ||
       !idPattern.test(organizationId) ||
       !Number.isFinite(Date.parse(fromIso)) || !Number.isFinite(Date.parse(toIso)) ||
@@ -248,6 +246,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   if (input.selectedCameraIds?.length && !requested.length) return inactiveSnapshot();
 
   const admin=createAdminClient();
+  const legacyScope=!process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID ||
+    process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID===organizationId;
   // A verified starting point for customer-facing PDV sales. Fiscal backfills
   // must never re-expose discarded pilot history, even through the detail URL.
   const floor=await admin.from("pdv_customer_visibility_floors")
@@ -281,6 +281,24 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       budget.data?.enabled!==true ||
       !checkpoints.data?.length || !bindings.data?.length) return inactiveSnapshot();
 
+  // Read only non-secret authorization for branches outside the legacy pilot.
+  // Do not let an unavailable new table interrupt authorized legacy sales.
+  const legacyAuthorized=(branch:string,terminal:string)=>legacyScope &&
+    isAuthorizedPdvTerminal(process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,branch,terminal);
+  const needBranchScopes=bindings.data.some(row=>!legacyAuthorized(String(row.branch_code),String(row.terminal_id)));
+  const officialScopes=new Map<string,{siteId:string;terminalIds:string[]}>();
+  if(needBranchScopes){
+    const scoped=await admin.from("pdv_legal_official_branches")
+      .select("branch_code,site_id,terminal_ids").eq("organization_id",organizationId)
+      .eq("status","enabled").limit(101);
+    if(!scoped.error && scoped.data && scoped.data.length<=100){
+      for(const row of scoped.data){
+        if(Array.isArray(row.terminal_ids))officialScopes.set(String(row.branch_code),{
+          siteId:String(row.site_id),terminalIds:row.terminal_ids,
+        });
+      }
+    }
+  }
   const cameras = uniquePdvTerminalCameraKeys((bindings.data??[]).map(row=>({
     cameraId:String(row.camera_id),organizationId:String(row.organization_id),
     branchCode:String(row.branch_code),terminalId:String(row.terminal_id),
@@ -296,8 +314,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
       terminalId:row.terminalId,bindingStatus:row.status,
       checkpointStatus:(checkpoints.data??[]).find(cp=>cp.branch_code===row.branchCode)?.status??null,
       budgetEnabled:true,
-      allowedTerminal:isAuthorizedPdvTerminal(
-        process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,organizationId,row.branchCode,row.terminalId),
+      allowedTerminal:legacyAuthorized(row.branchCode,row.terminalId) ||
+        officialScopes.get(row.branchCode)?.terminalIds.includes(row.terminalId)===true,
       featureEnabled:true,
     })==="connected").slice(0,12);
   if(!cameras.length)return inactiveSnapshot();
@@ -310,7 +328,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
 
   // Garante existência de cada câmera na própria organização (client não controla essa lista).
   const [valid,entitlements,zones]=await Promise.all([
-    admin.from("cameras").select("id,name,status,pairing_status,last_seen_at")
+    admin.from("cameras").select("id,name,site_id,status,pairing_status,last_seen_at")
       .eq("organization_id",organizationId).in("id",cameras.map(c=>c.cameraId)),
     admin.from("camera_entitlements").select("camera_id,monitoring_allowed,capture_ends_at")
       .eq("organization_id",organizationId).in("camera_id",cameras.map(c=>c.cameraId)),
@@ -334,7 +352,12 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   if(!authorizedCameras.size)return inactiveSnapshot();
 
   // Select only verified authorized terminals, never arbitrary POS identifiers.
-  const allowedBindings=cameras.filter(c=>authorizedCameras.has(c.cameraId));
+  const allowedBindings=cameras.filter(c=>authorizedCameras.has(c.cameraId) &&
+    (legacyAuthorized(c.branchCode,c.terminalId) ||
+      officialScopes.get(c.branchCode)?.siteId===valid.data!.find(v=>String(v.id)===c.cameraId)?.site_id));
+  if(!allowedBindings.length)return inactiveSnapshot();
+  const allowedCameraIds=new Set(allowedBindings.map(b=>b.cameraId));
+  for(const cameraId of authorizedCameras.keys())if(!allowedCameraIds.has(cameraId))authorizedCameras.delete(cameraId);
   const terminals=allowedBindings.map(c=>({id:c.terminalId,label:zoneNames.get(c.zoneId)??"Caixa "+c.terminalId.slice(-4)}))
     .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i);
   if(input.scopeOnly)return {connected:true,cameraIds:[...authorizedCameras.keys()],terminals,sales:[]};
