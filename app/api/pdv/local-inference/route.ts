@@ -3,6 +3,7 @@ import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
+import {consumeRateLimit} from "@/src/lib/rate-limit";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -30,6 +31,8 @@ export async function POST(request:NextRequest){
    .eq("token_sha256",digest).eq("enabled",true).maybeSingle();
   if(worker.error||!worker.data)return reply({ok:false,error:"unauthorized"},401);
   const w=worker.data,org=w.organization_id,camera=w.camera_id,agent=w.agent_id;
+  const rate=await consumeRateLimit({scope:"pdv-local-inference",subject:agent,limit:12,windowSeconds:60});
+  if(!rate.allowed)return reply({ok:false,error:"rate_limited"},429);
   const [a,link,cam]=await Promise.all([
    admin.from("agents").select("site_id,platform,status").eq("id",agent).eq("organization_id",org).maybeSingle(),
    admin.from("agent_cameras").select("camera_id").eq("agent_id",agent).eq("camera_id",camera).eq("enabled",true).maybeSingle(),
@@ -70,6 +73,9 @@ export async function POST(request:NextRequest){
     .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).eq("status","claimed").gt("lease_until",now).select("clip_id").maybeSingle();
    return updated.error||!updated.data?reply({ok:false,error:"lease_changed"},409):reply({ok:true,status});
   }
+  const expired=await admin.from("pdv_local_inference_results").update({status:"inconclusive",updated_at:now})
+   .eq("agent_id",agent).eq("organization_id",org).eq("status","claimed").lte("lease_until",now);
+  if(expired.error)return reply({ok:false,error:"unavailable"},503);
   const busy=await admin.from("pdv_local_inference_results").select("clip_id").eq("agent_id",agent).eq("status","claimed").gt("lease_until",now).limit(1);
   if(busy.error)return reply({ok:false,error:"unavailable"},503);
   if(busy.data?.length)return reply({ok:true,job:null});
