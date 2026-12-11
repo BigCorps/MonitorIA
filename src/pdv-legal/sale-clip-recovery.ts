@@ -21,3 +21,17 @@ export function selectPdvRecoveryCandidates<T extends {camera_id:string;requeste
    Date.parse(item.requested_end_at)>=Date.parse(sessionStarts[item.camera_id]!));
  return recent.length?recent:oldRecoveryAllowed?rows.slice(0,1):[];
 }
+
+/** Opt-in cloud capture: keep the same 35-minute source window, but avoid
+ * abandoning a transient failure after the normal five attempts.
+ * This budget is separate from recovery of already uploaded MP4s. */
+export const PDV_CLOUD_CLIP_ATTEMPTS=8;
+export function pdvCloudClipRetryDelayMs(attempts:number){
+ return Math.min(90_000,pdvClipRetryDelayMs(attempts));
+}
+export function pdvCloudClipCanRetry(attempts:number,requestedStartAt:string,now:number,sourceWindowMs:number,errorCode:string){
+ const start=Date.parse(requestedStartAt);
+ if(!Number.isFinite(start)||attempts>=PDV_CLOUD_CLIP_ATTEMPTS)return false;
+ if(errorCode==="pdv_sale_camera_revoked"||errorCode==="pdv_sale_preview_target_invalid")return false;
+ return now+pdvCloudClipRetryDelayMs(attempts)+30_000<start+sourceWindowMs;
+}
