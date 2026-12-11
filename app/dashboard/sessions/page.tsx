@@ -148,7 +148,7 @@ export default async function SessionsPage({
     offset: (page - 1) * limit,
   });
 
-  const mediaGeometry=await loadCameraDisplayGeometry(organization.id,[...new Set(result.rows.map(row=>row.cameraId))]);
+  const mediaGeometry=await loadCameraDisplayGeometry(organization.id,[...new Set<string>(result.rows.map((row:OperationalSessionRow)=>row.cameraId))]);
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
     from: fromDate,
